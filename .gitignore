@@ -6,3 +6,10 @@ dist/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+# Private: contains reference imagery or text, or is generated from it
+verification/
+todo.md
+tools/visual/fixtures/
+
+__pycache__/
