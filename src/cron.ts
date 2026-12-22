@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Cron } from 'croner';
 import type { Db } from './db.js';
+import { errorMessage, type Logger } from './logger.js';
 import type { Secrets } from './secrets.js';
 
 export type CronJob = { id: string; expression: string; timezone: string; prompt: string; nextRunAt: string | null; createdAt: string };
@@ -18,15 +19,18 @@ function latestDue(job: CronJob, now: Date): string | null {
 export class CronScheduler {
   readonly #db: Db;
   readonly #secrets: Secrets;
+  readonly #logger: Logger;
   readonly #wake: (job: CronJob, scheduledFor: string) => string;
 
-  constructor(db: Db, secrets: Secrets, wake: (job: CronJob, scheduledFor: string) => string) {
-    this.#db = db;
-    this.#secrets = secrets;
-    this.#wake = wake;
+  constructor(deps: { db: Db; secrets: Secrets; logger: Logger; wake: (job: CronJob, scheduledFor: string) => string }) {
+    this.#db = deps.db;
+    this.#secrets = deps.secrets;
+    this.#logger = deps.logger;
+    this.#wake = deps.wake;
   }
 
   add(job: { expression: string; timezone: string; prompt: string }, now = new Date()): CronJob {
+    if ([job.expression, job.timezone].some((text) => this.#secrets.redact(text) !== text)) throw new Error('invalid schedule: it contains a secret');
     const check = Cron.validate(job.expression, { timezone: job.timezone });
     if (!check.valid) throw new Error(`invalid schedule: ${check.message}`);
     const created: CronJob = { id: randomUUID(), ...job, prompt: this.#secrets.redact(job.prompt), nextRunAt: nextAfter(job, now), createdAt: now.toISOString() };
@@ -38,7 +42,7 @@ export class CronScheduler {
   }
 
   list(): CronJob[] {
-    return this.#db.prepare<[], CronJob>(`SELECT ${JOB_COLUMNS} FROM cron_jobs ORDER BY created_at, id`).all();
+    return this.#secrets.redactDeep(this.#db.prepare<[], CronJob>(`SELECT ${JOB_COLUMNS} FROM cron_jobs ORDER BY created_at, id`).all());
   }
 
   remove(id: string): boolean {
@@ -55,7 +59,13 @@ export class CronScheduler {
 
   tick(now = new Date()): void {
     const due = this.#db.prepare<[string], CronJob>(`SELECT ${JOB_COLUMNS} FROM cron_jobs WHERE next_run_at <= ?`).all(now.toISOString());
-    for (const job of due) this.#db.transaction(() => this.#fire(job, now)).immediate();
+    for (const job of due) {
+      try {
+        this.#db.transaction(() => this.#fire(job, now)).immediate();
+      } catch (error) {
+        this.#logger.error('cron job could not start; it is tried again on the next tick', { jobId: job.id, error: errorMessage(error) });
+      }
+    }
   }
 
   #fire(job: CronJob, now: Date): void {

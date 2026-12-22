@@ -1,19 +1,23 @@
 import type { Db } from './db.js';
 import { estimateTokens } from './provider.js';
+import type { Secrets } from './secrets.js';
 
 export type Memory = { id: number; text: string; createdAt: string };
 
 export class MemoryStore {
   readonly #db: Db;
+  readonly #secrets: Secrets;
   readonly #tokenBudget: number;
 
-  constructor(db: Db, tokenBudget: number) {
+  constructor(db: Db, secrets: Secrets, tokenBudget: number) {
     this.#db = db;
+    this.#secrets = secrets;
     this.#tokenBudget = tokenBudget;
   }
 
   list(after = 0): Memory[] {
-    return this.#db.prepare<[number], Memory>('SELECT id, text, created_at AS createdAt FROM memories WHERE id > ? ORDER BY id').all(after);
+    const stored = this.#db.prepare<[number], Memory>('SELECT id, text, created_at AS createdAt FROM memories WHERE id > ? ORDER BY id').all(after);
+    return this.#secrets.redactDeep(stored);
   }
 
   add(text: string, sessionId: string, callId: string): void {

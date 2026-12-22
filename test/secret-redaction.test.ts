@@ -5,6 +5,8 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
+import { FakeProvider } from '../src/fake.js';
+import type { ModelReply, ModelRequest } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
 import { call, makeHome, onFileFinished, Session, shell, spawnDaemon, startInProcess, type Home } from './helpers.js';
 
@@ -26,7 +28,7 @@ const databaseText = (home: Home) =>
     .map((name) => readFileSync(join(home.path, name), 'latin1'))
     .join('\n');
 
-type Reply = { text: string } | { tool: string; input: unknown };
+type Reply = { text: string } | { failure: string } | { tool: string; input: unknown };
 
 async function startStubAnthropic(replies: Reply[]) {
   const bodies: string[] = [];
@@ -35,6 +37,10 @@ async function startStubAnthropic(replies: Reply[]) {
     for await (const chunk of request) body += String(chunk);
     bodies.push(body);
     const reply = replies[bodies.length - 1] ?? { text: 'done' };
+    if ('failure' in reply) {
+      response.writeHead(400, { 'content-type': 'application/json' });
+      return void response.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: reply.failure } }));
+    }
     const block = 'text' in reply ? { type: 'text', text: '' } : { type: 'tool_use', id: `toolu_${bodies.length}`, name: reply.tool, input: {} };
     const delta = 'text' in reply ? { type: 'text_delta', text: reply.text } : { type: 'input_json_delta', partial_json: JSON.stringify(reply.input) };
     const events = [
@@ -97,6 +103,36 @@ describe.concurrent('secret redaction', () => {
     expect(leaks(databaseText(home))).toEqual([]);
   });
 
+  it('keeps secrets out of the log when the API repeats them and SDK debug logging is on', async ({ expect }) => {
+    const stub = await startStubAnthropic([{ failure: `bad request: ${SECRET}` }]);
+    const home = makeHome({ provider: { kind: 'anthropic', baseURL: stub.url } }, { DEMO: SECRET });
+    const daemon = await spawnDaemon(home, { env: { ANTHROPIC_API_KEY: API_KEY, ANTHROPIC_LOG: 'debug' } });
+    const session = await Session.create(daemon.api);
+    expect((await session.send('hello')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('[redacted:DEMO]') });
+    expect((await session.events()).map((event) => event.kind)).toContain('request_rejected');
+    await daemon.kill('SIGTERM');
+    for (const line of daemon.log) expect(() => JSON.parse(line) as unknown, line).not.toThrow();
+    expect(leaks(daemon.log.join('\n'))).toEqual([]);
+  });
+
+  it('leaves out signed thinking that redaction would change, and keeps the rest', async ({ expect }) => {
+    class Thinking extends FakeProvider {
+      override async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+        const reply = await super.complete(request, signal);
+        const turn = request.messages.filter((message) => message.role === 'user').length;
+        return { ...reply, content: [{ type: 'thinking', thinking: turn === 2 ? `the key is ${SECRET}` : `thought ${turn}`, signature: `signature ${turn}` }, ...reply.content] };
+      }
+    }
+    const provider = new Thinking();
+    const { api } = await startInProcess(makeHome({}, { DEMO: SECRET }), provider);
+    const session = await Session.create(api);
+    for (const text of ['one', 'two', 'three', 'four']) await session.send(text);
+    const blocks = provider.requests.at(-1)?.messages.flatMap((message) => (message.role === 'assistant' ? message.content : [])) ?? [];
+    expect(blocks.filter((block) => block.type === 'thinking')).toMatchObject([{ signature: 'signature 1' }, { signature: 'signature 3' }]);
+    expect(blocks.filter((block) => block.type === 'text')).toHaveLength(3);
+    expect(leaks(JSON.stringify(await session.events()))).toEqual([]);
+  });
+
   it('hides a secret that the capture limit cuts in half', async ({ expect }) => {
     const secret = Array.from({ length: 64 }, (_, index) => String.fromCharCode(65 + (index % 26))).join('') + '-long';
     const home = makeHome({ outputLimitBytes: 100 }, { LONG: secret });
@@ -110,6 +146,66 @@ describe.concurrent('secret redaction', () => {
     for (const { output } of results) expect(output).toMatch(/^x*(\[redacted:LONG\])+(\[[A-Za-z:]*)?\n\[output cut\]$/);
   });
 
+  it('redacts encoded secrets that a program wraps over lines', async ({ expect }) => {
+    const home = makeHome();
+    const { daemon, api } = await startInProcess(home);
+    writeFileSync(home.file('raw'), daemon.token);
+    writeFileSync(home.file('wrapped'), Buffer.from(daemon.token).toString('base64').replace(/.{20}/g, '$&\r\n'));
+    const session = await Session.create(api);
+    await session.post([shell('cat raw'), shell('base64 raw'), shell("od -An -v -tx1 raw | tr -d ' '"), call('read_file', { path: 'wrapped' })].join('\n'));
+    await session.approveAll();
+    const results = await session.results();
+    expect(results).toHaveLength(4);
+    for (const { output } of results) expect(output.replace(/[\s=]/g, '')).toMatch(/^(exitcode0stdout:)?\[redacted:DAEMON_TOKEN\]\w?(stderr:)?$/);
+  });
+
+  it('hides a wrapped secret that the capture limit cuts in half', async ({ expect }) => {
+    const secret = Array.from({ length: 80 }, (_, index) => String.fromCharCode(33 + index)).join('');
+    const encoded = Buffer.from(secret).toString('base64').replace(/=+$/, '');
+    const home = makeHome({ outputLimitBytes: 100 }, { LONG: secret });
+    const { api } = await startInProcess(home);
+    for (let padding = 0; padding < 100; padding += 9) writeFileSync(home.file(`${padding}.txt`), ' '.repeat(padding) + `${encoded.replace(/.{16}/g, '$&\n')}\n--\n`.repeat(20));
+    const session = await Session.create(api);
+    const names = readdirSync(home.workspace);
+    await session.send(names.map((name) => call('read_file', { path: name })).join('\n'));
+    const results = await session.results();
+    expect(results).toHaveLength(names.length);
+    for (const { output } of results) {
+      const shown = output.replace(/\s/g, '');
+      for (let at = 0; at + 4 <= encoded.length; at++) expect(shown).not.toContain(encoded.slice(at, at + 4));
+    }
+  });
+
+  it('hides a secret that was stored before it was configured', async ({ expect }) => {
+    class Thinking extends FakeProvider {
+      override async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+        const reply = await super.complete(request, signal);
+        return { ...reply, content: [{ type: 'thinking', thinking: 'hm', signature: 'signed' }, ...reply.content] };
+      }
+    }
+    const home = makeHome();
+    const before = await startInProcess(home);
+    const session = await Session.create(before.api);
+    await session.post(call('remember', { fact: `the key is ${SECRET}` }));
+    await session.approveAll();
+    await before.api.call('POST', '/v1/cron', { expression: '0 0 1 1 *', timezone: 'UTC', prompt: `use ${SECRET}` });
+    await before.daemon.stop();
+    const between = await startInProcess(home, new Thinking());
+    await new Session(between.api, session.id).send('hello');
+    await between.daemon.stop();
+
+    writeFileSync(join(home.path, 'secrets.json'), JSON.stringify({ DEMO: SECRET }), { mode: 0o600 });
+    const provider = new FakeProvider();
+    const { api } = await startInProcess(home, provider);
+    await new Session(api, session.id).send('hello again');
+    const fresh = await Session.create(api);
+    await fresh.send('recall key');
+    expect(await fresh.reply()).toBe('- the key is [redacted:DEMO]');
+    const seen = JSON.stringify([provider.requests, await new Session(api, session.id).events(), await api.call('GET', '/v1/memories'), await api.call('GET', '/v1/cron')]);
+    expect(leaks(seen)).toEqual([]);
+    expect(seen).not.toContain('signed');
+  });
+
   it('keeps the daemon credentials out of the environment of a command', async ({ expect }) => {
     const home = makeHome();
     const daemon = await spawnDaemon(home, { env: { ANTHROPIC_API_KEY: API_KEY } });
@@ -120,6 +216,21 @@ describe.concurrent('secret redaction', () => {
     expect(result?.output).toContain('AGENTD_OWNER=');
     expect(result?.output).not.toContain('ANTHROPIC');
   });
+});
+
+it('redacts each line of a secret that has several lines', ({ expect }) => {
+  const secrets = new Secrets({ KEY: 'first-line-of-key\n  second-line-of-key\nend' });
+  expect(secrets.redact('server says second-line-of-key')).toBe('server says [redacted:KEY]');
+  expect(secrets.redact('the end')).toBe('the end');
+});
+
+it('redacts every one of many secrets, including one that contains another', ({ expect }) => {
+  const values = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`S${index}`, `value-${index}-${'abcdefgh'.repeat(1 + (index % 5))}`]));
+  const secrets = new Secrets({ INNER: 'inner-secret', OUTER: 'prefix inner-secret suffix', ...values });
+  expect(secrets.redact('prefix inner-secret suffix, inner-secret')).toBe('[redacted:OUTER], [redacted:INNER]');
+  for (const [name, value] of Object.entries(values)) {
+    for (const form of forms(value)) expect(secrets.redact(form)).toMatch(new RegExp(`^\\[redacted:${name}\\].?$`));
+  }
 });
 
 it('refuses secrets that are too short to redact safely', ({ expect }) => {

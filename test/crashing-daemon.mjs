@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { EventLog } from '../dist/events.js';
 
 const crashAt = Number(process.env.CRASH_AT);
@@ -5,11 +7,16 @@ const when = process.env.CRASH_WHEN;
 const { append } = EventLog.prototype;
 let count = 0;
 
-EventLog.prototype.append = function (...args) {
+const crash = (bodies) => {
+  writeFileSync(join(process.env.AGENTD_HOME, 'crash.json'), JSON.stringify(bodies));
+  process.kill(process.pid, 'SIGKILL');
+};
+
+EventLog.prototype.append = function (sessionId, bodies) {
   count++;
-  if (count === crashAt && when === 'before') process.kill(process.pid, 'SIGKILL');
-  append.apply(this, args);
-  if (count === crashAt && when === 'after') process.kill(process.pid, 'SIGKILL');
+  if (count === crashAt && when === 'before') crash(bodies);
+  append.call(this, sessionId, bodies);
+  if (count === crashAt && when === 'after') crash(bodies);
 };
 
 await import('../dist/main.js');

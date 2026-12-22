@@ -34,7 +34,7 @@ class HttpError extends Error {
 
 export type ApiDeps = { engine: Engine; log: EventLog; cron: CronScheduler; memory: MemoryStore; token: string; logger: Logger };
 type Reply = { status: number; body: unknown };
-type Request = { params: Record<string, string>; url: URL; incoming: IncomingMessage; body: <T extends z.ZodType>(schema: T) => Promise<z.infer<T>> };
+type Request = { params: Record<string, string>; url: URL; body: <T extends z.ZodType>(schema: T) => Promise<z.infer<T>> };
 type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
 const ok = (body: unknown, status = 200): Reply => ({ status, body });
@@ -202,7 +202,7 @@ export function createApi(deps: ApiDeps): Server {
     for (const [method, path, run] of table) {
       const params = method === incoming.method ? matchPath(path, url.pathname) : null;
       if (!params) continue;
-      const reply = await run({ params, url, incoming, body: async (schema) => schema.parse(await readBody(incoming)) });
+      const reply = await run({ params, url, body: async (schema) => schema.parse(await readBody(incoming)) });
       return send(response, reply);
     }
     throw new HttpError(404, 'there is no such endpoint');

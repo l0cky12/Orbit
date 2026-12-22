@@ -1,7 +1,8 @@
 import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { AgentEvent } from '../src/events.js';
-import { call, everythingServer, makeHome, Session, shell, startInProcess } from './helpers.js';
+import { call, everythingServer, makeHome, Session, shell, spawnDaemon, startInProcess } from './helpers.js';
 
 function startedWithoutApproval(events: AgentEvent[]): string[] {
   const allowed = new Set<string>();
@@ -59,6 +60,22 @@ describe.concurrent('approval gate', () => {
     expect((await session.send(call('mcp__everything__echo', { message: 'hi' }))).approvals).toMatchObject([{ reason: 'calls echo on the MCP server everything' }]);
     expect(await session.decideNext('approve')).toMatchObject({ status: 'idle' });
     expect(await session.results()).toEqual([{ status: 'ok', output: 'Echo: hi' }]);
+  });
+
+  it.for([
+    { stoppedAt: 'before it started', crashAt: '4', status: 'error', output: 'this tool now needs approval' },
+    { stoppedAt: 'while it ran', crashAt: '5', status: 'interrupted', output: 'may or may not' },
+  ])('does not run a call after a restart that takes its tool off the safe list: $stoppedAt', async ({ crashAt, status, output }, { expect }) => {
+    const everything = { command: process.execPath, args: [everythingServer] };
+    const home = makeHome({ mcpServers: { everything: { ...everything, safeTools: ['echo'] } } });
+    const daemon = await spawnDaemon(home, { entry: 'test/crashing-daemon.mjs', env: { CRASH_AT: crashAt, CRASH_WHEN: 'after' } });
+    const { id } = await Session.create(daemon.api);
+    await new Session(daemon.api, id).post(call('mcp__everything__echo', { message: 'hi' })).catch(() => {});
+    await daemon.exited;
+    writeFileSync(join(home.path, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, mcpServers: { everything } }));
+    const session = new Session((await startInProcess(home)).api, id);
+    expect(await session.settled()).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
+    expect(await session.results()).toEqual([{ status, output: expect.stringContaining(output) }]);
   });
 
   it('asks before a safe tool uses a secret', async ({ expect }) => {

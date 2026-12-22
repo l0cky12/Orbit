@@ -5,9 +5,9 @@ export type Logger = {
   error(message: string, fields?: Record<string, unknown>): void;
 };
 
-export function createLogger(redact: (text: string) => string, write = (line: string) => void process.stderr.write(line)): Logger {
+export function createLogger(redactDeep: <T>(value: T) => T): Logger {
   const emit = (level: string) => (message: string, fields: Record<string, unknown> = {}) =>
-    write(`${redact(JSON.stringify({ time: new Date().toISOString(), level, message, ...fields }))}\n`);
+    void process.stderr.write(`${JSON.stringify({ time: new Date().toISOString(), level, ...redactDeep({ message, ...fields }) })}\n`);
   return { info: emit('info'), error: emit('error') };
 }
 

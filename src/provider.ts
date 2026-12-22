@@ -10,6 +10,8 @@ export type StopReason = 'tool_use' | 'end_turn' | 'max_tokens' | 'refusal' | 'u
 export type ModelRequest = { system: string; tools: ToolSpec[]; messages: Message[]; allowTools: boolean };
 export type ModelReply = { content: AssistantBlock[]; stopReason: StopReason; stopDetail: string; usage: Usage; model: string };
 
+export class RequestRejected extends Error {}
+
 export interface Provider {
   complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply>;
 }

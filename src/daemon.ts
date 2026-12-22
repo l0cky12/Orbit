@@ -32,25 +32,46 @@ function apiCredentials(): Record<string, string> {
 export async function startDaemon(home: string, override: { provider?: Provider } = {}): Promise<Daemon> {
   const config = loadConfig(home);
   const lock = lockHome(config.home);
+  const releases = [() => void lock.close()];
+  try {
+    return await start(config, override, releases);
+  } catch (error) {
+    release(releases);
+    throw error;
+  }
+}
+
+function release(releases: (() => void)[]): void {
+  for (const step of releases.reverse()) step();
+}
+
+async function start(config: Config, override: { provider?: Provider }, releases: (() => void)[]): Promise<Daemon> {
   const token = loadOrCreateToken(config.home);
   const secrets = new Secrets(loadSecrets(config.home), { DAEMON_TOKEN: token, ...apiCredentials() });
-  const logger = createLogger(secrets.redact);
+  const logger = createLogger(secrets.redactDeep);
   const orphans = killOwned(config.home, null);
   if (orphans > 0) logger.info('killed processes left by an earlier run', { count: orphans });
 
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
+  releases.push(() => void db.close());
   const log = new EventLog(db, secrets);
-  const memory = new MemoryStore(db, config.memoryTokenBudget);
+  const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const mcp = new McpServers({ config, secrets, log: logger });
   const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory }), mcp);
   const engine = new Engine({ log, tools, memory, secrets, provider: override.provider ?? createProvider(config.provider), limits: config, logger });
-  const cron = new CronScheduler(db, secrets, (job, scheduledFor) => {
-    const sessionId = engine.createSession(`Scheduled: ${job.prompt.slice(0, 60)}`, { kind: 'cron', jobId: job.id, scheduledFor });
-    engine.post(sessionId, job.prompt);
-    return sessionId;
+  const cron = new CronScheduler({
+    db,
+    secrets,
+    logger,
+    wake(job, scheduledFor) {
+      const sessionId = engine.createSession(`Scheduled: ${job.prompt.slice(0, 60)}`, { kind: 'cron', jobId: job.id, scheduledFor });
+      engine.post(sessionId, job.prompt);
+      return sessionId;
+    },
   });
 
   const server = createApi({ engine, log, cron, memory, token, logger });
+  releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
   engine.resume();
@@ -73,11 +94,9 @@ export async function startDaemon(home: string, override: { provider?: Provider 
       clearInterval(timer);
       server.close();
       server.closeAllConnections();
-      await engine.stop();
-      await mcp.close();
+      await Promise.all([engine.stop(), mcp.close()]);
       killOwned(config.home, null);
-      db.close();
-      lock.close();
+      release(releases);
       logger.info('daemon stopped');
     },
   };

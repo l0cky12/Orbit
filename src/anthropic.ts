@@ -1,7 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { AssistantBlock, Message, ModelReply, ModelRequest, Provider, StopReason } from './provider.js';
+import { RequestRejected, type AssistantBlock, type Message, type ModelReply, type ModelRequest, type Provider, type StopReason } from './provider.js';
 
 const MAX_OUTPUT_TOKENS = 64_000;
+const REJECTED_STATUSES: unknown[] = [400, 413];
 
 const STOP_REASONS: Record<Anthropic.StopReason, StopReason> = {
   tool_use: 'tool_use',
@@ -31,7 +32,7 @@ export class AnthropicProvider implements Provider {
   readonly #effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
   constructor(options: { model: string; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; baseURL?: string | undefined }) {
-    this.#client = new Anthropic(options.baseURL === undefined ? {} : { baseURL: options.baseURL });
+    this.#client = new Anthropic({ logLevel: 'off', ...(options.baseURL === undefined ? {} : { baseURL: options.baseURL }) });
     this.#model = options.model;
     this.#effort = options.effort;
   }
@@ -54,7 +55,10 @@ export class AnthropicProvider implements Provider {
       },
       { signal },
     );
-    const message = await stream.finalMessage();
+    const message = await stream.finalMessage().catch((error: unknown) => {
+      if (error instanceof Anthropic.APIError && REJECTED_STATUSES.includes(error.status)) throw new RequestRejected(error.message);
+      throw error;
+    });
     const { usage } = message;
     return {
       content: fromWire(message.content),

@@ -1,11 +1,19 @@
-import { chmodSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
-import type { ModelReply, ModelRequest } from '../src/provider.js';
+import { RequestRejected, type ModelReply, type ModelRequest } from '../src/provider.js';
 import { call, everythingServer, isAlive, makeHome, runCli, Session, shell, spawnDaemon, startInProcess, until } from './helpers.js';
 
 const everything = { command: process.execPath, args: [everythingServer], safeTools: ['echo'] };
+const SILENT_SERVER = `
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id, method, params } = JSON.parse(line);
+    const result = { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'silent', version: '1' } };
+    if (method === 'initialize') console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+    if (method === 'tools/list') require('node:fs').writeFileSync('asked', '');
+  });
+`;
 const mcpPids = (home: string) =>
   readdirSync('/proc').filter((pid) => {
     try {
@@ -22,6 +30,15 @@ describe.concurrent('daemon', () => {
     await expect(spawnDaemon(home)).rejects.toThrow('another daemon is already running');
     await first.kill();
     await spawnDaemon(home);
+  });
+
+  it('can start again after a failed start in the same process', async ({ expect }) => {
+    const { daemon } = await startInProcess(makeHome());
+    const home = makeHome({ port: Number(new URL(daemon.url).port) });
+    await expect(startInProcess(home)).rejects.toThrow('EADDRINUSE');
+    await daemon.stop();
+    const { api } = await startInProcess(home);
+    expect((await (await Session.create(api)).send('hello')).lastTurn).toMatchObject({ status: 'completed' });
   });
 
   it('keeps its files private and refuses a readable secrets file', async ({ expect }) => {
@@ -76,6 +93,25 @@ describe.concurrent('daemon', () => {
     const last = JSON.stringify(provider.requests.at(-1));
     expect(last).toContain('Summary of the conversation so far');
     expect(last).not.toContain('END-OF-FIRST');
+  });
+
+  it('recovers a conversation that has grown too large for the model', async ({ expect }) => {
+    class Small extends FakeProvider {
+      override complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+        if (JSON.stringify(request.messages).length > 20_000) return Promise.reject(new RequestRejected('prompt is too long'));
+        return super.complete(request, signal);
+      }
+    }
+    const home = makeHome({ compactAtTokens: 10_000 });
+    const provider = new Small();
+    const { api } = await startInProcess(home, provider);
+    const session = await Session.create(api);
+    await session.send('the launch code word is heron');
+    const failed = await session.send('large '.repeat(5_000));
+    expect(failed.lastTurn).toMatchObject({ status: 'failed', reason: 'model call failed: prompt is too long' });
+    const next = await session.send('recall heron');
+    expect(next.lastTurn).toMatchObject({ status: 'completed', reason: '' });
+    expect(await session.reply()).toContain('the launch code word is heron');
   });
 
   it('gives new sessions what earlier sessions saved', async ({ expect }) => {
@@ -148,6 +184,56 @@ describe.concurrent('MCP servers', () => {
     expect(names.some((name) => name.startsWith('mcp__mute') || name.startsWith('mcp__missing'))).toBe(false);
     await until('the mute server to be gone', () => mcpPids(home.path).length === 1, 5_000);
   });
+});
+
+it('stops at once while an MCP server keeps it waiting for a tool list', async ({ expect }) => {
+  const home = makeHome({ mcpServers: { silent: { command: process.execPath, args: ['-e', SILENT_SERVER], timeoutMs: 60_000 } } });
+  const { daemon, api } = await startInProcess(home);
+  const session = await Session.create(api);
+  await session.post('hello');
+  await until('the server to be asked for its tools', () => home.read('asked') !== null);
+  const started = Date.now();
+  await daemon.stop();
+  expect(Date.now() - started).toBeLessThan(10_000);
+  expect(mcpPids(home.path)).toEqual([]);
+});
+
+it('kills a running command when it stops', async ({ expect }) => {
+  const home = makeHome();
+  const { daemon, api } = await startInProcess(home);
+  const session = await Session.create(api);
+  await session.post(shell('echo $$ > pid; exec sleep 30'));
+  const [pending] = (await session.settled()).approvals;
+  await session.decide(pending?.callId ?? '', 'approve');
+  const pid = Number(await until('the command to start', () => home.read('pid')?.trim()));
+  const started = Date.now();
+  await daemon.stop();
+  expect(Date.now() - started).toBeLessThan(10_000);
+  expect(isAlive(pid)).toBe(false);
+});
+
+it('shows characters that could disguise a line as escapes', async ({ expect }) => {
+  const home = makeHome();
+  await startInProcess(home);
+  const id = (await runCli(home, 'new')).stdout.trim();
+  const tricks = '\u001b[2K \u009b2K \u202e \u2028 \r end';
+  const { stdout } = await runCli(home, 'send', id, call('write_file', { path: 'a.txt', content: tricks.replace('\u2028', '') }));
+  expect(stdout).toContain('[needs approval]');
+  writeFileSync(home.file('b.txt'), tricks);
+  const reply = (await runCli(home, 'send', (await runCli(home, 'new')).stdout.trim(), call('read_file', { path: 'b.txt' }))).stdout;
+  expect(reply).toContain('\\u001b[2K \\u009b2K \\u202e \\u2028 \\u000d end');
+  for (const text of [stdout, reply]) expect(text).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028-\u202e]/);
+});
+
+it('says so when a call was already decided', async ({ expect }) => {
+  const home = makeHome();
+  await startInProcess(home);
+  const id = (await runCli(home, 'new')).stdout.trim();
+  const sent = await runCli(home, 'send', id, call('write_file', { path: 'a.txt', content: 'a' }));
+  const callId = /agentctl approve \S+ (\S+)/.exec(sent.stdout)?.[1] ?? '';
+  expect((await runCli(home, 'approve', id, callId)).stdout).toContain('[turn completed]');
+  const again = await runCli(home, 'approve', id, callId);
+  expect(again).toMatchObject({ code: 0, stdout: expect.stringContaining(`[already approved] ${callId}`) });
 });
 
 it('follows a turn to its next stop when calls are approved out of order', async ({ expect }) => {

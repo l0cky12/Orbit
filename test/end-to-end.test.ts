@@ -1,5 +1,6 @@
 import { it } from 'vitest';
-import { call, everythingServer, makeHome, runCli, spawnDaemon, until } from './helpers.js';
+import { ApiClient } from '../src/client.js';
+import { call, everythingServer, makeHome, runCli, Session, spawnDaemon, until } from './helpers.js';
 
 it('runs the whole product through agentctl', async ({ expect }) => {
   const home = makeHome({ mcpServers: { everything: { command: process.execPath, args: [everythingServer], safeTools: ['echo'] } } });
@@ -44,7 +45,10 @@ it('runs the whole product through agentctl', async ({ expect }) => {
   await cli('cron', 'remove', job);
   expect(await cli('cron', 'list')).toBe('');
   const woken = /session (\S+)/.exec(runs)?.[1] ?? '';
-  await until('the woken session to finish', async () => (await cli('sessions')).includes(`${woken}  idle  Scheduled: recall shopping`));
+  expect(await cli('sessions')).toContain(`${woken}  `);
+  const scheduled = new Session(ApiClient.fromHome(home.path), woken);
+  expect(await scheduled.settled()).toMatchObject({ status: 'idle', title: 'Scheduled: recall shopping', lastTurn: { status: 'completed' } });
+  expect(await scheduled.reply()).toContain('- the shopping list is in notes/list.txt');
   expect(daemon.log.filter((line) => line.includes('"level":"error"'))).toEqual([]);
 
   await cli('memory', 'remove', '1');

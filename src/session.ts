@@ -1,5 +1,6 @@
+import { clip } from './output.js';
 import type { AgentEvent, Decision, SessionOrigin } from './events.js';
-import type { Message, ToolSpec, UserBlock } from './provider.js';
+import type { AssistantBlock, Message, ToolSpec, UserBlock } from './provider.js';
 
 type Approval = { decision: Decision; note: string };
 export type Call = {
@@ -86,6 +87,9 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'tool_result':
         call(event.callId).finished = true;
         break;
+      case 'request_rejected':
+        state.contextTokens = Infinity;
+        break;
       case 'turn_ended':
         state.lastTurn = { turnId: event.turnId, status: event.status, reason: event.reason };
         state.turn = null;
@@ -127,12 +131,29 @@ export function buildConversation(events: AgentEvent[], through = Infinity): { s
     if (last?.role === 'user') last.content.push(block);
     else messages.push({ role: 'user', content: [block] });
   };
-  if (segment.summary !== null) pushUser({ type: 'text', text: `Summary of the conversation so far:\n${segment.summary}` });
+  const { summary } = segment;
+  if (summary) pushUser({ type: 'text', text: `Summary of the conversation so far:\n${summary.text}` });
   for (const event of events) {
-    if (event.seq <= segment.coversThrough || event.seq > through) continue;
+    if (event.seq <= (summary?.through ?? 0) || event.seq > through) continue;
     if (event.kind === 'turn_started') pushUser({ type: 'text', text: `<context>\n${event.context}\n</context>\n\n${event.text}` });
     if (event.kind === 'assistant_message' && event.content.length > 0) messages.push({ role: 'assistant', content: event.content });
     if (event.kind === 'tool_result') pushUser({ type: 'tool_result', tool_use_id: event.callId, content: event.output, is_error: event.status !== 'ok' });
   }
   return { system: segment.system, tools: segment.tools, messages };
+}
+
+function describeBlock(block: AssistantBlock | UserBlock): string[] {
+  if (block.type === 'text') return [String(block.text)];
+  if (block.type === 'tool_use') return [`called ${String(block.name)} with ${JSON.stringify(block.input)}`];
+  if (block.type === 'tool_result') return [`result: ${String(block.content)}`];
+  return [];
+}
+
+export function shortTranscript(messages: Message[], limitBytes: number): string {
+  const entries = messages.flatMap(({ role, content }) => content.flatMap(describeBlock).map((text) => `${role}: ${text}`));
+  const share = Math.floor(limitBytes / Math.max(entries.length, 1));
+  return entries
+    .map((entry) => clip(entry, share))
+    .map((shown, index) => (shown === entries[index] ? shown : `${shown} [cut]`))
+    .join('\n');
 }

@@ -1,5 +1,11 @@
 const PLACEHOLDER = /\{\{secret:([A-Za-z0-9_]+)\}\}/g;
 const MIN_SECRET_LENGTH = 8;
+const FORMS_PER_PATTERN = 16;
+const BREAK = String.raw`(?:\s|\\+[nr])*`;
+const BREAKS = new RegExp(BREAK, 'g');
+const BREAK_AT = /\s|\\+(?:[nr]|$)/y;
+
+type Form = { text: string; wraps: boolean };
 
 function base64Cores(bytes: Buffer, encoding: 'base64' | 'base64url'): string[] {
   return [0, 1, 2].map((offset) => {
@@ -8,37 +14,58 @@ function base64Cores(bytes: Buffer, encoding: 'base64' | 'base64url'): string[] 
   });
 }
 
-function encodings(value: string): string[] {
+function formsOf(value: string): Form[] {
   const bytes = Buffer.from(value);
   const hex = bytes.toString('hex');
-  return [
-    value,
-    JSON.stringify(value).slice(1, -1),
-    encodeURIComponent(value),
-    ...base64Cores(bytes, 'base64'),
-    ...base64Cores(bytes, 'base64url'),
-    hex,
-    hex.toUpperCase(),
-  ];
+  const lines = value.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length >= MIN_SECRET_LENGTH);
+  const plain = [value, ...lines].flatMap((text) => [text, JSON.stringify(text).slice(1, -1), encodeURIComponent(text)]);
+  const encoded = [...base64Cores(bytes, 'base64'), ...base64Cores(bytes, 'base64url'), hex, hex.toUpperCase()];
+  return [...plain.map((text) => ({ text, wraps: false })), ...encoded.map((text) => ({ text, wraps: true }))];
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const patternOf = ({ text, wraps }: Form) => (wraps ? [...text].map(escapeRegExp).join(BREAK) : escapeRegExp(text));
+
+function endsInside(text: string, start: number, form: Form): boolean {
+  let matched = 0;
+  for (let at = start; at < text.length; ) {
+    if (text[at] === form.text[matched]) {
+      matched++;
+      at++;
+      continue;
+    }
+    BREAK_AT.lastIndex = at;
+    const gap = form.wraps && matched > 0 ? BREAK_AT.exec(text) : null;
+    if (!gap) return false;
+    at += gap[0].length;
+  }
+  return matched > 0;
+}
 
 export class Secrets {
   readonly #values: ReadonlyMap<string, string>;
   readonly #nameByForm = new Map<string, string>();
-  readonly #pattern: RegExp | null;
+  readonly #forms: Form[];
+  readonly #patterns: RegExp[];
   readonly longestForm: number;
 
   constructor(injectable: Record<string, string>, redactOnly: Record<string, string> = {}) {
     this.#values = new Map(Object.entries(injectable));
+    const forms: Form[] = [];
     for (const [name, value] of [...Object.entries(injectable), ...Object.entries(redactOnly)]) {
       if (value.length < MIN_SECRET_LENGTH) throw new Error(`secret ${name} is shorter than ${MIN_SECRET_LENGTH} characters, so it cannot be redacted safely`);
-      for (const form of encodings(value)) this.#nameByForm.set(form, name);
+      for (const form of formsOf(value)) {
+        if (this.#nameByForm.has(form.text)) continue;
+        this.#nameByForm.set(form.text, name);
+        forms.push(form);
+      }
     }
-    const forms = [...this.#nameByForm.keys()].sort((a, b) => b.length - a.length);
-    this.#pattern = forms.length > 0 ? new RegExp(forms.map(escapeRegExp).join('|'), 'g') : null;
-    this.longestForm = forms[0]?.length ?? 0;
+    this.#forms = forms.sort((a, b) => b.text.length - a.text.length);
+    this.#patterns = Array.from({ length: Math.ceil(forms.length / FORMS_PER_PATTERN) }, (_, index) => {
+      const group = forms.slice(index * FORMS_PER_PATTERN, (index + 1) * FORMS_PER_PATTERN);
+      return new RegExp(group.map(patternOf).join('|'), 'g');
+    });
+    this.longestForm = 2 * (forms[0]?.text.length ?? 0);
   }
 
   get names(): string[] {
@@ -59,21 +86,21 @@ export class Secrets {
     );
   }
 
-  redact = (text: string): string => (this.#pattern ? text.replace(this.#pattern, (form) => `[redacted:${this.#nameByForm.get(form)}]`) : text);
+  redact = (text: string): string => 
+    this.#patterns.reduce((clean, pattern) => clean.replace(pattern, (match) => `[redacted:${this.#nameOf(match)}]`), text);
 
-  redactDeep<T>(value: T): T {
-    return mapStrings(value, this.redact);
+  #nameOf(match: string): string | undefined {
+    return this.#nameByForm.get(match) ?? this.#nameByForm.get(match.replace(BREAKS, ''));
   }
+
+  redactDeep = <T>(value: T): T => mapStrings(value, this.redact);
 
   redactCut(text: string): string {
     const redacted = this.redact(text);
-    let partial = 0;
-    for (const form of this.#nameByForm.keys()) {
-      for (let length = Math.min(form.length - 1, redacted.length); length > partial; length--) {
-        if (redacted.endsWith(form.slice(0, length))) partial = length;
-      }
+    for (let start = Math.max(0, redacted.length - this.longestForm); start < redacted.length; start++) {
+      if (this.#forms.some((form) => endsInside(redacted, start, form))) return redacted.slice(0, start);
     }
-    return partial > 0 ? redacted.slice(0, -partial) : redacted;
+    return redacted;
   }
 }
 

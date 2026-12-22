@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentEvent, Decision, EventBody, EventLog, SessionOrigin } from './events.js';
+import { isDeepStrictEqual } from 'node:util';
+import type { AgentEvent, Decision, EventBody, EventLog, SessionOrigin, ToolStatus } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
 import { renderMemories, type MemoryStore } from './memory.js';
-import { isToolUse, type AssistantBlock, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
+import { clip } from './output.js';
+import { isToolUse, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
 import type { Secrets } from './secrets.js';
-import { awaitingApproval, buildConversation, fold, nextStep, type Call, type LastTurn, type Step } from './session.js';
-import type { ToolRegistry } from './tools.js';
+import { awaitingApproval, buildConversation, fold, nextStep, shortTranscript, type Call, type LastTurn, type Step } from './session.js';
+import type { ToolOutput, ToolRegistry } from './tools.js';
 
 export type Limits = { maxModelCallsPerTurn: number; compactAtTokens: number; outputLimitBytes: number };
 export type PendingApproval = { sessionId: string; callId: string; tool: string; input: unknown; reason: string };
@@ -22,6 +24,7 @@ export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session';
 export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'unknown_call';
 
 const INTERRUPTED = 'The daemon stopped while this was running, so it may or may not have taken effect. It was not run again. Check the current state before you retry.';
+const NOW_NEEDS_APPROVAL = 'Not run: this tool now needs approval. Call it again to ask for it.';
 const SUMMARIZE =
   'Summarize this conversation so that you can continue it without the original messages. Keep decisions, facts, file names, unfinished work and what the user asked for. Reply with the summary only.';
 
@@ -170,14 +173,18 @@ export class Engine {
       bodies = await work();
     } catch (error) {
       if (this.#stopping.signal.aborted) return;
-      bodies = [{ kind: 'turn_ended', turnId, status: 'failed', reason: `model call failed: ${errorMessage(error)}` }];
+      bodies = [
+        ...(error instanceof RequestRejected ? [{ kind: 'request_rejected' as const, turnId }] : []),
+        { kind: 'turn_ended', turnId, status: 'failed', reason: `model call failed: ${errorMessage(error)}` },
+      ];
     }
     this.#log.append(sessionId, bodies);
   }
 
   async #startSegment(events: AgentEvent[], summarizeThrough: number | null): Promise<EventBody[]> {
-    const summary = summarizeThrough === null ? null : await this.#summarize(events, summarizeThrough);
+    const summary = summarizeThrough === null ? null : { text: await this.#summarize(events, summarizeThrough), through: summarizeThrough };
     const tools = await this.#tools.specs();
+    this.#stopping.signal.throwIfAborted();
     const memories = this.#memory.list();
     return [
       {
@@ -186,18 +193,22 @@ export class Engine {
         tools,
         summary,
         memoryThrough: memories.at(-1)?.id ?? 0,
-        coversThrough: summarizeThrough ?? 0,
       },
     ];
   }
 
   async #summarize(events: AgentEvent[], through: number): Promise<string> {
     const conversation = buildConversation(events, through);
-    const last = conversation.messages.at(-1);
-    const request = { type: 'text' as const, text: SUMMARIZE };
-    if (last?.role === 'user') last.content.push(request);
-    else conversation.messages.push({ role: 'user', content: [request] });
-    const reply = await this.#provider.complete({ ...conversation, allowTools: false }, this.#stopping.signal);
+    const ask = (messages: Message[], text: string) => {
+      const last = messages.at(-1);
+      const request = { type: 'text' as const, text };
+      const asked: Message[] = last?.role === 'user' ? [...messages.slice(0, -1), { role: 'user', content: [...last.content, request] }] : [...messages, { role: 'user', content: [request] }];
+      return this.#provider.complete({ ...conversation, messages: asked, allowTools: false }, this.#stopping.signal);
+    };
+    const reply = await ask(conversation.messages, SUMMARIZE).catch((error: unknown) => {
+      if (!(error instanceof RequestRejected)) throw error;
+      return ask([], `A shortened transcript of the conversation:\n${shortTranscript(conversation.messages, this.#limits.compactAtTokens)}\n\n${SUMMARIZE}`);
+    });
     const text = reply.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
     if (reply.stopReason !== 'end_turn' || text === '') throw new Error(`could not summarize the conversation (${reply.stopDetail})`);
     return text;
@@ -205,7 +216,11 @@ export class Engine {
 
   #recordReply(turnId: string, reply: ModelReply): EventBody[] {
     const calls = reply.stopReason === 'tool_use' ? reply.content.filter(isToolUse) : [];
-    const kept = reply.content.filter((block) => (isToolUse(block) ? calls.length > 0 : block.type !== 'text' || block.text !== ''));
+    const intact = isDeepStrictEqual(this.#secrets.redactDeep(reply.content), reply.content);
+    const kept = reply.content.filter((block) => {
+      if (isToolUse(block)) return calls.length > 0;
+      return block.type === 'text' ? block.text !== '' : intact;
+    });
     const content: AssistantBlock[] = reply.stopReason !== 'refusal' && kept.some((block) => block.type === 'text' || isToolUse(block)) ? kept : [];
     const message: EventBody = { kind: 'assistant_message', turnId, content, stopReason: reply.stopReason, usage: reply.usage, model: reply.model };
     if (calls.length > 0) return [message, ...calls.flatMap((block) => this.#admitCall(turnId, block))];
@@ -237,19 +252,22 @@ export class Engine {
   }
 
   async #runTool(sessionId: string, turnId: string, call: Call): Promise<void> {
+    const tool = this.#tools.find(call.tool);
+    if (call.access === 'safe' && tool?.access === 'needs_approval') {
+      return call.started ? this.#finishCall(sessionId, turnId, call, 'interrupted', INTERRUPTED) : this.#finishCall(sessionId, turnId, call, 'error', NOW_NEEDS_APPROVAL);
+    }
     if (!call.started) this.#log.append(sessionId, [{ kind: 'tool_started', turnId, callId: call.callId }]);
-    let result: { status: 'ok' | 'error'; output: string };
+    let result: ToolOutput;
     try {
-      const tool = this.#tools.find(call.tool);
       if (!tool) throw new Error(`there is no tool named ${call.tool}`);
       result = await tool.run(this.#secrets.inject(call.input), { sessionId, callId: call.callId, signal: this.#stopping.signal });
     } catch (error) {
-      result = { status: 'error', output: this.#secrets.redact(errorMessage(error)).slice(0, this.#limits.outputLimitBytes) };
+      result = { status: 'error', output: clip(this.#secrets.redact(errorMessage(error)), this.#limits.outputLimitBytes) };
     }
     if (!this.#stopping.signal.aborted) this.#finishCall(sessionId, turnId, call, result.status, result.output);
   }
 
-  #finishCall(sessionId: string, turnId: string, call: Call, status: 'ok' | 'error' | 'denied' | 'interrupted', output: string): void {
+  #finishCall(sessionId: string, turnId: string, call: Call, status: ToolStatus, output: string): void {
     this.#log.append(sessionId, [{ kind: 'tool_result', turnId, callId: call.callId, status, output }]);
   }
 }

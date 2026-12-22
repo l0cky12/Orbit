@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it } from 'vitest';
-import type { AgentEvent } from '../src/events.js';
+import type { AgentEvent, EventBody } from '../src/events.js';
 import { call, isAlive, makeHome, Session, shell, spawnDaemon, until, type DaemonProcess, type Home } from './helpers.js';
 
 const APPENDS_IN_ONE_TURN = 19;
@@ -69,18 +70,17 @@ describe.concurrent('a turn with four tool calls, killed at any event', () => {
     expect(lives).toBe(2);
     expect(events.filter((event) => event.kind === 'turn_started')).toHaveLength(1);
     expect(events.at(-1)).toMatchObject({ kind: 'turn_ended', status: 'completed' });
-    const [first, read, remembered, second] = outcomes(events);
-    expect(read).toBe(linesIn(home, 'effects.log') > 0 ? 'ok' : 'error');
-    for (const [status, count] of [
-      [first, linesIn(home, 'effects.log')],
-      [remembered, memories],
-      [second, linesIn(home, 'second.log')],
-    ] as const) {
-      if (status === 'ok') expect(count).toBe(1);
-      else {
+    const crashedAt = JSON.parse(readFileSync(join(home.path, 'crash.json'), 'utf8')) as EventBody[];
+    const running = crashedAt.flatMap((body) => (body.kind === (crash.when === 'after' ? 'tool_started' : 'tool_result') ? [body.callId] : []));
+    const calls = events.flatMap((event) => (event.kind === 'tool_call' ? [event] : []));
+    const effects = [linesIn(home, 'effects.log'), null, memories, linesIn(home, 'second.log')];
+    for (const [index, status] of outcomes(events).entries()) {
+      const effect = effects[index];
+      if (effect === null) expect(status).toBe(linesIn(home, 'effects.log') > 0 ? 'ok' : 'error');
+      else if (running.includes(calls[index]?.callId ?? '')) {
         expect(status).toBe('interrupted');
-        expect(count).toBeLessThanOrEqual(1);
-      }
+        expect(effect).toBeLessThanOrEqual(1);
+      } else expect([status, effect]).toEqual(['ok', 1]);
     }
   });
 

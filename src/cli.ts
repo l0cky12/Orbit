@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { ApiClient } from './client.js';
 import { defaultHome } from './config.js';
 import type { CronJob, CronRun } from './cron.js';
-import type { PendingApproval, SessionView } from './engine.js';
+import type { DecideResult, PendingApproval, SessionView } from './engine.js';
 import type { AgentEvent } from './events.js';
 import { errorMessage } from './logger.js';
 import type { Memory } from './memory.js';
@@ -25,7 +25,12 @@ const USAGE = `Usage: agentctl <command>
 Set AGENTD_HOME to use a daemon home other than ~/.agentd.
 `;
 
-const print = (line: string) => void process.stdout.write(`${line}\n`);
+const UNPRINTABLE = /(?![\n\t])[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+
+const visible = (text: string) =>
+  text.replace(UNPRINTABLE, (character) => Array.from({ length: character.length }, (_, index) => `\\u${character.charCodeAt(index).toString(16).padStart(4, '0')}`).join(''));
+
+const print = (line: string) => void process.stdout.write(`${visible(line)}\n`);
 
 function describe(event: AgentEvent): string | null {
   switch (event.kind) {
@@ -46,6 +51,7 @@ function describe(event: AgentEvent): string | null {
     case 'session_created':
     case 'segment_started':
     case 'tool_started':
+    case 'request_rejected':
       return null;
     default:
       return event satisfies never;
@@ -56,6 +62,8 @@ const sessionPath = (sessionId: string) => `/v1/sessions/${encodeURIComponent(se
 const getSession = (api: ApiClient, sessionId: string) => api.call<SessionView>('GET', sessionPath(sessionId));
 
 async function follow(api: ApiClient, sessionId: string, after: number): Promise<void> {
+  const before = await getSession(api, sessionId);
+  if (before.status !== 'running' && before.lastSeq <= after) return;
   const stop = new AbortController();
   for await (const event of api.events(sessionId, after, stop.signal)) {
     const line = describe(event);
@@ -72,7 +80,8 @@ async function follow(api: ApiClient, sessionId: string, after: number): Promise
 
 async function decide(api: ApiClient, sessionId: string, callId: string, decision: 'approve' | 'deny', note = ''): Promise<void> {
   const { lastSeq } = await getSession(api, sessionId);
-  await api.call('POST', `${sessionPath(sessionId)}/approvals/${encodeURIComponent(callId)}`, { decision, note });
+  const { result } = await api.call<{ result: DecideResult }>('POST', `${sessionPath(sessionId)}/approvals/${encodeURIComponent(callId)}`, { decision, note });
+  if (result === 'already_decided') print(`[already ${decision === 'approve' ? 'approved' : 'denied'}] ${callId}`);
   await follow(api, sessionId, lastSeq);
 }
 
@@ -135,6 +144,6 @@ try {
   if (values.help) process.stdout.write(USAGE);
   else await run(ApiClient.fromHome(defaultHome()), positionals, values.timezone);
 } catch (error) {
-  process.stderr.write(`agentctl: ${errorMessage(error)}\n`);
+  process.stderr.write(`agentctl: ${visible(errorMessage(error))}\n`);
   process.exitCode = 1;
 }

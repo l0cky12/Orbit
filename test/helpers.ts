@@ -119,11 +119,11 @@ export async function spawnDaemon(home: Home, options: { entry?: string; env?: R
   const child = spawn(process.execPath, [options.entry ?? 'dist/main.js'], {
     cwd: root,
     env: { ...process.env, AGENTD_HOME: home.path, ...options.env },
-    stdio: ['ignore', 'inherit', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
   const exited = once(child, 'exit');
   const log: string[] = [];
-  createInterface({ input: child.stderr }).on('line', (line) => log.push(line));
+  for (const input of [child.stdout, child.stderr]) createInterface({ input }).on('line', (line) => log.push(line));
   const kill = async (signal: NodeJS.Signals = 'SIGKILL') => {
     child.kill(signal);
     await exited;
