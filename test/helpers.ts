@@ -1,0 +1,162 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { afterAll } from 'vitest';
+import { ApiClient } from '../src/client.js';
+import { startDaemon } from '../src/daemon.js';
+import type { SessionView } from '../src/engine.js';
+import type { AgentEvent } from '../src/events.js';
+import { FakeProvider } from '../src/fake.js';
+import type { Provider } from '../src/provider.js';
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+export const everythingServer = join(root, 'node_modules/@modelcontextprotocol/server-everything/dist/index.js');
+
+const cleanups: Array<() => Promise<unknown>> = [];
+export const onFileFinished = (cleanup: () => Promise<unknown>) => void cleanups.unshift(cleanup);
+afterAll(async () => {
+  for (const cleanup of cleanups) await cleanup();
+});
+
+export type Home = { path: string; workspace: string; file(name: string): string; read(name: string): string | null };
+
+export function makeHome(config: Record<string, unknown> = {}, secrets: Record<string, string> = {}): Home {
+  const path = realpathSync(mkdtempSync(join(tmpdir(), 'agentd-test-')));
+  writeFileSync(join(path, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, ...config }));
+  writeFileSync(join(path, 'secrets.json'), JSON.stringify(secrets), { mode: 0o600 });
+  onFileFinished(() => rm(path, { recursive: true, force: true }));
+  const workspace = join(path, 'workspace');
+  const file = (name: string) => join(workspace, name);
+  return {
+    path,
+    workspace,
+    file,
+    read: (name) => {
+      try {
+        return readFileSync(file(name), 'utf8');
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+export const call = (tool: string, input: unknown) => `call ${tool} ${JSON.stringify(input)}`;
+export const shell = (script: string, more: Record<string, unknown> = {}) => call('run_command', { program: 'sh', args: ['-c', script], ...more });
+
+export async function until<T>(what: string, probe: () => T | null | undefined | false | Promise<T | null | undefined | false>, timeoutMs = 20_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await probe();
+    if (value) return value;
+    await sleep(20);
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+export class Session {
+  readonly #api: ApiClient;
+  readonly id: string;
+
+  constructor(api: ApiClient, id: string) {
+    this.#api = api;
+    this.id = id;
+  }
+
+  static async create(api: ApiClient): Promise<Session> {
+    return new Session(api, (await api.call<SessionView>('POST', '/v1/sessions', {})).id);
+  }
+
+  view = () => this.#api.call<SessionView>('GET', `/v1/sessions/${this.id}`);
+  events = async () => (await this.#api.call<{ events: AgentEvent[] }>('GET', `/v1/sessions/${this.id}/events`)).events;
+  post = (text: string, turnId?: string) => this.#api.call<{ result: string }>('POST', `/v1/sessions/${this.id}/messages`, { text, ...(turnId ? { turnId } : {}) });
+  decide = (callId: string, decision: 'approve' | 'deny', note = '') =>
+    this.#api.call<{ result: string }>('POST', `/v1/sessions/${this.id}/approvals/${callId}`, { decision, note });
+
+  settled = () =>
+    until('the session to settle', async () => {
+      const view = await this.view();
+      return view.status !== 'running' && view;
+    });
+
+  async send(text: string): Promise<SessionView> {
+    await this.post(text);
+    return this.settled();
+  }
+
+  async decideNext(decision: 'approve' | 'deny', note = ''): Promise<SessionView> {
+    const pending = (await this.settled()).approvals[0];
+    if (!pending) throw new Error('no call is waiting for approval');
+    await this.decide(pending.callId, decision, note);
+    return this.settled();
+  }
+
+  async approveAll(): Promise<SessionView> {
+    let view = await this.settled();
+    while (view.approvals.length > 0) view = await this.decideNext('approve');
+    return view;
+  }
+
+  async results(): Promise<Array<{ status: string; output: string }>> {
+    return (await this.events()).flatMap((event) => (event.kind === 'tool_result' ? [{ status: event.status, output: event.output }] : []));
+  }
+
+  async reply(): Promise<string> {
+    const last = (await this.events()).findLast((event) => event.kind === 'assistant_message');
+    return last?.kind === 'assistant_message' ? last.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join('') : '';
+  }
+}
+
+export type DaemonProcess = { child: ChildProcess; api: ApiClient; log: string[]; exited: Promise<unknown>; kill(signal?: NodeJS.Signals): Promise<void> };
+
+export async function spawnDaemon(home: Home, options: { entry?: string; env?: Record<string, string> } = {}): Promise<DaemonProcess> {
+  const child = spawn(process.execPath, [options.entry ?? 'dist/main.js'], {
+    cwd: root,
+    env: { ...process.env, AGENTD_HOME: home.path, ...options.env },
+    stdio: ['ignore', 'inherit', 'pipe'],
+  });
+  const exited = once(child, 'exit');
+  const log: string[] = [];
+  createInterface({ input: child.stderr }).on('line', (line) => log.push(line));
+  const kill = async (signal: NodeJS.Signals = 'SIGKILL') => {
+    child.kill(signal);
+    await exited;
+  };
+  onFileFinished(() => kill());
+  await until('the daemon to start', () => {
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the daemon exited (${child.signalCode ?? child.exitCode}): ${log.join('\n')}`);
+    return log.some((line) => line.includes('"daemon started"'));
+  });
+  return { child, api: ApiClient.fromHome(home.path), log, exited, kill };
+}
+
+export async function runCli(home: Home, ...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const child = spawn(process.execPath, ['dist/cli.js', ...args], { cwd: root, env: { ...process.env, AGENTD_HOME: home.path } });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+  const [code] = (await once(child, 'close')) as [number];
+  return { code, stdout, stderr };
+}
+
+export function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return !/^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+export async function startInProcess(home: Home, provider: Provider = new FakeProvider()) {
+  const daemon = await startDaemon(home.path, { provider });
+  onFileFinished(() => daemon.stop().catch(() => {}));
+  return { daemon, api: new ApiClient(daemon.url, daemon.token) };
+}
