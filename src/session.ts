@@ -1,0 +1,138 @@
+import type { AgentEvent, Decision, SessionOrigin } from './events.js';
+import type { Message, ToolSpec, UserBlock } from './provider.js';
+
+type Approval = { decision: Decision; note: string };
+export type Call = {
+  callId: string;
+  tool: string;
+  input: unknown;
+  access: 'safe' | 'needs_approval' | 'rejected';
+  approvalReason: string;
+  approval: Approval | null;
+  started: boolean;
+  finished: boolean;
+};
+export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number };
+export type LastTurn = { turnId: string; status: 'completed' | 'failed'; reason: string };
+
+export type SessionState = {
+  title: string;
+  origin: SessionOrigin;
+  turn: Turn | null;
+  lastTurn: LastTurn | null;
+  segmentOpen: boolean;
+  contextTokens: number;
+  memoryThrough: number;
+};
+
+export type Step =
+  | { kind: 'idle' }
+  | { kind: 'wait_for_approval' }
+  | { kind: 'start_segment'; summarizeThrough: number | null }
+  | { kind: 'call_model' }
+  | { kind: 'stop_at_limit' }
+  | { kind: 'run_tool'; call: Call }
+  | { kind: 'record_denial'; call: Call; note: string }
+  | { kind: 'record_interruption'; call: Call };
+
+export function fold(events: AgentEvent[]): SessionState {
+  const state: SessionState = { title: '', origin: { kind: 'chat' }, turn: null, lastTurn: null, segmentOpen: false, contextTokens: 0, memoryThrough: 0 };
+  const call = (callId: string) => {
+    const found = state.turn?.calls.find((candidate) => candidate.callId === callId);
+    if (!found) throw new Error(`event log refers to unknown call ${callId}`);
+    return found;
+  };
+  let previousSeq = 0;
+  for (const event of events) {
+    switch (event.kind) {
+      case 'session_created':
+        state.title = event.title;
+        state.origin = event.origin;
+        break;
+      case 'segment_started':
+        state.segmentOpen = true;
+        state.contextTokens = 0;
+        state.memoryThrough = event.memoryThrough;
+        break;
+      case 'turn_started':
+        state.turn = { turnId: event.turnId, calls: [], modelCalls: 0, precededBy: previousSeq };
+        state.memoryThrough = event.memoryThrough;
+        break;
+      case 'assistant_message':
+        if (state.turn) state.turn.modelCalls++;
+        state.contextTokens = event.usage.contextTokens + event.usage.outputTokens;
+        break;
+      case 'tool_call':
+        state.turn?.calls.push({
+          callId: event.callId,
+          tool: event.tool,
+          input: event.input,
+          access: event.access,
+          approvalReason: '',
+          approval: null,
+          started: false,
+          finished: false,
+        });
+        break;
+      case 'waiting_approval':
+        call(event.callId).approvalReason = event.reason;
+        break;
+      case 'approval_decided':
+        call(event.callId).approval = { decision: event.decision, note: event.note };
+        break;
+      case 'tool_started':
+        call(event.callId).started = true;
+        break;
+      case 'tool_result':
+        call(event.callId).finished = true;
+        break;
+      case 'turn_ended':
+        state.lastTurn = { turnId: event.turnId, status: event.status, reason: event.reason };
+        state.turn = null;
+        break;
+      default:
+        event satisfies never;
+    }
+    previousSeq = event.seq;
+  }
+  return state;
+}
+
+export const awaitingApproval = (turn: Turn | null) =>
+  (turn?.calls ?? []).filter((call) => call.access === 'needs_approval' && call.approval === null && !call.finished);
+
+export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: number; compactAtTokens: number }): Step {
+  const { turn } = state;
+  if (!turn) return { kind: 'idle' };
+  const call = turn.calls.find((candidate) => !candidate.finished);
+  if (call) {
+    if (call.access === 'safe') return { kind: 'run_tool', call };
+    if (call.started) return { kind: 'record_interruption', call };
+    if (call.approval === null) return { kind: 'wait_for_approval' };
+    if (call.approval.decision === 'deny') return { kind: 'record_denial', call, note: call.approval.note };
+    return { kind: 'run_tool', call };
+  }
+  if (turn.modelCalls >= limits.maxModelCallsPerTurn) return { kind: 'stop_at_limit' };
+  if (!state.segmentOpen) return { kind: 'start_segment', summarizeThrough: null };
+  if (turn.modelCalls === 0 && state.contextTokens >= limits.compactAtTokens) return { kind: 'start_segment', summarizeThrough: turn.precededBy };
+  return { kind: 'call_model' };
+}
+
+export function buildConversation(events: AgentEvent[], through = Infinity): { system: string; tools: ToolSpec[]; messages: Message[] } {
+  const segment = events.findLast((event) => event.kind === 'segment_started');
+  if (!segment) throw new Error('session has no segment');
+  const messages: Message[] = [];
+  const pushUser = (block: UserBlock) => {
+    const last = messages.at(-1);
+    if (last?.role === 'user') last.content.push(block);
+    else messages.push({ role: 'user', content: [block] });
+  };
+  if (segment.summary !== null) pushUser({ type: 'text', text: `Summary of the conversation so far:\n${segment.summary}` });
+  for (const event of events) {
+    if (event.seq <= segment.coversThrough || event.seq > through) continue;
+    if (event.kind === 'turn_started') pushUser({ type: 'text', text: `<context>\n${event.context}\n</context>\n\n${event.text}` });
+    if (event.kind === 'assistant_message' && event.content.length > 0) messages.push({ role: 'assistant', content: event.content });
+    if (event.kind === 'tool_result') pushUser({ type: 'tool_result', tool_use_id: event.callId, content: event.output, is_error: event.status !== 'ok' });
+  }
+  return { system: segment.system, tools: segment.tools, messages };
+}
