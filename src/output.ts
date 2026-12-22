@@ -1,7 +1,7 @@
 import type { Captured } from './process.js';
 import type { Secrets } from './secrets.js';
 
-export const OUTPUT_CUT = '\n[output cut]';
+const OUTPUT_CUT = '\n[output cut]';
 
 function clip(text: string, limitBytes: number): string {
   const bytes = Buffer.from(text);
@@ -16,8 +16,10 @@ export function cut(text: string, limitBytes: number, mark: string): string {
   return clip(clip(text, Math.max(0, limitBytes - Buffer.byteLength(mark))) + mark, limitBytes);
 }
 
+export const renderText = (text: string, limitBytes: number, secrets: Secrets): string => cut(secrets.redact(text), limitBytes, OUTPUT_CUT);
+
 export function render(captured: Captured, limitBytes: number, secrets: Secrets): string {
   const text = captured.bytes.toString('utf8');
-  const clean = captured.truncated ? secrets.redactCut(text.replace(/\uFFFD+$/, '')) : secrets.redact(text);
-  return cut(captured.truncated ? clean + OUTPUT_CUT : clean, limitBytes, OUTPUT_CUT);
+  if (!captured.truncated) return renderText(text, limitBytes, secrets);
+  return cut(secrets.redactCut(text.replace(/\uFFFD+$/, '')).clean + OUTPUT_CUT, limitBytes, OUTPUT_CUT);
 }

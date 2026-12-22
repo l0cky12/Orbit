@@ -181,7 +181,7 @@ describe.concurrent('the sandbox around a command', () => {
 
 describe.concurrent('commands', () => {
   it('kills everything a command started when it times out, including children in their own session', async ({ expect }) => {
-    const home = makeHome({ commandTimeoutMs: 700 });
+    const home = makeHome({ commandTimeoutMs: 3_000 });
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     const nap = uniqueNap();
@@ -190,7 +190,7 @@ describe.concurrent('commands', () => {
     const finished = session.approveAll();
     await until('both children to start', () => processesNaming(`sleep\0${nap}`).length === 2);
     await finished;
-    expect((await session.results())[0]).toMatchObject({ status: 'error', output: expect.stringMatching(/^killed after 700 ms/) });
+    expect((await session.results())[0]).toMatchObject({ status: 'error', output: expect.stringMatching(/^killed after 3000 ms/) });
     await until('the children to be gone', () => processesNaming(nap).length === 0, 3_000);
   });
 
@@ -199,8 +199,12 @@ describe.concurrent('commands', () => {
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     const nap = uniqueNap();
-    await session.post(shell(`sleep ${nap} & env -i setsid sleep ${nap} & sleep 0.3`));
-    await session.approveAll();
+    await session.post(shell(`sleep ${nap} & env -i setsid sleep ${nap} & until [ -e go ]; do sleep 0.05; done`));
+    await session.settled();
+    const finished = session.approveAll();
+    await until('both children to start', () => processesNaming(`sleep\0${nap}`).length === 2);
+    writeFileSync(home.file('go'), '');
+    await finished;
     expect((await session.results())[0]).toMatchObject({ status: 'ok' });
     await until('the children to be gone', () => processesNaming(nap).length === 0, 3_000);
   });

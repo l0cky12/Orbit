@@ -212,14 +212,25 @@ describe.concurrent('secret redaction', () => {
     const home = makeHome({ mcpServers: { noisy: { command: process.execPath, args: ['-e', script], timeoutMs: 1_000 } } }, { DEMO: SECRET });
     const { api, log } = await spawnDaemon(home);
     await (await Session.create(api)).send('hello');
-    const written = await until('the error output to be logged', () => {
-      const lines = log.filter((line) => line.includes('wrote to stderr'));
-      return lines.length > 0 && lines.join('\n');
+    const written = await until('all the error output to be logged', () => {
+      const text = log.filter((line) => line.includes('wrote to stderr')).join('\n');
+      return text.includes('END') && text;
     });
     expect(written).toContain('[redacted:DEMO]');
     for (const part of wrapped.split('\n').filter((line) => line.length > 3)) expect(log.join('\n')).not.toContain(part);
-    expect(log.join('\n')).not.toContain('END');
-    expect(written.length).toBeLessThan(40_000);
+  });
+
+  it('hides a secret in a long error output wherever the log splits it', async ({ expect }) => {
+    const parts = ['x'.repeat(2_000) + SECRET.slice(0, 10), `${SECRET.slice(10)}END`];
+    const script = `const [first, second] = ${JSON.stringify(parts)}; process.stderr.write(first); setTimeout(() => process.stderr.write(second), 50); setTimeout(() => {}, 60000)`;
+    const home = makeHome({ outputLimitBytes: 1_000, mcpServers: { noisy: { command: process.execPath, args: ['-e', script], timeoutMs: 1_000 } } }, { DEMO: SECRET });
+    const { api, log } = await spawnDaemon(home);
+    await (await Session.create(api)).send('hello');
+    const records = await until('all the error output to be logged', () => {
+      const lines = log.filter((line) => line.includes('wrote to stderr'));
+      return lines.join('').includes('END') && lines;
+    });
+    expect(records.map((line) => String(JSON.parse(line).text))).toEqual(['x'.repeat(2_000), '[redacted:DEMO]END']);
   });
 
   it('keeps the daemon credentials out of the environment of a command', async ({ expect }) => {

@@ -3,10 +3,10 @@ import { isDeepStrictEqual } from 'node:util';
 import type { AgentEvent, Decision, EventBody, EventLog, SessionOrigin, ToolStatus } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
 import { renderMemories, type MemoryStore } from './memory.js';
-import { cut, OUTPUT_CUT } from './output.js';
+import { renderText } from './output.js';
 import { isToolUse, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
 import type { Secrets } from './secrets.js';
-import { awaitingApproval, buildConversation, fold, nextStep, shortTranscript, type Call, type LastTurn, type Step } from './session.js';
+import { awaitingApproval, buildConversation, fold, nextStep, shortTranscript, type Call, type LastTurn, type SessionState, type Step } from './session.js';
 import type { ToolOutput, ToolRegistry } from './tools.js';
 
 export type Limits = { maxModelCallsPerTurn: number; compactAtTokens: number; outputLimitBytes: number };
@@ -25,7 +25,7 @@ export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'unknown
 
 const INTERRUPTED = 'The daemon stopped while this was running, so it may or may not have taken effect. It was not run again. Check the current state before you retry.';
 const NOW_NEEDS_APPROVAL = 'Not run: this tool now needs approval. Call it again to ask for it.';
-const SMALLEST_TRANSCRIPT_BYTES = 4_000;
+const STOP_SHORTENING_BELOW_BYTES = 4_000;
 const SUMMARIZE =
   'Summarize this conversation so that you can continue it without the original messages. Keep decisions, facts, file names, unfinished work and what the user asked for. Reply with the summary only.';
 
@@ -92,7 +92,7 @@ export class Engine {
       if (events.some((event) => event.kind === 'turn_started' && event.turnId === turnId)) return 'duplicate';
       const state = fold(events);
       if (state.turn) return 'busy';
-      const added = state.segmentOpen ? this.#memory.list(state.memoryThrough) : [];
+      const added = state.segmentTools ? this.#memory.list(state.memoryThrough) : [];
       const context = [`Current time: ${new Date().toString()}`, ...(added.length > 0 ? [`Facts saved since this conversation started:\n${renderMemories(added)}`] : [])].join('\n');
       this.#log.append(sessionId, [{ kind: 'turn_started', turnId, text, context, memoryThrough: added.at(-1)?.id ?? state.memoryThrough }]);
       return 'started';
@@ -120,7 +120,7 @@ export class Engine {
     const last = events.at(-1);
     if (!last) return null;
     const state = fold(events);
-    const step = nextStep(state, this.#limits).kind;
+    const step = this.#nextStep(state).kind;
     return {
       id: sessionId,
       title: state.title,
@@ -136,6 +136,10 @@ export class Engine {
     return this.#log.sessionsWithOpenTurn().flatMap((sessionId) => this.view(sessionId)?.approvals ?? []);
   }
 
+  #nextStep(state: SessionState): Step {
+    return nextStep(state, this.#limits, (name) => this.#tools.find(name) !== null);
+  }
+
   #kick(sessionId: string): void {
     if (this.#stopping.signal.aborted || this.#running.has(sessionId)) return;
     this.#running.set(sessionId, Promise.resolve().then(() => this.#advance(sessionId)));
@@ -146,7 +150,7 @@ export class Engine {
       while (!this.#stopping.signal.aborted) {
         const events = this.#log.read(sessionId);
         const state = fold(events);
-        const step = nextStep(state, this.#limits);
+        const step = this.#nextStep(state);
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;
         await this.#perform(sessionId, state.turn.turnId, events, step);
       }
@@ -218,7 +222,7 @@ export class Engine {
     };
     const askShortened = (limitBytes: number): Promise<ModelReply> =>
       ask([], `A shortened transcript of the conversation:\n${shortTranscript(conversation.messages, limitBytes)}\n\n${SUMMARIZE}`).catch((error: unknown) => {
-        if (!(error instanceof RequestRejected) || limitBytes < SMALLEST_TRANSCRIPT_BYTES) throw error;
+        if (!(error instanceof RequestRejected) || limitBytes < STOP_SHORTENING_BELOW_BYTES) throw error;
         return askShortened(Math.floor(limitBytes / 4));
       });
     const reply = await ask(conversation.messages, SUMMARIZE).catch((error: unknown) => {
@@ -279,7 +283,7 @@ export class Engine {
       if (!tool) throw new Error(`there is no tool named ${call.tool}`);
       result = await tool.run(this.#secrets.inject(call.input), { sessionId, callId: call.callId, signal: this.#stopping.signal });
     } catch (error) {
-      result = { status: 'error', output: cut(this.#secrets.redact(errorMessage(error)), this.#limits.outputLimitBytes, OUTPUT_CUT) };
+      result = { status: 'error', output: renderText(errorMessage(error), this.#limits.outputLimitBytes, this.#secrets) };
     }
     if (!this.#stopping.signal.aborted) this.#finishCall(sessionId, turnId, call, result.status, result.output);
   }

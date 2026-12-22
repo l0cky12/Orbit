@@ -76,7 +76,7 @@ function capture(stream: Readable, limit: number): () => Captured {
   return () => ({ bytes: Buffer.concat(chunks), truncated });
 }
 
-export function runCommand(command: Command): Promise<CommandResult> {
+export async function runCommand(command: Command): Promise<CommandResult> {
   const options = sandboxOptions(command);
   return new Promise((resolve, reject) => {
     const child = spawn('bwrap', ['--args', '3', '--', command.program, ...command.args], {

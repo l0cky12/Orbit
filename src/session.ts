@@ -21,7 +21,7 @@ export type SessionState = {
   origin: SessionOrigin;
   turn: Turn | null;
   lastTurn: LastTurn | null;
-  segmentOpen: boolean;
+  segmentTools: string[] | null;
   contextTokens: number;
   memoryThrough: number;
 };
@@ -37,7 +37,7 @@ export type Step =
   | { kind: 'record_interruption'; call: Call };
 
 export function fold(events: AgentEvent[]): SessionState {
-  const state: SessionState = { title: '', origin: { kind: 'chat' }, turn: null, lastTurn: null, segmentOpen: false, contextTokens: 0, memoryThrough: 0 };
+  const state: SessionState = { title: '', origin: { kind: 'chat' }, turn: null, lastTurn: null, segmentTools: null, contextTokens: 0, memoryThrough: 0 };
   const call = (callId: string) => {
     const found = state.turn?.calls.find((candidate) => candidate.callId === callId);
     if (!found) throw new Error(`event log refers to unknown call ${callId}`);
@@ -51,7 +51,7 @@ export function fold(events: AgentEvent[]): SessionState {
         state.origin = event.origin;
         break;
       case 'segment_started':
-        state.segmentOpen = true;
+        state.segmentTools = event.tools.map((tool) => tool.name);
         state.contextTokens = 0;
         state.memoryThrough = event.memoryThrough;
         break;
@@ -105,8 +105,8 @@ export function fold(events: AgentEvent[]): SessionState {
 export const awaitingApproval = (turn: Turn | null) =>
   (turn?.calls ?? []).filter((call) => call.access === 'needs_approval' && call.approval === null && !call.finished);
 
-export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: number; compactAtTokens: number }): Step {
-  const { turn } = state;
+export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: number; compactAtTokens: number }, toolExists: (name: string) => boolean): Step {
+  const { turn, segmentTools } = state;
   if (!turn) return { kind: 'idle' };
   const call = turn.calls.find((candidate) => !candidate.finished);
   if (call) {
@@ -117,8 +117,9 @@ export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: nu
     return { kind: 'run_tool', call };
   }
   if (turn.modelCalls >= limits.maxModelCallsPerTurn) return { kind: 'stop_at_limit' };
-  if (!state.segmentOpen) return { kind: 'start_segment', summarizeThrough: null };
-  if (turn.modelCalls === 0 && state.contextTokens >= limits.compactAtTokens) return { kind: 'start_segment', summarizeThrough: turn.precededBy };
+  if (!segmentTools) return { kind: 'start_segment', summarizeThrough: null };
+  const outdated = state.contextTokens >= limits.compactAtTokens || !segmentTools.every(toolExists);
+  if (turn.modelCalls === 0 && outdated) return { kind: 'start_segment', summarizeThrough: state.lastTurn ? turn.precededBy : null };
   return { kind: 'call_model' };
 }
 

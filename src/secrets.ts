@@ -95,12 +95,12 @@ export class Secrets {
 
   redactDeep = <T>(value: T): T => mapStrings(value, this.redact);
 
-  redactCut(text: string): string {
+  redactCut(text: string): { clean: string; unfinished: string } {
     const redacted = this.redact(text);
     for (let start = Math.max(0, redacted.length - this.longestForm); start < redacted.length; start++) {
-      if (this.#forms.some((form) => endsInside(redacted, start, form))) return redacted.slice(0, start);
+      if (this.#forms.some((form) => endsInside(redacted, start, form))) return { clean: redacted.slice(0, start), unfinished: redacted.slice(start) };
     }
-    return redacted;
+    return { clean: redacted, unfinished: '' };
   }
 }
 

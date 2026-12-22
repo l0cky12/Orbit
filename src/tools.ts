@@ -68,7 +68,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
   const show = (captured: Captured) => render(captured, config.outputLimitBytes, secrets);
   const path = z.string().min(1).describe('Path relative to the workspace');
 
-  const tools = [
+  return [
     defineTool({
       name: 'read_file',
       description: `Read a text file in the workspace. Returns at most ${config.outputLimitBytes} bytes.`,
@@ -100,41 +100,45 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
         return { status: 'ok', output: `wrote ${Buffer.byteLength(input.content)} bytes to ${input.path}` };
       },
     }),
-    defineTool({
-      name: 'run_command',
-      description: `Run one program in the workspace. There is no shell: pass each argument separately. The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp. It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
-      schema: z.strictObject({
-        program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
-        args: z.array(z.string()).default([]),
-        cwd: path.default('.'),
-        env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).default({}).describe('Extra environment variables. Pass secrets here.'),
-        timeoutMs: z.number().int().positive().max(config.commandTimeoutMs).default(config.commandTimeoutMs),
-      }),
-      access: 'needs_approval',
-      approvalReason: 'runs a program',
-      check: (input) => checkCommand(workspace, input),
-      run: async (input, context) => {
-        const { cwd, program } = checkCommand(workspace, input);
-        const result = await runCommand({
-          program,
-          args: input.args,
-          cwd,
-          env: { PATH: process.env.PATH ?? ['/usr/bin', '/bin'].join(delimiter), HOME: workspace.root, LANG: 'C.UTF-8', ...input.env },
-          home: config.home,
-          workspace: workspace.root,
-          timeoutMs: input.timeoutMs,
-          captureBytes,
-          signal: context.signal,
-        });
-        const { outcome } = result;
-        const summary =
-          outcome.kind === 'exited' ? `exit code ${outcome.code}` : outcome.kind === 'timed_out' ? `killed after ${input.timeoutMs} ms` : `killed by ${outcome.signal}`;
-        return {
-          status: outcome.kind === 'exited' && outcome.code === 0 ? 'ok' : 'error',
-          output: `${summary}\nstdout:\n${show(result.stdout)}\nstderr:\n${show(result.stderr)}`,
-        };
-      },
-    }),
+    ...(canRunCommands
+      ? [
+        defineTool({
+          name: 'run_command',
+          description: `Run one program in the workspace. There is no shell: pass each argument separately. The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp. It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
+          schema: z.strictObject({
+            program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
+            args: z.array(z.string()).default([]),
+            cwd: path.default('.'),
+            env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).default({}).describe('Extra environment variables. Pass secrets here.'),
+            timeoutMs: z.number().int().positive().max(config.commandTimeoutMs).default(config.commandTimeoutMs),
+          }),
+          access: 'needs_approval',
+          approvalReason: 'runs a program',
+          check: (input) => checkCommand(workspace, input),
+          run: async (input, context) => {
+            const { cwd, program } = checkCommand(workspace, input);
+            const result = await runCommand({
+              program,
+              args: input.args,
+              cwd,
+              env: { PATH: process.env.PATH ?? ['/usr/bin', '/bin'].join(delimiter), HOME: workspace.root, LANG: 'C.UTF-8', ...input.env },
+              home: config.home,
+              workspace: workspace.root,
+              timeoutMs: input.timeoutMs,
+              captureBytes,
+              signal: context.signal,
+            });
+            const { outcome } = result;
+            const summary =
+              outcome.kind === 'exited' ? `exit code ${outcome.code}` : outcome.kind === 'timed_out' ? `killed after ${input.timeoutMs} ms` : `killed by ${outcome.signal}`;
+            return {
+              status: outcome.kind === 'exited' && outcome.code === 0 ? 'ok' : 'error',
+              output: `${summary}\nstdout:\n${show(result.stdout)}\nstderr:\n${show(result.stderr)}`,
+            };
+          },
+        }),
+        ]
+      : []),
     defineTool({
       name: 'remember',
       description: 'Save one short fact about the user or their work. It is shown to you in every later session.',
@@ -147,7 +151,6 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       },
     }),
   ];
-  return tools.filter((tool) => canRunCommands || tool.spec.name !== 'run_command');
 }
 
 function checkCommand(workspace: Workspace, input: { program: string; cwd: string }) {

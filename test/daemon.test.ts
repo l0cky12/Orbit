@@ -15,14 +15,34 @@ const SILENT_SERVER = `
     if (method === 'tools/list') require('node:fs').writeFileSync('asked', '');
   });
 `;
+const ENDLESS_SERVER = `
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id, method, params } = JSON.parse(line);
+    const result = method === 'initialize'
+      ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'endless', version: '1' } }
+      : { tools: [], nextCursor: 'again' };
+    if (id !== undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+  });
+`;
 const COUNT_SERVER = `
   require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
     const { id, method, params } = JSON.parse(line);
     const inputSchema = { type: 'object' };
     const outputSchema = { type: 'object', properties: { count: { type: 'integer' } }, required: ['count'] };
+    const report = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: { at: { type: 'string', format: 'date-time' }, pair: { type: 'array', prefixItems: [{ type: 'string' }, { type: 'integer' }], items: false } },
+    };
+    const last = [
+      { name: 'count', inputSchema, outputSchema },
+      { name: 'report', inputSchema, outputSchema: report },
+      { name: 'unusable', inputSchema, outputSchema: { type: 'object', properties: { phone: { type: 'string', pattern: '^[0-9]{3}\\\\-[0-9]{4}$' } } } },
+      { name: 'async', inputSchema, outputSchema: { ...outputSchema, $async: true } },
+    ];
     const results = {
       initialize: () => ({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'count', version: '1' } }),
-      'tools/list': () => (params?.cursor ? { tools: [{ name: 'count', inputSchema, outputSchema }] } : { tools: [{ name: 'other', inputSchema, outputSchema: { type: 'object' } }], nextCursor: 'two' }),
+      'tools/list': () => (params?.cursor ? { tools: last } : { tools: [{ name: 'other', inputSchema, outputSchema: { type: 'object' } }], nextCursor: 'two' }),
       'tools/call': () => ({ content: [{ type: 'text', text: 'counted' }], ...params.arguments }),
     };
     if (id !== undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id, result: results[method]() }));
@@ -222,6 +242,9 @@ it('works without run_command when bubblewrap is missing', async ({ expect }) =>
   expect(approved).toEqual({ status: 'error', output: expect.stringContaining('there is no tool named run_command') });
   expect(asked).toEqual({ status: 'error', output: expect.stringContaining('there is no tool named run_command') });
   expect(listed?.status).toBe('ok');
+  const segments = (await resumed.events()).filter((event) => event.kind === 'segment_started');
+  expect(segments.map((segment) => segment.tools.some((tool) => tool.name === 'run_command'))).toEqual([true, false]);
+  expect(segments[1]?.summary).not.toBeNull();
   expect(home.read('ran')).toBeNull();
 });
 
@@ -245,16 +268,20 @@ describe.concurrent('MCP servers', () => {
   });
 
   it('works without a server that does not start, and leaves no process behind', async ({ expect }) => {
+    const warnings: string[] = [];
+    process.on('warning', (warning) => warnings.push(warning.name));
     const provider = new FakeProvider();
+    const endless = { command: process.execPath, args: ['-e', ENDLESS_SERVER] };
     const mute = { command: 'sleep', args: ['300'], timeoutMs: 500 };
-    const home = makeHome({ mcpServers: { missing: { command: 'no-such-program' }, mute, everything } });
+    const home = makeHome({ mcpServers: { missing: { command: 'no-such-program' }, mute, endless, everything } });
     const { api } = await startInProcess(home, provider);
     const session = await Session.create(api);
     expect((await session.send('hello')).lastTurn).toMatchObject({ status: 'completed' });
     const names = provider.requests[0]?.tools.map((tool) => tool.name) ?? [];
     expect(names).toContain('mcp__everything__echo');
     expect(names.some((name) => name.startsWith('mcp__mute') || name.startsWith('mcp__missing'))).toBe(false);
-    await until('the mute server to be gone', () => mcpProcesses(home).length === 1, 5_000);
+    await until('the mute server to be gone', () => mcpProcesses(home).length === 2, 5_000);
+    expect(warnings).not.toContain('MaxListenersExceededWarning');
   });
 });
 
@@ -268,8 +295,25 @@ it('checks an MCP result against the output schema, also after a restart', async
   const { api } = await startInProcess(home);
   const session = new Session(api, id);
   await session.approveAll();
-  const mismatch = { status: 'error', output: expect.stringMatching(/^The tool ran, but its result does not match its output schema: /) };
+  const mismatch = { status: 'error', output: expect.stringMatching(/^The tool ran, but its result does not match its output schema: .+\ncounted$/) };
   expect(await session.results()).toEqual([mismatch, mismatch, { status: 'ok', output: 'counted' }, { status: 'error', output: 'counted' }]);
+});
+
+it('accepts MCP results that follow the 2020-12 schema rules', async ({ expect }) => {
+  const home = makeHome({ mcpServers: { stub: { command: process.execPath, args: ['-e', COUNT_SERVER] } } });
+  const { api } = await startInProcess(home);
+  const session = await Session.create(api);
+  const calls: [string, unknown][] = [
+    ['report', { at: '2026-01-02T03:04:05', pair: ['a', 1] }],
+    ['report', { pair: ['a', 'b'] }],
+    ['report', { pair: ['a', 1, 2] }],
+    ['unusable', { phone: 'none' }],
+    ['async', { count: 1 }],
+    ['async', { count: 'one' }],
+  ];
+  await session.send(calls.map(([tool, structuredContent]) => call(`mcp__stub__${tool}`, { structuredContent })).join('\n'));
+  await session.approveAll();
+  expect((await session.results()).map((result) => result.status)).toEqual(['ok', 'error', 'error', 'ok', 'ok', 'error']);
 });
 
 it('stops at once while an MCP server keeps it waiting for a tool list', async ({ expect }) => {

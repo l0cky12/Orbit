@@ -24,7 +24,8 @@ export class FakeProvider implements Provider {
 
     const start = request.messages.findLastIndex((message) => message.role === 'user' && textOf(message) !== '');
     const turn = request.messages.slice(Math.max(start, 0));
-    const prompt = turn[0] ? textOf(turn[0]) : '';
+    const asked = turn[0]?.content.findLast((block) => block.type === 'text');
+    const prompt = String(asked?.text ?? '');
     const results = turn.slice(1).flatMap((message) => (message.role === 'user' ? message.content.flatMap((block) => (block.type === 'tool_result' ? [block.content] : [])) : []));
     const scripted = [prompt, ...results].flatMap((text) => [...text.matchAll(CALL_LINE)]);
     const issued = turn.flatMap((message) => (message.role === 'assistant' ? message.content.filter(isToolUse) : [])).length;
