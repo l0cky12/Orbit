@@ -86,7 +86,7 @@ export class Secrets {
     );
   }
 
-  redact = (text: string): string => 
+  redact = (text: string): string =>
     this.#patterns.reduce((clean, pattern) => clean.replace(pattern, (match) => `[redacted:${this.#nameOf(match)}]`), text);
 
   #nameOf(match: string): string | undefined {
