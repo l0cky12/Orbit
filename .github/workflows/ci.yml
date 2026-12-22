@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,10 +22,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - name: Get bubblewrap for Ubuntu 22.04, because installing it needs sudo
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bubblewrap.deb" http://archive.ubuntu.com/ubuntu/pool/main/b/bubblewrap/bubblewrap_0.6.1-1_amd64.deb
-          echo "3f4f3f862a9b5ee774571fa1c0ef7c4b21a4f457f3acf5a149ade0345305d032  $RUNNER_TEMP/bubblewrap.deb" | sha256sum --check
-          dpkg -x "$RUNNER_TEMP/bubblewrap.deb" "$RUNNER_TEMP/bubblewrap"
-          echo "$RUNNER_TEMP/bubblewrap/usr/bin" >> "$GITHUB_PATH"
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends bubblewrap
       - run: npm test
