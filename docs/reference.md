@@ -27,7 +27,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores, estimated as four characters for each token. |
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
-| `outputLimitBytes` | `32768` | The most output one tool returns. For a command, the limit applies to stdout and stderr separately. |
+| `outputLimitBytes` | `32768` | The most output one tool returns, in bytes. For a command, the limit applies to stdout and stderr separately. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 
 The provider has two forms:
@@ -159,4 +159,5 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 | `approval_decided` | You approve or deny the call. |
 | `tool_started` | The tool is about to run. |
 | `tool_result` | The tool ends. The status is `ok`, `error`, `denied`, or `interrupted`. |
+| `request_rejected` | The model API rejects a request, for example because the conversation is too long. The next turn starts with a summary. |
 | `turn_ended` | The turn ends. The status is `completed` or `failed`. |

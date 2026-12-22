@@ -41,7 +41,7 @@ The fake provider follows a script in your message, so you can try every feature
 	agentctl send "$session" 'call write_file {"path": "hello.txt", "content": "hi"}'
 	```
 
-	The daemon stops and prints the command that approves the call.
+	`agentctl` prints the command that approves the call, and exits. The daemon waits for your decision.
 
 5. Run the printed `agentctl approve` command.
 

@@ -16,6 +16,7 @@ A crash can leave a call that started and has no result. What happens next depen
 
 - A tool that needs approval is not run again. The daemon records the call as `interrupted`, and tells the model to check the current state.
 - A safe tool is run again, because it only reads. This includes the MCP tools you list in `safeTools`, so list only tools that are safe to repeat.
+  If you take a tool off that list, a call that has not run yet returns an error, and the model has to ask again.
 
 The daemon cannot know whether an interrupted call took effect. It reports that instead of guessing.
 
@@ -31,7 +32,13 @@ Text in a file or in tool output can persuade the model to ask for a write. It c
 
 The daemon puts a secret into the arguments only when the tool runs. The event log keeps the placeholder.
 Before the daemon stores or sends text, it replaces each secret with its name. It also looks for the JSON, URL, base64, and hex forms.
+It finds base64 and hex even when a program wraps them over several lines. In a secret with several lines, it looks for each line of 8 or more characters.
 The daemon's own token, `ANTHROPIC_API_KEY`, and `ANTHROPIC_AUTH_TOKEN` are replaced too.
+
+Claude signs its thinking blocks, and the API rejects a block that has changed. If a reply contains a secret, the daemon leaves the thinking out.
+
+If you add a secret after its value was already stored, the daemon hides it whenever it reads the log, the memory, or the jobs.
+The old text stays in the database file. To remove it, stop the daemon and delete the database, which also deletes your sessions, memory, and jobs.
 
 Three cases get through:
 
@@ -42,12 +49,15 @@ Three cases get through:
 ## What the workspace protects
 
 The file tools cannot leave the workspace. They resolve symbolic links first and then check the real path.
+On Linux they then open each folder from inside the one before it, so a program that swaps a folder for a link cannot redirect them. On other systems that gap remains.
 
 `run_command` is weaker. The daemon checks the working directory, the program path, and each argument that looks like a path.
-It cannot check what the program does after it starts. An approved program can open any file that your user can open, including the daemon's token.
+The check catches mistakes. It is not a boundary, and a program can build a path that the check never sees.
+It also refuses some arguments that only look like a path outside the workspace, such as `awk '/x/ {print}'` or `7 // 2`. Put those in a script file in the workspace.
+The daemon cannot check what the program does after it starts. An approved program can open any file that your user can open, including the daemon's token.
 MCP servers also run as your user, and nothing limits them to the workspace.
 
-Your approval is the protection there. Read a command before you approve it.
+Your approval is the protection there. Read a command before you approve it. `agentctl` prints control characters as codes, so they cannot hide part of a command.
 A stronger limit needs help from the operating system. On Linux that means Landlock, namespaces, or a separate user account.
 Version 1 has none of these.
 
@@ -65,6 +75,8 @@ A deleted fact stays in an open session until its next summary. The same is true
 
 When a conversation reaches `compactAtTokens`, the next turn starts with a summary of it. The events stay in the log.
 The daemon summarizes only between turns, so one very long turn can still outgrow the model's context and fail.
+When the API rejects a request with status 400 or 413, the daemon records `request_rejected`, and the next turn starts with a summary.
+If the conversation is too long even to summarize, the daemon sends a shortened transcript instead. The start of each entry is kept and the rest is cut.
 
 ## Scheduled jobs
 
@@ -75,6 +87,10 @@ If the daemon was off for several slots, it runs only the latest one.
 
 The daemon starts each server when it first needs it.
 If a server dies during a call, the call returns an error and the next call starts a new server. The daemon does not retry, because the tool may already have run.
+
+## When the database is locked
+
+If another program holds a write lock on the database for more than five seconds, a session can stop in the middle of a turn. The log says so, and the session continues when you restart the daemon.
 
 ## Left out of version 1
 
