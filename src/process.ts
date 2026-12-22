@@ -1,14 +1,16 @@
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
-import type { Readable } from 'node:stream';
+import type { Readable, Writable } from 'node:stream';
+import { errorMessage } from './logger.js';
+import { sandboxOptions, type Sandbox } from './sandbox.js';
 
 const MARKER = 'AGENTD_OWNER';
 const PIPE_GRACE_MS = 1_000;
 
 export const ownerEnv = (home: string, owner: string) => ({ [MARKER]: `${home}:${owner}` });
 
-function ownedPids(home: string, owner: string | null): number[] {
-  const isOwned = (variable: string) => (owner === null ? variable.startsWith(`${MARKER}=${home}:`) : variable === `${MARKER}=${home}:${owner}`);
+function ownedPids(home: string): number[] {
+  const isOwned = (variable: string) => variable.startsWith(`${MARKER}=${home}:`);
   let entries: string[];
   try {
     entries = readdirSync('/proc');
@@ -36,10 +38,10 @@ function kill(pid: number) {
   }
 }
 
-export function killOwned(home: string, owner: string | null): number {
+export function killOwned(home: string): number {
   let killed = 0;
   for (let round = 0; round < 10; round++) {
-    const pids = ownedPids(home, owner);
+    const pids = ownedPids(home);
     if (pids.length === 0) break;
     pids.forEach(kill);
     killed += pids.length;
@@ -53,13 +55,9 @@ export type CommandResult = {
   stdout: Captured;
   stderr: Captured;
 };
-export type Command = {
+export type Command = Sandbox & {
   program: string;
   args: string[];
-  cwd: string;
-  env: Record<string, string>;
-  home: string;
-  owner: string;
   timeoutMs: number;
   captureBytes: number;
   signal: AbortSignal;
@@ -79,18 +77,21 @@ function capture(stream: Readable, limit: number): () => Captured {
 }
 
 export function runCommand(command: Command): Promise<CommandResult> {
+  const options = sandboxOptions(command);
   return new Promise((resolve, reject) => {
-    const child = spawn(command.program, command.args, {
-      cwd: command.cwd,
-      env: { ...command.env, ...ownerEnv(command.home, command.owner) },
+    const child = spawn('bwrap', ['--args', '3', '--', command.program, ...command.args], {
+      cwd: '/',
+      env: { PATH: process.env.PATH, ...ownerEnv(command.home, 'command') },
       detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
     });
-    const stdout = capture(child.stdout, command.captureBytes);
-    const stderr = capture(child.stderr, command.captureBytes);
+    const [, outputPipe, errorPipe, optionsPipe] = child.stdio as [null, Readable, Readable, Writable, undefined];
+    optionsPipe.on('error', () => {});
+    optionsPipe.end(options);
+    const stdout = capture(outputPipe, command.captureBytes);
+    const stderr = capture(errorPipe, command.captureBytes);
     const killAll = () => {
       if (child.pid !== undefined) kill(-child.pid);
-      killOwned(command.home, command.owner);
     };
     let timedOut = false;
     const timeout = setTimeout(() => {
@@ -113,8 +114,8 @@ export function runCommand(command: Command): Promise<CommandResult> {
       settle();
       killAll();
       pipeGrace = setTimeout(() => {
-        child.stdout.destroy();
-        child.stderr.destroy();
+        outputPipe.destroy();
+        errorPipe.destroy();
       }, PIPE_GRACE_MS);
     });
     child.on('close', (code, signal) => {
@@ -127,4 +128,24 @@ export function runCommand(command: Command): Promise<CommandResult> {
 function outcomeOf(timedOut: boolean, code: number | null, signal: string | null): CommandResult['outcome'] {
   if (timedOut) return { kind: 'timed_out' };
   return code === null ? { kind: 'killed', signal: signal ?? 'unknown' } : { kind: 'exited', code };
+}
+
+export async function sandboxProblem(home: string, workspace: string): Promise<string | null> {
+  try {
+    const { outcome, stderr } = await runCommand({
+      program: 'true',
+      args: [],
+      cwd: workspace,
+      env: { PATH: '/usr/bin:/bin' },
+      home,
+      workspace,
+      timeoutMs: 10_000,
+      captureBytes: 1_000,
+      signal: new AbortController().signal,
+    });
+    if (outcome.kind === 'exited' && outcome.code === 0) return null;
+    return stderr.bytes.toString().trim() || `the test command ended with ${JSON.stringify(outcome)}`;
+  } catch (error) {
+    return errorMessage(error);
+  }
 }

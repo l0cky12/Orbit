@@ -52,22 +52,33 @@ Four cases get through:
 The file tools cannot leave the workspace. They resolve symbolic links first and then check the real path.
 On Linux they then open each folder from inside the one before it, so a program that swaps a folder for a link cannot redirect them. On other systems that gap remains.
 
-`run_command` is weaker. The daemon checks the working directory, the program path, and each argument that looks like a path.
-The check catches mistakes. It is not a boundary, and a program can build a path that the check never sees.
-It also refuses some arguments that only look like a path outside the workspace, such as `awk '/x/ {print}'` or `7 // 2`. Put those in a script file in the workspace.
-The daemon cannot check what the program does after it starts. An approved program can open any file that your user can open, including the daemon's token.
-MCP servers also run as your user, and nothing limits them to the workspace.
+`run_command` runs each program inside bubblewrap, a small Linux tool that gives a program its own view of the system. The program sees:
 
-Your approval is the protection there. Read a command before you approve it. `agentctl` prints control characters as codes, so they cannot hide part of a command.
-A stronger limit needs help from the operating system. On Linux that means Landlock, namespaces, or a separate user account.
-Version 1 has none of these.
+- The workspace, which it can change.
+- The system programs in `/usr`, and the settings in `/etc` that programs commonly need. Both are read-only.
+- An empty `/tmp`, which is deleted when the command ends.
+- Its own processes, and no others.
+
+Your other files, the daemon's token, and its database do not exist inside.
+Bubblewrap uses the same kernel features that containers use. It needs no image, no background service, and no root access.
+If bubblewrap cannot start, the daemon logs the reason and does not offer `run_command`. The other tools still work.
+
+Some things stay open:
+
+- A command can use the network, and that includes services on your own computer.
+- An MCP server runs as your user, with access to all your files. Bubblewrap does not cover it.
+- An MCP server starts in the workspace. A file that a command leaves there, such as `.npmrc`, can change how that server starts next time.
+- A bug in the Linux kernel could let a program out.
+
+Read a command before you approve it. `agentctl` prints control characters as codes, so they cannot hide part of a command.
 
 ## Commands leave nothing behind
 
-Each command gets its own process group. When it ends or runs out of time, the daemon kills the group.
-A process can leave its group, so the daemon also marks the environment of everything it starts.
-It then kills every process that has the mark. It does this at startup too, which cleans up after a crash.
-The mark needs `/proc`, so it works only on Linux. A program that clears its environment and leaves its group survives.
+When a command ends or runs out of time, the daemon kills its bubblewrap process. The kernel then ends everything the command started.
+The same happens when the daemon itself is killed.
+
+MCP servers run outside bubblewrap, so the daemon marks their environment. It kills every process that has the mark when it stops, and again at startup.
+The mark needs `/proc`, so it works only on Linux. A server process that clears its environment can survive.
 
 ## Memory and summaries
 

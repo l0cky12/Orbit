@@ -1,12 +1,19 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Writable } from 'node:stream';
+import { sandboxOptions } from '../src/sandbox.js';
 import { machine, sleep, summarize, timed } from './stats.js';
 
 type Outcome = { code: number | null; signal: string | null; stdout: string; timedOut: boolean };
 type Runner = { run(command: string, timeoutMs: number): Promise<Outcome>; close(): void };
 
 const env = { PATH: process.env.PATH ?? '', HOME: '/tmp' };
+const home = mkdtempSync(join(tmpdir(), 'agentd-exec-'));
+const workspace = join(home, 'workspace');
+mkdirSync(workspace);
 
 function killGroup(child: ChildProcess) {
   if (child.pid === undefined) return;
@@ -17,14 +24,24 @@ function killGroup(child: ChildProcess) {
   }
 }
 
-function perCall(): Runner {
+function startShell(command: string) {
+  return spawn('bash', ['-c', command], { env, detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+}
+
+function startSandboxedShell(command: string) {
+  const child = spawn('bwrap', ['--args', '3', '--', 'bash', '-c', command], { env, detached: true, stdio: ['ignore', 'pipe', 'ignore', 'pipe'] });
+  (child.stdio[3] as Writable).end(sandboxOptions({ home, workspace, cwd: workspace, env }));
+  return child;
+}
+
+function perCall(start: (command: string) => ChildProcess): Runner {
   return {
     run(command, timeoutMs) {
       return new Promise((resolve) => {
-        const child = spawn('bash', ['-c', command], { env, detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+        const child = start(command);
         let stdout = '';
         let timedOut = false;
-        child.stdout.on('data', (chunk) => (stdout += chunk));
+        child.stdout?.on('data', (chunk) => (stdout += chunk));
         const timer = setTimeout(() => {
           timedOut = true;
           killGroup(child);
@@ -109,7 +126,7 @@ async function exitCodes(make: () => Runner) {
   for (const test of exitCases) {
     const runner = make();
     const got = await runner.run(test.command, 1000);
-    const right = test.expected === 'signal' ? got.signal !== null && !got.timedOut : got.code === test.expected;
+    const right = test.expected === 'signal' ? (got.signal !== null || got.code === 137) && !got.timedOut : got.code === test.expected;
     if (!right) wrong.push(`${test.name}: code=${got.code} signal=${got.signal} timedOut=${got.timedOut}`);
     const after = await runner.run('echo ok', 1000);
     if (after.code !== 0 || after.stdout !== 'ok\n') poisoned.push(test.name);
@@ -139,39 +156,52 @@ async function cleanup(make: () => Runner, wrap: (sleeper: string) => string, ro
 }
 
 const start = machine();
-const spawnRunner = perCall();
-const shellRunner = persistent();
-const latency = { perCall: [] as number[], persistent: [] as number[] };
+const runners = {
+  perCall: () => perCall(startShell),
+  sandboxed: () => perCall(startSandboxedShell),
+  persistent,
+};
+type Side = keyof typeof runners;
+const sides = Object.keys(runners) as Side[];
+
+async function forEachSide<T>(measure: (make: () => Runner) => Promise<T>) {
+  const results: Partial<Record<Side, T>> = {};
+  for (const side of sides) results[side] = await measure(runners[side]);
+  return results;
+}
+
+const open = { perCall: runners.perCall(), sandboxed: runners.sandboxed(), persistent: runners.persistent() };
+const latency: Record<Side, number[]> = { perCall: [], sandboxed: [], persistent: [] };
 let badOutput = 0;
 for (let i = 0; i < 520; i++) {
-  const order = i % 2 ? (['perCall', 'persistent'] as const) : (['persistent', 'perCall'] as const);
-  for (const side of order) {
-    const { ms, value } = await timed(() => (side === 'perCall' ? spawnRunner : shellRunner).run(`echo ${i}`, 5000));
+  for (let turn = 0; turn < sides.length; turn++) {
+    const side = sides[(i + turn) % sides.length] as Side;
+    const { ms, value } = await timed(() => open[side].run(`echo ${i}`, 5000));
     if (value.stdout !== `${i}\n` || value.code !== 0) badOutput++;
     if (i >= 20) latency[side].push(ms);
   }
 }
-shellRunner.close();
+open.persistent.close();
 
 console.log(
   JSON.stringify(
     {
       machine: start,
-      latency: { perCall: summarize(latency.perCall), persistent: summarize(latency.persistent), badOutput },
-      exitCodes: { perCall: await exitCodes(perCall), persistent: await exitCodes(persistent) },
+      latency: {
+        perCall: summarize(latency.perCall),
+        sandboxed: summarize(latency.sandboxed),
+        persistent: summarize(latency.persistent),
+        badOutput,
+      },
+      exitCodes: await forEachSide(exitCodes),
       timeoutCleanup: {
-        background: {
-          perCall: await cleanup(perCall, (t) => `sleep ${t} & sleep ${t}`, 5),
-          persistent: await cleanup(persistent, (t) => `sleep ${t} & sleep ${t}`, 5),
-        },
-        setsid: {
-          perCall: await cleanup(perCall, (t) => `setsid sleep ${t} >/dev/null & sleep ${t}`, 5),
-          persistent: await cleanup(persistent, (t) => `setsid sleep ${t} >/dev/null & sleep ${t}`, 5),
-        },
+        background: await forEachSide((make) => cleanup(make, (t) => `sleep ${t} & sleep ${t}`, 5)),
+        setsid: await forEachSide((make) => cleanup(make, (t) => `setsid sleep ${t} >/dev/null & sleep ${t}`, 5)),
       },
     },
     null,
     2,
   ),
 );
+rmSync(home, { recursive: true });
 process.exit(0);

@@ -229,7 +229,7 @@ describe.concurrent('secret redaction', () => {
     await session.post(shell('env'));
     await session.approveAll();
     const [result] = await session.results();
-    expect(result?.output).toContain('AGENTD_OWNER=');
+    expect(result?.output).toContain('LANG=C.UTF-8');
     expect(result?.output).not.toContain('ANTHROPIC');
   });
 });

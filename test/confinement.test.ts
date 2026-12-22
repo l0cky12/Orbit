@@ -1,11 +1,14 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import { isToolUse, type ModelReply, type ModelRequest } from '../src/provider.js';
 import { Workspace } from '../src/workspace.js';
-import { call, isAlive, makeHome, onFileFinished, Session, shell, startInProcess, until } from './helpers.js';
+import { call, makeHome, onFileFinished, processesNaming, Session, shell, startInProcess, uniqueNap, until, type Home } from './helpers.js';
 
 const SWAP_FOREVER = `
   const { renameSync, symlinkSync, unlinkSync } = require('node:fs');
@@ -25,7 +28,6 @@ describe.concurrent('workspace confinement', () => {
     const outside = mkdtempSync(join(home.path, 'outside-'));
     writeFileSync(join(outside, 'private.txt'), 'private');
     symlinkSync(outside, home.file('linked-dir'));
-    symlinkSync(outside, home.file('linked dir'));
     symlinkSync(join(outside, 'private.txt'), home.file('linked-file'));
     symlinkSync(join(outside, 'missing'), home.file('dangling'));
     mkdirSync(`${home.workspace}-sibling`);
@@ -44,16 +46,6 @@ describe.concurrent('workspace confinement', () => {
       call('run_command', { program: 'ls', cwd: '..' }),
       call('run_command', { program: 'ls', cwd: 'linked-dir' }),
       call('run_command', { program: '../evil.sh' }),
-      call('run_command', { program: 'cat', args: ['/etc/hostname'] }),
-      call('run_command', { program: 'cat', args: ['a/../../token'] }),
-      call('run_command', { program: 'cat', args: ['--file=/etc/hostname'] }),
-      call('run_command', { program: 'cat', args: ['~/.bashrc'] }),
-      call('run_command', { program: 'cat', args: ['linked-file'] }),
-      call('run_command', { program: 'cat', args: ['linked dir/private.txt'] }),
-      call('run_command', { program: 'cat', args: ['--file=linked dir/private.txt'] }),
-      call('run_command', { program: 'cat', args: ['dangling'] }),
-      shell('cat < ../token'),
-      shell('cat "linked dir/private.txt"'),
     ];
     const view = await session.send(escapes.join('\n'));
     expect(view).toMatchObject({ status: 'idle', approvals: [] });
@@ -127,29 +119,90 @@ describe.concurrent('workspace confinement', () => {
   });
 });
 
+describe.concurrent('the sandbox around a command', () => {
+  async function approved(home: Home, ...calls: string[]) {
+    const { daemon, api } = await startInProcess(home);
+    const session = await Session.create(api);
+    await session.post(calls.join('\n'));
+    await session.approveAll();
+    return { daemon, results: await session.results() };
+  }
+
+  it('hides every file outside the workspace, however the command names it', async ({ expect }) => {
+    const home = makeHome({}, { DEMO: 'a-secret-value' });
+    mkdirSync(home.workspace);
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'agentd-outside-')));
+    onFileFinished(() => rm(outside, { recursive: true, force: true }));
+    writeFileSync(join(outside, 'private.txt'), 'private');
+    symlinkSync(outside, home.file('link'));
+    const paths = ['../token', '../secrets.json', '../agentd.sqlite', join(home.path, 'config.json'), join(outside, 'private.txt'), 'link/private.txt', '/etc/shadow', fileURLToPath(import.meta.url)];
+    const cat = (path: string) => call('run_command', { program: 'cat', args: [path] });
+    const { results } = await approved(home, ...paths.map(cat), shell('ls -A ..'));
+    for (const [index, path] of paths.entries()) {
+      expect(existsSync(resolve(home.workspace, path)), path).toBe(true);
+      expect(results[index], path).toEqual({ status: 'error', output: expect.stringMatching(/^exit code 1\nstdout:\n\nstderr:\ncat: .*No such file or directory\n$/) });
+    }
+    expect(results.at(-1)?.output).toBe('exit code 0\nstdout:\nworkspace\n\nstderr:\n');
+  });
+
+  it('writes only to the workspace and a private /tmp', async ({ expect }) => {
+    const home = makeHome();
+    const name = `agentd-write-${uniqueNap()}`;
+    const targets = [`../${name}`, `/${name}`, `/usr/${name}`, `/etc/${name}`, `/var/tmp/${name}`];
+    const { results } = await approved(home, ...targets.map((path) => shell(`echo x > ${path}`)), shell(`echo x > /tmp/${name} && echo x > ${name}`));
+    expect(results.map(({ status }) => status)).toEqual([...targets.map(() => 'error'), 'ok']);
+    for (const path of [...targets, `/tmp/${name}`]) expect(existsSync(resolve(home.workspace, path)), path).toBe(false);
+    expect(home.read(name)).toBe('x\n');
+  });
+
+  it('shows a command no process but its own', async ({ expect }) => {
+    const { results } = await approved(makeHome(), shell(`kill -0 ${process.pid}`), shell('cat /proc/[0-9]*/cmdline | tr "\\0" " "'));
+    expect(results[0]).toMatchObject({ status: 'error', output: expect.stringContaining('No such process') });
+    expect(results[1]?.output).not.toMatch(/node|vitest/);
+  });
+
+  it('gives the environment of a call only to the program inside', async ({ expect }) => {
+    const home = makeHome();
+    const env = { LD_PRELOAD: home.file('evil.so'), LD_DEBUG: 'files', LD_DEBUG_OUTPUT: home.file('loader') };
+    const smuggled = { NAME: `x\0--bind\0/\0/mnt` };
+    const { results } = await approved(home, call('run_command', { program: 'env', env }), call('run_command', { program: 'ls', args: ['/mnt'], env: smuggled }));
+    expect(results[0]?.output).toContain(`LD_PRELOAD=${env.LD_PRELOAD}`);
+    const traces = readdirSync(home.workspace).filter((file) => file.startsWith('loader.'));
+    expect(traces).toHaveLength(1);
+    expect(home.read(traces[0] ?? '')).not.toContain('bwrap');
+    expect(results[1]).toEqual({ status: 'error', output: 'a path or an environment variable contains a null character' });
+  });
+
+  it('passes a path in an argument through unchanged', async ({ expect }) => {
+    const { results } = await approved(makeHome(), call('run_command', { program: 'echo', args: ['~/x', '/etc/hostname', '../up', '--file=/a b'] }));
+    expect(results).toEqual([{ status: 'ok', output: 'exit code 0\nstdout:\n~/x /etc/hostname ../up --file=/a b\n\nstderr:\n' }]);
+  });
+});
+
 describe.concurrent('commands', () => {
   it('kills everything a command started when it times out, including children in their own session', async ({ expect }) => {
     const home = makeHome({ commandTimeoutMs: 700 });
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
-    await session.post(shell('sleep 300 & echo $! > child.pid; setsid sh -c "echo \\$\\$ > escaped.pid; exec sleep 300" & wait'));
-    await session.approveAll();
+    const nap = uniqueNap();
+    await session.post(shell(`sleep ${nap} & env -i setsid sleep ${nap} & wait`));
+    await session.settled();
+    const finished = session.approveAll();
+    await until('both children to start', () => processesNaming(`sleep\0${nap}`).length === 2);
+    await finished;
     expect((await session.results())[0]).toMatchObject({ status: 'error', output: expect.stringMatching(/^killed after 700 ms/) });
-    for (const file of ['child.pid', 'escaped.pid']) {
-      const pid = Number(home.read(file));
-      expect(pid).toBeGreaterThan(1);
-      await until(`${file} to be gone`, () => !isAlive(pid), 3_000);
-    }
+    await until('the children to be gone', () => processesNaming(nap).length === 0, 3_000);
   });
 
   it('kills background children when a command exits', async ({ expect }) => {
     const home = makeHome();
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
-    await session.post(shell('sleep 300 & echo $! > child.pid'));
+    const nap = uniqueNap();
+    await session.post(shell(`sleep ${nap} & env -i setsid sleep ${nap} & sleep 0.3`));
     await session.approveAll();
     expect((await session.results())[0]).toMatchObject({ status: 'ok' });
-    await until('the child to be gone', () => !isAlive(Number(home.read('child.pid'))), 3_000);
+    await until('the children to be gone', () => processesNaming(nap).length === 0, 3_000);
   });
 
   it('caps stdout and stderr separately and keeps the exit code', async ({ expect }) => {
@@ -211,6 +264,6 @@ describe.concurrent('commands', () => {
     const session = await Session.create(api);
     await session.post(call('run_command', { program: 'no-such-program' }));
     expect(await session.approveAll()).toMatchObject({ status: 'idle' });
-    expect((await session.results())[0]).toMatchObject({ status: 'error', output: expect.stringContaining('ENOENT') });
+    expect((await session.results())[0]).toMatchObject({ status: 'error', output: expect.stringContaining('no-such-program: No such file or directory') });
   });
 });

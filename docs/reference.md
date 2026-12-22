@@ -82,7 +82,11 @@ If a value comes back in tool output, the daemon replaces it with `[redacted:NAM
 | `remember` | needs approval | `fact`, up to 500 characters |
 | `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server |
 
-`run_command` starts one program without a shell.
+`run_command` starts one program without a shell, inside bubblewrap.
+The program sees only the workspace, the system programs in `/usr`, some read-only settings from `/etc`, and an empty `/tmp`.
+A program that is installed somewhere else, such as in your home, `/opt`, or `/snap`, is missing there.
+If a signal ends the program, the exit code is 128 plus the signal number.
+The daemon does not offer `run_command` when bubblewrap cannot start.
 
 ## Commands
 

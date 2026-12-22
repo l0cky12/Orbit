@@ -62,13 +62,13 @@ export class ToolRegistry {
   }
 }
 
-export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore }): BuiltInTool[] {
-  const { config, workspace, secrets, memory } = deps;
+export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore; canRunCommands: boolean }): BuiltInTool[] {
+  const { config, workspace, secrets, memory, canRunCommands } = deps;
   const captureBytes = config.outputLimitBytes + secrets.longestForm;
   const show = (captured: Captured) => render(captured, config.outputLimitBytes, secrets);
   const path = z.string().min(1).describe('Path relative to the workspace');
 
-  return [
+  const tools = [
     defineTool({
       name: 'read_file',
       description: `Read a text file in the workspace. Returns at most ${config.outputLimitBytes} bytes.`,
@@ -102,7 +102,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
     }),
     defineTool({
       name: 'run_command',
-      description: `Run one program in the workspace. There is no shell: pass each argument separately. The program gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
+      description: `Run one program in the workspace. There is no shell: pass each argument separately. The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp. It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
       schema: z.strictObject({
         program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
         args: z.array(z.string()).default([]),
@@ -121,7 +121,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
           cwd,
           env: { PATH: process.env.PATH ?? ['/usr/bin', '/bin'].join(delimiter), HOME: workspace.root, LANG: 'C.UTF-8', ...input.env },
           home: config.home,
-          owner: `${context.sessionId}:${context.callId}`,
+          workspace: workspace.root,
           timeoutMs: input.timeoutMs,
           captureBytes,
           signal: context.signal,
@@ -147,10 +147,10 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       },
     }),
   ];
+  return tools.filter((tool) => canRunCommands || tool.spec.name !== 'run_command');
 }
 
-function checkCommand(workspace: Workspace, input: { program: string; args: string[]; cwd: string }) {
+function checkCommand(workspace: Workspace, input: { program: string; cwd: string }) {
   const cwd = workspace.resolve(input.cwd);
-  for (const argument of input.args) workspace.checkArgument(argument, cwd);
   return { cwd, program: input.program.includes('/') ? workspace.resolve(input.program, cwd) : input.program };
 }

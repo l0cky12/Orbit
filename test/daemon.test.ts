@@ -1,10 +1,10 @@
-import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import { isToolUse, RequestRejected, type ModelReply, type ModelRequest } from '../src/provider.js';
 import { shortTranscript } from '../src/session.js';
-import { call, everythingServer, isAlive, makeHome, runCli, Session, shell, spawnDaemon, startInProcess, until } from './helpers.js';
+import { call, everythingServer, makeHome, mcpProcesses, processesNaming, runCli, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
 
 const everything = { command: process.execPath, args: [everythingServer], safeTools: ['echo'] };
 const SILENT_SERVER = `
@@ -28,15 +28,6 @@ const COUNT_SERVER = `
     if (id !== undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id, result: results[method]() }));
   });
 `;
-const mcpPids = (home: string) =>
-  readdirSync('/proc').filter((pid) => {
-    try {
-      return /^\d+$/.test(pid) && readFileSync(`/proc/${pid}/environ`, 'utf8').includes(`AGENTD_OWNER=${home}:mcp:`) && isAlive(Number(pid));
-    } catch {
-      return false;
-    }
-  });
-
 describe.concurrent('daemon', () => {
   it('lets only one daemon use a home', async ({ expect }) => {
     const home = makeHome();
@@ -215,13 +206,32 @@ describe.concurrent('daemon', () => {
   });
 });
 
+it('works without run_command when bubblewrap is missing', async ({ expect }) => {
+  const home = makeHome();
+  const first = await spawnDaemon(home);
+  const session = await Session.create(first.api);
+  await session.send(shell('touch ran'));
+  await first.kill();
+
+  const { api, log } = await spawnDaemon(home, { env: { PATH: '/nonexistent' } });
+  expect(log.join('\n')).toContain('run_command is off, because bubblewrap (bwrap) cannot start');
+  const resumed = new Session(api, session.id);
+  expect(await resumed.decideNext('approve')).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
+  expect(await resumed.send([shell('touch ran'), call('list_files', { path: '.' })].join('\n'))).toMatchObject({ status: 'idle', approvals: [] });
+  const [approved, asked, listed] = await resumed.results();
+  expect(approved).toEqual({ status: 'error', output: expect.stringContaining('there is no tool named run_command') });
+  expect(asked).toEqual({ status: 'error', output: expect.stringContaining('there is no tool named run_command') });
+  expect(listed?.status).toBe('ok');
+  expect(home.read('ran')).toBeNull();
+});
+
 describe.concurrent('MCP servers', () => {
   it('starts a new server after the old one dies', async ({ expect }) => {
     const home = makeHome({ mcpServers: { everything } });
     const { api } = await startInProcess(home);
     const session = await Session.create(api);
     await session.send(call('mcp__everything__echo', { message: 'one' }));
-    const [pid] = mcpPids(home.path);
+    const [pid] = mcpProcesses(home);
     process.kill(Number(pid), 'SIGKILL');
     const echoed = await until('the server to answer again', async () => {
       await session.send(call('mcp__everything__echo', { message: 'two' }));
@@ -231,7 +241,7 @@ describe.concurrent('MCP servers', () => {
       return false;
     });
     expect(echoed.output).toBe('Echo: two');
-    expect(mcpPids(home.path)).not.toContain(pid);
+    expect(mcpProcesses(home)).not.toContain(pid);
   });
 
   it('works without a server that does not start, and leaves no process behind', async ({ expect }) => {
@@ -244,7 +254,7 @@ describe.concurrent('MCP servers', () => {
     const names = provider.requests[0]?.tools.map((tool) => tool.name) ?? [];
     expect(names).toContain('mcp__everything__echo');
     expect(names.some((name) => name.startsWith('mcp__mute') || name.startsWith('mcp__missing'))).toBe(false);
-    await until('the mute server to be gone', () => mcpPids(home.path).length === 1, 5_000);
+    await until('the mute server to be gone', () => mcpProcesses(home).length === 1, 5_000);
   });
 });
 
@@ -271,21 +281,23 @@ it('stops at once while an MCP server keeps it waiting for a tool list', async (
   const started = Date.now();
   await daemon.stop();
   expect(Date.now() - started).toBeLessThan(10_000);
-  expect(mcpPids(home.path)).toEqual([]);
+  expect(mcpProcesses(home)).toEqual([]);
 });
 
 it('kills a running command when it stops', async ({ expect }) => {
   const home = makeHome();
   const { daemon, api } = await startInProcess(home);
   const session = await Session.create(api);
-  await session.post(shell('echo $$ > pid; exec sleep 30'));
+  const nap = uniqueNap();
+  await session.post(shell(`touch started; sleep ${nap}`));
   const [pending] = (await session.settled()).approvals;
   await session.decide(pending?.callId ?? '', 'approve');
-  const pid = Number(await until('the command to start', () => home.read('pid')?.trim()));
+  await until('the command to start', () => home.read('started') !== null);
+  expect(processesNaming(nap)).not.toEqual([]);
   const started = Date.now();
   await daemon.stop();
   expect(Date.now() - started).toBeLessThan(10_000);
-  expect(isAlive(pid)).toBe(false);
+  expect(processesNaming(nap)).toEqual([]);
 });
 
 it('shows characters that could disguise a line as escapes', async ({ expect }) => {

@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -146,14 +146,23 @@ export async function runCli(home: Home, ...args: string[]): Promise<{ code: num
   return { code, stdout, stderr };
 }
 
-export function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return !/^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, 'utf8'));
-  } catch {
-    return false;
-  }
-}
+const processesWhere = (matches: (read: (file: string) => string) => boolean): number[] =>
+  readdirSync('/proc')
+    .filter((entry) => /^\d+$/.test(entry))
+    .map(Number)
+    .filter((pid) => {
+      try {
+        return matches((file) => readFileSync(`/proc/${pid}/${file}`, 'utf8'));
+      } catch {
+        return false;
+      }
+    });
+
+export const processesNaming = (text: string) => processesWhere((read) => read('cmdline').includes(text));
+export const mcpProcesses = (home: Home) => processesWhere((read) => read('environ').includes(`AGENTD_OWNER=${home.path}:mcp:`));
+
+let naps = 0;
+export const uniqueNap = () => `300.${process.pid}${String(naps++).padStart(4, '0')}`;
 
 export async function startInProcess(home: Home, provider: Provider = new FakeProvider()) {
   const daemon = await startDaemon(home.path, { provider });

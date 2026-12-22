@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { AgentEvent, EventBody } from '../src/events.js';
-import { call, isAlive, makeHome, Session, shell, spawnDaemon, until, type DaemonProcess, type Home } from './helpers.js';
+import { call, makeHome, mcpProcesses, processesNaming, Session, shell, spawnDaemon, uniqueNap, until, type DaemonProcess, type Home } from './helpers.js';
 
 const APPENDS_IN_ONE_TURN = 19;
 const PROMPT = [
@@ -101,24 +101,38 @@ describe.concurrent('a turn with four tool calls, killed at any event', () => {
 });
 
 describe.concurrent('a daemon killed from outside', () => {
-  it('does not run a half-finished command again, and kills what it left behind', async ({ expect }) => {
+  it('takes a running command down with it, and does not run it again', async ({ expect }) => {
     const home = makeHome();
     const first = await spawnDaemon(home);
     const session = await Session.create(first.api);
-    await session.send(shell('echo $$ >> pids.log; setsid sleep 300 & sleep 300'));
+    const nap = uniqueNap();
+    await session.send(shell(`echo started >> effects.log; setsid sleep ${nap} & sleep ${nap}`));
     const pending = (await session.view()).approvals[0];
     await session.decide(pending?.callId ?? '', 'approve');
-    const pid = Number(await until('the command to start', () => home.read('pids.log')));
+    await until('the command to start', () => home.read('effects.log'));
+    expect(processesNaming(nap)).not.toEqual([]);
     await first.kill();
-    expect(isAlive(pid)).toBe(true);
+    await until('the command to be gone', () => processesNaming(nap).length === 0, 3_000);
 
     const second = await spawnDaemon(home);
     const resumed = new Session(second.api, session.id);
     expect(await resumed.settled()).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
-    expect(isAlive(pid)).toBe(false);
-    expect(second.log.join('\n')).toContain('killed processes left by an earlier run');
     expect(await resumed.results()).toEqual([{ status: 'interrupted', output: expect.stringContaining('It was not run again') }]);
-    expect(linesIn(home, 'pids.log')).toBe(1);
+    expect(linesIn(home, 'effects.log')).toBe(1);
+  });
+
+  it('leaves an MCP server that ignores its end, and the next daemon kills it', async ({ expect }) => {
+    const stubborn = { command: process.execPath, args: ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1_000)"], timeoutMs: 60_000 };
+    const home = makeHome({ mcpServers: { stubborn } });
+    const first = await spawnDaemon(home);
+    await (await Session.create(first.api)).post('hello');
+    const [left] = await until('the server to start', () => mcpProcesses(home).length > 0 && mcpProcesses(home));
+    await first.kill();
+    expect(mcpProcesses(home)).toEqual([left]);
+
+    const second = await spawnDaemon(home);
+    expect(second.log.join('\n')).toContain('killed processes left by an earlier run');
+    expect(mcpProcesses(home)).not.toContain(left);
   });
 
   it('keeps waiting for an approval it was waiting for, and runs the call once', async ({ expect }) => {

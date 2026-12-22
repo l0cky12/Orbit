@@ -5,8 +5,10 @@ A personal agent daemon that runs on your own computer.
 The daemon keeps sessions in SQLite, runs tools in one workspace directory, asks you before it writes, and wakes up on a schedule.
 It runs as a normal process, without Docker or a virtual machine.
 
-You need Node 20.19 or a later Node 20 release, on Linux.
-macOS is untested. Two of the cleanup steps read `/proc`, which macOS does not have.
+You need Linux, and Node 20.19 or a later Node 20 release.
+To let the agent run commands, you also need [bubblewrap](https://github.com/containers/bubblewrap). Most distributions have it as the package `bubblewrap`.
+Ubuntu 24.04 blocks bubblewrap until an administrator adds an AppArmor profile that allows it.
+Without bubblewrap the daemon still works, but it does not offer `run_command`. macOS is untested.
 
 ## Try it without an API key
 
@@ -102,7 +104,7 @@ npm run typecheck
 npm test
 ```
 
-The tests use the fake provider and local MCP servers. They need no API key.
+The tests use the fake provider and local MCP servers. They need bubblewrap, and no API key.
 
 ## Read more
 

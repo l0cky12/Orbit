@@ -10,7 +10,7 @@ import { createApi, listen } from './http.js';
 import { createLogger, errorMessage } from './logger.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
-import { killOwned } from './process.js';
+import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
 import { Secrets } from './secrets.js';
 import { builtInTools, ToolRegistry } from './tools.js';
@@ -49,7 +49,7 @@ async function start(config: Config, override: { provider?: Provider }, releases
   const token = loadOrCreateToken(config.home);
   const secrets = new Secrets(loadSecrets(config.home), { DAEMON_TOKEN: token, ...apiCredentials() });
   const logger = createLogger(secrets.redactDeep);
-  const orphans = killOwned(config.home, null);
+  const orphans = killOwned(config.home);
   if (orphans > 0) logger.info('killed processes left by an earlier run', { count: orphans });
 
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
@@ -57,7 +57,9 @@ async function start(config: Config, override: { provider?: Provider }, releases
   const log = new EventLog(db, secrets);
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const mcp = new McpServers({ config, secrets, log: logger });
-  const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory }), mcp);
+  const problem = await sandboxProblem(config.home, config.workspace);
+  if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
+  const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, canRunCommands: problem === null }), mcp);
   const engine = new Engine({ log, tools, memory, secrets, provider: override.provider ?? createProvider(config.provider), limits: config, logger });
   const cron = new CronScheduler({
     db,
@@ -95,7 +97,7 @@ async function start(config: Config, override: { provider?: Provider }, releases
       server.close();
       server.closeAllConnections();
       await Promise.all([engine.stop(), mcp.close()]);
-      killOwned(config.home, null);
+      killOwned(config.home);
       release(releases);
       logger.info('daemon stopped');
     },

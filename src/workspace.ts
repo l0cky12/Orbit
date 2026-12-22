@@ -5,8 +5,6 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { isInside } from './config.js';
 import { errorMessage } from './logger.js';
 
-const URL_WITH_HOST = /\b(?!file:)[a-z][a-z0-9+.-]*:\/\/[^\s'"]+/gi;
-const PATH_BREAKS = [/[\s=:,;'"`()<>|&]+/, /['"`]/, /[=:,;]/];
 const DIRECTORY = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
 const hasCode = (error: unknown, code: string) => error instanceof Error && 'code' in error && error.code === code;
@@ -39,17 +37,6 @@ export class Workspace {
     }
     if (!isInside(this.root, canonical)) throw new Error(`${path} is outside the workspace`);
     return canonical;
-  }
-
-  checkArgument(argument: string, cwd: string): void {
-    const text = argument.replace(URL_WITH_HOST, ' ');
-    const pieces = PATH_BREAKS.flatMap((separator) => text.split(separator)).map((piece) => piece.trim());
-    for (const piece of new Set([...pieces, argument])) {
-      if (piece === '' || piece === '/dev/null') continue;
-      if (piece.startsWith('~')) throw new Error(`${piece} is outside the workspace`);
-      const parts = piece.split('/');
-      if (parts[0] === '' || parts.includes('..') || exists(join(cwd, parts[0] ?? ''))) this.resolve(piece, cwd);
-    }
   }
 
   async read(path: string, limit: number): Promise<{ bytes: Buffer; truncated: boolean }> {
