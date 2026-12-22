@@ -27,7 +27,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores, estimated as four characters for each token. |
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
-| `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. |
+| `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon itself do not count. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 
 The provider has two forms:
@@ -83,7 +83,7 @@ If a value comes back in tool output, the daemon replaces it with `[redacted:NAM
 | `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server |
 
 `run_command` starts one program without a shell, inside bubblewrap.
-The program sees only the workspace, the system programs in `/usr`, some read-only settings from `/etc`, and an empty `/tmp`.
+The program sees only the workspace, the system programs in `/usr`, some read-only settings from `/etc`, and an empty `/tmp`. A program that keeps its settings elsewhere in `/etc`, such as Java on Debian, can fail.
 A program that is installed somewhere else, such as in your home, `/opt`, or `/snap`, is missing there.
 If a signal ends the program, the exit code is 128 plus the signal number.
 The daemon does not offer `run_command` when bubblewrap cannot start.

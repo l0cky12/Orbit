@@ -77,13 +77,13 @@ Read a command before you approve it. `agentctl` prints control characters as co
 When a command ends or runs out of time, the daemon kills its bubblewrap process. The kernel then ends everything the command started.
 The same happens when the daemon itself is killed.
 
-MCP servers run outside bubblewrap, so the daemon marks their environment. It kills every process that has the mark when it stops, and again at startup.
+The daemon also marks the environment of every command and MCP server. It kills every process that has the mark when it stops, and again at startup. MCP servers depend on this, because they run outside bubblewrap.
 The mark needs `/proc`, so it works only on Linux. A server process that clears its environment can survive.
 
 ## Memory and summaries
 
 Every session gets all saved facts in its system prompt. A session that is already open gets new facts with your next message.
-A deleted fact stays in an open session until its next summary. The same is true of changes to tools and MCP servers.
+A deleted fact stays in an open session until its next summary. A tool or MCP server that you add also reaches the session then. If a tool is gone, for example `run_command` after bubblewrap is removed, the session writes a summary before its next message and offers the current tools. It does not edit the old tool list, because Claude ties its thinking blocks to the tools it was offered.
 
 When a conversation reaches `compactAtTokens`, the next turn starts with a summary of it. The events stay in the log.
 The daemon summarizes only between turns, so one very long turn can still outgrow the model's context and fail.
@@ -101,7 +101,7 @@ If the daemon was off for several slots, it runs only the latest one.
 The daemon starts each server when it first needs it.
 If a server dies during a call, the call returns an error and the next call starts a new server. The daemon does not retry, because the tool may already have run.
 
-If a tool declares an output schema, the daemon checks each result against it. A result that does not match becomes an error that says the tool ran.
+If a tool declares an output schema, the daemon checks each result against it. A result that does not match becomes an error that says the tool ran and includes its output. The check uses JSON Schema 2020-12 and ignores `format`. If a schema cannot be used, the daemon logs that and does not check the result.
 
 ## When the database is locked
 
