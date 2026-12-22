@@ -2,13 +2,15 @@ import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ListToolsResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Config, McpServerConfig } from './config.js';
 import { errorMessage, type Logger } from './logger.js';
+import { render } from './output.js';
 import { ownerEnv } from './process.js';
 import type { ToolSpec } from './provider.js';
 import type { Secrets } from './secrets.js';
-import { truncate, type Tool } from './tools.js';
+import type { Tool } from './tools.js';
 
 const TOOL_NAME = /^mcp__([A-Za-z0-9-]+)__([A-Za-z0-9_-]+)$/;
 const MAX_TOOL_NAME = 128;
@@ -24,6 +26,7 @@ export class McpServers {
   readonly #secrets: Secrets;
   readonly #log: Logger;
   readonly #clients = new Map<string, Promise<Client>>();
+  readonly #closing = new AbortController();
 
   constructor(deps: { config: Config; secrets: Secrets; log: Logger }) {
     this.#config = deps.config;
@@ -36,7 +39,6 @@ export class McpServers {
     const server = Object.hasOwn(this.#config.mcpServers, serverName) ? this.#config.mcpServers[serverName] : undefined;
     if (!server) return null;
     return {
-      spec: { name, description: '', inputSchema: {} },
       access: server.safeTools.includes(toolName) ? 'safe' : 'needs_approval',
       approvalReason: `calls ${toolName} on the MCP server ${serverName}`,
       check: (input) => void Arguments.parse(input),
@@ -65,6 +67,7 @@ export class McpServers {
   }
 
   async close(): Promise<void> {
+    this.#closing.abort();
     await Promise.allSettled([...this.#clients.values()].map(async (client) => (await client).close()));
   }
 
@@ -73,7 +76,10 @@ export class McpServers {
     const specs: ToolSpec[] = [];
     let cursor: string | undefined;
     do {
-      const page = await client.listTools(cursor === undefined ? {} : { cursor }, { timeout: server.timeoutMs });
+      const page = await client.request({ method: 'tools/list', params: cursor === undefined ? {} : { cursor } }, ListToolsResultSchema, {
+        timeout: server.timeoutMs,
+        signal: this.#closing.signal,
+      });
       for (const tool of page.tools) {
         const name = `mcp__${serverName}__${tool.name}`;
         if (TOOL_NAME.test(name) && name.length <= MAX_TOOL_NAME) specs.push({ name, description: tool.description ?? '', inputSchema: tool.inputSchema });
@@ -97,6 +103,7 @@ export class McpServers {
   }
 
   async #open(name: string, server: McpServerConfig, onClose: () => void): Promise<Client> {
+    this.#closing.signal.throwIfAborted();
     const transport = new StdioClientTransport({
       command: server.command,
       args: server.args,
@@ -109,13 +116,13 @@ export class McpServers {
     }
     const client = new Client({ name: 'agentd', version: '0.1.0' });
     client.onclose = onClose;
-    await client.connect(transport, { timeout: server.timeoutMs });
+    await client.connect(transport, { timeout: server.timeoutMs, signal: this.#closing.signal });
     return client;
   }
 
   #render(reply: z.infer<typeof CallResult>): string {
     const parts = reply.content.map((block) => (block.type === 'text' ? (block.text ?? '') : `[${block.type} content left out]`));
     const text = parts.length > 0 ? parts.join('\n') : JSON.stringify(reply.structuredContent ?? null);
-    return truncate({ bytes: Buffer.from(text), truncated: false }, this.#config.outputLimitBytes, this.#secrets);
+    return render({ bytes: Buffer.from(text), truncated: false }, this.#config.outputLimitBytes, this.#secrets);
   }
 }

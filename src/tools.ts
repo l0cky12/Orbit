@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Config } from './config.js';
 import type { McpServers } from './mcp.js';
 import type { MemoryStore } from './memory.js';
+import { render } from './output.js';
 import { runCommand, type Captured } from './process.js';
 import type { ToolSpec } from './provider.js';
 import type { Secrets } from './secrets.js';
@@ -12,12 +13,13 @@ export type ToolOutput = { status: 'ok' | 'error'; output: string };
 export type ToolContext = { sessionId: string; callId: string; signal: AbortSignal };
 
 export type Tool = {
-  spec: ToolSpec;
   access: 'safe' | 'needs_approval';
   approvalReason: string;
   check(input: unknown): void;
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
 };
+
+export type BuiltInTool = Tool & { spec: ToolSpec };
 
 function defineTool<Schema extends z.ZodType>(definition: {
   name: string;
@@ -27,7 +29,7 @@ function defineTool<Schema extends z.ZodType>(definition: {
   approvalReason?: string;
   check?(input: z.infer<Schema>): void;
   run(input: z.infer<Schema>, context: ToolContext): Promise<ToolOutput>;
-}): Tool {
+}): BuiltInTool {
   const { schema } = definition;
   const { $schema: _, ...inputSchema } = z.toJSONSchema(schema, { io: 'input' });
   return {
@@ -43,10 +45,10 @@ function defineTool<Schema extends z.ZodType>(definition: {
 }
 
 export class ToolRegistry {
-  readonly #builtIn: Map<string, Tool>;
+  readonly #builtIn: Map<string, BuiltInTool>;
   readonly #mcp: McpServers;
 
-  constructor(builtIn: Tool[], mcp: McpServers) {
+  constructor(builtIn: BuiltInTool[], mcp: McpServers) {
     this.#builtIn = new Map(builtIn.map((tool) => [tool.spec.name, tool]));
     this.#mcp = mcp;
   }
@@ -60,23 +62,16 @@ export class ToolRegistry {
   }
 }
 
-export function truncate(captured: Captured, limit: number, secrets: Secrets): string {
-  const text = captured.bytes.toString('utf8');
-  const clean = captured.truncated ? secrets.redactCut(text.replace(/\uFFFD+$/, '')) : secrets.redact(text);
-  if (!captured.truncated && clean.length <= limit) return clean;
-  return `${clean.slice(0, limit)}\n[output cut]`;
-}
-
-export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore }): Tool[] {
+export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore }): BuiltInTool[] {
   const { config, workspace, secrets, memory } = deps;
   const captureBytes = config.outputLimitBytes + secrets.longestForm;
-  const show = (captured: Captured) => truncate(captured, config.outputLimitBytes, secrets);
+  const show = (captured: Captured) => render(captured, config.outputLimitBytes, secrets);
   const path = z.string().min(1).describe('Path relative to the workspace');
 
   return [
     defineTool({
       name: 'read_file',
-      description: `Read a text file in the workspace. Returns at most ${config.outputLimitBytes} characters.`,
+      description: `Read a text file in the workspace. Returns at most ${config.outputLimitBytes} bytes.`,
       schema: z.strictObject({ path }),
       access: 'safe',
       check: (input) => void workspace.resolve(input.path),
@@ -126,7 +121,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
           cwd,
           env: { PATH: process.env.PATH ?? ['/usr/bin', '/bin'].join(delimiter), HOME: workspace.root, LANG: 'C.UTF-8', ...input.env },
           home: config.home,
-          owner: context.callId,
+          owner: `${context.sessionId}:${context.callId}`,
           timeoutMs: input.timeoutMs,
           captureBytes,
           signal: context.signal,

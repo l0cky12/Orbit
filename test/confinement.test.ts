@@ -1,7 +1,22 @@
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
-import { call, isAlive, makeHome, Session, shell, startInProcess, until } from './helpers.js';
+import { FakeProvider } from '../src/fake.js';
+import { isToolUse, type ModelReply, type ModelRequest } from '../src/provider.js';
+import { Workspace } from '../src/workspace.js';
+import { call, isAlive, makeHome, onFileFinished, Session, shell, startInProcess, until } from './helpers.js';
+
+const SWAP_FOREVER = `
+  const { renameSync, symlinkSync, unlinkSync } = require('node:fs');
+  const [dir, outside] = process.argv.slice(1);
+  for (;;) {
+    renameSync(dir, dir + '-kept');
+    symlinkSync(outside, dir);
+    unlinkSync(dir);
+    renameSync(dir + '-kept', dir);
+  }
+`;
 
 describe.concurrent('workspace confinement', () => {
   it('refuses paths that leave the workspace, before anyone is asked to approve them', async ({ expect }) => {
@@ -10,6 +25,7 @@ describe.concurrent('workspace confinement', () => {
     const outside = mkdtempSync(join(home.path, 'outside-'));
     writeFileSync(join(outside, 'private.txt'), 'private');
     symlinkSync(outside, home.file('linked-dir'));
+    symlinkSync(outside, home.file('linked dir'));
     symlinkSync(join(outside, 'private.txt'), home.file('linked-file'));
     symlinkSync(join(outside, 'missing'), home.file('dangling'));
     mkdirSync(`${home.workspace}-sibling`);
@@ -33,7 +49,11 @@ describe.concurrent('workspace confinement', () => {
       call('run_command', { program: 'cat', args: ['--file=/etc/hostname'] }),
       call('run_command', { program: 'cat', args: ['~/.bashrc'] }),
       call('run_command', { program: 'cat', args: ['linked-file'] }),
+      call('run_command', { program: 'cat', args: ['linked dir/private.txt'] }),
+      call('run_command', { program: 'cat', args: ['--file=linked dir/private.txt'] }),
+      call('run_command', { program: 'cat', args: ['dangling'] }),
       shell('cat < ../token'),
+      shell('cat "linked dir/private.txt"'),
     ];
     const view = await session.send(escapes.join('\n'));
     expect(view).toMatchObject({ status: 'idle', approvals: [] });
@@ -54,13 +74,45 @@ describe.concurrent('workspace confinement', () => {
     expect(await session.results()).toEqual([{ status: 'error', output: 'later/file.txt is outside the workspace' }]);
   });
 
+  it('never writes or reads outside while a directory on the path is swapped for a link', async ({ expect }) => {
+    const home = makeHome();
+    const outside = mkdtempSync(join(home.path, 'outside-'));
+    writeFileSync(join(outside, 'secret.txt'), 'outside');
+    mkdirSync(home.file('dir'), { recursive: true });
+    writeFileSync(home.file('dir/secret.txt'), 'inside');
+    const swapper = spawn(process.execPath, ['-e', SWAP_FOREVER, home.file('dir'), outside], { stdio: 'ignore' });
+    onFileFinished(async () => swapper.kill('SIGKILL'));
+    const workspace = new Workspace(home.workspace);
+    const outcomes = { done: 0, refused: 0 };
+    const count = (work: Promise<unknown>) => work.then(() => outcomes.done++, () => outcomes.refused++);
+    const deadline = Date.now() + 2_000;
+    for (let index = 0; Date.now() < deadline; index++) {
+      await count(workspace.write(`dir/${index}.txt`, 'x'));
+      await count(workspace.read('dir/secret.txt', 100).then(({ bytes }) => expect.soft(bytes.toString()).toBe('inside')));
+    }
+    expect(outcomes.done).toBeGreaterThan(0);
+    expect(outcomes.refused).toBeGreaterThan(0);
+    expect(readdirSync(outside)).toEqual(['secret.txt']);
+  });
+
+  it('refuses to treat the workspace itself as a file', async ({ expect }) => {
+    const workspace = new Workspace(makeHome().path);
+    await expect(workspace.write('.', 'x')).rejects.toThrow('. is not a regular file');
+    await expect(workspace.read('', 10)).rejects.toThrow('is not a regular file');
+  });
+
+  it('names the real path, not the open handle, when a file tool fails', async ({ expect }) => {
+    const home = makeHome();
+    await expect(new Workspace(home.path).read('missing.txt', 10)).rejects.toThrow(`open '${join(home.path, 'missing.txt')}'`);
+  });
+
   it('allows ordinary paths, links inside the workspace and URLs', async ({ expect }) => {
     const home = makeHome();
     const { api } = await startInProcess(home);
     writeFileSync(home.file('real.txt'), 'real');
     symlinkSync('real.txt', home.file('alias.txt'));
     const session = await Session.create(api);
-    await session.post([call('read_file', { path: 'alias.txt' }), call('run_command', { program: 'echo', args: ['https://example.com/a/b', './real.txt', '-n', home.file('real.txt')] })].join('\n'));
+    await session.post([call('read_file', { path: 'alias.txt' }), call('run_command', { program: 'echo', args: ['https://example.com/a/b', './real.txt', '-n', home.file('real.txt'), 'long '.repeat(1_000)] })].join('\n'));
     await session.approveAll();
     expect((await session.results()).map((result) => result.status)).toEqual(['ok', 'ok']);
   });
@@ -109,6 +161,34 @@ describe.concurrent('commands', () => {
     const [result] = await session.results();
     expect(result?.status).toBe('error');
     expect(result?.output).toMatch(/^exit code 3\nstdout:\n[a\n]{1000}\n\[output cut\]\nstderr:\nshort\n$/);
+  });
+
+  it('keeps commands of two sessions apart when the model repeats a call ID', async ({ expect }) => {
+    class SameId extends FakeProvider {
+      override async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+        const reply = await super.complete(request, signal);
+        return { ...reply, content: reply.content.map((block) => (isToolUse(block) ? { ...block, id: 'toolu_same' } : block)) };
+      }
+    }
+    const home = makeHome();
+    const { api } = await startInProcess(home, new SameId());
+    const [slow, fast] = [await Session.create(api), await Session.create(api)];
+    await slow.send(shell('touch started; sleep 1; echo survived'));
+    await fast.send(shell('true'));
+    const running = slow.decideNext('approve');
+    await until('the slow command to start', () => home.read('started') !== null);
+    await fast.decideNext('approve');
+    await running;
+    expect(await slow.results()).toMatchObject([{ status: 'ok', output: expect.stringContaining('survived') }]);
+  });
+
+  it('cuts output between characters, at a limit counted in bytes', async ({ expect }) => {
+    const home = makeHome({ outputLimitBytes: 100 });
+    const { api } = await startInProcess(home);
+    writeFileSync(home.file('wide.txt'), `x${'\u20ac'.repeat(100)}`);
+    const session = await Session.create(api);
+    await session.send(call('read_file', { path: 'wide.txt' }));
+    expect(await session.results()).toEqual([{ status: 'ok', output: `x${'\u20ac'.repeat(33)}\n[output cut]` }]);
   });
 
   it('reports a program that does not exist', async ({ expect }) => {
