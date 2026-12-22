@@ -1,0 +1,36 @@
+{
+  "name": "grok-bot-clone",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Native always-on personal agent daemon with a local HTTP and SSE API",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19 <21"
+  },
+  "bin": {
+    "agentd": "dist/main.js",
+    "agentctl": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "ajv": "8.20.0",
+    "better-sqlite3": "12.11.1",
+    "croner": "11.2.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/server-everything": "1.0.0",
+    "@modelcontextprotocol/server-filesystem": "1.0.0",
+    "@types/better-sqlite3": "7.6.13",
+    "@types/node": "20.19.43",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2",
+    "vitest": "4.1.12"
+  }
+}

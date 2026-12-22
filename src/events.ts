@@ -1,0 +1,99 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { Db } from './db.js';
+import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
+import type { Secrets } from './secrets.js';
+
+export type SessionOrigin = { kind: 'chat' } | { kind: 'cron'; jobId: string; scheduledFor: string };
+export type Decision = 'approve' | 'deny';
+export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted';
+
+export type EventBody =
+  | { kind: 'session_created'; title: string; origin: SessionOrigin }
+  | { kind: 'segment_started'; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; memoryThrough: number }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memoryThrough: number }
+  | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; usage: Usage; model: string }
+  | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; access: 'safe' | 'needs_approval' | 'rejected' }
+  | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }
+  | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
+  | { kind: 'tool_started'; turnId: string; callId: string }
+  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string }
+  | { kind: 'request_rejected'; turnId: string }
+  | { kind: 'turn_ended'; turnId: string; status: 'completed' | 'failed'; reason: string };
+
+export type AgentEvent = EventBody & { seq: number; sessionId: string; at: string };
+
+type Row = { seq: number; session_id: string; body: string; created_at: string };
+
+const toEvent = (row: Row): AgentEvent => ({ ...(JSON.parse(row.body) as EventBody), seq: row.seq, sessionId: row.session_id, at: row.created_at });
+
+function withoutThinking(event: AgentEvent): AgentEvent {
+  if (event.kind !== 'assistant_message') return event;
+  return { ...event, content: event.content.filter((block) => block.type === 'text' || block.type === 'tool_use') };
+}
+
+export class EventLog {
+  readonly #db: Db;
+  readonly #secrets: Secrets;
+  readonly #listeners = new Set<(sessionId: string) => void>();
+
+  constructor(db: Db, secrets: Secrets) {
+    this.#db = db;
+    this.#secrets = secrets;
+  }
+
+  append(sessionId: string, bodies: EventBody[]): void {
+    const insert = this.#db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');
+    this.transaction(() => {
+      for (const body of bodies) insert.run(sessionId, body.kind, JSON.stringify(this.#secrets.redactDeep(body)), new Date().toISOString());
+    });
+    queueMicrotask(() => {
+      for (const listener of this.#listeners) listener(sessionId);
+    });
+  }
+
+  transaction<T>(work: () => T): T {
+    return this.#db.transaction(work).immediate();
+  }
+
+  read(sessionId: string, after = 0, limit = -1): AgentEvent[] {
+    return this.#load(
+      this.#db
+        .prepare<[string, number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?')
+        .all(sessionId, after, limit),
+    );
+  }
+
+  readAll(after: number, limit: number): AgentEvent[] {
+    return this.#load(
+      this.#db.prepare<[number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq > ? ORDER BY seq LIMIT ?').all(after, limit),
+    );
+  }
+
+  #load(rows: Row[]): AgentEvent[] {
+    const stored = rows.map(toEvent);
+    const clean = this.#secrets.redactDeep(stored);
+    return isDeepStrictEqual(clean, stored) ? stored : clean.map(withoutThinking);
+  }
+
+  recentSessionIds(limit: number): string[] {
+    return this.#db
+      .prepare<[number], { session_id: string }>(`SELECT session_id FROM events WHERE kind = 'session_created' ORDER BY seq DESC LIMIT ?`)
+      .all(limit)
+      .map((row) => row.session_id);
+  }
+
+  sessionsWithOpenTurn(): string[] {
+    return this.#db
+      .prepare<[], { session_id: string }>(
+        `SELECT session_id FROM events WHERE kind IN ('turn_started', 'turn_ended') GROUP BY session_id
+         HAVING SUM(kind = 'turn_started') > SUM(kind = 'turn_ended')`,
+      )
+      .all()
+      .map((row) => row.session_id);
+  }
+
+  subscribe(listener: (sessionId: string) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+}

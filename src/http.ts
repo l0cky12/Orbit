@@ -1,0 +1,230 @@
+import { timingSafeEqual } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { z } from 'zod';
+import type { CronScheduler } from './cron.js';
+import type { Engine } from './engine.js';
+import type { AgentEvent, EventLog } from './events.js';
+import { errorMessage, type Logger } from './logger.js';
+import type { MemoryStore } from './memory.js';
+
+const MAX_BODY_BYTES = 1_048_576;
+const EVENT_PAGE = 200;
+const HEARTBEAT_MS = 15_000;
+
+const CreateSession = z.strictObject({ title: z.string().max(200).default('') });
+const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional() });
+const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
+const CreateCronJob = z.strictObject({
+  expression: z.string().min(1),
+  prompt: z.string().min(1),
+  timezone: z.string().min(1).default(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+});
+const Cursor = z.coerce.number().int().nonnegative().default(0);
+const MemoryId = z.coerce.number().int().positive();
+
+class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export type ApiDeps = { engine: Engine; log: EventLog; cron: CronScheduler; memory: MemoryStore; token: string; logger: Logger };
+type Reply = { status: number; body: unknown };
+type Request = { params: Record<string, string>; url: URL; body: <T extends z.ZodType>(schema: T) => Promise<z.infer<T>> };
+type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
+
+const ok = (body: unknown, status = 200): Reply => ({ status, body });
+const param = (request: Request, name: string) => request.params[name] ?? '';
+
+async function readBody(incoming: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of incoming as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'the request body is too large');
+    chunks.push(chunk);
+  }
+  if (size === 0) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new HttpError(400, 'the request body is not valid JSON');
+  }
+}
+
+function matchPath(pattern: string, path: string): Record<string, string> | null {
+  const wanted = pattern.split('/');
+  const actual = path.split('/');
+  if (wanted.length !== actual.length) return null;
+  const params: Record<string, string> = {};
+  for (const [index, part] of wanted.entries()) {
+    const value = actual[index] ?? '';
+    if (part.startsWith(':')) params[part.slice(1)] = decodeURIComponent(value);
+    else if (part !== value) return null;
+  }
+  return params;
+}
+
+function routes({ engine, log, cron, memory }: ApiDeps): Route[] {
+  const session = (request: Request) => {
+    const view = engine.view(param(request, 'id'));
+    if (!view) throw new HttpError(404, 'there is no such session');
+    return view;
+  };
+  const removed = (found: boolean, what: string) => {
+    if (!found) throw new HttpError(404, `there is no such ${what}`);
+    return ok({ removed: true });
+  };
+  return [
+    ['GET', '/v1/health', () => ok({ status: 'ok' })],
+    ['GET', '/v1/sessions', () => ok({ sessions: log.recentSessionIds(50).map((id) => engine.view(id)) })],
+    ['POST', '/v1/sessions', async (request) => ok(engine.view(engine.createSession((await request.body(CreateSession)).title)), 201)],
+    ['GET', '/v1/sessions/:id', (request) => ok(session(request))],
+    [
+      'POST',
+      '/v1/sessions/:id/messages',
+      async (request) => {
+        const { text, turnId } = await request.body(PostMessage);
+        const result = engine.post(param(request, 'id'), text, turnId);
+        if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
+        if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
+        return ok({ result }, 202);
+      },
+    ],
+    [
+      'GET',
+      '/v1/sessions/:id/events',
+      (request) => {
+        const events = log.read(session(request).id, Cursor.parse(request.url.searchParams.get('after') ?? undefined), EVENT_PAGE);
+        return ok({ events });
+      },
+    ],
+    ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
+    [
+      'POST',
+      '/v1/sessions/:id/approvals/:callId',
+      async (request) => {
+        const { decision, note } = await request.body(DecideApproval);
+        const result = engine.decide(param(request, 'id'), param(request, 'callId'), decision, note);
+        if (result === 'unknown_call') throw new HttpError(404, 'no call with this id is waiting for approval');
+        if (result === 'conflict') throw new HttpError(409, 'this call was already decided the other way');
+        return ok({ result });
+      },
+    ],
+    ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
+    [
+      'POST',
+      '/v1/cron',
+      async (request) => {
+        const job = await request.body(CreateCronJob);
+        try {
+          return ok(cron.add(job), 201);
+        } catch (error) {
+          throw new HttpError(400, errorMessage(error));
+        }
+      },
+    ],
+    ['DELETE', '/v1/cron/:id', (request) => removed(cron.remove(param(request, 'id')), 'cron job')],
+    ['GET', '/v1/cron/:id/runs', (request) => ok({ runs: cron.runs(param(request, 'id')) })],
+    ['GET', '/v1/memories', () => ok({ memories: memory.list() })],
+    ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
+  ];
+}
+
+async function streamEvents(log: EventLog, sessionId: string | null, after: number, response: ServerResponse): Promise<void> {
+  response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+  response.flushHeaders();
+  const heartbeat = setInterval(() => response.write(': ping\n\n'), HEARTBEAT_MS);
+  let wake = () => {};
+  const closed = new AbortController();
+  response.on('close', () => {
+    closed.abort();
+    wake();
+  });
+  const unsubscribe = log.subscribe((changed) => {
+    if (sessionId === null || changed === sessionId) wake();
+  });
+  let cursor = after;
+  try {
+    while (!closed.signal.aborted) {
+      const changed = new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+      const page = sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.read(sessionId, cursor, EVENT_PAGE);
+      for (const event of page) {
+        cursor = event.seq;
+        if (!response.write(formatEvent(event))) await once(response, 'drain', { signal: closed.signal });
+      }
+      if (page.length < EVENT_PAGE) await changed;
+    }
+  } catch (error) {
+    if (!closed.signal.aborted) throw error;
+  } finally {
+    clearInterval(heartbeat);
+    unsubscribe();
+  }
+}
+
+const formatEvent = (event: AgentEvent) => `id: ${event.seq}\nevent: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`;
+
+function isAllowed(incoming: IncomingMessage, token: string): boolean {
+  const port = incoming.socket.localPort;
+  if (incoming.headers.host !== `127.0.0.1:${port}` && incoming.headers.host !== `localhost:${port}`) return false;
+  const given = Buffer.from(incoming.headers.authorization ?? '');
+  const wanted = Buffer.from(`Bearer ${token}`);
+  return given.length === wanted.length && timingSafeEqual(given, wanted);
+}
+
+function toHttpError(error: unknown): HttpError | null {
+  if (error instanceof HttpError) return error;
+  if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
+  if (error instanceof URIError) return new HttpError(400, 'the path is not valid');
+  return null;
+}
+
+export function createApi(deps: ApiDeps): Server {
+  const table = routes(deps);
+
+  async function handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (!isAllowed(incoming, deps.token)) throw new HttpError(401, 'send the token from the daemon home as a Bearer token');
+    const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
+    const streamed = url.pathname === '/v1/stream' ? {} : matchPath('/v1/sessions/:id/stream', url.pathname);
+    if (streamed && incoming.method === 'GET') {
+      const sessionId = streamed.id ?? null;
+      if (sessionId !== null && !deps.engine.view(sessionId)) throw new HttpError(404, 'there is no such session');
+      const after = Cursor.parse(incoming.headers['last-event-id'] ?? url.searchParams.get('after') ?? undefined);
+      return streamEvents(deps.log, sessionId, after, response);
+    }
+    for (const [method, path, run] of table) {
+      const params = method === incoming.method ? matchPath(path, url.pathname) : null;
+      if (!params) continue;
+      const reply = await run({ params, url, body: async (schema) => schema.parse(await readBody(incoming)) });
+      return send(response, reply);
+    }
+    throw new HttpError(404, 'there is no such endpoint');
+  }
+
+  return createServer((incoming, response) => {
+    handle(incoming, response).catch((error: unknown) => {
+      const known = toHttpError(error);
+      if (!known) deps.logger.error('request failed', { method: incoming.method, path: incoming.url, error: errorMessage(error) });
+      if (response.headersSent) response.destroy();
+      else send(response, { status: known?.status ?? 500, body: { error: known?.message ?? 'internal error' } });
+    });
+  });
+}
+
+function send(response: ServerResponse, { status, body }: Reply): void {
+  response.writeHead(status, { 'content-type': 'application/json' });
+  response.end(JSON.stringify(body));
+}
+
+export async function listen(server: Server, port: number): Promise<string> {
+  server.listen(port, '127.0.0.1');
+  await once(server, 'listening');
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}

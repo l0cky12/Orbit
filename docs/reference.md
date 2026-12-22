@@ -1,0 +1,167 @@
+# Reference
+
+## Files
+
+The daemon keeps everything in one home directory. The default is `~/.agentd`. Set `AGENTD_HOME` to use another one.
+
+| File | Contents |
+|---|---|
+| `config.json` | Your configuration. Optional. |
+| `secrets.json` | Your secrets, as an object of names and values. Optional. Must have mode `0600`. |
+| `token` | The API token. The daemon creates it. |
+| `endpoint.json` | The address of the running daemon. |
+| `agentd.sqlite` | Events, memories, cron jobs, and cron runs. |
+| `lock.sqlite` | A lock that stops a second daemon from using the same home. |
+| `workspace/` | The default workspace. |
+
+## Configuration
+
+The daemon reads `config.json` when it starts. It refuses to start if the file has an unknown key.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `workspace` | `workspace` | The directory for file tools and commands. A relative path starts at the home. It must not contain the home. |
+| `port` | `7717` | The local port. `0` picks a free one. |
+| `provider` | Claude | See the two forms below. |
+| `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
+| `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
+| `memoryTokenBudget` | `8000` | The most memory the daemon stores, estimated as four characters for each token. |
+| `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
+| `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
+| `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
+
+The provider has two forms:
+
+- `{"kind": "anthropic"}`, with the optional keys `model` (default `claude-opus-5-6`), `effort` (default `medium`), and `baseURL`.
+- `{"kind": "fake"}`, which follows `call <tool> <json>` and `recall <word>` lines in the message.
+
+An MCP server has these keys:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `command` | required | The program to start. The daemon talks to it over stdio. |
+| `args` | `[]` | Its arguments. |
+| `env` | `{}` | Extra environment variables. Values can use secrets. |
+| `safeTools` | `[]` | Tools that run without approval. |
+| `timeoutMs` | `60000` | The longest time for one request. |
+
+This example adds a file server and gives another server a secret:
+
+```json
+{
+	"mcpServers": {
+		"files": {
+			"command": "npx",
+			"args": ["-y", "@modelcontextprotocol/server-filesystem@1.0.0", "."],
+			"safeTools": ["read_text_file"]
+		},
+		"tracker": {
+			"command": "/usr/local/bin/tracker-mcp",
+			"env": { "TRACKER_TOKEN": "{{secret:TRACKER_TOKEN}}" }
+		}
+	}
+}
+```
+
+## Secrets
+
+Put secrets in `secrets.json`. A name has only letters, digits, and underscores. A value has at least 8 characters.
+
+The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
+A call that uses a secret always needs approval.
+If a value comes back in tool output, the daemon replaces it with `[redacted:NAME]`.
+
+## Tools
+
+| Tool | Access | Input |
+|---|---|---|
+| `read_file` | safe | `path` |
+| `list_files` | safe | `path` |
+| `write_file` | needs approval | `path`, `content` |
+| `run_command` | needs approval | `program`, `args`, `cwd`, `env`, `timeoutMs` |
+| `remember` | needs approval | `fact`, up to 500 characters |
+| `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server |
+
+`run_command` starts one program without a shell, inside bubblewrap.
+The program sees only the workspace, the system programs in `/usr`, some read-only settings from `/etc`, and an empty `/tmp`. A program that keeps its settings elsewhere in `/etc`, such as Java on Debian, can fail.
+A program that is installed somewhere else, such as in your home, `/opt`, or `/snap`, is missing there.
+If a signal ends the program, the exit code is 128 plus the signal number.
+The daemon does not offer `run_command` when bubblewrap cannot start.
+
+## Commands
+
+| Command | Result |
+|---|---|
+| `agentctl new [title]` | Creates a session and prints its ID. |
+| `agentctl send <session> <text>` | Sends a message and follows the turn. |
+| `agentctl watch [session]` | Follows the events of one session, or of all. |
+| `agentctl sessions` | Lists the 50 newest sessions. |
+| `agentctl approvals` | Lists the calls that wait for you. |
+| `agentctl approve <session> <call> [note]` | Approves a call and follows the turn. |
+| `agentctl deny <session> <call> [note]` | Denies a call and follows the turn. The model sees the note. |
+| `agentctl cron add <schedule> <prompt> [--timezone <name>]` | Adds a job. The default time zone is the daemon's. |
+| `agentctl cron list` | Lists the jobs. |
+| `agentctl cron runs <job>` | Lists the 100 newest runs of a job. |
+| `agentctl cron remove <job>` | Removes a job. |
+| `agentctl memory list` | Lists the saved facts. |
+| `agentctl memory remove <id>` | Deletes a fact. |
+
+A schedule is a cron expression with five fields, or six fields when the first one is seconds.
+
+## HTTP API
+
+The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`.
+Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB.
+
+| Request | Body | Reply |
+|---|---|---|
+| `GET /v1/health` | | `{status}` |
+| `GET /v1/sessions` | | `{sessions}` |
+| `POST /v1/sessions` | `{title?}` | 201 and the session |
+| `GET /v1/sessions/:id` | | The session |
+| `POST /v1/sessions/:id/messages` | `{text, turnId?}` | 202 and `{result}`, which is `started` or `duplicate` |
+| `GET /v1/sessions/:id/events?after=<seq>` | | `{events}`, up to 200 |
+| `GET /v1/sessions/:id/stream` | | The events of one session, as SSE |
+| `GET /v1/stream` | | The events of every session, as SSE |
+| `GET /v1/approvals` | | `{approvals}` |
+| `POST /v1/sessions/:id/approvals/:callId` | `{decision, note?}` | `{result}`, which is `decided` or `already_decided` |
+| `GET /v1/cron` | | `{jobs}` |
+| `POST /v1/cron` | `{expression, prompt, timezone?}` | 201 and the job |
+| `DELETE /v1/cron/:id` | | `{removed}` |
+| `GET /v1/cron/:id/runs` | | `{runs}` |
+| `GET /v1/memories` | | `{memories}` |
+| `DELETE /v1/memories/:id` | | `{removed}` |
+
+A session has a `status` of `idle`, `running`, or `waiting_approval`. A `decision` is `approve` or `deny`.
+
+These errors have a specific meaning:
+
+| Status | Meaning |
+|---|---|
+| 400 | The body, the schedule, or the path is not valid. |
+| 401 | The token is wrong, or the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port. |
+| 404 | There is no such endpoint, session, waiting call, job, or memory. |
+| 409 | The session is still busy, or the call was already decided the other way. |
+| 413 | The body is too large. |
+
+Send the same `turnId` again when you retry a message. The daemon starts the turn only once.
+
+### Events
+
+Each SSE message has the event's `seq` as its `id`, its kind as its `event`, and the whole event as its `data`.
+To continue after a lost connection, send the last `seq` in the `Last-Event-ID` header or in the `after` parameter.
+The daemon sends a comment every 15 seconds to keep the connection open.
+
+| Kind | Written when |
+|---|---|
+| `session_created` | A session starts. |
+| `segment_started` | The daemon fixes the system prompt and the tool list for the following model calls. |
+| `turn_started` | A message arrives. |
+| `assistant_message` | The model replies. |
+| `tool_call` | The model asks for a tool. |
+| `waiting_approval` | The call needs your decision. |
+| `approval_decided` | You approve or deny the call. |
+| `tool_started` | The tool is about to run. |
+| `tool_result` | The tool ends. The status is `ok`, `error`, `denied`, or `interrupted`. |
+| `request_rejected` | The model API rejects a request, for example because the conversation is too long. The next turn starts with a summary. |
+| `turn_ended` | The turn ends. The status is `completed` or `failed`. |

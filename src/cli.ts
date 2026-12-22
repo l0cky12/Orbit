@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+import { randomUUID } from 'node:crypto';
+import { parseArgs } from 'node:util';
+import { ApiClient } from './client.js';
+import { defaultHome } from './config.js';
+import type { CronJob, CronRun } from './cron.js';
+import type { DecideResult, PendingApproval, SessionView } from './engine.js';
+import type { AgentEvent } from './events.js';
+import { errorMessage } from './logger.js';
+import type { Memory } from './memory.js';
+
+const USAGE = `Usage: agentctl <command>
+
+  new [title]                          create a session and print its id
+  send <session> <text>                send a message and follow the turn
+  watch [session]                      follow the events of one session, or of all
+  sessions                             list sessions
+  approvals                            list calls that wait for a decision
+  approve <session> <call> [note]      approve a call and follow the turn
+  deny <session> <call> [note]         deny a call and follow the turn
+  cron add <schedule> <prompt> [--timezone <name>]
+  cron list | cron runs <job> | cron remove <job>
+  memory list | memory remove <id>
+
+Set AGENTD_HOME to use a daemon home other than ~/.agentd.
+`;
+
+const UNPRINTABLE = /(?![\n\t])[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+
+const visible = (text: string) =>
+  text.replace(UNPRINTABLE, (character) => Array.from({ length: character.length }, (_, index) => `\\u${character.charCodeAt(index).toString(16).padStart(4, '0')}`).join(''));
+
+const print = (line: string) => void process.stdout.write(`${visible(line)}\n`);
+
+function describe(event: AgentEvent): string | null {
+  switch (event.kind) {
+    case 'turn_started':
+      return `> ${event.text}`;
+    case 'assistant_message':
+      return event.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join('\n') || null;
+    case 'tool_call':
+      return `[call ${event.callId}] ${event.tool} ${JSON.stringify(event.input)}`;
+    case 'waiting_approval':
+      return `[needs approval] ${event.reason}. Run: agentctl approve ${event.sessionId} ${event.callId}`;
+    case 'approval_decided':
+      return `[${event.decision === 'approve' ? 'approved' : 'denied'}] ${event.callId}`;
+    case 'tool_result':
+      return `[${event.status}] ${event.output}`;
+    case 'turn_ended':
+      return event.status === 'failed' ? `[turn failed] ${event.reason}` : '[turn completed]';
+    case 'session_created':
+    case 'segment_started':
+    case 'tool_started':
+    case 'request_rejected':
+      return null;
+    default:
+      return event satisfies never;
+  }
+}
+
+const sessionPath = (sessionId: string) => `/v1/sessions/${encodeURIComponent(sessionId)}`;
+const getSession = (api: ApiClient, sessionId: string) => api.call<SessionView>('GET', sessionPath(sessionId));
+
+async function follow(api: ApiClient, sessionId: string, after: number): Promise<void> {
+  const before = await getSession(api, sessionId);
+  if (before.status !== 'running' && before.lastSeq <= after) return;
+  const stop = new AbortController();
+  for await (const event of api.events(sessionId, after, stop.signal)) {
+    const line = describe(event);
+    if (line !== null) print(line);
+    if (event.kind === 'turn_ended') {
+      if (event.status === 'failed') process.exitCode = 1;
+      break;
+    }
+    const session = await getSession(api, sessionId);
+    if (session.status === 'waiting_approval' && session.lastSeq === event.seq) break;
+  }
+  stop.abort();
+}
+
+async function decide(api: ApiClient, sessionId: string, callId: string, decision: 'approve' | 'deny', note = ''): Promise<void> {
+  const { lastSeq } = await getSession(api, sessionId);
+  const { result } = await api.call<{ result: DecideResult }>('POST', `${sessionPath(sessionId)}/approvals/${encodeURIComponent(callId)}`, { decision, note });
+  if (result === 'already_decided') print(`[already ${decision === 'approve' ? 'approved' : 'denied'}] ${callId}`);
+  await follow(api, sessionId, lastSeq);
+}
+
+async function run(api: ApiClient, positionals: string[], timezone: string | undefined): Promise<void> {
+  const [command, first, second, third] = positionals;
+  const need = (value: string | undefined): string => {
+    if (value === undefined) throw new Error(`missing argument\n\n${USAGE}`);
+    return value;
+  };
+  switch (command === 'cron' || command === 'memory' ? `${command} ${first ?? ''}` : command) {
+    case 'new':
+      return print((await api.call<SessionView>('POST', '/v1/sessions', { title: first ?? '' })).id);
+    case 'send': {
+      const sessionId = need(first);
+      const text = need(second);
+      const { lastSeq } = await getSession(api, sessionId);
+      await api.call('POST', `${sessionPath(sessionId)}/messages`, { text, turnId: randomUUID() });
+      return follow(api, sessionId, lastSeq);
+    }
+    case 'watch':
+      for await (const event of api.events(first ?? null)) print(JSON.stringify(event));
+      return;
+    case 'sessions':
+      for (const session of (await api.call<{ sessions: SessionView[] }>('GET', '/v1/sessions')).sessions) print(`${session.id}  ${session.status}  ${session.title}`);
+      return;
+    case 'approvals':
+      for (const call of (await api.call<{ approvals: PendingApproval[] }>('GET', '/v1/approvals')).approvals) {
+        print(`${call.sessionId} ${call.callId}  ${call.reason}: ${call.tool} ${JSON.stringify(call.input)}`);
+      }
+      return;
+    case 'approve':
+    case 'deny':
+      return decide(api, need(first), need(second), command === 'approve' ? 'approve' : 'deny', third);
+    case 'cron add': {
+      const job = await api.call<CronJob>('POST', '/v1/cron', { expression: need(second), prompt: need(third), ...(timezone === undefined ? {} : { timezone }) });
+      return print(`${job.id}  next run ${job.nextRunAt}`);
+    }
+    case 'cron list':
+      for (const job of (await api.call<{ jobs: CronJob[] }>('GET', '/v1/cron')).jobs) print(`${job.id}  ${job.expression} (${job.timezone})  next ${job.nextRunAt}  ${job.prompt}`);
+      return;
+    case 'cron runs':
+      for (const cronRun of (await api.call<{ runs: CronRun[] }>('GET', `/v1/cron/${encodeURIComponent(need(second))}/runs`)).runs) print(`${cronRun.scheduledFor}  session ${cronRun.sessionId}`);
+      return;
+    case 'cron remove':
+      await api.call('DELETE', `/v1/cron/${encodeURIComponent(need(second))}`);
+      return;
+    case 'memory list':
+      for (const memory of (await api.call<{ memories: Memory[] }>('GET', '/v1/memories')).memories) print(`${memory.id}  ${memory.text}`);
+      return;
+    case 'memory remove':
+      await api.call('DELETE', `/v1/memories/${encodeURIComponent(need(second))}`);
+      return;
+    default:
+      throw new Error(USAGE);
+  }
+}
+
+try {
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { timezone: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
+  if (values.help) process.stdout.write(USAGE);
+  else await run(ApiClient.fromHome(defaultHome()), positionals, values.timezone);
+} catch (error) {
+  process.stderr.write(`agentctl: ${visible(errorMessage(error))}\n`);
+  process.exitCode = 1;
+}
