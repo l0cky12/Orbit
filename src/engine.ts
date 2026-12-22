@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { AgentEvent, Decision, EventBody, EventLog, SessionOrigin, ToolStatus } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
 import { renderMemories, type MemoryStore } from './memory.js';
-import { clip } from './output.js';
+import { cut, OUTPUT_CUT } from './output.js';
 import { isToolUse, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
 import type { Secrets } from './secrets.js';
 import { awaitingApproval, buildConversation, fold, nextStep, shortTranscript, type Call, type LastTurn, type Step } from './session.js';
@@ -25,6 +25,7 @@ export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'unknown
 
 const INTERRUPTED = 'The daemon stopped while this was running, so it may or may not have taken effect. It was not run again. Check the current state before you retry.';
 const NOW_NEEDS_APPROVAL = 'Not run: this tool now needs approval. Call it again to ask for it.';
+const SMALLEST_TRANSCRIPT_BYTES = 4_000;
 const SUMMARIZE =
   'Summarize this conversation so that you can continue it without the original messages. Keep decisions, facts, file names, unfinished work and what the user asked for. Reply with the summary only.';
 
@@ -36,6 +37,16 @@ function systemPrompt(memories: string, secretNames: string[]): string {
     ...(secretNames.length > 0 ? [`You never see secret values. To use a secret, write {{secret:NAME}} in a tool argument. Available names: ${secretNames.join(', ')}.`] : []),
     ...(memories ? [`Facts you saved in earlier sessions:\n${memories}`] : []),
   ].join('\n\n');
+}
+
+function withUniqueCallIds(events: AgentEvent[], content: AssistantBlock[]): AssistantBlock[] {
+  const taken = new Set(events.flatMap((event) => (event.kind === 'tool_call' ? [event.callId] : [])));
+  return content.map((block) => {
+    if (!isToolUse(block)) return block;
+    const id = taken.has(block.id) ? `call_${randomUUID()}` : block.id;
+    taken.add(id);
+    return { ...block, id };
+  });
 }
 
 export class Engine {
@@ -152,7 +163,7 @@ export class Engine {
       case 'call_model':
         return this.#withModel(sessionId, turnId, async () => {
           const reply = await this.#provider.complete({ ...buildConversation(events), allowTools: true }, this.#stopping.signal);
-          return this.#recordReply(turnId, reply);
+          return this.#recordReply(events, turnId, reply);
         });
       case 'stop_at_limit':
         return this.#log.append(sessionId, [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }]);
@@ -205,16 +216,22 @@ export class Engine {
       const asked: Message[] = last?.role === 'user' ? [...messages.slice(0, -1), { role: 'user', content: [...last.content, request] }] : [...messages, { role: 'user', content: [request] }];
       return this.#provider.complete({ ...conversation, messages: asked, allowTools: false }, this.#stopping.signal);
     };
+    const askShortened = (limitBytes: number): Promise<ModelReply> =>
+      ask([], `A shortened transcript of the conversation:\n${shortTranscript(conversation.messages, limitBytes)}\n\n${SUMMARIZE}`).catch((error: unknown) => {
+        if (!(error instanceof RequestRejected) || limitBytes < SMALLEST_TRANSCRIPT_BYTES) throw error;
+        return askShortened(Math.floor(limitBytes / 4));
+      });
     const reply = await ask(conversation.messages, SUMMARIZE).catch((error: unknown) => {
       if (!(error instanceof RequestRejected)) throw error;
-      return ask([], `A shortened transcript of the conversation:\n${shortTranscript(conversation.messages, this.#limits.compactAtTokens)}\n\n${SUMMARIZE}`);
+      return askShortened(this.#limits.compactAtTokens);
     });
     const text = reply.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
     if (reply.stopReason !== 'end_turn' || text === '') throw new Error(`could not summarize the conversation (${reply.stopDetail})`);
     return text;
   }
 
-  #recordReply(turnId: string, reply: ModelReply): EventBody[] {
+  #recordReply(events: AgentEvent[], turnId: string, received: ModelReply): EventBody[] {
+    const reply = { ...received, content: withUniqueCallIds(events, received.content) };
     const calls = reply.stopReason === 'tool_use' ? reply.content.filter(isToolUse) : [];
     const intact = isDeepStrictEqual(this.#secrets.redactDeep(reply.content), reply.content);
     const kept = reply.content.filter((block) => {
@@ -262,7 +279,7 @@ export class Engine {
       if (!tool) throw new Error(`there is no tool named ${call.tool}`);
       result = await tool.run(this.#secrets.inject(call.input), { sessionId, callId: call.callId, signal: this.#stopping.signal });
     } catch (error) {
-      result = { status: 'error', output: clip(this.#secrets.redact(errorMessage(error)), this.#limits.outputLimitBytes) };
+      result = { status: 'error', output: cut(this.#secrets.redact(errorMessage(error)), this.#limits.outputLimitBytes, OUTPUT_CUT) };
     }
     if (!this.#stopping.signal.aborted) this.#finishCall(sessionId, turnId, call, result.status, result.output);
   }

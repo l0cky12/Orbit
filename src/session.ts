@@ -1,4 +1,4 @@
-import { clip } from './output.js';
+import { cut } from './output.js';
 import type { AgentEvent, Decision, SessionOrigin } from './events.js';
 import type { AssistantBlock, Message, ToolSpec, UserBlock } from './provider.js';
 
@@ -142,6 +142,8 @@ export function buildConversation(events: AgentEvent[], through = Infinity): { s
   return { system: segment.system, tools: segment.tools, messages };
 }
 
+const USEFUL_ENTRY_BYTES = 200;
+
 function describeBlock(block: AssistantBlock | UserBlock): string[] {
   if (block.type === 'text') return [String(block.text)];
   if (block.type === 'tool_use') return [`called ${String(block.name)} with ${JSON.stringify(block.input)}`];
@@ -151,9 +153,8 @@ function describeBlock(block: AssistantBlock | UserBlock): string[] {
 
 export function shortTranscript(messages: Message[], limitBytes: number): string {
   const entries = messages.flatMap(({ role, content }) => content.flatMap(describeBlock).map((text) => `${role}: ${text}`));
-  const share = Math.floor(limitBytes / Math.max(entries.length, 1));
-  return entries
-    .map((entry) => clip(entry, share))
-    .map((shown, index) => (shown === entries[index] ? shown : `${shown} [cut]`))
-    .join('\n');
+  const room = Math.max(2, Math.floor(limitBytes / USEFUL_ENTRY_BYTES));
+  const kept = entries.length > room ? [...entries.slice(0, 1), ...entries.slice(1 - room)] : entries;
+  const share = Math.floor(limitBytes / Math.max(kept.length, 1)) - 1;
+  return kept.map((entry) => cut(entry, share, ' [cut]')).join('\n');
 }

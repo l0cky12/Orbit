@@ -2,7 +2,8 @@ import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
-import { RequestRejected, type ModelReply, type ModelRequest } from '../src/provider.js';
+import { isToolUse, RequestRejected, type ModelReply, type ModelRequest } from '../src/provider.js';
+import { shortTranscript } from '../src/session.js';
 import { call, everythingServer, isAlive, makeHome, runCli, Session, shell, spawnDaemon, startInProcess, until } from './helpers.js';
 
 const everything = { command: process.execPath, args: [everythingServer], safeTools: ['echo'] };
@@ -12,6 +13,19 @@ const SILENT_SERVER = `
     const result = { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'silent', version: '1' } };
     if (method === 'initialize') console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
     if (method === 'tools/list') require('node:fs').writeFileSync('asked', '');
+  });
+`;
+const COUNT_SERVER = `
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id, method, params } = JSON.parse(line);
+    const inputSchema = { type: 'object' };
+    const outputSchema = { type: 'object', properties: { count: { type: 'integer' } }, required: ['count'] };
+    const results = {
+      initialize: () => ({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'count', version: '1' } }),
+      'tools/list': () => (params?.cursor ? { tools: [{ name: 'count', inputSchema, outputSchema }] } : { tools: [{ name: 'other', inputSchema, outputSchema: { type: 'object' } }], nextCursor: 'two' }),
+      'tools/call': () => ({ content: [{ type: 'text', text: 'counted' }], ...params.arguments }),
+    };
+    if (id !== undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id, result: results[method]() }));
   });
 `;
 const mcpPids = (home: string) =>
@@ -114,6 +128,54 @@ describe.concurrent('daemon', () => {
     expect(await session.reply()).toContain('the launch code word is heron');
   });
 
+  it('recovers with default settings when the model accepts far less than the summary threshold', async ({ expect }) => {
+    class Tiny extends FakeProvider {
+      override complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+        if (Buffer.byteLength(JSON.stringify(request)) > 16_000) return Promise.reject(new RequestRejected('prompt is too long'));
+        return super.complete(request, signal);
+      }
+    }
+    const { api } = await startInProcess(makeHome(), new Tiny());
+    const session = await Session.create(api);
+    await session.send('the launch code word is heron');
+    expect((await session.send('large '.repeat(7_000))).lastTurn).toMatchObject({ status: 'failed' });
+    expect((await session.send('recall heron')).lastTurn).toMatchObject({ status: 'completed' });
+    expect(await session.reply()).toContain('the launch code word is heron');
+  });
+
+  it('keeps a shortened transcript within its limit', ({ expect }) => {
+    const messages = Array.from({ length: 500 }, (_, index) => ({ role: 'user' as const, content: [{ type: 'text' as const, text: `entry ${index} ${'\u20ac'.repeat(index)}` }] }));
+    for (const limit of [1, 20, 89, 2_343, 9_375, 150_000]) expect(Buffer.byteLength(shortTranscript(messages, limit))).toBeLessThanOrEqual(limit);
+    const shown = shortTranscript(messages, 9_375);
+    expect(shown).toContain('entry 0 ');
+    expect(shown).toContain('entry 499 ');
+    expect(shown).not.toContain('entry 100 ');
+  });
+
+  it('runs every call when the model repeats a call ID in a session', async ({ expect }) => {
+    class SameId extends FakeProvider {
+      override async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+        const reply = await super.complete(request, signal);
+        return { ...reply, content: [...reply.content, ...reply.content.filter(isToolUse)].map((block) => (isToolUse(block) ? { ...block, id: 'toolu_same' } : block)) };
+      }
+    }
+    const home = makeHome();
+    const provider = new SameId();
+    const { api } = await startInProcess(home, provider);
+    const session = await Session.create(api);
+    for (let turn = 0; turn < 2; turn++) {
+      await session.post(shell('echo ran >> runs'));
+      expect((await session.approveAll()).lastTurn).toMatchObject({ status: 'completed' });
+    }
+    expect(home.read('runs')).toBe('ran\n'.repeat(4));
+    const messages = provider.requests.at(-1)?.messages ?? [];
+    const called = messages.flatMap(({ role, content }) => (role === 'assistant' ? content.filter(isToolUse).map((block) => block.id) : []));
+    const answered = messages.flatMap(({ role, content }) => (role === 'user' ? content.flatMap((block) => (block.type === 'tool_result' ? [block.tool_use_id] : [])) : []));
+    expect(called[0]).toBe('toolu_same');
+    expect(new Set(called).size).toBe(4);
+    expect(answered).toEqual(called);
+  });
+
   it('gives new sessions what earlier sessions saved', async ({ expect }) => {
     const { api } = await startInProcess(makeHome({ memoryTokenBudget: 20 }));
     const [first, open] = [await Session.create(api), await Session.create(api)];
@@ -184,6 +246,20 @@ describe.concurrent('MCP servers', () => {
     expect(names.some((name) => name.startsWith('mcp__mute') || name.startsWith('mcp__missing'))).toBe(false);
     await until('the mute server to be gone', () => mcpPids(home.path).length === 1, 5_000);
   });
+});
+
+it('checks an MCP result against the output schema, also after a restart', async ({ expect }) => {
+  const home = makeHome({ mcpServers: { stub: { command: process.execPath, args: ['-e', COUNT_SERVER] } } });
+  const before = await startInProcess(home);
+  const { id } = await Session.create(before.api);
+  const replies = [{ structuredContent: { count: 'three' } }, {}, { structuredContent: { count: 3 } }, { isError: true }];
+  await new Session(before.api, id).send(replies.map((reply) => call('mcp__stub__count', reply)).join('\n'));
+  await before.daemon.stop();
+  const { api } = await startInProcess(home);
+  const session = new Session(api, id);
+  await session.approveAll();
+  const mismatch = { status: 'error', output: expect.stringMatching(/^The tool ran, but its result does not match its output schema: /) };
+  expect(await session.results()).toEqual([mismatch, mismatch, { status: 'ok', output: 'counted' }, { status: 'error', output: 'counted' }]);
 });
 
 it('stops at once while an MCP server keeps it waiting for a tool list', async ({ expect }) => {

@@ -8,7 +8,7 @@ import { describe, it } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
-import { call, makeHome, onFileFinished, Session, shell, spawnDaemon, startInProcess, type Home } from './helpers.js';
+import { call, makeHome, onFileFinished, Session, shell, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
 
 const SECRET = 'dummy"s3cret/value+1';
 const API_KEY = 'dummy-anthropic-key-0123456789';
@@ -204,6 +204,22 @@ describe.concurrent('secret redaction', () => {
     const seen = JSON.stringify([provider.requests, await new Session(api, session.id).events(), await api.call('GET', '/v1/memories'), await api.call('GET', '/v1/cron')]);
     expect(leaks(seen)).toEqual([]);
     expect(seen).not.toContain('signed');
+  });
+
+  it('hides a secret that an MCP server wraps over lines of its error output', async ({ expect }) => {
+    const wrapped = Buffer.from(SECRET).toString('base64').replace(/.{8}/g, '$&\n');
+    const script = `for (const line of ${JSON.stringify(wrapped)}.split('\\n')) console.error(line); console.error('x'.repeat(200000) + 'END'); setTimeout(() => {}, 60000)`;
+    const home = makeHome({ mcpServers: { noisy: { command: process.execPath, args: ['-e', script], timeoutMs: 1_000 } } }, { DEMO: SECRET });
+    const { api, log } = await spawnDaemon(home);
+    await (await Session.create(api)).send('hello');
+    const written = await until('the error output to be logged', () => {
+      const lines = log.filter((line) => line.includes('wrote to stderr'));
+      return lines.length > 0 && lines.join('\n');
+    });
+    expect(written).toContain('[redacted:DEMO]');
+    for (const part of wrapped.split('\n').filter((line) => line.length > 3)) expect(log.join('\n')).not.toContain(part);
+    expect(log.join('\n')).not.toContain('END');
+    expect(written.length).toBeLessThan(40_000);
   });
 
   it('keeps the daemon credentials out of the environment of a command', async ({ expect }) => {

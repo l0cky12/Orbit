@@ -64,7 +64,7 @@ async function start(config: Config, override: { provider?: Provider }, releases
     secrets,
     logger,
     wake(job, scheduledFor) {
-      const sessionId = engine.createSession(`Scheduled: ${job.prompt.slice(0, 60)}`, { kind: 'cron', jobId: job.id, scheduledFor });
+      const sessionId = engine.createSession(`Scheduled: ${secrets.redact(job.prompt).slice(0, 60)}`, { kind: 'cron', jobId: job.id, scheduledFor });
       engine.post(sessionId, job.prompt);
       return sessionId;
     },

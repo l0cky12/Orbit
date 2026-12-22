@@ -160,7 +160,7 @@ describe.concurrent('commands', () => {
     await session.approveAll();
     const [result] = await session.results();
     expect(result?.status).toBe('error');
-    expect(result?.output).toMatch(/^exit code 3\nstdout:\n[a\n]{1000}\n\[output cut\]\nstderr:\nshort\n$/);
+    expect(result?.output).toMatch(/^exit code 3\nstdout:\n[a\n]{987}\n\[output cut\]\nstderr:\nshort\n$/);
   });
 
   it('keeps commands of two sessions apart when the model repeats a call ID', async ({ expect }) => {
@@ -188,7 +188,21 @@ describe.concurrent('commands', () => {
     writeFileSync(home.file('wide.txt'), `x${'\u20ac'.repeat(100)}`);
     const session = await Session.create(api);
     await session.send(call('read_file', { path: 'wide.txt' }));
-    expect(await session.results()).toEqual([{ status: 'ok', output: `x${'\u20ac'.repeat(33)}\n[output cut]` }]);
+    expect(await session.results()).toEqual([{ status: 'ok', output: `x${'\u20ac'.repeat(28)}\n[output cut]` }]);
+  });
+
+  it('counts the cut mark in the limit, for results and for errors', async ({ expect }) => {
+    const home = makeHome({ outputLimitBytes: 16 });
+    const { api } = await startInProcess(home);
+    writeFileSync(home.file('long.txt'), 'x'.repeat(100));
+    const session = await Session.create(api);
+    await session.send([call('read_file', { path: 'long.txt' }), call('read_file', { path: 'missing.txt' })].join('\n'));
+    const results = await session.results();
+    expect(results.map(({ status }) => status)).toEqual(['ok', 'error']);
+    for (const { output } of results) {
+      expect(output).toMatch(/^.{3}\n\[output cut\]$/);
+      expect(Buffer.byteLength(output)).toBe(16);
+    }
   });
 
   it('reports a program that does not exist', async ({ expect }) => {

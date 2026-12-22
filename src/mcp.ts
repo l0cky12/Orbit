@@ -1,8 +1,9 @@
-import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ListToolsResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
+import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation';
 import { z } from 'zod';
 import type { Config, McpServerConfig } from './config.js';
 import { errorMessage, type Logger } from './logger.js';
@@ -14,6 +15,7 @@ import type { Tool } from './tools.js';
 
 const TOOL_NAME = /^mcp__([A-Za-z0-9-]+)__([A-Za-z0-9_-]+)$/;
 const MAX_TOOL_NAME = 128;
+const STDERR_QUIET_MS = 200;
 const Arguments = z.record(z.string(), z.unknown());
 const CallResult = z.object({
   content: z.array(z.looseObject({ type: z.string(), text: z.string().optional() })).default([]),
@@ -21,11 +23,13 @@ const CallResult = z.object({
   isError: z.boolean().default(false),
 });
 
+type Connection = { client: Client; outputSchemas: Map<string, JsonSchemaType> | null };
+
 export class McpServers {
   readonly #config: Config;
   readonly #secrets: Secrets;
   readonly #log: Logger;
-  readonly #clients = new Map<string, Promise<Client>>();
+  readonly #clients = new Map<string, Promise<Connection>>();
   readonly #closing = new AbortController();
 
   constructor(deps: { config: Config; secrets: Secrets; log: Logger }) {
@@ -43,11 +47,17 @@ export class McpServers {
       approvalReason: `calls ${toolName} on the MCP server ${serverName}`,
       check: (input) => void Arguments.parse(input),
       run: async (input, { signal }) => {
-        const client = await this.#connect(serverName, server);
+        const connection = await this.#connect(serverName, server);
+        if (!connection.outputSchemas) await this.#listServer(serverName, server);
+        const outputSchema = connection.outputSchemas?.get(toolName);
+        const validate = outputSchema && new AjvJsonSchemaValidator().getValidator(outputSchema);
         const reply = CallResult.parse(
-          await client.callTool({ name: toolName, arguments: Arguments.parse(input) }, undefined, { signal, timeout: server.timeoutMs }),
+          await connection.client.callTool({ name: toolName, arguments: Arguments.parse(input) }, undefined, { signal, timeout: server.timeoutMs }),
         );
-        return { status: reply.isError ? 'error' : 'ok', output: this.#render(reply) };
+        if (reply.isError) return { status: 'error', output: this.#render(reply) };
+        const checked = validate?.(reply.structuredContent);
+        if (checked && !checked.valid) return { status: 'error', output: this.#show(`The tool ran, but its result does not match its output schema: ${checked.errorMessage}`) };
+        return { status: 'ok', output: this.#render(reply) };
       },
     };
   }
@@ -68,29 +78,32 @@ export class McpServers {
 
   async close(): Promise<void> {
     this.#closing.abort();
-    await Promise.allSettled([...this.#clients.values()].map(async (client) => (await client).close()));
+    await Promise.allSettled([...this.#clients.values()].map(async (connection) => (await connection).client.close()));
   }
 
   async #listServer(serverName: string, server: McpServerConfig): Promise<ToolSpec[]> {
-    const client = await this.#connect(serverName, server);
+    const connection = await this.#connect(serverName, server);
+    const outputSchemas = new Map<string, JsonSchemaType>();
     const specs: ToolSpec[] = [];
     let cursor: string | undefined;
     do {
-      const page = await client.request({ method: 'tools/list', params: cursor === undefined ? {} : { cursor } }, ListToolsResultSchema, {
+      const page = await connection.client.request({ method: 'tools/list', params: cursor === undefined ? {} : { cursor } }, ListToolsResultSchema, {
         timeout: server.timeoutMs,
         signal: this.#closing.signal,
       });
       for (const tool of page.tools) {
+        if (tool.outputSchema) outputSchemas.set(tool.name, tool.outputSchema as JsonSchemaType);
         const name = `mcp__${serverName}__${tool.name}`;
         if (TOOL_NAME.test(name) && name.length <= MAX_TOOL_NAME) specs.push({ name, description: tool.description ?? '', inputSchema: tool.inputSchema });
         else this.#log.error('MCP tool name is not usable, so it is left out', { server: serverName, tool: tool.name });
       }
       cursor = page.nextCursor;
     } while (cursor !== undefined);
+    connection.outputSchemas = outputSchemas;
     return specs;
   }
 
-  #connect(name: string, server: McpServerConfig): Promise<Client> {
+  #connect(name: string, server: McpServerConfig): Promise<Connection> {
     const existing = this.#clients.get(name);
     if (existing) return existing;
     const forget = () => {
@@ -102,7 +115,7 @@ export class McpServers {
     return connecting;
   }
 
-  async #open(name: string, server: McpServerConfig, onClose: () => void): Promise<Client> {
+  async #open(name: string, server: McpServerConfig, onClose: () => void): Promise<Connection> {
     this.#closing.signal.throwIfAborted();
     const transport = new StdioClientTransport({
       command: server.command,
@@ -111,18 +124,41 @@ export class McpServers {
       cwd: this.#config.workspace,
       stderr: 'pipe',
     });
-    if (transport.stderr) {
-      createInterface({ input: transport.stderr as Readable }).on('line', (line) => this.#log.info('MCP server wrote to stderr', { server: name, line }));
-    }
+    if (transport.stderr) this.#logStderr(name, transport.stderr as Readable);
     const client = new Client({ name: 'agentd', version: '0.1.0' });
     client.onclose = onClose;
     await client.connect(transport, { timeout: server.timeoutMs, signal: this.#closing.signal });
-    return client;
+    return { client, outputSchemas: null };
+  }
+
+  #logStderr(server: string, stderr: Readable): void {
+    const limit = this.#config.outputLimitBytes + this.#secrets.longestForm;
+    let bytes = Buffer.alloc(0);
+    let dropping = false;
+    let quiet: NodeJS.Timeout | undefined;
+    const flush = () => {
+      clearTimeout(quiet);
+      const captured = { bytes: bytes.subarray(0, limit), truncated: bytes.length > limit };
+      if (bytes.length > 0) this.#log.info('MCP server wrote to stderr', { server, text: render(captured, this.#config.outputLimitBytes, this.#secrets) });
+      dropping = captured.truncated;
+      bytes = Buffer.alloc(0);
+    };
+    stderr.on('data', (chunk: Buffer) => {
+      if (!dropping) bytes = Buffer.concat([bytes, chunk]);
+      if (bytes.length > limit) flush();
+      clearTimeout(quiet);
+      quiet = setTimeout(flush, STDERR_QUIET_MS);
+    });
+    stderr.on('close', flush);
   }
 
   #render(reply: z.infer<typeof CallResult>): string {
     const parts = reply.content.map((block) => (block.type === 'text' ? (block.text ?? '') : `[${block.type} content left out]`));
     const text = parts.length > 0 ? parts.join('\n') : JSON.stringify(reply.structuredContent ?? null);
+    return this.#show(text);
+  }
+
+  #show(text: string): string {
     return render({ bytes: Buffer.from(text), truncated: false }, this.#config.outputLimitBytes, this.#secrets);
   }
 }

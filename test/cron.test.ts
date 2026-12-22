@@ -105,3 +105,18 @@ it('wakes the agent in its own session, where writes still need approval', async
   const { runs } = await api.call<{ runs: CronRun[] }>('GET', `/v1/cron/${job.id}/runs`);
   expect(sessions).toHaveLength(runs.length);
 });
+
+it('hides a secret that the title of a scheduled session would cut in half', async ({ expect }) => {
+  const secret = 'dummy-secret-of-some-length';
+  const home = makeHome({}, { DEMO: secret });
+  const db = openDatabase(join(home.path, 'agentd.sqlite'));
+  const before = new CronScheduler({ db, secrets: new Secrets({}), logger: { info: () => {}, error: () => {} }, wake: () => 'unused' });
+  before.add({ expression: '* * * * * *', timezone: 'UTC', prompt: `${'x'.repeat(50)}${secret}` });
+  db.close();
+  const { api } = await startInProcess(home);
+  const [session] = await until('the first run', async () => {
+    const { sessions } = await api.call<{ sessions: SessionView[] }>('GET', '/v1/sessions');
+    return sessions.length > 0 && sessions;
+  });
+  expect(session?.title).toBe(`Scheduled: ${'x'.repeat(50)}[redacted:`);
+});

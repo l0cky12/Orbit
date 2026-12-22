@@ -40,10 +40,11 @@ Claude signs its thinking blocks, and the API rejects a block that has changed. 
 If you add a secret after its value was already stored, the daemon hides it whenever it reads the log, the memory, or the jobs.
 The old text stays in the database file. To remove it, stop the daemon and delete the database, which also deletes your sessions, memory, and jobs.
 
-Three cases get through:
+Four cases get through:
 
 - A command that changes a secret in another way, such as reversing it or printing half of it.
 - A secret that is split between stdout and stderr.
+- A secret that an MCP server writes to its error output in parts, with a pause of 200 ms or more between them.
 - A credential from `ant auth login`, because the daemon does not read it.
 
 ## What the workspace protects
@@ -76,7 +77,8 @@ A deleted fact stays in an open session until its next summary. The same is true
 When a conversation reaches `compactAtTokens`, the next turn starts with a summary of it. The events stay in the log.
 The daemon summarizes only between turns, so one very long turn can still outgrow the model's context and fail.
 When the API rejects a request with status 400 or 413, the daemon records `request_rejected`, and the next turn starts with a summary.
-If the conversation is too long even to summarize, the daemon sends a shortened transcript instead. The start of each entry is kept and the rest is cut.
+If the conversation is too long even to summarize, the daemon sends a shortened transcript instead.
+The transcript keeps the first entry and the newest ones, and cuts the end of a long entry. If the API rejects that too, the daemon tries again with a quarter of the size, down to about 2,000 bytes by default.
 
 ## Scheduled jobs
 
@@ -87,6 +89,8 @@ If the daemon was off for several slots, it runs only the latest one.
 
 The daemon starts each server when it first needs it.
 If a server dies during a call, the call returns an error and the next call starts a new server. The daemon does not retry, because the tool may already have run.
+
+If a tool declares an output schema, the daemon checks each result against it. A result that does not match becomes an error that says the tool ran.
 
 ## When the database is locked
 
