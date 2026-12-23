@@ -1,7 +1,7 @@
 import type { Look } from "../core/types";
 import { toast } from "./overlay-state";
 import { core, currentBot, detailsOpen, isNarrow, view } from "./session";
-import { freshChat, type View } from "./state";
+import { firstView, freshChat, type View } from "./state";
 
 /* What the user can do from more than one place: a button, a shortcut, a menu or the palette. */
 
@@ -27,9 +27,8 @@ export function deleteBot(botId: string) {
 
 export function resetToSample() {
   core.reset();
-  view.set({ drafts: {}, hiddenSuggestions: [] });
-  const first = currentBot();
-  if (first) selectBot(first.id);
+  view.set({ ...firstView, ...freshChat });
+  core.open(firstView.selected);
 }
 
 export const writeMessage = (botId: string, text: string) => view.set(patchDrafts(botId, text));
