@@ -6,7 +6,7 @@ The last full check run was on 2026-12-22.
 | Milestone | Status |
 | --- | --- |
 | 1. Visual prototype | Approved on 2026-12-22 |
-| 2. React components | Not started |
+| 2. React components | Built on 2026-12-22, waiting for approval |
 | 3. Native Linux application | Not started |
 | 4. Model services | Not started |
 | 5. Autonomous agents | Not started |
@@ -48,7 +48,7 @@ Each of these has at least one automated check in `tools/visual/interact.mjs`.
 
 The prototype keeps four things in the browser's local storage: the theme, the compact sidebar, the right-pane toggle, and the selected Bot.
 A reload resets everything else, including the accent, the other settings, new messages, and new or changed Bots.
-Milestone 2 adds storage for the rest.
+Milestone 2 adds storage for the rest, in the React app.
 
 ### Simulated
 
@@ -117,17 +117,85 @@ The other 13 are 2 or 3 pixels.
 | Compare all scenes | `tools/visual/run.sh` |
 | Compare one scene | `tools/visual/run.sh main-dark` |
 
+The commands for the React app are in the section for milestone 2.
+
 The comparison writes to `verification/`, which holds reference imagery and stays out of Git.
 It needs Node, Python with Pillow and NumPy, a headless Chromium, the private captures, and the private fixtures.
 
-## Milestone 2: React components
+## Milestone 2
 
-- [ ] Vite, React, and TypeScript project that uses `tokens.css`
-- [ ] Components for every part of the prototype
-- [ ] Bot creation and editing
-- [ ] Search, settings, menus, dialogs, and shortcuts
-- [ ] Mock data and all settings that survive a restart
-- [ ] Comparison scenes and interaction checks against the new page
+- [x] Vite, React, and TypeScript project that uses `tokens.css`
+- [x] Components for every part of the prototype
+- [x] Bot creation and editing
+- [x] Search, settings, menus, dialogs, and shortcuts
+- [x] Mock data and all settings that survive a restart
+- [x] Comparison scenes and interaction checks against the new page
+- [ ] Code review by GPT Sol
+- [ ] Approval
+
+### Check results
+
+| Check | Result |
+| --- | --- |
+| Interaction checks on the React app | 64 of 64 |
+| Interaction checks on the prototype | 64 of 64 |
+| Checks for saving, loading, and Bot editing | 51 of 51 |
+| Comparison scenes within 4 pixels | 18 of 18 |
+
+Every scene has the same share of differing pixels, the same edge offsets, and the same region shifts as in the table for milestone 1.
+
+`parity.mjs` finds two intended differences.
+The version line reads "Milestone 2 build" instead of "Milestone 1 prototype".
+The message field also carries its text in the markup, which is not visible.
+
+### Kept after a reload
+
+- Bots, with their name, look, order, section, and the apps they can use
+- Messages, reactions, answers, approvals, and edited drafts
+- Routines, the Library, and connected apps
+- Unsent text for each Bot
+- Theme, accent, panes, tab, sort order, the selected Bot, and every setting
+
+A task that was running is shown as stopped after a reload.
+**Settings**, **Account**, **Sample data** puts the sample back.
+
+### Simulated
+
+Everything in the list for milestone 1 is still simulated.
+The delay that shows the loading states is simulated too, and appears only with `?slow=1500` in the address.
+Routines are saved, but they do not run.
+**Attach files**, **Point and Chat**, **Teach a task**, and **Sign out** only show a notice.
+
+### Differences from the prototype
+
+- **Settings**, **Account** has a new row that puts the sample data back, with a confirmation.
+- The app shows "Opening Orbit" and "Loading conversation" while it loads.
+- **Save** in the Manage dialog also saves the app switches, and **Cancel** changes nothing.
+- The label of the computer window changes after **Wake up**.
+- Read aloud continues when it is started again on the same message.
+- A section or routine name that holds only spaces is ignored.
+- A notice appears when saved data cannot be read, or when a change cannot be saved.
+
+### Not tested
+
+The list for milestone 1 still applies.
+These points are new:
+
+- Local storage in a full Chrome, in Firefox, and in WebKitGTK
+- Names typed with an input method editor
+- Conversations with thousands of messages
+
+### Commands
+
+| Task | Command |
+| --- | --- |
+| Install the packages | `cd app && npm ci` |
+| Open the app and reload it on each change | `cd app && npm run dev` |
+| Check the types and build `app/dist/index.html` | `cd app && npm run build` |
+| Run the interaction checks | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs` |
+| Run the checks for saving, loading, and Bot editing | `node tools/visual/saving.mjs` |
+| Compare the app with the prototype | `node tools/visual/parity.mjs` |
+| Compare all scenes | `ORBIT_PAGE=app/dist/index.html tools/visual/run.sh` |
 
 ## Milestone 3: Native Linux application
 

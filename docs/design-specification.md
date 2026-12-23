@@ -1,7 +1,7 @@
 # Design specification
 
 This document lists the measurements behind the interface and says where each one comes from.
-The values live in `prototype/styles/tokens.css`.
+The values live in `prototype/styles/tokens.css`, and the React app has the same file in `app/src/styles/`.
 `docs/reference-map.md` lists the captures named here.
 
 ## Units and scale

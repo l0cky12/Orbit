@@ -1,14 +1,15 @@
 # Architecture
 
-This document explains how the prototype is built and how the native application is planned around it.
-Only the prototype exists today.
+This document explains how the prototype and the React app are built, and how the native application is planned around them.
+The prototype and the React app exist today.
 Everything under "Planned application" is a design for later milestones and has not been built or tested.
 
 ## The prototype
 
 The prototype is a static page in `prototype/`.
 It has no framework, no package dependencies, and no network requests.
-Its job is to settle how the interface looks and behaves before any native code exists.
+It settled how the interface looks and behaves, and it stays in the repository as the approved design.
+The React app is compared with it.
 
 Browsers block ES modules on pages opened from disk, so the scripts are classic scripts.
 They share one global object, `Orbit`.
@@ -63,21 +64,101 @@ Four kinds have a `state` field, and each one allows only these values:
 The native application is meant to keep these kinds.
 The simulation in `scripts/simulate.js` produces the same items that a real agent would, so the interface does not need to know the difference.
 
-### Visual checks
+## The React app
 
-`tools/visual/` renders the page in headless Chromium and compares it with the private captures.
-It talks to the browser over a pipe, so it opens no network port.
+The app in `app/` is the approved prototype as React components in TypeScript.
+It keeps the prototype's style sheets, class names, and `data-` attributes, so the same checks run against both.
+Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype.
+The Bots are still simulated, and the app makes no network requests.
+
+| Folder in `app/src/` | Contents |
+| --- | --- |
+| `core/` | The Bots and everything they own: types, sample data, reply scripts, and the simulated core |
+| `ui/` | Interface state, user actions, shortcuts, and menu and dialog state |
+| `components/` | The React components |
+| `lib/` | A store, browser storage, a parser, and the icon paths |
+| `styles/` | The style sheets of the prototype, plus `app.css` |
+
+### The core
+
+Components never change a Bot or a conversation themselves.
+They read one immutable snapshot and call the commands of the `Core` interface in `core/types.ts`, such as `send`, `updateBot`, and `answer`.
+`core/mock.ts` implements `Core` with the scripts in `core/script.ts`.
+A real core can take its place behind the same interface, and the components do not have to change.
+
+The interface state is separate.
+`ui/state.ts` holds the theme, the open panes, the selected Bot, the drafts, and the settings.
+
+A component subscribes to the part of the snapshot that it shows.
+React then leaves every other component alone, which keeps the avatars moving while a reply arrives.
+
+### Saved data
+
+The app keeps two documents in the browser's local storage.
+
+| Key | Contents |
+| --- | --- |
+| `orbit.world` | Bots, conversations, Library, routines, and connected apps |
+| `orbit.interface` | Theme, panes, selected Bot, drafts, and settings |
+
+Orbit saves each change at once.
+Opening Orbit saves nothing until something changes.
+Each document has a version number.
+`core/saved.ts` and `ui/state.ts` check every field when a document is read.
+If a document cannot be read, the app moves it to a key that ends in `.unreadable`, opens the sample data, and shows a notice.
+If there is no room for that copy, the app leaves the document in place and saves nothing over it.
+
+No reply survives a reload.
+A task that was running is shown as stopped, and an approval that was being processed is open again.
+
+Two windows with the same storage overwrite each other, and the last change wins.
+The native application needs one owner for the data instead.
+
+Chromium can lose sight of the storage when a page is opened from a `file://` address.
+In 3 of 418 reloads the page saw no saved data, although the data was still there.
+A change made in such a window would replace it.
+This never happened in 515 reloads over HTTP, so use `npm run dev` for anything longer than a look.
+
+### Address options
+
+The checks use these options in the page address.
+
+| Option | Effect |
+| --- | --- |
+| `theme=light` or `theme=dark` | Sets the theme |
+| `bot=quill` | Opens a Bot |
+| `layout=wide` | Uses the wider right pane and messages of some captures |
+| `freeze` | Stops all motion, and neither reads nor writes saved data |
+| `slow=1500` | Delays the first load and each conversation by 1500 ms, which shows the loading states |
+
+The page also has a global object, `Orbit`, that the checks use to set up a scene.
+It is part of the normal build, so that the tested file is the file that people open.
+It can change all data on the page, so remove it from release builds before a real agent is connected.
+
+## Visual checks
+
+`tools/visual/` renders a page in headless Chromium and compares it with the private captures.
+It talks to the browser over a pipe, so the browser opens no debugging port.
 
 Font hinting is off during capture.
 With hinting on, Chromium moves letters to whole pixels, and the letter spacing no longer matches the reference.
 
-The comparison script reports three things for each scene:
+`compare.py` reports three things for each scene:
 
 - The share of scored pixels that differ
 - The distance between each pane edge and the same edge in the reference
 - The shift of each text or control region
 
 The edge distance is the pass condition, because the text and the artwork differ on purpose.
+
+Three scripts need no private files:
+
+- `interact.mjs` runs 64 interaction checks against the prototype, or against the page in `ORBIT_PAGE`.
+- `saving.mjs` runs 51 checks for saving, loading, and Bot editing against the React app. It serves the page on `127.0.0.1` with a random port while it runs.
+- `parity.mjs` puts the prototype and the React app in the same 117 states, and compares the markup, the position of each element, and every pixel.
+
+`checks.mjs` holds what the first two share.
+Each check runs in its own browser context, so no check sees the saved data of another.
 
 ## Planned application
 
@@ -99,9 +180,9 @@ It sends a command to the core, and the core decides whether the action is allow
 
 ### Interface
 
-Milestone 2 turns the prototype into React components.
-`tokens.css` moves across unchanged, and the comparison scenes run against the new page.
-A mock core keeps the simulated replies until real services arrive in milestone 4.
+The interface is the React app described above.
+In milestone 3 a client for the native core replaces `core/mock.ts`.
+The simulated replies stay until real services arrive in milestone 4.
 
 ### Interface to core
 
@@ -161,7 +242,7 @@ Point and Chat uses the screenshot portal, voice input uses PipeWire, and notifi
 ### Packaging
 
 Milestone 6 adds a `PKGBUILD`, a desktop entry, and an icon.
-The package takes its interface from `prototype/` or its React successor.
+The package takes its interface from `app/`.
 It never includes `reference/`, `verification/`, or `tools/`.
 
 ## Open questions
