@@ -118,10 +118,13 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     if quick_chat_first {
         actions.send(Action::ToggleQuickChat)?;
     }
+    let client = Arc::new(Client::new(linked, sessions));
+    let stopping = client.clone();
+    async_runtime::spawn(async move { stopping.stop_forgotten().await });
     let decorated = hyprland.is_none();
     app.manage(Supervisor { quit, task: Mutex::new(Some(supervisor)) });
     app.manage(Shell {
-        client: Arc::new(Client::new(linked, sessions)),
+        client,
         documents,
         desktop,
         notifier: Notifier::new(app_id, actions.clone()),
@@ -176,13 +179,10 @@ async fn report_changes(
 
 async fn quit_on_signal(app: AppHandle) {
     let listen = |kind| signal(kind).inspect_err(|error| eprintln!("orbit: cannot listen for a signal: {error}"));
-    let (Ok(mut terminate), Ok(mut interrupt), Ok(mut hangup)) =
-        (listen(SignalKind::terminate()), listen(SignalKind::interrupt()), listen(SignalKind::hangup()))
-    else {
+    let (Ok(mut terminate), Ok(mut interrupt)) = (listen(SignalKind::terminate()), listen(SignalKind::interrupt())) else {
         return;
     };
     tokio::select! {
-        _ = hangup.recv() => {}
         _ = terminate.recv() => {}
         _ = interrupt.recv() => {}
     }

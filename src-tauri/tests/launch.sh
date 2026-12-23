@@ -59,7 +59,7 @@ for signal in TERM HUP KILL; do
 	wait_until agentd_answers
 	url=$(node -p 'JSON.parse(fs.readFileSync(process.argv[1])).url' "$AGENTD_HOME/endpoint.json")
 	kill -"$signal" "$app"
-	wait "$app" || [[ $signal == KILL ]]
+	wait "$app" || [[ $signal != TERM ]]
 	for _ in $(seq 20); do
 		if agentd_stopped; then break; fi
 		sleep 0.5

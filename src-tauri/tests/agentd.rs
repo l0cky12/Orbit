@@ -26,8 +26,11 @@ impl Shell {
         let (link, linked) = watch::channel(Link::Connecting);
         let (quit, quitting) = watch::channel(false);
         let sessions = Sessions::open(home.join("sessions.json")).unwrap();
+        let client = Arc::new(Client::new(linked.clone(), sessions));
+        let stopping = client.clone();
+        tokio::spawn(async move { stopping.stop_forgotten().await });
         Self {
-            client: Arc::new(Client::new(linked.clone(), sessions)),
+            client,
             link: linked,
             quit,
             supervisor: tokio::spawn(supervise(home.join("agentd"), launch, home.join("agentd.log"), link, quitting)),
@@ -197,6 +200,38 @@ async fn forgetting_a_bot_stops_its_work() {
         shell.client.sessions.set(bot, &held).unwrap();
         assert_eq!(shell.follow(bot).until("turn_ended").await["status"], "cancelled");
     }
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn work_that_was_forgotten_while_agentd_was_down_stops_later() {
+    let home = home();
+    let mut first = Shell::start(home.path(), Some(daemon()));
+    first.connected().await;
+    let command = serde_json::json!({ "path": "ran", "content": "" });
+    first.client.send("pip", "Pip", "turn-1", &format!("call write_file {command}")).await.unwrap();
+    first.follow("pip").until("waiting_approval").await;
+    let held = first.client.sessions.get("pip").unwrap();
+    first.quit().await;
+
+    let down = Shell::start(home.path(), None);
+    down.client.forget("pip").await.unwrap();
+    down.quit().await;
+
+    let mut second = Shell::start(home.path(), Some(daemon()));
+    second.connected().await;
+    second.client.sessions.set("pip", &held).unwrap();
+    assert_eq!(second.follow("pip").until("turn_ended").await["status"], "cancelled");
+    second.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_script_that_is_missing_is_named() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(Launch::at(home.path().join("missing.js"))));
+    let link = timeout(SOON, shell.link.wait_for(|link| matches!(link, Link::Unavailable(_)))).await.unwrap().unwrap().clone();
+    let Link::Unavailable(reason) = link else { unreachable!() };
+    assert!(reason.contains("Cannot find module") && reason.contains("missing.js"), "{reason}");
     shell.quit().await;
 }
 

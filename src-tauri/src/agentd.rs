@@ -8,7 +8,6 @@ use std::{
     time::Duration,
 };
 
-use futures_util::future::join_all;
 use rustix::process::{Pid, Signal, kill_process, set_parent_process_death_signal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -165,9 +164,17 @@ impl Daemon {
     }
 }
 
-fn last_line(log: &Path) -> Option<String> {
+fn last_words(log: &Path) -> Option<String> {
     let text = fs::read(log).ok()?;
-    String::from_utf8_lossy(&text).lines().rfind(|line| !line.trim().is_empty()).map(str::to_owned)
+    let text = String::from_utf8_lossy(&text);
+    let mut lines = text.lines().rev().filter(|line| !line.trim().is_empty());
+    let last = lines.next()?;
+    let error = last.starts_with("Node.js v").then(|| lines.find(|line| is_error(line))).flatten();
+    Some(error.unwrap_or(last).to_owned())
+}
+
+fn is_error(line: &str) -> bool {
+    line.split_once(':').is_some_and(|(name, _)| !name.starts_with(' ') && name.contains("Error"))
 }
 
 pub async fn supervise(home: PathBuf, launch: Option<Launch>, log: PathBuf, link: watch::Sender<Link>, mut quit: watch::Receiver<bool>) {
@@ -209,7 +216,7 @@ async fn keep_link(home: &Path, launch: Option<Launch>, log: &Path, link: &watch
                 }
                 Some((false, _)) => {
                     *daemon = None;
-                    publish(Link::Unavailable(last_line(log).unwrap_or_else(|| "agentd stopped".to_owned())));
+                    publish(Link::Unavailable(last_words(log).unwrap_or_else(|| "agentd stopped".to_owned())));
                     retry = (retry * 2).min(LONGEST_WAIT);
                     retry
                 }
@@ -334,21 +341,41 @@ impl Client {
 
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
-        if let Some(session) = self.sessions.get(bot) {
-            self.stop_work(&session).await;
-        }
         Ok(self.sessions.forget(bot)?)
     }
 
     pub async fn forget_all(&self) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
-        join_all(self.sessions.all().iter().map(|session| self.stop_work(session))).await;
-        Ok(self.sessions.clear()?)
+        Ok(self.sessions.forget_all()?)
     }
 
-    async fn stop_work(&self, session: &str) {
-        if let Err(error) = self.call(reqwest::Method::POST, &format!("/v1/sessions/{session}/stop"), Some(json!({}))).await {
-            eprintln!("orbit: cannot stop the work in session {session}: {error:?}");
+    pub async fn stop_forgotten(&self) {
+        let mut link = self.link();
+        let mut changes = self.sessions.watch();
+        loop {
+            let forgotten = self.sessions.forgotten();
+            if forgotten.is_empty() {
+                if changes.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            if link.wait_for(|link| matches!(link, Link::Connected(_))).await.is_err() {
+                return;
+            }
+            for session in forgotten {
+                if let Err(error) = self.stop_work(&session).await {
+                    eprintln!("orbit: cannot stop the work in session {session}: {error:?}");
+                    sleep(CHECK).await;
+                }
+            }
+        }
+    }
+
+    async fn stop_work(&self, session: &str) -> Result<(), ApiError> {
+        match self.call(reqwest::Method::POST, &format!("/v1/sessions/{session}/stop"), Some(json!({}))).await {
+            Ok(_) | Err(ApiError::Missing(_)) => Ok(self.sessions.stopped(session)?),
+            Err(error) => Err(error),
         }
     }
 

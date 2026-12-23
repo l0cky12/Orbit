@@ -1,10 +1,13 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     io::Write,
+    mem,
     path::{Path, PathBuf},
     sync::Mutex,
 };
+
+use serde::{Deserialize, Serialize};
 
 /// Replaces a file in one step, so a crash leaves either the old text or the new text.
 fn replace_file(path: &Path, text: &str) -> io::Result<()> {
@@ -59,64 +62,73 @@ impl Documents {
     }
 }
 
-type ByBot = BTreeMap<String, String>;
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Held {
+    by_bot: BTreeMap<String, String>,
+    forgotten: BTreeSet<String>,
+}
 
 pub struct Sessions {
     path: PathBuf,
-    by_bot: Mutex<ByBot>,
+    held: Mutex<Held>,
     changed: tokio::sync::watch::Sender<()>,
 }
 
 impl Sessions {
     pub fn open(path: PathBuf) -> io::Result<Self> {
-        let by_bot = match fs::read_to_string(&path) {
+        let held = match fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text).or_else(|error| {
                 let kept = path.with_extension("unreadable.json");
                 eprintln!("orbit: cannot read {}: {error}; keeping it as {}", path.display(), kept.display());
-                fs::rename(&path, kept).map(|()| ByBot::new())
+                fs::rename(&path, kept).map(|()| Held::default())
             })?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => ByBot::new(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Held::default(),
             Err(error) => return Err(error),
         };
-        Ok(Self { path, by_bot: Mutex::new(by_bot), changed: tokio::sync::watch::Sender::new(()) })
+        Ok(Self { path, held: Mutex::new(held), changed: tokio::sync::watch::Sender::new(()) })
     }
 
     pub fn get(&self, bot: &str) -> Option<String> {
-        self.by_bot.lock().unwrap().get(bot).cloned()
+        self.held.lock().unwrap().by_bot.get(bot).cloned()
     }
 
-    pub fn all(&self) -> Vec<String> {
-        self.by_bot.lock().unwrap().values().cloned().collect()
+    pub fn forgotten(&self) -> BTreeSet<String> {
+        self.held.lock().unwrap().forgotten.clone()
     }
 
     pub fn watch(&self) -> tokio::sync::watch::Receiver<()> {
         self.changed.subscribe()
     }
 
-    fn update(&self, change: impl FnOnce(&mut ByBot)) -> io::Result<()> {
-        let mut by_bot = self.by_bot.lock().unwrap();
-        let mut next = by_bot.clone();
+    fn update(&self, change: impl FnOnce(&mut Held)) -> io::Result<()> {
+        let mut held = self.held.lock().unwrap();
+        let mut next = held.clone();
         change(&mut next);
         replace_file(&self.path, &serde_json::to_string_pretty(&next)?)?;
-        *by_bot = next;
+        *held = next;
         self.changed.send_replace(());
         Ok(())
     }
 
     pub fn set(&self, bot: &str, session: &str) -> io::Result<()> {
-        self.update(|by_bot| {
-            by_bot.insert(bot.to_owned(), session.to_owned());
+        self.update(|held| {
+            held.by_bot.insert(bot.to_owned(), session.to_owned());
         })
     }
 
     pub fn forget(&self, bot: &str) -> io::Result<()> {
-        self.update(|by_bot| {
-            by_bot.remove(bot);
-        })
+        self.update(|held| held.forgotten.extend(held.by_bot.remove(bot)))
     }
 
-    pub fn clear(&self) -> io::Result<()> {
-        self.update(ByBot::clear)
+    pub fn forget_all(&self) -> io::Result<()> {
+        self.update(|held| held.forgotten.extend(mem::take(&mut held.by_bot).into_values()))
+    }
+
+    pub fn stopped(&self, session: &str) -> io::Result<()> {
+        self.update(|held| {
+            held.forgotten.remove(session);
+        })
     }
 }
 
@@ -161,6 +173,7 @@ mod tests {
         let sessions = Sessions::open(path).unwrap();
         assert_eq!(sessions.get("pip"), None);
         assert_eq!(sessions.get("marlow").as_deref(), Some("s2"));
+        assert_eq!(sessions.forgotten(), BTreeSet::from(["s1".to_owned()]));
     }
 
     #[test]
