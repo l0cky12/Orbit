@@ -7,7 +7,7 @@ const BREAK = String.raw`(?:\s|\\+[nr])*`;
 const BREAK_AT = /\s|\\+(?:[nr]|$)/y;
 
 type Form = { name: string; text: string; wraps: boolean; borders: number[] };
-type Match = { start: number; end: number; whole: boolean };
+type Span = { start: number; end: number; name: string };
 type FormGroup = { forms: Form[]; heads: RegExp };
 
 function base64Cores(bytes: Buffer, encoding: 'base64' | 'base64url'): string[] {
@@ -48,12 +48,13 @@ const headOf = ({ text, wraps }: Form) => {
   return head.join(wraps ? BREAK : '');
 };
 
-function search(text: string, from: number, { text: wanted, wraps, borders }: Form): Match | null {
+function scan(text: string, from: number, { name, text: wanted, wraps, borders }: Form): { whole: Span[]; unfinished: number } {
+  const whole: Span[] = [];
   const places: number[] = [];
   let used = 0;
   let matched = 0;
   let at = from;
-  const match = (whole: boolean): Match => ({ start: places[(used - matched) % wanted.length] ?? at, end: at, whole });
+  const start = () => (matched > 0 ? (places[(used - matched) % wanted.length] ?? at) : at);
   while (at < text.length) {
     if (wraps && matched > 0 && text[at] !== wanted[matched]) {
       BREAK_AT.lastIndex = at;
@@ -69,26 +70,28 @@ function search(text: string, from: number, { text: wanted, wraps, borders }: Fo
       matched++;
     }
     at++;
-    if (matched === wanted.length) return match(true);
+    if (matched === wanted.length) {
+      addSpan(whole, { start: start(), end: at, name });
+      matched = borders[matched] ?? 0;
+    }
   }
-  return matched > 0 ? match(false) : null;
+  return { whole, unfinished: start() };
 }
 
-function redactForms(text: string, { forms, heads }: FormGroup): string {
-  const first = text.search(heads);
-  if (first === -1) return text;
+function addSpan(spans: Span[], span: Span): void {
+  const last = spans.at(-1);
+  if (last && span.start < last.end) last.end = Math.max(last.end, span.end);
+  else spans.push(span);
+}
+
+function replaceSpans(text: string, spans: Span[]): string {
   let clean = '';
   let copied = 0;
-  let found = forms.map((form) => ({ form, match: search(text, first, form) }));
-  for (;;) {
-    found = found.filter(({ match }) => match?.whole);
-    const next = found.reduce<(typeof found)[number] | null>((best, one) => (best?.match && one.match && best.match.start <= one.match.start ? best : one), null);
-    if (!next?.match) return clean + text.slice(copied);
-    const { start, end } = next.match;
-    clean += `${text.slice(copied, start)}[redacted:${next.form.name}]`;
+  for (const { start, end, name } of spans) {
+    clean += `${text.slice(copied, start)}[redacted:${name}]`;
     copied = end;
-    found = found.map((one) => (one.match && one.match.start < end ? { form: one.form, match: search(text, end, one.form) } : one));
   }
+  return clean + text.slice(copied);
 }
 
 export class Secrets {
@@ -156,15 +159,26 @@ export class Secrets {
     );
   }
 
-  redact = (text: string): string => this.#groups.reduce(redactForms, text);
+  redact = (text: string): string => replaceSpans(text, this.#spansIn(text));
 
   redactDeep = <T>(value: T): T => mapStrings(value, this.redact);
 
   redactCut(text: string): { clean: string; unfinished: string } {
-    const redacted = this.redact(text);
-    const tail = Math.max(0, redacted.length - this.longestForm);
-    const cut = Math.min(redacted.length, ...this.#forms.map((form) => search(redacted, tail, form)?.start ?? redacted.length));
-    return { clean: redacted.slice(0, cut), unfinished: redacted.slice(cut) };
+    const tail = Math.max(0, text.length - this.longestForm);
+    const unfinished = this.#forms.reduce((first, form) => Math.min(first, scan(text, tail, form).unfinished), text.length);
+    const spans = this.#spansIn(text);
+    const cut = spans.find(({ start, end }) => start < unfinished && unfinished < end)?.start ?? unfinished;
+    return { clean: replaceSpans(text.slice(0, cut), spans.filter(({ end }) => end <= cut)), unfinished: text.slice(cut) };
+  }
+
+  #spansIn(text: string): Span[] {
+    const found = this.#groups.flatMap(({ forms, heads }) => {
+      const first = text.search(heads);
+      return first === -1 ? [] : forms.flatMap((form) => scan(text, first, form).whole);
+    });
+    const spans: Span[] = [];
+    for (const span of found.sort((a, b) => a.start - b.start || b.end - a.end)) addSpan(spans, span);
+    return spans;
   }
 }
 

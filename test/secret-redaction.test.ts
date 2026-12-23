@@ -226,11 +226,11 @@ describe.concurrent('secret redaction', () => {
     const home = makeHome({ outputLimitBytes: 1_000, mcpServers: { noisy: { command: process.execPath, args: ['-e', script], timeoutMs: 1_000 } } }, { DEMO: SECRET });
     const { api, log } = await spawnDaemon(home);
     await (await Session.create(api)).send('hello');
-    const records = await until('all the error output to be logged', () => {
-      const lines = log.filter((line) => line.includes('wrote to stderr'));
-      return lines.join('').includes('END') && lines;
+    const written = await until('all the error output to be logged', () => {
+      const text = log.filter((line) => line.includes('wrote to stderr')).map((line) => String(JSON.parse(line).text)).join('');
+      return text.includes('END') && text;
     });
-    expect(records.map((line) => String(JSON.parse(line).text))).toEqual(['x'.repeat(2_000), '[redacted:DEMO]END']);
+    expect(written).toBe(`${'x'.repeat(2_000)}[redacted:DEMO]END`);
   });
 
   it('keeps the daemon credentials out of the environment of a command', async ({ expect }) => {
@@ -258,6 +258,15 @@ it('redacts every one of many secrets, including one that contains another', ({ 
   for (const [name, value] of Object.entries(values)) {
     for (const form of forms(value)) expect(secrets.redact(form)).toMatch(new RegExp(`^\\[redacted:${name}\\].?$`));
   }
+});
+
+it('leaves no part of secrets that overlap each other or themselves', ({ expect }) => {
+  const secrets = new Secrets({ LEFT: 'left-shared-key', RIGHT: 'shared-key-right', TWICE: 'abcabcabc' });
+  expect(secrets.redact('(left-shared-key-right)')).toBe('([redacted:LEFT])');
+  expect(secrets.redact('(abcabcabcabcabc)')).toBe('([redacted:TWICE])');
+  const { clean, unfinished } = secrets.redactCut('(left-shared-key');
+  expect(clean).toBe('(');
+  expect(secrets.redact(`${unfinished}-right)`)).toBe('[redacted:LEFT])');
 });
 
 it('redacts a secret of thousands of characters in every form, also over lines', ({ expect }) => {
