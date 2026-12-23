@@ -258,6 +258,40 @@ Quick Chat has four layouts with matching tray menus: palette, side panel, corne
 The **Layout** setting switches between them while Orbit runs.
 The user still has to decide which one stays.
 
+## CLI subscription providers
+
+`agentd` can use a Claude or ChatGPT subscription through the installed `claude` or `codex` program.
+The program keeps its own login. `agentd` runs it and reads what it prints, and never opens its credential files.
+
+### Turns
+
+Both programs have an agent loop of their own, which would run tools without the approvals of `agentd`.
+So `agentd` starts the program once for each model call, with its own tools turned off.
+The answer must match a JSON schema with a text and a list of tool calls.
+`agentd` then runs those calls itself, with the same approvals, event log, recovery and stop as for every other provider.
+
+- No CLI process runs while an approval waits.
+- Stop kills the process group of the CLI.
+- Codex cannot turn off every tool with one setting. `agentd` turns off each known tool, gives Codex a read-only sandbox, and fails the turn if Codex reports anything other than text, reasoning, a plan or a warning.
+- Each model call starts a new process and sends the whole conversation, so a call costs more time and tokens than an API call.
+
+The CLI starts in the folder `cli/` in the home folder of `agentd`, with an allow-list of environment variables that leaves out the API keys and the token of `agentd`.
+`agentd` empties that folder when it starts, so it refuses a workspace inside it.
+
+### Choice of provider, model and effort
+
+A session or a message can carry a `selection` with a `provider`, a `model` and an `effort`.
+The selection of the message counts for one turn. Without it, the selection of the session counts, and then the configuration.
+A client can select the configured provider and the two CLI providers.
+The efforts are `low`, `medium`, `high`, `extra_high` and `max`. A CLI model that does not support the effort runs with its own default.
+Without a known model, `agentd` sends the effort only if every listed model supports it.
+
+### Sign-in
+
+`agentd` starts the sign-in of the program and reports its state, its link and its device code.
+Only `https` links to the domains of the service are reported, and other output is dropped.
+One sign-in runs for each program at a time. It ends after 15 minutes, on cancel, and when `agentd` stops.
+
 ## Planned application
 
 These parts are designs for later milestones and have not been built or tested.
