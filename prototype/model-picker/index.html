@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Orbit · Models</title>
+    <link rel="stylesheet" href="../styles/tokens.css" />
+    <link rel="stylesheet" href="picker.css" />
+    <script defer src="picker.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong
+        ><svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8" />
+          <ellipse cx="12" cy="12" rx="13" ry="4" transform="rotate(-35 12 12)" /></svg
+        >Orbit <small>Prototype</small></strong
+      >
+      <nav aria-label="Variant">
+        <button data-variant="compact">Compact</button>
+        <button data-variant="glass">Spacious Glass</button>
+        <button data-variant="tile">High Contrast</button>
+      </nav>
+      <nav aria-label="Screen">
+        <button data-screen="picker">Chat</button>
+        <button data-screen="settings">Providers</button>
+      </nav>
+    </header>
+    <main id="picker">
+      <div class="conversation">
+        <p>Can you add voice input to the composer?</p>
+        <div><b>Orbit</b> I’ll check how the composer handles text and microphone access.</div>
+      </div>
+      <section id="panel" aria-label="Model picker">
+        <aside aria-label="Model sources"></aside>
+        <div class="models">
+          <label
+            ><svg viewBox="0 0 24 24">
+              <circle cx="10" cy="10" r="8" />
+              <path d="m16 16 6 6" /></svg
+            ><input
+              id="search"
+              type="search"
+              placeholder="Search models..."
+              aria-label="Search models"
+              autocomplete="off"
+          /></label>
+          <div id="rows"></div>
+        </div>
+        <div class="reason">
+          <div class="heading">Reasoning <span id="active"></span></div>
+          <div id="efforts"></div>
+        </div>
+        <footer>
+          <button id="mode">
+            <svg viewBox="0 0 24 24">
+              <rect x="3" y="3" width="7" height="7" rx="2" />
+              <rect x="14" y="14" width="7" height="7" rx="2" />
+              <path d="M6 10v7h8" /></svg
+            ><span>Ultracode</span>
+          </button>
+          <button id="access">
+            <svg viewBox="0 0 24 24"><path d="M4 4v9q0 5 8 9l4-3M9 3l3-1 8 4v9M2 2l20 20" /></svg
+            ><span>Full access</span>⌃
+          </button>
+        </footer>
+      </section>
+      <div class="composer">
+        <button id="trigger" aria-controls="panel"></button
+        ><input placeholder="Message Orbit" aria-label="Message Orbit" /><svg viewBox="0 0 24 24">
+          <rect x="9" y="2" width="6" height="13" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
+        </svg>
+      </div>
+    </main>
+    <main id="settings" hidden>
+      <div class="crumb">Settings <span>›</span> Providers</div>
+      <h1>Providers &amp; Subscriptions</h1>
+      <h2>CLI subscriptions</h2>
+      <p>Sign in through the installed CLI to use your existing plan.</p>
+      <section id="subscriptions"></section>
+      <h2>API key providers</h2>
+      <p>All accounts and connections are simulated. Only sample keys are available.</p>
+      <section id="keys"></section>
+    </main>
+    <dialog>
+      <form method="dialog">
+        <h2></h2>
+        <p></p>
+        <input type="password" readonly aria-label="Sample key" autocomplete="off" />
+        <div><button value="cancel">Cancel</button><button id="confirm" value="confirm"></button></div>
+      </form>
+    </dialog>
+  </body>
+</html>
