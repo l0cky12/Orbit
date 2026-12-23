@@ -11,10 +11,11 @@ import { Icon } from "../Icon";
 import { confirmReset } from "./bot-dialogs";
 import { Caps } from "./Caps";
 import { DesktopSections } from "./desktop-settings";
+import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, ToggleRow, type Choice } from "./setting-rows";
 import { openShare } from "./share";
 
-export type SettingsPage = "general" | "account" | "usage" | "bots" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "account" | "usage" | "bots" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -140,12 +141,13 @@ const Permissions = () => (
 
 const Vault = () => (
   <Section title="Stored keys">
-    <Fact label="Nothing stored" value="" note="API keys will live in the system keyring, not in this window" />
+    <Fact label="Nothing stored" value="" note="agentd reads provider keys itself. This window never holds them." />
   </Section>
 );
 
-export const settingsPages: readonly { id: SettingsPage; label: string; icon: IconName; Content: ComponentType }[] = [
+export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
+  { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
   { id: "account", label: "Account", icon: "person", Content: Account },
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
@@ -182,10 +184,10 @@ function Settings({ first }: { first: SettingsPage }) {
       </nav>
       <div className="settings-page scrolls" tabIndex={-1} ref={page}>
         {settingsPages.map(
-          ({ id, label, Content }) =>
+          ({ id, label, title = label, Content }) =>
             id === shown && (
               <Fragment key={id}>
-                <h2>{label}</h2>
+                <h2>{title}</h2>
                 <Content />
               </Fragment>
             ),

@@ -4,6 +4,7 @@ mod desktop;
 pub mod follow;
 mod hyprland;
 mod notify;
+pub mod providers;
 mod quick_chat;
 mod shortcut;
 mod sse;

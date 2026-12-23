@@ -116,6 +116,12 @@ The app shows simulated replies and does not talk to the daemon yet. The approve
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
+| Choose a model for the next messages | Model pill in the composer | `node tools/visual/saving.mjs "the model picker opens above the composer" "the chosen model and level survive a reload"` |
+| Find a model by name or provider | Model picker | `node tools/visual/saving.mjs "the picker searches the models of every provider" "the provider rail filters the models"` |
+| Choose a reasoning level | Model picker | `node tools/visual/saving.mjs "the reasoning pane offers only the levels of the chosen model"` |
+| Keep favorite models | Model picker, star | `node tools/visual/saving.mjs "favorite models have their own shelf"` |
+| Switch between the first four models | Model picker, Ctrl 1 to Ctrl 4 | `node tools/visual/saving.mjs "Ctrl 1 to 4 choose the first four listed models"` |
+| Choose a model in a narrow or Quick Chat window | Model pill in the composer | `node tools/visual/saving.mjs "the picker fits a narrow window" "the picker fits every Quick Chat window"` |
 | Add files and tools from the plus menu | Composer, plus button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "composer menu opens from the plus button and Escape closes it"` |
 | Watch a task run its steps, copy its code | Composer | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` |
 | Fold a task | Task title | `node tools/visual/saving.mjs "a running task can be folded, and a finished one folds by itself"` |
@@ -160,6 +166,9 @@ The app shows simulated replies and does not talk to the daemon yet. The approve
 |---|---|---|
 | Theme and accent | Settings | `node tools/visual/saving.mjs "theme, accent, panes and the chosen tab survive a reload"` |
 | Other settings | Settings, Ctrl , | `node tools/visual/saving.mjs "every switch in Settings keeps its new position"` |
+| See the state of the Claude Code and Codex CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
+| Sign in to a CLI | Settings, Providers | `node tools/visual/saving.mjs "signing in to Claude Code takes the pasted code" "signing in to Codex shows a device code" "a sign-in can be cancelled"` |
+| See how to set up an API key | Settings, Providers | `node tools/visual/saving.mjs "the API key grid shows what agentd uses"` |
 | Connect an app | Ctrl Shift M | `node tools/visual/saving.mjs "a connected app stays connected"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
 | Keyboard shortcuts | Ctrl / | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |

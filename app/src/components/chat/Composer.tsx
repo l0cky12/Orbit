@@ -7,6 +7,7 @@ import {
 import { useItems, useView, view } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { Icon } from "../Icon";
+import { PickerTrigger } from "../models/ModelPicker";
 import { fitComposer } from "./fit-composer";
 import { openComposerMenu } from "./menus";
 
@@ -61,6 +62,7 @@ function Writing({ bot, draft }: { bot: Bot; draft: string }) {
       >
         <Icon name="plus" size={20} />
       </button>
+      <PickerTrigger />
       <textarea
         id="composer-input"
         rows={1}

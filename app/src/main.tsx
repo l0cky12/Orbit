@@ -15,6 +15,7 @@ import "./styles/dialogs.css";
 import "./styles/responsive.css";
 import "./styles/app.css";
 import "./styles/quick.css";
+import "./styles/models.css";
 import { isNative } from "./native/bridge";
 import { runMainWindow } from "./native/desktop";
 import { QuickChat } from "./native/QuickChat";

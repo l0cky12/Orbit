@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import type { Look } from "../core/types";
+import { selectionOf } from "../core/providers/catalog";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { core, currentBot, detailsOpen, isNarrow, view } from "./session";
@@ -36,8 +37,8 @@ export const writeMessage = (botId: string, text: string) => view.set(patchDraft
 export function sendMessage(text: string) {
   const bot = currentBot();
   if (!bot || !text.trim() || core.snapshot().conversations[bot.id]?.phase !== "ready") return;
-  const { replyTo } = view.get();
-  core.send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
+  const { replyTo, prefs: { model } } = view.get();
+  core.send({ botId: bot.id, text, ...(replyTo && { replyTo }), ...(model && { selection: selectionOf(model) }) });
   view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
 }
 

@@ -9,7 +9,7 @@ use std::{
 };
 
 use rustix::process::{Pid, Signal, kill_process, set_parent_process_death_signal};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use tokio::{
     sync::{
@@ -19,7 +19,10 @@ use tokio::{
     time::{Instant, sleep, timeout},
 };
 
-use crate::store::Sessions;
+use crate::{
+    providers::{Cli, Login, LoginAnswer, LoginMethod, Overview, Selection},
+    store::Sessions,
+};
 
 const STARTING: Duration = Duration::from_millis(100);
 const STARTED_BY: Duration = Duration::from_secs(20);
@@ -27,6 +30,8 @@ const CHECK: Duration = Duration::from_secs(3);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 const STOP_WITHIN: Duration = Duration::from_secs(5);
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
+/// agentd asks each command line tool for up to 10 seconds before it answers.
+const OVERVIEW_WITHIN: Duration = Duration::from_secs(30);
 
 pub fn home() -> PathBuf {
     env::var_os("AGENTD_HOME")
@@ -295,8 +300,12 @@ impl Client {
     }
 
     async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, ApiError> {
+        self.call_within(ANSWER_WITHIN, method, path, body).await
+    }
+
+    async fn call_within(&self, limit: Duration, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, ApiError> {
         let endpoint = self.endpoint()?;
-        let mut request = self.http.request(method, format!("{}{path}", endpoint.url)).bearer_auth(&endpoint.token).timeout(ANSWER_WITHIN);
+        let mut request = self.http.request(method, format!("{}{path}", endpoint.url)).bearer_auth(&endpoint.token).timeout(limit);
         if let Some(body) = body {
             request = request.json(&body);
         }
@@ -322,9 +331,12 @@ impl Client {
         Ok(session.to_owned())
     }
 
-    pub async fn send(&self, bot: &str, bot_name: &str, turn_id: &str, text: &str) -> Result<(), ApiError> {
+    pub async fn send(&self, bot: &str, bot_name: &str, turn_id: &str, text: &str, selection: Option<&Selection>) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
-        let body = json!({ "text": text, "turnId": turn_id });
+        let mut body = json!({ "text": text, "turnId": turn_id });
+        if let Some(selection) = selection {
+            body["selection"] = json!(selection);
+        }
         let post = async |session: &str| {
             let path = format!("/v1/sessions/{session}/messages");
             match self.call(reqwest::Method::POST, &path, Some(body.clone())).await {
@@ -340,6 +352,28 @@ impl Client {
         }
         let session = self.create_session(bot, bot_name).await?;
         post(&session).await.map(drop)
+    }
+
+    pub async fn providers(&self) -> Result<Overview, ApiError> {
+        understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::GET, "/v1/providers", None).await?)
+    }
+
+    pub async fn login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {
+        login_in(self.call(reqwest::Method::GET, cli.login_path(), None).await?)
+    }
+
+    pub async fn start_login(&self, cli: Cli, method: LoginMethod) -> Result<Option<Login>, ApiError> {
+        login_in(self.call(reqwest::Method::POST, cli.login_path(), Some(json!({ "method": method }))).await?)
+    }
+
+    pub async fn submit_login_code(&self, cli: Cli, code: &str) -> Result<Option<Login>, ApiError> {
+        let path = format!("{}/code", cli.login_path());
+        login_in(self.call(reqwest::Method::POST, &path, Some(json!({ "code": code }))).await?)
+    }
+
+    pub async fn cancel_login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {
+        let path = format!("{}/cancel", cli.login_path());
+        login_in(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
     }
 
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
@@ -406,6 +440,15 @@ impl Client {
         };
         self.call(reqwest::Method::POST, url.path(), Some(json!({ "decision": decision }))).await.map(drop)
     }
+}
+
+fn understood<T: DeserializeOwned>(answer: Value) -> Result<T, ApiError> {
+    serde_json::from_value(answer)
+        .map_err(|error| ApiError::Refused(format!("agentd gave an answer that Orbit does not understand: {error}")))
+}
+
+fn login_in(answer: Value) -> Result<Option<Login>, ApiError> {
+    Ok(understood::<LoginAnswer>(answer)?.login)
 }
 
 async fn accepted(answer: reqwest::Response) -> Result<reqwest::Response, ApiError> {

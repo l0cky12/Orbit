@@ -16,6 +16,7 @@
     "allow-load-documents",
     "allow-looking-at",
     "allow-open-main",
+    "allow-provider-overview",
     "allow-send-message",
     "allow-stop-turn"
   ]

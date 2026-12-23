@@ -1,5 +1,6 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { AgentEvent } from "./events";
 
 export const isNative = isTauri();
@@ -69,11 +70,18 @@ export const shell = {
     updates.onmessage = onUpdate;
     return invoke<void>("follow", { botId, updates });
   },
-  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string }) => invoke<void>("send_message", message),
+  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; selection?: Selection }) =>
+    invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
   resetConversations: () => invoke<void>("reset_conversations"),
+
+  providerOverview: () => invoke<Overview>("provider_overview"),
+  loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
+  startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
+  submitLoginCode: (provider: Cli, code: string) => invoke<Login | null>("submit_login_code", { provider, code }),
+  cancelLogin: (provider: Cli) => invoke<Login | null>("cancel_login", { provider }),
 
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),

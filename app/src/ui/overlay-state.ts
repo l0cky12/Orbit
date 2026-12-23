@@ -26,6 +26,10 @@ export interface MenuOptions {
   readonly width?: number;
   readonly side?: "below" | "above" | "end" | "right";
   readonly frame?: Element | null;
+  /** Distance above the frame. Without it, a menu that opens above sits on its anchor. */
+  readonly lift?: number;
+  /** Names a menu whose body is a small dialog and not a list of actions. */
+  readonly dialogLabel?: string;
   readonly onClose?: () => void;
   readonly focus?: "first" | "none";
 }
