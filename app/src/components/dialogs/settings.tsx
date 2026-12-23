@@ -2,7 +2,6 @@ import { Fragment, useEffect, useRef, useState, type ComponentType, type ReactNo
 import { account } from "../../core/sample";
 import type { World } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
-import { useCapture } from "../../ui/capture";
 import { openDialog, openMenu } from "../../ui/overlay-state";
 import { useView, useWorld, view } from "../../ui/session";
 import { ACCENTS, LANGUAGES, type Prefs, type Theme, type Toggle } from "../../ui/state";
@@ -106,15 +105,12 @@ function General() {
   const accent = useView((v) => v.prefs.accent);
   const language = useView((v) => v.prefs.language);
   const modifierSend = useView((v) => v.prefs.modifierSend);
-  const hideLanguage = useCapture((c) => c.hideLanguage);
   return (
     <>
       <Section title="Appearance">
         <PickRow label="Theme" name="theme" choices={THEME_CHOICES} value={theme} onPick={(value) => view.set({ theme: value })} />
         <PickRow label="Accent" name="accent" choices={ACCENT_CHOICES} value={accent} onPick={(value) => setPref("accent", value)} />
-        {!hideLanguage && (
-          <PickRow label="Language" name="language" choices={LANGUAGE_CHOICES} value={language} onPick={(value) => setPref("language", value)} />
-        )}
+        <PickRow label="Language" name="language" choices={LANGUAGE_CHOICES} value={language} onPick={(value) => setPref("language", value)} />
       </Section>
       <Section title="Input">
         <ToggleRow label="Check spelling while typing" name="spelling" />

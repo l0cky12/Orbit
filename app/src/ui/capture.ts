@@ -4,6 +4,7 @@ import { createStore, useStore } from "../lib/store";
 interface Capture {
   /** Hides the note about the simulation and the add and edit buttons. */
   readonly quiet: boolean;
+  /** Hides the Bot's language in the Activity pane. The Language setting stays. */
   readonly hideLanguage: boolean;
 }
 
