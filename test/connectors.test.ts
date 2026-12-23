@@ -1,12 +1,19 @@
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
+import type { Config } from '../src/config.js';
+import { McpServers } from '../src/mcp.js';
 import type { Connectors } from '../src/mcp/connectors.js';
 import { MAX_RESPONSE_BYTES } from '../src/mcp/fetch.js';
 import { presets, type Preset } from '../src/mcp/presets.js';
+import { Secrets } from '../src/secrets.js';
 import { call, makeHome, mcpProcesses, root, runCli, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
-import { MockHttpMcp } from './mock-http-mcp.js';
+import { MockHttpMcp, STRAY_TOKEN } from './mock-http-mcp.js';
 
 type View = ReturnType<Connectors['view']>;
 type Overview = ReturnType<Connectors['overview']>;
@@ -208,6 +215,25 @@ describe.concurrent('connecting', () => {
     await (await Session.create(api)).send('hello');
     const line = await until('the server to be left out', () => log.find((one) => one.includes('its tools are left out')));
     expect(line).toContain('was not ready within 3500 ms');
+  });
+
+  it('does not report a tool list that arrives after the time limit', async ({ expect }) => {
+    const remote = new McpServer({ name: 'late', version: '1.0.0' }, { capabilities: { tools: {} } });
+    let answer = () => {};
+    remote.server.setRequestHandler(ListToolsRequestSchema, () => new Promise((resolve) => (answer = () => resolve({ tools: [] }))));
+    const [near, far] = InMemoryTransport.createLinkedPair();
+    await remote.connect(far);
+    const start = near.start.bind(near);
+    near.start = () => sleep(600).then(start);
+
+    const reports: string[] = [];
+    const servers = new McpServers({ config: { mcpServers: {} } as Config, secrets: new Secrets({}), log: { info() {}, error() {} } });
+    servers.put('late', { timeoutMs: 1_000, connectTimeoutMs: 1_000, isSafe: () => false, open: () => near, listed: () => reports.push('listed'), failed: () => reports.push('failed') });
+    expect(await servers.list('late')).toEqual([]);
+    answer();
+    await sleep(100);
+    expect(reports).toEqual(['failed']);
+    await servers.close();
   });
 
   it('skips an output schema that takes too long to check', async ({ expect }) => {
@@ -504,6 +530,12 @@ describe.concurrent('approval', () => {
     expect((await session.results())[1]).toEqual({ status: 'error', output: expect.stringContaining('now needs approval') });
   });
 
+  it('starts the tool list again when the server replaced it and refuses the next page', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const view = await add(api, { name: 'notes', server: stdio({ env: { MOCK_MODE: 'moving' } }) });
+    expect(view).toMatchObject({ status: 'connected', tools: [{ name: 'read_note' }] });
+  });
+
   it('changes only the tools that a request names', async ({ expect }) => {
     const readOnly = { annotations: { readOnlyHint: true } };
     const mock = await MockHttpMcp.start({ tools: [{ name: 'one', description: '', ...readOnly }, { name: 'two', description: '', ...readOnly }] });
@@ -658,6 +690,19 @@ describe.concurrent('secrets', () => {
       expect(text).not.toContain('grant_type');
       expect(text).not.toContain(mock.client?.secret);
     }
+  });
+
+  it.for(['garbled', 'garbled error'] as const)('does not quote a renewal answer that it cannot read (%s)', async (refresh, { expect }) => {
+    const { mock, api } = await startWithOAuth();
+    await signIn(api, 'notes');
+    const session = await Session.create(api);
+    mock.expireAccessToken();
+    mock.refresh = refresh;
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
+    const [result] = await session.results();
+    expect(result).toEqual({ status: 'error', output: expect.stringMatching(/not JSON|gave no reason/) });
+    expect(JSON.stringify([result, await overview(api)])).not.toContain(STRAY_TOKEN.slice(0, 5));
   });
 
   it('refuses a token that is too long, and does not show it', async ({ expect }) => {

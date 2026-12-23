@@ -65,20 +65,18 @@ async function withOwnSignal<T>(source: AbortSignal, work: (signal: AbortSignal)
   }
 }
 
-async function beforeDeadline<T>(work: Promise<T>, timeoutMs: number, closing: AbortSignal): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  let abort = () => {};
-  const givenUp = new Promise<never>((_, reject) => {
-    abort = () => reject(closing.reason);
-    timer = setTimeout(() => reject(new Error(`the MCP server was not ready within ${timeoutMs} ms`)), timeoutMs);
-    closing.addEventListener('abort', abort);
+async function beforeDeadline<T>(timeoutMs: number, closing: AbortSignal, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  return withOwnSignal(closing, async (closed) => {
+    const own = new AbortController();
+    const givenUp = new Promise<never>((_, reject) => own.signal.addEventListener('abort', () => reject(own.signal.reason)));
+    closed.addEventListener('abort', () => own.abort(closed.reason));
+    const timer = setTimeout(() => own.abort(new Error(`the MCP server was not ready within ${timeoutMs} ms`)), timeoutMs);
+    try {
+      return await Promise.race([givenUp, work(own.signal)]);
+    } finally {
+      clearTimeout(timer);
+    }
   });
-  try {
-    return await Promise.race([work, givenUp]);
-  } finally {
-    clearTimeout(timer);
-    closing.removeEventListener('abort', abort);
-  }
 }
 
 export class McpServers {
@@ -109,11 +107,13 @@ export class McpServers {
     const entry = this.#entries.get(name);
     if (!entry) return [];
     try {
-      const listing = this.#withConnection(entry, (connection) => {
-        connection.listing = null;
-        return this.#currentListing(entry, connection);
-      });
-      return (await beforeDeadline(listing, entry.server.connectTimeoutMs, entry.closing.signal)).specs;
+      const { specs } = await beforeDeadline(entry.server.connectTimeoutMs, entry.closing.signal, (signal) =>
+        this.#withConnection(entry, (connection) => {
+          connection.listing = null;
+          return this.#currentListing(entry, connection, signal);
+        }),
+      );
+      return specs;
     } catch (error) {
       if (entry.closing.signal.aborted) return [];
       this.#log.error('MCP server is unavailable, so its tools are left out', { server: name, error: errorMessage(error) });
@@ -133,7 +133,7 @@ export class McpServers {
       check: (input) => void Arguments.parse(input),
       run: (input, { signal }) =>
         this.#withConnection(entry, async (connection) => {
-          const { outputSchemas } = await this.#currentListing(entry, connection);
+          const { outputSchemas } = await beforeDeadline(entry.server.connectTimeoutMs, entry.closing.signal, (ready) => this.#currentListing(entry, connection, ready));
           if (isSafe && !entry.server.isSafe(toolName)) return { status: 'error', output: NO_LONGER_SAFE };
           return this.#call(entry, connection.client, toolName, outputSchemas.get(toolName), Arguments.parse(input), signal);
         }),
@@ -207,37 +207,39 @@ export class McpServers {
     }
   }
 
-  async #currentListing(entry: Entry, connection: Connection): Promise<Listing> {
-    const deadline = Date.now() + entry.server.connectTimeoutMs;
-    while (Date.now() < deadline) {
-      const asked = (connection.listing ??= this.#startListing(entry, connection));
-      const listing = await asked;
-      if (connection.listing === asked) return listing;
+  async #currentListing(entry: Entry, connection: Connection, signal: AbortSignal): Promise<Listing> {
+    for (;;) {
+      signal.throwIfAborted();
+      const asked = (connection.listing ??= this.#startListing(entry, connection, signal));
+      try {
+        const listing = await asked;
+        if (connection.listing === asked) return listing;
+      } catch (error) {
+        if (connection.listing === asked) throw error;
+      }
     }
-    throw new Error('the MCP server kept changing its tool list while it was read');
   }
 
-  #startListing(entry: Entry, connection: Connection): Promise<Listing> {
-    const started = this.#listServer(entry, connection.client).then((listing) => {
-      if (connection.listing === started && !entry.closing.signal.aborted) entry.server.listed?.(listing.listed);
+  #startListing(entry: Entry, connection: Connection, signal: AbortSignal): Promise<Listing> {
+    const started = this.#listServer(entry, connection.client, signal).then((listing) => {
+      if (connection.listing === started && !signal.aborted) entry.server.listed?.(listing.listed);
       return listing;
     });
     return started;
   }
 
-  async #listServer({ name: serverName, server, closing }: Entry, client: Client): Promise<Listing> {
+  async #listServer({ name: serverName, server }: Entry, client: Client, signal: AbortSignal): Promise<Listing> {
     const outputSchemas = new Map<string, OutputSchema>();
     const specs: ToolSpec[] = [];
     const listed: ListedTool[] = [];
     let cursor: string | undefined;
     let pages = 0;
     let size = 0;
-    const deadline = Date.now() + server.connectTimeoutMs;
     do {
       if (++pages > MAX_TOOL_PAGES) throw new Error(`the tool list has more than ${MAX_TOOL_PAGES} pages`);
       const params = cursor === undefined ? {} : { cursor };
-      const page = await withOwnSignal(closing.signal, (signal) =>
-        client.request({ method: 'tools/list', params }, ListToolsResultSchema, { timeout: Math.max(1, deadline - Date.now()), signal }),
+      const page = await withOwnSignal(signal, (own) =>
+        client.request({ method: 'tools/list', params }, ListToolsResultSchema, { timeout: server.connectTimeoutMs, signal: own }),
       );
       size += Buffer.byteLength(JSON.stringify(page));
       if (size > MAX_TOOL_LIST_BYTES) throw new Error(`the tool list is larger than ${MAX_TOOL_LIST_BYTES} bytes`);
@@ -280,7 +282,7 @@ export class McpServers {
       connection.listing = null;
     });
     try {
-      await beforeDeadline(client.connect(transport, { timeout: server.connectTimeoutMs }), server.connectTimeoutMs, closing.signal);
+      await beforeDeadline(server.connectTimeoutMs, closing.signal, () => client.connect(transport, { timeout: server.connectTimeoutMs }));
     } catch (error) {
       await client.close();
       throw error;

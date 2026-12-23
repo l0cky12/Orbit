@@ -1,6 +1,14 @@
 export const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
-export function capped(response: Response): Response {
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('the server sent an answer that is not JSON');
+  }
+}
+
+export function guarded(response: Response): Response {
   if (!response.body) return response;
   let size = 0;
   const cap = new TransformStream<Uint8Array, Uint8Array>({
@@ -10,5 +18,6 @@ export function capped(response: Response): Response {
       else controller.enqueue(chunk);
     },
   });
-  return new Response(response.body.pipeThrough(cap), response);
+  const answer = new Response(response.body.pipeThrough(cap), response);
+  return Object.assign(answer, { json: async () => parse(await answer.text()) });
 }

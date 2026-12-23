@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { auth, extractWWWAuthenticateParams, refreshAuthorization, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import { InvalidClientError, InvalidGrantError, OAuthError, UnauthorizedClientError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { capped } from './fetch.js';
+import { guarded } from './fetch.js';
 import { grantSecrets, isLoopback, isPrivateUrl, type Grant, type OAuth } from './store.js';
 
 const FETCH_TIMEOUT_MS = 15_000;
@@ -19,7 +19,7 @@ function fetchFor(serverUrl: string): FetchLike {
     if (!mayUse(url)) throw new Error('the server points its sign-in at an address that is not https');
     const response = await fetch(url, { ...init, redirect: init?.method === 'POST' ? 'error' : 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!mayUse(response.url)) throw new Error('the server sends its sign-in to an address that is not https');
-    return capped(response);
+    return guarded(response);
   };
 }
 
@@ -27,7 +27,7 @@ async function withoutBody<T>(request: Promise<T>): Promise<T> {
   try {
     return await request;
   } catch (error) {
-    if (error instanceof OAuthError) error.message = error.message.replace(/ Raw body: .*/s, '') || error.errorCode;
+    if (error instanceof OAuthError) error.message = error.message.replace(/Invalid OAuth error response: .*/s, 'the sign-in server gave no reason') || error.errorCode;
     throw error;
   }
 }

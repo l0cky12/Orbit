@@ -8,7 +8,7 @@ import { errorMessage, type Logger } from '../logger.js';
 import type { ListedTool, McpServers } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
-import { capped } from './fetch.js';
+import { guarded } from './fetch.js';
 import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
 import { valuesSchema, type Preset } from './presets.js';
 import { ConnectorName, secretsOf, ServerInput, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TokenAuth } from './store.js';
@@ -277,7 +277,7 @@ export class Connectors {
   #openHttp(name: string, { url, auth }: HttpServer, live: Live): Transport {
     const send: FetchLike = async (input, init) => {
       if (auth.type === 'oauth') return this.#sendSignedIn(name, input, init);
-      const response = capped(await fetch(input, auth.type === 'token' ? withHeader(init, auth.header, headerValue(auth)) : init));
+      const response = guarded(await fetch(input, auth.type === 'token' ? withHeader(init, auth.header, headerValue(auth)) : init));
       if (response.status !== 401) return response;
       if (auth.type === 'none') throw new Error('the server needs a sign-in, so add it again with a token or OAuth');
       throw new SignInNeeded('the server refused the token; replace it');
@@ -296,12 +296,12 @@ export class Connectors {
     const { auth } = this.#oauthServer(name);
     if (auth.tokens?.refresh_token !== undefined && auth.expiresAt !== undefined && auth.expiresAt - Date.now() < RENEW_BEFORE_MS) await this.#renew(name, auth);
     const token = this.#accessToken(name);
-    const response = capped(await fetch(input, withHeader(init, 'Authorization', `Bearer ${token}`)));
+    const response = guarded(await fetch(input, withHeader(init, 'Authorization', `Bearer ${token}`)));
     if (response.status !== 401) return response;
     await response.body?.cancel();
     const { auth: used } = this.#oauthServer(name);
     if (used.tokens?.access_token === token) await this.#renew(name, used);
-    const retried = capped(await fetch(input, withHeader(init, 'Authorization', `Bearer ${this.#accessToken(name)}`)));
+    const retried = guarded(await fetch(input, withHeader(init, 'Authorization', `Bearer ${this.#accessToken(name)}`)));
     if (retried.status === 401) throw new SignInNeeded('the server no longer accepts this sign-in; sign in again');
     return retried;
   }

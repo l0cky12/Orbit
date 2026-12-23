@@ -28,6 +28,16 @@ async function listWhileChanging() {
   return { tools };
 }
 
+let moved = false;
+async function listWhileMoving({ params }) {
+  if (moved) return { tools: [{ name: 'read_note', inputSchema: { type: 'object' } }] };
+  if (!params?.cursor) return { tools: [], nextCursor: 'second page' };
+  moved = true;
+  await server.server.sendToolListChanged();
+  throw new Error('this page is gone');
+}
+
+if (mode === 'moving') server.server.setRequestHandler(ListToolsRequestSchema, listWhileMoving);
 if (mode === 'slow') {
   await sleep(2_000);
   server.server.setRequestHandler(ListToolsRequestSchema, async () => {

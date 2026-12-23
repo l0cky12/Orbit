@@ -5,9 +5,10 @@ import type { AddressInfo } from 'node:net';
 import { onFileFinished } from './helpers.js';
 
 type MockTool = { name: string; description: string; annotations?: Record<string, unknown>; outputSchema?: Record<string, unknown> };
-type Answer = { status: number; headers?: Record<string, string>; body?: unknown };
+type Answer = { status: number; headers?: Record<string, string>; body?: unknown; text?: string };
 type RpcRequest = { id?: number; method: string; params?: { name?: string } };
 
+export const STRAY_TOKEN = 'stray-4c1d9e';
 const secret = (kind: string) => `mock-${kind}-${randomBytes(12).toString('hex')}`;
 const s256 = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
 
@@ -26,7 +27,7 @@ export class MockHttpMcp {
   wanted: { header: string; value: string } | 'oauth' | null = null;
   client: { id: string; secret: string } | null = null;
   tokenLifetime = 3_600;
-  refresh: 'works' | 'refused' | 'broken' = 'works';
+  refresh: 'works' | 'refused' | 'broken' | 'garbled' | 'garbled error' = 'works';
   refreshGate: Promise<void> = Promise.resolve();
   givesRefreshTokens = true;
   tokenPath = '/token';
@@ -56,9 +57,9 @@ export class MockHttpMcp {
       if (mock.down) return void incoming.socket.destroy();
       void mock.#answer(incoming).then((answer) => {
         if (!answer) return;
-        const { status, headers = {}, body } = answer;
+        const { status, headers = {}, body, text = body === undefined ? undefined : JSON.stringify(body) } = answer;
         response.writeHead(status, { 'content-type': 'application/json', ...headers });
-        response.end(body === undefined ? undefined : JSON.stringify(body));
+        response.end(text);
       });
     });
     server.listen(0, '127.0.0.1');
@@ -126,6 +127,7 @@ export class MockHttpMcp {
     if (form.get('grant_type') === 'refresh_token') {
       this.refreshes++;
       await this.refreshGate;
+      if (this.refresh.startsWith('garbled')) return { status: this.refresh === 'garbled' ? 200 : 502, text: STRAY_TOKEN };
       if (this.refresh === 'broken') return { status: 503, body: { error: 'temporarily_unavailable' } };
       if (this.refresh === 'refused' || form.get('refresh_token') !== this.#refreshToken) {
         return { status: 400, body: { error: 'invalid_grant', error_description: `${form.get('refresh_token')} is not valid` } };
