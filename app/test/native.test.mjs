@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
+import { testConnectors } from "./connectors.mjs";
 
 const vite = await createServer({
   root: fileURLToPath(new URL("..", import.meta.url)),
@@ -13,6 +14,7 @@ const vite = await createServer({
 after(() => vite.close());
 const { addEvents, emptyChat } = await vite.ssrLoadModule("/src/native/events.ts");
 const { createNative, roster, withoutMessage } = await vite.ssrLoadModule("/src/native/core.ts");
+await testConnectors(vite);
 
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
 const started = (seq, text, minute = 0) => ({ seq, at: at(minute), kind: "turn_started", turnId: `turn-${seq}`, text });

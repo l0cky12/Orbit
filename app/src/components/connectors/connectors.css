@@ -1,0 +1,35 @@
+.settings-page .setting-row .app-tile { width: 36px; height: 36px; }
+.settings-page .setting-row .pill { height: 30px; padding: 0 13px; font-size: var(--label-size); }
+.connector-note { margin-bottom: 20px; padding: 0 15px; color: var(--text-soft); }
+.connector-trouble, .dialog-small form > .connector-trouble { color: var(--danger); overflow-wrap: anywhere; }
+.dialog-connector[open] { display: flex; flex-direction: column; }
+.dialog-connector form, .connector-page { overflow-y: auto; }
+.dialog-connector a:not(.pill) { color: var(--text); text-decoration: underline; }
+.dialog-connector form > p + .field, .dialog-connector .field + p, .dialog-connector .field + .connector-pair { margin-top: 12px; }
+.dialog-connector .field > select {
+  display: block;
+  width: 100%;
+  height: 37px;
+  padding: 0 10px;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+  background: var(--menu);
+  color: var(--text);
+}
+.connector-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.connector-pair + .connector-pair { margin-top: 12px; }
+.dialog-small .connector-pair .field + .field { margin-top: 0; }
+.connector-more { height: 30px; margin-top: 10px; font-size: var(--label-size); }
+.connector-page { padding: 0 17px 17px; }
+.connector-page h3 { padding: 0 15px 7px; color: var(--text-soft); font-size: var(--label-size); line-height: var(--label-line); }
+.connector-page section + section, .connector-sign-in + section { margin-top: 20px; }
+.connector-page .setting-row small { overflow-wrap: anywhere; }
+.connector-page .setting-row .fact:empty { display: none; }
+.connector-sign-in { display: grid; justify-items: start; gap: 12px; margin-top: 16px; padding: 0 6px; }
+.connector-sign-in p { color: var(--text-soft); }
+.connector-sign-in form { display: flex; align-items: flex-end; gap: 8px; width: 100%; }
+.connector-sign-in form .field { flex: 1; }
+.connector-sign-in form .pill { height: 37px; }
+.connector-buttons { display: flex; gap: 8px; }
+.connector-buttons a.pill { text-decoration: none; }
+.connector-remove { height: 32px; margin-top: 20px; }
