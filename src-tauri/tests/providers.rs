@@ -7,7 +7,7 @@ use std::{
 use orbit_desktop::{
     agentd::{ApiError, Client, Link, supervise},
     providers::{Cli, LoginMethod, Selection},
-    store::Sessions,
+    store::{Owners, Sessions},
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -62,7 +62,8 @@ impl Daemon {
         let (quit, quitting) = watch::channel(false);
         tokio::spawn(supervise(home.path().to_owned(), None, home.path().join("log"), link, quitting));
         timeout(Duration::from_secs(20), linked.wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
-        let client = Client::new(linked, Sessions::open(home.path().join("sessions.json")).unwrap());
+        let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();
+        let client = Client::new(linked, sessions, Owners::open(home.path().join("routines.json")).unwrap());
         Self { client, requests, _home: home, _quit: quit }
     }
 
@@ -125,8 +126,30 @@ async fn the_overview_keeps_what_is_unknown() {
     let sent = json!({ "configured": { "provider": "fake" }, "cli": [claude(&Value::Null)] });
     let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
     let overview = serde_json::to_value(daemon.client.providers().await.unwrap()).unwrap();
-    assert_eq!(overview, json!({ "configured": { "provider": "fake", "model": null, "effort": null }, "cli": [claude(&Value::Null)] }));
+    assert_eq!(
+        overview,
+        json!({ "configured": { "provider": "fake", "model": null, "effort": null }, "api": [], "cli": [claude(&Value::Null)] })
+    );
     assert_eq!(daemon.asked(), [("GET /v1/providers".to_owned(), Value::Null)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_that_the_environment_wins_over_is_reported_without_its_value() {
+    let status = json!({ "name": "XAI_API_KEY", "configured": true, "source": "environment", "shadowedBy": "XAI_API_KEY" });
+    let shown = json!({ "provider": "xai", "key": status, "problem": null });
+    let mut sent = shown.clone();
+    sent["key"]["value"] = json!("fake-key-in-a-reply");
+    let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
+    let saved = daemon.client.save_key("xai", "fake-key-to-save").await.unwrap();
+    assert_eq!(serde_json::to_value(saved).unwrap(), shown);
+    daemon.client.delete_key("../routines").await.unwrap();
+    assert_eq!(
+        daemon.asked(),
+        [
+            ("PUT /v1/providers/xai/key".to_owned(), json!({ "value": "fake-key-to-save" })),
+            ("DELETE /v1/providers/..%2Froutines/key".to_owned(), Value::Null),
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

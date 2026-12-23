@@ -1,8 +1,14 @@
 const COMMANDS: &[&str] = &[
     "cancel_login",
+    "create_routine",
     "decide",
+    "decide_run",
+    "delete_provider_key",
+    "delete_routine",
     "desktop_status",
     "follow",
+    "follow_routines",
+    "follow_run",
     "forget_bot",
     "hide_quick_chat",
     "load_documents",
@@ -13,13 +19,17 @@ const COMMANDS: &[&str] = &[
     "provider_overview",
     "remove_document",
     "reset_conversations",
+    "run_routine",
     "save_document",
+    "save_provider_key",
     "send_message",
     "show_quick_chat",
     "start_login",
+    "stop_run",
     "stop_turn",
     "submit_login_code",
     "sync_desktop",
+    "update_routine",
 ];
 
 fn main() {

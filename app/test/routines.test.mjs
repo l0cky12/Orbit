@@ -1,0 +1,210 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { load } from "./vite.mjs";
+
+process.env.TZ = "America/Chicago";
+const { createNative } = await load("/src/native/core.ts");
+const { createMock } = await load("/src/core/mock.ts");
+const { parseWhen, whenText } = await load("/src/native/schedule.ts");
+
+const at = "2026-12-01T09:00:00.000Z";
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+const weekdays = { kind: "cron", expression: "0 9 * * 1-5", timezone: "America/Chicago" };
+const routineOf = (change) => ({ id: "r1", botId: null, title: "Read the news", prompt: "Read the news", schedule: weekdays, paused: false, ...change });
+const runOf = (change) => ({ id: "turn-1", routineId: "r1", sessionId: "s1", startedAt: at, outcome: "completed", ...change });
+const asks = [
+  { seq: 2, at, kind: "turn_started", turnId: "turn-1", text: "Read the news" },
+  { seq: 3, at, kind: "tool_call", callId: "call-1", tool: "write_file", input: { path: "notes.md" }, access: "needs_approval" },
+  { seq: 4, at, kind: "waiting_approval", callId: "call-1", reason: "Changes a file" },
+];
+
+async function openCore({ saved, ...answers } = {}) {
+  const calls = [];
+  const troubles = [];
+  const written = [];
+  const runs = new Map();
+  let list;
+  const answer = (name) => async (...input) => {
+    calls.push([name, ...input]);
+    return answers[name]?.(...input);
+  };
+  const names = ["createRoutine", "updateRoutine", "deleteRoutine", "runRoutine", "stopRun", "decideRun", "stopTurn", "decide", "forgetBot", "resetConversations"];
+  const core = createNative({
+    shell: {
+      ...Object.fromEntries(names.map((name) => [name, answer(name)])),
+      follow: async () => {},
+      followRoutines: async (onListing) => void (list = onListing),
+      followRun: async (id, onUpdate) => void runs.set(id, onUpdate),
+    },
+    saved: { read: () => saved, write: (world) => written.push(world) },
+    onRefused() {},
+    onArrived() {},
+    onTrouble: (error) => troubles.push(error.message),
+    onNews() {},
+  });
+  core.followRoutines();
+  await core.load();
+  const [bot, other] = core.snapshot().bots.map(({ id }) => id);
+  const routinesOf = (id) => core.snapshot().bots.find((each) => each.id === id).routines;
+  const items = (id) => core.snapshot().conversations[id].items ?? [];
+  return { core, bot, other, calls, troubles, written, runs, routinesOf, items, list: (routines, runs = []) => list({ routines, runs }) };
+}
+
+test("the time of a routine is read, and written back the same way", () => {
+  for (const [typed, expression, shown] of [
+    ["Weekdays at 9:00 AM", "0 9 * * 1-5"],
+    ["Every weekday at 8:00 AM", "0 8 * * 1-5", "Weekdays at 8:00 AM"],
+    ["Fridays around 4:00 PM", "0 16 * * 5", "Fridays at 4:00 PM"],
+    ["Every evening at 6pm", "0 18 * * *", "Every day at 6:00 PM"],
+    ["daily at midnight", "0 0 * * *", "Every day at 12:00 AM"],
+    ["mon, wed and fri at 14:30", "30 14 * * 1,3,5", "Mondays, Wednesdays and Fridays at 2:30 PM"],
+    ["Weekends at noon", "0 12 * * 0,6", "Weekends at 12:00 PM"],
+    ["0 9 1 * *", "0 9 1 * *"],
+    ["*/15 9-17 * * MON-FRI", "*/15 9-17 * * MON-FRI"],
+  ]) {
+    const schedule = parseWhen(typed);
+    assert.deepEqual(schedule, { kind: "cron", expression, timezone: "America/Chicago" }, typed);
+    assert.equal(whenText(schedule), shown ?? typed);
+    assert.deepEqual(parseWhen(whenText(schedule)), schedule);
+  }
+  for (const [typed, everySeconds] of [["Every 2 hours", 7200], ["every minute", 60], ["Every 90 seconds", 90], ["Every 3 days", 259_200]]) {
+    assert.deepEqual(parseWhen(typed), { kind: "interval", everySeconds });
+    assert.deepEqual(parseWhen(whenText({ kind: "interval", everySeconds })), { kind: "interval", everySeconds });
+  }
+  const abroad = { ...weekdays, timezone: "Europe/Paris" };
+  assert.equal(whenText(abroad), "Weekdays at 9:00 AM (Europe/Paris)");
+  assert.deepEqual(parseWhen(whenText(abroad)), abroad);
+});
+
+test("a time that cannot be read is not guessed", () => {
+  for (const typed of ["", "soon", "Weekdays", "Every morning", "Weekdays at 25:00", "Weekdays at 13 PM", "Weekdays at 9", "Blursdays at 9 AM", "Every 0.5 hours"]) {
+    assert.equal(parseWhen(typed), null, typed);
+  }
+});
+
+test("each routine shows under its Bot, and one without a Bot shows under the first", async () => {
+  const { bot, other, core, list, routinesOf } = await openCore();
+  list(
+    [routineOf({ id: "r1", botId: other }), routineOf({ id: "r2", paused: true }), routineOf({ id: "r3", botId: "gone" })],
+    [runOf({ sessionId: "s2", startedAt: "2026-12-01T10:00:00.000Z", outcome: "failed" }), runOf()],
+  );
+  assert.deepEqual(routinesOf(other), [{ id: "r1", title: "Read the news", when: "Weekdays at 9:00 AM", on: true }]);
+  assert.deepEqual(routinesOf(bot).map(({ id, on }) => [id, on]), [["r2", false], ["r3", true]]);
+  assert.deepEqual(core.snapshot().runs, [
+    { id: "s1", routineId: "r1", startedAt: Date.parse(at), outcome: "completed" },
+    { id: "s2", routineId: "r1", startedAt: Date.parse(at) + 3_600_000, outcome: "failed" },
+  ]);
+});
+
+test("agentd's routines replace the ones an older Orbit saved, and runs are not saved here", async () => {
+  const first = await openCore();
+  const [{ routines: _, ...rest }, ...others] = first.core.snapshot().bots;
+  const saved = { bots: [{ ...rest, routines: [{ id: "r-1", title: "Old", when: "Daily", on: true }] }, ...others], conversations: {}, library: {}, apps: [] };
+  const { bot, core, list, routinesOf, written } = await openCore({ saved });
+  assert.deepEqual(routinesOf(bot).map(({ id }) => id), ["r-1"]);
+  list([routineOf({ botId: bot })], [runOf()]);
+  assert.deepEqual(routinesOf(bot).map(({ id }) => id), ["r1"]);
+  assert.equal(core.snapshot().runs.length, 1);
+  assert.deepEqual(written.at(-1).runs, []);
+});
+
+test("a listing that arrives before the Bots are read is kept", async () => {
+  const listing = { routines: [routineOf()], runs: [] };
+  const core = createNative({
+    shell: { follow: async () => {}, followRoutines: async (onListing) => onListing(listing) },
+    saved: { read: () => undefined, write() {} },
+    onRefused() {}, onArrived() {}, onTrouble: assert.fail, onNews() {},
+  });
+  core.followRoutines();
+  await core.load();
+  assert.deepEqual(core.snapshot().bots[0].routines.map(({ id }) => id), ["r1"]);
+});
+
+test("a new routine goes to agentd, and its first id leads to the one agentd gave", async () => {
+  const { bot, core, calls, list } = await openCore({ createRoutine: () => "r7" });
+  const id = core.saveRoutine({ botId: bot, routine: { title: "Read the news", when: "Weekdays at 9:00 AM", on: true } });
+  await settled();
+  assert.deepEqual(calls, [["createRoutine", bot, { title: "Read the news", prompt: "Read the news", schedule: weekdays }]]);
+  list([routineOf({ id: "r7", botId: bot })]);
+  assert.equal(core.routineId(id), "r7");
+  assert.equal(core.routineId("r1"), "r1");
+});
+
+test("an edit sends only what changed, and keeps a prompt that was written elsewhere", async () => {
+  const { bot, core, calls, list, routinesOf } = await openCore();
+  list([routineOf({ botId: bot }), routineOf({ id: "r2", botId: bot, prompt: "A long prompt" })]);
+  const [plain, special] = routinesOf(bot);
+  core.saveRoutine({ botId: bot, routine: { ...plain, on: false } });
+  core.saveRoutine({ botId: bot, routine: { ...plain, title: "Read it all", when: "Every 2 hours" } });
+  core.saveRoutine({ botId: bot, routine: { ...special, title: "News" } });
+  await settled();
+  assert.deepEqual(calls, [
+    ["updateRoutine", "r1", { paused: true }],
+    ["updateRoutine", "r1", { title: "Read it all", prompt: "Read it all", schedule: { kind: "interval", everySeconds: 7200 } }],
+    ["updateRoutine", "r2", { title: "News" }],
+  ]);
+});
+
+test("a time that cannot be read, or a refusal by agentd, is reported", async () => {
+  const refuse = async () => { throw new Error("the last run of this routine is still active"); };
+  const { bot, core, calls, list, troubles } = await openCore({ runRoutine: refuse });
+  list([routineOf({ botId: bot })]);
+  core.saveRoutine({ botId: bot, routine: { title: "News", when: "soon", on: true } });
+  core.runRoutine({ botId: bot, routineId: "r1" });
+  await settled();
+  assert.deepEqual(calls, [["runRoutine", "r1"]]);
+  assert.match(troubles[0], /^Orbit can't read "soon"\. Write it like/);
+  assert.equal(troubles[1], "the last run of this routine is still active");
+});
+
+test("a run that waits is followed, decided and stopped in its own session", async () => {
+  const { bot, core, calls, items, list, runs } = await openCore();
+  list([routineOf({ botId: bot })], [runOf({ outcome: "waiting_approval" })]);
+  runs.get("s1")({ kind: "opening", lastSeq: 0 });
+  runs.get("s1")({ kind: "events", events: asks });
+  const approval = () => items("s1").find(({ kind }) => kind === "approval");
+  assert.equal(approval().state, "open");
+  core.resolveApproval({ botId: "s1", itemId: "call-1", allow: false });
+  assert.equal(approval().state, "processing");
+  core.stop("s1");
+  assert.deepEqual(calls, [
+    ["decideRun", { sessionId: "s1", callId: "call-1", allow: false }],
+    ["stopRun", { sessionId: "s1", turnId: "turn-1" }],
+  ]);
+  list([routineOf({ botId: bot })], [runOf({ outcome: "stopped" })]);
+  assert.equal(approval().state, "processing", "a new listing keeps what the run shows");
+});
+
+test("a finished run is read only when somebody looks at it", async () => {
+  const { bot, core, items, list, runs } = await openCore();
+  list([routineOf({ botId: bot })], [runOf()]);
+  assert.equal(runs.size, 0);
+  core.openRun("s1");
+  core.openRun("unknown");
+  assert.deepEqual([...runs.keys()], ["s1"]);
+  runs.get("s1")({ kind: "opening", lastSeq: 4 });
+  runs.get("s1")({ kind: "events", events: asks });
+  assert.equal(items("s1").length, 3);
+});
+
+test("a deleted Bot takes its routines along, and Start over takes all", async () => {
+  const { bot, other, core, calls, list, routinesOf } = await openCore();
+  list([routineOf({ botId: bot }), routineOf({ id: "r2", botId: other }), routineOf({ id: "r3" })], [runOf()]);
+  core.deleteBot(bot);
+  assert.deepEqual(routinesOf(other).map(({ id }) => id), ["r2", "r3"]);
+  assert.deepEqual(calls, [["forgetBot", bot]]);
+  core.reset();
+  await settled();
+  assert.ok(core.snapshot().bots.every(({ routines }) => routines.length === 0));
+  assert.deepEqual(core.snapshot().runs, []);
+});
+
+test("the browser still plays simulated runs of its own", async () => {
+  const core = createMock({ saved: { read: () => undefined, write() {} }, delay: 0 });
+  await core.load();
+  const { id: botId, routines: [routine] } = core.snapshot().bots.find(({ routines }) => routines.length > 0);
+  core.runRoutine({ botId, routineId: routine.id });
+  const run = core.snapshot().runs.at(-1);
+  assert.deepEqual([run.routineId, run.outcome], [routine.id, "running"]);
+  core.stop(run.id);
+});

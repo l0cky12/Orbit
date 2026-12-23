@@ -6,6 +6,7 @@ mod hyprland;
 mod notify;
 pub mod providers;
 mod quick_chat;
+pub mod routines;
 mod shortcut;
 mod sse;
 pub mod store;
@@ -32,14 +33,21 @@ use crate::{
     hyprland::Hyprland,
     notify::Notifier,
     shortcut::Shortcut,
-    store::{Documents, Sessions},
+    store::{Documents, Owners, Sessions},
     windows::{MAIN, QUICK_CHAT},
 };
 
 const QUICK_CHAT_FLAG: &str = "--quick-chat";
 const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
 
-type Follows = HashMap<(String, String), async_runtime::JoinHandle<()>>;
+#[derive(PartialEq, Eq, Hash)]
+enum Followed {
+    Bot(String),
+    Run(String),
+    Routines,
+}
+
+type Follows = HashMap<(String, Followed), async_runtime::JoinHandle<()>>;
 
 struct Shell {
     client: Arc<Client>,
@@ -98,6 +106,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let data = app.path().app_data_dir()?;
     let documents = Documents::open(data.join("documents"))?;
     let sessions = Sessions::open(data.join("sessions.json"))?;
+    let owners = Owners::open(data.join("routines.json"))?;
     let app_id = app.config().identifier.clone();
     let hyprland = Hyprland::detect();
     let quick_chat_first = wants_quick_chat(std::env::args());
@@ -119,9 +128,9 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     if quick_chat_first {
         actions.send(Action::ToggleQuickChat)?;
     }
-    let client = Arc::new(Client::new(linked, sessions));
-    let stopping = client.clone();
-    async_runtime::spawn(async move { stopping.stop_forgotten().await });
+    let client = Arc::new(Client::new(linked, sessions, owners));
+    let cleaning = client.clone();
+    async_runtime::spawn(async move { cleaning.clean_up().await });
     let decorated = hyprland.is_none();
     app.manage(Supervisor { quit, task: Mutex::new(Some(supervisor)) });
     app.manage(Shell {

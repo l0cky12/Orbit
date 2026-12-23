@@ -1,10 +1,12 @@
 import { createMock, freshBot, withNewBot, type Mock, type SavedCopy } from "../core/mock";
+import { isActive } from "../core/routines";
 import { sample } from "../core/sample";
 import type { SavedWorld } from "../core/saved";
 import { firstLine } from "../core/text";
 import type { Bot, Conversation, Item, World } from "../core/types";
-import type { AgentdState, FollowUpdate, Shell } from "./bridge";
+import type { AgentdState, FollowUpdate, Listing, Shell } from "./bridge";
 import { addEvents, emptyChat, withQuote, type AgentEvent, type Chat } from "./events";
+import { changeOf, newRoutine, placeListing } from "./routines";
 
 export interface News {
   readonly kind: "reply" | "approval" | "failure";
@@ -19,7 +21,11 @@ export interface Outgoing {
 }
 
 export interface NativeOptions {
-  readonly shell: Pick<Shell, "follow" | "sendMessage" | "stopTurn" | "decide" | "forgetBot" | "resetConversations">;
+  readonly shell: Pick<
+    Shell,
+    | "follow" | "sendMessage" | "stopTurn" | "decide" | "forgetBot" | "resetConversations"
+    | "followRoutines" | "followRun" | "createRoutine" | "updateRoutine" | "deleteRoutine" | "runRoutine" | "stopRun" | "decideRun"
+  >;
   readonly saved: SavedCopy;
   onRefused(message: Outgoing, error: unknown): void;
   onArrived(message: Outgoing): void;
@@ -31,6 +37,11 @@ export interface NativeCore extends Mock {
   isWaiting(botId: string): boolean;
   setAgentd(state: AgentdState): void;
   adopt(saved: Pick<SavedWorld, "bots" | "apps">): void;
+  followRoutines(): void;
+  /** A finished run is read from agentd only when somebody looks at it. */
+  openRun(runId: string): void;
+  /** The id in agentd of a routine that saveRoutine returned an id for. */
+  routineId(id: string): string;
 }
 
 interface Link {
@@ -97,13 +108,15 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
   const undelivered = new Set<string>();
   const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
   const listeners = new Set<() => void>();
+  const made = new Map<string, string>();
+  let listing: Listing | null = null;
   let viewing = "";
   let offline: Conversation | null = null;
 
   const mock = createMock({
     saved: {
       read: () => saved.read() ?? roster(),
-      write: (world) => saved.write({ ...world, conversations: reactions(world.conversations) }),
+      write: (world) => saved.write({ ...world, runs: [], conversations: reactions(world.conversations) }),
     },
     delay: 0,
   });
@@ -178,17 +191,29 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     if (!link.history) show(botId, link, false);
   }
 
+  function follow(id: string, start: Shell["follow"]) {
+    if (links.has(id)) return;
+    const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set() };
+    links.set(id, link);
+    start(id, (update) => onUpdate(id, link, update)).catch(onTrouble);
+  }
+
   function followAll() {
-    const { bots } = mock.inspect();
-    for (const id of links.keys()) if (!bots.some((bot) => bot.id === id)) links.delete(id);
-    for (const { id } of bots) {
-      if (links.has(id)) continue;
-      const link: Link = { chat: emptyChat, history: { lastSeq: null }, deciding: new Set() };
-      links.set(id, link);
-      shell.follow(id, (update) => onUpdate(id, link, update)).catch(onTrouble);
-    }
+    const { bots, runs } = mock.inspect();
+    const known = new Set([...bots, ...runs].map(({ id }) => id));
+    for (const id of links.keys()) if (!known.has(id)) links.delete(id);
+    for (const { id } of bots) follow(id, shell.follow);
+    for (const run of runs) if (isActive(run)) follow(run.id, shell.followRun);
     publish();
   }
+
+  function showListing() {
+    if (!listing || mock.snapshot().phase !== "ready") return;
+    mock.replace(placeListing(mock.inspect(), listing));
+    followAll();
+  }
+
+  const runOf = (id: string) => listing?.runs.find(({ sessionId }) => sessionId === id);
 
   return {
     ...mock,
@@ -201,6 +226,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     async load() {
       await mock.load();
       followAll();
+      showListing();
     },
     open(botId) {
       viewing = botId;
@@ -211,7 +237,8 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         undelivered.clear();
         refused.clear();
         links.clear();
-        mock.replace(roster());
+        listing = null;
+        mock.replace({ ...roster(), runs: [] });
         followAll();
       }).catch(onTrouble);
     },
@@ -237,23 +264,55 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         },
       );
     },
-    stop(botId) {
-      const turnId = links.get(botId)?.chat.turnId;
-      if (turnId) shell.stopTurn({ botId, turnId }).catch(onTrouble);
+    stop(id) {
+      const run = runOf(id);
+      const turnId = links.get(id)?.chat.turnId;
+      if (run) shell.stopRun({ sessionId: id, turnId: run.id }).catch(onTrouble);
+      else if (turnId) shell.stopTurn({ botId: id, turnId }).catch(onTrouble);
     },
     resolveApproval({ botId, itemId, allow }) {
       const link = links.get(botId);
       if (!link || link.deciding.has(itemId)) return;
       link.deciding.add(itemId);
       show(botId, link, false);
-      shell.decide({ botId, callId: itemId, allow }).catch((error: unknown) => {
+      const decision = { callId: itemId, allow };
+      const sent = runOf(botId) ? shell.decideRun({ sessionId: botId, ...decision }) : shell.decide({ botId, ...decision });
+      sent.catch((error: unknown) => {
         link.deciding.delete(itemId);
         if (links.get(botId) === link) show(botId, link, false);
         onTrouble(error);
       });
     },
     endVoiceChat() {},
-    runRoutine() {},
+
+    saveRoutine({ botId, routine: { id, ...wanted } }) {
+      const temporary = id ?? crypto.randomUUID();
+      const save = async () => {
+        if (id === undefined) {
+          made.set(temporary, await shell.createRoutine(botId, newRoutine(wanted)));
+          showListing();
+          return;
+        }
+        const known = listing?.routines.find((routine) => routine.id === id);
+        if (!known) throw new Error("Orbit has not read this routine from agentd yet. Try again when it is connected.");
+        await shell.updateRoutine(id, changeOf(known, wanted));
+      };
+      save().catch(onTrouble);
+      return temporary;
+    },
+    deleteRoutine: ({ routineId }) => void shell.deleteRoutine(routineId).catch(onTrouble),
+    runRoutine: ({ routineId }) => void shell.runRoutine(routineId).catch(onTrouble),
+    followRoutines() {
+      const onListing = (next: Listing) => {
+        listing = next;
+        showListing();
+      };
+      shell.followRoutines(onListing).catch(onTrouble);
+    },
+    openRun(runId) {
+      if (runOf(runId)) follow(runId, shell.followRun);
+    },
+    routineId: (id) => made.get(id) ?? id,
 
     createBot(look) {
       const id = `bot-${crypto.randomUUID()}`;
@@ -265,6 +324,8 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     deleteBot(botId) {
       links.delete(botId);
       mock.deleteBot(botId);
+      if (listing) listing = { ...listing, routines: listing.routines.filter((routine) => routine.botId !== botId) };
+      showListing();
       shell.forgetBot(botId).catch(onTrouble);
     },
 

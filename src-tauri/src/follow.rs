@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::{
-    sync::watch,
+    sync::{Notify, watch},
     time::{sleep, timeout},
 };
 
@@ -42,6 +42,23 @@ pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
                 opened = false;
             }
         }
+    }
+}
+
+/// Follows the session of one run until the run has ended.
+pub async fn follow_run(client: &Client, session: &str, mut emit: impl FnMut(Update)) {
+    let ended = Notify::new();
+    let mut opened = false;
+    let mut watch_for_the_end = |update: Update| {
+        let last = matches!(&update, Update::Events { events } if events.iter().any(|event| event["kind"] == "turn_ended"));
+        emit(update);
+        if last {
+            ended.notify_one();
+        }
+    };
+    tokio::select! {
+        () = follow_session(client, session, &mut opened, &mut watch_for_the_end) => {}
+        () = ended.notified() => {}
     }
 }
 

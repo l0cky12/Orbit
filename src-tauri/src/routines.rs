@@ -1,0 +1,170 @@
+use std::time::Duration;
+
+use reqwest::Method;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::json;
+use tokio::time::sleep;
+
+use crate::agentd::{ApiError, Client, Decision, Link, path_of, understood};
+
+/// agentd has no stream of routines, so a run that starts on its schedule is seen by asking.
+const REFRESH: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase", rename_all_fields = "camelCase")]
+pub enum Schedule {
+    Cron {
+        expression: String,
+        /// agentd uses its own timezone when none is sent.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        timezone: Option<String>,
+    },
+    Interval {
+        every_seconds: u64,
+    },
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct RoutineChange {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<Schedule>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Routine {
+    pub id: String,
+    /// Not known for a routine that was made outside this app.
+    #[serde(default)]
+    pub bot_id: Option<String>,
+    pub title: String,
+    pub prompt: String,
+    pub schedule: Schedule,
+    pub paused: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Running,
+    WaitingApproval,
+    Completed,
+    Stopped,
+    Failed,
+}
+
+/// The id is the id of the run's turn. Each run has a session of its own.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Run {
+    pub id: String,
+    pub routine_id: String,
+    pub session_id: String,
+    pub started_at: String,
+    pub outcome: Outcome,
+}
+
+/// Every routine that agentd has, and their latest runs with the newest first.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Listing {
+    pub routines: Vec<Routine>,
+    pub runs: Vec<Run>,
+}
+
+impl Client {
+    async fn list<T: DeserializeOwned>(&self, path: &str, field: &str) -> Result<Vec<T>, ApiError> {
+        understood(self.call(Method::GET, path, None).await?[field].take())
+    }
+
+    async fn owned_routines(&self) -> Result<Vec<Routine>, ApiError> {
+        let _not_while_one_is_made = self.opening.lock().await;
+        let mut routines: Vec<Routine> = self.list("/v1/routines", "routines").await?;
+        let forgotten = self.owners.forgotten();
+        routines.retain(|routine| !forgotten.contains(&routine.id));
+        for routine in &mut routines {
+            routine.bot_id = self.owners.of(&routine.id);
+        }
+        Ok(routines)
+    }
+
+    pub async fn routines(&self) -> Result<Listing, ApiError> {
+        let mut listing = Listing { routines: Vec::new(), runs: Vec::new() };
+        for routine in self.owned_routines().await? {
+            match self.list(&path_of(&["routines", &routine.id, "runs"]), "runs").await {
+                Ok(runs) => {
+                    listing.runs.extend(runs);
+                    listing.routines.push(routine);
+                }
+                Err(ApiError::Missing(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(listing)
+    }
+
+    pub async fn follow_routines(&self, mut emit: impl FnMut(Listing)) {
+        let mut link = self.link();
+        let mut last = None;
+        while link.wait_for(|link| matches!(link, Link::Connected(_))).await.is_ok() {
+            match self.routines().await {
+                Ok(listing) if last.as_ref() != Some(&listing) => {
+                    emit(listing.clone());
+                    last = Some(listing);
+                }
+                Ok(_) => {}
+                Err(error) => eprintln!("orbit: cannot read the routines: {error:?}"),
+            }
+            tokio::select! {
+                () = self.routines_changed.notified() => {}
+                () = sleep(REFRESH) => {}
+            }
+        }
+    }
+
+    pub async fn create_routine(&self, bot: &str, routine: &RoutineChange) -> Result<Routine, ApiError> {
+        let _one_at_a_time = self.opening.lock().await;
+        let made: Routine = understood(self.call(Method::POST, "/v1/routines", Some(json!(routine))).await?)?;
+        self.owners.set(&made.id, bot)?;
+        self.routines_changed.notify_one();
+        Ok(Routine { bot_id: Some(bot.to_owned()), ..made })
+    }
+
+    pub async fn update_routine(&self, routine: &str, change: &RoutineChange) -> Result<(), ApiError> {
+        self.call(Method::PATCH, &path_of(&["routines", routine]), Some(json!(change))).await?;
+        self.routines_changed.notify_one();
+        Ok(())
+    }
+
+    pub async fn delete_routine(&self, routine: &str) -> Result<(), ApiError> {
+        match self.call(Method::DELETE, &path_of(&["routines", routine]), None).await {
+            Ok(_) | Err(ApiError::Missing(_)) => self.owners.deleted(routine)?,
+            Err(error) => return Err(error),
+        }
+        self.routines_changed.notify_one();
+        Ok(())
+    }
+
+    pub async fn run_routine(&self, routine: &str) -> Result<Run, ApiError> {
+        let run = understood(self.call(Method::POST, &path_of(&["routines", routine, "run"]), None).await?)?;
+        self.routines_changed.notify_one();
+        Ok(run)
+    }
+
+    pub async fn stop_run(&self, session: &str, turn_id: &str) -> Result<(), ApiError> {
+        self.stop_in(session, turn_id).await?;
+        self.routines_changed.notify_one();
+        Ok(())
+    }
+
+    pub async fn decide_run(&self, session: &str, call_id: &str, decision: Decision) -> Result<(), ApiError> {
+        self.decide_in(session, call_id, decision).await?;
+        self.routines_changed.notify_one();
+        Ok(())
+    }
+}

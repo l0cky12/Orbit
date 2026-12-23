@@ -2,14 +2,15 @@ use std::{fs, path::Path, sync::Arc, time::Duration};
 
 use orbit_desktop::{
     agentd::{ApiError, Client, Decision, Launch, Link, supervise},
-    follow::{Update, follow},
-    store::Sessions,
+    follow::{Update, follow, follow_run},
+    routines::{Listing, Outcome, Run},
+    store::{Owners, Sessions},
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::{
     sync::{mpsc, watch},
     task::JoinHandle,
-    time::timeout,
+    time::{sleep, timeout},
 };
 
 const SOON: Duration = Duration::from_secs(20);
@@ -26,9 +27,10 @@ impl Shell {
         let (link, linked) = watch::channel(Link::Connecting);
         let (quit, quitting) = watch::channel(false);
         let sessions = Sessions::open(home.join("sessions.json")).unwrap();
-        let client = Arc::new(Client::new(linked.clone(), sessions));
-        let stopping = client.clone();
-        tokio::spawn(async move { stopping.stop_forgotten().await });
+        let owners = Owners::open(home.join("routines.json")).unwrap();
+        let client = Arc::new(Client::new(linked.clone(), sessions, owners));
+        let cleaning = client.clone();
+        tokio::spawn(async move { cleaning.clean_up().await });
         Self {
             client,
             link: linked,
@@ -53,6 +55,32 @@ impl Shell {
         let client = self.client.clone();
         tokio::spawn(async move { follow(&client, bot, |update| drop(sender.send(update))).await });
         Conversation { updates, events: Vec::new() }
+    }
+
+    fn watch_run(&self, run: &Run) -> Conversation {
+        let (sender, updates) = mpsc::unbounded_channel();
+        let (client, session) = (self.client.clone(), run.session_id.clone());
+        tokio::spawn(async move { follow_run(&client, &session, |update| drop(sender.send(update))).await });
+        Conversation { updates, events: Vec::new() }
+    }
+
+    async fn make(&self, bot: &str, prompt: &str) -> String {
+        let routine = json!({ "title": "Report", "prompt": prompt, "schedule": { "kind": "interval", "everySeconds": 86400 } });
+        self.client.create_routine(bot, &serde_json::from_value(routine).unwrap()).await.unwrap().id
+    }
+
+    async fn listed(&self, wanted: impl Fn(&Listing) -> bool) -> Listing {
+        timeout(SOON, async {
+            loop {
+                let listing = self.client.routines().await.unwrap();
+                if wanted(&listing) {
+                    return listing;
+                }
+                sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap()
     }
 }
 
@@ -133,7 +161,7 @@ async fn an_approval_waits_for_a_decision() {
     shell.connected().await;
     let mut chat = shell.follow("pip");
     let marker = home.path().join("agentd/workspace/ran");
-    let command = serde_json::json!({ "path": "ran", "content": "" });
+    let command = json!({ "path": "ran", "content": "" });
     shell.client.send("pip", "Pip", "turn-1", &format!("call write_file {command}"), None).await.unwrap();
 
     let waiting = chat.until("waiting_approval").await;
@@ -185,7 +213,7 @@ async fn forgetting_a_bot_stops_its_work() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(daemon()));
     shell.connected().await;
-    let command = serde_json::json!({ "path": "ran", "content": "" });
+    let command = json!({ "path": "ran", "content": "" });
     for bot in ["pip", "quill"] {
         shell.client.send(bot, bot, "turn-1", &format!("call write_file {command}"), None).await.unwrap();
         shell.follow(bot).until("waiting_approval").await;
@@ -208,7 +236,7 @@ async fn work_that_was_forgotten_while_agentd_was_down_stops_later() {
     let home = home();
     let mut first = Shell::start(home.path(), Some(daemon()));
     first.connected().await;
-    let command = serde_json::json!({ "path": "ran", "content": "" });
+    let command = json!({ "path": "ran", "content": "" });
     first.client.send("pip", "Pip", "turn-1", &format!("call write_file {command}"), None).await.unwrap();
     first.follow("pip").until("waiting_approval").await;
     let held = first.client.sessions.get("pip").unwrap();
@@ -239,7 +267,7 @@ async fn a_daemon_script_that_is_missing_is_named() {
 async fn quitting_does_not_wait_for_a_daemon_that_hangs() {
     let home = home();
     let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = serde_json::json!({ "url": format!("http://{}", silent.local_addr().unwrap()) });
+    let endpoint = json!({ "url": format!("http://{}", silent.local_addr().unwrap()) });
     fs::write(home.path().join("agentd/endpoint.json"), endpoint.to_string()).unwrap();
     fs::write(home.path().join("agentd/token"), "token").unwrap();
     let shell = Shell::start(home.path(), None);
@@ -256,4 +284,118 @@ async fn a_daemon_that_cannot_start_says_why() {
     let Link::Unavailable(reason) = link else { unreachable!() };
     assert!(reason.contains("expected number") && reason.ends_with("at port"), "{reason}");
     shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_is_saved_replaced_and_deleted_without_being_shown() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    let secrets = || fs::read_to_string(home.path().join("agentd/secrets.json")).unwrap_or_default();
+    let mut replies = String::new();
+    for key in ["fake-key-number-one", "fake-key-number-two"] {
+        let saved = serde_json::to_value(shell.client.save_key("xai", key).await.unwrap()).unwrap();
+        assert_eq!((&saved["key"]["configured"], &saved["key"]["source"]), (&json!(true), &json!("secrets.json")));
+        assert!(secrets().contains(key));
+        let overview = serde_json::to_value(shell.client.providers().await.unwrap()).unwrap();
+        assert!(overview["api"].as_array().unwrap().contains(&saved));
+        replies += &format!("{saved}{overview}");
+    }
+    assert!(!secrets().contains("fake-key-number-one"));
+    let refused = shell.client.save_key("xai", "fake key with spaces").await.unwrap_err();
+    assert!(matches!(refused, ApiError::Refused(_)), "{refused:?}");
+    let deleted = serde_json::to_value(shell.client.delete_key("xai").await.unwrap()).unwrap();
+    assert_eq!((&deleted["key"]["configured"], &deleted["key"]["source"]), (&json!(false), &Value::Null));
+    assert!(!secrets().contains("fake-key"));
+    replies += &format!("{refused:?}{deleted}");
+    assert!(!replies.contains("fake-key") && !replies.contains("fake key"), "{replies}");
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_routine_keeps_its_bot_and_its_runs_after_a_restart() {
+    let home = home();
+    let mut first = Shell::start(home.path(), Some(daemon()));
+    first.connected().await;
+    let id = first.make("pip", "hello").await;
+    let change = json!({ "title": "Digest", "paused": true, "schedule": { "kind": "cron", "expression": "0 9 * * 1-5" } });
+    first.client.update_routine(&id, &serde_json::from_value(change).unwrap()).await.unwrap();
+    let run = first.client.run_routine(&id).await.unwrap();
+    first.watch_run(&run).until("turn_ended").await;
+    let before = first.listed(|listing| listing.runs.iter().any(|run| run.outcome == Outcome::Completed)).await;
+    first.quit().await;
+
+    let mut second = Shell::start(home.path(), Some(daemon()));
+    second.connected().await;
+    let after = second.client.routines().await.unwrap();
+    assert_eq!(after, before);
+    let routine = &after.routines[0];
+    assert_eq!((routine.bot_id.as_deref(), &*routine.title, &*routine.prompt, routine.paused), (Some("pip"), "Digest", "hello", true));
+    second.client.delete_routine(&id).await.unwrap();
+    assert_eq!(second.client.routines().await.unwrap(), Listing { routines: vec![], runs: vec![] });
+    second.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_waits_for_a_decision_or_stops() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    let marker = home.path().join("agentd/workspace/ran");
+    let id = shell.make("pip", r#"call write_file {"path":"ran","content":""}"#).await;
+
+    let denied = shell.client.run_routine(&id).await.unwrap();
+    let mut events = shell.watch_run(&denied);
+    let call = events.until("waiting_approval").await["callId"].as_str().unwrap().to_owned();
+    assert_eq!(shell.client.routines().await.unwrap().runs[0].outcome, Outcome::WaitingApproval);
+    assert!(matches!(shell.client.run_routine(&id).await, Err(ApiError::Busy(_))));
+    shell.client.decide_run(&denied.session_id, &call, Decision::Deny).await.unwrap();
+    assert_eq!(events.until("tool_result").await["status"], "denied");
+    events.until("turn_ended").await;
+    assert!(!marker.exists());
+
+    let approved = shell.client.run_routine(&id).await.unwrap();
+    let mut events = shell.watch_run(&approved);
+    let call = events.until("waiting_approval").await["callId"].as_str().unwrap().to_owned();
+    shell.client.decide_run(&approved.session_id, &call, Decision::Approve).await.unwrap();
+    events.until("turn_ended").await;
+    assert!(marker.exists());
+
+    let stopped = shell.client.run_routine(&id).await.unwrap();
+    let mut events = shell.watch_run(&stopped);
+    events.until("waiting_approval").await;
+    shell.client.stop_run(&stopped.session_id, &stopped.id).await.unwrap();
+    assert_eq!(events.until("turn_ended").await["status"], "cancelled");
+    let listing = shell.listed(|listing| listing.runs[0].outcome == Outcome::Stopped).await;
+    assert_eq!(listing.runs.iter().map(|run| &run.id).collect::<Vec<_>>(), [&stopped.id, &approved.id, &denied.id]);
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_routines_of_a_deleted_bot_are_deleted_even_when_agentd_was_down() {
+    let home = home();
+    let mut first = Shell::start(home.path(), Some(daemon()));
+    first.connected().await;
+    let gone = first.make("pip", "hello").await;
+    let kept = first.make("quill", "hello").await;
+    first.quit().await;
+
+    let offline = Shell::start(home.path(), None);
+    offline.client.forget("pip").await.unwrap();
+    offline.quit().await;
+
+    let mut second = Shell::start(home.path(), Some(daemon()));
+    let url = second.connected().await;
+    let ids = |listing: Listing| listing.routines.into_iter().map(|routine| routine.id).collect::<Vec<_>>();
+    assert_eq!(ids(second.client.routines().await.unwrap()), [&*kept]);
+    let token = fs::read_to_string(home.path().join("agentd/token")).unwrap();
+    let asked = reqwest::Client::new();
+    timeout(SOON, async {
+        while asked.get(format!("{url}/v1/routines/{gone}")).bearer_auth(token.trim()).send().await.unwrap().status() != 404 {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    second.quit().await;
 }

@@ -57,6 +57,7 @@ const TITLE = {
 
 export async function runMainWindow() {
   syncDesktop();
+  native?.followRoutines();
   let failed = false;
   onNews(({ kind, bot, text }) => {
     const { notify, sound } = view.get().prefs;

@@ -1,6 +1,7 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { RoutineRun } from "../core/types";
 import type { AgentEvent } from "./events";
 
 export const isNative = isTauri();
@@ -12,6 +13,42 @@ export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
   | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
   | { readonly kind: "cleared" };
+
+export type Schedule =
+  | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
+  | { readonly kind: "interval"; readonly everySeconds: number };
+
+export interface RoutineChange {
+  readonly title?: string;
+  readonly prompt?: string;
+  readonly schedule?: Schedule;
+  readonly paused?: boolean;
+}
+
+export interface AgentRoutine {
+  readonly id: string;
+  /** Null for a routine that was made outside Orbit. */
+  readonly botId: string | null;
+  readonly title: string;
+  readonly prompt: string;
+  readonly schedule: Schedule;
+  readonly paused: boolean;
+}
+
+export interface AgentRun {
+  /** The id of the turn. */
+  readonly id: string;
+  readonly routineId: string;
+  readonly sessionId: string;
+  readonly startedAt: string;
+  readonly outcome: RoutineRun["outcome"];
+}
+
+export interface Listing {
+  readonly routines: readonly AgentRoutine[];
+  /** The newest run of each routine comes first. */
+  readonly runs: readonly AgentRun[];
+}
 
 export interface BotLine {
   readonly id: string;
@@ -60,16 +97,18 @@ export interface DesktopStatus {
 export const troubleOf = (error: unknown): string =>
   typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error);
 
+function channelTo<T>(run: (message: T) => void) {
+  const channel = new Channel<T>();
+  channel.onmessage = run;
+  return channel;
+}
+
 export const shell = {
   loadDocuments: () => invoke<Record<string, string>>("load_documents"),
   saveDocument: (key: string, text: string) => invoke<void>("save_document", { key, text }),
   removeDocument: (key: string) => invoke<void>("remove_document", { key }),
 
-  follow(botId: string, onUpdate: (update: FollowUpdate) => void) {
-    const updates = new Channel<FollowUpdate>();
-    updates.onmessage = onUpdate;
-    return invoke<void>("follow", { botId, updates });
-  },
+  follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => invoke<void>("follow", { botId, updates: channelTo(onUpdate) }),
   sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; selection?: Selection }) =>
     invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
@@ -77,11 +116,23 @@ export const shell = {
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
   resetConversations: () => invoke<void>("reset_conversations"),
 
+  followRoutines: (onListing: (listing: Listing) => void) => invoke<void>("follow_routines", { updates: channelTo(onListing) }),
+  followRun: (sessionId: string, onUpdate: (update: FollowUpdate) => void) =>
+    invoke<void>("follow_run", { sessionId, updates: channelTo(onUpdate) }),
+  createRoutine: (botId: string, routine: RoutineChange) => invoke<string>("create_routine", { botId, routine }),
+  updateRoutine: (routineId: string, change: RoutineChange) => invoke<void>("update_routine", { routineId, change }),
+  deleteRoutine: (routineId: string) => invoke<void>("delete_routine", { routineId }),
+  runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
+  stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
+  decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),
+
   providerOverview: () => invoke<Overview>("provider_overview"),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
   submitLoginCode: (provider: Cli, code: string) => invoke<Login | null>("submit_login_code", { provider, code }),
   cancelLogin: (provider: Cli) => invoke<Login | null>("cancel_login", { provider }),
+  saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
+  deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),

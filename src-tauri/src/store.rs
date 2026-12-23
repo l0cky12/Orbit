@@ -7,7 +7,8 @@ use std::{
     sync::Mutex,
 };
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tokio::sync::watch;
 
 /// Replaces a file in one step, so a crash leaves either the old text or the new text.
 fn replace_file(path: &Path, text: &str) -> io::Result<()> {
@@ -62,46 +63,32 @@ impl Documents {
     }
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Held {
-    by_bot: BTreeMap<String, String>,
-    forgotten: BTreeSet<String>,
-}
-
-pub struct Sessions {
+/// A value that is kept in a JSON file.
+struct Kept<T> {
     path: PathBuf,
-    held: Mutex<Held>,
-    changed: tokio::sync::watch::Sender<()>,
+    held: Mutex<T>,
+    changed: watch::Sender<()>,
 }
 
-impl Sessions {
-    pub fn open(path: PathBuf) -> io::Result<Self> {
+impl<T: Clone + Default + Serialize + DeserializeOwned> Kept<T> {
+    fn open(path: PathBuf) -> io::Result<Self> {
         let held = match fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text).or_else(|error| {
                 let kept = path.with_extension("unreadable.json");
                 eprintln!("orbit: cannot read {}: {error}; keeping it as {}", path.display(), kept.display());
-                fs::rename(&path, kept).map(|()| Held::default())
+                fs::rename(&path, kept).map(|()| T::default())
             })?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Held::default(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => T::default(),
             Err(error) => return Err(error),
         };
-        Ok(Self { path, held: Mutex::new(held), changed: tokio::sync::watch::Sender::new(()) })
+        Ok(Self { path, held: Mutex::new(held), changed: watch::Sender::new(()) })
     }
 
-    pub fn get(&self, bot: &str) -> Option<String> {
-        self.held.lock().unwrap().by_bot.get(bot).cloned()
+    fn read<R>(&self, read: impl FnOnce(&T) -> R) -> R {
+        read(&self.held.lock().unwrap())
     }
 
-    pub fn forgotten(&self) -> BTreeSet<String> {
-        self.held.lock().unwrap().forgotten.clone()
-    }
-
-    pub fn watch(&self) -> tokio::sync::watch::Receiver<()> {
-        self.changed.subscribe()
-    }
-
-    fn update(&self, change: impl FnOnce(&mut Held)) -> io::Result<()> {
+    fn update(&self, change: impl FnOnce(&mut T)) -> io::Result<()> {
         let mut held = self.held.lock().unwrap();
         let mut next = held.clone();
         change(&mut next);
@@ -110,24 +97,101 @@ impl Sessions {
         self.changed.send_replace(());
         Ok(())
     }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HeldSessions {
+    by_bot: BTreeMap<String, String>,
+    forgotten: BTreeSet<String>,
+}
+
+pub struct Sessions(Kept<HeldSessions>);
+
+impl Sessions {
+    pub fn open(path: PathBuf) -> io::Result<Self> {
+        Kept::open(path).map(Self)
+    }
+
+    pub fn get(&self, bot: &str) -> Option<String> {
+        self.0.read(|held| held.by_bot.get(bot).cloned())
+    }
+
+    pub fn forgotten(&self) -> BTreeSet<String> {
+        self.0.read(|held| held.forgotten.clone())
+    }
+
+    pub fn watch(&self) -> watch::Receiver<()> {
+        self.0.changed.subscribe()
+    }
 
     pub fn set(&self, bot: &str, session: &str) -> io::Result<()> {
-        self.update(|held| {
+        self.0.update(|held| {
             held.by_bot.insert(bot.to_owned(), session.to_owned());
         })
     }
 
     pub fn forget(&self, bot: &str) -> io::Result<()> {
-        self.update(|held| held.forgotten.extend(held.by_bot.remove(bot)))
+        self.0.update(|held| held.forgotten.extend(held.by_bot.remove(bot)))
     }
 
     pub fn forget_all(&self) -> io::Result<()> {
-        self.update(|held| held.forgotten.extend(mem::take(&mut held.by_bot).into_values()))
+        self.0.update(|held| held.forgotten.extend(mem::take(&mut held.by_bot).into_values()))
     }
 
     pub fn stopped(&self, session: &str) -> io::Result<()> {
-        self.update(|held| {
+        self.0.update(|held| {
             held.forgotten.remove(session);
+        })
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HeldOwners {
+    by_routine: BTreeMap<String, String>,
+    forgotten: BTreeSet<String>,
+}
+
+/// The Bot that each routine belongs to, because agentd does not know Bots.
+pub struct Owners(Kept<HeldOwners>);
+
+impl Owners {
+    pub fn open(path: PathBuf) -> io::Result<Self> {
+        Kept::open(path).map(Self)
+    }
+
+    pub fn of(&self, routine: &str) -> Option<String> {
+        self.0.read(|held| held.by_routine.get(routine).cloned())
+    }
+
+    /// The routines of deleted Bots that agentd still has.
+    pub fn forgotten(&self) -> BTreeSet<String> {
+        self.0.read(|held| held.forgotten.clone())
+    }
+
+    pub fn watch(&self) -> watch::Receiver<()> {
+        self.0.changed.subscribe()
+    }
+
+    pub fn set(&self, routine: &str, bot: &str) -> io::Result<()> {
+        self.0.update(|held| {
+            held.by_routine.insert(routine.to_owned(), bot.to_owned());
+        })
+    }
+
+    pub fn forget(&self, bot: &str) -> io::Result<()> {
+        self.0.update(|held| held.forgotten.extend(held.by_routine.extract_if(.., |_, owner| owner == bot).map(|(routine, _)| routine)))
+    }
+
+    pub fn forget_all(&self) -> io::Result<()> {
+        self.0.update(|held| held.forgotten.extend(mem::take(&mut held.by_routine).into_keys()))
+    }
+
+    pub fn deleted(&self, routine: &str) -> io::Result<()> {
+        self.0.update(|held| {
+            held.by_routine.remove(routine);
+            held.forgotten.remove(routine);
         })
     }
 }
@@ -174,6 +238,26 @@ mod tests {
         assert_eq!(sessions.get("pip"), None);
         assert_eq!(sessions.get("marlow").as_deref(), Some("s2"));
         assert_eq!(sessions.forgotten(), BTreeSet::from(["s1".to_owned()]));
+    }
+
+    #[test]
+    fn the_bot_of_a_routine_survives_a_reopen() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("routines.json");
+        let owners = Owners::open(path.clone()).unwrap();
+        for (routine, bot) in [("r1", "pip"), ("r2", "marlow"), ("r3", "pip"), ("r4", "marlow")] {
+            owners.set(routine, bot).unwrap();
+        }
+        owners.forget("pip").unwrap();
+        owners.deleted("r3").unwrap();
+        owners.deleted("r4").unwrap();
+
+        let owners = Owners::open(path).unwrap();
+        assert_eq!(["r1", "r2", "r3", "r4"].map(|routine| owners.of(routine)), [None, Some("marlow".to_owned()), None, None]);
+        assert_eq!(owners.forgotten(), BTreeSet::from(["r1".to_owned()]));
+        owners.forget_all().unwrap();
+        assert_eq!(owners.of("r2"), None);
+        assert_eq!(owners.forgotten(), BTreeSet::from(["r1".to_owned(), "r2".to_owned()]));
     }
 
     #[test]
