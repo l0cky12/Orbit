@@ -101,7 +101,7 @@ If the daemon was off for several slots, it runs only the latest one.
 The daemon starts each server when it first needs it.
 If a server dies during a call, the call returns an error and the next call starts a new server. The daemon does not retry, because the tool may already have run. It repeats a call only when a remote server refuses it because the session is gone, which means that the tool did not run.
 
-If a tool declares an output schema, the daemon checks each result against it. A result that does not match becomes an error that says the tool ran and includes its text output, or the structured result if there is no text. The check uses JSON Schema 2020-12 and ignores `format`. If a schema cannot be used, or takes more than a second to check, the daemon logs that and does not check the result.
+If a tool declares an output schema, the daemon checks each result against it. A result that does not match becomes an error that says the tool ran and includes its text output, or the structured result if there is no text. The check uses JSON Schema 2020-12 and ignores `format`. If a schema cannot be used, or takes more than five seconds to check, the daemon logs that and does not check the result.
 
 ## Connectors
 
