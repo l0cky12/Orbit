@@ -199,6 +199,8 @@ Routines are saved, but they do not run.
 - Orbit announces notices and replies with `document.ariaNotify`. Browsers older than Chrome 141, Edge 141, Firefox 150, and Safari 27 lack it, and announce nothing.
   WebKitGTK, which Tauri uses on Linux, is reported to lack it too. The desktop app may need its own way to announce.
 - The status line is a live region that also shows when a message is read aloud. What a Bot is doing is not announced during that time, or while a dialog is open. The reply is.
+  The title of a task that starts and ends while Orbit is in a background tab is not announced. The reply is announced when you return.
+  When you go back to a Bot that is still working, its task is announced again.
 - When two announcements come close together, a screen reader may speak only the last one.
 - A notice that is raised again while it is still on screen is not announced again. A held key would otherwise announce it many times.
 - Below 620 pixels, the **Tab** key can reach the conversation header behind an open drawer. The prototype does the same.
