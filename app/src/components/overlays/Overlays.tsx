@@ -4,7 +4,6 @@ import { useStore } from "../../lib/store";
 import { closeMenus, menuOpen, overlayRoot, overlays } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
 import { Dialog } from "./Dialog";
-import { LiveRegion } from "./LiveRegion";
 import { Menu } from "./Menu";
 
 function useMenusCloseOutside() {
@@ -43,7 +42,6 @@ export function Overlays() {
         toast.host,
         String(toast.id),
       )}
-      <LiveRegion host={overlayRoot().id} />
     </>
   );
 }

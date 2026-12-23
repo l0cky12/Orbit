@@ -153,7 +153,9 @@ function announceReplies() {
     if (bot && known?.phase === "ready" && known !== now.conversations[bot.id]) {
       const ids = new Set(known.items.map((item) => item.id));
       for (const item of itemsIn(now, bot.id)) {
-        if (item.kind === "text" && item.from === "bot" && !ids.has(item.id)) announce(`${bot.name}: ${plainText(item)}`);
+        const text = plainText(item);
+        const own = "from" in item && item.from === "user";
+        if (text && !own && !ids.has(item.id)) announce(`${bot.name}: ${text}`);
       }
     }
     before = now;

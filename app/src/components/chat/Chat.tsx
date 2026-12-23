@@ -46,7 +46,7 @@ export function Chat({ bot }: { bot: Bot }) {
       <Head bot={bot} />
       <Find matches={matches} />
       <div className="chat-scroll" id={SCROLLER_ID} tabIndex={-1}>
-        <div className="chat-column" id="messages" role="log" aria-label="Conversation" onClick={copyCode}>
+        <div className="chat-column" id="messages" role="log" aria-live="off" aria-label="Conversation" onClick={copyCode}>
           {ready ? <Messages botId={bot.id} items={items} key={bot.id} /> : <Loading label="Loading conversation" bot={bot} />}
         </div>
       </div>

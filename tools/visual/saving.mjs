@@ -14,6 +14,8 @@ const { check, run } = suite(page);
 
 const SAVED_THEME = { query: "" };
 const OPEN_DIALOG = "dialog[open]:not(.is-closing)";
+const UPDATE = "Updates arrive with the packaged app";
+const UNSAVED = "Changes are not being saved in this window";
 
 const reload = async (t) => {
   await t.open(t.url);
@@ -368,7 +370,7 @@ for (const [name, source] of [
     await beforeLoad(t, source);
     await t.open(t.url);
     await rename(t, "Marla");
-    await seesToast(t, "Changes are not being saved in this window");
+    await seesToast(t, UNSAVED);
     await t.until(`!document.querySelector(".toast")`, 5000);
     await t.send("Hello there");
     await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
@@ -385,7 +387,7 @@ check("unreadable data stays where it is when there is no room for a copy", asyn
       setItem.call(this, key, value);
     };`);
   await t.open(t.url);
-  await seesToast(t, "Changes are not being saved in this window");
+  await seesToast(t, UNSAVED);
   await t.see(".hero-name", "Marlow");
   await rename(t, "Marla");
   await t.see("#sidebar", "Marla");
@@ -471,204 +473,138 @@ for (const [name, act] of Object.entries(ACTIONS)) {
     const before = await everything(t);
     await allowWrites(t, 0);
     await act(t);
-    await seesToast(t, "Changes are not being saved in this window");
+    await seesToast(t, UNSAVED);
     await reload(t);
     equal(await everything(t), before, "saved data");
   });
 }
-const announced = async (t) => {
-  const { nodes } = await t.call("Accessibility.getFullAXTree");
-  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
-  const words = (node) => (node.role.value === "StaticText" ? node.name.value : node.childIds.map((id) => words(byId.get(id))).join(""));
-  return nodes.filter((node) => !node.ignored && node.role.value === "status").map(words).join("");
-};
 async function noticeInSettings(t) {
   await allowWrites(t, 0);
   await t.key(",", { ctrl: true });
   await t.click(`${OPEN_DIALOG} [role="switch"]`);
-  await seesToast(t, "Changes are not being saved in this window");
+  await seesToast(t, UNSAVED);
 }
-/** Orbit gives a new region 100 ms to get ready and counts a text as reported after 250 ms. */
-const REPORTED_MS = 400;
-const reported = async (t, text, where) => {
-  await t.wait(REPORTED_MS);
-  equal(await announced(t), text, where);
+/** Like Chromium, the recorder loses what is announced before the page is first drawn. */
+const RECORDER = `{
+  let drawn = false;
+  requestAnimationFrame(() => requestAnimationFrame(() => (drawn = true)));
+  window.announced = [];
+  document.ariaNotify = (text) => drawn && window.announced.push(text);
+}`;
+async function record(t) {
+  await beforeLoad(t, RECORDER);
+  await reload(t);
+}
+const told = async (t) => {
+  await t.wait(400);
+  return t.evaluate(`[
+    ...window.announced,
+    ...[...document.querySelectorAll('[aria-live], [role="log"], [role="status"], [role="alert"]')]
+      .filter((el) => el.ariaLive !== "off" && el.innerText.trim())
+      .map((el) => "live region: " + el.innerText),
+  ]`);
 };
-const silent = async (t, where) => {
-  await t.wait(REPORTED_MS);
-  equal(await announced(t), "", where);
-};
-/** Collects each text that stays in a region for as long as a browser needs to report it. */
-const listen = (t) => t.evaluate(`{
-  window.heard = [];
-  let standing = [];
-  new MutationObserver(() => {
-    const top = [...document.querySelectorAll("dialog[open]")].at(-1) ?? null;
-    const before = standing;
-    standing = [...document.querySelectorAll('[role="status"] > *')].map((block) => {
-      const covered = block.closest("dialog") !== top;
-      const known = before.find((entry) => entry.block === block && entry.covered === covered);
-      if (known) return known;
-      const entry = { block, covered };
-      setTimeout(() => standing.includes(entry) && window.heard.push((covered ? "covered: " : "") + block.textContent), 170);
-      return entry;
-    });
-  }).observe(document.body, { childList: true, subtree: true, attributeFilter: ["open"] });
-}`);
-const heard = async (t) => {
-  await t.wait(2 * REPORTED_MS);
-  return t.evaluate("window.heard");
-};
-const noticeGone = (t) => t.until(`!document.querySelector(".toast")`);
-const raiseNotice = `document.querySelector('[data-action="open-update"]').click()`;
+const raiseUpdate = `document.querySelector('[data-action="open-update"]').click()`;
 const pressSettings = `document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }))`;
-check("a notice that a new dialog covers at once is announced in that dialog", async (t) => {
-  await t.evaluate(`${raiseNotice}; ${pressSettings}`);
+check("a notice that a dialog covers at once is announced once", async (t) => {
+  await record(t);
+  await t.evaluate(`${raiseUpdate}; ${pressSettings}`);
   await t.until(`document.querySelector("dialog[open]")?.ariaLabel === "Settings"`);
-  await reported(t, "Updates arrive with the packaged app", "announcement in Settings");
+  await seesToast(t, UPDATE);
+  equal(await told(t), [UPDATE], "announcements in Settings");
   await t.key("Escape");
   await dialogsGone(t);
-  await silent(t, "announcement on the page after Settings");
+  equal(await told(t), [UPDATE], "announcements after Settings");
 });
-check("a notice is announced when the dialog that covers it takes long to draw", async (t) => {
-  await t.evaluate(`{
+check("a notice is announced once while slow dialogs open and close over it", async (t) => {
+  await record(t);
+  await noticeInSettings(t);
+  const steps = await t.evaluate(`(async () => {
+    const steps = [];
     const { showModal } = HTMLDialogElement.prototype;
     HTMLDialogElement.prototype.showModal = function () {
       for (const end = performance.now() + 300; performance.now() < end; );
       showModal.call(this);
+      steps.push("opened");
+      this.addEventListener("close", () => steps.push("closed"));
     };
-  }`);
-  await t.evaluate(`${raiseNotice}; ${pressSettings}`);
-  await reported(t, "Updates arrive with the packaged app", "announcement in Settings");
-});
-check("a notice in a dialog that closes at once is announced on the page", async (t) => {
-  await t.key(",", { ctrl: true });
-  await t.evaluate(`${raiseNotice}; document.querySelector(".dialog-close").click()`);
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 160));
+    for (let round = 0; round < 3; round++) {
+      document.querySelector(".settings-invite").click();
+      await pause();
+      [...document.querySelectorAll("dialog[open] .dialog-close")].at(-1).click();
+      await pause();
+    }
+    return steps;
+  })()`);
+  equal(steps, ["opened", "closed", "opened", "closed", "opened", "closed"], "dialog changes");
+  await t.key("Escape");
   await dialogsGone(t);
-  await reported(t, "Updates arrive with the packaged app", "announcement");
+  equal(await told(t), [UNSAVED], "announcements");
 });
-check("a notice that is covered twice at once is announced in the last dialog", async (t) => {
-  await t.key("k", { ctrl: true });
-  await t.type("settings");
-  await t.evaluate(raiseNotice);
-  await t.key("Enter");
-  await t.until(`document.querySelector("dialog[open]")?.ariaLabel === "Settings" && !document.querySelector("dialog:not([open])")`);
-  await reported(t, "Updates arrive with the packaged app", "announcement in Settings");
-});
-check("two notices raised at once are announced as two texts", async (t) => {
-  const notices = ["Updates arrive with the packaged app", "Changes are not being saved in this window"];
+check("two notices raised at once are both announced, in order", async (t) => {
+  await record(t);
   await allowWrites(t, 0);
   await t.key(",", { ctrl: true });
-  await listen(t);
-  await t.evaluate(`${raiseNotice}; document.querySelector('dialog[open] [role="switch"]').click()`);
-  equal(await heard(t), notices, "announcements");
-  const lines = await t.evaluate(`document.querySelector('dialog[open] [role="status"]').innerText.split(/\\n+/)`);
-  equal(lines, notices, "lines of text");
+  await t.evaluate(`${raiseUpdate}; document.querySelector('dialog[open] [role="switch"]').click()`);
+  await seesToast(t, UNSAVED);
+  equal(await told(t), [UPDATE, UNSAVED], "announcements");
 });
 check("a held key announces its notice once and does not delay the next one", async (t) => {
-  await listen(t);
-  await t.evaluate(`window.held = setInterval(() => ${raiseNotice}, 33)`);
+  await record(t);
+  await t.evaluate(`window.held = setInterval(() => ${raiseUpdate}, 33)`);
   await t.wait(1000);
   await t.evaluate("clearInterval(window.held)");
-  await t.click('[data-action="account-menu"]');
-  await t.evaluate(`[...document.querySelectorAll(".menu button")].find((button) => button.textContent.trim() === "Sign out").click()`);
-  await t.wait(REPORTED_MS);
-  equal(await t.evaluate("window.heard"), ["Updates arrive with the packaged app", await t.evaluate(`document.querySelector(".toast").textContent`)], "announcements");
+  await t.act("account-menu");
+  await t.pick("Sign out");
+  await t.until(`document.querySelector(".toast").textContent !== ${js(UPDATE)}`);
+  equal(await told(t), [UPDATE, await t.evaluate(`document.querySelector(".toast").textContent`)], "announcements");
 });
-check("a notice that waits for a dialog to close does not silence a newer one", async (t) => {
-  await allowWrites(t, 0);
-  await t.key(",", { ctrl: true });
-  await listen(t);
-  await t.evaluate(`document.querySelector('dialog[open] [role="switch"]').click(); document.querySelector(".dialog-close").click(); setTimeout(() => ${raiseNotice}, 90)`);
-  await dialogsGone(t);
-  equal(await heard(t), ["Changes are not being saved in this window", "Updates arrive with the packaged app"], "announcements");
-});
-check("a notice is announced at most twice while dialogs open and close quickly", async (t) => {
-  await allowWrites(t, 0);
-  await t.key(",", { ctrl: true });
-  await listen(t);
-  await t.evaluate(`{
-    const invite = () => document.querySelector(".settings-invite").click();
-    const closeShare = () => [...document.querySelectorAll("dialog[open] .dialog-close")].at(-1).click();
-    const openAndClose = () => {
-      for (let step = 0; step < 6; step++) setTimeout(step % 2 ? closeShare : invite, 210 + 285 * step);
-    };
-    new MutationObserver((changes, noticeArrival) => {
-      noticeArrival.disconnect();
-      openAndClose();
-    }).observe(document.querySelector('dialog[open] [role="status"]'), { childList: true });
-    document.querySelector('dialog[open] [role="switch"]').click();
-  }`);
-  await t.wait(6 * 285);
-  const texts = await heard(t);
-  equal([...new Set(texts)], ["Changes are not being saved in this window"], "announcements");
-  equal(texts.length <= 2, true, `announced ${texts.length} times, at most twice`);
-});
-check("a notice in a dialog reaches a screen reader", async (t) => {
-  await noticeInSettings(t);
-  await reported(t, "Changes are not being saved in this window", "announcement");
-});
-check("a notice at startup reaches a screen reader", async (t) => {
-  await plant(t, { orbit: "{first" });
-  await reload(t);
-  await seesToast(t, "Saved data could not be read");
-  await reported(t, await t.evaluate(`document.querySelector(".toast").textContent`), "announcement");
+check("a notice that comes back after it is gone is announced again", async (t) => {
+  await record(t);
+  await t.act("open-update");
+  await seesToast(t, UPDATE);
+  await t.until(`!document.querySelector(".toast")`, 4000);
+  await t.act("open-update");
+  equal(await told(t), [UPDATE, UPDATE], "announcements");
 });
 check("a notice that arrives while a dialog closes is announced once", async (t) => {
+  await record(t);
   await t.key(",", { ctrl: true });
-  await listen(t);
   const closing = await t.evaluate(`(async () => {
     const dialog = document.querySelector("dialog[open]");
     const closed = new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
     dialog.querySelector(".dialog-close").click();
     await closed;
     await new Promise(requestAnimationFrame);
-    ${raiseNotice};
+    ${raiseUpdate};
     return dialog.isConnected;
   })()`);
   equal(closing, true, "dialog is still closing");
-  equal(await heard(t), ["Updates arrive with the packaged app"], "announcements");
-});
-check("closing the upper of two dialogs does not announce a notice again", async (t) => {
-  await t.key(",", { ctrl: true });
-  await t.click(".settings-invite");
-  await t.see("dialog[open] h2", "Share");
-  await t.evaluate(`document.querySelector('[data-action="open-update"]').click()`);
-  await reported(t, "Updates arrive with the packaged app", "announcement");
-  await t.key("Escape");
-  await t.until(`document.querySelectorAll("dialog").length === 1`);
-  await silent(t, "announcement in Settings");
-  await t.key("Escape");
   await dialogsGone(t);
-  await silent(t, "announcement on the page");
+  equal(await told(t), [UPDATE], "announcements");
 });
-check("a notice is not announced again when a dialog opened after it closes", async (t) => {
-  const notice = "Updates arrive with the packaged app";
-  await t.click('[data-action="open-update"]');
-  await reported(t, notice, "announcement on the page");
-  await noticeGone(t);
-  await t.key(",", { ctrl: true });
-  await t.evaluate(raiseNotice);
-  await reported(t, notice, "announcement in Settings");
-  await t.click(".settings-invite");
-  await t.see("dialog[open] h2", "Share");
-  await t.key("Escape");
-  await t.until(`document.querySelectorAll("dialog").length === 1`);
-  await silent(t, "announcement in Settings after Share");
-  await noticeGone(t);
-  await t.evaluate(raiseNotice);
-  await reported(t, notice, "second announcement in Settings");
-  await t.key("Escape");
-  await dialogsGone(t);
-  await silent(t, "announcement on the page after Settings");
+check("a notice at startup is announced once the page is drawn", async (t) => {
+  await plant(t, { orbit: "{first" });
+  await record(t);
+  await seesToast(t, "Saved data could not be read");
+  equal(await told(t), [await t.evaluate(`document.querySelector(".toast").textContent`)], "announcements");
 });
-check("a notice on the page is not announced again when Settings closes", async (t) => {
-  await t.click('[data-action="open-update"]');
-  await reported(t, "Updates arrive with the packaged app", "announcement");
+check("each new message of a Bot is announced once, and the rest of the conversation is not", async (t) => {
+  await record(t);
+  await t.send("Remind me every week");
+  await t.until(`Orbit.messages().at(-1).kind === "question"`, 6000);
+  await t.gone(".status");
+  await t.send("Hello there");
+  await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+  await t.gone(".status");
+  const announcements = ["Marlow: When should this run?", `Marlow: ${await t.evaluate("Orbit.messages().at(-1).md")}`];
+  equal(await told(t), announcements, "announcements");
   await t.key(",", { ctrl: true });
   await t.key("Escape");
   await dialogsGone(t);
-  await silent(t, "announcement after Settings");
+  await t.select_bot("quill");
+  equal(await told(t), announcements, "announcements after Settings and in another conversation");
 });
 check("a notice on the page stays in place when Settings replaces the palette", async (t) => {
   await t.click('[data-action="open-update"]');
@@ -714,7 +650,7 @@ check("the next change saves what there was no room for", async (t) => {
   await allowWrites(t, 0);
   await t.key("b", { ctrl: true });
   await t.send("Hello there");
-  await seesToast(t, "Changes are not being saved in this window");
+  await seesToast(t, UNSAVED);
   await allowWrites(t, Infinity);
   await rename(t, "Marnie");
   await reload(t);
@@ -729,7 +665,7 @@ check("a draft that is cleared makes room for a message in a full storage", asyn
   await t.select_bot("marlow");
   await leaveRoomFor(t, 500);
   await t.send(`Hello there ${"m".repeat(1500)}`);
-  await seesToast(t, "Changes are not being saved in this window");
+  await seesToast(t, UNSAVED);
   await t.select_bot("quill");
   await t.click("#composer-input");
   await t.evaluate(`document.getElementById("composer-input").select()`);

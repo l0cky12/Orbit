@@ -139,15 +139,17 @@ It needs Node, Python with Pillow and NumPy, a headless Chromium, the private ca
 | --- | --- |
 | Interaction checks on the React app | 64 of 64 |
 | Interaction checks on the prototype | 64 of 64 |
-| Checks for saving, loading, and Bot editing | 87 of 87 |
+| Checks for saving, loading, and Bot editing | 81 of 81 |
 | Comparison scenes within 4 pixels | 18 of 18 |
 
 Every scene has the same share of differing pixels, the same edge offsets, and the same region shifts as in the table for milestone 1.
+The match score of the color swatches is 0.001 lower in `dialog-create-dark` and 0.002 lower in `dialog-create-light`.
+The prototype gets the same scores when its hidden live region is off, because Chromium then smooths edges in a dialog differently.
 
 `parity.mjs` finds two intended differences.
 The version line reads "Milestone 2 build" instead of "Milestone 1 prototype".
 The message field also carries its text in the markup, which is not visible.
-It skips the hidden region for announcements that the app has in each dialog and the prototype lacks.
+It turns off the prototype's hidden live region, which the app does not have, and skips `aria-live` on the conversation.
 
 ### Kept after a reload
 
@@ -184,20 +186,16 @@ Routines are saved, but they do not run.
 - Shortcuts do nothing until Orbit has opened.
 - A notice appears when saved data cannot be read, or when a change cannot be saved.
 - A notice stays on screen when the dialog under it closes.
-- Each open dialog has a region of its own for announcements, because a screen reader hears nothing outside the dialog.
+- Notices and replies are announced with `document.ariaNotify`, because a screen reader hears nothing from a live region outside an open dialog.
+  The conversation itself is not a live region, so each reply is announced once.
 
 ### Known limits
 
 - The palette does not find messages in a conversation that is still loading. This happens only with `?slow=` in the address.
 - A click on a notice that lies behind an open dialog closes the dialog, like any click outside it. The prototype does the same.
-- A browser does not tell the page when it has passed an announcement on to a screen reader. When a dialog opens or closes within a quarter of a second after an announcement, Orbit makes it again, so it may be announced twice.
-  Faster dialog changes can repeat it more often or lose it.
-  In Chromium, closing two dialogs about 0.3 seconds apart announced a reply three times in 8 of 27 trials.
-  Six dialog changes about 0.19 seconds apart announced it up to four times.
-  Six changes about 0.16 seconds apart lost it in 4 of 5 trials.
-  The reply itself is always in the conversation.
-- Two announcements that come close together may reach a screen reader in reverse order, but neither is lost.
-  Chromium reversed 7 of 12 pairs that were about 0.06 seconds apart.
+- Orbit announces notices and replies with `document.ariaNotify`. Browsers older than Chrome 141, Edge 141, Firefox 150, and Safari 27 lack it, and announce nothing.
+  WebKitGTK, which Tauri uses on Linux, is reported to lack it too. The desktop app may need its own way to announce.
+- When two announcements come close together, a screen reader may speak only the last one.
 - A notice that is raised again while it is still on screen is not announced again. A held key would otherwise announce it many times.
 - Below 620 pixels, the **Tab** key can reach the conversation header behind an open drawer. The prototype does the same.
 - Two open windows overwrite each other. The last change is kept.

@@ -103,13 +103,12 @@ const READ = (roots) => `(() => {
     const box = el.getBoundingClientRect();
     const node = { tag: el.localName, attrs: {}, box: [box.x, box.y, box.width, box.height], children: [] };
     for (const { name, value } of el.attributes) {
-      if (skip.test(name) || value.includes("url(#")) continue;
+      if (skip.test(name) || value.includes("url(#") || (name === "aria-live" && el.matches("[role=log]"))) continue;
       node.attrs[name] = name === "class" ? value.split(/\\s+/).filter(Boolean).sort().join(" ") : value;
     }
     if (typeof el.value === "string" && el.matches("input, textarea")) node.attrs.value = el.value;
     if (!node.attrs.class) delete node.attrs.class;
     for (const child of el.childNodes) {
-      if (child.nodeType === 1 && child.matches("dialog > [role=status]")) continue;
       if (child.nodeType === 1) node.children.push(read(child));
       else if (child.nodeType === 3 && child.data.trim()) {
         const last = node.children.at(-1);
@@ -165,6 +164,8 @@ async function capture(browser, page, { roots, steps, width, height, theme, layo
     await tab.open(url);
     await tab.evaluate("localStorage.clear()");
     await tab.open(url);
+    // Chromium smooths edges in a dialog differently while the page has a clipped element, such as the prototype's live region.
+    await tab.evaluate(`document.getElementById("live")?.style.setProperty("display", "none")`);
     const t = Object.assign(Object.create(tab), {
       async mark(find) {
         if (!(await tab.evaluate(`(() => { document.querySelectorAll("[data-probe]").forEach((el) => delete el.dataset.probe); const el = ${find}; if (el) el.dataset.probe = ""; return Boolean(el); })()`))) throw new Error(`Nothing to click: ${find}`);
