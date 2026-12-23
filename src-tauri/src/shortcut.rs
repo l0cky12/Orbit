@@ -39,8 +39,8 @@ pub async fn run(
         let switched_off = async {
             let _ = desktop.wait_for(|desktop| !desktop.shortcut).await;
         };
-        if let Err(error) = hold(switched_off, &actions, &state).await {
-            state.send_replace(Shortcut::Unavailable { reason: error.to_string() });
+        if let Err(reason) = hold(switched_off, &actions, &state).await {
+            state.send_replace(Shortcut::Unavailable { reason: reason.to_owned() });
             if desktop.wait_for(|desktop| !desktop.shortcut).await.is_err() {
                 return;
             }
@@ -65,8 +65,23 @@ async fn hold(
     switched_off: impl Future<Output = ()>,
     actions: &mpsc::UnboundedSender<Action>,
     state: &watch::Sender<Shortcut>,
+) -> Result<(), &'static str> {
+    let portal = GlobalShortcuts::new().await.map_err(|error| {
+        eprintln!("orbit: no GlobalShortcuts portal: {error}");
+        "This desktop cannot register it. Bind a key to orbit --quick-chat instead."
+    })?;
+    listen(&portal, switched_off, actions, state).await.map_err(|error| {
+        eprintln!("orbit: the desktop portal did not keep the shortcut: {error}");
+        "The desktop did not register it"
+    })
+}
+
+async fn listen(
+    portal: &GlobalShortcuts,
+    switched_off: impl Future<Output = ()>,
+    actions: &mpsc::UnboundedSender<Action>,
+    state: &watch::Sender<Shortcut>,
 ) -> ashpd::Result<()> {
-    let portal = GlobalShortcuts::new().await?;
     let session = portal.create_session(CreateSessionOptions::default()).await?;
     let held = async {
         let mut presses = portal.receive_activated().await?;
