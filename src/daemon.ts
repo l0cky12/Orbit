@@ -1,17 +1,19 @@
 import { join } from 'node:path';
 import { AnthropicProvider } from './anthropic.js';
-import { loadConfig, loadOrCreateToken, loadSecrets, writeEndpoint, type Config } from './config.js';
+import { findApiKey, loadConfig, loadOrCreateToken, loadSecrets, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
 import { Engine } from './engine.js';
 import { EventLog } from './events.js';
 import { FakeProvider } from './fake.js';
+import { GeminiProvider } from './gemini.js';
 import { createApi, listen } from './http.js';
 import { createLogger, errorMessage } from './logger.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
+import { OpenAICompatibleProvider } from './openai-compat.js';
 import { killOwned, sandboxProblem } from './process.js';
-import type { Provider } from './provider.js';
+import type { ApiKey, Provider } from './provider.js';
 import { Secrets } from './secrets.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { Workspace } from './workspace.js';
@@ -20,13 +22,28 @@ const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
 
-function createProvider(config: Config['provider']): Provider {
-  return config.kind === 'fake' ? new FakeProvider() : new AnthropicProvider(config);
+function createProvider(config: Config['provider'], key: ApiKey | undefined): Provider {
+  switch (config.kind) {
+    case 'fake':
+      return new FakeProvider();
+    case 'anthropic':
+      return new AnthropicProvider(config);
+    case 'gemini':
+      return new GeminiProvider(config, key);
+    default:
+      return new OpenAICompatibleProvider(config, key);
+  }
 }
 
 function apiCredentials(): Record<string, string> {
   const names = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
   return Object.fromEntries(names.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])));
+}
+
+function providerCredentials(key: ApiKey | undefined, stored: Record<string, string>): Record<string, string> {
+  if (!key) return {};
+  const inFile = stored[key.name];
+  return { ...(key.value !== undefined && { [key.name]: key.value }), ...(inFile !== undefined && { [`${key.name} in secrets.json`]: inFile }) };
 }
 
 export async function startDaemon(home: string, override: { provider?: Provider } = {}): Promise<Daemon> {
@@ -47,7 +64,10 @@ function release(releases: (() => void)[]): void {
 
 async function start(config: Config, override: { provider?: Provider }, releases: (() => void)[]): Promise<Daemon> {
   const token = loadOrCreateToken(config.home);
-  const secrets = new Secrets(loadSecrets(config.home), { DAEMON_TOKEN: token, ...apiCredentials() });
+  const stored = loadSecrets(config.home);
+  const key = findApiKey(config.provider, stored);
+  const injectable = Object.fromEntries(Object.entries(stored).filter(([name]) => name !== key?.name));
+  const secrets = new Secrets(injectable, { DAEMON_TOKEN: token, ...apiCredentials(), ...providerCredentials(key, stored) });
   const logger = createLogger(secrets.redactDeep);
   const orphans = killOwned(config.home);
   if (orphans > 0) logger.info('killed processes left by an earlier run', { count: orphans });
@@ -60,7 +80,7 @@ async function start(config: Config, override: { provider?: Provider }, releases
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, canRunCommands: problem === null }), mcp);
-  const engine = new Engine({ log, tools, memory, secrets, provider: override.provider ?? createProvider(config.provider), limits: config, logger });
+  const engine = new Engine({ log, tools, memory, secrets, provider: override.provider ?? createProvider(config.provider, key), limits: config, logger });
   const cron = new CronScheduler({
     db,
     secrets,

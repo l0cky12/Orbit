@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync,
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
+import type { ApiKey } from './provider.js';
 
 const McpServerConfig = z.strictObject({
   command: z.string().min(1),
@@ -12,6 +13,21 @@ const McpServerConfig = z.strictObject({
   timeoutMs: z.number().int().positive().default(60_000),
 });
 export type McpServerConfig = z.infer<typeof McpServerConfig>;
+
+const KeyName = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9_]*$/, 'must be the name of an environment variable or secret in capitals, not the key itself')
+  .refine((name) => name !== 'DAEMON_TOKEN', 'must not be DAEMON_TOKEN, which names the token of the daemon');
+const ApiBase = z
+  .url({ protocol: /^https?$/ })
+  .refine((text) => {
+    const { username, password } = new URL(text);
+    return username === '' && password === '' && !/[?#]/.test(text);
+  }, 'must not contain credentials, a query or a fragment')
+  .transform((text) => text.replace(/\/+$/, ''));
+const compatible = { model: z.string().min(1), effort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional() };
+const hosted = <const Kind extends string>(kind: Kind, baseURL: string, apiKeyName: string) =>
+  z.strictObject({ kind: z.literal(kind), ...compatible, baseURL: ApiBase.default(baseURL), apiKeyName: KeyName.default(apiKeyName) });
 
 const ConfigFile = z.strictObject({
   workspace: z.string().optional(),
@@ -23,6 +39,17 @@ const ConfigFile = z.strictObject({
         model: z.string().default('claude-opus-5-6'),
         effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
         baseURL: z.url().optional(),
+      }),
+      hosted('openai', 'https://api.openai.com/v1', 'OPENAI_API_KEY'),
+      hosted('xai', 'https://api.x.ai/v1', 'XAI_API_KEY'),
+      hosted('openrouter', 'https://openrouter.ai/api/v1', 'OPENROUTER_API_KEY'),
+      z.strictObject({ kind: z.literal('ollama'), ...compatible, baseURL: ApiBase.default('http://127.0.0.1:11434/v1'), apiKeyName: KeyName.optional() }),
+      z.strictObject({ kind: z.literal('openai-compatible'), ...compatible, baseURL: ApiBase, apiKeyName: KeyName.optional() }),
+      z.strictObject({
+        kind: z.literal('gemini'),
+        model: z.string().min(1),
+        baseURL: ApiBase.default('https://generativelanguage.googleapis.com/v1beta'),
+        apiKeyName: KeyName.default('GEMINI_API_KEY'),
       }),
       z.strictObject({ kind: z.literal('fake') }),
     ])
@@ -72,6 +99,12 @@ export function loadSecrets(home: string): Record<string, string> {
   if (!existsSync(path)) return {};
   assertPrivate(path);
   return z.record(z.string().regex(/^[A-Za-z0-9_]+$/), z.string()).parse(readJson(path));
+}
+
+export function findApiKey(provider: Config['provider'], secrets: Record<string, string>): ApiKey | undefined {
+  if (!('apiKeyName' in provider) || provider.apiKeyName === undefined) return undefined;
+  const name = provider.apiKeyName;
+  return { name, value: process.env[name]?.trim() || secrets[name]?.trim() || undefined };
 }
 
 export function loadOrCreateToken(home: string): string {
