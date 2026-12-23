@@ -254,6 +254,6 @@ async fn a_daemon_that_cannot_start_says_why() {
     let mut shell = Shell::start(home.path(), Some(daemon()));
     let link = timeout(SOON, shell.link.wait_for(|link| matches!(link, Link::Unavailable(_)))).await.unwrap().unwrap().clone();
     let Link::Unavailable(reason) = link else { unreachable!() };
-    assert!(reason.contains("expected number"), "{reason}");
+    assert!(reason.contains("expected number") && reason.ends_with("at port"), "{reason}");
     shell.quit().await;
 }
