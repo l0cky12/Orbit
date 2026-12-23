@@ -50,7 +50,9 @@ export async function launch() {
     });
 
   async function page({ width, height, scale = 1, mobile = false }) {
-    const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+    /* A context of its own, so no page sees what another one saved. */
+    const { browserContextId } = await send("Target.createBrowserContext");
+    const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const call = (method, params) => send(method, params, sessionId);
     const errors = [];
@@ -107,7 +109,7 @@ export async function launch() {
         await call("Input.dispatchKeyEvent", { type: "keyUp", key, modifiers, windowsVirtualKeyCode: code });
         await this.settle();
       },
-      close: () => send("Target.closeTarget", { targetId }),
+      close: () => send("Target.disposeBrowserContext", { browserContextId }),
     };
   }
 
