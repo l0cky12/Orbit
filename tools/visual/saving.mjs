@@ -626,11 +626,20 @@ for (const [action, outcome] of Object.entries({ allow: "Allowed", deny: "Denied
     equal(await told(t), announcements, "announcements");
   });
 }
+check("the title of a task is announced once, by the status line", async (t) => {
+  await record(t);
+  await t.send("Fix the bug");
+  await t.until(`document.querySelector(".status-label")?.textContent === "Checking the project"`, 6000);
+  equal(await told(t), ["live region: Checking the project"], "announcements during the task");
+  await t.until(`Orbit.messages().at(-1).md?.startsWith("Fixed.")`, 9000);
+  await t.gone(".status");
+  equal((await told(t)).map((text) => text.slice(0, 14)), ["Marlow: Fixed."], "announcements after the task");
+});
 check("pictures are announced once, when they can be opened", async (t) => {
   await record(t);
   await t.evaluate(`(() => {
     const notify = document.ariaNotify;
-    document.ariaNotify = (text) => notify(document.querySelector(".image-tile.is-pending") ? "too early: " + text : text);
+    document.ariaNotify = (text) => notify(document.querySelector('[aria-label="Open Direction B.png"]') ? text : "too early: " + text);
   })()`);
   await t.send("Draw a poster");
   await t.until(`document.querySelector(".image-tile.is-pending")`, 6000);

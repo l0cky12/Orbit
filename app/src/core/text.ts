@@ -27,7 +27,7 @@ export function approvalOutcome({ state, rule }: ApprovalItem): string | null {
   return null;
 }
 
-export function spokenText(item: Item): string {
+export function announcement(item: Item): string {
   if ("from" in item && item.from === "user") return "";
   switch (item.kind) {
     case "event":
@@ -36,6 +36,8 @@ export function spokenText(item: Item): string {
       return approvalOutcome(item) ?? item.title;
     case "images":
       return item.items.some((picture) => picture.pending) ? "" : plainText(item);
+    case "tool":
+      return "";
     default:
       return plainText(item);
   }

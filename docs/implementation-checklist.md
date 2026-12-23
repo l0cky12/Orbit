@@ -139,7 +139,7 @@ It needs Node, Python with Pillow and NumPy, a headless Chromium, the private ca
 | --- | --- |
 | Interaction checks on the React app | 64 of 64 |
 | Interaction checks on the prototype | 64 of 64 |
-| Checks for saving, loading, and Bot editing | 86 of 86 |
+| Checks for saving, loading, and Bot editing | 87 of 87 |
 | Comparison scenes within 4 pixels | 18 of 18 |
 
 Every scene has the same share of differing pixels, the same edge offsets, and the same region shifts as in the table for milestone 1.
@@ -190,6 +190,7 @@ Routines are saved, but they do not run.
   The conversation itself is not a live region, so each reply is announced once.
   The outcome of a request is announced too, and pictures are announced when they can be opened.
   A draft that is sent or discarded is announced by its notice alone.
+  The title of a task is announced by the status line alone.
 
 ### Known limits
 
@@ -197,6 +198,7 @@ Routines are saved, but they do not run.
 - A click on a notice that lies behind an open dialog closes the dialog, like any click outside it. The prototype does the same.
 - Orbit announces notices and replies with `document.ariaNotify`. Browsers older than Chrome 141, Edge 141, Firefox 150, and Safari 27 lack it, and announce nothing.
   WebKitGTK, which Tauri uses on Linux, is reported to lack it too. The desktop app may need its own way to announce.
+- The status line is a live region that also shows when a message is read aloud. What a Bot is doing is not announced during that time, or while a dialog is open. The reply is.
 - When two announcements come close together, a screen reader may speak only the last one.
 - A notice that is raised again while it is still on screen is not announced again. A held key would otherwise announce it many times.
 - Below 620 pixels, the **Tab** key can reach the conversation header behind an open drawer. The prototype does the same.
