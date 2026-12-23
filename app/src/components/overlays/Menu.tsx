@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { Fragment, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   closeMenus, closeMenusFrom, openSubmenu, overlays, type Anchor, type MenuAction, type MenuEntry, type MenuOptions, type OpenMenu,
@@ -127,7 +127,7 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
     >
       {entries.map((entry, index) => {
         if (entry === "-") return <hr role="separator" key={index} />;
-        if (!isAction(entry)) return <div style={{ display: "contents" }} key={index}>{entry.body}</div>;
+        if (!isAction(entry)) return <Fragment key={index}>{entry.body}</Fragment>;
         return <Item entry={entry} index={index} key={index} />;
       })}
     </div>,

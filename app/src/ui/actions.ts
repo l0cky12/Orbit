@@ -9,6 +9,7 @@ const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ dr
 
 export function selectBot(botId: string) {
   view.set({ ...freshChat, selected: botId });
+  core.updateBot({ botId, patch: { unread: false } });
   core.open(botId);
 }
 

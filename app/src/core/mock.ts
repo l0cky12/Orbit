@@ -243,7 +243,6 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
     },
     open(botId) {
       viewing = botId;
-      if (botOf(botId)?.unread) editBot(botId, (bot) => ({ ...bot, unread: false }));
       if (delay === 0 || opened.has(botId)) return;
       setTimeout(() => {
         opened = new Set([...opened, botId]);
