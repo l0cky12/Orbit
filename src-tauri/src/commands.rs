@@ -72,7 +72,6 @@ async fn remove_document(shell: State<'_, Shell>, key: String) -> Answer {
     Ok(shell.documents.remove(&key)?)
 }
 
-/// Starts to follow something for a window. An earlier follower of the same thing in that window ends.
 fn begin(window: &WebviewWindow, shell: &Shell, followed: Followed, work: impl Future<Output = ()> + Send + 'static) {
     let task = async_runtime::spawn(work);
     if let Some(earlier) = shell.follows.lock().unwrap().insert((window.label().to_owned(), followed), task) {
@@ -113,7 +112,7 @@ async fn follow_run(window: WebviewWindow, shell: State<'_, Shell>, session_id: 
 
 #[tauri::command]
 async fn create_routine(shell: State<'_, Shell>, bot_id: String, routine: RoutineChange) -> Answer<String> {
-    Ok(shell.client.create_routine(&bot_id, &routine).await?.id)
+    shell.client.create_routine(&bot_id, &routine).await
 }
 
 #[tauri::command]

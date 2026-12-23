@@ -45,7 +45,6 @@ pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
     }
 }
 
-/// Follows the session of one run until the run has ended.
 pub async fn follow_run(client: &Client, session: &str, mut emit: impl FnMut(Update)) {
     let ended = Notify::new();
     let mut opened = false;

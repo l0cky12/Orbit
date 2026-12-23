@@ -4,7 +4,7 @@ import { sample } from "../core/sample";
 import type { SavedWorld } from "../core/saved";
 import { firstLine } from "../core/text";
 import type { Bot, Conversation, Item, World } from "../core/types";
-import type { AgentdState, FollowUpdate, Listing, Shell } from "./bridge";
+import type { AgentRoutine, AgentdState, FollowUpdate, Listing, Shell } from "./bridge";
 import { addEvents, emptyChat, withQuote, type AgentEvent, type Chat } from "./events";
 import { changeOf, newRoutine, placeListing } from "./routines";
 
@@ -213,6 +213,13 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     followAll();
   }
 
+  function keepRoutines(keep: (routine: AgentRoutine) => boolean) {
+    if (!listing) return;
+    const routines = listing.routines.filter(keep);
+    const kept = new Set(routines.map(({ id }) => id));
+    listing = { routines, runs: listing.runs.filter(({ routineId }) => kept.has(routineId)) };
+  }
+
   const runOf = (id: string) => listing?.runs.find(({ sessionId }) => sessionId === id);
 
   return {
@@ -237,9 +244,10 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         undelivered.clear();
         refused.clear();
         links.clear();
-        listing = null;
+        keepRoutines((routine) => routine.botId === null);
         mock.replace({ ...roster(), runs: [] });
         followAll();
+        showListing();
       }).catch(onTrouble);
     },
 
@@ -324,7 +332,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     deleteBot(botId) {
       links.delete(botId);
       mock.deleteBot(botId);
-      if (listing) listing = { ...listing, routines: listing.routines.filter((routine) => routine.botId !== botId) };
+      keepRoutines((routine) => routine.botId !== botId);
       showListing();
       shell.forgetBot(botId).catch(onTrouble);
     },

@@ -2,7 +2,7 @@ import type { Schedule } from "./bridge";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const SETS: Readonly<Record<string, string>> = {
-  "every day": "*", daily: "*", "every morning": "*", "every evening": "*", "every night": "*",
+  "every day": "*", daily: "*", "every evening": "*",
   weekdays: "1-5", "every weekday": "1-5",
   weekends: "0,6", "every weekend": "0,6",
 };
@@ -19,8 +19,6 @@ function daysOf(text: string): string | null {
 }
 
 function timeOf(text: string): { readonly hour: number; readonly minute: number } | null {
-  if (text === "noon") return { hour: 12, minute: 0 };
-  if (text === "midnight") return { hour: 0, minute: 0 };
   const [, hours, minutes, half] = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/.exec(text) ?? [];
   if (!hours || (!minutes && !half)) return null;
   const minute = Number(minutes ?? 0);
@@ -35,7 +33,6 @@ function intervalOf(text: string): Schedule | null {
   return seconds ? { kind: "interval", everySeconds: Number(count ?? 1) * seconds } : null;
 }
 
-/** Reads what a person typed as the time of a routine, or a cron expression. Null when it is neither. */
 export function parseWhen(when: string): Schedule | null {
   const [, typed = "", zone] = /^(.*?)(?:\s*\(([\w+\-/]+)\))?$/.exec(when.trim().replace(/\s+/g, " ")) ?? [];
   const text = typed.toLowerCase();
@@ -65,7 +62,6 @@ function cronText(expression: string): string {
   return `${days} at ${Number(hour) % 12 || 12}:${minute.padStart(2, "0")} ${Number(hour) < 12 ? "AM" : "PM"}`;
 }
 
-/** Text that parseWhen reads back as the same schedule. */
 export function whenText(schedule: Schedule): string {
   if (schedule.kind === "interval") {
     const { everySeconds } = schedule;

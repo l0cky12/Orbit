@@ -37,7 +37,6 @@ export interface KeyStatus {
   readonly name: string;
   readonly configured: boolean;
   readonly source: "environment" | "secrets.json" | null;
-  /** The variable that wins over a key that is saved too. */
   readonly shadowedBy: string | null;
 }
 
@@ -50,7 +49,6 @@ export interface ApiProvider {
 
 export interface Overview {
   readonly configured: { readonly provider: string; readonly model: string | null; readonly effort: Effort | null };
-  /** Absent in the browser, where no key can be saved. */
   readonly api?: readonly ApiProvider[];
   readonly cli: readonly CliStatus[];
 }

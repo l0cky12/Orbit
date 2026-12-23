@@ -4,7 +4,7 @@ use orbit_desktop::{
     agentd::{ApiError, Client, Decision, Launch, Link, supervise},
     follow::{Update, follow, follow_run},
     routines::{Listing, Outcome, Run},
-    store::{Owners, Sessions},
+    store::Sessions,
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -27,8 +27,7 @@ impl Shell {
         let (link, linked) = watch::channel(Link::Connecting);
         let (quit, quitting) = watch::channel(false);
         let sessions = Sessions::open(home.join("sessions.json")).unwrap();
-        let owners = Owners::open(home.join("routines.json")).unwrap();
-        let client = Arc::new(Client::new(linked.clone(), sessions, owners));
+        let client = Arc::new(Client::new(linked.clone(), sessions));
         let cleaning = client.clone();
         tokio::spawn(async move { cleaning.clean_up().await });
         Self {
@@ -66,7 +65,7 @@ impl Shell {
 
     async fn make(&self, bot: &str, prompt: &str) -> String {
         let routine = json!({ "title": "Report", "prompt": prompt, "schedule": { "kind": "interval", "everySeconds": 86400 } });
-        self.client.create_routine(bot, &serde_json::from_value(routine).unwrap()).await.unwrap().id
+        self.client.create_routine(bot, &serde_json::from_value(routine).unwrap()).await.unwrap()
     }
 
     async fn listed(&self, wanted: impl Fn(&Listing) -> bool) -> Listing {
@@ -161,7 +160,7 @@ async fn an_approval_waits_for_a_decision() {
     shell.connected().await;
     let mut chat = shell.follow("pip");
     let marker = home.path().join("agentd/workspace/ran");
-    let command = json!({ "path": "ran", "content": "" });
+    let command = serde_json::json!({ "path": "ran", "content": "" });
     shell.client.send("pip", "Pip", "turn-1", &format!("call write_file {command}"), None).await.unwrap();
 
     let waiting = chat.until("waiting_approval").await;
@@ -213,7 +212,7 @@ async fn forgetting_a_bot_stops_its_work() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(daemon()));
     shell.connected().await;
-    let command = json!({ "path": "ran", "content": "" });
+    let command = serde_json::json!({ "path": "ran", "content": "" });
     for bot in ["pip", "quill"] {
         shell.client.send(bot, bot, "turn-1", &format!("call write_file {command}"), None).await.unwrap();
         shell.follow(bot).until("waiting_approval").await;
@@ -236,7 +235,7 @@ async fn work_that_was_forgotten_while_agentd_was_down_stops_later() {
     let home = home();
     let mut first = Shell::start(home.path(), Some(daemon()));
     first.connected().await;
-    let command = json!({ "path": "ran", "content": "" });
+    let command = serde_json::json!({ "path": "ran", "content": "" });
     first.client.send("pip", "Pip", "turn-1", &format!("call write_file {command}"), None).await.unwrap();
     first.follow("pip").until("waiting_approval").await;
     let held = first.client.sessions.get("pip").unwrap();
@@ -267,7 +266,7 @@ async fn a_daemon_script_that_is_missing_is_named() {
 async fn quitting_does_not_wait_for_a_daemon_that_hangs() {
     let home = home();
     let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = json!({ "url": format!("http://{}", silent.local_addr().unwrap()) });
+    let endpoint = serde_json::json!({ "url": format!("http://{}", silent.local_addr().unwrap()) });
     fs::write(home.path().join("agentd/endpoint.json"), endpoint.to_string()).unwrap();
     fs::write(home.path().join("agentd/token"), "token").unwrap();
     let shell = Shell::start(home.path(), None);

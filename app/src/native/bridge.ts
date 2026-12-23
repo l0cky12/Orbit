@@ -46,7 +46,6 @@ export interface AgentRun {
 
 export interface Listing {
   readonly routines: readonly AgentRoutine[];
-  /** The newest run of each routine comes first. */
   readonly runs: readonly AgentRun[];
 }
 

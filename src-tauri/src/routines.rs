@@ -24,7 +24,7 @@ pub enum Schedule {
     },
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
 pub struct RoutineChange {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -40,7 +40,6 @@ pub struct RoutineChange {
 #[serde(rename_all = "camelCase")]
 pub struct Routine {
     pub id: String,
-    /// Not known for a routine that was made outside this app.
     #[serde(default)]
     pub bot_id: Option<String>,
     pub title: String,
@@ -59,7 +58,6 @@ pub enum Outcome {
     Failed,
 }
 
-/// The id is the id of the run's turn. Each run has a session of its own.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
@@ -85,10 +83,10 @@ impl Client {
     async fn owned_routines(&self) -> Result<Vec<Routine>, ApiError> {
         let _not_while_one_is_made = self.opening.lock().await;
         let mut routines: Vec<Routine> = self.list("/v1/routines", "routines").await?;
-        let forgotten = self.owners.forgotten();
+        let forgotten = self.sessions.forgotten_routines();
         routines.retain(|routine| !forgotten.contains(&routine.id));
         for routine in &mut routines {
-            routine.bot_id = self.owners.of(&routine.id);
+            routine.bot_id = self.sessions.bot_of(&routine.id);
         }
         Ok(routines)
     }
@@ -127,12 +125,15 @@ impl Client {
         }
     }
 
-    pub async fn create_routine(&self, bot: &str, routine: &RoutineChange) -> Result<Routine, ApiError> {
+    pub async fn create_routine(&self, bot: &str, routine: &RoutineChange) -> Result<String, ApiError> {
         let _one_at_a_time = self.opening.lock().await;
         let made: Routine = understood(self.call(Method::POST, "/v1/routines", Some(json!(routine))).await?)?;
-        self.owners.set(&made.id, bot)?;
+        if let Err(error) = self.sessions.set_routine(&made.id, bot) {
+            self.call(Method::DELETE, &path_of(&["routines", &made.id]), None).await?;
+            return Err(error.into());
+        }
         self.routines_changed.notify_one();
-        Ok(Routine { bot_id: Some(bot.to_owned()), ..made })
+        Ok(made.id)
     }
 
     pub async fn update_routine(&self, routine: &str, change: &RoutineChange) -> Result<(), ApiError> {
@@ -143,7 +144,7 @@ impl Client {
 
     pub async fn delete_routine(&self, routine: &str) -> Result<(), ApiError> {
         match self.call(Method::DELETE, &path_of(&["routines", routine]), None).await {
-            Ok(_) | Err(ApiError::Missing(_)) => self.owners.deleted(routine)?,
+            Ok(_) | Err(ApiError::Missing(_)) => self.sessions.routine_deleted(routine)?,
             Err(error) => return Err(error),
         }
         self.routines_changed.notify_one();

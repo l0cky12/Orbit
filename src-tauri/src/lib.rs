@@ -33,7 +33,7 @@ use crate::{
     hyprland::Hyprland,
     notify::Notifier,
     shortcut::Shortcut,
-    store::{Documents, Owners, Sessions},
+    store::{Documents, Sessions},
     windows::{MAIN, QUICK_CHAT},
 };
 
@@ -106,7 +106,6 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let data = app.path().app_data_dir()?;
     let documents = Documents::open(data.join("documents"))?;
     let sessions = Sessions::open(data.join("sessions.json"))?;
-    let owners = Owners::open(data.join("routines.json"))?;
     let app_id = app.config().identifier.clone();
     let hyprland = Hyprland::detect();
     let quick_chat_first = wants_quick_chat(std::env::args());
@@ -128,7 +127,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     if quick_chat_first {
         actions.send(Action::ToggleQuickChat)?;
     }
-    let client = Arc::new(Client::new(linked, sessions, owners));
+    let client = Arc::new(Client::new(linked, sessions));
     let cleaning = client.clone();
     async_runtime::spawn(async move { cleaning.clean_up().await });
     let decorated = hyprland.is_none();

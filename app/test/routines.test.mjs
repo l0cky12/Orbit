@@ -56,9 +56,9 @@ test("the time of a routine is read, and written back the same way", () => {
     ["Every weekday at 8:00 AM", "0 8 * * 1-5", "Weekdays at 8:00 AM"],
     ["Fridays around 4:00 PM", "0 16 * * 5", "Fridays at 4:00 PM"],
     ["Every evening at 6pm", "0 18 * * *", "Every day at 6:00 PM"],
-    ["daily at midnight", "0 0 * * *", "Every day at 12:00 AM"],
+    ["Every day at 12:00 AM", "0 0 * * *"],
+    ["Weekends at 12:00 PM", "0 12 * * 0,6"],
     ["mon, wed and fri at 14:30", "30 14 * * 1,3,5", "Mondays, Wednesdays and Fridays at 2:30 PM"],
-    ["Weekends at noon", "0 12 * * 0,6", "Weekends at 12:00 PM"],
     ["0 9 1 * *", "0 9 1 * *"],
     ["*/15 9-17 * * MON-FRI", "*/15 9-17 * * MON-FRI"],
   ]) {
@@ -187,7 +187,7 @@ test("a finished run is read only when somebody looks at it", async () => {
   assert.equal(items("s1").length, 3);
 });
 
-test("a deleted Bot takes its routines along, and Start over takes all", async () => {
+test("a deleted Bot takes its routines along, and Start over keeps only those without a Bot", async () => {
   const { bot, other, core, calls, list, routinesOf } = await openCore();
   list([routineOf({ botId: bot }), routineOf({ id: "r2", botId: other }), routineOf({ id: "r3" })], [runOf()]);
   core.deleteBot(bot);
@@ -195,7 +195,7 @@ test("a deleted Bot takes its routines along, and Start over takes all", async (
   assert.deepEqual(calls, [["forgetBot", bot]]);
   core.reset();
   await settled();
-  assert.ok(core.snapshot().bots.every(({ routines }) => routines.length === 0));
+  assert.deepEqual(core.snapshot().bots.flatMap(({ routines }) => routines.map(({ id }) => id)), ["r3"]);
   assert.deepEqual(core.snapshot().runs, []);
 });
 

@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeSet,
     env, fs, io,
     os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
@@ -23,7 +22,7 @@ use tokio::{
 
 use crate::{
     providers::{ApiProvider, Cli, Login, LoginAnswer, LoginMethod, Overview, Selection},
-    store::{Owners, Sessions},
+    store::Sessions,
 };
 
 const STARTING: Duration = Duration::from_millis(100);
@@ -281,15 +280,13 @@ pub struct Client {
     http: reqwest::Client,
     link: watch::Receiver<Link>,
     pub sessions: Sessions,
-    pub owners: Owners,
-    /// Told when a request of this app changed a routine or a run.
     pub(crate) routines_changed: Notify,
     pub(crate) opening: tokio::sync::Mutex<()>,
 }
 
 impl Client {
-    pub fn new(link: watch::Receiver<Link>, sessions: Sessions, owners: Owners) -> Self {
-        Self { http: http_client(), link, sessions, owners, routines_changed: Notify::new(), opening: tokio::sync::Mutex::new(()) }
+    pub fn new(link: watch::Receiver<Link>, sessions: Sessions) -> Self {
+        Self { http: http_client(), link, sessions, routines_changed: Notify::new(), opening: tokio::sync::Mutex::new(()) }
     }
 
     pub fn link(&self) -> watch::Receiver<Link> {
@@ -392,7 +389,6 @@ impl Client {
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
         self.sessions.forget(bot)?;
-        self.owners.forget(bot)?;
         self.routines_changed.notify_one();
         Ok(())
     }
@@ -400,29 +396,16 @@ impl Client {
     pub async fn forget_all(&self) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
         self.sessions.forget_all()?;
-        self.owners.forget_all()?;
         self.routines_changed.notify_one();
         Ok(())
     }
 
-    /// Ends in agentd what the deleted Bots left there.
     pub async fn clean_up(&self) {
-        tokio::join!(
-            self.clear(self.sessions.watch(), || self.sessions.forgotten(), |session| async move { self.stop_work(&session).await }),
-            self.clear(self.owners.watch(), || self.owners.forgotten(), |routine| async move { self.delete_routine(&routine).await }),
-        );
-    }
-
-    async fn clear<Cleared: Future<Output = Result<(), ApiError>>>(
-        &self,
-        mut changes: watch::Receiver<()>,
-        left: impl Fn() -> BTreeSet<String>,
-        clear: impl Fn(String) -> Cleared,
-    ) {
         let mut link = self.link();
+        let mut changes = self.sessions.watch();
         loop {
-            let forgotten = left();
-            if forgotten.is_empty() {
+            let (sessions, routines) = (self.sessions.forgotten(), self.sessions.forgotten_routines());
+            if sessions.is_empty() && routines.is_empty() {
                 if changes.changed().await.is_err() {
                     return;
                 }
@@ -431,9 +414,15 @@ impl Client {
             if link.wait_for(|link| matches!(link, Link::Connected(_))).await.is_err() {
                 return;
             }
-            for id in forgotten {
-                if let Err(error) = clear(id.clone()).await {
-                    eprintln!("orbit: cannot clean up {id} of a deleted Bot: {error:?}");
+            for session in sessions {
+                if let Err(error) = self.stop_work(&session).await {
+                    eprintln!("orbit: cannot stop the work in session {session}: {error:?}");
+                    sleep(CHECK).await;
+                }
+            }
+            for routine in routines {
+                if let Err(error) = self.delete_routine(&routine).await {
+                    eprintln!("orbit: cannot delete routine {routine} of a deleted Bot: {error:?}");
                     sleep(CHECK).await;
                 }
             }

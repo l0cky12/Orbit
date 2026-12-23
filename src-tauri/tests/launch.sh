@@ -3,7 +3,6 @@ set -euo pipefail
 
 if [[ ${1:-} != --inside ]]; then
 	home=$(mktemp -d)
-	# WebKit can outlive the last check for a moment and still write its shader cache.
 	clean_up() {
 		for _ in $(seq 20); do
 			if rm -rf "$home" 2>/dev/null; then return; fi

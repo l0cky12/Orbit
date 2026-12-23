@@ -7,7 +7,7 @@ use std::{
 use orbit_desktop::{
     agentd::{ApiError, Client, Link, supervise},
     providers::{Cli, LoginMethod, Selection},
-    store::{Owners, Sessions},
+    store::Sessions,
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -63,7 +63,7 @@ impl Daemon {
         tokio::spawn(supervise(home.path().to_owned(), None, home.path().join("log"), link, quitting));
         timeout(Duration::from_secs(20), linked.wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
         let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();
-        let client = Client::new(linked, sessions, Owners::open(home.path().join("routines.json")).unwrap());
+        let client = Client::new(linked, sessions);
         Self { client, requests, _home: home, _quit: quit }
     }
 
@@ -142,14 +142,14 @@ async fn a_key_that_the_environment_wins_over_is_reported_without_its_value() {
     let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
     let saved = daemon.client.save_key("xai", "fake-key-to-save").await.unwrap();
     assert_eq!(serde_json::to_value(saved).unwrap(), shown);
+    assert_eq!(daemon.asked(), [("PUT /v1/providers/xai/key".to_owned(), json!({ "value": "fake-key-to-save" }))]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_name_cannot_leave_the_path_of_its_key() {
+    let daemon = Daemon::answering(|_| (200, json!({ "provider": "xai", "key": null, "problem": null }))).await;
     daemon.client.delete_key("../routines").await.unwrap();
-    assert_eq!(
-        daemon.asked(),
-        [
-            ("PUT /v1/providers/xai/key".to_owned(), json!({ "value": "fake-key-to-save" })),
-            ("DELETE /v1/providers/..%2Froutines/key".to_owned(), Value::Null),
-        ]
-    );
+    assert_eq!(daemon.asked(), [("DELETE /v1/providers/..%2Froutines/key".to_owned(), Value::Null)]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -152,11 +152,11 @@ const SETUPS: Readonly<Record<BrandId, KeySetup>> = {
   xai: { variable: "XAI_API_KEY", inSecretsFile: true },
 };
 
-function SetupSteps({ brand: { id, name } }: { brand: Brand }) {
+function SetupSteps({ brand: { id, name }, api }: Pick<KeyCardProps, "brand" | "api">) {
   const { variable, inSecretsFile, command, hasDefaultModel } = SETUPS[id];
   return (
     <div className="key-steps" id={`setup-${id}`}>
-      <p>Orbit can't save keys yet. On the computer that runs agentd:</p>
+      <p>{!api && "Orbit can't save keys yet. "}On the computer that runs agentd:</p>
       <ol>
         {variable ? (
           <li>
@@ -243,7 +243,8 @@ function KeyCard({ brand, configured, api }: KeyCardProps) {
   const { model, effort } = configured;
   const usedModel = [model, effort && EFFORT_NAMES[effort]].filter(Boolean).join(" · ");
   const key = api?.key;
-  const [tone, status]: [Tone, string] = used ? ["good", "In use"] : !key ? ["quiet", "Not in use"] : key.configured ? ["good", "Key set"] : ["quiet", "No key"];
+  const tone = used || key?.configured ? "good" : "quiet";
+  const status = used ? "In use" : !key ? "Not in use" : key.configured ? "Key set" : "No key";
   return (
     <li className="key-card" data-provider={id}>
       <BrandLogo provider={id} />
@@ -255,7 +256,7 @@ function KeyCard({ brand, configured, api }: KeyCardProps) {
       <button className="pill is-quiet" aria-expanded={open} aria-controls={`setup-${id}`} aria-label={`Set up ${name}`} onClick={() => setOpen(!open)}>
         Set up
       </button>
-      {open && (key ? <KeyForm brand={brand} status={key} problem={api.problem} used={used} /> : <SetupSteps brand={brand} />)}
+      {open && (key ? <KeyForm brand={brand} status={key} problem={api.problem} used={used} /> : <SetupSteps brand={brand} api={api} />)}
     </li>
   );
 }
