@@ -1,0 +1,10 @@
+[Unit]
+Description=Personal agent daemon for Orbit
+
+[Service]
+ExecStart=/usr/bin/agentd
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

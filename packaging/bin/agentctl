@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/lib/orbit/node /usr/lib/orbit/dist/cli.js "$@"

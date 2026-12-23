@@ -1,0 +1,56 @@
+pkgname=orbit-desktop
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Desktop app for personal AI Bots, with the agentd daemon'
+arch=('x86_64')
+url='https://github.com/l0cky12/grok-bot-clone'
+license=('LicenseRef-none')
+depends=('bubblewrap' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'webkit2gtk-4.1' 'xdg-utils')
+makedepends=('cargo' 'git' 'python')
+options=('!debug')
+
+# Orbit supports only Node 20, which Arch does not package.
+_nodever=20.20.2
+_node=node-v$_nodever-linux-x64
+_repo=${startdir%/packaging/arch}
+source=("orbit::git+file://$_repo#commit=$(git -C "$_repo" rev-parse HEAD)"
+        "https://nodejs.org/dist/v$_nodever/$_node.tar.xz")
+sha256sums=('SKIP'
+            'df770b2a6f130ed8627c9782c988fda9669fa23898329a61a871e32f965e007d')
+
+prepare() {
+  export PATH="$srcdir/$_node/bin:$PATH"
+  cd orbit
+  npm ci --ignore-scripts
+  npm --prefix app ci --ignore-scripts
+  cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+}
+
+build() {
+  export PATH="$srcdir/$_node/bin:$PATH"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cd orbit
+  npm run build
+  npm --prefix app run tauri -- build --no-bundle -- --locked
+  npm prune --omit=dev --ignore-scripts
+  npm_config_build_from_source=true npm_config_nodedir="$srcdir/$_node" npm rebuild better-sqlite3
+}
+
+package() {
+  local lib="$pkgdir/usr/lib/orbit" id=io.github.l0cky12.Orbit
+  install -Dm755 target/release/orbit -t "$pkgdir/usr/bin"
+  install -Dm755 "$_node/bin/node" -t "$lib"
+  install -Dm644 "$_node/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/node"
+
+  cd orbit
+  cp -r --no-preserve=ownership dist node_modules package.json "$lib"
+  local sqlite="$lib/node_modules/better-sqlite3"
+  rm -r "$sqlite"/{build,deps,src}
+  install -Dm755 node_modules/better-sqlite3/build/Release/better_sqlite3.node -t "$sqlite/build/Release"
+
+  install -Dm755 packaging/bin/{agentd,agentctl} -t "$pkgdir/usr/bin"
+  install -Dm644 packaging/agentd.service -t "$pkgdir/usr/lib/systemd/user"
+  install -Dm644 "packaging/$id.desktop" -t "$pkgdir/usr/share/applications"
+  install -Dm644 src-tauri/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/$id.png"
+  install -Dm644 src-tauri/icons/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+}
