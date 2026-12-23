@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { load } from "./vite.mjs";
+
+globalThis.location = new URL("http://orbit.test/");
+const { MESSAGE_LIMIT, findMessages, snippet } = await load("/src/components/dialogs/palette-jump.ts");
+
+const says = (id, md) => ({ id, kind: "text", from: "bot", md });
+const ready = (...items) => ({ phase: "ready", items });
+const world = (conversations) => ({ bots: Object.keys(conversations).map((id) => ({ id, name: id })), conversations });
+const idsOf = ({ shown }) => shown.map(({ item }) => item.id);
+const many = (count) => ready(...Array.from({ length: count }, (_, i) => says(`m${i}`, `tide ${i}`)));
+
+test("messages come in the order of the Bots, oldest first in each", () => {
+  const found = findMessages("TIDE", world({
+    pip: ready(says("p1", "High tide"), says("p2", "Lunch"), says("p3", "Low tide")),
+    juno: ready(says("j1", "tide tables")),
+  }));
+  assert.deepEqual(idsOf(found), ["p1", "p3", "j1"]);
+  assert.deepEqual(found.shown.map(({ bot }) => bot.id), ["pip", "pip", "juno"]);
+  assert.equal(found.total, 3);
+});
+
+test("a long list stops at the limit and still counts every match", () => {
+  const found = findMessages("tide", world({ pip: many(MESSAGE_LIMIT + 5), juno: many(3) }));
+  assert.deepEqual(idsOf(found), Array.from({ length: MESSAGE_LIMIT }, (_, i) => `m${i}`));
+  assert.equal(found.total, MESSAGE_LIMIT + 8);
+});
+
+test("exactly as many matches as the limit are all shown", () => {
+  const { shown, total } = findMessages("tide", world({ pip: many(MESSAGE_LIMIT) }));
+  assert.equal(shown.length, MESSAGE_LIMIT);
+  assert.equal(total, MESSAGE_LIMIT);
+});
+
+test("only text messages of loaded chats are searched", () => {
+  const found = findMessages("tide", world({
+    pip: { phase: "loading" },
+    juno: ready({ id: "t1", kind: "tool", title: "tide" }, says("j1", "**tide**")),
+  }));
+  assert.deepEqual(idsOf(found), ["j1"]);
+});
+
+test("every match in a snippet is a part of its own, with its own letter case", () => {
+  assert.deepEqual(snippet("Tide by tide", "TIDE"), ["", "Tide", " by ", "tide", ""]);
+});
+
+test("a query is matched as it was typed, not as a pattern", () => {
+  assert.deepEqual(snippet("It costs $3 (a.b)", "(a.b)"), ["It costs $3 ", "(a.b)", ""]);
+});
+
+test("a late match is brought to the front, on one line", () => {
+  const { text } = findMessages("tide", world({ pip: ready(says("p1", `${"x".repeat(200)}\n\nhigh tide today`)) })).shown[0];
+  const [before, match, after] = snippet(text, "tide");
+  assert.match(before, /^…x+ high $/);
+  assert.ok(before.length < 40);
+  assert.equal(match, "tide");
+  assert.equal(after, " today");
+});
+
+test("spaces and line breaks of any length match each other", () => {
+  const { shown } = findMessages("high  tide", world({ pip: ready(says("p1", "A high\ntide")) }));
+  assert.deepEqual(snippet(shown[0].text, "high  tide"), ["A ", "high tide", ""]);
+});
+
+test("a long query is still marked whole", () => {
+  const query = "tide ".repeat(40).trim();
+  assert.deepEqual(snippet(`start ${query} end`, query), ["start ", query, " end"]);
+});
