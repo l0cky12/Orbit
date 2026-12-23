@@ -59,7 +59,6 @@ const pause = (ms: number, signal: AbortSignal) =>
 export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>; delay: number }): Mock {
   let world = EMPTY;
   let loaded = false;
-  let serial = Date.now();
   let viewing = "";
   let view: World = { ...EMPTY, conversations: {}, phase: "loading" };
   let opened: ReadonlySet<string> = new Set();
@@ -97,7 +96,7 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
     if (loaded) save();
   };
 
-  const nextId = () => `m${serial++}`;
+  const nextId = () => `m${crypto.randomUUID()}`;
   const botOf = (id: string) => world.bots.find((bot) => bot.id === id);
   const itemsOf = (id: string) => world.conversations[id] ?? [];
 

@@ -384,10 +384,10 @@ check("unreadable data stays where it is when there is no room for a copy", asyn
   await t.see("#sidebar", "Marla");
   equal(await stored(t, "orbit.world"), "{nope", "old data");
 });
-const FULL = `{
+const noRoomFor = (blocked) => `{
   const setItem = Storage.prototype.setItem;
   Storage.prototype.setItem = function (key, value) {
-    if (key === "orbit.world" && !window.hasRoom) throw new DOMException("full", "QuotaExceededError");
+    if (key === ${js(blocked)} && !window.hasRoom) throw new DOMException("full", "QuotaExceededError");
     setItem.call(this, key, value);
   };
 }`;
@@ -395,19 +395,39 @@ check("a message that could not be saved is still in the composer after a reload
   await t.click("#composer-input");
   await t.type("Hello there");
   await t.until(`localStorage.getItem("orbit.interface")?.includes("Hello there")`);
-  await t.evaluate(FULL);
+  await t.evaluate(noRoomFor("orbit.world"));
   await t.key("Enter");
   await t.until(`document.getElementById("composer-input").value === ""`);
   await seesToast(t, "Changes are not being saved in this window");
   await reload(t);
   equal(await composer(t), "Hello there", "draft");
 });
-check("the interface is saved as well when there is room again", async (t) => {
-  await t.evaluate(FULL);
+check("a message that is saved later does not come back to the composer", async (t) => {
+  await t.click("#composer-input");
+  await t.type("Hello there");
+  await t.evaluate(noRoomFor("orbit.world"));
+  await t.key("Enter");
+  await seesToast(t, "Changes are not being saved in this window");
+  await t.evaluate("window.hasRoom = true");
+  await rename(t, "Marnie");
+  await reload(t);
+  equal((await transcript(t)).some((text) => text.includes("Hello there")), true, "message in the conversation");
+  equal(await composer(t), "", "draft");
+});
+check("a draft is saved while the conversations cannot be saved", async (t) => {
+  await t.evaluate(noRoomFor("orbit.world"));
   await rename(t, "Marla");
   await seesToast(t, "Changes are not being saved in this window");
+  await t.click("#composer-input");
+  await t.type("Hello there");
+  await reload(t);
+  await t.see(".hero-name", "Marlow");
+  equal(await composer(t), "Hello there", "draft");
+});
+check("the interface is saved with the next change when there is room again", async (t) => {
+  await t.evaluate(noRoomFor("orbit.interface"));
   await t.key("b", { ctrl: true });
-  await t.see("#app.is-compact", "");
+  await seesToast(t, "Changes are not being saved in this window");
   await t.evaluate("window.hasRoom = true");
   await rename(t, "Marnie");
   await reload(t);
@@ -422,7 +442,9 @@ check("a second unreadable save does not replace the copy of the first", async (
   }
   equal(await t.evaluate("Object.values(localStorage).sort()"), ["{first", "{second", "{third"], "copies");
 });
-check("a new Bot does not take over the draft of a Bot that was lost", async (t) => {
+check("a new Bot does not take over the draft of a Bot that was lost, even when the clock stands still", async (t) => {
+  await beforeLoad(t, "Date.now = () => 1800000000000;");
+  await t.open(t.url);
   const create = async (name) => {
     await t.act("create-bot");
     await fill(t, "name", name);

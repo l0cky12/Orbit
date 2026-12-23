@@ -7,7 +7,7 @@ import { nowhere, openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { announce, toast } from "./overlay-state";
 import { params } from "./params";
-import { firstView, freshChat, parseView, savedPart, THEMES, type SavedView, type View } from "./state";
+import { firstView, freshChat, parseView, savedPart, THEMES, writtenDrafts, type SavedView, type View } from "./state";
 
 const TROUBLE = {
   unreadable: "Saved data could not be read. Orbit opened the sample and kept the old copy.",
@@ -48,11 +48,11 @@ export const view = createStore<View>({
   selected: params.bot ?? saved.selected,
 });
 
-let lastSaved = JSON.stringify(savedPart(view.get()));
+let lastSaved = savedPart(view.get());
 function saveView() {
   const part = savedPart(view.get());
-  const content = JSON.stringify(part);
-  if (worldIsSaved && content !== lastSaved && savedView.write(part)) lastSaved = content;
+  const next = worldIsSaved ? part : { ...part, drafts: { ...lastSaved.drafts, ...writtenDrafts(part) } };
+  if (JSON.stringify(next) !== JSON.stringify(lastSaved) && savedView.write(next)) lastSaved = next;
 }
 view.subscribe(saveView);
 

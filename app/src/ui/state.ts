@@ -104,6 +104,9 @@ export const savedPart = ({
   theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs,
 }: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs });
 
+export const writtenDrafts = ({ drafts }: SavedView): SavedView["drafts"] =>
+  Object.fromEntries(Object.entries(drafts).filter(([, text]) => text !== ""));
+
 export const parseView: Parse<SavedView> = object<SavedView>({
   theme: oneOf(THEMES),
   compact: flag,
