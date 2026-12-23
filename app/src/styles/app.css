@@ -1,0 +1,14 @@
+/* What the app needs beyond the prototype's own styles. */
+#root { display: contents; }
+
+.loading {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 0;
+  font-size: 14px;
+  color: var(--text-soft);
+}

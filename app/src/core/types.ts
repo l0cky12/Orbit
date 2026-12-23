@@ -1,0 +1,270 @@
+import type { IconName } from "../lib/icon-paths";
+
+export const SHAPES = [
+  "pebble", "clover", "trefoil", "petal", "ripple", "tile", "gem", "drop", "bean", "crest", "nova", "drift", "kite",
+] as const;
+export type Shape = (typeof SHAPES)[number];
+
+export const COLORS = [
+  "white", "brown", "red", "orange", "amber", "green", "teal", "blue", "purple", "pink", "grey",
+] as const;
+export type Color = (typeof COLORS)[number];
+
+export type Scene = "coast" | "berth" | "dawn" | "chart" | "plan";
+
+export interface Routine {
+  readonly id: string;
+  readonly title: string;
+  readonly when: string;
+  readonly on: boolean;
+}
+
+export interface Task {
+  readonly title: string;
+  readonly step: string;
+  readonly progress: number;
+}
+
+export interface Suggestion {
+  readonly icon: IconName;
+  readonly label: string;
+}
+
+export type Computer = { readonly state: "asleep" } | { readonly state: "awake"; readonly label: string };
+
+export interface Voice {
+  readonly name: string;
+  readonly speed: number;
+}
+
+export interface Look {
+  readonly name: string;
+  readonly shape: Shape;
+  readonly color: Color;
+}
+
+export interface Bot extends Look {
+  readonly id: string;
+  readonly preview: string;
+  readonly about: string;
+  readonly routines: readonly Routine[];
+  readonly tasks: readonly Task[];
+  readonly suggestions: readonly Suggestion[];
+  readonly computer: Computer;
+  readonly voice: Voice;
+  readonly language: string;
+  readonly section?: string;
+  readonly primary?: boolean;
+  readonly shared?: boolean;
+  readonly resting?: boolean;
+  readonly unread?: boolean;
+  readonly pinned?: boolean;
+  readonly hidden?: boolean;
+}
+
+export type BotPatch = Partial<
+  Pick<Bot, "name" | "shape" | "color" | "about" | "voice" | "language" | "pinned" | "hidden" | "unread">
+>;
+
+export type Sender = "bot" | "user";
+
+export interface Step {
+  readonly label: string;
+  readonly detail?: string;
+  readonly active?: boolean;
+  readonly done?: boolean;
+}
+
+export interface FileRef {
+  readonly name: string;
+  readonly type: string;
+  readonly size?: string;
+  readonly tone?: Color;
+}
+
+export interface Picture {
+  readonly name: string;
+  readonly scene: Scene;
+  readonly pending?: boolean;
+}
+
+interface ItemBase<Kind extends string> {
+  readonly id: string;
+  readonly kind: Kind;
+}
+
+export interface TimeItem extends ItemBase<"time"> {
+  readonly label: string;
+  /** Milliseconds since 1970. When present, `label` is only the time and the day is worked out on display. */
+  readonly at?: number;
+}
+
+export interface NoteItem extends ItemBase<"note"> {
+  readonly label: string;
+}
+
+export interface EventItem extends ItemBase<"event"> {
+  readonly icon: IconName;
+  readonly lead: string;
+  readonly detail?: string;
+}
+
+export interface TextItem extends ItemBase<"text"> {
+  readonly from: Sender;
+  readonly md: string;
+  readonly reaction?: string;
+  readonly replyTo?: string;
+  readonly author?: string;
+}
+
+export interface QuestionItem extends ItemBase<"question"> {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly options: readonly string[];
+  readonly multi?: boolean;
+  readonly other?: boolean;
+  readonly state: "open" | "answered" | "skipped";
+  readonly answer?: readonly number[];
+  readonly otherText?: string;
+}
+
+export interface ToolItem extends ItemBase<"tool"> {
+  readonly title: string;
+  readonly app: IconName;
+  readonly state: "running" | "done";
+  readonly took?: string;
+  readonly steps: readonly Step[];
+  readonly expanded?: boolean;
+}
+
+export interface ApprovalItem extends ItemBase<"approval"> {
+  readonly app: string;
+  readonly icon: IconName;
+  readonly state: "open" | "processing" | "allowed" | "denied";
+  readonly title: string;
+  readonly body?: string;
+  readonly detail?: string;
+  readonly rule: string;
+  readonly always?: boolean;
+  readonly expanded?: boolean;
+}
+
+export interface DraftItem extends ItemBase<"draft"> {
+  readonly app: string;
+  readonly icon: IconName;
+  readonly state: "open" | "editing" | "sent" | "discarded";
+  readonly title: string;
+  readonly lead?: string;
+  readonly leadValue?: string;
+  readonly body: string;
+  readonly action: string;
+}
+
+export interface FilesItem extends ItemBase<"files"> {
+  readonly from: Sender;
+  readonly items: readonly FileRef[];
+}
+
+export interface ImagesItem extends ItemBase<"images"> {
+  readonly from: Sender;
+  readonly items: readonly Picture[];
+}
+
+export type Item =
+  | TimeItem
+  | NoteItem
+  | EventItem
+  | TextItem
+  | QuestionItem
+  | ToolItem
+  | ApprovalItem
+  | DraftItem
+  | FilesItem
+  | ImagesItem;
+
+type WithoutId<T> = T extends Item ? Omit<T, "id"> : never;
+export type NewItem = WithoutId<Item>;
+
+export interface LibraryItem {
+  readonly name: string;
+  readonly type: string;
+  readonly group: string;
+  readonly filter: "files" | "pages" | "media";
+  readonly size?: string;
+  readonly tone?: Color;
+  readonly scene?: Scene;
+}
+
+export interface App {
+  readonly name: string;
+  readonly icon: IconName;
+  readonly note: string;
+  readonly on: boolean;
+}
+
+export type Mood = "idle" | "thinking" | "working" | "speaking" | "sleeping";
+
+export interface Status {
+  readonly state: Mood;
+  readonly label: string;
+}
+
+export type Conversation =
+  | { readonly phase: "loading" }
+  | { readonly phase: "ready"; readonly items: readonly Item[] };
+
+/** Everything the agent side owns. A new object on every change, so a view can compare by identity. */
+export interface World {
+  readonly phase: "loading" | "ready";
+  readonly bots: readonly Bot[];
+  readonly conversations: Readonly<Record<string, Conversation>>;
+  readonly library: Readonly<Record<string, readonly LibraryItem[]>>;
+  readonly apps: readonly App[];
+  readonly status: Readonly<Record<string, Status>>;
+}
+
+export interface ItemRef {
+  readonly botId: string;
+  readonly itemId: string;
+}
+
+export interface Send {
+  readonly botId: string;
+  readonly text: string;
+  readonly replyTo?: string;
+}
+
+/**
+ * The line between the interface and whatever runs the Bots. Milestone 2 has one implementation, the simulation in
+ * mock.ts. Commands return at once and their effects arrive later through `subscribe`, the way a daemon would send them.
+ */
+export interface Core {
+  snapshot(): World;
+  subscribe(listener: () => void): () => void;
+
+  load(): Promise<void>;
+  open(botId: string): void;
+  reset(): void;
+
+  send(message: Send): void;
+  stop(botId: string): void;
+  chooseOption(choice: ItemRef & { option: number }): void;
+  writeOther(entry: ItemRef & { text: string }): void;
+  answer(ref: ItemRef): void;
+  resolveApproval(decision: ItemRef & { allow: boolean }): void;
+  setAlways(rule: ItemRef & { always: boolean }): void;
+  setDraft(change: ItemRef & { state: DraftItem["state"] }): void;
+  writeDraft(change: ItemRef & { body: string }): void;
+  setExpanded(fold: ItemRef & { expanded: boolean }): void;
+  react(reaction: ItemRef & { emoji: string | null }): void;
+  endVoiceChat(botId: string): void;
+
+  createBot(look: Look): string;
+  updateBot(change: { botId: string; patch: BotPatch }): void;
+  moveBot(move: { botId: string; section: string }): void;
+  deleteBot(botId: string): void;
+  saveRoutine(change: { botId: string; routine: Omit<Routine, "id"> & { id?: string } }): void;
+  wakeComputer(botId: string): void;
+  setApp(change: { name: string; on: boolean }): void;
+  removeLibraryItem(change: { botId: string; name: string }): void;
+}

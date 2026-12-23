@@ -1,0 +1,105 @@
+import { byKind, flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
+import { paths, type IconName } from "../lib/icon-paths";
+import {
+  COLORS, SHAPES,
+  type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type Routine, type Step,
+  type Suggestion, type Task, type Voice,
+} from "./types";
+
+/** The part of the world that outlives a reload. Live status is left out because no reply survives one either. */
+export interface SavedWorld {
+  readonly bots: readonly Bot[];
+  readonly conversations: Readonly<Record<string, readonly Item[]>>;
+  readonly library: Readonly<Record<string, readonly LibraryItem[]>>;
+  readonly apps: readonly App[];
+  /** The number the next id takes. */
+  readonly serial: number;
+}
+
+const isIcon = (name: string): name is IconName => Object.hasOwn(paths, name);
+const icon: Parse<IconName> = (input, path = "value") => {
+  const name = text(input, path);
+  if (!isIcon(name)) throw new Error(`${path} is not a known icon`);
+  return name;
+};
+const color = oneOf(COLORS);
+const scene = oneOf(["coast", "berth", "dawn", "chart", "plan"]);
+const sender = oneOf(["bot", "user"]);
+
+const computer: Parse<Computer> = (input, path) => {
+  const { state, label } = object<{ state: Computer["state"]; label?: string }>(
+    { state: oneOf(["asleep", "awake"]) }, { label: text },
+  )(input, path);
+  return state === "awake" ? { state, label: label ?? "" } : { state };
+};
+
+const bot = object<Bot>(
+  {
+    id: text, name: text, shape: oneOf(SHAPES), color, preview: text, about: text, language: text, computer,
+    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, {})),
+    tasks: list(object<Task>({ title: text, step: text, progress: number }, {})),
+    suggestions: list(object<Suggestion>({ icon, label: text }, {})),
+    voice: object<Voice>({ name: text, speed: number }, {}),
+  },
+  { section: text, primary: flag, shared: flag, resting: flag, unread: flag, pinned: flag, hidden: flag },
+);
+
+const id = text;
+const item = byKind<Item>({
+  time: object({ id, kind: oneOf(["time"]), label: text }, { at: number }),
+  note: object({ id, kind: oneOf(["note"]), label: text }, {}),
+  event: object({ id, kind: oneOf(["event"]), icon, lead: text }, { detail: text }),
+  text: object({ id, kind: oneOf(["text"]), from: sender, md: text }, { reaction: text, replyTo: text, author: text }),
+  question: object(
+    { id, kind: oneOf(["question"]), title: text, options: list(text), state: oneOf(["open", "answered", "skipped"]) },
+    { subtitle: text, multi: flag, other: flag, answer: list(number), otherText: text },
+  ),
+  tool: object(
+    {
+      id, kind: oneOf(["tool"]), title: text, app: icon, state: oneOf(["running", "done"]),
+      steps: list(object<Step>({ label: text }, { detail: text, active: flag, done: flag })),
+    },
+    { took: text, expanded: flag },
+  ),
+  approval: object(
+    {
+      id, kind: oneOf(["approval"]), app: text, icon, title: text, rule: text,
+      state: oneOf(["open", "processing", "allowed", "denied"]),
+    },
+    { body: text, detail: text, always: flag, expanded: flag },
+  ),
+  draft: object(
+    { id, kind: oneOf(["draft"]), app: text, icon, title: text, body: text, action: text, state: oneOf(["open", "editing", "sent", "discarded"]) },
+    { lead: text, leadValue: text },
+  ),
+  files: object(
+    { id, kind: oneOf(["files"]), from: sender, items: list(object<FileRef>({ name: text, type: text }, { size: text, tone: color })) },
+    {},
+  ),
+  images: object(
+    { id, kind: oneOf(["images"]), from: sender, items: list(object<Picture>({ name: text, scene }, { pending: flag })) },
+    {},
+  ),
+});
+
+const libraryItem = object<LibraryItem>(
+  { name: text, type: text, group: text, filter: oneOf(["files", "pages", "media"]) },
+  { size: text, tone: color, scene },
+);
+
+const world = object<SavedWorld>(
+  {
+    bots: list(bot),
+    conversations: record(list(item)),
+    library: record(list(libraryItem)),
+    apps: list(object<App>({ name: text, icon, note: text, on: flag }, {})),
+    serial: number,
+  },
+  {},
+);
+
+export const parseWorld: Parse<SavedWorld> = (input, path = "world") => {
+  const saved = world(input, path);
+  if (saved.bots.length === 0) throw new Error(`${path}.bots is empty`);
+  return saved;
+};
