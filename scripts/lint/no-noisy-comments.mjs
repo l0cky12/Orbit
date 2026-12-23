@@ -1,19 +1,21 @@
 import tseslint from 'typescript-eslint';
 
-const directive = /^\s*(eslint|global|globals|exported|@ts-|@vite-|@__|#__|\/\s*<|v8 ignore|istanbul)/;
-const banner = /[-=*#~_]{4,}/;
+const directive = /^\s*(eslint|@ts-|\/\s*<)/;
+const banner = /^[\s*]*[-=*#~_]{4,}|[-=*#~_]{4,}\s*$/m;
 const narration = [
   /^(now|next|then|first|finally|here|again),? (we|we'll|let's|let us|i)\b/i,
-  /^(we|let's|let us) /i,
   /^(this|the following) (function|method|class|component|hook|file|module|code|variable|constant|block|line|section|helper)\b/i,
   /^step \d/i,
 ];
+const reason = /\b(because|since|so|otherwise|unless|must|never|generated)\b/i;
+const stem = (word) => word.replace(/(ing|ed|es|s|e)$/, '');
 const fillers = new Set(
   (
     'a an the this that these those it its is are be to of for from in into on with and or if as by at all each every new our we ' +
-    'set sets get gets return returns create creates call calls loop loops over through check checks whether initialize initializes define defines ' +
-    'declare declares import imports export exports update updates add adds increment increments decrement decrements assign assigns handle handles'
-  ).split(' '),
+    'set get return create call loop over through check whether initialize define declare import export update add increment decrement assign handle'
+  )
+    .split(' ')
+    .map(stem),
 );
 
 const words = (text) =>
@@ -21,17 +23,20 @@ const words = (text) =>
     .replace(/([a-z\d])([A-Z])/g, '$1 $2')
     .toLowerCase()
     .match(/[a-z\d]+/g) ?? [];
-const stem = (word) => word.replace(/(ing|ed|es|s)$/, '');
 
 function restates(text, code) {
-  const said = words(text);
+  const said = words(text).map(stem);
   if (said.length === 0) return false;
   const known = new Set(words(code).map(stem));
-  return said.filter((word) => !fillers.has(word)).every((word) => known.has(stem(word)));
+  return said.filter((word) => !fillers.has(word)).every((word) => known.has(word));
 }
 
 const proseTypes = new Set(['Identifier', 'Literal', 'MemberExpression', 'SequenceExpression', 'TemplateLiteral']);
-const readsAsProse = ({ type, expression }) => type === 'LabeledStatement' || (type === 'ExpressionStatement' && proseTypes.has(expression.type));
+const names = (nodes) => nodes.every((node) => node?.type === 'Identifier');
+const isNotation = ({ type, callee, arguments: args, params, body, elements }) =>
+  (type === 'CallExpression' && names([callee, ...args])) || (type === 'ArrowFunctionExpression' && names([...params, body])) || (type === 'ArrayExpression' && names(elements));
+const readsAsProse = ({ type, expression }) =>
+  type === 'LabeledStatement' || (type === 'ExpressionStatement' && (proseTypes.has(expression.type) || isNotation(expression)));
 
 function parse(text) {
   try {
@@ -83,7 +88,7 @@ export default {
       const text = group.map(clean).join('\n').trim();
       if (group.some((comment) => banner.test(comment.value))) return 'banner';
       if (isCode(text)) return 'code';
-      if (narration.some((pattern) => pattern.test(text))) return 'narration';
+      if (!reason.test(text) && narration.some((pattern) => pattern.test(text))) return 'narration';
       if (restates(text, nextTo(group.at(-1)))) return 'restates';
       return null;
     };

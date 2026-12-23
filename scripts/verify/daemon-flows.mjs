@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { call, root, until } from './harness.mjs';
+import { call, daemonFlow, root, until } from './harness.mjs';
 
 const everything = { command: process.execPath, args: [join(root, 'node_modules/@modelcontextprotocol/server-everything/dist/index.js')] };
 
 const sessions = {
   name: 'sessions',
-  config: {},
   async run({ agent, step }) {
     await step('health answers with the token, and is refused without it', async () => {
       assert.deepEqual(await agent.http('GET', '/v1/health'), { status: 'ok' });
@@ -44,7 +43,6 @@ const sessions = {
 
 const approvals = {
   name: 'approvals',
-  config: {},
   async run({ agent, step }) {
     const path = (name) => join(agent.home, 'workspace', name);
     const id = await agent.cli('new', 'approvals');
@@ -61,7 +59,9 @@ const approvals = {
       await agent.cli('send', id, call('write_file', { path: 'refused.txt', content: 'eggs\n' }));
       await agent.cli('deny', ...(await agent.nextApproval()), 'not today');
       assert.equal(existsSync(path('refused.txt')), false);
-      assert.equal((await agent.results(id)).at(-1).status, 'denied');
+      const { status, output } = (await agent.results(id)).at(-1);
+      assert.equal(status, 'denied');
+      assert.match(output, /not today/);
       assert.equal(await agent.cli('approvals'), '');
     });
   },
@@ -106,7 +106,6 @@ const stop = {
 
 const memory = {
   name: 'memory',
-  config: {},
   async run({ agent, step }) {
     const id = await agent.cli('new', 'memory');
     await step('a fact is saved after approval', async () => {
@@ -129,7 +128,6 @@ const memory = {
 
 const cron = {
   name: 'cron',
-  config: {},
   async run({ agent, step }) {
     const [job] = await step('agentctl cron add schedules a job', async () => {
       const added = await agent.cli('cron', 'add', '* * * * * *', 'recall nothing', '--timezone', 'UTC');
@@ -152,4 +150,4 @@ const cron = {
   },
 };
 
-export const daemonFlows = [sessions, approvals, stop, memory, cron];
+export const daemonFlows = [sessions, approvals, stop, memory, cron].map(daemonFlow);

@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { appFlow } from '../verify/app-flow.mjs';
 import { daemonFlows } from '../verify/daemon-flows.mjs';
+import { root } from '../verify/harness.mjs';
 
-const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const read = (path) => readFileSync(join(root, path), 'utf8');
 const matches = (text, pattern) => [...text.matchAll(pattern)].map(([, found]) => found);
 const spans = (text) => matches(text, /`([^`]+)`/g);
@@ -15,11 +14,17 @@ const rows = read('docs/feature-map.md').split('\n').filter((line) => /^\| (?!Fe
 const listed = new Set(rows.flatMap(([, reachedThrough]) => spans(reachedThrough)));
 const flows = [...daemonFlows, appFlow].map(({ name }) => name);
 
+const testExists = (file, name) => matches(read(file), /\bit(?:\.for[^'\n]*\))?\('(.+?)',/g).some((title) => title.includes(name));
+const checksExist = (file, names) => {
+  const titles = matches(read(file), /\bcheck\(["`](.+?)["`],/g);
+  return matches(names, /"([^"]+)"/g).every((name) => titles.some((title) => title.includes(name)));
+};
 const commands = [
   { form: /^npm run verify:live -- (\S+)$/, exists: (flow) => flows.includes(flow) },
-  { form: /^npx vitest run (test\/\S+\.test\.ts)$/, exists: (file) => read(file).length > 0 },
-  { form: /^npx vitest run (test\/\S+\.test\.ts) -t "([^"]+)"$/, exists: (file, name) => matches(read(file), /\bit(?:\.for[^'\n]*\))?\('(.+?)',/g).some((title) => title.includes(name)) },
-  { form: /^(?:ORBIT_PAGE=app\/dist\/index\.html )?node (tools\/visual\/(?:interact|saving)\.mjs) (".+")$/, exists: (file, names) => matches(names, /"([^"]+)"/g).every((name) => matches(read(file), /\bcheck\(["`](.+?)["`],/g).some((title) => title.includes(name))) },
+  { form: /^npx vitest run (test\/\S+\.test\.ts)$/, exists: (file) => existsSync(join(root, file)) },
+  { form: /^npx vitest run (test\/\S+\.test\.ts) -t "([^"]+)"$/, exists: testExists },
+  { form: /^ORBIT_PAGE=app\/dist\/index\.html node (tools\/visual\/interact\.mjs) (".+")$/, exists: checksExist },
+  { form: /^node (tools\/visual\/saving\.mjs) (".+")$/, exists: checksExist },
 ];
 
 const shipped = {

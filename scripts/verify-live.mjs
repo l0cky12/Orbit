@@ -34,7 +34,7 @@ async function buildApp() {
   await npm('--prefix', 'app', 'run', 'build');
 }
 
-for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) process.once(signal, () => process.exit(code));
+for (const [signal, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) process.once(signal, () => process.exit(code));
 
 const { entry, chosen } = readArguments();
 rmSync(artifacts, { recursive: true, force: true });
@@ -50,8 +50,8 @@ for (const { name: flow, status: outcome, steps, error } of results) {
 }
 
 const passed = results.every(({ status }) => status === 'passed');
-const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-const report = { status: passed ? 'passed' : 'failed', commit, node: process.version, daemon: relative(root, entry), flows: results };
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+const report = { status: passed ? 'passed' : 'failed', commit: git('rev-parse', 'HEAD'), uncommittedChanges: git('status', '--porcelain') !== '', node: process.version, daemon: relative(root, entry), flows: results };
 writeFileSync(join(artifacts, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
 console.log(`\n${results.filter(({ status }) => status === 'passed').length} of ${results.length} flows passed. Artifacts: ${relative(root, artifacts)}/`);
 process.exit(passed ? 0 : 1);

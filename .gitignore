@@ -14,5 +14,4 @@ tools/visual/fixtures/
 
 __pycache__/
 
-# Written by npm run verify:live
 artifacts/

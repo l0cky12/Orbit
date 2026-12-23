@@ -51,7 +51,7 @@ export class Agent {
   #env;
   #folder;
 
-  constructor({ entry, folder, config = {} }) {
+  constructor({ entry, folder, config }) {
     this.home = realpathSync(mkdtempSync(join(tmpdir(), 'verify-live-')));
     temporaryHomes.add(this.home);
     writeFileSync(join(this.home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, ...config }));
@@ -92,9 +92,10 @@ export class Agent {
     this.#daemon = null;
     const force = setTimeout(() => killGroup(child), 10_000);
     child.kill('SIGTERM');
-    await closed;
+    const [code, signal] = await closed;
     clearTimeout(force);
-    this.#log('# agentd stopped');
+    this.#log(`# agentd stopped (${signal ?? code})`);
+    if (code !== 0) throw new Error(`agentd did not shut down cleanly (${signal ?? code})`);
   }
 
   async runCli(...args) {
@@ -159,13 +160,29 @@ export class Agent {
       await this.saveEvents();
     } finally {
       await this.shutDown();
-      rmSync(this.home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-      temporaryHomes.delete(this.home);
     }
   }
 }
 
-export async function runFlow({ name, config, run }, { entry, artifacts }) {
+export const daemonFlow = ({ name, config = {}, run }) => ({
+  name,
+  async run({ step, folder, entry }) {
+    const agent = new Agent({ entry, folder, config });
+    try {
+      await step('agentd starts with the fake provider', () => agent.boot());
+      await run({ agent, step });
+      await step('agentd shuts down and logged no error', async () => {
+        await agent.close();
+        const errors = readFileSync(join(folder, 'daemon.log'), 'utf8').split('\n').filter((line) => line.includes('"level":"error"'));
+        if (errors.length > 0) throw new Error(errors.join('\n'));
+      });
+    } finally {
+      await agent.close().catch((error) => appendFileSync(join(folder, 'transcript.txt'), `# cleanup failed: ${error.message}\n`));
+    }
+  },
+});
+
+export async function runFlow({ name, run }, { entry, artifacts }) {
   const folder = join(artifacts, name);
   mkdirSync(folder, { recursive: true });
   const steps = [];
@@ -184,22 +201,10 @@ export async function runFlow({ name, config, run }, { entry, artifacts }) {
       record.ms = Math.round(performance.now() - started);
     }
   };
-
-  const agent = config ? new Agent({ entry, folder, config }) : null;
   try {
-    if (agent) await step('agentd starts with the fake provider', () => agent.boot());
-    await run({ agent, step, folder });
-    if (agent) {
-      await step('agentd shuts down and logged no error', async () => {
-        await agent.close();
-        const errors = readFileSync(join(folder, 'daemon.log'), 'utf8').split('\n').filter((line) => line.includes('"level":"error"'));
-        if (errors.length > 0) throw new Error(errors.join('\n'));
-      });
-    }
+    await run({ step, folder, entry });
     return { name, status: 'passed', steps };
   } catch (error) {
     return { name, status: 'failed', steps, error: error.stack };
-  } finally {
-    await agent?.close().catch((error) => appendFileSync(join(folder, 'transcript.txt'), `# cleanup failed: ${error.message}\n`));
   }
 }
