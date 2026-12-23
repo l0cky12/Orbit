@@ -27,9 +27,12 @@
 
 .quick-card-head { display: flex; flex: none; align-items: center; gap: 6px; padding: 16px 12px 12px 16px; background: var(--bg-sidebar); }
 .quick-card-head small { display: block; padding-left: 8px; color: var(--text-soft); font-size: var(--label-size); }
-.quick-card-head .quick-corner { align-self: flex-start; }
+.quick-card-head > div { min-width: 0; }
+.quick-card-head .quick-corner { flex: none; align-self: flex-start; }
 .quick.is-card .status { height: 18px; margin: 0 0 0 8px; gap: 4px; }
 .quick.is-card .status-face { display: none; }
+.quick.is-card .status-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick.is-card .status-stop { flex: none; }
 
 .quick.is-strip { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 380px; }
 .quick-chips { display: flex; grid-column: 1 / -1; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--divider); }
