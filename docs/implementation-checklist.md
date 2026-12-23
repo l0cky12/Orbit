@@ -191,6 +191,11 @@ Routines are saved, but they do not run.
 - The palette does not find messages in a conversation that is still loading. This happens only with `?slow=` in the address.
 - A click on a notice that lies behind an open dialog closes the dialog, like any click outside it. The prototype does the same.
 - A browser does not tell the page when it has passed an announcement on to a screen reader. When a dialog opens or closes within a quarter of a second after an announcement, Orbit makes it again, so it may be announced twice.
+  Faster dialog changes can repeat it more often or lose it.
+  In Chromium, closing two dialogs about 0.3 seconds apart announced a reply three times in 8 of 27 trials.
+  Six dialog changes about 0.19 seconds apart announced it up to four times.
+  Six changes about 0.16 seconds apart lost it in 4 of 5 trials.
+  The reply itself is always in the conversation.
 - Two announcements that come close together may reach a screen reader in reverse order, but neither is lost.
   Chromium reversed 7 of 12 pairs that were about 0.06 seconds apart.
 - A notice that is raised again while it is still on screen is not announced again. A held key would otherwise announce it many times.
