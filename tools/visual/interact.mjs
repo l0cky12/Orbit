@@ -1,9 +1,10 @@
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { suite } from "./checks.mjs";
 
 const root = join(fileURLToPath(import.meta.url), "../../..");
-const { page, check, run } = suite(process.env.ORBIT_PAGE || join(root, "prototype/index.html"));
+const page = pathToFileURL(process.env.ORBIT_PAGE || join(root, "prototype/index.html")).href;
+const { check, run } = suite(page);
 
 check("the window opens in its final layout", async (t) => {
   await t.open(page);
@@ -306,6 +307,8 @@ const FACE = `document.body.innerHTML.length + "|" + JSON.stringify([Orbit.state
 for (const bot of ["pip", "marlow", "quill", "tally", "sprocket", "juno", "fern", "launch-crew"]) {
   for (const tab of ["activity", "library"]) {
     check(`every button works for ${bot}, ${tab}`, async (t) => {
+      /* Every button starts from the sample data, not from what the button before it saved. */
+      await t.call("Page.addScriptToEvaluateOnNewDocument", { source: "localStorage.clear()" });
       const ready = `Orbit.set({ selected: ${JSON.stringify(bot)}, tab: "${tab}" })`;
       await t.evaluate(ready);
       const names = await t.evaluate(`[...new Set([...document.querySelectorAll("#app [data-action]:not(:disabled)")].filter((el) => el.checkVisibility()).map((el) => el.dataset.action))]`);

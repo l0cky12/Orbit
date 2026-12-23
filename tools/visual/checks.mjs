@@ -1,4 +1,3 @@
-import { pathToFileURL } from "node:url";
 import { launch } from "./browser.mjs";
 
 function helpers(tab, url) {
@@ -39,9 +38,8 @@ function helpers(tab, url) {
   return t;
 }
 
-/** Checks of one page. Each check gets its own tab, which starts without saved data and opens with `query`. */
-export function suite(file) {
-  const page = pathToFileURL(file).href;
+/** Checks of the page at an address. Each check gets its own tab, which starts without saved data and opens with `query`. */
+export function suite(page) {
   const cases = [];
   const check = (name, run, { width = 1536, height = 912, query = "theme=dark" } = {}) => cases.push({ name, run, width, height, query });
   async function run(wanted) {
@@ -70,5 +68,5 @@ export function suite(file) {
     console.log(`${total - failures.length} of ${total} checks passed`);
     if (failures.length) process.exitCode = 1;
   }
-  return { page, check, run };
+  return { check, run };
 }
