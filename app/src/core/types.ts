@@ -1,4 +1,5 @@
 import type { IconName } from "../lib/icon-paths";
+import type { Selection } from "./providers/types";
 
 export const SHAPES = [
   "pebble", "clover", "trefoil", "petal", "ripple", "tile", "gem", "drop", "bean", "crest", "nova", "drift", "kite",
@@ -234,6 +235,7 @@ export interface Send {
   readonly botId: string;
   readonly text: string;
   readonly replyTo?: string;
+  readonly selection?: Selection;
 }
 
 /**

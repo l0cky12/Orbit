@@ -305,3 +305,13 @@ test("a refused reply comes back with the message it replies to", async () => {
   await settled();
   assert.deepEqual(refused[0][0], { botId: bot, text: "Why?", replyTo: "t3" });
 });
+
+test("the chosen model goes with the message, and a message without one sends none", async () => {
+  const { core, bot, calls, update } = await openCore();
+  update({ kind: "opening", lastSeq: 0 });
+  const selection = { provider: "claude-cli", model: "opus", effort: "high" };
+  core.send({ botId: bot, text: "One", selection });
+  core.send({ botId: bot, text: "Two" });
+  assert.deepEqual(calls[0][1].selection, selection);
+  assert.equal("selection" in calls[1][1], false);
+});
