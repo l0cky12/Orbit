@@ -1,0 +1,151 @@
+import { useState } from "react";
+import { activeRun, isActive, runsOf } from "../../core/routines";
+import { clock, timeLabel } from "../../core/text";
+import type { Item, Routine, RoutineRun } from "../../core/types";
+import { build } from "../../ui/build";
+import { openDialog } from "../../ui/overlay-state";
+import { core, useItems, useWorld } from "../../ui/session";
+import { Content } from "../chat/Messages";
+import { askRoutine } from "../dialogs/bot-dialogs";
+import { ask } from "../dialogs/form";
+import { Icon } from "../Icon";
+import { outcomeLabels } from "./outcome-labels";
+
+const RunItem = ({ item, runId }: { item: Item; runId: string }) =>
+  item.kind === "time" || item.kind === "note" || item.kind === "event" ? (
+    <div className="msg-note">{item.kind === "event" ? item.lead : item.label}</div>
+  ) : (
+    <div className="msg" data-kind={item.kind}>
+      <div className="msg-body">
+        <Content item={item} botId={runId} />
+      </div>
+    </div>
+  );
+
+function Run({ run, newest }: { run: RoutineRun; newest: boolean }) {
+  const items = useItems(run.id);
+  const [chosen, setChosen] = useState<boolean>();
+  const open = chosen ?? newest;
+  return (
+    <li className="setting-card run" data-run={run.id} data-outcome={run.outcome}>
+      <div className="run-head">
+        <button data-action="toggle-run" aria-expanded={open} onClick={() => setChosen(!open)}>
+          <Icon name={open ? "chevronDown" : "chevronRight"} size={14} />
+          <b>{timeLabel({ label: clock(run.startedAt), at: run.startedAt })}</b>
+          <span role="status">{outcomeLabels[run.outcome]}</span>
+        </button>
+        {isActive(run) && (
+          <button className="pill is-quiet" data-action="stop-run" onClick={() => core.stop(run.id)}>
+            <Icon name="stop" size={12} />
+            Stop
+          </button>
+        )}
+      </div>
+      {open && items.length > 0 && (
+        <div className="run-items">
+          {items.map((item) => (
+            <RunItem key={item.id} item={item} runId={run.id} />
+          ))}
+        </div>
+      )}
+    </li>
+  );
+}
+
+const confirmDeleteRoutine = (botId: string, { id, title }: Routine) =>
+  ask({
+    title: `Delete ${title}?`,
+    text: "Its run history goes too, and a run in progress is stopped. You can't undo this.",
+    confirm: "Delete",
+    danger: true,
+    onSubmit: () => core.deleteRoutine({ botId, routineId: id }),
+  });
+
+function RoutinePage({ botId, routine }: { botId: string; routine: Routine }) {
+  const runs = useWorld((world) => world.runs);
+  const history = runsOf(runs, routine.id).toReversed();
+  return (
+    <>
+      <h2>{routine.title}</h2>
+      <p className="routine-when">{routine.on ? routine.when : `Paused · ${routine.when}`}</p>
+      <div className="routine-actions">
+        <button
+          className="pill is-solid"
+          data-action="run-routine"
+          disabled={!build.routines.canRun || activeRun(runs, routine.id) !== undefined}
+          onClick={() => core.runRoutine({ botId, routineId: routine.id })}
+        >
+          Run now
+        </button>
+        <button
+          className="pill is-quiet"
+          data-action="pause-routine"
+          onClick={() => core.saveRoutine({ botId, routine: { ...routine, on: !routine.on } })}
+        >
+          {routine.on ? "Pause" : "Resume"}
+        </button>
+        <button className="pill is-quiet" data-action="edit-this-routine" onClick={() => askRoutine(botId, routine)}>
+          Edit
+        </button>
+        <button className="pill is-quiet" data-action="delete-routine" onClick={() => confirmDeleteRoutine(botId, routine)}>
+          Delete
+        </button>
+      </div>
+      <p className="fine">{build.routines.note}</p>
+      <h3>History</h3>
+      {history.length > 0 ? (
+        <ol className="runs">
+          {history.map((run, at) => (
+            <Run key={run.id} run={run} newest={at === 0} />
+          ))}
+        </ol>
+      ) : (
+        <p className="routines-none">No runs yet</p>
+      )}
+    </>
+  );
+}
+
+function Routines({ botId, first }: { botId: string; first: string | undefined }) {
+  const routines = useWorld((world) => world.bots.find(({ id }) => id === botId)?.routines) ?? [];
+  const runs = useWorld((world) => world.runs);
+  const [chosen, setChosen] = useState(first);
+  const shown = routines.find(({ id }) => id === chosen) ?? routines[0];
+  const state = ({ id, on }: Routine) => {
+    const active = activeRun(runs, id);
+    return active ? outcomeLabels[active.outcome] : on ? "" : "Paused";
+  };
+  return (
+    <>
+      <nav className="settings-nav" aria-label="Routines">
+        {routines.map((routine) => (
+          <button
+            key={routine.id}
+            data-page={routine.id}
+            aria-current={routine === shown ? "page" : "false"}
+            onClick={() => setChosen(routine.id)}
+          >
+            <Icon name="clock" size={17} />
+            <span>
+              <b>{routine.title}</b>
+              <small>{state(routine)}</small>
+            </span>
+          </button>
+        ))}
+        <button className="pill is-quiet routines-new" data-action="new-routine" onClick={() => askRoutine(botId, undefined, setChosen)}>
+          New routine
+        </button>
+      </nav>
+      <div className="settings-page scrolls" tabIndex={-1}>
+        {shown ? <RoutinePage key={shown.id} botId={botId} routine={shown} /> : <p className="routines-none">No routines yet</p>}
+      </div>
+    </>
+  );
+}
+
+export const openRoutines = (botId: string, routineId?: string) =>
+  openDialog({
+    className: "dialog-wide dialog-settings dialog-routines",
+    label: "Routines",
+    body: <Routines botId={botId} first={routineId} />,
+  });

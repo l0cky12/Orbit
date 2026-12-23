@@ -1,13 +1,17 @@
 import { sample, voices } from "./sample";
+import { activeRun, isActive, isWaiting, runScript } from "./routines";
 import type { SavedWorld } from "./saved";
 import { greet, replyTo, replyToAnswer, type Script, type Turn } from "./script";
-import { firstLine } from "./text";
-import type { Bot, Conversation, Core, Item, ItemRef, LibraryItem, Look, NewItem, Status, World } from "./types";
+import { clock, firstLine } from "./text";
+import type {
+  Bot, Conversation, Core, Item, ItemRef, LibraryItem, Look, NewItem, RoutineRun, Status, World,
+} from "./types";
 
 type Of<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 
 export interface MockWorld {
   readonly bots: readonly Bot[];
+  readonly runs: World["runs"];
   readonly conversations: Readonly<Record<string, readonly Item[]>>;
   readonly library: Readonly<Record<string, readonly LibraryItem[]>>;
   readonly apps: World["apps"];
@@ -19,7 +23,7 @@ export interface Mock extends Core {
   replace(patch: Partial<MockWorld>): void;
 }
 
-const EMPTY: MockWorld = { bots: [], conversations: {}, library: {}, apps: [], status: {} };
+const EMPTY: MockWorld = { bots: [], runs: [], conversations: {}, library: {}, apps: [], status: {} };
 const LOADING = { phase: "loading" } as const;
 
 const isKind = <K extends Item["kind"]>(item: Item, kind: K): item is Of<K> => item.kind === kind;
@@ -45,6 +49,9 @@ function settle(item: Item): Item | null {
 }
 
 const settled = (items: readonly Item[]): readonly Item[] => items.map(settle).filter((item) => item !== null);
+
+const denyOpen = (item: Item): Item =>
+  item.kind === "approval" && item.state === "open" ? { ...item, state: "denied" } : item;
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -76,11 +83,11 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
   let opened: ReadonlySet<string> = new Set();
   const ready = new Map<readonly Item[], Conversation>();
   const listeners = new Set<() => void>();
-  const runs = new Map<string, AbortController>();
+  const turns = new Map<string, AbortController>();
   const stamped = new Set<string>();
 
   const conversation = (id: string, items: readonly Item[]): Conversation => {
-    if (delay > 0 && !opened.has(id)) return LOADING;
+    if (delay > 0 && botOf(id) && !opened.has(id)) return LOADING;
     const known = ready.get(items) ?? { phase: "ready", items };
     ready.set(items, known);
     return known;
@@ -98,8 +105,8 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
   };
 
   const save = () => {
-    const { bots, conversations, library, apps } = world;
-    saved.write({ bots, conversations, library, apps });
+    const { bots, runs, conversations, library, apps } = world;
+    saved.write({ bots, runs, conversations, library, apps });
   };
 
   const update = (patch: Partial<MockWorld>) => {
@@ -110,13 +117,18 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
 
   const nextId = () => `m${crypto.getRandomValues(new Uint32Array(4)).join("-")}`;
   const botOf = (id: string) => world.bots.find((bot) => bot.id === id);
+  const runOf = (id: string) => world.runs.find((run) => run.id === id);
   const itemsOf = (id: string) => world.conversations[id] ?? [];
 
   const editBot = (id: string, change: (bot: Bot) => Bot) =>
     update({ bots: world.bots.map((bot) => (bot.id === id ? change(bot) : bot)) });
 
+  const setOutcome = (id: string, outcome: RoutineRun["outcome"]) => {
+    if (runOf(id)) update({ runs: world.runs.map((run) => (run.id === id ? { ...run, outcome } : run)) });
+  };
+
   const editItems = (id: string, change: (items: readonly Item[]) => readonly Item[]) => {
-    if (botOf(id)) update({ conversations: { ...world.conversations, [id]: change(itemsOf(id)) } });
+    if (botOf(id) || runOf(id)) update({ conversations: { ...world.conversations, [id]: change(itemsOf(id)) } });
   };
 
   const editItem = <K extends Item["kind"]>({ botId, itemId }: ItemRef, kind: K, change: (item: Of<K>) => Item) =>
@@ -144,9 +156,9 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
   }
 
   function interrupt(id: string) {
-    const run = runs.get(id);
+    const run = turns.get(id);
     if (!run) return;
-    runs.delete(id);
+    turns.delete(id);
     run.abort();
     editItems(id, settled);
     setStatus(id, null);
@@ -156,7 +168,8 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
     interrupt(id);
     const control = new AbortController();
     const { signal } = control;
-    runs.set(id, control);
+    turns.set(id, control);
+    setOutcome(id, "running");
     if (botOf(id)?.resting) editBot(id, (bot) => ({ ...bot, resting: false }));
     const turn: Turn = {
       wait: (ms) => pause(ms, signal),
@@ -192,21 +205,42 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
     };
     try {
       await script(turn);
+      setOutcome(id, isWaiting(itemsOf(id)) ? "waiting_approval" : "completed");
     } catch (error) {
-      if (error !== signal.reason) throw error;
+      if (error === signal.reason) return;
+      setOutcome(id, "failed");
+      throw error;
     } finally {
-      if (runs.get(id) === control) {
-        runs.delete(id);
+      if (turns.get(id) === control) {
+        turns.delete(id);
         setStatus(id, null);
       }
     }
   }
 
+  function stop(id: string) {
+    interrupt(id);
+    const run = runOf(id);
+    if (!run || !isActive(run)) return;
+    editItems(id, (items) => items.map(denyOpen));
+    push(id, { kind: "note", label: "Stopped" });
+    setOutcome(id, "stopped");
+  }
+
+  function dropRuns(routineIds: readonly string[]) {
+    const gone = world.runs.filter(({ routineId }) => routineIds.includes(routineId)).map(({ id }) => id);
+    for (const id of gone) interrupt(id);
+    update({
+      runs: world.runs.filter(({ id }) => !gone.includes(id)),
+      conversations: gone.reduce(without, world.conversations),
+    });
+  }
+
   const stamp = (id: string) => {
     if (stamped.has(id)) return;
     stamped.add(id);
-    const now = new Date();
-    push(id, { kind: "time", label: now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }), at: now.getTime() });
+    const at = Date.now();
+    push(id, { kind: "time", label: clock(at), at });
   };
 
   function answer(ref: ItemRef) {
@@ -218,13 +252,14 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
     void run(ref.botId, replyToAnswer(words.map(String)));
   }
 
-  const startWith = ({ bots, conversations, library, apps }: SavedWorld) => {
-    for (const id of runs.keys()) interrupt(id);
+  const startWith = ({ bots, conversations, library, apps, runs = [] }: SavedWorld) => {
+    for (const id of turns.keys()) interrupt(id);
     stamped.clear();
     loaded = true;
+    const kept = Object.fromEntries([...bots, ...runs].map(({ id }) => [id, settled(conversations[id] ?? [])]));
     world = {
-      bots, library, apps, status: {},
-      conversations: Object.fromEntries(bots.map(({ id }) => [id, settled(conversations[id] ?? [])])),
+      bots, library, apps, status: {}, conversations: kept,
+      runs: runs.map((run) => (isActive(run) ? { ...run, outcome: isWaiting(kept[run.id] ?? []) ? "waiting_approval" : "stopped" } : run)),
     };
     publish();
   };
@@ -266,7 +301,7 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
       push(botId, { kind: "text", from: "user", md, ...(quoted && { replyTo: firstLine(quoted) }) });
       void run(botId, replyTo(md));
     },
-    stop: interrupt,
+    stop,
     chooseOption({ option, ...ref }) {
       const item = findItem(ref, "question");
       if (item?.state !== "open") return;
@@ -288,7 +323,9 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
         decide("denied");
         void run(ref.botId, async (turn) => {
           await turn.think(1100);
-          turn.say("Understood, I won't do that. Tell me what you'd like instead.");
+          turn.say(runOf(ref.botId)
+            ? "Understood. I left that step out, and the run is finished."
+            : "Understood, I won't do that. Tell me what you'd like instead.");
         });
         return;
       }
@@ -338,6 +375,7 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
     },
     deleteBot(botId) {
       interrupt(botId);
+      dropRuns((botOf(botId)?.routines ?? []).map(({ id }) => id));
       update({
         bots: world.bots.filter((bot) => bot.id !== botId),
         conversations: without(world.conversations, botId),
@@ -350,6 +388,21 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
         ...bot,
         routines: id ? bot.routines.map((other) => (other.id === id ? full : other)) : [...bot.routines, full],
       }));
+      return full.id;
+    },
+    deleteRoutine({ botId, routineId }) {
+      dropRuns([routineId]);
+      editBot(botId, (bot) => ({ ...bot, routines: bot.routines.filter(({ id }) => id !== routineId) }));
+    },
+    runRoutine({ botId, routineId }) {
+      const routine = botOf(botId)?.routines.find(({ id }) => id === routineId);
+      if (!routine || activeRun(world.runs, routineId)) return;
+      const id = `run-${nextId()}`;
+      update({
+        runs: [...world.runs, { id, routineId, startedAt: Date.now(), outcome: "running" }],
+        conversations: { ...world.conversations, [id]: [] },
+      });
+      void run(id, runScript(routine));
     },
     wakeComputer: (botId) => editBot(botId, (bot) => ({ ...bot, computer: { state: "awake", label: "Idle desktop" } })),
     setApp: ({ name, on }) => update({ apps: world.apps.map((app) => (app.name === name ? { ...app, on } : app)) }),

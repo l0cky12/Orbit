@@ -133,12 +133,12 @@ export const askNewSection = (botId: string) =>
     },
   });
 
-export function askRoutine(botId: string, routine?: Routine) {
+export function askRoutine(botId: string, routine?: Routine, onSaved?: (routineId: string) => void) {
   const usual = routine?.when || "Weekdays at 9:00 AM";
   ask({
     ...(routine
       ? { title: "Edit routine", confirm: "Save" }
-      : { title: "New routine", text: "Routines don't run in this prototype.", confirm: "Create" }),
+      : { title: "New routine", text: build.routines.note, confirm: "Create" }),
     fields: (
       <>
         <Field label="What should happen" name="title" defaultValue={routine?.title} maxLength={60} required />
@@ -148,7 +148,9 @@ export function askRoutine(botId: string, routine?: Routine) {
     onSubmit: (form) => {
       const title = textIn(form, "title").trim() || routine?.title;
       const when = textIn(form, "when").trim() || usual;
-      if (title) core.saveRoutine({ botId, routine: { on: true, ...routine, title, when } });
+      if (!title) return;
+      const id = core.saveRoutine({ botId, routine: { on: true, ...routine, title, when } });
+      onSaved?.(id);
     },
   });
 }
