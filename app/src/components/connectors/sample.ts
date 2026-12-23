@@ -1,17 +1,18 @@
 import type { Connector, ConnectorsClient, ConnectorTool, NewConnector, Preset, ServerInput, ServerView } from "./client";
+import { oauthOf } from "./words";
 
 const presets: readonly Preset[] = [
   {
     id: "github", label: "GitHub", description: "Repositories, issues and pull requests, through the server that GitHub hosts.",
     setup: "Create a personal access token on GitHub. The token decides what Orbit can reach.",
     setupUrl: "https://github.com/settings/personal-access-tokens/new",
-    fields: [{ name: "token", label: "Personal access token", help: "", secret: true }],
+    fields: [{ name: "token", label: "Personal access token", secret: true }],
   },
   {
     id: "tailscale", label: "Tailscale", description: "Devices, users and access rules of your tailnet.",
     setup: "Create an API access token in the Tailscale admin console.",
     setupUrl: "https://login.tailscale.com/admin/settings/keys",
-    fields: [{ name: "apiKey", label: "API access token", help: "", secret: true }],
+    fields: [{ name: "apiKey", label: "API access token", secret: true }],
   },
   {
     id: "google-workspace", label: "Google Workspace", description: "Gmail, Drive or Calendar, through the servers that Google hosts. Each app signs in on its own.",
@@ -19,11 +20,11 @@ const presets: readonly Preset[] = [
     setupUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
     fields: [
       {
-        name: "service", label: "App", help: "", secret: false,
+        name: "service", label: "App", secret: false,
         options: [{ value: "gmail", label: "Gmail" }, { value: "drive", label: "Drive" }, { value: "calendar", label: "Calendar" }],
       },
-      { name: "clientId", label: "Client ID", help: "", secret: false },
-      { name: "clientSecret", label: "Client secret", help: "", secret: true },
+      { name: "clientId", label: "Client ID", secret: false },
+      { name: "clientSecret", label: "Client secret", secret: true },
     ],
   },
 ];
@@ -53,7 +54,7 @@ const placeOf = (input: NewConnector): Pick<Connector, "name" | "preset" | "serv
   return { name: `google-${values.service}`, preset, server: { type: "http", url: "https://google.example/mcp", auth: { type: "oauth", hasClient: true, signedIn: false } } };
 };
 
-const needsSignIn = ({ server }: Connector) => server.type === "http" && server.auth.type === "oauth" && !server.auth.signedIn;
+const needsSignIn = ({ server }: Connector) => oauthOf(server)?.signedIn === false;
 
 /** Simulated like the rest of the browser build: nothing connects, and what the user typed is dropped. */
 export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } = {}): ConnectorsClient {
@@ -87,7 +88,7 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
     add: async (input) => connect({ ...placeOf(input), enabled: true, status: "connecting", error: null, toolCount: null, tools: [], login: null }),
     async update(name, change) {
       const connector = find(name);
-      if ("safeTools" in change) return save({ ...connector, tools: connector.tools.map((tool) => ({ ...tool, safe: change.safeTools.includes(tool.name) })) });
+      if ("safe" in change) return save({ ...connector, tools: connector.tools.map((tool) => ({ ...tool, safe: change.safe[tool.name] ?? tool.safe })) });
       if (change.enabled) return connect({ ...connector, enabled: true });
       return save({ ...connector, enabled: false, status: "disabled", toolCount: null, tools: [] });
     },

@@ -5,7 +5,6 @@ import { sampleClient } from "./sample";
 export interface PresetField {
   readonly name: string;
   readonly label: string;
-  readonly help: string;
   readonly secret: boolean;
   readonly options?: readonly { readonly value: string; readonly label: string }[];
 }
@@ -62,9 +61,8 @@ export type ServerInput =
       auth: { type: "none" } | { type: "token"; header?: string; token: string } | { type: "oauth"; clientId?: string; clientSecret?: string; scope?: string };
     };
 export type NewConnector = { preset: string; values: Record<string, string> } | { name: string; server: ServerInput };
-export type ConnectorChange = { enabled: boolean } | { safeTools: string[] };
+export type ConnectorChange = { enabled: boolean } | { safe: Record<string, boolean> };
 
-/** The desktop app will add a third client once src-tauri can pass these calls to agentd. */
 export interface ConnectorsClient {
   overview(): Promise<Overview>;
   add(connector: NewConnector): Promise<Connector>;

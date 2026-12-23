@@ -1,11 +1,12 @@
 import { troubleOf } from "../../native/bridge";
 import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
 import { ask, Field, textIn } from "../dialogs/form";
-import { Fact, Row, Section } from "../dialogs/setting-rows";
+import { Row, Section } from "../dialogs/setting-rows";
 import { Switch } from "../Switch";
 import type { Connector, ConnectorTool, ServerView } from "./client";
+import { EnableSwitch } from "./EnableSwitch";
 import { change, changeOrTell, titleFor, useConnector } from "./state";
-import { statusOf } from "./words";
+import { oauthOf, statusOf } from "./words";
 
 const addressOf = (server: ServerView) => (server.type === "http" ? server.url : [server.command, ...server.args].join(" "));
 
@@ -54,7 +55,7 @@ function SignIn({ connector: { name, login, server } }: { connector: Connector }
         </form>
       </div>
     );
-  const signedIn = server.type === "http" && server.auth.type === "oauth" && server.auth.signedIn;
+  const signedIn = oauthOf(server)?.signedIn;
   return (
     <div className="connector-sign-in">
       {login?.error && <p className="connector-trouble" role="alert">{login.error}</p>}
@@ -66,10 +67,7 @@ function SignIn({ connector: { name, login, server } }: { connector: Connector }
 }
 
 function Tools({ connector: { name, tools } }: { connector: Connector }) {
-  const toggle = ({ name: changed, safe }: ConnectorTool) => {
-    const others = tools.filter((tool) => tool.safe && tool.name !== changed).map((tool) => tool.name);
-    changeOrTell((client) => client.update(name, { safeTools: safe ? others : [...others, changed] }));
-  };
+  const toggle = (tool: ConnectorTool) => changeOrTell((client) => client.update(name, { safe: { [tool.name]: !tool.safe } }));
   return (
     <Section title="Tools that run without asking">
       {tools.map((tool) => (
@@ -93,12 +91,16 @@ function ConnectorPage({ name }: { name: string }) {
     <div className="connector-page scrolls">
       <Section>
         <Row label={statusOf(connector)} note={error ?? undefined}>
-          <Switch large on={enabled} label={`Use ${name}`} data={{ "data-enable": name }} onToggle={() => changeOrTell((client) => client.update(name, { enabled: !enabled }))} />
+          <EnableSwitch connector={connector} />
         </Row>
-        <Fact label={server.type === "http" ? "Address" : "Command"} note={addressOf(server)} value="" />
-        <Fact label="Keys" note={keysOf(server)} value="" />
+        <Row label={server.type === "http" ? "Address" : "Command"} note={addressOf(server)}>
+          {null}
+        </Row>
+        <Row label="Keys" note={keysOf(server)}>
+          {null}
+        </Row>
       </Section>
-      {server.type === "http" && server.auth.type === "oauth" && enabled && <SignIn connector={connector} />}
+      {enabled && oauthOf(server) && <SignIn connector={connector} />}
       {tools.length > 0 && <Tools connector={connector} />}
       <button className="pill is-danger connector-remove" data-action="disconnect" onClick={() => confirmDisconnect(name)}>
         Disconnect

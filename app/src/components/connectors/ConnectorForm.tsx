@@ -2,18 +2,16 @@ import { useState, type ReactNode } from "react";
 import { troubleOf } from "../../native/bridge";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { Field, FormButtons, textIn } from "../dialogs/form";
-import type { Connector, NewConnector, Preset, PresetField, ServerInput } from "./client";
+import type { NewConnector, Preset, PresetField, ServerInput } from "./client";
 import { openConnector } from "./ConnectorDialog";
 import { change, useConnector, useOverview } from "./state";
-import { readLines, readPairs } from "./words";
-
-const usesOAuth = ({ server }: Connector) => server.type === "http" && server.auth.type === "oauth";
+import { oauthOf, readLines, readPairs } from "./words";
 
 async function addAndOpen(connector: NewConnector) {
   const added = await change((client) => client.add(connector));
   closeDialog();
   openConnector(added.name);
-  if (usesOAuth(added)) await change((client) => client.startLogin(added.name)).catch(() => {});
+  if (oauthOf(added.server)) await change((client) => client.startLogin(added.name)).catch(() => {});
 }
 
 function ConnectForm({ read, confirm = "Connect", children }: { read: (form: FormData) => NewConnector; confirm?: string; children: ReactNode }) {
@@ -92,7 +90,7 @@ function PresetForm({ preset }: { preset: Preset }) {
           Open the setup page
         </a>
       </p>
-      {preset.id === "google-workspace" && <Field label="Redirect address" value={redirectUrl} readOnly />}
+      {preset.fields.some(({ name }) => name === "clientId") && <Field label="Redirect address" value={redirectUrl} readOnly />}
       {preset.fields.map((field) => (
         <PresetInput key={field.name} {...field} />
       ))}

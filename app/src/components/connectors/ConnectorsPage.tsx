@@ -1,11 +1,11 @@
 import { Icon } from "../Icon";
 import { Row, Section } from "../dialogs/setting-rows";
-import { Switch } from "../Switch";
 import "./connectors.css";
 import { client, isSimulated, type Connector, type Preset } from "./client";
 import { openConnector } from "./ConnectorDialog";
+import { EnableSwitch } from "./EnableSwitch";
 import { openCustom, openPreset } from "./ConnectorForm";
-import { changeOrTell, useOverview, usePolling, useTrouble } from "./state";
+import { useOverview, usePolling, useTrouble } from "./state";
 import { iconOf, statusOf, titleOf } from "./words";
 
 const Tile = ({ preset }: { preset: string | null }) => (
@@ -15,13 +15,13 @@ const Tile = ({ preset }: { preset: string | null }) => (
 );
 
 function ConnectorRow({ connector, presets }: { connector: Connector; presets: readonly Preset[] }) {
-  const { name, preset, enabled } = connector;
+  const { name, preset } = connector;
   return (
     <Row label={titleOf(connector, presets)} note={statusOf(connector)} lead={<Tile preset={preset} />}>
       <button className="pill is-quiet" data-connector={name} aria-label={`Manage ${name}`} onClick={() => openConnector(name)}>
         Manage
       </button>
-      <Switch large on={enabled} label={`Use ${name}`} data={{ "data-enable": name }} onToggle={() => changeOrTell((connected) => connected.update(name, { enabled: !enabled }))} />
+      <EnableSwitch connector={connector} />
     </Row>
   );
 }
