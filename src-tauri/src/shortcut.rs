@@ -13,7 +13,6 @@ use crate::desktop::{Action, Desktop};
 
 const ID: &str = "quick-chat";
 
-/// The state of the shortcut that the desktop portal holds for Orbit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum Shortcut {
@@ -23,7 +22,6 @@ pub enum Shortcut {
     Unavailable { reason: String },
 }
 
-/// Holds the Quick Chat shortcut while the setting is on.
 pub async fn run(
     app_id: String,
     mut desktop: watch::Receiver<Desktop>,
@@ -49,8 +47,7 @@ pub async fn run(
     }
 }
 
-/// Tells the portal which app this is. A portal refuses this until the app is installed
-/// with a desktop file, and the shortcut can still work without it.
+/// A portal refuses this until the app is installed with a desktop file.
 async fn register_app(app_id: &str) {
     let registered = match AppID::try_from(app_id) {
         Ok(id) => ashpd::register_host_app(id).await,

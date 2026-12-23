@@ -15,7 +15,6 @@ export type FollowUpdate =
 export interface BotLine {
   readonly id: string;
   readonly name: string;
-  /** Empty when the Bot is idle. */
   readonly status: string;
   readonly waiting: boolean;
 }

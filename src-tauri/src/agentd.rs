@@ -87,7 +87,6 @@ impl From<io::Error> for ApiError {
     }
 }
 
-/// How to start agentd when it is not running.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launch {
     program: PathBuf,
@@ -143,7 +142,6 @@ impl Launch {
     }
 }
 
-/// An agentd that Orbit started. It gets a stop signal if Orbit ends in any way.
 struct Daemon {
     pid: Pid,
     ended: oneshot::Receiver<()>,
@@ -172,8 +170,6 @@ fn last_line(log: &Path) -> Option<String> {
     String::from_utf8_lossy(&text).lines().rfind(|line| !line.trim().is_empty()).map(str::to_owned)
 }
 
-/// Keeps a link to agentd: uses the daemon that is already running, or starts one that writes its messages to `log`.
-/// Returns after `quit` turns true, and stops only a daemon that it started.
 pub async fn supervise(home: PathBuf, launch: Option<Launch>, log: PathBuf, link: watch::Sender<Link>, mut quit: watch::Receiver<bool>) {
     let mut daemon = None;
     tokio::select! {
@@ -316,8 +312,6 @@ impl Client {
         Ok(session.to_owned())
     }
 
-    /// Starts a turn in the Bot's session, and makes the session when there is none.
-    /// `turn_id` makes the call safe to repeat.
     pub async fn send(&self, bot: &str, bot_name: &str, turn_id: &str, text: &str) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
         let body = json!({ "text": text, "turnId": turn_id });
@@ -338,7 +332,6 @@ impl Client {
         post(&session).await.map(drop)
     }
 
-    /// Lets go of one Bot's conversation. Its work stops first, because nobody could see it or stop it later.
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
         if let Some(session) = self.sessions.get(bot) {

@@ -9,7 +9,6 @@ import { watchStatus } from "./desktop";
 
 export const quickLayout = QUICK_LAYOUTS.find((layout) => layout === params.quick);
 
-/** Whether the palette shows the conversation instead of the list of Bots. */
 const palette = createStore<{ readonly talking: boolean }>({ talking: params.bot !== null });
 export const useTalking = () => useStore(palette, ({ talking }) => talking);
 export const setTalking = (talking: boolean) => palette.set({ talking });
@@ -34,7 +33,6 @@ export function openInOrbit() {
   if (bot) void shell.openMain(bot.id);
 }
 
-/** The person's last message and everything after it, or the last item if they have not written yet. */
 export function lastExchange(items: readonly Item[]): readonly Item[] {
   const asked = items.findLastIndex((item) => item.kind === "text" && item.from === "user");
   return items.slice(asked);

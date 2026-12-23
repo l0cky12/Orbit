@@ -1,4 +1,3 @@
-/// Splits a server-sent event stream into the `data` of each event.
 /// Bytes are kept until an event is complete, because a network chunk can end anywhere.
 #[derive(Default)]
 pub struct Parser {

@@ -55,7 +55,6 @@ async fn remove_document(shell: State<'_, Shell>, key: String) -> Answer {
     Ok(shell.documents.remove(&key)?)
 }
 
-/// Streams one Bot's conversation to the calling window. A second call replaces the first.
 #[tauri::command]
 async fn follow(window: WebviewWindow, shell: State<'_, Shell>, bot_id: String, updates: Channel<Update>) -> Answer {
     let client = shell.client.clone();
@@ -95,7 +94,6 @@ async fn reset_conversations(shell: State<'_, Shell>) -> Answer {
     shell.client.forget_all().await
 }
 
-/// Takes over the settings that the shell acts on.
 #[tauri::command]
 async fn sync_desktop(app: AppHandle, shell: State<'_, Shell>, desktop: Desktop) -> Answer {
     let new_layout = desktop.layout != shell.desktop.borrow().layout;
@@ -112,7 +110,6 @@ async fn looking_at(shell: State<'_, Shell>, bot_id: String) -> Answer {
     Ok(())
 }
 
-/// Shows a notification, unless the person already has that Bot open in Quick Chat.
 #[tauri::command]
 async fn notify(app: AppHandle, shell: State<'_, Shell>, notice: Notice) -> Answer {
     let quick_chat_focused = app.get_webview_window(QUICK_CHAT).is_some_and(|window| window.is_focused().unwrap_or(false));

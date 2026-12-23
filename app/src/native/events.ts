@@ -9,7 +9,6 @@ interface CallEvent extends EventBase {
   readonly callId: string;
 }
 
-/** The daemon events that this window shows. `AgentEvent` in agentd's src/events.ts is the source. */
 type ShownEvent =
   | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string })
   | (EventBase & { readonly kind: "assistant_message"; readonly content: readonly { readonly type: string; readonly text?: string }[] })
@@ -82,7 +81,6 @@ const OUTCOME = {
 
 const QUOTE = /^> (.+)\n\n([\s\S]+)$/;
 
-/** The daemon has no reply field, so a reply travels as a Markdown quote above the message. */
 export const withQuote = (md: string, quoted: string) => `> ${quoted}\n\n${md}`;
 
 function userMessage(seq: number, text: string): TextItem {
@@ -96,7 +94,6 @@ const runningTool = (id: string, { title, app }: Pick<ToolItem, "title" | "app">
 
 const runOf = (callId: string) => `${callId}:run`;
 
-/** Adds events to a conversation. The result depends only on the events, so a replay gives the same items. */
 export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   const items = [...chat.items];
   let { turnId, status, lastAt } = chat;

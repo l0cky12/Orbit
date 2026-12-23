@@ -5,7 +5,6 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindow
 pub const MAIN: &str = "main";
 pub const QUICK_CHAT: &str = "quick-chat";
 
-/// A window that shows the app and opens web links in the browser.
 pub fn builder<'a, R: Runtime>(
     app: &'a AppHandle<R>,
     label: &str,
@@ -35,7 +34,6 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>, decorated: bool, visible: boo
     builder(app, MAIN, &[]).title("Orbit").inner_size(1280.0, 820.0).decorations(decorated).visible(visible).build().map(drop)
 }
 
-/// Shows the main window, with `bot` selected when there is one.
 pub fn open_main<R: Runtime>(app: &AppHandle<R>, bot: Option<&str>) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window(MAIN) else { return Ok(()) };
     if let Some(bot) = bot {

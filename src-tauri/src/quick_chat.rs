@@ -26,7 +26,6 @@ impl Layout {
         }
     }
 
-    /// The top left corner of the window in a free area of `width` by `height`.
     fn place(self, width: f64, height: f64) -> (f64, f64) {
         let (own_width, own_height) = self.size();
         let (right, bottom) = (width - own_width - GAP, height - own_height - GAP);
@@ -47,7 +46,6 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>, layout: Layout) -> tauri::Result<(
     }
 }
 
-/// Shows Quick Chat, with `bot` selected when there is one.
 pub fn open<R: Runtime>(app: &AppHandle<R>, layout: Layout, bot: Option<&str>) -> tauri::Result<()> {
     let window = match app.get_webview_window(QUICK_CHAT) {
         Some(window) => {
@@ -74,7 +72,7 @@ fn create<R: Runtime>(app: &AppHandle<R>, layout: Layout, bot: Option<&str>) -> 
         .build()
 }
 
-/// Puts the window in its place. Wayland compositors ignore this and decide for themselves.
+/// Wayland compositors ignore this and decide for themselves.
 fn place<R: Runtime>(window: &WebviewWindow<R>, layout: Layout) -> tauri::Result<()> {
     let monitor = window.cursor_position().ok().and_then(|at| window.monitor_from_point(at.x, at.y).ok().flatten());
     let Some(monitor) = monitor.or(window.primary_monitor()?) else { return Ok(()) };

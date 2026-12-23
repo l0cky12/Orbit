@@ -124,7 +124,6 @@ fn summary(bots: &[BotLine]) -> String {
     }
 }
 
-/// Shows the tray icon while the setting is on. `shown` is true while a bar can display it.
 pub async fn run(mut desktop: watch::Receiver<Desktop>, actions: Actions, shown: watch::Sender<bool>) {
     let mut handle: Option<Handle<OrbitTray>> = None;
     loop {

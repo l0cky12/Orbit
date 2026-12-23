@@ -38,7 +38,6 @@ export interface Prefs {
   readonly autoUpdate: boolean;
   readonly reads: boolean;
   readonly writes: boolean;
-  /** Only the desktop app has Quick Chat. */
   readonly quickLayout?: QuickLayout;
 }
 

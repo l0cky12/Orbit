@@ -66,7 +66,6 @@ export const freshBot = (id: string, { name, shape, color }: Look): Bot => ({
   voice: { name: voices[0].name, speed: 1 }, language: "Auto-detect",
 });
 
-/** A new Bot goes below the first one, which is the primary Bot. */
 export const withNewBot = ([first, ...rest]: readonly Bot[], bot: Bot): readonly Bot[] => (first ? [first, bot, ...rest] : [bot]);
 
 export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }): Mock {

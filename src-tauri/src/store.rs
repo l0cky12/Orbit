@@ -16,7 +16,6 @@ fn replace_file(path: &Path, text: &str) -> io::Result<()> {
     fs::File::open(folder)?.sync_all()
 }
 
-/// The page's saved documents, one file for each key.
 pub struct Documents {
     folder: PathBuf,
 }
@@ -62,8 +61,6 @@ impl Documents {
 
 type ByBot = BTreeMap<String, String>;
 
-/// Which agentd session holds each Bot's conversation.
-/// Only the shell writes it, so two windows cannot overwrite each other.
 pub struct Sessions {
     path: PathBuf,
     by_bot: Mutex<ByBot>,

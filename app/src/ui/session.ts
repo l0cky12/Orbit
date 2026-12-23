@@ -54,7 +54,6 @@ const savedCopy: SavedCopy = {
 const newsListeners = new Set<(news: News) => void>();
 export const onNews = (listener: (news: News) => void) => newsListeners.add(listener);
 
-/** The core of the desktop app. Null in a browser, where the simulation runs instead. */
 export const native = isNative
   ? createNative({
       shell,
@@ -98,7 +97,6 @@ function save() {
 }
 view.subscribe(save);
 
-/** Takes over what the main window saved. Quick Chat calls it each time it opens. */
 export async function refreshSaved() {
   await shellStorage?.refresh();
   const next = orbit.read();

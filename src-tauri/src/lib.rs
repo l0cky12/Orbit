@@ -36,7 +36,6 @@ use crate::{
 };
 
 const QUICK_CHAT_FLAG: &str = "--quick-chat";
-/// How long to wait for the main window to send its settings before Quick Chat opens.
 const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
 
 type Follows = HashMap<(String, String), async_runtime::JoinHandle<()>>;
@@ -54,7 +53,6 @@ struct Shell {
     in_quick_chat: Mutex<Option<String>>,
 }
 
-/// Ends the task that keeps agentd running.
 struct Supervisor {
     quit: watch::Sender<bool>,
     task: Mutex<Option<async_runtime::JoinHandle<()>>>,
@@ -157,7 +155,6 @@ async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut des
     }
 }
 
-/// Tells the windows to read the desktop status again.
 async fn report_changes(
     app: AppHandle,
     mut link: watch::Receiver<Link>,

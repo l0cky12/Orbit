@@ -59,8 +59,6 @@ struct Shown {
     closed: bool,
 }
 
-/// Shows notifications through the Freedesktop interface.
-/// Each Bot has at most one, and a click on it opens that Bot.
 pub struct Notifier {
     app_id: String,
     actions: mpsc::UnboundedSender<Action>,
@@ -106,7 +104,6 @@ impl Notifier {
             .await
     }
 
-    /// The name of the program that shows notifications, if one answers.
     pub async fn server(&self) -> Option<String> {
         let ask = async { self.proxy().await?.get_server_information().await };
         timeout(ANSWER_WITHIN, ask).await.ok()?.ok().map(|(name, ..)| name)

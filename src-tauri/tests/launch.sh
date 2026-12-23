@@ -1,7 +1,4 @@
 #!/bin/bash
-# Opens the built application on a private display, bus and home, and saves a screenshot.
-# Fails unless the window shows the interface, agentd answers, and agentd stops with the application, even after a crash.
-# Usage: src-tauri/tests/launch.sh <orbit binary> <screenshot.png>
 set -euo pipefail
 
 if [[ ${1:-} != --inside ]]; then

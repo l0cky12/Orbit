@@ -3,7 +3,6 @@ import { isNative, shell } from "../native/bridge";
 const browser = {
   name: "Interactive build, milestone 2",
   about: "Every Bot, reply, file and app here is simulated.",
-  /** Says at the top of each conversation that its replies are simulated. */
   simulated: true,
   voice: true,
   allowRules: true,
@@ -49,5 +48,4 @@ const desktop: typeof browser = {
   requestId: (itemId) => itemId,
 };
 
-/** Where the shared interface differs between the browser and the desktop app. */
 export const build = isNative ? desktop : browser;

@@ -55,7 +55,6 @@ const TITLE = {
   failure: (name: string) => `${name} could not finish`,
 };
 
-/** What only the main window does, so that a second window cannot repeat it. */
 export async function runMainWindow() {
   syncDesktop();
   let failed = false;

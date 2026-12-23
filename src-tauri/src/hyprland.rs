@@ -22,8 +22,6 @@ enum Syntax {
     Hyprlang,
 }
 
-/// A running Hyprland session.
-/// Orbit only asks questions here. It never sends a dispatch, a keyword, or a reload.
 #[derive(Clone, Debug)]
 pub struct Hyprland {
     socket: PathBuf,
@@ -114,7 +112,6 @@ mod tests {
 
     use super::*;
 
-    /// Stands in for Hyprland's request socket and records each request.
     fn pretend(folder: &Path, shortcuts: &'static str) -> Arc<Mutex<Vec<String>>> {
         let listener = UnixListener::bind(folder.join(".socket.sock")).unwrap();
         let asked = Arc::new(Mutex::new(Vec::new()));

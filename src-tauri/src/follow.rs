@@ -13,25 +13,16 @@ use crate::{
 };
 
 const RETRY: Duration = Duration::from_millis(500);
-/// agentd sends a heartbeat every 15 seconds.
 const SILENT_FOR: Duration = Duration::from_secs(45);
 
-/// What a window learns about one Bot's conversation.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Update {
-    /// Events up to `last_seq` are history. Later events are new.
-    Opening {
-        last_seq: u64,
-    },
-    Events {
-        events: Vec<Value>,
-    },
-    /// The conversation was replaced, so the window must drop what it has.
+    Opening { last_seq: u64 },
+    Events { events: Vec<Value> },
     Cleared,
 }
 
-/// Sends one Bot's conversation to `emit`, and keeps up with it until the caller drops the future.
 pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
     let mut changes = client.sessions.watch();
     let mut opened = false;
@@ -62,7 +53,6 @@ async fn moved(client: &Client, bot: &str, from: Option<&str>, changes: &mut wat
     }
 }
 
-/// Returns only when nothing supervises agentd any more.
 async fn follow_session(client: &Client, session: &str, opened: &mut bool, emit: &mut impl FnMut(Update)) {
     let mut link = client.link();
     let mut after = 0;

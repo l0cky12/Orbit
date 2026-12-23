@@ -1,5 +1,3 @@
-//! Runs the real daemon from `dist/main.js` with its fake provider. Build it first with `npm run build`.
-
 use std::{fs, path::Path, sync::Arc, time::Duration};
 
 use orbit_desktop::{
