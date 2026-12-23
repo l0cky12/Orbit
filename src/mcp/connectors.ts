@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -7,9 +8,10 @@ import { errorMessage, type Logger } from '../logger.js';
 import type { ListedTool, McpServers } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
-import { beginLogin, refreshGrant, SignInNeeded, type Grant, type PendingLogin } from './oauth.js';
+import { capped } from './fetch.js';
+import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
 import { valuesSchema, type Preset } from './presets.js';
-import { ConnectorName, secretsOf, ServerInput, type Connector, type ConnectorServer, type ConnectorStore, type HttpServer, type OAuth, type StdioServer, type TokenAuth } from './store.js';
+import { ConnectorName, secretsOf, ServerInput, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TokenAuth } from './store.js';
 
 const CALL_TIMEOUT_MS = 60_000;
 const STDIO_CONNECT_TIMEOUT_MS = 30_000;
@@ -17,12 +19,14 @@ const HTTP_CONNECT_TIMEOUT_MS = 15_000;
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
 const RENEW_BEFORE_MS = 60_000;
 const MAX_ERROR_LENGTH = 500;
+const LOGIN_EXPIRED = 'the sign-in took too long; start it again';
+const LOGIN_REPLACED = 'this sign-in was replaced or cancelled';
 
 export const AddConnector = z.union([
   z.strictObject({ preset: z.string(), values: z.record(z.string(), z.string()) }),
   z.strictObject({ name: ConnectorName, server: ServerInput }),
 ]);
-export const UpdateConnector = z.strictObject({ enabled: z.boolean().optional(), safeTools: z.array(z.string()).max(1_000).optional() });
+export const UpdateConnector = z.strictObject({ enabled: z.boolean().optional(), safe: z.record(z.string(), z.boolean()).optional() });
 
 export class ConnectorProblem extends Error {
   readonly kind: 'missing' | 'conflict' | 'invalid' | 'unreachable';
@@ -66,18 +70,20 @@ export class Connectors {
   readonly #secrets: Secrets;
   readonly #log: Logger;
   readonly #presets: Preset[];
+  readonly #hasOpenCall: (name: string) => boolean;
   readonly #live = new Map<string, Live>();
   readonly #logins = new Map<string, Login>();
-  readonly #renewals = new Map<string, Promise<void>>();
+  readonly #renewals = new Map<string, { auth: OAuth; done: Promise<void> }>();
   #origin = '';
 
-  constructor(deps: { config: Config; store: ConnectorStore; mcp: McpServers; secrets: Secrets; log: Logger; presets: Preset[] }) {
+  constructor(deps: { config: Config; store: ConnectorStore; mcp: McpServers; secrets: Secrets; log: Logger; presets: Preset[]; hasOpenCall(name: string): boolean }) {
     this.#config = deps.config;
     this.#store = deps.store;
     this.#mcp = deps.mcp;
     this.#secrets = deps.secrets;
     this.#log = deps.log;
     this.#presets = deps.presets;
+    this.#hasOpenCall = deps.hasOpenCall;
     for (const [name, connector] of this.#store.entries()) this.#hide(name, secretsOf(connector));
   }
 
@@ -101,6 +107,7 @@ export class Connectors {
   add(input: z.infer<typeof AddConnector>) {
     const { name, server, preset } = 'preset' in input ? this.#fromPreset(input.preset, input.values) : { ...input, preset: undefined };
     if (this.#isReserved(name)) throw new ConnectorProblem('conflict', `mcpServers in the config file already has a server named ${name}`);
+    if (this.#hasOpenCall(name)) throw new ConnectorProblem('conflict', `a chat still has an open call to ${name}; answer it or stop that chat first`);
     const connector = { ...(preset !== undefined && { preset }), enabled: true, safeTools: [], server };
     this.#hide(name, secretsOf(connector));
     this.#store.put(name, connector);
@@ -109,14 +116,16 @@ export class Connectors {
     return this.view(name);
   }
 
-  update(name: string, { enabled, safeTools }: z.infer<typeof UpdateConnector>) {
+  update(name: string, { enabled, safe = {} }: z.infer<typeof UpdateConnector>) {
     const connector = this.#find(name);
-    if (safeTools) {
-      const readOnly = new Set(this.#live.get(name)?.tools.filter((tool) => tool.readOnly).map((tool) => tool.name));
-      const refused = safeTools.filter((tool) => !readOnly.has(tool) && !connector.safeTools.includes(tool));
-      if (refused.length > 0) throw new ConnectorProblem('invalid', `only a tool that its server lists as read-only can run without asking: ${refused.join(', ')}`);
+    const readOnly = new Set(this.#live.get(name)?.tools.filter((tool) => tool.readOnly).map((tool) => tool.name));
+    const safeTools = new Set(connector.safeTools);
+    for (const [tool, isSafe] of Object.entries(safe)) {
+      if (!isSafe) safeTools.delete(tool);
+      else if (readOnly.has(tool)) safeTools.add(tool);
+      else if (!safeTools.has(tool)) throw new ConnectorProblem('invalid', 'only a tool that its server lists as read-only can run without asking');
     }
-    this.#store.put(name, { ...connector, enabled: enabled ?? connector.enabled, safeTools: safeTools ? [...new Set(safeTools)] : connector.safeTools });
+    this.#store.put(name, { ...connector, enabled: enabled ?? connector.enabled, safeTools: [...safeTools] });
     if (enabled === true) this.#connect(name);
     if (enabled === false) this.#disconnect(name);
     return this.view(name);
@@ -134,12 +143,12 @@ export class Connectors {
     const login: Login = { expiresAt: Date.now() + LOGIN_TIMEOUT_MS, error: null, pending: null };
     this.#logins.set(name, login);
     try {
-      login.pending = await beginLogin(url, auth, this.#redirectUrl);
+      login.pending = await beginLogin(url, auth, this.#redirectUrl, (secrets) => this.#hide(name, secrets));
     } catch (error) {
       login.error = this.#text(error);
       throw new ConnectorProblem('unreachable', `the sign-in could not start: ${login.error}`);
     }
-    if (this.#logins.get(name) !== login) throw new ConnectorProblem('conflict', 'this sign-in was replaced or cancelled');
+    if (this.#logins.get(name) !== login) throw new ConnectorProblem('conflict', LOGIN_REPLACED);
     return this.view(name);
   }
 
@@ -156,12 +165,12 @@ export class Connectors {
     const { pending } = login;
     login.pending = null;
     try {
-      if (Date.now() > login.expiresAt) throw new Error('the sign-in took too long; start it again');
+      if (Date.now() > login.expiresAt) throw new Error(LOGIN_EXPIRED);
       const code = answer.get('code');
       if (!code) throw new Error(`the server refused the sign-in: ${answer.get('error_description') ?? answer.get('error') ?? 'it sent no code'}`);
       if (code.length >= MIN_SECRET_LENGTH) this.#hide(`${name} sign-in`, [code]);
       const grant = await pending.finish(code);
-      if (this.#logins.get(name) !== login) throw new Error('this sign-in was replaced or cancelled');
+      if (this.#logins.get(name) !== login) throw new Error(LOGIN_REPLACED);
       this.#saveGrant(name, grant);
       this.#logins.delete(name);
     } catch (error) {
@@ -190,7 +199,7 @@ export class Connectors {
   #loginView(name: string) {
     const login = this.#logins.get(name);
     if (!login) return null;
-    const error = login.error ?? (Date.now() > login.expiresAt ? 'the sign-in took too long; start it again' : null);
+    const error = login.error ?? (Date.now() > login.expiresAt ? LOGIN_EXPIRED : null);
     return { state: error === null ? 'pending' : 'failed', url: error === null ? (login.pending?.url ?? null) : null, error };
   }
 
@@ -267,7 +276,7 @@ export class Connectors {
   #openHttp(name: string, { url, auth }: HttpServer, live: Live): Transport {
     const send: FetchLike = async (input, init) => {
       if (auth.type === 'oauth') return this.#sendSignedIn(name, input, init);
-      const response = await fetch(input, auth.type === 'token' ? withHeader(init, auth.header, headerValue(auth)) : init);
+      const response = capped(await fetch(input, auth.type === 'token' ? withHeader(init, auth.header, headerValue(auth)) : init));
       if (response.status !== 401) return response;
       if (auth.type === 'none') throw new Error('the server needs a sign-in, so add it again with a token or OAuth');
       throw new SignInNeeded('the server refused the token; replace it');
@@ -284,14 +293,14 @@ export class Connectors {
 
   async #sendSignedIn(name: string, input: string | URL, init?: RequestInit): Promise<Response> {
     const { auth } = this.#oauthServer(name);
-    if (auth.expiresAt !== undefined && auth.expiresAt - Date.now() < RENEW_BEFORE_MS) await this.#renew(name, auth);
+    if (auth.tokens?.refresh_token !== undefined && auth.expiresAt !== undefined && auth.expiresAt - Date.now() < RENEW_BEFORE_MS) await this.#renew(name, auth);
     const token = this.#accessToken(name);
-    const response = await fetch(input, withHeader(init, 'Authorization', `Bearer ${token}`));
+    const response = capped(await fetch(input, withHeader(init, 'Authorization', `Bearer ${token}`)));
     if (response.status !== 401) return response;
     await response.body?.cancel();
     const { auth: used } = this.#oauthServer(name);
     if (used.tokens?.access_token === token) await this.#renew(name, used);
-    const retried = await fetch(input, withHeader(init, 'Authorization', `Bearer ${this.#accessToken(name)}`));
+    const retried = capped(await fetch(input, withHeader(init, 'Authorization', `Bearer ${this.#accessToken(name)}`)));
     if (retried.status === 401) throw new SignInNeeded('the server no longer accepts this sign-in; sign in again');
     return retried;
   }
@@ -304,12 +313,12 @@ export class Connectors {
 
   #renew(name: string, auth: OAuth): Promise<void> {
     const running = this.#renewals.get(name);
-    if (running) return running;
+    if (running && isDeepStrictEqual(running.auth, auth)) return running.done;
     const isCurrent = () => {
       const server = this.#store.get(name)?.server;
-      return server?.type === 'http' && server.auth.type === 'oauth' && server.auth.tokens?.access_token === auth.tokens?.access_token;
+      return server?.type === 'http' && isDeepStrictEqual(server.auth, auth);
     };
-    const renewal = refreshGrant(this.#oauthServer(name).url, auth)
+    const done = refreshGrant(this.#oauthServer(name).url, auth, (secrets) => this.#hide(name, secrets))
       .then(
         (grant) => {
           if (isCurrent()) this.#saveGrant(name, grant);
@@ -319,15 +328,18 @@ export class Connectors {
           throw error;
         },
       )
-      .finally(() => this.#renewals.delete(name));
+      .finally(() => {
+        if (this.#renewals.get(name) === renewal) this.#renewals.delete(name);
+      });
+    const renewal = { auth, done };
     this.#renewals.set(name, renewal);
-    return renewal;
+    return done;
   }
 
   #saveGrant(name: string, grant: Grant): void {
     const connector = this.#find(name);
     const server = this.#oauthServer(name);
-    const { client: _client, tokens: _tokens, expiresAt: _expiresAt, ...settings } = server.auth;
+    const { client: _client, tokens: _tokens, expiresAt: _expiresAt, discovery: _discovery, ...settings } = server.auth;
     const next = { ...connector, server: { ...server, auth: { ...settings, ...grant } } };
     this.#hide(name, secretsOf(next));
     this.#store.put(name, next);

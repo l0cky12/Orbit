@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { oauth, SecretText, type ConnectorServer } from './store.js';
 
-type Field = { name: string; label: string; help: string; secret: boolean; options?: { value: string; label: string }[] };
+type Field = { name: string; label: string; secret: boolean; options?: { value: string; label: string }[] };
 
 export type Preset = {
   id: string;
@@ -33,7 +33,7 @@ export const presets: Preset[] = [
     description: 'Repositories, issues and pull requests, through the server that GitHub hosts.',
     setup: 'Create a personal access token on GitHub. The token decides what Orbit can reach.',
     setupUrl: 'https://github.com/settings/personal-access-tokens/new',
-    fields: [{ name: 'token', label: 'Personal access token', help: '', secret: true }],
+    fields: [{ name: 'token', label: 'Personal access token', secret: true }],
     build: ({ token = '' }) => ({
       name: 'github',
       server: { type: 'http', url: 'https://api.githubcopilot.com/mcp/', auth: { type: 'token', header: 'Authorization', token } },
@@ -45,7 +45,7 @@ export const presets: Preset[] = [
     description: 'Devices, users and access rules of your tailnet.',
     setup: `Create an API access token in the Tailscale admin console. This runs ${TAILSCALE_PACKAGE} with npx. It is a community package that Tailscale does not make.`,
     setupUrl: 'https://login.tailscale.com/admin/settings/keys',
-    fields: [{ name: 'apiKey', label: 'API access token', help: '', secret: true }],
+    fields: [{ name: 'apiKey', label: 'API access token', secret: true }],
     build: ({ apiKey = '' }) => ({
       name: 'tailscale',
       server: { type: 'stdio', command: 'npx', args: ['-y', TAILSCALE_PACKAGE], env: { TAILSCALE_PROFILE: 'core' }, secretEnv: { TAILSCALE_API_KEY: apiKey } },
@@ -58,9 +58,9 @@ export const presets: Preset[] = [
     setup: 'Create an OAuth client for a web application in the Google Cloud console and add the redirect address below to it.',
     setupUrl: 'https://developers.google.com/workspace/guides/configure-mcp-servers',
     fields: [
-      { name: 'service', label: 'App', help: '', secret: false, options: googleServices.map(({ value, label }) => ({ value, label })) },
-      { name: 'clientId', label: 'Client ID', help: '', secret: false },
-      { name: 'clientSecret', label: 'Client secret', help: '', secret: true },
+      { name: 'service', label: 'App', secret: false, options: googleServices.map(({ value, label }) => ({ value, label })) },
+      { name: 'clientId', label: 'Client ID', secret: false },
+      { name: 'clientSecret', label: 'Client secret', secret: true },
     ],
     build: ({ service, clientId, clientSecret }) => {
       const app = googleServices.find(({ value }) => value === service);

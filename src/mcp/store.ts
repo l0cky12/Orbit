@@ -1,3 +1,4 @@
+import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import { z } from 'zod';
 import { CONNECTORS_KEY, readSecretsFile, writeSecretsFile } from '../config.js';
 import { MIN_SECRET_LENGTH } from '../secrets.js';
@@ -26,6 +27,7 @@ const TokenAuth = z.strictObject({ type: z.literal('token'), header: HeaderName.
 
 const Client = z.looseObject({ client_id: z.string(), client_secret: z.string().optional() });
 const Tokens = z.looseObject({ access_token: z.string(), token_type: z.string(), expires_in: z.number().optional(), refresh_token: z.string().optional() });
+const Discovery = z.custom<OAuthDiscoveryState>((value) => z.looseObject({ authorizationServerUrl: z.string() }).safeParse(value).success);
 const OAuth = z.strictObject({
   type: z.literal('oauth'),
   scope: z.string().optional(),
@@ -34,8 +36,10 @@ const OAuth = z.strictObject({
   client: Client.optional(),
   tokens: Tokens.optional(),
   expiresAt: z.number().optional(),
+  discovery: Discovery.optional(),
 });
 export type OAuth = z.infer<typeof OAuth>;
+export type Grant = Pick<OAuth, 'client' | 'tokens' | 'expiresAt' | 'discovery'>;
 export type TokenAuth = z.infer<typeof TokenAuth>;
 
 const ServerUrl = z.url({ protocol: /^https?$/ }).refine((text) => {
@@ -87,16 +91,17 @@ export function oauth(input: {
 export function secretsOf({ server }: Pick<Connector, 'server'>): string[] {
   if (server.type === 'stdio') return Object.values(server.secretEnv);
   if (server.auth.type === 'token') return [server.auth.token];
-  if (server.auth.type === 'none') return [];
-  const { client = {}, tokens = {} } = server.auth;
-  const { client_secret, registration_access_token } = client as Record<string, unknown>;
-  const { access_token, refresh_token, id_token } = tokens as Record<string, unknown>;
-  return [client_secret, registration_access_token, access_token, refresh_token, id_token].filter((value) => typeof value === 'string');
+  return server.auth.type === 'oauth' ? grantSecrets(server.auth) : [];
+}
+
+export function grantSecrets({ client, tokens }: Grant): string[] {
+  const values = [client?.client_secret, client?.['registration_access_token'], tokens?.access_token, tokens?.refresh_token, tokens?.['id_token']];
+  return values.filter((value) => typeof value === 'string');
 }
 
 export class ConnectorStore {
   readonly #home: string;
-  readonly #connectors: Map<string, Connector>;
+  #connectors: ReadonlyMap<string, Connector>;
 
   constructor(home: string) {
     this.#home = home;
@@ -116,7 +121,6 @@ export class ConnectorStore {
 
   #save(next: Map<string, Connector>): void {
     writeSecretsFile(this.#home, { ...readSecretsFile(this.#home), [CONNECTORS_KEY]: Object.fromEntries(next) });
-    this.#connectors.clear();
-    for (const [name, connector] of next) this.#connectors.set(name, connector);
+    this.#connectors = next;
   }
 }

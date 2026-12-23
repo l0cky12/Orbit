@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { ListToolsResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { ListToolsResultSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { z } from 'zod';
 import type { Config, McpServerConfig } from './config.js';
@@ -18,6 +18,7 @@ const TOOL_NAME = /^mcp__([A-Za-z0-9-]+)__([A-Za-z0-9_-]+)$/;
 const MAX_TOOL_NAME = 128;
 const MAX_TOOL_PAGES = 100;
 const STDERR_QUIET_MS = 200;
+const NO_LONGER_SAFE = 'Not run: this tool now needs approval. Call it again to ask for it.';
 const Arguments = z.record(z.string(), z.unknown());
 const CallResult = z.object({
   content: z.array(z.looseObject({ type: z.string(), text: z.string().optional() })).default([]),
@@ -26,7 +27,8 @@ const CallResult = z.object({
 });
 
 type OutputSchema = Record<string, unknown>;
-type Connection = { client: Client; outputSchemas: Map<string, OutputSchema> | null };
+type Listing = { specs: ToolSpec[]; outputSchemas: Map<string, OutputSchema> };
+type Connection = { client: Client; listing: Promise<Listing> | null };
 type ResultCheck = (result: unknown) => string | null;
 
 export type ListedTool = { name: string; description: string; readOnly: boolean };
@@ -60,6 +62,22 @@ async function withOwnSignal<T>(source: AbortSignal, work: (signal: AbortSignal)
   }
 }
 
+async function beforeDeadline<T>(work: Promise<T>, timeoutMs: number, closing: AbortSignal): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  let abort = () => {};
+  const givenUp = new Promise<never>((_, reject) => {
+    abort = () => reject(closing.reason);
+    timer = setTimeout(() => reject(new Error(`the MCP server did not finish connecting within ${timeoutMs} ms`)), timeoutMs);
+    closing.addEventListener('abort', abort);
+  });
+  try {
+    return await Promise.race([work, givenUp]);
+  } finally {
+    clearTimeout(timer);
+    closing.removeEventListener('abort', abort);
+  }
+}
+
 export class McpServers {
   readonly #config: Config;
   readonly #secrets: Secrets;
@@ -88,7 +106,10 @@ export class McpServers {
     const entry = this.#entries.get(name);
     if (!entry) return [];
     try {
-      return await this.#withConnection(entry, (connection) => this.#listServer(entry, connection));
+      return await this.#withConnection(entry, async (connection) => {
+        connection.listing = this.#listServer(entry, connection.client);
+        return (await connection.listing).specs;
+      });
     } catch (error) {
       if (entry.closing.signal.aborted) return [];
       this.#log.error('MCP server is unavailable, so its tools are left out', { server: name, error: errorMessage(error) });
@@ -101,12 +122,18 @@ export class McpServers {
     const [, serverName = '', toolName = ''] = TOOL_NAME.exec(name) ?? [];
     const entry = this.#entries.get(serverName);
     if (!entry) return null;
-    const { server } = entry;
+    const isSafe = entry.server.isSafe(toolName);
     return {
-      access: server.isSafe(toolName) ? 'safe' : 'needs_approval',
+      access: isSafe ? 'safe' : 'needs_approval',
       approvalReason: `calls ${toolName} on the MCP server ${serverName}`,
       check: (input) => void Arguments.parse(input),
-      run: async (input, { signal }) => this.#withConnection(entry, (connection) => this.#call(entry, connection, toolName, Arguments.parse(input), signal)),
+      run: (input, { signal }) =>
+        this.#withConnection(entry, async (connection) => {
+          connection.listing ??= this.#listServer(entry, connection.client);
+          const { outputSchemas } = await connection.listing;
+          if (isSafe && !entry.server.isSafe(toolName)) return { status: 'error', output: NO_LONGER_SAFE };
+          return this.#call(entry, connection.client, toolName, outputSchemas.get(toolName), Arguments.parse(input), signal);
+        }),
     };
   }
 
@@ -139,12 +166,11 @@ export class McpServers {
     };
   }
 
-  async #call(entry: Entry, connection: Connection, tool: string, input: z.infer<typeof Arguments>, signal: AbortSignal): Promise<ToolOutput> {
-    if (!connection.outputSchemas) await this.#listServer(entry, connection);
-    const mismatchIn = this.#resultCheck(entry.name, tool, connection.outputSchemas?.get(tool));
+  async #call(entry: Entry, client: Client, tool: string, outputSchema: OutputSchema | undefined, input: z.infer<typeof Arguments>, signal: AbortSignal): Promise<ToolOutput> {
+    const mismatchIn = this.#resultCheck(entry.name, tool, outputSchema);
     const reply = CallResult.parse(
       await withOwnSignal(signal, (own) =>
-        connection.client.callTool({ name: tool, arguments: input }, undefined, { signal: own, timeout: entry.server.timeoutMs }),
+        client.callTool({ name: tool, arguments: input }, undefined, { signal: own, timeout: entry.server.timeoutMs }),
       ),
     );
     if (reply.isError) return { status: 'error', output: this.#render(reply) };
@@ -159,7 +185,9 @@ export class McpServers {
     try {
       return await work(connection);
     } catch (error) {
-      const sessionLost = error instanceof StreamableHTTPError && error.code === 404;
+      connection.listing = null;
+      if (error instanceof TypeError) entry.server.failed?.(error);
+      const sessionLost = error instanceof StreamableHTTPError && error.code === 404 && connection.client.transport?.sessionId !== undefined;
       if (!sessionLost) throw error;
       if (entry.connecting === connecting) entry.connecting = null;
       delete connection.client.onclose;
@@ -177,7 +205,7 @@ export class McpServers {
     return () => null;
   }
 
-  async #listServer({ name: serverName, server, closing }: Entry, connection: Connection): Promise<ToolSpec[]> {
+  async #listServer({ name: serverName, server, closing }: Entry, client: Client): Promise<Listing> {
     const outputSchemas = new Map<string, OutputSchema>();
     const specs: ToolSpec[] = [];
     const listed: ListedTool[] = [];
@@ -187,7 +215,7 @@ export class McpServers {
       if (++pages > MAX_TOOL_PAGES) throw new Error(`the tool list has more than ${MAX_TOOL_PAGES} pages`);
       const params = cursor === undefined ? {} : { cursor };
       const page = await withOwnSignal(closing.signal, (signal) =>
-        connection.client.request({ method: 'tools/list', params }, ListToolsResultSchema, { timeout: server.timeoutMs, signal }),
+        client.request({ method: 'tools/list', params }, ListToolsResultSchema, { timeout: server.timeoutMs, signal }),
       );
       for (const tool of page.tools) {
         if (tool.outputSchema) outputSchemas.set(tool.name, tool.outputSchema);
@@ -201,9 +229,8 @@ export class McpServers {
       }
       cursor = page.nextCursor;
     } while (cursor !== undefined);
-    connection.outputSchemas = outputSchemas;
     if (!closing.signal.aborted) server.listed?.(listed);
-    return specs;
+    return { specs, outputSchemas };
   }
 
   #connect(entry: Entry): Promise<Connection> {
@@ -225,9 +252,18 @@ export class McpServers {
     const transport = server.open();
     if (transport instanceof StdioClientTransport && transport.stderr) this.#logStderr(name, transport.stderr as Readable);
     const client = new Client({ name: 'agentd', version: '0.1.0' });
-    await withOwnSignal(closing.signal, (signal) => client.connect(transport, { timeout: server.connectTimeoutMs, signal }));
+    const connection: Connection = { client, listing: null };
+    client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+      connection.listing = null;
+    });
+    try {
+      await beforeDeadline(client.connect(transport, { timeout: server.connectTimeoutMs }), server.connectTimeoutMs, closing.signal);
+    } catch (error) {
+      await client.close();
+      throw error;
+    }
     client.onclose = onClose;
-    return { client, outputSchemas: null };
+    return connection;
   }
 
   #logStderr(server: string, stderr: Readable): void {

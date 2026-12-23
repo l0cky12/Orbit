@@ -16,6 +16,7 @@ import { killOwned, sandboxProblem } from './process.js';
 import type { ApiKey, Provider } from './provider.js';
 import { Providers } from './providers.js';
 import { Secrets } from './secrets.js';
+import { fold } from './session.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { Workspace } from './workspace.js';
 
@@ -67,7 +68,16 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const log = new EventLog(db, secrets);
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const mcp = new McpServers({ config, secrets, log: logger });
-  const connectors = new Connectors({ config, store: new ConnectorStore(config.home), mcp, secrets, log: logger, presets: override.presets ?? presets });
+  const connectors = new Connectors({
+    config,
+    store: new ConnectorStore(config.home),
+    mcp,
+    secrets,
+    log: logger,
+    presets: override.presets ?? presets,
+    hasOpenCall: (name) =>
+      log.sessionsWithOpenTurn().some((id) => fold(log.read(id)).turn?.calls.some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
+  });
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, canRunCommands: problem === null }), mcp);
