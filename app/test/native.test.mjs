@@ -1,18 +1,9 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
+import { test } from "node:test";
+import { load } from "./vite.mjs";
 
-const vite = await createServer({
-  root: fileURLToPath(new URL("..", import.meta.url)),
-  server: { middlewareMode: true, hmr: false, ws: false },
-  appType: "custom",
-  optimizeDeps: { noDiscovery: true },
-  logLevel: "error",
-});
-after(() => vite.close());
-const { addEvents, emptyChat } = await vite.ssrLoadModule("/src/native/events.ts");
-const { createNative, roster, withoutMessage } = await vite.ssrLoadModule("/src/native/core.ts");
+const { addEvents, emptyChat } = await load("/src/native/events.ts");
+const { createNative, roster, withoutMessage } = await load("/src/native/core.ts");
 
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
 const started = (seq, text, minute = 0) => ({ seq, at: at(minute), kind: "turn_started", turnId: `turn-${seq}`, text });

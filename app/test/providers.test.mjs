@@ -1,19 +1,10 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
+import { test } from "node:test";
+import { load } from "./vite.mjs";
 
-const vite = await createServer({
-  root: fileURLToPath(new URL("..", import.meta.url)),
-  server: { middlewareMode: true, hmr: false, ws: false },
-  appType: "custom",
-  optimizeDeps: { noDiscovery: true },
-  logLevel: "error",
-});
-after(() => vite.close());
-const { choose, chosenKey, modelsOf, selectionOf } = await vite.ssrLoadModule("/src/core/providers/catalog.ts");
-const { createProviders, waitingLogins } = await vite.ssrLoadModule("/src/core/providers/store.ts");
-const { createSampleProviders, sampleOverview } = await vite.ssrLoadModule("/src/core/providers/sample.ts");
+const { choose, currentOf, modelsOf, selectionOf } = await load("/src/core/providers/catalog.ts");
+const { createProviders, waitingLogins } = await load("/src/core/providers/store.ts");
+const { createSampleProviders, sampleOverview } = await load("/src/core/providers/sample.ts");
 
 const troubleOf = (error) => error.message;
 const modelNamed = (name) => modelsOf(sampleOverview).find((model) => model.name === name);
@@ -41,12 +32,22 @@ test("the model and its level go to agentd together, without the name", () => {
 test("the configured model needs no selection", () => {
   const configured = modelNamed("claude-opus-5-6");
   assert.equal(choose(configured, "high"), null);
-  assert.equal(chosenKey(undefined, sampleOverview), configured.key);
+  assert.deepEqual(currentOf(undefined, sampleOverview), { key: configured.key, provider: "anthropic", name: "claude-opus-5-6", effort: "medium" });
 });
 
-test("a configured CLI model is listed once", () => {
+test("a configured CLI model is listed once, and is chosen only for a level of its own", () => {
   const overview = { ...sampleOverview, configured: { provider: "claude-cli", model: "opus", effort: null } };
-  assert.equal(modelsOf(overview).filter(({ key }) => key === "claude-cli:opus").length, 1);
+  const rows = modelsOf(overview).filter(({ key }) => key === "claude-cli:opus");
+  assert.equal(rows.length, 1);
+  assert.equal(currentOf(undefined, overview).name, "Opus");
+  assert.equal(choose(rows[0], null), null);
+  assert.deepEqual(selectionOf(choose(rows[0], "high")), { provider: "claude-cli", model: "opus", effort: "high" });
+});
+
+test("a saved choice has a name before the providers are read", () => {
+  const choice = { provider: "claude-cli", model: "opus", name: "Opus", effort: "high" };
+  assert.deepEqual(currentOf(choice, null), { key: "claude-cli:opus", provider: "claude-cli", name: "Opus", effort: "high" });
+  assert.equal(currentOf(undefined, null), null);
 });
 
 test("a finished sign-in reads the providers again", async () => {
@@ -58,6 +59,7 @@ test("a finished sign-in reads the providers again", async () => {
   await providers.poll();
   assert.equal(cliOf(providers, "codex-cli").login.code, "SAMP-LE12");
   for (let checks = 0; checks < 4; checks += 1) await providers.poll();
+  await providers.load();
   assert.equal(cliOf(providers, "codex-cli").signedIn, true);
   assert.deepEqual(waitingLogins(providers.get().overview), []);
 });
@@ -73,6 +75,35 @@ test("a login that starts while the providers are read is not lost", async () =>
   answer(sampleOverview);
   await loading;
   assert.equal(cliOf(providers, "claude-cli").login.state, "pending");
+});
+
+test("a check that was asked for before a cancel does not bring the sign-in back", async () => {
+  let answer;
+  const providers = createProviders({
+    providerOverview: async () => withLogin("codex-cli", loginWith({})),
+    loginStatus: () => new Promise((resolve) => { answer = resolve; }),
+    cancelLogin: async () => loginWith({ state: "cancelled" }),
+  }, troubleOf);
+  await providers.load();
+  const polling = providers.poll();
+  await providers.cancel("codex-cli");
+  answer(loginWith({ url: "https://example.com/late" }));
+  await polling;
+  assert.equal(cliOf(providers, "codex-cli").login.state, "cancelled");
+});
+
+test("a check that works again takes the trouble away", async () => {
+  const answers = [() => Promise.reject(new Error("no answer")), async () => loginWith({ code: "SAMP-LE12" })];
+  const providers = createProviders({
+    providerOverview: async () => withLogin("codex-cli", loginWith({})),
+    loginStatus: () => answers.shift()(),
+  }, troubleOf);
+  await providers.load();
+  await providers.poll();
+  assert.equal(providers.get().trouble, "no answer");
+  await providers.poll();
+  assert.equal(providers.get().trouble, null);
+  assert.equal(cliOf(providers, "codex-cli").login.code, "SAMP-LE12");
 });
 
 test("nothing is polled when no sign-in waits", async () => {

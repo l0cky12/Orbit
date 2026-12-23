@@ -47,7 +47,7 @@ const isAction = (entry: MenuEntry | undefined): entry is MenuAction =>
 
 export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { anchor, entries, host, className, width, focus, label } = menu;
+  const { anchor, entries, host, className, width, focus, dialogLabel } = menu;
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -89,6 +89,7 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
     const at = buttons.findIndex((button) => button === document.activeElement);
     const typing = target instanceof HTMLInputElement;
     if (typing && key !== "ArrowDown" && key !== "ArrowUp" && key !== "Escape") return event.stopPropagation();
+    if (dialogLabel && key !== "Escape") return;
 
     const hit = actionAt(target);
     if (key === "ArrowDown") focusButton(el, at + 1);
@@ -112,8 +113,8 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
     <div
       ref={ref}
       className={`menu ${className ?? ""}`}
-      role={label ? "dialog" : "menu"}
-      aria-label={label}
+      role={dialogLabel ? "dialog" : "menu"}
+      aria-label={dialogLabel}
       tabIndex={-1}
       style={width ? { width } : undefined}
       onClick={({ target }) => {

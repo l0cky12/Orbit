@@ -1,7 +1,6 @@
 import { EFFORTS, type Cli, type Effort, type ModelChoice, type Overview, type Selection } from "./types";
 
-export const BRAND_IDS = ["openai", "anthropic", "ollama", "gemini", "openrouter", "xai"] as const;
-export type BrandId = (typeof BRAND_IDS)[number];
+export type BrandId = "openai" | "anthropic" | "ollama" | "gemini" | "openrouter" | "xai";
 
 export interface Brand {
   readonly id: BrandId;
@@ -25,7 +24,7 @@ export const EFFORT_NAMES: Readonly<Record<Effort, string>> = {
   low: "Low", medium: "Medium", high: "High", extra_high: "Extra High", max: "Max",
 };
 
-/** One row of the picker. Only a CLI model carries a selection. The configured model is what agentd uses without one. */
+/** One row of the picker. Only a CLI model carries a selection. agentd uses the configured model when it gets none. */
 export interface Model {
   readonly key: string;
   readonly provider: string;
@@ -33,11 +32,21 @@ export interface Model {
   readonly efforts: readonly Effort[];
   readonly defaultEffort: Effort | null;
   readonly selection: Pick<Selection, "provider" | "model"> | null;
+  readonly isConfigured: boolean;
 }
 
-export const keyOf = (provider: string, model: string) => `${provider}:${model}`;
+/** What the next message will use. */
+export interface Current {
+  readonly key: string;
+  readonly provider: string;
+  readonly name: string;
+  readonly effort: Effort | null;
+}
+
+const keyOf = (provider: string, model: string) => `${provider}:${model}`;
 
 export function modelsOf({ configured, cli }: Overview): readonly Model[] {
+  const configuredKey = keyOf(configured.provider, configured.model ?? "");
   const listed = cli.flatMap(({ provider, models }) =>
     models.map((model): Model => ({
       key: keyOf(provider, model.id),
@@ -46,31 +55,37 @@ export function modelsOf({ configured, cli }: Overview): readonly Model[] {
       efforts: EFFORTS.filter((effort) => model.efforts.includes(effort)),
       defaultEffort: model.defaultEffort ?? (model.efforts.includes("medium") ? "medium" : null),
       selection: { provider, model: model.id },
+      isConfigured: keyOf(provider, model.id) === configuredKey,
     })));
-  if (listed.some(({ key }) => key === keyOf(configured.provider, configured.model ?? ""))) return listed;
+  if (listed.some(({ isConfigured }) => isConfigured)) return listed;
   const ready: Model = {
-    key: keyOf(configured.provider, configured.model ?? ""),
+    key: configuredKey,
     provider: configured.provider,
     name: configured.model ?? "Default model",
     efforts: configured.effort ? [configured.effort] : [],
     defaultEffort: configured.effort,
     selection: null,
+    isConfigured: true,
   };
   return [ready, ...listed];
 }
 
-export const chosenKey = (choice: ModelChoice | undefined, overview: Overview | null): string | null => {
-  if (choice) return keyOf(choice.provider, choice.model);
-  return overview && keyOf(overview.configured.provider, overview.configured.model ?? "");
-};
+export function currentOf(choice: ModelChoice | undefined, overview: Overview | null): Current | null {
+  if (choice) {
+    const { provider, model, name, effort = null } = choice;
+    return { key: keyOf(provider, model), provider, name, effort };
+  }
+  const model = overview && modelsOf(overview).find(({ isConfigured }) => isConfigured);
+  return model ? { key: model.key, provider: model.provider, name: model.name, effort: overview.configured.effort } : null;
+}
 
-export function choose({ name, efforts, defaultEffort, selection }: Model, wanted: Effort | null): ModelChoice | null {
-  if (!selection) return null;
+/** No choice means that agentd follows its own configuration, which is what the configured model without a level asks for. */
+export function choose({ name, efforts, defaultEffort, selection, isConfigured }: Model, wanted: Effort | null): ModelChoice | null {
+  if (!selection || (isConfigured && !wanted)) return null;
   const effort = wanted && efforts.includes(wanted) ? wanted : defaultEffort;
   return { ...selection, name, ...(effort && { effort }) };
 }
 
-/** agentd holds the key of one API provider, so a model of any other can't be picked for a message. */
 export function whyEmpty(brand: Brand, overview: Overview): string {
   const cli = overview.cli.find(({ provider }) => provider === brand.cli);
   if (cli?.path) return `${cli.name} lists no models. Check its sign-in in Settings.`;

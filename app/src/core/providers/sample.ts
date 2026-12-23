@@ -21,11 +21,10 @@ export const sampleOverview: Overview = {
 const LOGIN_PAGE = "https://example.com/orbit-sample-sign-in";
 const DEVICE_CHECKS = 5;
 
-export interface SampleProviders extends ProviderService {
+interface SampleProviders extends ProviderService {
   replace(overview: Overview): void;
 }
 
-/** Stands in for agentd in a browser. It answers in the shapes of the real endpoints and starts no CLI. */
 export function createSampleProviders(): SampleProviders {
   let overview = sampleOverview;
   const checks = new Map<Cli, number>();

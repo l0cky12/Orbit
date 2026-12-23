@@ -1,6 +1,5 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// The command line tools that agentd can sign in to and choose for one turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Cli {

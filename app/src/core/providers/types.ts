@@ -16,7 +16,7 @@ export interface Login {
   readonly startedAt: string;
 }
 
-export interface CliModel {
+interface CliModel {
   readonly id: string;
   readonly name: string;
   readonly efforts: readonly Effort[];

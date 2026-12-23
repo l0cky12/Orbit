@@ -29,7 +29,6 @@ const ENDINGS: Readonly<Record<Exclude<Login["state"], "pending" | "completed">,
   cancelled: "Sign-in cancelled.",
 };
 
-/** Runs one request at a time, and shows why agentd refused it. */
 function useRequest() {
   const [busy, setBusy] = useState(false);
   const run = async (request: Promise<void>) => {
@@ -138,21 +137,22 @@ function CliRow({ cli }: { cli: CliStatus }) {
 
 interface KeySetup {
   readonly variable?: string;
-  readonly fileWorks: boolean;
+  readonly inSecretsFile?: boolean;
+  readonly command?: string;
+  readonly hasDefaultModel?: boolean;
 }
 
-/** agentd takes the Anthropic key only from its environment. It also looks in secrets.json for the others. */
 const SETUPS: Readonly<Record<BrandId, KeySetup>> = {
-  openai: { variable: "OPENAI_API_KEY", fileWorks: true },
-  anthropic: { variable: "ANTHROPIC_API_KEY", fileWorks: false },
-  ollama: { fileWorks: false },
-  gemini: { variable: "GEMINI_API_KEY", fileWorks: true },
-  openrouter: { variable: "OPENROUTER_API_KEY", fileWorks: true },
-  xai: { variable: "XAI_API_KEY", fileWorks: true },
+  openai: { variable: "OPENAI_API_KEY", inSecretsFile: true },
+  anthropic: { variable: "ANTHROPIC_API_KEY", command: "ant auth login", hasDefaultModel: true },
+  ollama: {},
+  gemini: { variable: "GEMINI_API_KEY", inSecretsFile: true },
+  openrouter: { variable: "OPENROUTER_API_KEY", inSecretsFile: true },
+  xai: { variable: "XAI_API_KEY", inSecretsFile: true },
 };
 
 function SetupSteps({ brand: { id, name } }: { brand: Brand }) {
-  const { variable, fileWorks } = SETUPS[id];
+  const { variable, inSecretsFile, command, hasDefaultModel } = SETUPS[id];
   return (
     <div className="key-steps" id={`setup-${id}`}>
       <p>Orbit can't save keys yet. On the computer that runs agentd:</p>
@@ -160,12 +160,13 @@ function SetupSteps({ brand: { id, name } }: { brand: Brand }) {
         {variable ? (
           <li>
             Set <code>{variable}</code> in the environment of agentd
-            {fileWorks && <>, or add it to <code>secrets.json</code> in the agentd home and give the file mode 600</>}.
+            {inSecretsFile && <>, or add it to <code>secrets.json</code> in the agentd home and give the file mode 600</>}
+            {command && <>, or run <code>{command}</code></>}.
           </li>
         ) : (
           <li>Start {name}. It needs no key.</li>
         )}
-        <li>Set <code>provider.kind</code> to <code>{id}</code> in <code>config.json</code>{id !== "anthropic" && <>, with a <code>model</code></>}.</li>
+        <li>Set <code>provider.kind</code> to <code>{id}</code> in <code>config.json</code>{!hasDefaultModel && <>, with a <code>model</code></>}.</li>
         <li>Restart agentd.</li>
       </ol>
       {variable && (
@@ -186,7 +187,7 @@ function KeyCard({ brand, configured }: { brand: Brand; configured: Overview["co
       <BrandLogo provider={id} />
       <span>
         <b>{name}</b>
-        <small>{used ? usedModel : SETUPS[id].variable ? "API key" : "Local · No key"}</small>
+        <small>{used ? usedModel : SETUPS[id].variable ? "API key" : "Local"}</small>
       </span>
       <Chip tone={used ? "good" : "quiet"}>{used ? "In use" : "Not in use"}</Chip>
       <button className="pill is-quiet" aria-expanded={open} aria-controls={`setup-${id}`} aria-label={`Set up ${name}`} onClick={() => setOpen(!open)}>
@@ -199,7 +200,7 @@ function KeyCard({ brand, configured }: { brand: Brand; configured: Overview["co
 
 export function Providers() {
   const { overview, checking, trouble } = useProviders();
-  const polling = waitingLogins(overview).length > 0 && !trouble;
+  const polling = waitingLogins(overview).length > 0;
   useEffect(() => void providers.load(), []);
   useEffect(() => {
     if (!polling) return;

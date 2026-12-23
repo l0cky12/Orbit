@@ -1078,6 +1078,7 @@ check("the picker searches the models of every provider", async (t) => {
   equal(await inPicker(t, "model"), ["codex-cli:gpt-sample-mini"], "the match");
   await t.key("Enter");
   await t.see(".picker-trigger", "GPT Sample mini · Medium");
+  await t.see(".picker-notice", "Codex is signed out");
   await t.type(" nothing like it");
   await t.see(".picker-notice", "No matching models");
 });
@@ -1119,6 +1120,7 @@ check("Ctrl 1 to 4 choose the first four listed models and leave the Bot alone",
   const bot = await t.evaluate("Orbit.state.selected");
   await openPicker(t);
   const keys = await inPicker(t, "model");
+  await t.click(".picker-reasoning header");
   for (const nth of [2, 3, 4]) {
     await t.key(String(nth), { ctrl: true });
     await pressed(t, model(keys[nth - 1]));
@@ -1183,18 +1185,58 @@ check("arrows move through one pane of the picker and Tab stays inside", async (
   await t.until(`document.activeElement.matches(".picker-reasoning button")`);
 });
 
-check("the picker fits a narrow window and the Quick Chat window", async (t) => {
+const OUTSIDE = `[...document.querySelectorAll(".picker-menu, .picker [data-pane], .picker-search, .picker-reasoning header")].filter((el) => { const b = el.getBoundingClientRect(); return b.left < 0 || b.right > innerWidth || b.top < 0; }).length`;
+
+check("the picker fits a narrow window", async (t) => {
   await openPicker(t);
-  const outside = `[...document.querySelectorAll(".picker-menu, .picker [data-pane], .picker button:not(.picker-star)")].filter((el) => { const b = el.getBoundingClientRect(); return b.left < 0 || b.right > innerWidth || b.top < 0; }).length`;
-  equal(await t.evaluate(outside), 0, "parts outside the narrow window");
-  for (const layout of ["palette", "panel", "card", "strip"]) {
-    await t.open(`${page}?theme=dark&quick=${layout}`);
-    await openPicker(t);
-    await press(t, model("claude-cli:opus"));
-    await t.see(".picker-trigger", "Opus");
-    equal(await t.evaluate(outside), 0, `parts outside ${layout}`);
-  }
+  equal(await t.evaluate(OUTSIDE), 0, "parts outside the window");
 }, { width: 380, height: 420 });
+
+/** Answers the page like the Rust side of the desktop app, and keeps the messages it was asked to send. */
+function standInShell() {
+  const callbacks = new Map();
+  const model = (id, name) => ({ id, name, efforts: ["low", "medium", "high"], defaultEffort: null });
+  const answers = {
+    load_documents: () => ({}),
+    provider_overview: () => ({
+      configured: { provider: "fake", model: null, effort: null },
+      cli: [{ provider: "claude-cli", name: "Claude Code", path: "/bin/claude", version: "2.1.0", signedIn: true, login: null, models: [model("opus", "Opus"), model("sonnet", "Sonnet")] }],
+    }),
+    desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null }),
+    follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
+    send_message: (message) => globalThis.sent.push(message),
+  };
+  globalThis.sent = [];
+  globalThis.isTauri = true;
+  globalThis.__TAURI_INTERNALS__ = {
+    transformCallback: (run) => callbacks.set(callbacks.size + 1, run).size,
+    unregisterCallback: () => {},
+    invoke: async (command, args) => answers[command]?.(args) ?? null,
+  };
+}
+
+check("the picker fits every Quick Chat window and its choice goes with the message", async (t) => {
+  await beforeLoad(t, `(${standInShell})()`);
+  const windows = { palette: [680, 420], panel: [400, 680], card: [380, 460], strip: [920, 220] };
+  for (const [layout, [width, height]] of Object.entries(windows)) {
+    await t.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await t.open(`${page}?theme=dark&quick=${layout}`);
+    await t.until(`document.querySelector(".quick.is-${layout}")`);
+    await openPicker(t);
+    await press(t, '[data-shelf="anthropic"]');
+    await press(t, model("claude-cli:opus"));
+    await press(t, effort("high"));
+    await t.see(".picker-trigger", "Opus · High");
+    equal(await t.evaluate(OUTSIDE), 0, `parts outside ${layout}`);
+    await t.key("Escape");
+    await t.gone(".picker");
+    await t.click("#composer-input");
+    await t.type("Hello");
+    await t.key("Enter");
+    await t.until("sent.length === 1");
+    equal(await t.evaluate("sent[0].selection"), { provider: "claude-cli", model: "opus", effort: "high" }, `the choice sent from ${layout}`);
+  }
+});
 
 check("the Providers page shows each state of a CLI", async (t) => {
   await openProviders(t);

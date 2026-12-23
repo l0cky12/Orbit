@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { openInOrbit, quickLayout } from "../../native/quick-chat";
-import { brandOf, brands, chosenKey, EFFORT_NAMES, modelsOf, whyEmpty, type Brand, type BrandId, type Model } from "../../core/providers/catalog";
+import { brandOf, brands, currentOf, EFFORT_NAMES, modelsOf, whyEmpty, type BrandId, type Model } from "../../core/providers/catalog";
 import type { Effort, Overview } from "../../core/providers/types";
 import { chooseModel, providers, toggleFavorite, useChoice, useFavorites, useProviders } from "../../ui/models";
 import { openMenu } from "../../ui/overlay-state";
@@ -21,7 +21,7 @@ const matches = ({ name, provider }: Model, query: string) =>
 
 const focusIn = (el: Element | null | undefined, selector: string) => el?.querySelector<HTMLElement>(selector)?.focus();
 
-/** Arrows stay in the pane, and Tab stays in the picker, because the menu around it treats all buttons as one list. */
+/** Arrows stay in a pane and Tab stays in the picker. */
 function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   const { key, shiftKey, currentTarget } = event;
   const active = document.activeElement;
@@ -37,10 +37,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   if (key !== "Tab") return false;
   const stops = [...currentTarget.querySelectorAll<HTMLElement>("input, button:not(:disabled)")];
   const [edge, other] = shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]];
-  if (active !== edge) {
-    event.stopPropagation();
-    return false;
-  }
+  if (active !== edge) return false;
   other?.focus();
   return true;
 }
@@ -108,15 +105,17 @@ const Reasoning = ({ name, model, effort }: ReasoningProps) => (
       <span>Reasoning</span>
       <span title={name}>{name}</span>
     </header>
-    {model?.efforts.map((each) => (
-      <button data-stop data-effort={each} aria-pressed={each === effort} onClick={() => chooseModel(model, each)} key={each}>
-        <span>{EFFORT_NAMES[each]}</span>
-        {each === model.defaultEffort && <small>Default</small>}
-        {each === effort && <Icon name="check" size={16} />}
-      </button>
-    ))}
-    {model && !model.selection && <p>This model and its reasoning level come from agentd's own configuration.</p>}
-    {model?.selection && model.efforts.length === 0 && <p>{name} has no reasoning setting.</p>}
+    <div className="picker-scroll">
+      {model?.efforts.map((each) => (
+        <button data-stop data-effort={each} aria-pressed={each === effort} onClick={() => chooseModel(model, each)} key={each}>
+          <span>{EFFORT_NAMES[each]}</span>
+          {each === model.defaultEffort && <small>Default</small>}
+          {each === effort && <Icon name="check" size={16} />}
+        </button>
+      ))}
+      {model && !model.selection && <p>This model and its reasoning level come from agentd's own configuration.</p>}
+      {model?.selection && model.efforts.length === 0 && <p>{name} has no reasoning setting.</p>}
+    </div>
   </section>
 );
 
@@ -134,32 +133,32 @@ function Empty({ shelf, query, overview }: { shelf: Shelf; query: string; overvi
   return <Notice action="Open provider settings" onAction={manageProviders}>{whyEmpty(brand, overview)}</Notice>;
 }
 
-function SignedOut({ brand, overview }: { brand: Brand | undefined; overview: Overview }) {
-  const cli = overview.cli.find(({ provider }) => provider === brand?.cli);
-  if (!cli || cli.signedIn !== false || cli.models.length === 0) return null;
-  return <Notice action="Sign in" onAction={manageProviders}>{cli.name} is signed out, so its models can't answer yet.</Notice>;
-}
+const SignedOut = ({ listed, overview }: { listed: readonly Model[]; overview: Overview }) =>
+  overview.cli
+    .filter(({ provider, signedIn }) => signedIn === false && listed.some((model) => model.provider === provider))
+    .map(({ provider, name }) => (
+      <Notice action="Sign in" onAction={manageProviders} key={provider}>{name} is signed out, so its models can't answer yet.</Notice>
+    ));
 
 export function ModelPicker() {
   const root = useRef<HTMLDivElement>(null);
   const { overview, checking, trouble } = useProviders();
   const favorites = useFavorites();
-  const choice = useChoice();
   const [picked, setPicked] = useState<Shelf | null>(() => (favorites.length ? "favorites" : null));
   const [search, setSearch] = useState("");
   useEffect(() => void providers.load(), []);
 
   const models = overview ? modelsOf(overview) : [];
-  const active = chosenKey(choice, overview);
-  const activeModel = models.find(({ key }) => key === active);
-  const shelf = picked ?? brandOf(choice?.provider ?? overview?.configured.provider ?? "")?.id ?? (overview ? "other" : "favorites");
-  const effort = choice ? choice.effort ?? null : overview?.configured.effort ?? null;
+  const current = currentOf(useChoice(), overview);
+  const effort = current?.effort ?? null;
+  const shelf = picked ?? (current ? brandOf(current.provider)?.id ?? "other" : "favorites");
   const query = search.trim().toLowerCase();
   const listed = models.filter((model) => {
     if (query) return matches(model, query);
     return shelf === "favorites" ? favorites.includes(model.key) : shelfOf(model) === shelf;
   });
 
+  const pickModel = (model: Model) => chooseModel(model, model.isConfigured ? null : effort);
   const pickShelf = (next: Shelf) => {
     setPicked(next);
     setSearch("");
@@ -176,14 +175,14 @@ export function ModelPicker() {
     const nth = plainCtrl && /^[1-9]$/.test(key) ? Number(key) - 1 : key === "Enter" && target instanceof HTMLInputElement ? 0 : null;
     if (nth !== null) {
       const model = nth < SHORTCUTS ? listed[nth] : undefined;
-      if (model) chooseModel(model, effort);
+      if (model) pickModel(model);
     } else if (!moveFocus(event)) return;
     event.preventDefault();
     event.stopPropagation();
   };
 
   return (
-    <div className="picker" ref={root} onKeyDown={onKeyDown}>
+    <div className="picker" ref={root} tabIndex={-1} onKeyDown={onKeyDown}>
       <Rail shelf={shelf} hasOther={models.some((model) => shelfOf(model) === "other")} onPick={pickShelf} />
       <section className="picker-models" aria-label="Models" data-pane="models" aria-busy={checking}>
         <label className="picker-search">
@@ -198,42 +197,43 @@ export function ModelPicker() {
             onChange={({ target }) => setSearch(target.value)}
           />
         </label>
-        {trouble && <Notice action="Try again" onAction={() => void providers.load()}>{trouble}</Notice>}
-        {!overview && !trouble && <Notice>Checking your providers</Notice>}
-        {overview && !query && <SignedOut brand={brands.find(({ id }) => id === shelf)} overview={overview} />}
-        <ul>
-          {listed.map((model, index) => (
-            <ModelRow
-              model={model}
-              index={index}
-              chosen={model.key === active}
-              favorite={favorites.includes(model.key)}
-              onChoose={() => chooseModel(model, effort)}
-              onStar={() => star(model)}
-              key={model.key}
-            />
-          ))}
-        </ul>
-        {overview && listed.length === 0 && <Empty shelf={shelf} query={query} overview={overview} />}
+        <div className="picker-scroll">
+          {trouble && <Notice action="Try again" onAction={() => void providers.load()}>{trouble}</Notice>}
+          {!overview && !trouble && <Notice>Checking your providers</Notice>}
+          {overview && <SignedOut listed={listed} overview={overview} />}
+          <ul>
+            {listed.map((model, index) => (
+              <ModelRow
+                model={model}
+                index={index}
+                chosen={model.key === current?.key}
+                favorite={favorites.includes(model.key)}
+                onChoose={() => pickModel(model)}
+                onStar={() => star(model)}
+                key={model.key}
+              />
+            ))}
+          </ul>
+          {overview && listed.length === 0 && <Empty shelf={shelf} query={query} overview={overview} />}
+        </div>
       </section>
-      <Reasoning name={choice?.name ?? activeModel?.name ?? ""} model={activeModel} effort={effort} />
+      <Reasoning name={current?.name ?? ""} model={models.find(({ key }) => key === current?.key)} effort={effort} />
     </div>
   );
 }
 
 export function PickerTrigger() {
   const { overview } = useProviders();
-  const choice = useChoice();
-  const configured = overview?.configured;
-  const name = choice?.name ?? configured?.model ?? "Default model";
-  const effort = choice ? choice.effort : configured?.effort;
+  const current = currentOf(useChoice(), overview);
+  const name = current?.name ?? "Default model";
+  const effort = current?.effort;
   const open = (anchor: HTMLElement) =>
     openMenu(anchor, [{ body: <ModelPicker /> }], {
       side: "above",
       frame: anchor.closest("form"),
       lift: 13,
       className: "picker-menu",
-      label: "Choose a model",
+      dialogLabel: "Choose a model",
     });
   return (
     <button
@@ -244,7 +244,7 @@ export function PickerTrigger() {
       aria-haspopup="dialog"
       onClick={({ currentTarget }) => open(currentTarget)}
     >
-      <BrandLogo provider={choice?.provider ?? configured?.provider ?? ""} />
+      <BrandLogo provider={current?.provider ?? ""} />
       <span>{effort ? `${name} · ${EFFORT_NAMES[effort]}` : name}</span>
       <Icon name="chevronUp" size={12} />
     </button>
