@@ -57,11 +57,6 @@ export interface DesktopStatus {
   } | null;
 }
 
-export interface ShellError {
-  readonly kind: "unreachable" | "busy" | "missing" | "refused" | "storage";
-  readonly message: string;
-}
-
 export const troubleOf = (error: unknown): string =>
   typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error);
 

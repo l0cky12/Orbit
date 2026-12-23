@@ -2,7 +2,7 @@
   "name": "orbit-app",
   "version": "0.2.0",
   "private": true,
-  "description": "Orbit's interface in React and TypeScript. Replies and data are simulated.",
+  "description": "Orbit's interface in React and TypeScript. Replies are simulated in a browser and come from agentd in the desktop app.",
   "type": "module",
   "engines": {
     "node": ">=20.19"
@@ -11,6 +11,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
+    "tauri": "cd ../src-tauri && tauri",
     "test": "node --test test/native.test.mjs && ORBIT_PAGE=dist/index.html node ../tools/visual/interact.mjs && node ../tools/visual/saving.mjs"
   },
   "dependencies": {
