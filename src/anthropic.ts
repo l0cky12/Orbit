@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { RequestRejected, type AssistantBlock, type Message, type ModelReply, type ModelRequest, type Provider, type StopReason } from './provider.js';
+import { objectInput, RequestRejected, type AssistantBlock, type Message, type ModelReply, type ModelRequest, type Provider, type StopReason } from './provider.js';
 
 const MAX_OUTPUT_TOKENS = 64_000;
 const REJECTED_STATUSES: unknown[] = [400, 413];
@@ -18,7 +18,7 @@ const STOP_REASONS: Record<Anthropic.StopReason, StopReason> = {
 function fromWire(content: Anthropic.ContentBlock[]): AssistantBlock[] {
   return content.flatMap((block): AssistantBlock[] => {
     if (block.type === 'text') return [{ type: 'text', text: block.text }];
-    if (block.type === 'tool_use') return [{ type: 'tool_use', id: block.id, name: block.name, input: block.input }];
+    if (block.type === 'tool_use') return [{ type: 'tool_use', id: block.id, name: block.name, input: objectInput(block) }];
     if (block.type === 'thinking' || block.type === 'redacted_thinking') return [{ ...block, type: block.type }];
     return [];
   });
