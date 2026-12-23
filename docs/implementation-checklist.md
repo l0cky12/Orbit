@@ -294,7 +294,7 @@ A stand-in is a small test program that answers in place of the real service.
 | Build the daemon and the interface | `npm ci && npm run build && cd app && npm ci && npm run build` |
 | Build the desktop app and a Debian package for debugging | `npm --prefix app run tauri -- build --debug` |
 | Run the Rust tests | `cd src-tauri && cargo test` |
-| Start the built app and check it | `src-tauri/tests/launch.sh src-tauri/target/debug/orbit launch.png` |
+| Start the built app and check it | `src-tauri/tests/launch.sh "${CARGO_TARGET_DIR:-src-tauri/target}/debug/orbit" launch.png` |
 
 ## Milestone 4: Model services
 
