@@ -260,6 +260,26 @@ it('redacts every one of many secrets, including one that contains another', ({ 
   }
 });
 
+it('redacts a secret of thousands of characters in every form, also over lines', ({ expect }) => {
+  const long = Array.from({ length: 999 }, (_, index) => `${String(index).padStart(5, '0')}/"+`).join('');
+  const secrets = new Secrets({ LONG: long });
+  const escaped = JSON.stringify(long).slice(1, -1);
+  for (const form of [long, escaped, encodeURIComponent(long), Buffer.from(long).toString('hex'), Buffer.from(long).toString('base64')]) expect(secrets.redact(`start ${form} end`)).toMatch(/^start \[redacted:LONG\] end$/);
+  const lines = Buffer.from(long).toString('base64').replace(/.{76}/g, '$&\n');
+  expect(secrets.redact(lines)).toMatch(/^\[redacted:LONG\]$/);
+  expect(secrets.redact(long.slice(0, 200))).toBe(long.slice(0, 200));
+});
+
+it('redacts long text quickly when the text and the secret repeat themselves', ({ expect }) => {
+  const secret = `${'a'.repeat(7_999)}b`;
+  const secrets = new Secrets({ LONG: secret });
+  const text = 'a'.repeat(500_000);
+  const started = Date.now();
+  expect(secrets.redact(`${text}b`)).toBe(`${'a'.repeat(492_001)}[redacted:LONG]`);
+  expect(secrets.redactCut(`${text}c`)).toEqual({ clean: `${text}c`, unfinished: '' });
+  expect(Date.now() - started).toBeLessThan(5_000);
+});
+
 it('refuses secrets that are too short to redact safely', ({ expect }) => {
   expect(() => new Secrets({ PIN: '1234' })).toThrow('shorter than 8');
 });
