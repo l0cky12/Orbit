@@ -1,0 +1,172 @@
+import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
+import {
+  cutShort,
+  estimateTokens,
+  isToolUse,
+  objectInput,
+  streamJson,
+  type ApiKey,
+  type AssistantBlock,
+  type Message,
+  type ModelReply,
+  type ModelRequest,
+  type Provider,
+  type StopReason,
+  type ToolSpec,
+} from './provider.js';
+
+type Options = { kind: 'openai' | 'xai' | 'openrouter' | 'ollama' | 'openai-compatible'; model: string; baseURL: string; effort?: string | undefined };
+
+const ReasoningDetail = z.looseObject({ type: z.string(), index: z.number().nullish(), text: z.string().nullish(), summary: z.string().nullish() });
+type ReasoningDetail = z.infer<typeof ReasoningDetail>;
+
+const CallPart = z.object({
+  index: z.number().nullish(),
+  id: z.string().nullish(),
+  function: z.object({ name: z.string().nullish(), arguments: z.string().nullish() }).nullish(),
+});
+
+const Chunk = z.object({
+  model: z.string().nullish(),
+  choices: z.array(
+    z.object({
+      delta: z
+        .object({
+          content: z.string().nullish(),
+          refusal: z.string().nullish(),
+          tool_calls: z.array(CallPart).nullish(),
+          reasoning_details: z.array(ReasoningDetail).nullish(),
+        })
+        .nullish(),
+      finish_reason: z.string().nullish(),
+    }),
+  ),
+  usage: z.object({ prompt_tokens: z.number(), completion_tokens: z.number() }).nullish(),
+});
+
+const STOP_REASONS = new Map<string, StopReason>([
+  ['stop', 'end_turn'],
+  ['tool_calls', 'end_turn'],
+  ['length', 'max_tokens'],
+  ['content_filter', 'refusal'],
+]);
+
+type PartialCall = { index: number | null | undefined; id: string; name: string; json: string };
+
+function addCallPart(calls: PartialCall[], { index, id, function: part }: z.infer<typeof CallPart>): void {
+  let call = calls.findLast((known) => known.index === index && (!id || known.id === id));
+  if (!call) {
+    call = { index, id: id || `call_${randomBytes(12).toString('hex')}`, name: '', json: '' };
+    calls.push(call);
+  }
+  call.name += part?.name ?? '';
+  call.json += part?.arguments ?? '';
+}
+
+function parseInput(json: string): unknown {
+  if (json.trim() === '') return {};
+  try {
+    return JSON.parse(json);
+  } catch {
+    return json;
+  }
+}
+
+function addReasoning(details: ReasoningDetail[], part: ReasoningDetail): void {
+  const last = details.at(-1);
+  if (!last || last.type !== part.type || last.index !== part.index || part.type === 'reasoning.encrypted') return void details.push({ ...part });
+  const { text, summary, ...rest } = part;
+  if (text) last.text = `${last.text ?? ''}${text}`;
+  if (summary) last.summary = `${last.summary ?? ''}${summary}`;
+  Object.assign(last, Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== null)));
+}
+
+function assistantToWire(content: AssistantBlock[], replaysReasoning: boolean): unknown[] {
+  const text = content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('');
+  const calls = content.filter(isToolUse);
+  if (text === '' && calls.length === 0) return [];
+  const reasoning = replaysReasoning ? content.flatMap((block) => ('reasoning_details' in block ? [block.reasoning_details] : [])).flat() : [];
+  return [
+    {
+      role: 'assistant',
+      content: text || null,
+      ...(calls.length > 0 && { tool_calls: calls.map((block) => ({ id: block.id, type: 'function', function: { name: block.name, arguments: JSON.stringify(objectInput(block)) } })) }),
+      ...(reasoning.length > 0 && { reasoning_details: reasoning }),
+    },
+  ];
+}
+
+function messageToWire(message: Message, replaysReasoning: boolean): unknown[] {
+  if (message.role === 'assistant') return assistantToWire(message.content, replaysReasoning);
+  return message.content.map((block) =>
+    block.type === 'text'
+      ? { role: 'user', content: block.text }
+      : { role: 'tool', tool_call_id: block.tool_use_id, content: block.is_error ? `Error: ${block.content}` : block.content },
+  );
+}
+
+const toolToWire = ({ name, description, inputSchema }: ToolSpec) => ({ type: 'function', function: { name, description, parameters: inputSchema } });
+
+export class OpenAICompatibleProvider implements Provider {
+  readonly #options: Options;
+  readonly #key: ApiKey | undefined;
+
+  constructor(options: Options, key: ApiKey | undefined) {
+    this.#options = options;
+    this.#key = key;
+  }
+
+  async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+    const { model, baseURL } = this.#options;
+    const url = `${baseURL}/chat/completions`;
+    const body = this.#body(request);
+    const calls: PartialCall[] = [];
+    const reasoning: ReasoningDetail[] = [];
+    let text = '';
+    let refusal = '';
+    let finish: string | undefined;
+    let usage: z.infer<typeof Chunk>['usage'];
+    let answeredBy = model;
+    for await (const chunk of streamJson({ url, body, key: this.#key, authorize: (key) => ({ authorization: `Bearer ${key}` }), signal }, Chunk)) {
+      const choice = chunk.choices[0];
+      text += choice?.delta?.content ?? '';
+      refusal += choice?.delta?.refusal ?? '';
+      for (const part of choice?.delta?.tool_calls ?? []) addCallPart(calls, part);
+      for (const part of choice?.delta?.reasoning_details ?? []) addReasoning(reasoning, part);
+      finish = choice?.finish_reason ?? finish;
+      usage = chunk.usage ?? usage;
+      answeredBy = chunk.model || answeredBy;
+    }
+    if (finish === undefined) throw cutShort(url);
+    const ended = refusal === '' ? (STOP_REASONS.get(finish) ?? 'unsupported') : 'refusal';
+    const content: AssistantBlock[] = [
+      ...(reasoning.length > 0 ? [{ type: 'thinking' as const, reasoning_details: reasoning }] : []),
+      ...(text === '' ? [] : [{ type: 'text' as const, text }]),
+      ...calls.map(({ id, name, json }) => ({ type: 'tool_use' as const, id, name, input: parseInput(json) })),
+    ];
+    return {
+      content,
+      stopReason: ended === 'end_turn' && calls.length > 0 ? 'tool_use' : ended,
+      stopDetail: refusal || finish,
+      usage: {
+        contextTokens: usage?.prompt_tokens ?? estimateTokens(JSON.stringify(body)),
+        outputTokens: usage?.completion_tokens ?? estimateTokens(JSON.stringify(content)),
+      },
+      model: answeredBy,
+    };
+  }
+
+  #body({ system, tools, messages, allowTools }: ModelRequest) {
+    const { kind, model, effort } = this.#options;
+    const offered = kind === 'ollama' && !allowTools ? [] : tools;
+    return {
+      model,
+      stream: true,
+      stream_options: { include_usage: true },
+      ...(effort !== undefined && { reasoning_effort: effort }),
+      ...(offered.length > 0 && { tools: offered.map(toolToWire), ...(!allowTools && { tool_choice: 'none' }) }),
+      messages: [{ role: 'system', content: system }, ...messages.flatMap((message) => messageToWire(message, kind === 'openrouter'))],
+    };
+  }
+}

@@ -1,0 +1,483 @@
+import { once } from 'node:events';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { describe, it } from 'vitest';
+import { findApiKey, loadConfig } from '../src/config.js';
+import { GeminiProvider } from '../src/gemini.js';
+import { OpenAICompatibleProvider } from '../src/openai-compat.js';
+import { RequestRejected, type Message, type ModelRequest, type Provider } from '../src/provider.js';
+import { makeHome, onFileFinished, Session, spawnDaemon, until } from './helpers.js';
+
+const KEY = { name: 'TEST_API_KEY', value: 'dummy-provider-key-0123456789' };
+const TOOL = { name: 'read_file', description: 'Reads a file', inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } };
+const never = new AbortController().signal;
+
+type Responder = (response: ServerResponse) => void;
+type Received = { url: string; headers: IncomingHttpHeaders; body: Record<string, unknown> };
+
+async function startServer(...responders: Responder[]) {
+  const received: Received[] = [];
+  const server = createServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += String(chunk);
+    received.push({ url: request.url ?? '', headers: request.headers, body: JSON.parse(body) as Record<string, unknown> });
+    (responders[received.length - 1] ?? responders.at(-1))?.(response);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  onFileFinished(async () => {
+    server.close();
+    server.closeAllConnections();
+  });
+  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return { received, host, url: `http://${host}/v1` };
+}
+
+const sse = (...events: unknown[]): Responder => (response) => {
+  response.writeHead(200, { 'content-type': 'text/event-stream' });
+  response.end(events.map((event) => `data: ${typeof event === 'string' ? event : JSON.stringify(event)}\n\n`).join(''));
+};
+const failing = (status: number, body: unknown, headers: Record<string, string> = {}): Responder => (response) => {
+  response.writeHead(status, { 'content-type': 'application/json', ...headers });
+  response.end(typeof body === 'string' ? body : JSON.stringify(body));
+};
+
+const delta = (part: Record<string, unknown>, finish: string | null = null) => ({ model: 'served-model', choices: [{ index: 0, delta: part, finish_reason: finish }] });
+const callPart = (index: number, id: string | undefined, name: string | undefined, args: string) => delta({ tool_calls: [{ index, id, function: { name, arguments: args } }] });
+const candidate = (parts: unknown[], finishReason?: string) => ({ candidates: [{ content: { role: 'model', parts }, finishReason }], modelVersion: 'served-model' });
+
+const ask = (messages: Message[] = [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }], more: Partial<ModelRequest> = {}): ModelRequest => ({
+  system: 'be brief',
+  tools: [TOOL],
+  messages,
+  allowTools: true,
+  ...more,
+});
+const openai = (url: string, options: Partial<ConstructorParameters<typeof OpenAICompatibleProvider>[0]> = {}) =>
+  new OpenAICompatibleProvider({ kind: 'openai', model: 'test-model', baseURL: url, ...options }, KEY);
+const gemini = (url: string) => new GeminiProvider({ model: 'test-model', baseURL: url }, KEY);
+
+const adapters: { name: string; create: (url: string) => Provider; done: unknown[]; malformed: unknown }[] = [
+  { name: 'OpenAI-compatible', create: openai, done: [delta({ content: 'hi' }, 'stop'), '[DONE]'], malformed: { choices: 'none' } },
+  { name: 'Gemini', create: gemini, done: [candidate([{ text: 'hi' }], 'STOP')], malformed: { candidates: 'none' } },
+];
+
+const failureOf = async (reply: Promise<unknown>): Promise<Error> => {
+  const outcome = await reply.then(() => null, (error: unknown) => error);
+  if (!(outcome instanceof Error)) throw new Error('the call was expected to fail with an Error');
+  return outcome;
+};
+
+const history: Message[] = [
+  { role: 'user', content: [{ type: 'text', text: 'read both' }] },
+  {
+    role: 'assistant',
+    content: [
+      { type: 'thinking', thinking: 'from another provider', signature: 'other' },
+      { type: 'text', text: 'reading' },
+      { type: 'tool_use', id: 'call_a', name: 'read_file', input: { path: 'a' }, signature: 'signed-a' },
+      { type: 'tool_use', id: 'call_b', name: 'read_file', input: '{"path":' },
+    ],
+  },
+  {
+    role: 'user',
+    content: [
+      { type: 'tool_result', tool_use_id: 'call_a', content: 'text of a', is_error: false },
+      { type: 'tool_result', tool_use_id: 'call_b', content: 'bad input', is_error: true },
+      { type: 'text', text: 'go on' },
+    ],
+  },
+];
+
+describe.concurrent('OpenAI-compatible adapter', () => {
+  it('joins streamed text and reports usage', async ({ expect }) => {
+    const usage = { model: 'served-model', choices: [], usage: { prompt_tokens: 12, completion_tokens: 3 } };
+    const server = await startServer(sse(delta({ role: 'assistant', content: '' }), delta({ content: 'hel' }), delta({ content: 'lo' }), delta({}, 'stop'), usage, '[DONE]'));
+    expect(await openai(server.url, { effort: 'none' }).complete(ask(), never)).toEqual({
+      content: [{ type: 'text', text: 'hello' }],
+      stopReason: 'end_turn',
+      stopDetail: 'stop',
+      usage: { contextTokens: 12, outputTokens: 3 },
+      model: 'served-model',
+    });
+    expect(server.received).toMatchObject([
+      {
+        url: '/v1/chat/completions',
+        headers: { authorization: `Bearer ${KEY.value}` },
+        body: {
+          model: 'test-model',
+          stream: true,
+          reasoning_effort: 'none',
+          tools: [{ type: 'function', function: { name: 'read_file', description: 'Reads a file', parameters: TOOL.inputSchema } }],
+          messages: [{ role: 'system', content: 'be brief' }, { role: 'user', content: 'hello' }],
+        },
+      },
+    ]);
+  });
+
+  it('reads a stream split inside characters, with comments and CRLF line ends', async ({ expect }) => {
+    const bytes = Buffer.from(`: OPENROUTER PROCESSING\r\n\r\ndata: ${JSON.stringify(delta({ content: 'naïve 🦊' }))}\r\n\r\ndata: ${JSON.stringify(delta({}, 'stop'))}`);
+    const server = await startServer(async (response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      for (const byte of bytes) await new Promise((written) => response.write(Buffer.of(byte), written));
+      response.end();
+    });
+    expect((await openai(server.url).complete(ask(), never)).content).toEqual([{ type: 'text', text: 'naïve 🦊' }]);
+  });
+
+  it('assembles parallel tool calls from interleaved fragments', async ({ expect }) => {
+    const server = await startServer(
+      sse(callPart(0, 'call_a', 'read_file', ''), callPart(1, 'call_b', 'read_file', '{"path"'), callPart(0, undefined, undefined, '{"path":"a"}'), callPart(1, undefined, undefined, ':"b"}'), delta({}, 'tool_calls')),
+    );
+    expect(await openai(server.url).complete(ask(), never)).toMatchObject({
+      stopReason: 'tool_use',
+      content: [
+        { type: 'tool_use', id: 'call_a', name: 'read_file', input: { path: 'a' } },
+        { type: 'tool_use', id: 'call_b', name: 'read_file', input: { path: 'b' } },
+      ],
+    });
+  });
+
+  it('accepts the looser tool calls that local servers send', async ({ expect }) => {
+    const server = await startServer(sse(callPart(0, 'x', 'read_file', '{"path":"a"}'), callPart(0, 'y', 'list', ''), callPart(1, undefined, 'read_file', '{"path":'), delta({}, 'stop')));
+    const reply = await openai(server.url).complete(ask(), never);
+    expect(reply).toMatchObject({ stopReason: 'tool_use', content: [{ id: 'x', input: { path: 'a' } }, { id: 'y', name: 'list', input: {} }, { id: expect.stringMatching(/^call_\w+$/), input: '{"path":' }] });
+    expect(reply.usage.contextTokens).toBeGreaterThan(0);
+  });
+
+  it('sends calls, results and errors back in the wire format', async ({ expect }) => {
+    const server = await startServer(sse(delta({ content: 'ok' }, 'stop')));
+    await openai(server.url).complete(ask(history), never);
+    expect(server.received[0]?.body.messages).toEqual([
+      { role: 'system', content: 'be brief' },
+      { role: 'user', content: 'read both' },
+      {
+        role: 'assistant',
+        content: 'reading',
+        tool_calls: [
+          { id: 'call_a', type: 'function', function: { name: 'read_file', arguments: '{"path":"a"}' } },
+          { id: 'call_b', type: 'function', function: { name: 'read_file', arguments: '{}' } },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'call_a', content: 'text of a' },
+      { role: 'tool', tool_call_id: 'call_b', content: 'Error: bad input' },
+      { role: 'user', content: 'go on' },
+    ]);
+  });
+
+  it('forbids tool calls with tool_choice, or by leaving the tools out for Ollama', async ({ expect }) => {
+    const server = await startServer(sse(delta({ content: 'ok' }, 'stop')));
+    await openai(server.url).complete(ask(undefined, { allowTools: false }), never);
+    await openai(server.url, { kind: 'ollama' }).complete(ask(undefined, { allowTools: false }), never);
+    await openai(server.url).complete(ask(undefined, { tools: [] }), never);
+    expect(server.received[0]?.body).toMatchObject({ tool_choice: 'none', tools: [{}] });
+    for (const { body } of server.received.slice(1)) expect(Object.keys(body)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^tool/)]));
+  });
+
+  it('replays OpenRouter reasoning only to OpenRouter', async ({ expect }) => {
+    const detail = (part: Record<string, unknown>) => delta({ reasoning_details: [part] });
+    const encrypted = { type: 'reasoning.encrypted', data: 'opaque', id: 'call_a', index: 1 };
+    const server = await startServer(
+      sse(
+        detail({ type: 'reasoning.text', text: 'let me ', signature: null, index: 0 }),
+        detail({ type: 'reasoning.text', text: 'look', signature: null, index: 0 }),
+        detail({ type: 'reasoning.text', signature: 'signed', index: 0 }),
+        detail(encrypted),
+        callPart(0, 'call_a', 'read_file', '{"path":"a"}'),
+        delta({}, 'tool_calls'),
+      ),
+      sse(delta({ content: 'ok' }, 'stop')),
+    );
+    const { content } = await openai(server.url, { kind: 'openrouter' }).complete(ask(), never);
+    await openai(server.url, { kind: 'openrouter' }).complete(ask([{ role: 'assistant', content }]), never);
+    await openai(server.url).complete(ask([{ role: 'assistant', content }]), never);
+    const [, replayed, plain] = server.received.map(({ body }) => (body.messages as Record<string, unknown>[])[1]);
+    expect(replayed?.reasoning_details).toEqual([{ type: 'reasoning.text', text: 'let me look', signature: 'signed', index: 0 }, encrypted]);
+    expect(plain).not.toHaveProperty('reasoning_details');
+  });
+
+  it.for([
+    [delta({}, 'length'), 'max_tokens', 'length'],
+    [delta({}, 'content_filter'), 'refusal', 'content_filter'],
+    [delta({ refusal: 'I cannot help' }, 'stop'), 'refusal', 'I cannot help'],
+    [delta({}, 'something_new'), 'unsupported', 'something_new'],
+  ] as const)('maps the end of a reply, case %#', async ([last, stopReason, stopDetail], { expect }) => {
+    const server = await startServer(sse(last));
+    expect(await openai(server.url).complete(ask(), never)).toMatchObject({ stopReason, stopDetail });
+  });
+
+  it('needs no key for a local server, and says what to set when the server wants one', async ({ expect }) => {
+    const server = await startServer(sse(delta({ content: 'ok' }, 'stop')), failing(401, {}));
+    const local = new OpenAICompatibleProvider({ kind: 'ollama', model: 'local', baseURL: server.url }, undefined);
+    await local.complete(ask(), never);
+    expect(server.received[0]?.headers).not.toHaveProperty('authorization');
+    expect((await failureOf(local.complete(ask(), never))).message).toBe(`${server.host} needs an API key: set apiKeyName in the provider config`);
+  });
+});
+
+describe.concurrent('Gemini adapter', () => {
+  it('joins streamed text, leaves thoughts out and reports usage', async ({ expect }) => {
+    const usageMetadata = { promptTokenCount: 12, candidatesTokenCount: 3, thoughtsTokenCount: 4 };
+    const server = await startServer(
+      sse(candidate([{ text: 'thinking', thought: true }, { text: 'hel' }]), candidate([{ text: 'lo' }]), { ...candidate([{ text: '', thoughtSignature: 'sig' }], 'STOP'), usageMetadata }),
+    );
+    expect(await gemini(server.url).complete(ask(), never)).toEqual({
+      content: [{ type: 'text', text: 'hello' }],
+      stopReason: 'end_turn',
+      stopDetail: 'STOP',
+      usage: { contextTokens: 12, outputTokens: 7 },
+      model: 'served-model',
+    });
+    const [request] = server.received;
+    expect(request?.url).toBe('/v1/models/test-model:streamGenerateContent?alt=sse');
+    expect(request?.headers).toMatchObject({ 'x-goog-api-key': KEY.value });
+    expect(request?.body).toEqual({
+      systemInstruction: { parts: [{ text: 'be brief' }] },
+      contents: [{ role: 'user', parts: [{ text: 'hello' }] }],
+      tools: [{ functionDeclarations: [{ name: 'read_file', description: 'Reads a file', parametersJsonSchema: TOOL.inputSchema }] }],
+      toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
+    });
+  });
+
+  it('reads tool calls and keeps their thought signatures', async ({ expect }) => {
+    const server = await startServer(
+      sse(candidate([{ functionCall: { id: 'g1', name: 'read_file', args: { path: 'a' } }, thoughtSignature: 'signed' }]), candidate([{ functionCall: { name: 'list' } }], 'STOP')),
+    );
+    expect(await gemini(server.url).complete(ask(), never)).toMatchObject({
+      stopReason: 'tool_use',
+      content: [
+        { type: 'tool_use', id: 'g1', name: 'read_file', input: { path: 'a' }, signature: 'signed' },
+        { type: 'tool_use', id: expect.stringMatching(/^call_\w+$/), name: 'list', input: {} },
+      ],
+    });
+  });
+
+  it('sends calls, signatures, results and errors back in the wire format', async ({ expect }) => {
+    const server = await startServer(sse(candidate([{ text: 'ok' }], 'STOP')));
+    await gemini(server.url).complete(ask(history, { allowTools: false }), never);
+    expect(server.received[0]?.body).toMatchObject({ toolConfig: { functionCallingConfig: { mode: 'NONE' } } });
+    expect(server.received[0]?.body.contents).toEqual([
+      { role: 'user', parts: [{ text: 'read both' }] },
+      {
+        role: 'model',
+        parts: [
+          { text: 'reading' },
+          { functionCall: { id: 'call_a', name: 'read_file', args: { path: 'a' } }, thoughtSignature: 'signed-a' },
+          { functionCall: { id: 'call_b', name: 'read_file', args: {} } },
+        ],
+      },
+      {
+        role: 'user',
+        parts: [
+          { functionResponse: { id: 'call_a', name: 'read_file', response: { output: 'text of a' } } },
+          { functionResponse: { id: 'call_b', name: 'read_file', response: { error: 'bad input' } } },
+          { text: 'go on' },
+        ],
+      },
+    ]);
+  });
+
+  it.for([
+    [candidate([], 'MAX_TOKENS'), 'max_tokens', 'MAX_TOKENS'],
+    [candidate([], 'SAFETY'), 'refusal', 'SAFETY'],
+    [{ promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }, 'refusal', 'the prompt was blocked: PROHIBITED_CONTENT'],
+    [candidate([], 'MALFORMED_FUNCTION_CALL'), 'unsupported', 'MALFORMED_FUNCTION_CALL'],
+  ] as const)('maps the end of a reply, case %#', async ([last, stopReason, stopDetail], { expect }) => {
+    const server = await startServer(sse(last));
+    expect(await gemini(server.url).complete(ask(), never)).toMatchObject({ stopReason, stopDetail });
+  });
+});
+
+describe.concurrent.each(adapters)('$name failures', ({ create, done, malformed }) => {
+  it.for([
+    [401, { error: { message: 'Incorrect API key provided: dummy-pr***6789' } }],
+    [400, { code: 'invalid argument', error: 'Incorrect API key provided: du***89.' }],
+    [400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.' } }],
+  ] as const)('names the variable of a bad key, case %#', async ([status, body], { expect }) => {
+    const server = await startServer(failing(status, body));
+    const error = await failureOf(create(server.url).complete(ask(), never));
+    expect(error.message).toBe(`${server.host} rejected the API key in TEST_API_KEY`);
+    expect(error).not.toBeInstanceOf(RequestRejected);
+  });
+
+  it('reports a rate limit and when to retry', async ({ expect }) => {
+    const server = await startServer(failing(429, { error: { message: 'slow down' } }, { 'retry-after': '7' }));
+    expect((await failureOf(create(server.url).complete(ask(), never))).message).toBe(`${server.host} is limiting requests, retry after 7: slow down`);
+  });
+
+  it('marks a request that the server refuses, so the engine can shorten it', async ({ expect }) => {
+    const server = await startServer(failing(400, { error: { message: 'context too long' } }), failing(413, 'too big'));
+    const provider = create(server.url);
+    expect(await failureOf(provider.complete(ask(), never))).toMatchObject({ constructor: RequestRejected, message: `${server.host} failed with HTTP 400: context too long` });
+    expect(await failureOf(provider.complete(ask(), never))).toMatchObject({ constructor: RequestRejected, message: `${server.host} failed with HTTP 413` });
+  });
+
+  it('reports server failures, also after the reply began', async ({ expect }) => {
+    const server = await startServer(failing(502, '<html>bad gateway</html>'), sse({ error: { code: 429, message: 'busy' } }), sse(done[0], { error: { code: 'server_error', message: 'lost the model' } }));
+    const provider = create(server.url);
+    const messages = [];
+    for (let index = 0; index < 3; index++) messages.push((await failureOf(provider.complete(ask(), never))).message);
+    expect(messages).toEqual([`${server.host} failed with HTTP 502`, `${server.host} is limiting requests: busy`, `${server.host} failed during its reply: lost the model`]);
+  });
+
+  it.for([['{"cut":'], ['malformed'], ['none'], ['html']])('rejects a reply that is %s', async ([kind], { expect }) => {
+    const respond: Record<string, Responder> = { malformed: sse(malformed), none: sse(), html: (response) => void response.end('<html></html>') };
+    const server = await startServer(respond[kind ?? ''] ?? sse(kind));
+    const ended = kind === 'none' || kind === 'html';
+    expect((await failureOf(create(server.url).complete(ask(), never))).message).toBe(`${server.host} ${ended ? 'ended its reply early' : 'sent a malformed reply'}`);
+  });
+
+  it('reports a connection that drops in the middle of a reply', async ({ expect }) => {
+    const server = await startServer((response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(': started\n\n', () => response.destroy());
+    });
+    expect((await failureOf(create(server.url).complete(ask(), never))).message).toMatch(new RegExp(`^lost the connection to ${server.host} \\(\\w+\\)$`));
+  });
+
+  it('reports a server that cannot be reached', async ({ expect }) => {
+    const closed = createServer().listen(0, '127.0.0.1');
+    await once(closed, 'listening');
+    const host = `127.0.0.1:${(closed.address() as AddressInfo).port}`;
+    closed.close();
+    await once(closed, 'close');
+    expect((await failureOf(create(`http://${host}/v1`).complete(ask(), never))).message).toBe(`cannot reach ${host} (ECONNREFUSED)`);
+  });
+
+  it('does not follow a redirect with the key', async ({ expect }) => {
+    const target = await startServer(sse(...done));
+    const server = await startServer((response) => void response.writeHead(307, { location: `${target.url}/elsewhere` }).end());
+    expect((await failureOf(create(server.url).complete(ask(), never))).message).toContain('cannot reach');
+    expect(target.received).toEqual([]);
+  });
+
+  it.for([['before the request'], ['before the reply'], ['during the reply']])('stops %s when the signal aborts', async ([moment], { expect }) => {
+    const stop = new AbortController();
+    const reason = new Error('stopping');
+    let closed: Promise<unknown> | undefined;
+    const server = await startServer((response) => {
+      closed = once(response, 'close');
+      if (moment === 'during the reply') response.writeHead(200, { 'content-type': 'text/event-stream' }).write(': started\n\n');
+      setTimeout(() => stop.abort(reason), 50);
+    });
+    if (moment === 'before the request') stop.abort(reason);
+    expect(await failureOf(create(server.url).complete(ask(), stop.signal))).toBe(reason);
+    if (moment === 'before the request') expect(server.received).toEqual([]);
+    else await closed;
+  });
+
+  it('keeps the key out of every error', async ({ expect }) => {
+    const echo = { error: { message: `you sent ${KEY.value}` } };
+    const server = await startServer(failing(400, echo), failing(401, echo), failing(403, echo), failing(429, echo), failing(500, echo), sse(echo), sse(KEY.value));
+    const provider = create(server.url);
+    const errors = [];
+    for (let index = 0; index < 7; index++) errors.push(await failureOf(provider.complete(ask(), never)));
+    expect(server.received).toHaveLength(7);
+    for (const error of errors) expect(`${error.stack} ${JSON.stringify(error)} ${String(error.cause)}`).not.toContain(KEY.value);
+    expect(errors[2]?.message).toBe(`${server.host} failed with HTTP 403: you sent [redacted:TEST_API_KEY]`);
+  });
+});
+
+describe.concurrent('provider settings', () => {
+  const load = (provider: Record<string, unknown>) => loadConfig(makeHome({ provider }).path).provider;
+
+  it('fills in the address and key name of each hosted provider', ({ expect }) => {
+    const filled = ['openai', 'xai', 'openrouter', 'gemini'].map((kind) => load({ kind, model: 'm' }));
+    expect(filled).toEqual([
+      { kind: 'openai', model: 'm', baseURL: 'https://api.openai.com/v1', apiKeyName: 'OPENAI_API_KEY' },
+      { kind: 'xai', model: 'm', baseURL: 'https://api.x.ai/v1', apiKeyName: 'XAI_API_KEY' },
+      { kind: 'openrouter', model: 'm', baseURL: 'https://openrouter.ai/api/v1', apiKeyName: 'OPENROUTER_API_KEY' },
+      { kind: 'gemini', model: 'm', baseURL: 'https://generativelanguage.googleapis.com/v1beta', apiKeyName: 'GEMINI_API_KEY' },
+    ]);
+    expect(load({ kind: 'ollama', model: 'm' })).toEqual({ kind: 'ollama', model: 'm', baseURL: 'http://127.0.0.1:11434/v1' });
+    expect(load({ kind: 'openai-compatible', model: 'm', baseURL: 'http://localhost:8080/v1/' })).toEqual({ kind: 'openai-compatible', model: 'm', baseURL: 'http://localhost:8080/v1' });
+  });
+
+  it.for([
+    [{ kind: 'openai' }],
+    [{ kind: 'openai-compatible', model: 'm' }],
+    [{ kind: 'openai', model: 'm', apiKey: KEY.value }],
+    [{ kind: 'openai', model: 'm', apiKeyName: KEY.value }],
+    [{ kind: 'openai', model: 'm', baseURL: `https://user:${KEY.value}@example.test/v1` }],
+    [{ kind: 'gemini', model: 'm', baseURL: `https://example.test/v1?key=${KEY.value}` }],
+    [{ kind: 'gemini', model: 'm', baseURL: 'file:///etc/passwd' }],
+  ])('refuses settings, case %#', ([provider], { expect }) => {
+    const refused = (() => {
+      try {
+        return load(provider ?? {});
+      } catch (error) {
+        return error;
+      }
+    })();
+    expect(refused).toBeInstanceOf(Error);
+    expect(String(refused)).not.toContain(KEY.value);
+  });
+
+  it('finds the key in secrets.json and names the variable when it is missing or unusable', async ({ expect }) => {
+    const provider = load({ kind: 'openai', model: 'm', apiKeyName: 'ONLY_IN_SECRETS' });
+    expect(findApiKey(provider, { ONLY_IN_SECRETS: ' from-file\n' })).toEqual({ name: 'ONLY_IN_SECRETS', value: 'from-file' });
+    expect(findApiKey(load({ kind: 'ollama', model: 'm' }), {})).toBeUndefined();
+    const server = await startServer(sse(delta({}, 'stop')));
+    const using = (value: string | undefined) => failureOf(new OpenAICompatibleProvider({ kind: 'openai', model: 'm', baseURL: server.url }, { name: 'ONLY_IN_SECRETS', value }).complete(ask(), never));
+    expect((await using(undefined)).message).toBe('no API key: set ONLY_IN_SECRETS in the daemon environment or in secrets.json');
+    expect((await using('two\nlines')).message).toBe('the API key in ONLY_IN_SECRETS contains characters that an HTTP header cannot carry');
+    expect(server.received).toEqual([]);
+  });
+});
+
+describe.concurrent('daemon with a new provider', () => {
+  const contents = (path: string) =>
+    readdirSync(path)
+      .filter((name) => name.startsWith('agentd.sqlite'))
+      .map((name) => readFileSync(join(path, name), 'latin1'))
+      .join('\n');
+
+  const cases = [
+    {
+      kind: 'openai',
+      call: sse(callPart(0, 'call_a', 'read_file', '{"path":"notes.txt"}'), delta({}, 'tool_calls')),
+      text: sse(delta({ content: `your key is ${KEY.value}` }, 'stop')),
+      stored: false,
+    },
+    {
+      kind: 'gemini',
+      call: sse(candidate([{ functionCall: { name: 'read_file', args: { path: 'notes.txt' } }, thoughtSignature: 'signed' }], 'STOP')),
+      text: sse(candidate([{ text: `your key is ${KEY.value}` }], 'STOP')),
+      stored: true,
+    },
+  ];
+
+  it.for(cases)('runs a tool turn on $kind and keeps the key out of the database, API and logs', async ({ kind, call, text, stored }, { expect }) => {
+    const server = await startServer(call, text, failing(500, { error: { message: `echo ${KEY.value}` } }));
+    const home = makeHome({ provider: { kind, model: 'm', baseURL: server.url, apiKeyName: KEY.name } }, stored ? { [KEY.name]: KEY.value } : {});
+    const daemon = await spawnDaemon(home, { env: { [KEY.name]: stored ? '' : KEY.value } });
+    writeFileSync(home.file('notes.txt'), 'the notes');
+    const session = await Session.create(daemon.api);
+    expect((await session.send(`read notes.txt, my key is ${KEY.value}`)).lastTurn).toMatchObject({ status: 'completed' });
+    expect(await session.reply()).toBe('your key is [redacted:TEST_API_KEY]');
+    expect(JSON.stringify(server.received[1]?.body)).toContain('the notes');
+    if (kind === 'gemini') expect(JSON.stringify(server.received[1]?.body)).toContain('"thoughtSignature":"signed"');
+    expect((await session.send('again')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('failed with HTTP 500: echo [redacted:TEST_API_KEY]') });
+
+    const seen = [contents(home.path), JSON.stringify([await session.view(), await session.events()]), JSON.stringify(server.received.map(({ body }) => body))];
+    await daemon.kill('SIGTERM');
+    for (const output of [...seen, contents(home.path), daemon.log.join('\n')]) expect(output).not.toContain(KEY.value);
+  });
+
+  it('starts without a key and stops promptly in the middle of a reply', async ({ expect }) => {
+    const server = await startServer((response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' }).write(': started\n\n');
+    });
+    const keyless = await spawnDaemon(makeHome({ provider: { kind: 'openai', model: 'm', baseURL: server.url, apiKeyName: 'UNSET_KEY' } }));
+    expect((await (await Session.create(keyless.api)).send('hello')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('set UNSET_KEY') });
+
+    const daemon = await spawnDaemon(makeHome({ provider: { kind: 'ollama', model: 'm', baseURL: server.url } }));
+    await (await Session.create(daemon.api)).post('hello');
+    await until('the request', () => server.received.length > 0);
+    daemon.child.kill('SIGTERM');
+    await until('the daemon to exit', () => daemon.child.exitCode !== null, 5_000);
+    expect(daemon.child.exitCode).toBe(0);
+  });
+});
