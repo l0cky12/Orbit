@@ -530,6 +530,17 @@ check("a notice that a new dialog covers at once is announced in that dialog", a
   await dialogsGone(t);
   await silent(t, "announcement on the page after Settings");
 });
+check("a notice is announced when the dialog that covers it takes long to draw", async (t) => {
+  await t.evaluate(`{
+    const { showModal } = HTMLDialogElement.prototype;
+    HTMLDialogElement.prototype.showModal = function () {
+      for (const end = performance.now() + 300; performance.now() < end; );
+      showModal.call(this);
+    };
+  }`);
+  await t.evaluate(`${raiseNotice}; ${pressSettings}`);
+  await reported(t, "Updates arrive with the packaged app", "announcement in Settings");
+});
 check("a notice in a dialog that closes at once is announced on the page", async (t) => {
   await t.key(",", { ctrl: true });
   await t.evaluate(`${raiseNotice}; document.querySelector(".dialog-close").click()`);
@@ -577,10 +588,16 @@ check("a notice is announced at most twice while dialogs open and close quickly"
   await t.key(",", { ctrl: true });
   await listen(t);
   await t.evaluate(`{
-    document.querySelector('dialog[open] [role="switch"]').click();
     const invite = () => document.querySelector(".settings-invite").click();
     const closeShare = () => [...document.querySelectorAll("dialog[open] .dialog-close")].at(-1).click();
-    for (let step = 0; step < 6; step++) setTimeout(step % 2 ? closeShare : invite, 210 + 285 * step);
+    const openAndClose = () => {
+      for (let step = 0; step < 6; step++) setTimeout(step % 2 ? closeShare : invite, 210 + 285 * step);
+    };
+    new MutationObserver((changes, noticeArrival) => {
+      noticeArrival.disconnect();
+      openAndClose();
+    }).observe(document.querySelector('dialog[open] [role="status"]'), { childList: true });
+    document.querySelector('dialog[open] [role="switch"]').click();
   }`);
   await t.wait(6 * 285);
   const texts = await heard(t);

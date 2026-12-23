@@ -117,8 +117,9 @@ export const openSubmenu = (anchor: HTMLElement, entries: readonly MenuEntry[], 
 
 export function openDialog(options: DialogOptions) {
   closeMenus();
+  const covered = performance.now();
   show({ dialogs: [...overlays.get().dialogs, { ...options, id: nextId() }] });
-  moveAnnouncements();
+  moveAnnouncements(covered);
 }
 
 export const removeDialog = (id: number) => overlays.set({ dialogs: overlays.get().dialogs.filter((dialog) => dialog.id !== id) });
@@ -139,7 +140,7 @@ export function toast(text: string) {
 export function keepNotices(closed: Element) {
   const { toast } = overlays.get();
   if (toast?.host === closed) overlays.set({ toast: { ...toast, host: host(), age: performance.now() - toastStart } });
-  moveAnnouncements();
+  moveAnnouncements(performance.now());
 }
 
 const KEPT_TEXTS = 20;
@@ -160,12 +161,13 @@ let emptiedAt = 0;
 /**
  * Text left in a covered region is announced again when the dialog above it closes, so the covered region is emptied.
  * Text that may not have been reported yet moves to the region that is now on top.
+ * The browser reports nothing while a dialog is being drawn, so that time must not count.
  */
-function moveAnnouncements() {
+function moveAnnouncements(now: number) {
   const { host: from, texts } = overlays.get().announcements;
   if (from === host().id) return;
   if (from !== null) {
-    emptiedAt = performance.now();
+    emptiedAt = now;
     overlays.set({ announcements: { host: null, texts: texts.filter(({ since }) => emptiedAt - since < REPORTED_MS) } });
   }
   clearTimeout(regionTimer);
