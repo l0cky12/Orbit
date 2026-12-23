@@ -491,8 +491,8 @@ async function noticeInSettings(t) {
 /** A browser reports new text to a screen reader a moment after it draws it. */
 const REPORTED_MS = 250;
 const reported = async (t, text, where) => {
-  equal(await announced(t), text, where);
   await t.wait(REPORTED_MS);
+  equal(await announced(t), text, where);
 };
 const silent = async (t, where) => {
   await t.wait(REPORTED_MS);
@@ -503,9 +503,7 @@ const pressSettings = `document.dispatchEvent(new KeyboardEvent("keydown", { key
 check("a notice that a new dialog covers at once is announced in that dialog", async (t) => {
   await t.evaluate(`${raiseNotice}; ${pressSettings}`);
   await t.until(`document.querySelector("dialog[open]")?.ariaLabel === "Settings"`);
-  await t.wait(REPORTED_MS);
-  equal(await announced(t), "Updates arrive with the packaged app", "announcement in Settings");
-  await t.wait(REPORTED_MS);
+  await reported(t, "Updates arrive with the packaged app", "announcement in Settings");
   await t.key("Escape");
   await dialogsGone(t);
   await silent(t, "announcement on the page after Settings");
@@ -514,8 +512,7 @@ check("a notice in a dialog that closes at once is announced on the page", async
   await t.key(",", { ctrl: true });
   await t.evaluate(`${raiseNotice}; document.querySelector(".dialog-close").click()`);
   await dialogsGone(t);
-  await t.wait(REPORTED_MS);
-  equal(await announced(t), "Updates arrive with the packaged app", "announcement");
+  await reported(t, "Updates arrive with the packaged app", "announcement");
 });
 check("a notice that is covered twice at once is announced in the last dialog", async (t) => {
   await t.key("k", { ctrl: true });
@@ -523,12 +520,24 @@ check("a notice that is covered twice at once is announced in the last dialog", 
   await t.evaluate(raiseNotice);
   await t.key("Enter");
   await t.until(`document.querySelector("dialog[open]")?.ariaLabel === "Settings" && !document.querySelector("dialog:not([open])")`);
-  await t.wait(REPORTED_MS);
-  equal(await announced(t), "Updates arrive with the packaged app", "announcement in Settings");
+  await reported(t, "Updates arrive with the packaged app", "announcement in Settings");
+});
+check("two notices raised at once are both announced", async (t) => {
+  await allowWrites(t, 0);
+  await t.key(",", { ctrl: true });
+  await t.evaluate(`${raiseNotice}; document.querySelector('dialog[open] [role="switch"]').click()`);
+  await reported(t, "Updates arrive with the packaged appChanges are not being saved in this window", "announcements");
+});
+check("a notice that waits for a dialog to close does not silence a newer one", async (t) => {
+  await allowWrites(t, 0);
+  await t.key(",", { ctrl: true });
+  await t.evaluate(`document.querySelector('dialog[open] [role="switch"]').click(); document.querySelector(".dialog-close").click(); setTimeout(() => ${raiseNotice}, 90)`);
+  await dialogsGone(t);
+  await reported(t, "Changes are not being saved in this windowUpdates arrive with the packaged app", "announcements");
 });
 check("a notice in a dialog reaches a screen reader", async (t) => {
   await noticeInSettings(t);
-  equal(await announced(t), "Changes are not being saved in this window", "announcement");
+  await reported(t, "Changes are not being saved in this window", "announcement");
 });
 check("a notice at startup reaches a screen reader", async (t) => {
   await plant(t, { orbit: "{first" });
@@ -545,8 +554,9 @@ check("a notice that arrives while a dialog closes is announced once", async (t)
     await closed;
     await new Promise(requestAnimationFrame);
     document.querySelector('[data-action="open-update"]').click();
-    await new Promise(requestAnimationFrame);
-    return { closing: dialog.isConnected, texts: [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).filter(Boolean) };
+    const closing = dialog.isConnected;
+    await new Promise((resolve) => setTimeout(resolve, ${REPORTED_MS}));
+    return { closing, texts: [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).filter(Boolean) };
   })()`);
   equal(heard, { closing: true, texts: ["Updates arrive with the packaged app"] }, "announcements");
 });
