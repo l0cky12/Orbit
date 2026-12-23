@@ -488,6 +488,44 @@ async function noticeInSettings(t) {
   await t.click(`${OPEN_DIALOG} [role="switch"]`);
   await seesToast(t, "Changes are not being saved in this window");
 }
+/** A browser reports new text to a screen reader a moment after it draws it. */
+const REPORTED_MS = 250;
+const reported = async (t, text, where) => {
+  equal(await announced(t), text, where);
+  await t.wait(REPORTED_MS);
+};
+const silent = async (t, where) => {
+  await t.wait(REPORTED_MS);
+  equal(await announced(t), "", where);
+};
+const raiseNotice = `document.querySelector('[data-action="open-update"]').click()`;
+const pressSettings = `document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }))`;
+check("a notice that a new dialog covers at once is announced in that dialog", async (t) => {
+  await t.evaluate(`${raiseNotice}; ${pressSettings}`);
+  await t.until(`document.querySelector("dialog[open]")?.ariaLabel === "Settings"`);
+  await t.wait(REPORTED_MS);
+  equal(await announced(t), "Updates arrive with the packaged app", "announcement in Settings");
+  await t.wait(REPORTED_MS);
+  await t.key("Escape");
+  await dialogsGone(t);
+  await silent(t, "announcement on the page after Settings");
+});
+check("a notice in a dialog that closes at once is announced on the page", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.evaluate(`${raiseNotice}; document.querySelector(".dialog-close").click()`);
+  await dialogsGone(t);
+  await t.wait(REPORTED_MS);
+  equal(await announced(t), "Updates arrive with the packaged app", "announcement");
+});
+check("a notice that is covered twice at once is announced in the last dialog", async (t) => {
+  await t.key("k", { ctrl: true });
+  await t.type("settings");
+  await t.evaluate(raiseNotice);
+  await t.key("Enter");
+  await t.until(`document.querySelector("dialog[open]")?.ariaLabel === "Settings" && !document.querySelector("dialog:not([open])")`);
+  await t.wait(REPORTED_MS);
+  equal(await announced(t), "Updates arrive with the packaged app", "announcement in Settings");
+});
 check("a notice in a dialog reaches a screen reader", async (t) => {
   await noticeInSettings(t);
   equal(await announced(t), "Changes are not being saved in this window", "announcement");
@@ -517,39 +555,39 @@ check("closing the upper of two dialogs does not announce a notice again", async
   await t.click(".settings-invite");
   await t.see("dialog[open] h2", "Share");
   await t.evaluate(`document.querySelector('[data-action="open-update"]').click()`);
-  equal(await announced(t), "Updates arrive with the packaged app", "announcement");
+  await reported(t, "Updates arrive with the packaged app", "announcement");
   await t.key("Escape");
   await t.until(`document.querySelectorAll("dialog").length === 1`);
-  equal(await announced(t), "", "announcement in Settings");
+  await silent(t, "announcement in Settings");
   await t.key("Escape");
   await dialogsGone(t);
-  equal(await announced(t), "", "announcement on the page");
+  await silent(t, "announcement on the page");
 });
 check("a notice is not announced again when a dialog opened after it closes", async (t) => {
   const notice = "Updates arrive with the packaged app";
   await t.click('[data-action="open-update"]');
-  equal(await announced(t), notice, "announcement on the page");
+  await reported(t, notice, "announcement on the page");
   await t.key(",", { ctrl: true });
   await t.evaluate(`document.querySelector('[data-action="open-update"]').click()`);
-  equal(await announced(t), notice, "announcement in Settings");
+  await reported(t, notice, "announcement in Settings");
   await t.click(".settings-invite");
   await t.see("dialog[open] h2", "Share");
   await t.key("Escape");
   await t.until(`document.querySelectorAll("dialog").length === 1`);
-  equal(await announced(t), "", "announcement in Settings after Share");
+  await silent(t, "announcement in Settings after Share");
   await t.evaluate(`document.querySelector('[data-action="open-update"]').click()`);
-  equal(await announced(t), notice, "second announcement in Settings");
+  await reported(t, notice, "second announcement in Settings");
   await t.key("Escape");
   await dialogsGone(t);
-  equal(await announced(t), "", "announcement on the page after Settings");
+  await silent(t, "announcement on the page after Settings");
 });
 check("a notice on the page is not announced again when Settings closes", async (t) => {
   await t.click('[data-action="open-update"]');
-  equal(await announced(t), "Updates arrive with the packaged app", "announcement");
+  await reported(t, "Updates arrive with the packaged app", "announcement");
   await t.key(",", { ctrl: true });
   await t.key("Escape");
   await dialogsGone(t);
-  equal(await announced(t), "", "announcement after Settings");
+  await silent(t, "announcement after Settings");
 });
 check("a notice on the page stays in place when Settings replaces the palette", async (t) => {
   await t.click('[data-action="open-update"]');

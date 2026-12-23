@@ -110,10 +110,10 @@ export function openMenu(anchor: Anchor, entries: readonly MenuEntry[], options:
 export const openSubmenu = (anchor: HTMLElement, entries: readonly MenuEntry[], level: number, focus?: MenuOptions["focus"]) =>
   pushMenu(anchor, entries, { side: "right", ...(focus && { focus }) }, level);
 
-/** Text left in a region that a dialog covers is announced again when that dialog closes. */
 export function openDialog(options: DialogOptions) {
   closeMenus();
-  show({ dialogs: [...overlays.get().dialogs, { ...options, id: nextId() }], announcement: SILENCE });
+  show({ dialogs: [...overlays.get().dialogs, { ...options, id: nextId() }] });
+  coverAnnouncement();
 }
 
 export const removeDialog = (id: number) => overlays.set({ dialogs: overlays.get().dialogs.filter((dialog) => dialog.id !== id) });
@@ -130,10 +130,28 @@ export function toast(text: string) {
   toastTimer = window.setTimeout(() => overlays.set({ toast: null }), 2600);
 }
 
-/** A closing dialog takes its toast with it. The age lets the toast go on with its animation in the new place. */
-export function keepToast(closed: Element) {
-  const { toast } = overlays.get();
+/** A closing dialog takes its notices with it. The age lets the toast go on with its animation in the new place. */
+export function keepNotices(closed: Element) {
+  const { toast, announcement } = overlays.get();
   if (toast?.host === closed) overlays.set({ toast: { ...toast, host: host(), age: performance.now() - toastStart } });
+  if (announcement.host === closed.id) coverAnnouncement();
 }
 
-export const announce = (text: string) => overlays.set({ announcement: { id: nextId(), text, host: host().id } });
+/** A browser reports new text to a screen reader a moment after it draws it. No event tells the page when. */
+const REPORTING_MS = 100;
+let reported = 0;
+export function announce(text: string) {
+  const id = nextId();
+  overlays.set({ announcement: { id, text, host: host().id } });
+  requestAnimationFrame(() => setTimeout(() => { reported = id; }, REPORTING_MS));
+}
+
+/**
+ * Text left in a covered region is announced again when the dialog above it closes, so the region is emptied.
+ * Text that was covered before the browser reported it is said again when the new top region is in place.
+ */
+function coverAnnouncement() {
+  const { id, text } = overlays.get().announcement;
+  overlays.set({ announcement: SILENCE });
+  if (text && id !== reported) setTimeout(announce, REPORTING_MS, text);
+}
