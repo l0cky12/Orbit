@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { launch } from "./browser.mjs";
 
 function helpers(tab, url) {
@@ -62,7 +63,8 @@ export function suite(page) {
       }
       await browser.close();
     }
-    await Promise.all(Array.from({ length: 8 }, worker));
+    const browserCount = Math.min(8, availableParallelism());
+    await Promise.all(Array.from({ length: browserCount }, worker));
     for (const failure of failures) console.log(`FAIL ${failure}`);
     console.log(`${total - failures.length} of ${total} checks passed`);
     if (failures.length) process.exitCode = 1;

@@ -11,16 +11,23 @@ function findChromium() {
   return join(cache, builds.at(-1), "chrome-headless-shell-linux64/chrome-headless-shell");
 }
 
+const animationsDone = (selector) => `(async () => {
+  const running = [];
+  for (let el = document.querySelector(${JSON.stringify(selector)}); el; el = el.parentElement)
+    running.push(...el.getAnimations().filter((a) => a.playState === "running" && a.effect.getComputedTiming().endTime < Infinity));
+  await Promise.allSettled(running.map((a) => a.finished));
+})()`;
+
 export async function launch() {
   const profile = mkdtempSync(join(tmpdir(), "orbit-chromium-"));
-  const child = spawn(findChromium(), ["--no-sandbox", "--hide-scrollbars", "--font-render-hinting=none", "--remote-debugging-pipe", "--host-resolver-rules=MAP orbit.test 127.0.0.1", `--user-data-dir=${profile}`], {
+  const child = spawn(findChromium(), ["--headless", "--no-sandbox", "--hide-scrollbars", "--font-render-hinting=none", "--remote-debugging-pipe", "--host-resolver-rules=MAP orbit.test 127.0.0.1", `--user-data-dir=${profile}`], {
     stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
   });
   const waiting = new Map();
   const listeners = new Set();
   let serial = 0;
   let buffer = "";
-  const gone = new Promise((resolve) => child.once("exit", resolve));
+  const gone = new Promise((resolve) => child.once("close", resolve));
   gone.then(() => {
     for (const { reject } of waiting.values()) reject(new Error("Chromium exited"));
     waiting.clear();
@@ -92,6 +99,7 @@ export async function launch() {
         await call("Input.dispatchMouseEvent", { type, x, y, button, clickCount: type === "mouseMoved" ? 0 : 1 });
       },
       async click(selector, button = "left") {
+        await evaluate(animationsDone(selector));
         const point = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({ block: "nearest" }); const b = el.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
         if (!point) throw new Error(`Nothing matches ${selector}`);
         await this.mouse("mouseMoved", ...point);
