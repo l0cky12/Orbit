@@ -105,10 +105,17 @@ Orbit saves each change at once.
 Opening Orbit saves nothing until something changes.
 Each document has a version number.
 `core/saved.ts` and `ui/state.ts` check every field when a document is read.
-If a document cannot be read, the app moves it to a key that ends in `.unreadable`, opens the sample data, and shows a notice.
-If there is no room for that copy, the app leaves the document in place and saves nothing over it.
+If a document cannot be read, the app copies it to a key that ends in `.unreadable`, opens the sample data, and shows a notice.
+If that key is taken, the app adds a number, such as `.unreadable-2`, so an earlier copy is never replaced.
+If there is no room for the copy, the app leaves the document in place and saves nothing over it.
 
-No reply survives a reload.
+While `orbit.world` cannot be saved, the app does not save `orbit.interface` either.
+Otherwise a full storage could keep the emptied message field and lose the message that was sent from it.
+
+New Bots, messages, and routines get an ID from a number that starts at the current time.
+The number is not saved, so damaged data cannot make the app use an ID twice.
+
+A reply that is still being written does not continue after a reload.
 A task that was running is shown as stopped, and an approval that was being processed is open again.
 
 Two windows with the same storage overwrite each other, and the last change wins.
@@ -154,7 +161,7 @@ The edge distance is the pass condition, because the text and the artwork differ
 Three scripts need no private files:
 
 - `interact.mjs` runs 64 interaction checks against the prototype, or against the page in `ORBIT_PAGE`.
-- `saving.mjs` runs 59 checks for saving, loading, and Bot editing against the React app. It serves the page on `127.0.0.1` with a random port while it runs.
+- `saving.mjs` runs 63 checks for saving, loading, and Bot editing against the React app. It serves the page on `127.0.0.1` with a random port while it runs.
 - `parity.mjs` puts the prototype and the React app in the same 116 states, and compares the markup, the position of each element, and every pixel.
 
 `checks.mjs` holds what the first two share.

@@ -4,10 +4,10 @@ export type StorageTrouble = "unreadable" | "unsaved";
 
 export interface SavedDocument<T> {
   read(): T | null;
-  write(value: T): void;
+  write(value: T): boolean;
 }
 
-export const nowhere: SavedDocument<never> = { read: () => null, write() {} };
+export const nowhere: SavedDocument<never> = { read: () => null, write: () => true };
 
 export function openDocument<T>({ key, version, parse, onTrouble }: {
   key: string;
@@ -27,6 +27,12 @@ export function openDocument<T>({ key, version, parse, onTrouble }: {
     }
   };
 
+  const freeCopyName = () => {
+    let name = `${key}.unreadable`;
+    for (let n = 2; localStorage.getItem(name) !== null; n++) name = `${key}.unreadable-${n}`;
+    return name;
+  };
+
   let originalKept = false;
 
   return {
@@ -44,7 +50,7 @@ export function openDocument<T>({ key, version, parse, onTrouble }: {
         return parse(saved.value, key);
       } catch (error) {
         console.warn("Orbit found saved data that it cannot read.", error);
-        if (store(`${key}.unreadable`, raw)) {
+        if (store(freeCopyName(), raw)) {
           localStorage.removeItem(key);
           onTrouble("unreadable");
         } else {
@@ -53,8 +59,6 @@ export function openDocument<T>({ key, version, parse, onTrouble }: {
         return null;
       }
     },
-    write(value) {
-      if (!originalKept) store(key, JSON.stringify({ version, value }));
-    },
+    write: (value) => !originalKept && store(key, JSON.stringify({ version, value })),
   };
 }

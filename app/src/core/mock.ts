@@ -59,7 +59,7 @@ const pause = (ms: number, signal: AbortSignal) =>
 export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>; delay: number }): Mock {
   let world = EMPTY;
   let loaded = false;
-  let serial = 0;
+  let serial = Date.now();
   let viewing = "";
   let view: World = { ...EMPTY, conversations: {}, phase: "loading" };
   let opened: ReadonlySet<string> = new Set();
@@ -88,7 +88,7 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
 
   const save = () => {
     const { bots, conversations, library, apps } = world;
-    saved.write({ bots, conversations, library, apps, serial });
+    saved.write({ bots, conversations, library, apps });
   };
 
   const update = (patch: Partial<MockWorld>) => {
@@ -207,21 +207,15 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
     void run(ref.botId, replyToAnswer(words.map(String)));
   }
 
-  const startWith = ({ bots, conversations, library, apps }: Omit<MockWorld, "status">, from: number) => {
+  const startWith = ({ bots, conversations, library, apps }: SavedWorld) => {
     for (const id of runs.keys()) interrupt(id);
     stamped.clear();
-    serial = from;
     loaded = true;
     world = {
       bots, library, apps, status: {},
       conversations: Object.fromEntries(bots.map(({ id }) => [id, settled(conversations[id] ?? [])])),
     };
     publish();
-  };
-
-  const startWithSample = () => {
-    const first = sample();
-    startWith(first, Object.values(first.conversations).flat().length);
   };
 
   return {
@@ -236,9 +230,7 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
     /* Loading saves nothing. A browser can fail to show what it holds, and the sample must not replace that. */
     async load() {
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-      const found = saved.read();
-      if (found) startWith(found, found.serial);
-      else startWithSample();
+      startWith(saved.read() ?? sample());
     },
     open(botId) {
       viewing = botId;
@@ -249,7 +241,7 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
       }, delay);
     },
     reset() {
-      startWithSample();
+      startWith(sample());
       save();
     },
 

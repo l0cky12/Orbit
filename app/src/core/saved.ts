@@ -11,7 +11,6 @@ export interface SavedWorld {
   readonly conversations: Readonly<Record<string, readonly Item[]>>;
   readonly library: Readonly<Record<string, readonly LibraryItem[]>>;
   readonly apps: readonly App[];
-  readonly serial: number;
 }
 
 const isIcon = (name: string): name is IconName => Object.hasOwn(paths, name);
@@ -91,7 +90,6 @@ const world = object<SavedWorld>(
     conversations: record(list(item)),
     library: record(list(libraryItem)),
     apps: list(object<App>({ name: text, icon, note: text, on: flag }, {})),
-    serial: number,
   },
   {},
 );

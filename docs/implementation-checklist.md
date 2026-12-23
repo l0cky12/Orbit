@@ -130,7 +130,7 @@ It needs Node, Python with Pillow and NumPy, a headless Chromium, the private ca
 - [x] Search, settings, menus, dialogs, and shortcuts
 - [x] Mock data and all settings that survive a restart
 - [x] Comparison scenes and interaction checks against the new page
-- [ ] Code review by GPT Sol
+- [x] Code review by GPT Sol
 - [ ] Approval
 
 ### Check results
@@ -139,7 +139,7 @@ It needs Node, Python with Pillow and NumPy, a headless Chromium, the private ca
 | --- | --- |
 | Interaction checks on the React app | 64 of 64 |
 | Interaction checks on the prototype | 64 of 64 |
-| Checks for saving, loading, and Bot editing | 59 of 59 |
+| Checks for saving, loading, and Bot editing | 63 of 63 |
 | Comparison scenes within 4 pixels | 18 of 18 |
 
 Every scene has the same share of differing pixels, the same edge offsets, and the same region shifts as in the table for milestone 1.
@@ -154,8 +154,10 @@ The message field also carries its text in the markup, which is not visible.
 - Messages, reactions, answers, approvals, and edited drafts
 - Routines, the Library, and connected apps
 - Unsent text for each Bot
-- Theme, accent, panes, tab, sort order, the selected Bot, and every setting
+- Theme, accent, tab, sort order, the selected Bot, and every setting
+- The width of the sidebar, and whether the details pane of a wide window is open
 
+In a narrow window, a side pane that covers the conversation is closed after a reload.
 A task that was running is shown as stopped after a reload.
 **Settings**, **Account**, **Sample data** puts the sample back.
 

@@ -18,11 +18,10 @@ export function createBot(look: Look) {
 
 export function deleteBot(botId: string) {
   const { [botId]: _draft, ...drafts } = view.get().drafts;
-  const wasOpen = currentBot()?.id === botId;
+  const next = core.snapshot().bots.find((bot) => bot.id !== botId);
+  if (next && currentBot()?.id === botId) selectBot(next.id);
   core.deleteBot(botId);
   view.set({ drafts, hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
-  const next = currentBot();
-  if (wasOpen && next) selectBot(next.id);
 }
 
 export function resetToSample() {
@@ -37,8 +36,8 @@ export function sendMessage(text: string) {
   const bot = currentBot();
   if (!bot || !text.trim() || core.snapshot().conversations[bot.id]?.phase !== "ready") return;
   const { replyTo } = view.get();
-  view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
   core.send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
+  view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
 }
 
 export const focusComposer = () => document.getElementById("composer-input")?.focus();

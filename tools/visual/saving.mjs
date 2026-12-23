@@ -384,6 +384,60 @@ check("unreadable data stays where it is when there is no room for a copy", asyn
   await t.see("#sidebar", "Marla");
   equal(await stored(t, "orbit.world"), "{nope", "old data");
 });
+const FULL = `{
+  const setItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) {
+    if (key === "orbit.world" && !window.hasRoom) throw new DOMException("full", "QuotaExceededError");
+    setItem.call(this, key, value);
+  };
+}`;
+check("a message that could not be saved is still in the composer after a reload", async (t) => {
+  await t.click("#composer-input");
+  await t.type("Hello there");
+  await t.until(`localStorage.getItem("orbit.interface")?.includes("Hello there")`);
+  await t.evaluate(FULL);
+  await t.key("Enter");
+  await t.until(`document.getElementById("composer-input").value === ""`);
+  await seesToast(t, "Changes are not being saved in this window");
+  await reload(t);
+  equal(await composer(t), "Hello there", "draft");
+});
+check("the interface is saved as well when there is room again", async (t) => {
+  await t.evaluate(FULL);
+  await rename(t, "Marla");
+  await seesToast(t, "Changes are not being saved in this window");
+  await t.key("b", { ctrl: true });
+  await t.see("#app.is-compact", "");
+  await t.evaluate("window.hasRoom = true");
+  await rename(t, "Marnie");
+  await reload(t);
+  await t.see(".hero-name", "Marnie");
+  equal(await has(t, "#app.is-compact"), true, "compact list");
+});
+check("a second unreadable save does not replace the copy of the first", async (t) => {
+  for (const raw of ["{first", "{second", "{third"]) {
+    await plant(t, { "orbit.world": raw });
+    await reload(t);
+    await seesToast(t, "Saved data could not be read");
+  }
+  equal(await t.evaluate("Object.values(localStorage).sort()"), ["{first", "{second", "{third"], "copies");
+});
+check("a new Bot does not take over the draft of a Bot that was lost", async (t) => {
+  const create = async (name) => {
+    await t.act("create-bot");
+    await fill(t, "name", name);
+    await submit(t);
+    await t.see(".hero-name", name);
+  };
+  await create("Beacon");
+  await t.click("#composer-input");
+  await t.type("For Beacon only");
+  await t.until(`localStorage.getItem("orbit.interface")?.includes("For Beacon only")`);
+  await plant(t, { "orbit.world": "{nope" });
+  await reload(t);
+  await create("Lantern");
+  equal(await composer(t), "", "draft of the new Bot");
+});
 check("opening Orbit and looking around saves nothing", async (t) => {
   await t.key("f", { ctrl: true });
   await t.key("Escape");
@@ -578,13 +632,19 @@ check("a Bot can be deleted while it answers", async (t) => {
   equal(await t.evaluate(`document.querySelectorAll('#sidebar [data-bot="marlow"]').length`), 0, "deleted Bot");
 });
 check("a Bot that answers in the background marks itself unread", async (t) => {
+  const unread = `document.querySelector('#sidebar [data-bot="marlow"] .unread')`;
+  await t.select_bot("tally");
+  await t.select_bot("marlow");
+  await t.until(`!${unread}`);
   await t.send("Hello there");
   await t.select_bot("tally");
-  await t.until(`document.querySelector('#sidebar [data-bot="marlow"] .unread')`, 6000);
+  equal(await t.evaluate(`Boolean(${unread})`), false, "unread before the reply");
+  await t.until(unread, 6000);
   await reload(t);
-  await t.until(`document.querySelector('#sidebar [data-bot="marlow"] .unread')`);
+  await t.until(unread);
   await t.select_bot("marlow");
-  await t.until(`!document.querySelector('#sidebar [data-bot="marlow"] .unread')`);
+  await t.until(`!${unread}`);
+  equal(await t.evaluate(`Orbit.messages().at(-1).from`), "bot", "sender of the last message");
 });
 check("avatars keep moving while other things change", async (t) => {
   await t.evaluate(`document.querySelectorAll("#sidebar .avatar").forEach((el) => (el.wasHere = true))`);

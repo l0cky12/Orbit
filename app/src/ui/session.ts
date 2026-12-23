@@ -27,7 +27,18 @@ const savedView = params.frozen
   ? nowhere
   : openDocument<SavedView>({ key: "orbit.interface", version: 1, parse: parseView, onTrouble });
 
-export const core = createMock({ saved: savedWorld, delay: params.slow });
+let worldIsSaved = true;
+export const core = createMock({
+  saved: {
+    read: savedWorld.read,
+    write(world) {
+      worldIsSaved = savedWorld.write(world);
+      saveView();
+      return worldIsSaved;
+    },
+  },
+  delay: params.slow,
+});
 
 const saved = savedView.read() ?? firstView;
 export const view = createStore<View>({
@@ -38,13 +49,12 @@ export const view = createStore<View>({
 });
 
 let lastSaved = JSON.stringify(savedPart(view.get()));
-view.subscribe(() => {
+function saveView() {
   const part = savedPart(view.get());
   const content = JSON.stringify(part);
-  if (content === lastSaved) return;
-  lastSaved = content;
-  savedView.write(part);
-});
+  if (worldIsSaved && content !== lastSaved && savedView.write(part)) lastSaved = content;
+}
+view.subscribe(saveView);
 
 function watchMedia(query: string) {
   const list = matchMedia(query);
