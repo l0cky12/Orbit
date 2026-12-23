@@ -22,7 +22,7 @@ export type SessionView = {
 };
 export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session';
 export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call';
-export type StopResult = 'stopped' | 'not_running' | 'unknown_session';
+export type StopResult = 'stopped' | 'not_running';
 
 type Run = { controller: AbortController; done: Promise<void> };
 
@@ -52,6 +52,10 @@ function withUniqueCallIds(events: AgentEvent[], content: AssistantBlock[]): Ass
     taken.add(id);
     return { ...block, id };
   });
+}
+
+function finishCall(turnId: string, call: Call, status: ToolStatus, output: string): EventBody[] {
+  return [{ kind: 'tool_result', turnId, callId: call.callId, status, output }];
 }
 
 async function untilAborted<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
@@ -101,9 +105,7 @@ export class Engine {
 
   async stopTurn(sessionId: string, turnId?: string): Promise<StopResult> {
     const result = this.#log.transaction((): StopResult => {
-      const events = this.#log.read(sessionId);
-      if (events.length === 0) return 'unknown_session';
-      const { turn } = fold(events);
+      const { turn } = fold(this.#log.read(sessionId));
       if (!turn || (turnId !== undefined && turnId !== turn.turnId)) return 'not_running';
       this.#log.append(sessionId, [
         ...turn.calls
@@ -200,7 +202,8 @@ export class Engine {
         const state = fold(events);
         const step = this.#nextStep(state);
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;
-        await this.#perform(sessionId, state.turn.turnId, events, step, signal);
+        const bodies = await this.#perform(sessionId, state.turn.turnId, events, step, signal);
+        if (!signal.aborted) this.#log.append(sessionId, bodies);
       }
     } catch (error) {
       this.#logger.error('session stopped; it resumes when the daemon restarts', { sessionId, error: errorMessage(error) });
@@ -209,21 +212,21 @@ export class Engine {
     if (signal.aborted) this.#kick(sessionId);
   }
 
-  async #perform(sessionId: string, turnId: string, events: AgentEvent[], step: Exclude<Step, { kind: 'idle' | 'wait_for_approval' }>, signal: AbortSignal): Promise<void> {
+  async #perform(sessionId: string, turnId: string, events: AgentEvent[], step: Exclude<Step, { kind: 'idle' | 'wait_for_approval' }>, signal: AbortSignal): Promise<EventBody[]> {
     switch (step.kind) {
       case 'start_segment':
-        return this.#withModel(sessionId, turnId, signal, () => this.#startSegment(events, step.summarizeThrough, signal));
+        return this.#withModel(turnId, signal, () => this.#startSegment(events, step.summarizeThrough, signal));
       case 'call_model':
-        return this.#withModel(sessionId, turnId, signal, async () => {
+        return this.#withModel(turnId, signal, async () => {
           const reply = await this.#provider.complete({ ...buildConversation(events), allowTools: true }, signal);
           return this.#recordReply(events, turnId, reply);
         });
       case 'stop_at_limit':
-        return this.#log.append(sessionId, [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }]);
+        return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
       case 'record_denial':
-        return this.#finishCall(sessionId, turnId, step.call, 'denied', `The user denied this call.${step.note ? ` They said: ${step.note}` : ''}`);
+        return finishCall(turnId, step.call, 'denied', `The user denied this call.${step.note ? ` They said: ${step.note}` : ''}`);
       case 'record_interruption':
-        return this.#finishCall(sessionId, turnId, step.call, 'interrupted', INTERRUPTED);
+        return finishCall(turnId, step.call, 'interrupted', INTERRUPTED);
       case 'run_tool':
         return this.#runTool(sessionId, turnId, step.call, signal);
       default:
@@ -231,24 +234,20 @@ export class Engine {
     }
   }
 
-  async #withModel(sessionId: string, turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>): Promise<void> {
-    let bodies: EventBody[];
+  async #withModel(turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>): Promise<EventBody[]> {
     try {
-      bodies = await untilAborted(signal, work());
+      return await untilAborted(signal, work());
     } catch (error) {
-      if (signal.aborted) return;
-      bodies = [
+      return [
         ...(error instanceof RequestRejected ? [{ kind: 'request_rejected' as const, turnId }] : []),
         { kind: 'turn_ended', turnId, status: 'failed', reason: `model call failed: ${errorMessage(error)}` },
       ];
     }
-    if (!signal.aborted) this.#log.append(sessionId, bodies);
   }
 
   async #startSegment(events: AgentEvent[], summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
     const summary = summarizeThrough === null ? null : { text: await this.#summarize(events, summarizeThrough, signal), through: summarizeThrough };
     const tools = await this.#tools.specs();
-    signal.throwIfAborted();
     const memories = this.#memory.list();
     return [
       {
@@ -321,10 +320,10 @@ export class Engine {
     }
   }
 
-  async #runTool(sessionId: string, turnId: string, call: Call, signal: AbortSignal): Promise<void> {
+  async #runTool(sessionId: string, turnId: string, call: Call, signal: AbortSignal): Promise<EventBody[]> {
     const tool = this.#tools.find(call.tool);
     if (call.access === 'safe' && tool?.access === 'needs_approval') {
-      return call.started ? this.#finishCall(sessionId, turnId, call, 'interrupted', INTERRUPTED) : this.#finishCall(sessionId, turnId, call, 'error', NOW_NEEDS_APPROVAL);
+      return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'error', NOW_NEEDS_APPROVAL);
     }
     if (!call.started) this.#log.append(sessionId, [{ kind: 'tool_started', turnId, callId: call.callId }]);
     let result: ToolOutput;
@@ -334,10 +333,6 @@ export class Engine {
     } catch (error) {
       result = { status: 'error', output: renderText(errorMessage(error), this.#limits.outputLimitBytes, this.#secrets) };
     }
-    if (!signal.aborted) this.#finishCall(sessionId, turnId, call, result.status, result.output);
-  }
-
-  #finishCall(sessionId: string, turnId: string, call: Call, status: ToolStatus, output: string): void {
-    this.#log.append(sessionId, [{ kind: 'tool_result', turnId, callId: call.callId, status, output }]);
+    return finishCall(turnId, call, result.status, result.output);
   }
 }

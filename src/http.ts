@@ -101,9 +101,7 @@ function routes({ engine, log, cron, memory }: ApiDeps): Route[] {
       '/v1/sessions/:id/stop',
       async (request) => {
         const { turnId } = await request.body(StopTurn);
-        const result = await engine.stopTurn(param(request, 'id'), turnId);
-        if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
-        return ok({ result });
+        return ok({ result: await engine.stopTurn(session(request).id, turnId) });
       },
     ],
     [

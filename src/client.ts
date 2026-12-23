@@ -23,8 +23,8 @@ export class ApiClient {
     return (await response.json()) as T;
   }
 
-  async stopTurn(sessionId: string, turnId?: string): Promise<Exclude<StopResult, 'unknown_session'>> {
-    const { result } = await this.call<{ result: Exclude<StopResult, 'unknown_session'> }>('POST', `/v1/sessions/${encodeURIComponent(sessionId)}/stop`, { turnId });
+  async stopTurn(sessionId: string, turnId?: string): Promise<StopResult> {
+    const { result } = await this.call<{ result: StopResult }>('POST', `/v1/sessions/${encodeURIComponent(sessionId)}/stop`, { turnId });
     return result;
   }
 

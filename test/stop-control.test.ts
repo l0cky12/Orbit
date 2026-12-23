@@ -8,30 +8,21 @@ import { call, everythingServer, makeHome, onFileFinished, processesNaming, Sess
 
 class StallingProvider extends FakeProvider {
   stalled = false;
-  readonly #ignoresAbort: boolean;
   release = () => {};
 
-  constructor({ ignoresAbort = false } = {}) {
-    super();
-    this.#ignoresAbort = ignoresAbort;
-  }
-
   override async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
-    if (!this.stalled) {
-      this.stalled = true;
-      await new Promise<void>((resolve, reject) => {
-        this.release = resolve;
-        if (!this.#ignoresAbort) signal.addEventListener('abort', () => reject(new Error('aborted')));
-      });
-      return super.complete(request, new AbortController().signal);
-    }
-    return super.complete(request, signal);
+    if (this.stalled) return super.complete(request, signal);
+    this.stalled = true;
+    await new Promise<void>((resolve) => {
+      this.release = resolve;
+    });
+    return super.complete(request, new AbortController().signal);
   }
 }
 
 const kinds = (events: AgentEvent[]) => events.map((event) => event.kind);
 const endings = (events: AgentEvent[]) => events.flatMap((event) => (event.kind === 'turn_ended' ? [event.status] : []));
-const orphansOf = (nap: string) => until('the command to be gone', () => processesNaming(nap).length === 0);
+const commandGone = (nap: string) => until('the command to be gone', () => processesNaming(nap).length === 0);
 
 function record(api: ApiClient, sessionId: string | null, after = 0): AgentEvent[] {
   const events: AgentEvent[] = [];
@@ -82,7 +73,7 @@ describe.concurrent('stopping a turn', () => {
   });
 
   it('does not wait for a model call that ignores the stop, and drops its late reply', async ({ expect }) => {
-    const provider = new StallingProvider({ ignoresAbort: true });
+    const provider = new StallingProvider();
     const { api } = await startInProcess(makeHome(), provider);
     const session = await Session.create(api);
     await session.post(call('list_files', {}));
@@ -108,7 +99,7 @@ describe.concurrent('stopping a turn', () => {
 
     expect(await api.stopTurn(session.id)).toBe('stopped');
 
-    await orphansOf(nap);
+    await commandGone(nap);
     expect(await session.results()).toEqual([{ status: 'cancelled', output: expect.stringContaining('may have partly taken effect') }]);
     expect(await session.view()).toMatchObject({ status: 'idle', approvals: [], lastTurn: { status: 'cancelled' } });
     expect(home.read('later.txt')).toBeNull();
@@ -124,12 +115,12 @@ describe.concurrent('stopping a turn', () => {
     const [stoppedNap, otherNap] = [await startNap(stopped), await startNap(other)];
 
     await api.stopTurn(stopped.id);
-    await orphansOf(stoppedNap);
+    await commandGone(stoppedNap);
 
     expect(processesNaming(otherNap)).not.toEqual([]);
     expect((await other.view()).status).toBe('running');
     await api.stopTurn(other.id);
-    await orphansOf(otherNap);
+    await commandGone(otherNap);
   });
 
   it('runs a message posted while the stopped command is still ending', async ({ expect }) => {
@@ -137,13 +128,12 @@ describe.concurrent('stopping a turn', () => {
     const session = await Session.create(api);
     const nap = await startNap(session);
     const stopping = api.stopTurn(session.id);
-    const postOnceAccepted = (): Promise<unknown> => session.post('hello').catch(postOnceAccepted);
-    await postOnceAccepted();
+    await until('the post to be accepted', () => session.post('hello').catch(() => null));
     await stopping;
 
     expect(await session.settled()).toMatchObject({ lastTurn: { status: 'completed' } });
     expect(endings(await session.events())).toEqual(['cancelled', 'completed']);
-    await orphansOf(nap);
+    await commandGone(nap);
   });
 
   it('leaves the session alone when there is nothing to stop', async ({ expect }) => {
@@ -265,7 +255,7 @@ describe.concurrent('a stopped turn and the event log', () => {
     await crashing.exited;
 
     const { api } = await spawnDaemon(home);
-    await orphansOf(nap);
+    await commandGone(nap);
     const again = new Session(api, session.id);
     await again.settled();
     expect((await again.results()).map((result) => result.status)).toEqual(results);
