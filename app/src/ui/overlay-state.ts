@@ -142,5 +142,5 @@ declare global {
 /** Chromium drops what is announced before the page is first drawn. */
 const drawn = new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
-/** Text in a live region goes unheard while a dialog covers it. */
-export const announce = (text: string) => void drawn.then(() => document.ariaNotify?.(text));
+/** Text in a live region goes unheard while a dialog covers it. The timer lets React put the change on the page first. */
+export const announce = (text: string) => void drawn.then(() => setTimeout(() => document.ariaNotify?.(text)));

@@ -628,9 +628,12 @@ for (const [action, outcome] of Object.entries({ allow: "Allowed", deny: "Denied
 }
 check("pictures are announced once, when they can be opened", async (t) => {
   await record(t);
+  await t.evaluate(`(() => {
+    const notify = document.ariaNotify;
+    document.ariaNotify = (text) => notify(document.querySelector(".image-tile.is-pending") ? "too early: " + text : text);
+  })()`);
   await t.send("Draw a poster");
   await t.until(`document.querySelector(".image-tile.is-pending")`, 6000);
-  equal(await t.evaluate("window.announced"), [], "announcements before the pictures are ready");
   await t.until(`!document.querySelector(".image-tile.is-pending")`, 6000);
   await t.gone(".status");
   const reply = await t.evaluate("Orbit.messages().at(-1).md.replaceAll('*', '')");
