@@ -18,6 +18,7 @@ const STDIO_CONNECT_TIMEOUT_MS = 30_000;
 const HTTP_CONNECT_TIMEOUT_MS = 15_000;
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
 const RENEW_BEFORE_MS = 60_000;
+const ERROR_CODE = /^[a-z_]{1,40}$/;
 const MAX_ERROR_LENGTH = 500;
 const LOGIN_EXPIRED = 'the sign-in took too long; start it again';
 const LOGIN_REPLACED = 'this sign-in was replaced or cancelled';
@@ -48,6 +49,11 @@ function withHeader(init: RequestInit | undefined, name: string, value: string):
   const headers = new Headers(init?.headers);
   headers.set(name, value);
   return { ...init, headers };
+}
+
+function withTimeLimit(init: RequestInit): RequestInit {
+  const limit = AbortSignal.timeout(CALL_TIMEOUT_MS);
+  return { ...init, signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit };
 }
 
 const signInOf = (name: string) => `${name} sign-in`;
@@ -168,7 +174,7 @@ export class Connectors {
     try {
       if (Date.now() > login.expiresAt) throw new Error(LOGIN_EXPIRED);
       const code = answer.get('code');
-      if (!code) throw new Error(`the server refused the sign-in: ${answer.get('error_description') ?? answer.get('error') ?? 'it sent no code'}`);
+      if (!code) throw new Error(`the server refused the sign-in: ${ERROR_CODE.exec(answer.get('error') ?? '')?.[0] ?? 'it sent no code'}`);
       if (code.length >= MIN_SECRET_LENGTH) this.#hide(signInOf(name), [code]);
       const grant = await pending.finish(code);
       if (this.#logins.get(name) !== login) throw new Error(LOGIN_REPLACED);
@@ -284,7 +290,7 @@ export class Connectors {
     };
     const transport = new StreamableHTTPClientTransport(new URL(url), {
       fetch: (input, init) =>
-        send(input, init).catch((error: unknown) => {
+        send(input, init?.method === 'POST' ? withTimeLimit(init) : init).catch((error: unknown) => {
           if (error instanceof SignInNeeded) this.#fail(live, error);
           throw error;
         }),

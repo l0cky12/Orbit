@@ -20,6 +20,9 @@ A crash can leave a call that started and has no result. What happens next depen
 
 The daemon cannot know whether an interrupted call took effect. It reports that instead of guessing.
 
+A remote MCP server can end its session at any time. The daemon reads the tool list again just before an approved call, so it finds a lost session before it sends the call.
+If the server answers the approved call itself with a 404, the daemon returns the error and does not send the call again.
+
 A turn that waits for approval still waits after a restart. A decision counts once, and a second, different decision gets an error.
 
 ## Approval happens outside the conversation

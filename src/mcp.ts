@@ -131,12 +131,17 @@ export class McpServers {
       access: isSafe ? 'safe' : 'needs_approval',
       approvalReason: `calls ${toolName} on the MCP server ${serverName}`,
       check: (input) => void Arguments.parse(input),
-      run: (input, { signal }) =>
-        this.#withConnection(entry, async (connection) => {
+      run: (input, { signal }) => {
+        let sent = false;
+        const work = async (connection: Connection): Promise<ToolOutput> => {
+          if (!isSafe && connection.client.transport?.sessionId !== undefined) connection.listing = null;
           const { outputSchemas } = await beforeDeadline(entry.server.connectTimeoutMs, entry.closing.signal, (ready) => this.#currentListing(entry, connection, ready));
           if (isSafe && !entry.server.isSafe(toolName)) return { status: 'error', output: NO_LONGER_SAFE };
+          sent = true;
           return this.#call(entry, connection.client, toolName, outputSchemas.get(toolName), Arguments.parse(input), signal);
-        }),
+        };
+        return this.#withConnection(entry, work, () => isSafe || !sent);
+      },
     };
   }
 
@@ -181,7 +186,7 @@ export class McpServers {
     return { status: 'ok', output: this.#render(reply) };
   }
 
-  async #withConnection<T>(entry: Entry, work: (connection: Connection) => Promise<T>): Promise<T> {
+  async #withConnection<T>(entry: Entry, work: (connection: Connection) => Promise<T>, mayRepeat = () => true): Promise<T> {
     const connecting = this.#connect(entry);
     const connection = await connecting;
     try {
@@ -190,7 +195,7 @@ export class McpServers {
       connection.listing = null;
       if (error instanceof TypeError) entry.server.failed?.(error);
       const sessionLost = error instanceof StreamableHTTPError && error.code === 404 && connection.client.transport?.sessionId !== undefined;
-      if (!sessionLost) throw error;
+      if (!sessionLost || !mayRepeat()) throw error;
       if (entry.connecting === connecting) entry.connecting = null;
       delete connection.client.onclose;
       await connection.client.close();

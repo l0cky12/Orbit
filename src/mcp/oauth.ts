@@ -23,11 +23,11 @@ function fetchFor(serverUrl: string): FetchLike {
   };
 }
 
-async function withoutBody<T>(request: Promise<T>): Promise<T> {
+async function withoutServerText<T>(request: Promise<T>): Promise<T> {
   try {
     return await request;
   } catch (error) {
-    if (error instanceof OAuthError) error.message = error.message.replace(/Invalid OAuth error response: .*/s, 'the sign-in server gave no reason') || error.errorCode;
+    if (error instanceof OAuthError) error.message = `the sign-in server answered ${/^HTTP \d{3}(?=:)/.exec(error.message)?.[0] ?? error.errorCode}`;
     throw error;
   }
 }
@@ -51,7 +51,7 @@ export async function refreshGrant(serverUrl: string, { client, tokens, discover
   });
   try {
     const grant: Grant = { client, discovery };
-    setTokens(grant, await withoutBody(request), hide);
+    setTokens(grant, await withoutServerText(request), hide);
     return grant;
   } catch (error) {
     if (REFUSALS.some((refusal) => error instanceof refusal)) throw new SignInNeeded('the server no longer accepts this sign-in; sign in again');
@@ -101,7 +101,7 @@ export async function beginLogin(serverUrl: string, saved: OAuth, redirectUrl: s
       throw new Error('the server refused the sign-in; check the client ID and secret, then try again');
     },
   };
-  await withoutBody(auth(provider, options));
+  await withoutServerText(auth(provider, options));
   if (!page || !isPrivateUrl(page)) throw new Error('the server gave no https address to sign in at');
   for (const [name, value] of Object.entries(saved.authorizeParams)) page.searchParams.set(name, value);
 
@@ -109,7 +109,7 @@ export async function beginLogin(serverUrl: string, saved: OAuth, redirectUrl: s
     url: page.href,
     state,
     async finish(code) {
-      await withoutBody(auth(provider, { ...options, authorizationCode: code }));
+      await withoutServerText(auth(provider, { ...options, authorizationCode: code }));
       return grant;
     },
   };

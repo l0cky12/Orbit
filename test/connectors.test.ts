@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { describe, it } from 'vitest';
+import { describe, it, onTestFinished, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import type { Config } from '../src/config.js';
 import { McpServers } from '../src/mcp.js';
@@ -136,8 +136,20 @@ describe.concurrent('connecting', () => {
     expect(await session.results()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
   });
 
-  it('does not repeat a call that a server without sessions answers with 404', async ({ expect }) => {
-    const mock = await MockHttpMcp.start({ sessions: false });
+  it('ends a request that the remote server never answers', async ({ expect }) => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(Math.min(ms, 1_000)));
+    onTestFinished(() => spy.mockRestore());
+    const mock = await MockHttpMcp.start({ silentOn: 'tools/list' });
+    const { api } = await startInProcess(makeHome());
+    await api.call('POST', '/v1/connectors', { name: 'notes', server: { type: 'http', url: mock.url } });
+    await until('the request to arrive', () => mock.unanswered === 1);
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'error', toolCount: null });
+    await until('the request to end', () => mock.unanswered === 0);
+  });
+
+  it.for([true, false])('does not repeat an approved call that the server answers with 404 (sessions: %s)', async (sessions, { expect }) => {
+    const mock = await MockHttpMcp.start({ sessions });
     const { api } = await startInProcess(makeHome());
     await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
     mock.callStatus = 404;
@@ -681,6 +693,21 @@ describe.concurrent('secrets', () => {
     expect(result?.output).not.toContain(mock.issued[0]);
   });
 
+  it.for([
+    ['access_denied', 'access_denied'],
+    [STRAY_TOKEN, 'it sent no code'],
+  ] as const)('shows only the error code of a refused sign-in (%s)', async ([error, shown], { expect }) => {
+    const { api } = await startWithOAuth();
+    const back = new URL(await callbackOf(await login(api, 'notes')));
+    back.searchParams.delete('code');
+    back.searchParams.set('error', error);
+    back.searchParams.set('error_description', STRAY_TOKEN);
+    const page = await (await fetch(back)).text();
+    const view = await settled(api, 'notes');
+    expect(view.login).toMatchObject({ state: 'failed', error: `the server refused the sign-in: ${shown}` });
+    expect(JSON.stringify([page, view])).not.toContain(STRAY_TOKEN);
+  });
+
   it('does not show what a sign-in server sends back with an error', async ({ expect }) => {
     const { mock, api } = await startWithOAuth({ tokenEcho: true });
     const page = await fetch(await callbackOf(await login(api, 'notes')));
@@ -692,7 +719,7 @@ describe.concurrent('secrets', () => {
     }
   });
 
-  it.for(['garbled', 'garbled error'] as const)('does not quote a renewal answer that it cannot read (%s)', async (refresh, { expect }) => {
+  it.for(['garbled', 'garbled error', 'described error'] as const)('does not quote what the server says when a renewal fails (%s)', async (refresh, { expect }) => {
     const { mock, api } = await startWithOAuth();
     await signIn(api, 'notes');
     const session = await Session.create(api);
@@ -701,7 +728,7 @@ describe.concurrent('secrets', () => {
     await session.send(call('mcp__notes__write_note', {}));
     await session.approveAll();
     const [result] = await session.results();
-    expect(result).toEqual({ status: 'error', output: expect.stringMatching(/not JSON|gave no reason/) });
+    expect(result).toEqual({ status: 'error', output: expect.stringMatching(/not JSON|HTTP 502|invalid_request/) });
     expect(JSON.stringify([result, await overview(api)])).not.toContain(STRAY_TOKEN.slice(0, 5));
   });
 

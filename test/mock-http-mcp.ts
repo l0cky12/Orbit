@@ -27,7 +27,7 @@ export class MockHttpMcp {
   wanted: { header: string; value: string } | 'oauth' | null = null;
   client: { id: string; secret: string } | null = null;
   tokenLifetime = 3_600;
-  refresh: 'works' | 'refused' | 'broken' | 'garbled' | 'garbled error' = 'works';
+  refresh: 'works' | 'refused' | 'broken' | 'garbled' | 'garbled error' | 'described error' = 'works';
   refreshGate: Promise<void> = Promise.resolve();
   givesRefreshTokens = true;
   tokenPath = '/token';
@@ -40,6 +40,7 @@ export class MockHttpMcp {
   down = false;
   silentOn: string | null = null;
   callStatus = 200;
+  unanswered = 0;
   readonly calls: string[] = [];
   readonly issued: string[] = [];
   readonly authorizeRequests: URL[] = [];
@@ -56,7 +57,10 @@ export class MockHttpMcp {
     const server = createServer((incoming, response) => {
       if (mock.down) return void incoming.socket.destroy();
       void mock.#answer(incoming).then((answer) => {
-        if (!answer) return;
+        if (!answer) {
+          mock.unanswered++;
+          return void response.on('close', () => mock.unanswered--);
+        }
         const { status, headers = {}, body, text = body === undefined ? undefined : JSON.stringify(body) } = answer;
         response.writeHead(status, { 'content-type': 'application/json', ...headers });
         response.end(text);
@@ -128,6 +132,7 @@ export class MockHttpMcp {
       this.refreshes++;
       await this.refreshGate;
       if (this.refresh.startsWith('garbled')) return { status: this.refresh === 'garbled' ? 200 : 502, text: STRAY_TOKEN };
+      if (this.refresh === 'described error') return { status: 400, body: { error: 'invalid_request', error_description: STRAY_TOKEN } };
       if (this.refresh === 'broken') return { status: 503, body: { error: 'temporarily_unavailable' } };
       if (this.refresh === 'refused' || form.get('refresh_token') !== this.#refreshToken) {
         return { status: 400, body: { error: 'invalid_grant', error_description: `${form.get('refresh_token')} is not valid` } };
