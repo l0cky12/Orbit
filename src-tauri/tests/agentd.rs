@@ -250,10 +250,10 @@ async fn quitting_does_not_wait_for_a_daemon_that_hangs() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_cannot_start_says_why() {
     let home = home();
-    fs::write(home.path().join("agentd/config.json"), "{").unwrap();
+    fs::write(home.path().join("agentd/config.json"), r#"{ "port": "high" }"#).unwrap();
     let mut shell = Shell::start(home.path(), Some(daemon()));
     let link = timeout(SOON, shell.link.wait_for(|link| matches!(link, Link::Unavailable(_)))).await.unwrap().unwrap().clone();
     let Link::Unavailable(reason) = link else { unreachable!() };
-    assert!(reason.starts_with("agentd: "), "{reason}");
+    assert!(reason.contains("expected number"), "{reason}");
     shell.quit().await;
 }

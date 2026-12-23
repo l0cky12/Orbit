@@ -167,14 +167,14 @@ impl Daemon {
 fn last_words(log: &Path) -> Option<String> {
     let text = fs::read(log).ok()?;
     let text = String::from_utf8_lossy(&text);
-    let mut lines = text.lines().rev().filter(|line| !line.trim().is_empty());
+    let mut lines = text.lines().rev().filter(|line| !line.is_empty() && !line.starts_with(char::is_whitespace));
     let last = lines.next()?;
     let error = last.starts_with("Node.js v").then(|| lines.find(|line| is_error(line))).flatten();
     Some(error.unwrap_or(last).to_owned())
 }
 
 fn is_error(line: &str) -> bool {
-    line.split_once(':').is_some_and(|(name, _)| !name.starts_with(' ') && name.contains("Error"))
+    line.split_once(':').is_some_and(|(name, _)| name.contains("Error"))
 }
 
 pub async fn supervise(home: PathBuf, launch: Option<Launch>, log: PathBuf, link: watch::Sender<Link>, mut quit: watch::Receiver<bool>) {
