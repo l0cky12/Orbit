@@ -1,0 +1,181 @@
+import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
+import type { IconName } from "../lib/icon-paths";
+
+interface EventBase {
+  readonly seq: number;
+  readonly at: string;
+}
+interface CallEvent extends EventBase {
+  readonly callId: string;
+}
+
+type ShownEvent =
+  | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string })
+  | (EventBase & { readonly kind: "assistant_message"; readonly content: readonly { readonly type: string; readonly text?: string }[] })
+  | (CallEvent & {
+      readonly kind: "tool_call";
+      readonly tool: string;
+      readonly input: unknown;
+      readonly access: "safe" | "needs_approval" | "rejected";
+    })
+  | (CallEvent & { readonly kind: "waiting_approval"; readonly reason: string })
+  | (CallEvent & { readonly kind: "approval_decided"; readonly decision: "approve" | "deny" })
+  | (CallEvent & { readonly kind: "tool_started" })
+  | (CallEvent & {
+      readonly kind: "tool_result";
+      readonly status: "ok" | "error" | "denied" | "interrupted" | "cancelled";
+      readonly output: string;
+    })
+  | (EventBase & { readonly kind: "turn_ended"; readonly status: "completed" | "failed" | "cancelled"; readonly reason: string });
+
+type HiddenEvent = EventBase & { readonly kind: "session_created" | "segment_started" | "request_rejected" };
+
+export type AgentEvent = ShownEvent | HiddenEvent;
+
+export interface Chat {
+  readonly items: readonly Item[];
+  readonly turnId: string | null;
+  readonly status: Status | null;
+  readonly waiting: boolean;
+  readonly lastAt: number;
+}
+
+export const emptyChat: Chat = { items: [], turnId: null, status: null, waiting: false, lastAt: 0 };
+
+const THINKING: Status = { state: "thinking", label: "Thinking" };
+const GAP_MS = 30 * 60_000;
+const SHOWN_OUTPUT = 600;
+
+const fieldOf = (input: unknown, name: string): string => {
+  const value = typeof input === "object" && input !== null ? Reflect.get(input, name) : undefined;
+  return Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : "";
+};
+
+function describe(tool: string, input: unknown): { title: string; app: IconName } {
+  const path = fieldOf(input, "path");
+  switch (tool) {
+    case "read_file":
+      return { title: `Read ${path}`, app: "page" };
+    case "list_files":
+      return { title: path ? `List the files in ${path}` : "List files", app: "page" };
+    case "write_file":
+      return { title: `Write ${path}`, app: "edit" };
+    case "run_command":
+      return { title: `Run ${[fieldOf(input, "program"), fieldOf(input, "args")].join(" ").trim()}`, app: "terminal" };
+    case "remember":
+      return { title: "Remember this", app: "star" };
+    default:
+      return { title: `Use ${tool}`, app: "apps" };
+  }
+}
+
+const shortened = (output: string) => (output.length > SHOWN_OUTPUT ? `${output.slice(0, SHOWN_OUTPUT)}…` : output);
+
+const OUTCOME = {
+  ok: "Done",
+  error: "Failed",
+  denied: "Denied",
+  interrupted: "Interrupted",
+  cancelled: "Stopped",
+} as const;
+
+const QUOTE = /^> (.+)\n\n([\s\S]+)$/;
+
+export const withQuote = (md: string, quoted: string) => `> ${quoted}\n\n${md}`;
+
+function userMessage(seq: number, text: string): TextItem {
+  const [, replyTo, md] = QUOTE.exec(text) ?? [];
+  const message = { id: `t${seq}`, kind: "text", from: "user" } as const;
+  return replyTo && md ? { ...message, md, replyTo } : { ...message, md: text };
+}
+
+const runningTool = (id: string, { title, app }: Pick<ToolItem, "title" | "app">): ToolItem =>
+  ({ id, kind: "tool", title, app, state: "running", steps: [{ label: "Running", active: true }] });
+
+const runOf = (callId: string) => `${callId}:run`;
+
+export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
+  const items = [...chat.items];
+  let { turnId, status, lastAt } = chat;
+
+  const edit = <K extends Item["kind"]>(id: string, kind: K, change: (item: Extract<Item, { kind: K }>) => Item) => {
+    const at = items.findLastIndex((item) => item.id === id && item.kind === kind);
+    const item = items[at];
+    if (item) items[at] = change(item as Extract<Item, { kind: K }>);
+  };
+  const approvalOf = (callId: string) =>
+    items.findLast((item): item is ApprovalItem => item.id === callId && item.kind === "approval");
+
+  for (const event of events) {
+    const at = Date.parse(event.at);
+    switch (event.kind) {
+      case "turn_started":
+        if (at - lastAt > GAP_MS) {
+          const label = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+          items.push({ id: `time${event.seq}`, kind: "time", label, at });
+        }
+        items.push(userMessage(event.seq, event.text));
+        turnId = event.turnId;
+        status = THINKING;
+        break;
+      case "assistant_message": {
+        const md = event.content.flatMap(({ type, text }) => (type === "text" && text?.trim() ? [text] : [])).join("\n\n");
+        if (md) items.push({ id: `t${event.seq}`, kind: "text", from: "bot", md });
+        break;
+      }
+      case "tool_call": {
+        const about = describe(event.tool, event.input);
+        if (event.access === "needs_approval") {
+          items.push({
+            id: event.callId, kind: "approval", app: "This computer", icon: about.app, state: "open", title: about.title,
+            detail: JSON.stringify(event.input, null, 2), rule: about.title,
+          });
+        } else {
+          items.push(runningTool(event.callId, about));
+          status = { state: "working", label: about.title };
+        }
+        break;
+      }
+      case "waiting_approval":
+        edit(event.callId, "approval", (item) => ({ ...item, body: event.reason }));
+        break;
+      case "approval_decided":
+        edit(event.callId, "approval", (item) => ({ ...item, state: event.decision === "approve" ? "allowed" : "denied" }));
+        status = THINKING;
+        break;
+      case "tool_started": {
+        const approval = approvalOf(event.callId);
+        if (approval) {
+          items.push(runningTool(runOf(event.callId), { title: approval.title, app: approval.icon }));
+          status = { state: "working", label: approval.title };
+        }
+        break;
+      }
+      case "tool_result": {
+        const finish = (item: ToolItem): ToolItem => ({
+          ...item,
+          state: "done",
+          took: OUTCOME[event.status],
+          steps: [{ label: shortened(event.output.trim()) || OUTCOME[event.status], done: event.status === "ok" }],
+        });
+        edit(event.callId, "tool", finish);
+        edit(runOf(event.callId), "tool", finish);
+        edit(event.callId, "approval", (item) => (item.state === "open" ? { ...item, state: "denied" } : item));
+        status = THINKING;
+        break;
+      }
+      case "turn_ended":
+        if (event.status !== "completed") {
+          const label = event.status === "cancelled" ? "Stopped" : `This turn failed. ${event.reason}`;
+          items.push({ id: `end${event.seq}`, kind: "note", label });
+        }
+        turnId = null;
+        status = null;
+        break;
+    }
+    lastAt = at;
+  }
+
+  const waiting = turnId !== null && items.some((item) => item.kind === "approval" && item.state === "open");
+  return { items, turnId, status: waiting ? { state: "idle", label: "Waiting for your approval" } : status, waiting, lastAt };
+}

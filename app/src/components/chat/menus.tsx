@@ -1,6 +1,7 @@
 import type { ApprovalItem, Item } from "../../core/types";
 import { plainText } from "../../core/text";
 import { copyText, focusComposer } from "../../ui/actions";
+import { build } from "../../ui/build";
 import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
 import { core, itemsOf, useItems, view } from "../../ui/session";
 import { Icon } from "../Icon";
@@ -93,7 +94,7 @@ export const openMessageMenu = (anchor: Anchor, botId: string, item: Item) =>
     "-",
     { label: "Reply", icon: "reply", run: () => replyTo(item.id) },
     { label: "Copy", icon: "copy", run: () => void copyText(plainText(item), "Copied message") },
-    { label: "Copy request ID", icon: "hash", run: () => void copyText(`demo-${item.id}`, "Copied request ID") },
+    { label: "Copy request ID", icon: "hash", run: () => void copyText(build.requestId(item.id), "Copied request ID") },
     { label: "Read aloud", icon: "speaker", disabled: item.kind !== "text", run: () => readAloud(item.id) },
   ], { width: 212 });
 
@@ -105,9 +106,13 @@ export function openApprovalMenu(anchor: HTMLElement, botId: string, item: Appro
   ], { side: "end", width: 170 });
 }
 
-export const openComposerMenu = (anchor: HTMLElement) =>
+export function openComposerMenu(anchor: HTMLElement, botId: string) {
+  const { notes, openQuickChat } = build;
   openMenu(anchor, [
-    { label: "Attach files", icon: "paperclip", run: () => toast("Attachments are simulated in this prototype") },
-    { label: "Point and Chat", icon: "pointer", run: () => toast("Point and Chat arrives with the desktop build") },
-    { label: "Teach a task", icon: "record", run: () => toast("Recording a task arrives with the desktop build") },
+    { label: "Attach files", icon: "paperclip", run: () => toast(notes.attach) },
+    openQuickChat
+      ? { label: "Quick Chat", icon: "pointer", run: () => openQuickChat(botId) }
+      : { label: "Point and Chat", icon: "pointer", run: () => toast("Point and Chat arrives with the desktop build") },
+    { label: "Teach a task", icon: "record", run: () => toast(notes.teach) },
   ], { side: "above", frame: anchor.closest(".composer"), width: 199, className: "composer-menu" });
+}

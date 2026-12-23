@@ -1,0 +1,218 @@
+pub mod agentd;
+mod commands;
+mod desktop;
+pub mod follow;
+mod hyprland;
+mod notify;
+mod quick_chat;
+mod shortcut;
+mod sse;
+pub mod store;
+mod tray;
+mod windows;
+
+use std::{
+    collections::HashMap,
+    error::Error,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use tauri::{App, AppHandle, Emitter, Manager, RunEvent, Window, WindowEvent, async_runtime};
+use tokio::{
+    signal::unix::{SignalKind, signal},
+    sync::{mpsc, watch},
+    time::timeout,
+};
+
+use crate::{
+    agentd::{Client, Launch, Link},
+    desktop::{Action, Desktop},
+    hyprland::Hyprland,
+    notify::Notifier,
+    shortcut::Shortcut,
+    store::{Documents, Sessions},
+    windows::{MAIN, QUICK_CHAT},
+};
+
+const QUICK_CHAT_FLAG: &str = "--quick-chat";
+const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
+
+type Follows = HashMap<(String, String), async_runtime::JoinHandle<()>>;
+
+struct Shell {
+    client: Arc<Client>,
+    documents: Documents,
+    desktop: watch::Sender<Desktop>,
+    actions: mpsc::UnboundedSender<Action>,
+    tray: watch::Receiver<bool>,
+    shortcut: watch::Receiver<Shortcut>,
+    notifier: Notifier,
+    hyprland: Option<Hyprland>,
+    follows: Mutex<Follows>,
+    in_quick_chat: Mutex<Option<String>>,
+}
+
+struct Supervisor {
+    quit: watch::Sender<bool>,
+    task: Mutex<Option<async_runtime::JoinHandle<()>>>,
+}
+
+impl Supervisor {
+    fn finish(&self) {
+        self.quit.send_replace(true);
+        if let Some(task) = self.task.lock().unwrap().take() {
+            let _ = async_runtime::block_on(task);
+        }
+    }
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+            let action = if wants_quick_chat(arguments) { Action::ToggleQuickChat } else { Action::Main(None) };
+            if let Some(shell) = app.try_state::<Shell>() {
+                let _ = shell.actions.send(action);
+            }
+        }))
+        .invoke_handler(commands::handler())
+        .setup(setup)
+        .on_window_event(on_window_event)
+        .build(tauri::generate_context!())
+        .expect("Orbit could not start")
+        .run(|app, event| {
+            if let RunEvent::Exit = event
+                && let Some(supervisor) = app.try_state::<Supervisor>()
+            {
+                supervisor.finish();
+            }
+        });
+}
+
+fn wants_quick_chat(arguments: impl IntoIterator<Item = String>) -> bool {
+    arguments.into_iter().any(|argument| argument == QUICK_CHAT_FLAG)
+}
+
+fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
+    let data = app.path().app_data_dir()?;
+    let documents = Documents::open(data.join("documents"))?;
+    let sessions = Sessions::open(data.join("sessions.json"))?;
+    let app_id = app.config().identifier.clone();
+    let hyprland = Hyprland::detect();
+    let quick_chat_first = wants_quick_chat(std::env::args());
+
+    let (link, linked) = watch::channel(Link::Connecting);
+    let (quit, quitting) = watch::channel(false);
+    let (desktop, _) = watch::channel(Desktop::default());
+    let (actions, asked) = mpsc::unbounded_channel();
+    let (tray_shown, tray) = watch::channel(false);
+    let (shortcut_state, shortcut) = watch::channel(Shortcut::Off);
+
+    let supervisor = async_runtime::spawn(agentd::supervise(agentd::home(), Launch::find(), data.join("agentd.log"), link, quitting));
+    async_runtime::spawn(tray::run(desktop.subscribe(), actions.clone(), tray_shown));
+    async_runtime::spawn(shortcut::run(app_id.clone(), desktop.subscribe(), actions.clone(), shortcut_state));
+    async_runtime::spawn(act(app.handle().clone(), asked, desktop.subscribe()));
+    async_runtime::spawn(report_changes(app.handle().clone(), linked.clone(), tray.clone(), shortcut.clone()));
+    async_runtime::spawn(quit_on_signal(app.handle().clone()));
+
+    if quick_chat_first {
+        actions.send(Action::ToggleQuickChat)?;
+    }
+    let client = Arc::new(Client::new(linked, sessions));
+    let stopping = client.clone();
+    async_runtime::spawn(async move { stopping.stop_forgotten().await });
+    let decorated = hyprland.is_none();
+    app.manage(Supervisor { quit, task: Mutex::new(Some(supervisor)) });
+    app.manage(Shell {
+        client,
+        documents,
+        desktop,
+        notifier: Notifier::new(app_id, actions.clone()),
+        actions,
+        tray,
+        shortcut,
+        hyprland,
+        follows: Mutex::default(),
+        in_quick_chat: Mutex::default(),
+    });
+    windows::create_main(app.handle(), decorated, !quick_chat_first)?;
+    Ok(())
+}
+
+async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut desktop: watch::Receiver<Desktop>) {
+    let _ = timeout(SETTINGS_WITHIN, desktop.changed()).await;
+    while let Some(action) = asked.recv().await {
+        let layout = desktop.borrow().layout;
+        let done = match action {
+            Action::ToggleQuickChat => quick_chat::toggle(&app, layout),
+            Action::QuickChat(bot) => quick_chat::open(&app, layout, Some(&bot)),
+            Action::Main(bot) => windows::open_main(&app, bot.as_deref()),
+            Action::Quit => {
+                app.exit(0);
+                Ok(())
+            }
+        };
+        if let Err(error) = done {
+            eprintln!("orbit: {error}");
+        }
+    }
+}
+
+async fn report_changes(
+    app: AppHandle,
+    mut link: watch::Receiver<Link>,
+    mut tray: watch::Receiver<bool>,
+    mut shortcut: watch::Receiver<Shortcut>,
+) {
+    loop {
+        let changed = tokio::select! {
+            changed = link.changed() => changed,
+            changed = tray.changed() => changed,
+            changed = shortcut.changed() => changed,
+        };
+        if changed.is_err() {
+            return;
+        }
+        let _ = app.emit("desktop-changed", ());
+    }
+}
+
+async fn quit_on_signal(app: AppHandle) {
+    let listen = |kind| signal(kind).inspect_err(|error| eprintln!("orbit: cannot listen for a signal: {error}"));
+    let (Ok(mut terminate), Ok(mut interrupt)) = (listen(SignalKind::terminate()), listen(SignalKind::interrupt())) else {
+        return;
+    };
+    tokio::select! {
+        _ = terminate.recv() => {}
+        _ = interrupt.recv() => {}
+    }
+    app.exit(0);
+}
+
+fn on_window_event(window: &Window, event: &WindowEvent) {
+    let shell = window.state::<Shell>();
+    match (window.label(), event) {
+        (MAIN, WindowEvent::CloseRequested { api, .. }) => {
+            api.prevent_close();
+            if *shell.tray.borrow() {
+                let _ = window.hide();
+            } else {
+                window.app_handle().exit(0);
+            }
+        }
+        (QUICK_CHAT, WindowEvent::CloseRequested { api, .. }) => {
+            api.prevent_close();
+            let _ = window.hide();
+        }
+        (label, WindowEvent::Destroyed) => {
+            shell.follows.lock().unwrap().retain(|(follower, _), task| {
+                let stays = follower != label;
+                if !stays {
+                    task.abort();
+                }
+                stays
+            });
+        }
+        _ => {}
+    }
+}

@@ -57,7 +57,7 @@ function Writing({ bot, draft }: { bot: Bot; draft: string }) {
         data-action="composer-menu"
         aria-label="Attach"
         aria-haspopup="menu"
-        onClick={({ currentTarget }) => openComposerMenu(currentTarget)}
+        onClick={({ currentTarget }) => openComposerMenu(currentTarget, bot.id)}
       >
         <Icon name="plus" size={20} />
       </button>

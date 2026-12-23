@@ -1,4 +1,5 @@
 import { copyText } from "../../ui/actions";
+import { build } from "../../ui/build";
 import { openDialog } from "../../ui/overlay-state";
 import { Avatar } from "../Avatar";
 
@@ -10,16 +11,16 @@ export const openAbout = () =>
       <>
         <Avatar bot={{ id: "about", shape: "pebble", color: "white" }} size="72px" track />
         <h2>Orbit</h2>
-        <p>Interactive build, milestone 2</p>
+        <p>{build.name}</p>
         <button
           className="pill is-quiet"
           data-action="copy-version"
-          onClick={() => copyText("Orbit interactive build, milestone 2", "Copied version info")}
+          onClick={() => copyText(`Orbit ${build.name.toLowerCase()}`, "Copied version info")}
         >
           Copy version info
         </button>
         <p className="fine">
-          Every Bot, reply, file and app here is simulated.
+          {build.about}
           <br />
           Set in Inter, under the SIL Open Font License.
         </p>

@@ -1,11 +1,14 @@
 import { useSyncExternalStore } from "react";
-import { createMock } from "../core/mock";
+import { createMock, type Mock, type SavedCopy } from "../core/mock";
 import { parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
 import { announcement } from "../core/text";
 import { object } from "../lib/parse";
 import { nowhere, openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
+import { isNative, shell, troubleOf } from "../native/bridge";
+import { createNative, type News, withoutMessage } from "../native/core";
+import { openShellStorage } from "../native/documents";
 import { announce, toast } from "./overlay-state";
 import { params } from "./params";
 import { firstView, freshChat, parseView, savedPart, THEMES, type SavedView, type View } from "./state";
@@ -26,9 +29,12 @@ interface Saved {
   view: SavedView;
 }
 
+const shellStorage = isNative ? await openShellStorage(() => onTrouble("unsaved")) : null;
+
 const orbit = params.frozen
   ? nowhere
   : openDocument<Saved>({
+      storage: () => shellStorage ?? localStorage,
       key: "orbit",
       version: 1,
       parse: object<Saved>({ view: parseView }, { world: parseWorld }),
@@ -37,16 +43,46 @@ const orbit = params.frozen
 const saved = orbit.read();
 
 let world = saved?.world;
-export const core = createMock({
-  saved: {
-    read: () => world,
-    write(next) {
-      world = next;
-      save();
-    },
+const savedCopy: SavedCopy = {
+  read: () => world,
+  write(next) {
+    world = next;
+    save();
   },
-  delay: params.slow,
-});
+};
+
+const newsListeners = new Set<(news: News) => void>();
+export const onNews = (listener: (news: News) => void) => newsListeners.add(listener);
+
+export const native = isNative
+  ? createNative({
+      shell,
+      saved: savedCopy,
+      onRefused({ botId, text, replyTo }, error) {
+        const { drafts, replyTo: newer } = view.get();
+        const draft = drafts[botId];
+        view.set({
+          drafts: { ...drafts, [botId]: draft ? `${text}\n${draft}` : text },
+          ...(replyTo && !newer && currentBot()?.id === botId && { replyTo }),
+        });
+        toast(troubleOf(error));
+      },
+      onArrived({ botId, text, replyTo }) {
+        const { drafts, replyTo: current } = view.get();
+        const draft = drafts[botId] ?? "";
+        const rest = withoutMessage(draft, text);
+        if (rest === draft) return;
+        view.set({
+          drafts: { ...drafts, [botId]: rest },
+          ...(replyTo && replyTo === current && { replyTo: null }),
+        });
+      },
+      onTrouble: (error) => toast(troubleOf(error)),
+      onNews: (news) => newsListeners.forEach((listener) => listener(news)),
+    })
+  : null;
+
+export const core: Mock = native ?? createMock({ saved: savedCopy, delay: params.slow });
 
 const savedView = saved?.view ?? firstView;
 export const view = createStore<View>({
@@ -70,6 +106,16 @@ function save() {
   });
 }
 view.subscribe(save);
+
+export async function refreshSaved() {
+  await shellStorage?.refresh();
+  const next = orbit.read();
+  if (!next) return;
+  world = next.world;
+  if (world) native?.adopt(world);
+  const { theme, prefs } = next.view;
+  view.set({ theme, prefs });
+}
 
 function watchMedia(query: string) {
   const list = matchMedia(query);

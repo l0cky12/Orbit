@@ -3,6 +3,7 @@ import { timeLabel } from "../../core/text";
 import type { Item, NoteItem, TextItem } from "../../core/types";
 import { cx } from "../../lib/cx";
 import { useCapture } from "../../ui/capture";
+import { build } from "../../ui/build";
 import { core, useWorld } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
@@ -48,7 +49,7 @@ function gapBefore(item: Item, prev: Item | undefined) {
 export const Messages = memo(function Messages({ botId, items }: { botId: string; items: readonly Item[] }) {
   const quiet = useCapture((capture) => capture.quiet);
   const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));
-  const list = quiet ? items : [SIMULATED, ...items];
+  const list = build.simulated && !quiet ? [SIMULATED, ...items] : items;
   return list.map((item, i) => (
     <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} key={item.id} />
   ));

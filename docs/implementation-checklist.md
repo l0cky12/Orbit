@@ -1,13 +1,13 @@
 # Implementation checklist
 
 This document records what is done, what is simulated, and what has not been tested.
-The last full check run was on 2026-12-22.
+The last full check run was on 2026-12-23.
 
 | Milestone | Status |
 | --- | --- |
 | 1. Visual prototype | Approved on 2026-12-22 |
 | 2. React components | Built on 2026-12-22, waiting for approval |
-| 3. Native Linux application | Not started |
+| 3. Native Linux application | Built on 2026-12-23, not yet tested on Hyprland |
 | 4. Model services | Not started |
 | 5. Autonomous agents | Not started |
 | 6. Packaging and release | Not started |
@@ -232,13 +232,69 @@ These points are new:
 
 ## Milestone 3: Native Linux application
 
-- [ ] Tauri 2 application with a Rust core
-- [ ] SQLite storage
-- [ ] Wayland and Hyprland behaviour, with fractional scaling and tiled windows
-- [ ] Quick Chat window
+- [x] Tauri 2 shell around the existing `agentd` daemon, decided as Option A in [Architecture](architecture.md#the-desktop-app)
+- [x] The React app in a native window, with replies from `agentd`
+- [x] Sessions in the SQLite database of `agentd`, and interface state in a file that both windows share
+- [x] Quick Chat window, in four layouts
+- [ ] Choice of one Quick Chat layout
+- [x] Tray icon and notifications
+- [x] Optional Hyprland examples, shown and never applied
+- [ ] Tests on a real Hyprland session, with tiled windows and fractional scaling
 - [ ] Point and Chat
-- [ ] Notifications and tray
-- [ ] Optional configuration examples, never applied automatically
+
+### Check results
+
+These checks ran on a server without a desktop session, on a virtual X11 display.
+
+| Check | Result |
+| --- | --- |
+| Rust unit tests | 14 of 14 |
+| Rust tests of the connection to `agentd` | 10 of 10 |
+| Tests for the connection between the interface and the shell | 21 of 21 |
+| Interaction checks on the React app | 64 of 64 |
+| Checks for saving, loading, and Bot editing | 87 of 87 |
+| Launch check, which looks for the interface and then ends Orbit with TERM, HUP, and KILL to see that `agentd` stops | Passed |
+
+### Acceptance checks
+
+| Check | Result |
+| --- | --- |
+| Orbit opens in a desktop window with the interface of milestone 2 | Passed on X11 |
+| Bots, messages, and settings survive a restart | Passed |
+| Tiled windows and fractional scaling on Hyprland | Not tested |
+| Hyprland features turn off elsewhere | Passed on X11, not tested on another Wayland compositor |
+| Quick Chat opens from a GlobalShortcuts portal shortcut | Tested only with a stand-in for the portal |
+| Notifications use the Freedesktop interface | Tested only with a stand-in for the notification service |
+| The tray icon works with the bars that Hyprland users run | Passed in the Xfce panel, not tested in a Hyprland bar |
+| Orbit never edits the Hyprland configuration | Passed. The code has no write to it, and a sample file did not change. |
+| Tested on a real Hyprland session | Not tested |
+
+A stand-in is a small test program that answers in place of the real service.
+
+### Known limits
+
+- Replies come from the provider that `agentd` is set up with. Orbit has no settings for it until milestone 4.
+- Routines, the Library, apps, and the computer view are still simulated.
+- The desktop app has no voice chat, and does not open at login or update itself. Those settings say so.
+- A release build needs `agentd` on the `PATH`, or its location in `ORBIT_AGENTD`. Milestone 6 packages both.
+- GTK 3 does not support the Wayland protocol for fractional scaling. The compositor scales the window, so text can look soft.
+- Some versions of the desktop portal refuse the Quick Chat shortcut until Orbit is installed with a desktop file. A key that runs `orbit --quick-chat` works without the portal.
+- On Wayland an application cannot place its own window. Quick Chat needs the example window rules to appear where its layout belongs.
+- A click on a notification may not bring Orbit to the front on Wayland, because no activation token is passed on.
+- When a Bot is deleted or the sample data is put back, the old sessions stay in `agentd`.
+- Orbit reads the whole history again at each start.
+- A reply that you read in Quick Chat still shows as unread in the main window.
+- When `agentd` is missing or stops, a chat that already shows messages says so only after you send. A restart takes a few seconds.
+- Some NVIDIA drivers may need `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+
+### Commands
+
+| Task | Command |
+| --- | --- |
+| Build the daemon and the interface | `npm ci && npm run build && cd app && npm ci && npm run build` |
+| Build the desktop app and a Debian package for debugging | `npm --prefix app run tauri -- build --debug` |
+| Run the Rust tests | `cd src-tauri && cargo test` |
+| Start the built app and check it | `src-tauri/tests/launch.sh "${CARGO_TARGET_DIR:-src-tauri/target}/debug/orbit" launch.png` |
 
 ## Milestone 4: Model services
 

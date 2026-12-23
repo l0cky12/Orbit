@@ -1,0 +1,76 @@
+import type { ReactNode } from "react";
+import { openMenu } from "../../ui/overlay-state";
+import { useView, view } from "../../ui/session";
+import type { Prefs, Toggle } from "../../ui/state";
+import { Icon } from "../Icon";
+import { Switch } from "../Switch";
+
+export const Section = ({ title, children }: { title?: string; children: ReactNode }) => (
+  <section>
+    {title && <h3>{title}</h3>}
+    <div className="setting-card">{children}</div>
+  </section>
+);
+
+interface RowProps {
+  label: string;
+  note?: string | undefined;
+  lead?: ReactNode;
+  children: ReactNode;
+}
+export const Row = ({ label, note, lead, children }: RowProps) => (
+  <div className="setting-row">
+    {lead}
+    <span>
+      <b>{label}</b>
+      {note && <small>{note}</small>}
+    </span>
+    {children}
+  </div>
+);
+
+export const Fact = ({ label, value, note, lead }: Omit<RowProps, "children"> & { value: string }) => (
+  <Row label={label} note={note} lead={lead}>
+    <span className="fact">{value}</span>
+  </Row>
+);
+
+export const setPref = <K extends keyof Prefs>(key: K, value: Prefs[K]) => view.set({ prefs: { ...view.get().prefs, [key]: value } });
+
+export function ToggleRow({ label, name, note }: { label: string; name: Toggle; note?: string | undefined }) {
+  const on = useView((v) => v.prefs[name]);
+  return (
+    <Row label={label} note={note}>
+      <Switch large on={on} label={label} data={{ "data-toggle": name }} onToggle={() => setPref(name, !on)} />
+    </Row>
+  );
+}
+
+export interface Choice<T> {
+  readonly value: T;
+  readonly label: string;
+}
+interface PickRowProps<T> {
+  label: string;
+  name: string;
+  note?: string;
+  choices: readonly Choice<T>[];
+  value: T;
+  onPick: (value: T) => void;
+}
+export function PickRow<T>({ label, name, note, choices, value, onPick }: PickRowProps<T>) {
+  const entries = choices.map((choice) => ({ label: choice.label, checked: choice.value === value, run: () => onPick(choice.value) }));
+  return (
+    <Row label={label} note={note}>
+      <button
+        className="select"
+        data-pick={name}
+        aria-haspopup="menu"
+        onClick={(event) => openMenu(event.currentTarget, entries, { side: "end", width: 170 })}
+      >
+        {choices.find((choice) => choice.value === value)?.label}
+        <Icon name="chevronDown" size={13} />
+      </button>
+    </Row>
+  );
+}

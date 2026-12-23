@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/linux-schema.json",
+  "identifier": "quick-chat",
+  "description": "What the Quick Chat window may ask the shell to do.",
+  "local": true,
+  "windows": [
+    "quick-chat"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-decide",
+    "allow-desktop-status",
+    "allow-follow",
+    "allow-hide-quick-chat",
+    "allow-load-documents",
+    "allow-looking-at",
+    "allow-open-main",
+    "allow-send-message",
+    "allow-stop-turn"
+  ]
+}

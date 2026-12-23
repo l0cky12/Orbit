@@ -1,89 +1,22 @@
-import { Fragment, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ComponentType } from "react";
 import { account } from "../../core/sample";
 import type { World } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
-import { openDialog, openMenu } from "../../ui/overlay-state";
+import { openDialog } from "../../ui/overlay-state";
+import { build } from "../../ui/build";
 import { useView, useWorld, view } from "../../ui/session";
-import { ACCENTS, LANGUAGES, type Prefs, type Theme, type Toggle } from "../../ui/state";
+import { ACCENTS, LANGUAGES, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
-import { Switch } from "../Switch";
 import { confirmReset } from "./bot-dialogs";
 import { Caps } from "./Caps";
+import { DesktopSections } from "./desktop-settings";
+import { Fact, PickRow, Row, Section, setPref, ToggleRow, type Choice } from "./setting-rows";
 import { openShare } from "./share";
 
 export type SettingsPage = "general" | "account" | "usage" | "bots" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
-
-const Section = ({ title, children }: { title?: string; children: ReactNode }) => (
-  <section>
-    {title && <h3>{title}</h3>}
-    <div className="setting-card">{children}</div>
-  </section>
-);
-
-interface RowProps {
-  label: string;
-  note?: string | undefined;
-  lead?: ReactNode;
-  children: ReactNode;
-}
-const Row = ({ label, note, lead, children }: RowProps) => (
-  <div className="setting-row">
-    {lead}
-    <span>
-      <b>{label}</b>
-      {note && <small>{note}</small>}
-    </span>
-    {children}
-  </div>
-);
-
-const Fact = ({ label, value, note, lead }: Omit<RowProps, "children"> & { value: string }) => (
-  <Row label={label} note={note} lead={lead}>
-    <span className="fact">{value}</span>
-  </Row>
-);
-
-const setPref = <K extends keyof Prefs>(key: K, value: Prefs[K]) => view.set({ prefs: { ...view.get().prefs, [key]: value } });
-
-function ToggleRow({ label, name, note }: { label: string; name: Toggle; note?: string }) {
-  const on = useView((v) => v.prefs[name]);
-  return (
-    <Row label={label} note={note}>
-      <Switch large on={on} label={label} data={{ "data-toggle": name }} onToggle={() => setPref(name, !on)} />
-    </Row>
-  );
-}
-
-interface Choice<T> {
-  readonly value: T;
-  readonly label: string;
-}
-interface PickRowProps<T> {
-  label: string;
-  name: string;
-  choices: readonly Choice<T>[];
-  value: T;
-  onPick: (value: T) => void;
-}
-function PickRow<T>({ label, name, choices, value, onPick }: PickRowProps<T>) {
-  const entries = choices.map((choice) => ({ label: choice.label, checked: choice.value === value, run: () => onPick(choice.value) }));
-  return (
-    <Row label={label}>
-      <button
-        className="select"
-        data-pick={name}
-        aria-haspopup="menu"
-        onClick={(event) => openMenu(event.currentTarget, entries, { side: "end", width: 170 })}
-      >
-        {choices.find((choice) => choice.value === value)?.label}
-        <Icon name="chevronDown" size={13} />
-      </button>
-    </Row>
-  );
-}
 
 const named = <T extends string>(values: readonly T[]) => values.map((value): Choice<T> => ({ value, label: value }));
 const THEME_CHOICES: readonly Choice<Theme>[] = [
@@ -99,6 +32,28 @@ const SEND_CHOICES: readonly Choice<boolean>[] = [
 ];
 const MICROPHONE = "System default";
 const MICROPHONE_CHOICES = named([MICROPHONE]);
+
+const LaterSections = () => (
+  <>
+    <Section title="Point and Chat">
+      <ToggleRow label="Keyboard shortcut" name="chatShortcut" note={LATER} />
+      <Row label="Shortcut keys">
+        <Caps keys={["Super", "Space"]} />
+      </Row>
+      <ToggleRow label="Open at login" name="login" note={LATER} />
+      <ToggleRow label="Start a voice chat when Point and Chat opens" name="voiceOnPoint" note={LATER} />
+      <ToggleRow label="Show in system tray" name="tray" note={LATER} />
+    </Section>
+    <Section title="Notifications">
+      <ToggleRow label="Desktop notifications" name="notify" note={LATER} />
+      <ToggleRow label="Play a sound" name="sound" note={LATER} />
+    </Section>
+    <Section title="Updates">
+      <ToggleRow label="Update automatically" name="autoUpdate" note={LATER} />
+      <Fact label="Version" value="Milestone 2 build" />
+    </Section>
+  </>
+);
 
 function General() {
   const theme = useView((v) => v.theme);
@@ -123,23 +78,7 @@ function General() {
         </Row>
         <PickRow label="Microphone" name="mic" choices={MICROPHONE_CHOICES} value={MICROPHONE} onPick={() => {}} />
       </Section>
-      <Section title="Point and Chat">
-        <ToggleRow label="Keyboard shortcut" name="chatShortcut" note={LATER} />
-        <Row label="Shortcut keys">
-          <Caps keys={["Super", "Space"]} />
-        </Row>
-        <ToggleRow label="Open at login" name="login" note={LATER} />
-        <ToggleRow label="Start a voice chat when Point and Chat opens" name="voiceOnPoint" note={LATER} />
-        <ToggleRow label="Show in system tray" name="tray" note={LATER} />
-      </Section>
-      <Section title="Notifications">
-        <ToggleRow label="Desktop notifications" name="notify" note={LATER} />
-        <ToggleRow label="Play a sound" name="sound" note={LATER} />
-      </Section>
-      <Section title="Updates">
-        <ToggleRow label="Update automatically" name="autoUpdate" note={LATER} />
-        <Fact label="Version" value="Milestone 2 build" />
-      </Section>
+      {build.desktopSettings ? <DesktopSections /> : <LaterSections />}
     </>
   );
 }
@@ -151,7 +90,7 @@ const Account = () => (
       <Fact label="Plan" value={account.plan} note="This person is fictional" />
     </Section>
     <Section>
-      <Row label="Sample data" note="Replace everything saved on this computer">
+      <Row label={build.reset.label} note={build.reset.note}>
         <button className="pill is-quiet" onClick={confirmReset}>
           Reset
         </button>
@@ -167,10 +106,11 @@ const countMessages = ({ conversations }: World) =>
 
 function Usage() {
   const messages = useWorld(countMessages);
+  const { usage } = build;
   return (
-    <Section title="This month">
-      <Fact label="Messages" value={String(messages)} note="Counted from the demo conversations" />
-      <Fact label="Model calls" value="0" note="No model is connected" />
+    <Section title={usage.title}>
+      <Fact label="Messages" value={String(messages)} note={usage.messages} />
+      {usage.modelCalls && <Fact label="Model calls" value="0" note="No model is connected" />}
     </Section>
   );
 }

@@ -1,0 +1,307 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const vite = await createServer({
+  root: fileURLToPath(new URL("..", import.meta.url)),
+  server: { middlewareMode: true, hmr: false, ws: false },
+  appType: "custom",
+  optimizeDeps: { noDiscovery: true },
+  logLevel: "error",
+});
+after(() => vite.close());
+const { addEvents, emptyChat } = await vite.ssrLoadModule("/src/native/events.ts");
+const { createNative, roster, withoutMessage } = await vite.ssrLoadModule("/src/native/core.ts");
+
+const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
+const started = (seq, text, minute = 0) => ({ seq, at: at(minute), kind: "turn_started", turnId: `turn-${seq}`, text });
+const said = (seq, text, minute = 0) => ({ seq, at: at(minute), kind: "assistant_message", content: [{ type: "text", text }] });
+const ended = (seq, status = "completed", reason = "", minute = 0) => ({ seq, at: at(minute), kind: "turn_ended", status, reason });
+const asks = (seq, callId) => [
+  { seq, at: at(0), kind: "tool_call", callId, tool: "write_file", input: { path: "notes.md" }, access: "needs_approval" },
+  { seq: seq + 1, at: at(0), kind: "waiting_approval", callId, reason: "Changes a file" },
+];
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+async function openCore({ saved, ...answers } = {}) {
+  const calls = [];
+  const follows = new Map();
+  const news = [];
+  const refused = [];
+  const arrived = [];
+  const troubles = [];
+  const written = [];
+  const answer = (name) => async (input) => {
+    calls.push([name, input]);
+    return answers[name]?.(input);
+  };
+  const core = createNative({
+    shell: {
+      follow: async (botId, onUpdate) => void follows.set(botId, onUpdate),
+      sendMessage: answer("sendMessage"),
+      stopTurn: answer("stopTurn"),
+      decide: answer("decide"),
+      forgetBot: answer("forgetBot"),
+      resetConversations: answer("resetConversations"),
+    },
+    saved: { read: () => saved, write: (world) => written.push(world) },
+    onRefused: (message, error) => refused.push([message, error]),
+    onArrived: (message) => arrived.push(message),
+    onTrouble: (error) => troubles.push(error),
+    onNews: ({ kind, bot, text }) => news.push([kind, bot.id, text]),
+  });
+  await core.load();
+  const bot = core.snapshot().bots[0].id;
+  const other = core.snapshot().bots[1].id;
+  const update = (value, id = bot) => follows.get(id)(value);
+  const events = (...list) => update({ kind: "events", events: list });
+  return { core, bot, other, calls, news, refused, arrived, troubles, written, update, events, conversation: () => core.snapshot().conversations[bot] };
+}
+
+test("a finished turn becomes a question and an answer", () => {
+  const chat = addEvents(emptyChat, [started(2, "Hello"), said(3, "Hi there"), ended(4)]);
+  assert.deepEqual(chat.items.map(({ kind, from, md }) => [kind, from, md]), [
+    ["time", undefined, undefined], ["text", "user", "Hello"], ["text", "bot", "Hi there"],
+  ]);
+  assert.equal(chat.turnId, null);
+  assert.equal(chat.status, null);
+});
+
+test("a new time heading needs a pause of more than 30 minutes", () => {
+  const times = (minute) =>
+    addEvents(emptyChat, [started(2, "One"), ended(3), started(4, "Two", minute)]).items.filter(({ kind }) => kind === "time").length;
+  assert.equal(times(30), 1);
+  assert.equal(times(31), 2);
+});
+
+test("an approval waits, and then shows the run and its result", () => {
+  const waiting = addEvents(emptyChat, [started(2, "Save it"), ...asks(3, "call-1")]);
+  assert.equal(waiting.waiting, true);
+  assert.equal(waiting.status.label, "Waiting for your approval");
+  const done = addEvents(waiting, [
+    { seq: 5, at: at(0), kind: "approval_decided", callId: "call-1", decision: "approve" },
+    { seq: 6, at: at(0), kind: "tool_started", callId: "call-1" },
+    { seq: 7, at: at(0), kind: "tool_result", callId: "call-1", status: "ok", output: "Saved" },
+  ]);
+  assert.equal(done.waiting, false);
+  assert.deepEqual(done.items.slice(2).map(({ kind, state }) => [kind, state]), [["approval", "allowed"], ["tool", "done"]]);
+  assert.equal(done.items.at(-1).steps[0].label, "Saved");
+});
+
+test("a failed turn says why, and a cancelled turn says that it stopped", () => {
+  const note = (status, reason) => addEvents(emptyChat, [started(2, "Go"), ended(3, status, reason)]).items.at(-1).label;
+  assert.equal(note("failed", "No API key."), "This turn failed. No API key.");
+  assert.equal(note("cancelled", "stopped"), "Stopped");
+});
+
+test("events give the same items in one batch or one by one", () => {
+  const all = [started(2, "Save it"), ...asks(3, "call-1"), ended(5, "cancelled")];
+  assert.deepEqual(all.reduce((chat, event) => addEvents(chat, [event]), emptyChat), addEvents(emptyChat, all));
+});
+
+test("the first start has Bots and no invented conversations", async () => {
+  const { bots, conversations, apps } = roster();
+  assert.ok(bots.length > 1);
+  assert.deepEqual(conversations, {});
+  assert.ok(bots.every(({ tasks, routines, preview }) => !tasks.length && !routines.length && !preview));
+  assert.ok(apps.every(({ on }) => !on));
+});
+
+test("a conversation loads until its whole history is here, without news", async () => {
+  const { update, events, conversation, news } = await openCore();
+  assert.equal(conversation().phase, "loading");
+  update({ kind: "opening", lastSeq: 4 });
+  events(started(2, "Hello"), said(3, "Hi"));
+  assert.equal(conversation().phase, "loading");
+  events(ended(4));
+  assert.equal(conversation().phase, "ready");
+  assert.equal(conversation().items.at(-1).md, "Hi");
+  assert.deepEqual(news, []);
+});
+
+test("a Bot without a session opens empty", async () => {
+  const { update, conversation } = await openCore();
+  update({ kind: "opening", lastSeq: 0 });
+  assert.deepEqual(conversation(), { phase: "ready", items: [] });
+});
+
+test("the reason for being offline shows in an empty chat until agentd answers", async () => {
+  const { core, update, events, conversation } = await openCore();
+  update({ kind: "opening", lastSeq: 0 });
+  core.setAgentd({ state: "unavailable", reason: "agentd was not found." });
+  update({ kind: "opening", lastSeq: 0 });
+  assert.match(conversation().items[0].label, /agentd was not found/);
+  core.setAgentd({ state: "connected", url: "http://127.0.0.1:7717" });
+  assert.deepEqual(conversation(), { phase: "ready", items: [] });
+  events(started(2, "Hello"), said(3, "Hi"), ended(4));
+  core.setAgentd({ state: "unavailable", reason: "agentd stopped." });
+  assert.equal(conversation().items.at(-1).md, "Hi");
+});
+
+test("the offline note gives way to loading, and never turns into the history", async () => {
+  const { core, update, events, conversation } = await openCore();
+  core.setAgentd({ state: "unavailable", reason: "agentd was not found." });
+  assert.match(conversation().items[0].label, /agentd was not found/);
+  const phases = [];
+  core.subscribe(() => phases.push(conversation().phase));
+  core.setAgentd({ state: "connected", url: "http://127.0.0.1:7717" });
+  update({ kind: "opening", lastSeq: 3 });
+  events(started(2, "Hello"), said(3, "Hi"));
+  assert.equal(phases[0], "loading");
+  assert.equal(phases.at(-1), "ready");
+});
+
+test("live events are news, and mark a Bot that is not on screen as unread", async () => {
+  const { core, bot, other, update, events, news } = await openCore();
+  update({ kind: "opening", lastSeq: 0 });
+  core.open(other);
+  events(started(2, "Hello"), said(3, "Hi"), ended(4));
+  events(started(5, "Save"), ...asks(6, "call-1"));
+  events(ended(8, "failed", "No API key."));
+  assert.deepEqual(news.map(([kind, id]) => [kind, id]), [["reply", bot], ["approval", bot], ["failure", bot]]);
+  assert.equal(core.snapshot().bots[0].unread, true);
+  assert.equal(core.isWaiting(bot), false);
+});
+
+test("a second try of a refused message keeps its turn id, and a delivered one does not", async () => {
+  let up = false;
+  const { core, bot, calls, refused } = await openCore({
+    sendMessage() {
+      if (!up) throw { kind: "unreachable", message: "agentd does not answer" };
+    },
+  });
+  const send = async () => {
+    core.send({ botId: bot, text: "Hello" });
+    await settled();
+    return calls.at(-1)[1].turnId;
+  };
+  const first = await send();
+  assert.deepEqual(refused[0][0], { botId: bot, text: "Hello" });
+  up = true;
+  assert.equal(await send(), first);
+  assert.notEqual(await send(), first);
+});
+
+test("a decision that fails can be made again", async () => {
+  const { core, bot, update, events, conversation, troubles, calls } = await openCore({
+    decide() {
+      throw { kind: "unreachable", message: "agentd does not answer" };
+    },
+  });
+  update({ kind: "opening", lastSeq: 0 });
+  events(started(2, "Save"), ...asks(3, "call-1"));
+  const state = () => conversation().items.find(({ id }) => id === "call-1").state;
+  core.resolveApproval({ botId: bot, itemId: "call-1", allow: true });
+  assert.equal(state(), "processing");
+  await settled();
+  assert.equal(state(), "open");
+  assert.equal(troubles.length, 1);
+  assert.deepEqual(calls, [["decide", { botId: bot, callId: "call-1", allow: true }]]);
+});
+
+test("the app saves reactions, and leaves messages to agentd", async () => {
+  const { core, bot, update, events, written } = await openCore();
+  update({ kind: "opening", lastSeq: 0 });
+  events(started(2, "Hello"), said(3, "Hi"), ended(4));
+  core.react({ botId: bot, itemId: "t3", emoji: "🎉" });
+  await settled();
+  const kept = written.at(-1).conversations;
+  assert.deepEqual(Object.keys(kept), [bot]);
+  assert.deepEqual(kept[bot].map(({ id, reaction }) => [id, reaction]), [["t3", "🎉"]]);
+
+  const reopened = await openCore({ saved: written.at(-1) });
+  reopened.update({ kind: "opening", lastSeq: 4 });
+  reopened.events(started(2, "Hello"), said(3, "Hi"), ended(4));
+  assert.equal(reopened.conversation().items.at(-1).reaction, "🎉");
+});
+
+test("starting over opens every conversation empty", async () => {
+  const { core, update, events, conversation } = await openCore();
+  update({ kind: "opening", lastSeq: 0 });
+  events(started(2, "Hello"), said(3, "Hi"), ended(4));
+  core.reset();
+  await settled();
+  update({ kind: "opening", lastSeq: 0 });
+  assert.deepEqual(conversation(), { phase: "ready", items: [] });
+});
+
+test("a message whose turn began is not given back, and the same words can be sent again", async () => {
+  let lose;
+  const lost = new Promise((_, reject) => { lose = reject; });
+  const { core, bot, calls, refused, update, events } = await openCore({ sendMessage: () => lost });
+  update({ kind: "opening", lastSeq: 0 });
+  const send = () => {
+    core.send({ botId: bot, text: "Go on" });
+    return calls.at(-1)[1].turnId;
+  };
+  const turnId = send();
+  events({ ...started(2, "Go on"), turnId }, ended(3));
+  lose(new Error("no answer"));
+  await settled();
+  assert.deepEqual(refused, []);
+  assert.notEqual(send(), turnId);
+});
+
+test("a refused message whose turn began after all leaves the composer, so it cannot run twice", async () => {
+  const answers = [Promise.reject(new Error("no answer")), undefined];
+  const { core, bot, calls, refused, arrived, update, events } = await openCore({ sendMessage: () => answers.shift() });
+  update({ kind: "opening", lastSeq: 0 });
+  const send = async () => {
+    core.send({ botId: bot, text: "Yes" });
+    await settled();
+    return calls.at(-1)[1].turnId;
+  };
+  const first = await send();
+  assert.equal(refused.length, 1);
+  events({ ...started(2, "Yes"), turnId: first }, ended(3));
+  assert.deepEqual(arrived, [{ botId: bot, text: "Yes" }]);
+  assert.notEqual(await send(), first);
+});
+
+test("a message whose turn began is not given back after another one was sent", async () => {
+  let lose;
+  const lost = new Promise((_, reject) => { lose = reject; });
+  const answers = [lost, undefined];
+  const { core, bot, calls, refused, update, events } = await openCore({ sendMessage: () => answers.shift() });
+  update({ kind: "opening", lastSeq: 0 });
+  core.send({ botId: bot, text: "One" });
+  core.send({ botId: bot, text: "Two" });
+  events({ ...started(2, "One"), turnId: calls[0][1].turnId }, ended(3));
+  lose(new Error("no answer"));
+  await settled();
+  assert.deepEqual(refused, []);
+});
+
+test("two refused messages keep their own turn ids", async () => {
+  const { core, bot, calls, refused, arrived, update, events } = await openCore({ sendMessage: () => Promise.reject(new Error("no answer")) });
+  update({ kind: "opening", lastSeq: 0 });
+  const send = async (text) => {
+    core.send({ botId: bot, text });
+    await settled();
+    return calls.at(-1)[1].turnId;
+  };
+  const first = await send("First");
+  const second = await send("Second");
+  assert.equal(refused.length, 2);
+  events({ ...started(2, "First"), turnId: first }, ended(3));
+  assert.deepEqual(arrived, [{ botId: bot, text: "First" }]);
+  assert.equal(await send("Second"), second);
+});
+
+test("a message that began leaves the draft, and other words stay", () => {
+  assert.equal(withoutMessage("Yes ", "Yes"), "");
+  assert.equal(withoutMessage("Yes\nand then ", "Yes"), "and then ");
+  assert.equal(withoutMessage("Second\nYes", "Yes"), "Second");
+  assert.equal(withoutMessage("Yes please", "Yes"), "Yes please");
+});
+
+test("a refused reply comes back with the message it replies to", async () => {
+  const { core, bot, refused, update, events } = await openCore({ sendMessage: () => Promise.reject(new Error("busy")) });
+  update({ kind: "opening", lastSeq: 0 });
+  events(started(2, "Hello"), said(3, "Hi"), ended(4));
+  core.send({ botId: bot, text: "Why?", replyTo: "t3" });
+  await settled();
+  assert.deepEqual(refused[0][0], { botId: bot, text: "Why?", replyTo: "t3" });
+});

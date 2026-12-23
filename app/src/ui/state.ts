@@ -1,4 +1,5 @@
 import { flag, list, object, oneOf, record, text, type Parse } from "../lib/parse";
+import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -37,9 +38,10 @@ export interface Prefs {
   readonly autoUpdate: boolean;
   readonly reads: boolean;
   readonly writes: boolean;
+  readonly quickLayout?: QuickLayout;
 }
 
-export type Toggle = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
+export type Toggle = { [K in keyof Prefs]-?: Prefs[K] extends boolean ? K : never }[keyof Prefs];
 
 export interface SavedView {
   readonly theme: Theme;
@@ -116,5 +118,5 @@ export const parseView: Parse<SavedView> = object<SavedView>({
   prefs: object<Prefs>({
     accent: oneOf(ACCENTS), language: oneOf(LANGUAGES), spelling: flag, modifierSend: flag, chatShortcut: flag, login: flag,
     voiceOnPoint: flag, tray: flag, notify: flag, sound: flag, autoUpdate: flag, reads: flag, writes: flag,
-  }, {}),
+  }, { quickLayout: oneOf(QUICK_LAYOUTS) }),
 }, {});

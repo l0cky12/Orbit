@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Orbit",
+  "identifier": "io.github.l0cky12.Orbit",
+  "build": {
+    "frontendDist": "../app/dist",
+    "beforeBuildCommand": {
+      "script": "npm run build",
+      "cwd": "../app"
+    }
+  },
+  "app": {
+    "enableGTKAppId": true,
+    "windows": [],
+    "security": {
+      "csp": {
+        "default-src": "'none'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self' data:",
+        "img-src": "'self' data: blob:",
+        "connect-src": "ipc: http://ipc.localhost"
+      },
+      "capabilities": [
+        "main",
+        "quick-chat"
+      ],
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "deb"
+    ],
+    "category": "Utility",
+    "icon": [
+      "icons/icon.png"
+    ]
+  }
+}

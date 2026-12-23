@@ -11,3 +11,5 @@
   font-size: 14px;
   color: var(--text-soft);
 }
+
+.setting-example { margin: 0 14px 14px; padding: 12px; overflow-x: auto; border-radius: 10px; background: var(--control); font-size: var(--small-size); line-height: 1.5; user-select: text; }

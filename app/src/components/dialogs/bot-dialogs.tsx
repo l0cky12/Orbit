@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SHAPES, type Bot, type Look, type Routine } from "../../core/types";
 import { createBot, deleteBot, resetToSample } from "../../ui/actions";
 import { openDialog } from "../../ui/overlay-state";
+import { build } from "../../ui/build";
 import { core, useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
 import { Switch } from "../Switch";
@@ -114,8 +115,8 @@ export function confirmDelete(botId: string) {
 
 export const confirmReset = () =>
   ask({
-    title: "Go back to the sample data?",
-    text: "Your Bots, messages and settings on this computer are replaced. You can't undo this.",
+    title: build.reset.title,
+    text: build.reset.text,
     confirm: "Reset",
     danger: true,
     onSubmit: resetToSample,
