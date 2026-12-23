@@ -110,7 +110,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let (tray_shown, tray) = watch::channel(false);
     let (shortcut_state, shortcut) = watch::channel(Shortcut::Off);
 
-    let supervisor = async_runtime::spawn(agentd::supervise(agentd::home(), Launch::find(), link, quitting));
+    let supervisor = async_runtime::spawn(agentd::supervise(agentd::home(), Launch::find(), data.join("agentd.log"), link, quitting));
     async_runtime::spawn(tray::run(desktop.subscribe(), actions.clone(), tray_shown));
     async_runtime::spawn(shortcut::run(app_id.clone(), desktop.subscribe(), actions.clone(), shortcut_state));
     async_runtime::spawn(act(app.handle().clone(), asked, desktop.subscribe()));
@@ -178,8 +178,14 @@ async fn report_changes(
 }
 
 async fn quit_on_signal(app: AppHandle) {
-    let (Ok(mut terminate), Ok(mut interrupt)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else { return };
+    let listen = |kind| signal(kind).inspect_err(|error| eprintln!("orbit: cannot listen for a signal: {error}"));
+    let (Ok(mut terminate), Ok(mut interrupt), Ok(mut hangup)) =
+        (listen(SignalKind::terminate()), listen(SignalKind::interrupt()), listen(SignalKind::hangup()))
+    else {
+        return;
+    };
     tokio::select! {
+        _ = hangup.recv() => {}
         _ = terminate.recv() => {}
         _ = interrupt.recv() => {}
     }

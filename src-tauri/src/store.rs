@@ -88,6 +88,10 @@ impl Sessions {
         self.by_bot.lock().unwrap().get(bot).cloned()
     }
 
+    pub fn all(&self) -> Vec<String> {
+        self.by_bot.lock().unwrap().values().cloned().collect()
+    }
+
     pub fn watch(&self) -> tokio::sync::watch::Receiver<()> {
         self.changed.subscribe()
     }

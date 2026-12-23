@@ -1,4 +1,8 @@
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use futures_util::StreamExt;
 use serde::Deserialize;
@@ -35,6 +39,9 @@ trait Notifications {
 
     #[zbus(signal)]
     fn action_invoked(&self, id: u32, action_key: String) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    fn notification_closed(&self, id: u32, reason: u32) -> zbus::Result<()>;
 }
 
 #[derive(Debug, Deserialize)]
@@ -46,13 +53,19 @@ pub struct Notice {
     sound: bool,
 }
 
+struct Shown {
+    id: u32,
+    /// A closed notification keeps its id for a click that arrives late, but it cannot be replaced.
+    closed: bool,
+}
+
 /// Shows notifications through the Freedesktop interface.
 /// Each Bot has at most one, and a click on it opens that Bot.
 pub struct Notifier {
     app_id: String,
     actions: mpsc::UnboundedSender<Action>,
     proxy: OnceCell<NotificationsProxy<'static>>,
-    shown: std::sync::Arc<Mutex<HashMap<String, u32>>>,
+    shown: Arc<Mutex<HashMap<String, Shown>>>,
 }
 
 impl Notifier {
@@ -65,13 +78,26 @@ impl Notifier {
             .get_or_try_init(async || {
                 let proxy = NotificationsProxy::new(&zbus::Connection::session().await?).await?;
                 let mut clicks = proxy.receive_action_invoked().await?;
+                let mut closings = proxy.receive_notification_closed().await?;
+                let mut servers = proxy.inner().receive_owner_changed().await?;
                 let (shown, actions) = (self.shown.clone(), self.actions.clone());
                 tokio::spawn(async move {
-                    while let Some(click) = clicks.next().await {
-                        let Ok(click) = click.args() else { continue };
-                        let bot = shown.lock().unwrap().iter().find(|(_, id)| **id == click.id).map(|(bot, _)| bot.clone());
-                        if let Some(bot) = bot {
-                            let _ = actions.send(Action::Main(Some(bot)));
+                    loop {
+                        tokio::select! {
+                            Some(click) = clicks.next() => {
+                                let Ok(click) = click.args() else { continue };
+                                let bot = shown.lock().unwrap().iter().find(|(_, shown)| shown.id == click.id).map(|(bot, _)| bot.clone());
+                                if let Some(bot) = bot {
+                                    let _ = actions.send(Action::Main(Some(bot)));
+                                }
+                            }
+                            Some(closing) = closings.next() => {
+                                let Ok(closing) = closing.args() else { continue };
+                                shown.lock().unwrap().values_mut().filter(|shown| shown.id == closing.id).for_each(|shown| shown.closed = true);
+                            }
+                            // A new notification server counts its ids from the start.
+                            Some(_) = servers.next() => shown.lock().unwrap().clear(),
+                            else => return,
                         }
                     }
                 });
@@ -90,10 +116,12 @@ impl Notifier {
         let sound =
             if notice.sound { ("sound-name", Variant::from("message-new-instant")) } else { ("suppress-sound", Variant::from(true)) };
         let hints = HashMap::from([("desktop-entry", Variant::from(self.app_id.as_str())), ("image-data", picture()), sound]);
-        let replaces = self.shown.lock().unwrap().get(&notice.bot_id).copied().unwrap_or(0);
+        let replaces = self.shown.lock().unwrap().get(&notice.bot_id).filter(|shown| !shown.closed).map_or(0, |shown| shown.id);
         let body = notice.body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-        let id = self.proxy().await?.notify("Orbit", replaces, "", &notice.title, &body, &["default", "Open"], hints, -1).await?;
-        self.shown.lock().unwrap().insert(notice.bot_id, id);
+        let ask = async { self.proxy().await?.notify("Orbit", replaces, "", &notice.title, &body, &["default", "Open"], hints, -1).await };
+        let late = |_| zbus::Error::Failure("the notification server did not answer".to_owned());
+        let id = timeout(ANSWER_WITHIN, ask).await.map_err(late)??;
+        self.shown.lock().unwrap().insert(notice.bot_id, Shown { id, closed: false });
         Ok(())
     }
 }

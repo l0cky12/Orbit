@@ -32,7 +32,7 @@ impl Shell {
             client: Arc::new(Client::new(linked.clone(), sessions)),
             link: linked,
             quit,
-            supervisor: tokio::spawn(supervise(home.join("agentd"), launch, link, quitting)),
+            supervisor: tokio::spawn(supervise(home.join("agentd"), launch, home.join("agentd.log"), link, quitting)),
         }
     }
 
@@ -50,9 +50,7 @@ impl Shell {
     fn follow(&self, bot: &'static str) -> Conversation {
         let (sender, updates) = mpsc::unbounded_channel();
         let client = self.client.clone();
-        tokio::spawn(
-            async move { follow(&client, bot, |update| sender.send(update).map_err(|_| orbit_desktop::follow::Closed)).await.is_ok() },
-        );
+        tokio::spawn(async move { follow(&client, bot, |update| drop(sender.send(update))).await });
         Conversation { updates, events: Vec::new() }
     }
 }
@@ -175,8 +173,54 @@ async fn forgetting_a_bot_clears_its_conversation() {
     shell.client.send("pip", "Pip", "turn-1", "hello").await.unwrap();
     let mut chat = shell.follow("pip");
     chat.until("turn_ended").await;
-    shell.client.sessions.forget("pip").unwrap();
+    shell.client.forget("pip").await.unwrap();
     while chat.next().await != Update::Cleared {}
     assert_eq!(chat.next().await, Update::Opening { last_seq: 0 });
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forgetting_a_bot_stops_its_work() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    let command = serde_json::json!({ "path": "ran", "content": "" });
+    for bot in ["pip", "quill"] {
+        shell.client.send(bot, bot, "turn-1", &format!("call write_file {command}")).await.unwrap();
+        shell.follow(bot).until("waiting_approval").await;
+    }
+    let session = |bot| shell.client.sessions.get(bot).unwrap();
+    let (pip, quill) = (session("pip"), session("quill"));
+
+    shell.client.forget("pip").await.unwrap();
+    shell.client.forget_all().await.unwrap();
+    for (bot, held) in [("pip", pip), ("quill", quill)] {
+        assert_eq!(shell.client.sessions.get(bot), None);
+        shell.client.sessions.set(bot, &held).unwrap();
+        assert_eq!(shell.follow(bot).until("turn_ended").await["status"], "cancelled");
+    }
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quitting_does_not_wait_for_a_daemon_that_hangs() {
+    let home = home();
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = serde_json::json!({ "url": format!("http://{}", silent.local_addr().unwrap()) });
+    fs::write(home.path().join("agentd/endpoint.json"), endpoint.to_string()).unwrap();
+    fs::write(home.path().join("agentd/token"), "token").unwrap();
+    let shell = Shell::start(home.path(), None);
+    let _asked = timeout(SOON, silent.accept()).await.unwrap().unwrap();
+    timeout(Duration::from_secs(2), shell.quit()).await.expect("the app must not wait for an answer");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_cannot_start_says_why() {
+    let home = home();
+    fs::write(home.path().join("agentd/config.json"), "{").unwrap();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    let link = timeout(SOON, shell.link.wait_for(|link| matches!(link, Link::Unavailable(_)))).await.unwrap().unwrap().clone();
+    let Link::Unavailable(reason) = link else { unreachable!() };
+    assert!(reason.starts_with("agentd: "), "{reason}");
     shell.quit().await;
 }

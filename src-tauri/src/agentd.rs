@@ -1,17 +1,22 @@
 use std::{
     env, fs, io,
+    os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
-    process::Stdio,
-    sync::{Arc, Mutex},
+    process::{Command, Stdio},
+    sync::mpsc,
+    thread,
     time::Duration,
 };
 
+use futures_util::future::join_all;
+use rustix::process::{Pid, Signal, kill_process, set_parent_process_death_signal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    process::{Child, Command},
-    sync::watch,
+    sync::{
+        oneshot::{self, error::TryRecvError},
+        watch,
+    },
     time::{Instant, sleep, timeout},
 };
 
@@ -110,51 +115,78 @@ impl Launch {
         named.or_else(installed).or_else(in_checkout).map(Self::at)
     }
 
-    fn start(&self, home: &Path) -> io::Result<Daemon> {
-        let mut child = Command::new(&self.program)
-            .args(&self.script)
-            .env("AGENTD_HOME", home)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
+    fn start(&self, home: &Path, log: &Path) -> io::Result<Daemon> {
+        let stderr = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(log)?;
+        let mut command = Command::new(&self.program);
+        command.args(&self.script).env("AGENTD_HOME", home).stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr);
+        // SAFETY: the closure makes one system call, and touches no memory or lock of the parent.
+        unsafe { command.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?)) };
+
+        let (report, reported) = mpsc::channel();
+        let (end, ended) = oneshot::channel();
+        // Linux sends the signal when the thread that started agentd ends, so this thread stays until agentd ends.
+        thread::spawn(move || {
+            let mut child = match command.spawn() {
+                Ok(child) => child,
+                Err(error) => return drop(report.send(Err(error))),
+            };
+            let _ = report.send(Ok(child.id()));
+            let _ = child.wait();
+            let _ = end.send(());
+        });
+        let pid = reported
+            .recv()
+            .map_err(io::Error::other)?
             .map_err(|error| io::Error::new(error.kind(), format!("cannot run {}: {error}", self.program.display())))?;
-        let last_line = Arc::new(Mutex::new(String::new()));
-        if let Some(stderr) = child.stderr.take() {
-            let last_line = last_line.clone();
-            tokio::spawn(async move {
-                let mut lines = BufReader::new(stderr).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    eprintln!("{line}");
-                    *last_line.lock().unwrap() = line;
-                }
-            });
-        }
-        Ok(Daemon { child, last_line, started: Instant::now() })
+        let pid = Pid::from_raw(pid.cast_signed()).ok_or_else(|| io::Error::other("agentd has no process id"))?;
+        Ok(Daemon { pid, ended, started: Instant::now() })
     }
 }
 
+/// An agentd that Orbit started. It gets a stop signal if Orbit ends in any way.
 struct Daemon {
-    child: Child,
-    last_line: Arc<Mutex<String>>,
+    pid: Pid,
+    ended: oneshot::Receiver<()>,
     started: Instant,
 }
 
 impl Daemon {
+    fn is_running(&mut self) -> bool {
+        matches!(self.ended.try_recv(), Err(TryRecvError::Empty))
+    }
+
     async fn stop(mut self) {
-        let Some(pid) = self.child.id().and_then(|id| rustix::process::Pid::from_raw(id.cast_signed())) else { return };
-        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
-        if timeout(STOP_WITHIN, self.child.wait()).await.is_err() {
-            let _ = self.child.kill().await;
+        if !self.is_running() {
+            return;
+        }
+        let _ = kill_process(self.pid, Signal::TERM);
+        if timeout(STOP_WITHIN, &mut self.ended).await.is_err() {
+            let _ = kill_process(self.pid, Signal::KILL);
+            let _ = self.ended.await;
         }
     }
 }
 
-/// Keeps a link to agentd: uses the daemon that is already running, or starts one.
+fn last_line(log: &Path) -> Option<String> {
+    let text = fs::read(log).ok()?;
+    String::from_utf8_lossy(&text).lines().rfind(|line| !line.trim().is_empty()).map(str::to_owned)
+}
+
+/// Keeps a link to agentd: uses the daemon that is already running, or starts one that writes its messages to `log`.
 /// Returns after `quit` turns true, and stops only a daemon that it started.
-pub async fn supervise(home: PathBuf, launch: Option<Launch>, link: watch::Sender<Link>, mut quit: watch::Receiver<bool>) {
+pub async fn supervise(home: PathBuf, launch: Option<Launch>, log: PathBuf, link: watch::Sender<Link>, mut quit: watch::Receiver<bool>) {
+    let mut daemon = None;
+    tokio::select! {
+        () = keep_link(&home, launch, &log, &link, &mut daemon) => {}
+        _ = quit.wait_for(|quit| *quit) => {}
+    }
+    if let Some(daemon) = daemon {
+        daemon.stop().await;
+    }
+}
+
+async fn keep_link(home: &Path, launch: Option<Launch>, log: &Path, link: &watch::Sender<Link>, daemon: &mut Option<Daemon>) {
     let http = http_client();
-    let mut daemon: Option<Daemon> = None;
     let mut retry = Duration::from_secs(1);
     let publish = |next: Link| {
         link.send_if_modified(|now| {
@@ -164,30 +196,30 @@ pub async fn supervise(home: PathBuf, launch: Option<Launch>, link: watch::Sende
         })
     };
     loop {
-        let wait = match probe(&http, &home).await {
+        let wait = match probe(&http, home).await {
             Ok(endpoint) => {
                 publish(Link::Connected(endpoint));
                 retry = Duration::from_secs(1);
                 CHECK
             }
-            Err(problem) => match daemon.as_mut().map(|running| (running.child.try_wait(), running.started.elapsed())) {
-                Some((Ok(None), age)) if age < STARTED_BY => {
+            Err(problem) => match daemon.as_mut().map(|daemon| (daemon.is_running(), daemon.started.elapsed())) {
+                Some((true, age)) if age < STARTED_BY => {
                     publish(Link::Connecting);
                     STARTING
                 }
-                Some((Ok(None), _)) => {
+                Some((true, _)) => {
                     publish(Link::Unavailable(format!("agentd is running but does not answer: {problem}")));
                     CHECK
                 }
-                Some(_) => {
-                    let said = daemon.take().map(|ended| ended.last_line.lock().unwrap().clone()).unwrap_or_default();
-                    publish(Link::Unavailable(if said.is_empty() { "agentd stopped".to_owned() } else { said }));
+                Some((false, _)) => {
+                    *daemon = None;
+                    publish(Link::Unavailable(last_line(log).unwrap_or_else(|| "agentd stopped".to_owned())));
                     retry = (retry * 2).min(LONGEST_WAIT);
                     retry
                 }
-                None => match launch.as_ref().map(|launch| launch.start(&home)) {
+                None => match launch.as_ref().map(|launch| launch.start(home, log)) {
                     Some(Ok(started)) => {
-                        daemon = Some(started);
+                        *daemon = Some(started);
                         STARTING
                     }
                     Some(Err(error)) => {
@@ -202,13 +234,7 @@ pub async fn supervise(home: PathBuf, launch: Option<Launch>, link: watch::Sende
                 },
             },
         };
-        tokio::select! {
-            () = sleep(wait) => {}
-            _ = quit.wait_for(|quit| *quit) => break,
-        }
-    }
-    if let Some(daemon) = daemon {
-        daemon.stop().await;
+        sleep(wait).await;
     }
 }
 
@@ -310,6 +336,27 @@ impl Client {
         }
         let session = self.create_session(bot, bot_name).await?;
         post(&session).await.map(drop)
+    }
+
+    /// Lets go of one Bot's conversation. Its work stops first, because nobody could see it or stop it later.
+    pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
+        let _one_at_a_time = self.opening.lock().await;
+        if let Some(session) = self.sessions.get(bot) {
+            self.stop_work(&session).await;
+        }
+        Ok(self.sessions.forget(bot)?)
+    }
+
+    pub async fn forget_all(&self) -> Result<(), ApiError> {
+        let _one_at_a_time = self.opening.lock().await;
+        join_all(self.sessions.all().iter().map(|session| self.stop_work(session))).await;
+        Ok(self.sessions.clear()?)
+    }
+
+    async fn stop_work(&self, session: &str) {
+        if let Err(error) = self.call(reqwest::Method::POST, &format!("/v1/sessions/{session}/stop"), Some(json!({}))).await {
+            eprintln!("orbit: cannot stop the work in session {session}: {error:?}");
+        }
     }
 
     fn session_of(&self, bot: &str) -> Result<String, ApiError> {

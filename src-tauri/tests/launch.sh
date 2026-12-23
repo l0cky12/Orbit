@@ -1,6 +1,6 @@
 #!/bin/bash
 # Opens the built application on a private display, bus and home, and saves a screenshot.
-# Fails unless the window shows the interface, agentd answers, and agentd stops with the application.
+# Fails unless the window shows the interface, agentd answers, and agentd stops with the application, even after a crash.
 # Usage: src-tauri/tests/launch.sh <orbit binary> <screenshot.png>
 set -euo pipefail
 
@@ -22,8 +22,11 @@ fi
 orbit=$2
 screenshot=$3
 
-"$orbit" &
-app=$!
+start() {
+	"$orbit" &
+	app=$!
+}
+start
 trap 'kill "$app" 2>/dev/null || true' EXIT
 
 wait_until() {
@@ -51,11 +54,20 @@ wait_until interface_shows
 sleep 1
 import -window root "$screenshot"
 
-url=$(node -p 'JSON.parse(fs.readFileSync(process.argv[1])).url' "$AGENTD_HOME/endpoint.json")
-kill -TERM "$app"
-wait "$app"
-if curl --silent --output /dev/null "$url/v1/health"; then
-	echo 'agentd still runs after Orbit quit'
-	exit 1
-fi
-echo 'The window, agentd and a clean quit all work.'
+agentd_stopped() {
+	! curl --silent --output /dev/null "$url/v1/health"
+}
+
+for signal in TERM HUP KILL; do
+	wait_until agentd_answers
+	url=$(node -p 'JSON.parse(fs.readFileSync(process.argv[1])).url' "$AGENTD_HOME/endpoint.json")
+	kill -"$signal" "$app"
+	wait "$app" || [[ $signal == KILL ]]
+	for _ in $(seq 20); do
+		if agentd_stopped; then break; fi
+		sleep 0.5
+	done
+	agentd_stopped || { echo "agentd still runs after $signal ended Orbit"; exit 1; }
+	if [[ $signal != KILL ]]; then start; fi
+done
+echo 'The window and agentd work, and agentd stops with Orbit.'

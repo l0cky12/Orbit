@@ -10,7 +10,7 @@ use crate::{
     Shell,
     agentd::{ApiError, Decision, Link},
     desktop::{Action, Desktop},
-    follow::{Closed, Update, follow as follow_bot},
+    follow::{Update, follow as follow_bot},
     hyprland::Report,
     notify::Notice,
     shortcut::Shortcut,
@@ -61,7 +61,7 @@ async fn follow(window: WebviewWindow, shell: State<'_, Shell>, bot_id: String, 
     let client = shell.client.clone();
     let bot = bot_id.clone();
     let task = async_runtime::spawn(async move {
-        let _ = follow_bot(&client, &bot, |update| updates.send(update).map_err(|_| Closed)).await;
+        follow_bot(&client, &bot, |update| drop(updates.send(update))).await;
     });
     if let Some(earlier) = shell.follows.lock().unwrap().insert((window.label().to_owned(), bot_id), task) {
         earlier.abort();
@@ -87,12 +87,12 @@ async fn decide(shell: State<'_, Shell>, bot_id: String, call_id: String, allow:
 
 #[tauri::command]
 async fn forget_bot(shell: State<'_, Shell>, bot_id: String) -> Answer {
-    Ok(shell.client.sessions.forget(&bot_id)?)
+    shell.client.forget(&bot_id).await
 }
 
 #[tauri::command]
 async fn reset_conversations(shell: State<'_, Shell>) -> Answer {
-    Ok(shell.client.sessions.clear()?)
+    shell.client.forget_all().await
 }
 
 /// Takes over the settings that the shell acts on.

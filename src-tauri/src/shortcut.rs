@@ -83,7 +83,7 @@ async fn listen(
     state: &watch::Sender<Shortcut>,
 ) -> ashpd::Result<()> {
     let session = portal.create_session(CreateSessionOptions::default()).await?;
-    let held = async {
+    let kept = async {
         let mut presses = portal.receive_activated().await?;
         let mut changes = portal.receive_shortcuts_changed().await?;
         let wanted = NewShortcut::new(ID, "Open Quick Chat").preferred_trigger("LOGO+space");
@@ -92,10 +92,8 @@ async fn listen(
             state.send_replace(Shortcut::Bound { trigger: trigger.unwrap_or_default().to_owned() });
         };
         publish(bound.shortcuts().iter().find(|shortcut| shortcut.id() == ID).map(|shortcut| shortcut.trigger_description()));
-        tokio::pin!(switched_off);
         loop {
             tokio::select! {
-                () = &mut switched_off => return Ok(()),
                 Some(press) = presses.next() => {
                     if press.shortcut_id() == ID {
                         let _ = actions.send(Action::ToggleQuickChat);
@@ -107,8 +105,11 @@ async fn listen(
                 else => return Err(ashpd::Error::NoResponse),
             }
         }
-    }
-    .await;
+    };
+    let held = tokio::select! {
+        () = switched_off => Ok(()),
+        held = kept => held,
+    };
     let _ = session.close().await;
     held
 }
