@@ -99,9 +99,12 @@ export function AvatarSheen() {
 
 const REACH = 7;
 
+/* A frozen page stays still, except for the face in a dialog. The prototype is captured that way. */
+const TRACKING = params.frozen ? "dialog .avatar[data-track]" : ".avatar[data-track]";
+
 /** Turns the eyes of tracking avatars towards the pointer. It writes styles directly, so moving the mouse renders nothing. */
 export function followPointer({ clientX, clientY }: PointerEvent) {
-  for (const el of document.querySelectorAll<HTMLElement>(".avatar[data-track]")) {
+  for (const el of document.querySelectorAll<HTMLElement>(TRACKING)) {
     const box = el.getBoundingClientRect();
     const dx = clientX - (box.left + box.width / 2);
     const dy = clientY - (box.top + box.height / 2);

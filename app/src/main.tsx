@@ -23,7 +23,7 @@ page.toggleAttribute("data-frozen", params.frozen);
 if (params.layout) page.dataset.layout = params.layout;
 
 document.addEventListener("keydown", onKeyDown);
-if (!params.frozen) document.addEventListener("pointermove", followPointer);
+document.addEventListener("pointermove", followPointer);
 attachInspector();
 void start();
 

@@ -2,7 +2,7 @@ import { flushSync } from "react-dom";
 import { openMessageMenu } from "./components/chat/menus";
 import { openCreateBot } from "./components/dialogs/bot-dialogs";
 import { openPalette } from "./components/dialogs/palette";
-import { openSettings } from "./components/dialogs/settings";
+import { openSettings, type SettingsPage } from "./components/dialogs/settings";
 import { openShortcuts } from "./components/dialogs/shortcuts";
 import { openBotMenu } from "./components/sidebar/menus";
 import type { MockWorld } from "./core/mock";
@@ -73,7 +73,7 @@ const handle = {
   /** Copies the Bots, because a scene may have changed one in place. */
   render: () => flushSync(() => core.replace({ bots: data.bots.map((bot) => ({ ...bot })) })),
   closeMenus,
-  openSettings: () => openSettings(),
+  openSettings: (page?: SettingsPage) => openSettings(page),
   openShortcuts: () => openShortcuts(),
   botMenu: (anchor: Anchor, bot: Bot) => openBotMenu(anchor, bot),
   messageMenu(anchor: Anchor, item: Item) {

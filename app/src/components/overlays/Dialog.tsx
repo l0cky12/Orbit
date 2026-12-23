@@ -40,7 +40,7 @@ export function Dialog({ id, className, title, label, body, onClose }: OpenDialo
         </header>
       )}
       {body}
-      <button className="dialog-close" data-action="close-dialog" aria-label="Close" type="button" onClick={closeDialog}>
+      <button className="dialog-close" data-action="close-dialog" aria-label="Close" onClick={closeDialog}>
         <Icon name="close" size={18} />
       </button>
     </dialog>
