@@ -18,7 +18,7 @@ import type { Tool, ToolOutput } from './tools.js';
 const TOOL_NAME = /^mcp__([A-Za-z0-9-]+)__([A-Za-z0-9_-]+)$/;
 const MAX_TOOL_NAME = 128;
 const MAX_TOOL_PAGES = 100;
-const MAX_TOOL_LIST_LENGTH = 4 * 1024 * 1024;
+const MAX_TOOL_LIST_BYTES = 4 * 1024 * 1024;
 const RESULT_CHECK_MS = 5_000;
 const STDERR_QUIET_MS = 200;
 const NO_LONGER_SAFE = 'Not run: this tool now needs approval. Call it again to ask for it.';
@@ -30,7 +30,7 @@ const CallResult = z.object({
 });
 
 type OutputSchema = Record<string, unknown>;
-type Listing = { specs: ToolSpec[]; outputSchemas: Map<string, OutputSchema> };
+type Listing = { specs: ToolSpec[]; listed: ListedTool[]; outputSchemas: Map<string, OutputSchema> };
 type Connection = { client: Client; listing: Promise<Listing> | null };
 
 export type ListedTool = { name: string; description: string; readOnly: boolean };
@@ -70,7 +70,7 @@ async function beforeDeadline<T>(work: Promise<T>, timeoutMs: number, closing: A
   let abort = () => {};
   const givenUp = new Promise<never>((_, reject) => {
     abort = () => reject(closing.reason);
-    timer = setTimeout(() => reject(new Error(`the MCP server did not finish connecting within ${timeoutMs} ms`)), timeoutMs);
+    timer = setTimeout(() => reject(new Error(`the MCP server was not ready within ${timeoutMs} ms`)), timeoutMs);
     closing.addEventListener('abort', abort);
   });
   try {
@@ -109,10 +109,11 @@ export class McpServers {
     const entry = this.#entries.get(name);
     if (!entry) return [];
     try {
-      return await this.#withConnection(entry, async (connection) => {
-        connection.listing = this.#listServer(entry, connection.client);
-        return (await connection.listing).specs;
+      const listing = this.#withConnection(entry, (connection) => {
+        connection.listing = null;
+        return this.#currentListing(entry, connection);
       });
+      return (await beforeDeadline(listing, entry.server.connectTimeoutMs, entry.closing.signal)).specs;
     } catch (error) {
       if (entry.closing.signal.aborted) return [];
       this.#log.error('MCP server is unavailable, so its tools are left out', { server: name, error: errorMessage(error) });
@@ -132,8 +133,7 @@ export class McpServers {
       check: (input) => void Arguments.parse(input),
       run: (input, { signal }) =>
         this.#withConnection(entry, async (connection) => {
-          connection.listing ??= this.#listServer(entry, connection.client);
-          const { outputSchemas } = await connection.listing;
+          const { outputSchemas } = await this.#currentListing(entry, connection);
           if (isSafe && !entry.server.isSafe(toolName)) return { status: 'error', output: NO_LONGER_SAFE };
           return this.#call(entry, connection.client, toolName, outputSchemas.get(toolName), Arguments.parse(input), signal);
         }),
@@ -207,13 +207,31 @@ export class McpServers {
     }
   }
 
+  async #currentListing(entry: Entry, connection: Connection): Promise<Listing> {
+    const deadline = Date.now() + entry.server.connectTimeoutMs;
+    while (Date.now() < deadline) {
+      const asked = (connection.listing ??= this.#startListing(entry, connection));
+      const listing = await asked;
+      if (connection.listing === asked) return listing;
+    }
+    throw new Error('the MCP server kept changing its tool list while it was read');
+  }
+
+  #startListing(entry: Entry, connection: Connection): Promise<Listing> {
+    const started = this.#listServer(entry, connection.client).then((listing) => {
+      if (connection.listing === started && !entry.closing.signal.aborted) entry.server.listed?.(listing.listed);
+      return listing;
+    });
+    return started;
+  }
+
   async #listServer({ name: serverName, server, closing }: Entry, client: Client): Promise<Listing> {
     const outputSchemas = new Map<string, OutputSchema>();
     const specs: ToolSpec[] = [];
     const listed: ListedTool[] = [];
     let cursor: string | undefined;
     let pages = 0;
-    let length = 0;
+    let size = 0;
     const deadline = Date.now() + server.connectTimeoutMs;
     do {
       if (++pages > MAX_TOOL_PAGES) throw new Error(`the tool list has more than ${MAX_TOOL_PAGES} pages`);
@@ -221,8 +239,8 @@ export class McpServers {
       const page = await withOwnSignal(closing.signal, (signal) =>
         client.request({ method: 'tools/list', params }, ListToolsResultSchema, { timeout: Math.max(1, deadline - Date.now()), signal }),
       );
-      length += JSON.stringify(page).length;
-      if (length > MAX_TOOL_LIST_LENGTH) throw new Error(`the tool list is longer than ${MAX_TOOL_LIST_LENGTH} characters`);
+      size += Buffer.byteLength(JSON.stringify(page));
+      if (size > MAX_TOOL_LIST_BYTES) throw new Error(`the tool list is larger than ${MAX_TOOL_LIST_BYTES} bytes`);
       for (const tool of page.tools) {
         if (tool.outputSchema) outputSchemas.set(tool.name, tool.outputSchema);
         const name = `mcp__${serverName}__${tool.name}`;
@@ -235,8 +253,7 @@ export class McpServers {
       }
       cursor = page.nextCursor;
     } while (cursor !== undefined);
-    if (!closing.signal.aborted) server.listed?.(listed);
-    return { specs, outputSchemas };
+    return { specs, listed, outputSchemas };
   }
 
   #connect(entry: Entry): Promise<Connection> {

@@ -111,7 +111,7 @@ Each Google app is its own connector, with its own sign-in.
 The redirect URL contains the port of the daemon, so keep `port` fixed if you use a client of your own.
 
 A connector has a `status` of `disabled`, `connecting`, `connected`, `needs_sign_in`, or `error`. Its `toolCount` is `null` unless it is connected.
-The daemon gives up on a remote server that does not connect, or does not list its tools, within 15 seconds. A local program has 30 seconds for each.
+The daemon gives up on a remote server that does not connect and list its tools within 15 seconds. A local program has 30 seconds.
 It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a key or token of more than 8,000 characters.
 
 ## Tools

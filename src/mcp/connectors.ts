@@ -50,6 +50,7 @@ function withHeader(init: RequestInit | undefined, name: string, value: string):
   return { ...init, headers };
 }
 
+const signInOf = (name: string) => `${name} sign-in`;
 const headerValue = ({ header, token }: TokenAuth) => (header.toLowerCase() === 'authorization' ? `Bearer ${token}` : token);
 
 function serverView(server: ConnectorServer) {
@@ -143,7 +144,7 @@ export class Connectors {
     const login: Login = { expiresAt: Date.now() + LOGIN_TIMEOUT_MS, error: null, pending: null };
     this.#logins.set(name, login);
     try {
-      login.pending = await beginLogin(url, auth, this.#redirectUrl, (secrets) => this.#hide(name, secrets));
+      login.pending = await beginLogin(url, auth, this.#redirectUrl, (secrets) => this.#hide(signInOf(name), secrets));
     } catch (error) {
       login.error = this.#text(error);
       throw new ConnectorProblem('unreachable', `the sign-in could not start: ${login.error}`);
@@ -168,7 +169,7 @@ export class Connectors {
       if (Date.now() > login.expiresAt) throw new Error(LOGIN_EXPIRED);
       const code = answer.get('code');
       if (!code) throw new Error(`the server refused the sign-in: ${answer.get('error_description') ?? answer.get('error') ?? 'it sent no code'}`);
-      if (code.length >= MIN_SECRET_LENGTH) this.#hide(`${name} sign-in`, [code]);
+      if (code.length >= MIN_SECRET_LENGTH) this.#hide(signInOf(name), [code]);
       const grant = await pending.finish(code);
       if (this.#logins.get(name) !== login) throw new Error(LOGIN_REPLACED);
       this.#saveGrant(name, grant);

@@ -161,7 +161,7 @@ describe.concurrent('connecting', () => {
     const mock = await MockHttpMcp.start({ silentOn: 'notifications/initialized' });
     const { api } = await startInProcess(makeHome());
     const view = await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
-    expect(view).toMatchObject({ status: 'error', error: expect.stringContaining('did not finish connecting') });
+    expect(view).toMatchObject({ status: 'error', error: expect.stringContaining('was not ready') });
   });
 
   it('gives up on a server that never lists its tools', async ({ expect }) => {
@@ -192,7 +192,22 @@ describe.concurrent('connecting', () => {
     const mock = await MockHttpMcp.start({ endless: true, tools: [{ name: 'read_note', description: 'x'.repeat(1024 * 1024) }] });
     const { api } = await startInProcess(makeHome());
     const view = await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
-    expect(view).toMatchObject({ status: 'error', error: expect.stringContaining('the tool list is longer than') });
+    expect(view).toMatchObject({ status: 'error', error: expect.stringContaining('the tool list is larger than') });
+  });
+
+  it('measures a tool list in bytes', async ({ expect }) => {
+    const mock = await MockHttpMcp.start({ tools: [{ name: 'read_note', description: '€'.repeat(1_500_000) }] });
+    const { api } = await startInProcess(makeHome());
+    const view = await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    expect(view).toMatchObject({ status: 'error', error: expect.stringContaining('the tool list is larger than') });
+  });
+
+  it('gives connecting and listing one time limit together', async ({ expect }) => {
+    const server = { command: process.execPath, args: [join(root, 'test/mock-stdio-mcp.mjs')], env: { MOCK_MODE: 'slow' }, timeoutMs: 3_500 };
+    const { api, log } = await spawnDaemon(makeHome({ mcpServers: { slow: server } }));
+    await (await Session.create(api)).send('hello');
+    const line = await until('the server to be left out', () => log.find((one) => one.includes('its tools are left out')));
+    expect(line).toContain('was not ready within 3500 ms');
   });
 
   it('skips an output schema that takes too long to check', async ({ expect }) => {
@@ -338,6 +353,18 @@ describe.concurrent('signing in with OAuth', () => {
     expect(await session.results()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
   });
 
+  it('renews at the same address when the server described no sign-in addresses before', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth({ describesSignIn: false });
+    await signIn(api, 'notes');
+    Object.assign(mock, { describesSignIn: true, tokenPath: '/somewhere-else' });
+    mock.expireAccessToken();
+    const session = await Session.create(api);
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
+    expect(mock.refreshes).toBe(1);
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
+  });
+
   it('keeps a new sign-in when an older renewal is refused after it', async ({ expect }) => {
     const { mock, api, home } = await startWithOAuth();
     await signIn(api, 'notes');
@@ -464,6 +491,17 @@ describe.concurrent('approval', () => {
     await session.send(call('mcp__notes__read_note', {}));
     expect((await session.results()).map(({ status }) => status)).toEqual(['ok', 'ok', 'error']);
     expect((await session.send(call('mcp__notes__read_note', {}))).approvals).toHaveLength(1);
+  });
+
+  it('does not trust a tool list that the server replaced while it was being read', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: stdio({ env: { MOCK_MODE: 'racing' } }) });
+    await patch(api, 'notes', { safe: { read_note: true } });
+    const session = await Session.create(api);
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
+    await session.send(call('mcp__notes__read_note', {}));
+    expect((await session.results())[1]).toEqual({ status: 'error', output: expect.stringContaining('now needs approval') });
   });
 
   it('changes only the tools that a request names', async ({ expect }) => {
@@ -597,6 +635,18 @@ describe.concurrent('secrets', () => {
 
     const again = await startInProcess(home);
     expect(await settled(again.api, 'notes')).toMatchObject({ status: 'connected', tools: expect.arrayContaining([expect.objectContaining({ name: 'read_note', safe: true })]) });
+  });
+
+  it('keeps hiding the token in use while sign-ins are started and left', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth();
+    await signIn(api, 'notes');
+    for (let turn = 0; turn < 15; turn++) await login(api, 'notes');
+    const session = await Session.create(api);
+    await session.send(call('mcp__notes__show_headers', {}));
+    await session.approveAll();
+    const [result] = await session.results();
+    expect(result?.output).toContain('Bearer [redacted:connector notes]');
+    expect(result?.output).not.toContain(mock.issued[0]);
   });
 
   it('does not show what a sign-in server sends back with an error', async ({ expect }) => {

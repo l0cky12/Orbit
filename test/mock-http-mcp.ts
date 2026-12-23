@@ -30,6 +30,7 @@ export class MockHttpMcp {
   refreshGate: Promise<void> = Promise.resolve();
   givesRefreshTokens = true;
   tokenPath = '/token';
+  describesSignIn = true;
   tokenEcho = false;
   tokenPadding = '';
   endless = false;
@@ -49,7 +50,7 @@ export class MockHttpMcp {
   #refreshToken = '';
   readonly #grants = new Map<string, { challenge: string; redirect: string }>();
 
-  static async start(setup: Partial<Pick<MockHttpMcp, 'wanted' | 'client' | 'tokenLifetime' | 'tools' | 'givesRefreshTokens' | 'tokenEcho' | 'tokenPadding' | 'endless' | 'structuredContent' | 'sessions' | 'silentOn'>> = {}): Promise<MockHttpMcp> {
+  static async start(setup: Partial<Pick<MockHttpMcp, 'wanted' | 'client' | 'tokenLifetime' | 'tools' | 'givesRefreshTokens' | 'describesSignIn' | 'tokenEcho' | 'tokenPadding' | 'endless' | 'structuredContent' | 'sessions' | 'silentOn'>> = {}): Promise<MockHttpMcp> {
     const mock = Object.assign(new MockHttpMcp(), setup);
     const server = createServer((incoming, response) => {
       if (mock.down) return void incoming.socket.destroy();
@@ -84,7 +85,7 @@ export class MockHttpMcp {
     if (url.pathname === '/mcp') return this.#mcp(incoming, text);
     if (this.wanted !== 'oauth') return { status: 404 };
     if (url.pathname === '/.well-known/oauth-protected-resource/mcp') return { status: 200, body: { resource: this.url, authorization_servers: [url.origin] } };
-    if (url.pathname === '/.well-known/oauth-authorization-server') return { status: 200, body: this.#metadata(url.origin) };
+    if (url.pathname === '/.well-known/oauth-authorization-server' && this.describesSignIn) return { status: 200, body: this.#metadata(url.origin) };
     if (url.pathname === '/register' && (!this.client || this.registrations > 0)) {
       this.registrations++;
       this.client = { id: 'mock-client', secret: secret('client') };
