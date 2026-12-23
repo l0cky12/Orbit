@@ -67,6 +67,15 @@ export const native = isNative
         });
         toast(troubleOf(error));
       },
+      onArrived({ botId, text, replyTo }) {
+        const { drafts, replyTo: current } = view.get();
+        const draft = drafts[botId] ?? "";
+        if (draft !== text && !draft.startsWith(`${text}\n`)) return;
+        view.set({
+          drafts: { ...drafts, [botId]: draft.slice(text.length + 1) },
+          ...(replyTo && replyTo === current && { replyTo: null }),
+        });
+      },
       onTrouble: (error) => toast(troubleOf(error)),
       onNews: (news) => newsListeners.forEach((listener) => listener(news)),
     })

@@ -30,6 +30,7 @@ async function openCore({ saved, ...answers } = {}) {
   const follows = new Map();
   const news = [];
   const refused = [];
+  const arrived = [];
   const troubles = [];
   const written = [];
   const answer = (name) => async (input) => {
@@ -47,6 +48,7 @@ async function openCore({ saved, ...answers } = {}) {
     },
     saved: { read: () => saved, write: (world) => written.push(world) },
     onRefused: (message, error) => refused.push([message, error]),
+    onArrived: (message) => arrived.push(message),
     onTrouble: (error) => troubles.push(error),
     onNews: ({ kind, bot, text }) => news.push([kind, bot.id, text]),
   });
@@ -55,7 +57,7 @@ async function openCore({ saved, ...answers } = {}) {
   const other = core.snapshot().bots[1].id;
   const update = (value, id = bot) => follows.get(id)(value);
   const events = (...list) => update({ kind: "events", events: list });
-  return { core, bot, other, calls, news, refused, troubles, written, update, events, conversation: () => core.snapshot().conversations[bot] };
+  return { core, bot, other, calls, news, refused, arrived, troubles, written, update, events, conversation: () => core.snapshot().conversations[bot] };
 }
 
 test("a finished turn becomes a question and an answer", () => {
@@ -242,19 +244,19 @@ test("a message whose turn began is not given back, and the same words can be se
   assert.notEqual(send(), turnId);
 });
 
-test("a refused message whose turn began after all keeps its turn id, so it cannot run twice", async () => {
-  const answers = [Promise.reject(new Error("no answer")), undefined, undefined];
-  const { core, bot, calls, refused, update, events } = await openCore({ sendMessage: () => answers.shift() });
+test("a refused message whose turn began after all leaves the composer, so it cannot run twice", async () => {
+  const answers = [Promise.reject(new Error("no answer")), undefined];
+  const { core, bot, calls, refused, arrived, update, events } = await openCore({ sendMessage: () => answers.shift() });
   update({ kind: "opening", lastSeq: 0 });
   const send = async () => {
-    core.send({ botId: bot, text: "Go on" });
+    core.send({ botId: bot, text: "Yes" });
     await settled();
     return calls.at(-1)[1].turnId;
   };
   const first = await send();
   assert.equal(refused.length, 1);
-  events({ ...started(2, "Go on"), turnId: first }, ended(3));
-  assert.equal(await send(), first);
+  events({ ...started(2, "Yes"), turnId: first }, ended(3));
+  assert.deepEqual(arrived, [{ botId: bot, text: "Yes" }]);
   assert.notEqual(await send(), first);
 });
 

@@ -12,10 +12,17 @@ export interface News {
   readonly text: string;
 }
 
+export interface Outgoing {
+  readonly botId: string;
+  readonly text: string;
+  readonly replyTo?: string;
+}
+
 export interface NativeOptions {
   readonly shell: Pick<Shell, "follow" | "sendMessage" | "stopTurn" | "decide" | "forgetBot" | "resetConversations">;
   readonly saved: SavedCopy;
-  onRefused(message: { botId: string; text: string; replyTo?: string }, error: unknown): void;
+  onRefused(message: Outgoing, error: unknown): void;
+  onArrived(message: Outgoing): void;
   onTrouble(error: unknown): void;
   onNews(news: News): void;
 }
@@ -81,10 +88,10 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
   return null;
 }
 
-export function createNative({ shell, saved, onRefused, onTrouble, onNews }: NativeOptions): NativeCore {
+export function createNative({ shell, saved, onRefused, onArrived, onTrouble, onNews }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const undelivered = new Set<string>();
-  const refused = new Map<string, { readonly text: string; readonly turnId: string }>();
+  const refused = new Map<string, { readonly message: Outgoing; readonly text: string; readonly turnId: string }>();
   const listeners = new Set<() => void>();
   let viewing = "";
   let offline: Conversation | null = null;
@@ -129,6 +136,14 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
     });
   }
 
+  function arrived(botId: string, turnId: string) {
+    undelivered.delete(turnId);
+    const given = refused.get(botId);
+    if (given?.turnId !== turnId) return;
+    refused.delete(botId);
+    onArrived(given.message);
+  }
+
   function onUpdate(botId: string, link: Link, update: FollowUpdate) {
     if (links.get(botId) !== link) return;
     switch (update.kind) {
@@ -142,7 +157,7 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
         link.deciding.clear();
         break;
       case "events": {
-        for (const event of update.events) if (event.kind === "turn_started") undelivered.delete(event.turnId);
+        for (const event of update.events) if (event.kind === "turn_started") arrived(botId, event.turnId);
         link.chat = addEvents(link.chat, update.events);
         const { history } = link;
         if (history) {
@@ -212,8 +227,9 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
         () => void undelivered.delete(turnId),
         (error: unknown) => {
           if (!undelivered.delete(turnId)) return;
-          refused.set(botId, { text: full, turnId });
-          onRefused({ botId, text: md, ...(replyTo && { replyTo }) }, error);
+          const message = { botId, text: md, ...(replyTo && { replyTo }) };
+          refused.set(botId, { message, text: full, turnId });
+          onRefused(message, error);
         },
       );
     },
