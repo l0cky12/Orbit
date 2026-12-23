@@ -53,7 +53,7 @@ export interface OpenDialog extends DialogOptions {
 interface Overlays {
   readonly menus: readonly OpenMenu[];
   readonly dialogs: readonly OpenDialog[];
-  readonly toast: { readonly id: number; readonly text: string } | null;
+  readonly toast: { readonly id: number; readonly text: string; readonly host: Element; readonly age: number } | null;
   readonly announcement: { readonly id: number; readonly text: string };
 }
 
@@ -72,7 +72,7 @@ export function overlayRoot(): HTMLElement {
 
 export const topDialog = () => [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
 
-/** The top layer hides everything outside an open dialog, so menus have to be drawn inside it. */
+/** The top layer hides everything outside an open dialog, so menus and toasts have to be drawn inside it. */
 const host = () => topDialog() ?? overlayRoot();
 
 export function closeMenusFrom(level: number) {
@@ -119,11 +119,19 @@ export const removeDialog = (id: number) => overlays.set({ dialogs: overlays.get
 export const closeDialog = () => topDialog()?.close();
 
 let toastTimer = 0;
+let toastStart = 0;
 export function toast(text: string) {
   announce(text);
-  overlays.set({ toast: { id: nextId(), text } });
+  overlays.set({ toast: { id: nextId(), text, host: host(), age: 0 } });
+  toastStart = performance.now();
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => overlays.set({ toast: null }), 2600);
+}
+
+/** A closing dialog takes its toast with it. The age lets the toast go on with its animation in the new place. */
+export function keepToast() {
+  const { toast } = overlays.get();
+  if (toast) overlays.set({ toast: { ...toast, host: host(), age: performance.now() - toastStart } });
 }
 
 export const announce = (text: string) => overlays.set({ announcement: { id: nextId(), text } });

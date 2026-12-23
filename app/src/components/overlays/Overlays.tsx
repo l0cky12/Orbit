@@ -24,10 +24,6 @@ function useMenusCloseOutside() {
   }, []);
 }
 
-const putOnTop = (notice: HTMLElement | null) => {
-  notice?.togglePopover(true);
-};
-
 export function Overlays() {
   const { menus, dialogs, toast } = useStore(overlays, (state) => state);
   useMenusCloseOutside();
@@ -42,8 +38,12 @@ export function Overlays() {
         overlayRoot(),
       )}
       {menus.map((menu, level) => <Menu menu={menu} level={level} key={menu.id} />)}
-      {toast && <div className="toast" popover="manual" ref={putOnTop} key={toast.id}>{toast.text}</div>}
-      <LiveRegion />
+      {toast && createPortal(
+        <div className="toast" style={{ animationDelay: `${-toast.age}ms` }}>{toast.text}</div>,
+        toast.host,
+        String(toast.id),
+      )}
+      <LiveRegion since={0} />
     </>
   );
 }

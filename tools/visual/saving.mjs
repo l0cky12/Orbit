@@ -492,6 +492,31 @@ check("a notice in a dialog reaches a screen reader", async (t) => {
   await noticeInSettings(t);
   equal(await announced(t), "Changes are not being saved in this window", "announcement");
 });
+check("a notice at startup reaches a screen reader", async (t) => {
+  await plant(t, { orbit: "{first" });
+  await reload(t);
+  await seesToast(t, "Saved data could not be read");
+  equal(await announced(t), await t.evaluate(`document.querySelector(".toast").textContent`), "announcement");
+});
+check("a notice that arrives while a dialog closes is announced once", async (t) => {
+  await t.key(",", { ctrl: true });
+  const heard = await t.evaluate(`(async () => {
+    const dialog = document.querySelector("dialog[open]");
+    const closed = new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+    dialog.querySelector(".dialog-close").click();
+    await closed;
+    await new Promise(requestAnimationFrame);
+    document.querySelector('[data-action="open-update"]').click();
+    await new Promise(requestAnimationFrame);
+    return { closing: dialog.isConnected, texts: [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).filter(Boolean) };
+  })()`);
+  equal(heard, { closing: true, texts: ["Updates arrive with the packaged app"] }, "announcements");
+});
+check("a click on a notice leaves the dialog under it open", async (t) => {
+  await noticeInSettings(t);
+  await t.click(".toast");
+  equal(await has(t, OPEN_DIALOG), true, "dialog is open");
+});
 check("a notice does not blink when the dialog under it closes", async (t) => {
   await noticeInSettings(t);
   await t.until(`getComputedStyle(document.querySelector(".toast")).opacity === "1"`);
@@ -499,7 +524,7 @@ check("a notice does not blink when the dialog under it closes", async (t) => {
     window.dimmest = 1;
     const look = () => {
       const notice = document.querySelector(".toast");
-      window.dimmest = Math.min(window.dimmest, notice ? getComputedStyle(notice).opacity : 0);
+      window.dimmest = Math.min(window.dimmest, notice?.checkVisibility() ? getComputedStyle(notice).opacity : 0);
       requestAnimationFrame(look);
     };
     look();

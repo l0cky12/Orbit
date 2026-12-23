@@ -128,17 +128,17 @@
 .dialog-close:hover { background: var(--menu-hover); color: var(--text); }
 
 .toast {
-  inset: auto auto 84px 50%;
-  margin: 0;
+  position: fixed;
+  bottom: 84px;
+  left: 50%;
+  z-index: 30;
   max-width: calc(100vw - 32px);
   padding: 8px 15px;
   border: 1px solid var(--menu-border);
   border-radius: 18px;
   background: var(--menu);
   box-shadow: var(--shadow-menu);
-  color: inherit;
   font-size: var(--label-size);
-  overflow: visible;
   transform: translateX(-50%);
   animation: toast-in 220ms var(--ease-out) backwards;
 }
