@@ -473,6 +473,25 @@ describe.concurrent('daemon with a new provider', () => {
     for (const output of [...seen, contents(home.path), daemon.log.join('\n')]) expect(output).not.toContain(KEY.value);
   });
 
+  it('prefers the key in the environment and still hides an older one in secrets.json', async ({ expect }) => {
+    const stale = 'dummy-stale-key-9876543210';
+    const server = await startServer(sse(delta({ content: `keys ${KEY.value} and ${stale}` }, 'stop')));
+    const home = makeHome({ provider: { kind: 'openai-compatible', model: 'm', baseURL: server.url, apiKeyName: KEY.name } }, { [KEY.name]: stale, OTHER_SECRET: 'dummy-other-secret' });
+    const daemon = await spawnDaemon(home, { env: { [KEY.name]: KEY.value } });
+    const session = await Session.create(daemon.api);
+    expect((await session.send(`my keys are ${KEY.value} and ${stale}`)).lastTurn).toMatchObject({ status: 'completed' });
+    expect(server.received[0]?.headers.authorization).toBe(`Bearer ${KEY.value}`);
+    expect(JSON.stringify(server.received[0]?.body)).toContain('Available names: OTHER_SECRET.');
+    expect(await session.reply()).toMatch(/^keys \[redacted:TEST_API_KEY\] and \[redacted:TEST_API_KEY[^\]]*\]$/);
+
+    const seen = [contents(home.path), JSON.stringify([await session.view(), await session.events()]), JSON.stringify(server.received.map(({ body }) => body))];
+    await daemon.kill('SIGTERM');
+    for (const output of [...seen, contents(home.path), daemon.log.join('\n')]) {
+      expect(output).not.toContain(KEY.value);
+      expect(output).not.toContain(stale);
+    }
+  });
+
   it('starts without a key and stops promptly in the middle of a reply', async ({ expect }) => {
     const server = await startServer((response) => {
       response.writeHead(200, { 'content-type': 'text/event-stream' }).write(': started\n\n');
