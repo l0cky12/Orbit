@@ -1,0 +1,353 @@
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    process::{Child, Command},
+    sync::watch,
+    time::{Instant, sleep, timeout},
+};
+
+use crate::store::Sessions;
+
+const STARTING: Duration = Duration::from_millis(100);
+const STARTED_BY: Duration = Duration::from_secs(20);
+const CHECK: Duration = Duration::from_secs(3);
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+const STOP_WITHIN: Duration = Duration::from_secs(5);
+const ANSWER_WITHIN: Duration = Duration::from_secs(10);
+
+pub fn home() -> PathBuf {
+    env::var_os("AGENTD_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::home_dir().map(|home| home.join(".agentd")))
+        .unwrap_or_else(|| PathBuf::from(".agentd"))
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Endpoint {
+    pub url: String,
+    token: String,
+}
+
+impl Endpoint {
+    fn read(home: &Path) -> io::Result<Self> {
+        #[derive(Deserialize)]
+        struct Published {
+            url: String,
+        }
+        let published: Published = serde_json::from_slice(&fs::read(home.join("endpoint.json"))?)?;
+        let is_local = url::Url::parse(&published.url).is_ok_and(|url| url.scheme() == "http" && url.host_str() == Some("127.0.0.1"));
+        if !is_local {
+            return Err(io::Error::other("endpoint.json does not name an address on this computer"));
+        }
+        let token = fs::read_to_string(home.join("token"))?.trim().to_owned();
+        Ok(Self { url: published.url, token })
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Link {
+    Connecting,
+    Connected(Endpoint),
+    Unavailable(String),
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", content = "message", rename_all = "camelCase")]
+pub enum ApiError {
+    Unreachable(String),
+    Busy(String),
+    Missing(String),
+    Refused(String),
+    Storage(String),
+}
+
+impl From<reqwest::Error> for ApiError {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Unreachable(format!("agentd did not answer: {}", error.without_url()))
+    }
+}
+
+impl From<io::Error> for ApiError {
+    fn from(error: io::Error) -> Self {
+        Self::Storage(error.to_string())
+    }
+}
+
+/// How to start agentd when it is not running.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launch {
+    program: PathBuf,
+    script: Option<PathBuf>,
+}
+
+impl Launch {
+    pub fn at(path: PathBuf) -> Self {
+        match path.extension() {
+            Some(extension) if extension == "js" => Self { program: "node".into(), script: Some(path) },
+            _ => Self { program: path, script: None },
+        }
+    }
+
+    pub fn find() -> Option<Self> {
+        let named = env::var_os("ORBIT_AGENTD").map(PathBuf::from);
+        let installed = || {
+            let path = env::var_os("PATH")?;
+            env::split_paths(&path).map(|folder| folder.join("agentd")).find(|file| file.is_file())
+        };
+        let in_checkout = || {
+            let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
+            (cfg!(debug_assertions) && built.is_file()).then_some(built)
+        };
+        named.or_else(installed).or_else(in_checkout).map(Self::at)
+    }
+
+    fn start(&self, home: &Path) -> io::Result<Daemon> {
+        let mut child = Command::new(&self.program)
+            .args(&self.script)
+            .env("AGENTD_HOME", home)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| io::Error::new(error.kind(), format!("cannot run {}: {error}", self.program.display())))?;
+        let last_line = Arc::new(Mutex::new(String::new()));
+        if let Some(stderr) = child.stderr.take() {
+            let last_line = last_line.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stderr).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    eprintln!("{line}");
+                    *last_line.lock().unwrap() = line;
+                }
+            });
+        }
+        Ok(Daemon { child, last_line, started: Instant::now() })
+    }
+}
+
+struct Daemon {
+    child: Child,
+    last_line: Arc<Mutex<String>>,
+    started: Instant,
+}
+
+impl Daemon {
+    async fn stop(mut self) {
+        let Some(pid) = self.child.id().and_then(|id| rustix::process::Pid::from_raw(id.cast_signed())) else { return };
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+        if timeout(STOP_WITHIN, self.child.wait()).await.is_err() {
+            let _ = self.child.kill().await;
+        }
+    }
+}
+
+/// Keeps a link to agentd: uses the daemon that is already running, or starts one.
+/// Returns after `quit` turns true, and stops only a daemon that it started.
+pub async fn supervise(home: PathBuf, launch: Option<Launch>, link: watch::Sender<Link>, mut quit: watch::Receiver<bool>) {
+    let http = http_client();
+    let mut daemon: Option<Daemon> = None;
+    let mut retry = Duration::from_secs(1);
+    let publish = |next: Link| {
+        link.send_if_modified(|now| {
+            let changed = *now != next;
+            *now = next;
+            changed
+        })
+    };
+    loop {
+        let wait = match probe(&http, &home).await {
+            Ok(endpoint) => {
+                publish(Link::Connected(endpoint));
+                retry = Duration::from_secs(1);
+                CHECK
+            }
+            Err(problem) => match daemon.as_mut().map(|running| (running.child.try_wait(), running.started.elapsed())) {
+                Some((Ok(None), age)) if age < STARTED_BY => {
+                    publish(Link::Connecting);
+                    STARTING
+                }
+                Some((Ok(None), _)) => {
+                    publish(Link::Unavailable(format!("agentd is running but does not answer: {problem}")));
+                    CHECK
+                }
+                Some(_) => {
+                    let said = daemon.take().map(|ended| ended.last_line.lock().unwrap().clone()).unwrap_or_default();
+                    publish(Link::Unavailable(if said.is_empty() { "agentd stopped".to_owned() } else { said }));
+                    retry = (retry * 2).min(LONGEST_WAIT);
+                    retry
+                }
+                None => match launch.as_ref().map(|launch| launch.start(&home)) {
+                    Some(Ok(started)) => {
+                        daemon = Some(started);
+                        STARTING
+                    }
+                    Some(Err(error)) => {
+                        publish(Link::Unavailable(error.to_string()));
+                        retry = (retry * 2).min(LONGEST_WAIT);
+                        retry
+                    }
+                    None => {
+                        publish(Link::Unavailable("agentd is not running and was not found on this computer".to_owned()));
+                        CHECK
+                    }
+                },
+            },
+        };
+        tokio::select! {
+            () = sleep(wait) => {}
+            _ = quit.wait_for(|quit| *quit) => break,
+        }
+    }
+    if let Some(daemon) = daemon {
+        daemon.stop().await;
+    }
+}
+
+async fn probe(http: &reqwest::Client, home: &Path) -> Result<Endpoint, String> {
+    let endpoint = Endpoint::read(home).map_err(|error| error.to_string())?;
+    let answer = http
+        .get(format!("{}/v1/health", endpoint.url))
+        .bearer_auth(&endpoint.token)
+        .timeout(ANSWER_WITHIN)
+        .send()
+        .await
+        .map_err(|error| error.without_url().to_string())?;
+    match answer.status() {
+        status if status.is_success() => Ok(endpoint),
+        status => Err(format!("agentd answered {status}")),
+    }
+}
+
+/// The client never uses a proxy, because each request carries the daemon token.
+fn http_client() -> reqwest::Client {
+    reqwest::Client::builder().no_proxy().build().expect("the HTTP client has a fixed, valid setup")
+}
+
+#[derive(Clone, Copy)]
+pub enum Decision {
+    Approve,
+    Deny,
+}
+
+pub struct Client {
+    http: reqwest::Client,
+    link: watch::Receiver<Link>,
+    pub sessions: Sessions,
+    opening: tokio::sync::Mutex<()>,
+}
+
+impl Client {
+    pub fn new(link: watch::Receiver<Link>, sessions: Sessions) -> Self {
+        Self { http: http_client(), link, sessions, opening: tokio::sync::Mutex::new(()) }
+    }
+
+    pub fn link(&self) -> watch::Receiver<Link> {
+        self.link.clone()
+    }
+
+    fn endpoint(&self) -> Result<Endpoint, ApiError> {
+        match &*self.link.borrow() {
+            Link::Connected(endpoint) => Ok(endpoint.clone()),
+            Link::Connecting => Err(ApiError::Unreachable("agentd is still starting".to_owned())),
+            Link::Unavailable(reason) => Err(ApiError::Unreachable(reason.clone())),
+        }
+    }
+
+    async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, ApiError> {
+        let endpoint = self.endpoint()?;
+        let mut request = self.http.request(method, format!("{}{path}", endpoint.url)).bearer_auth(&endpoint.token).timeout(ANSWER_WITHIN);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        Ok(accepted(request.send().await?).await?.json().await?)
+    }
+
+    pub async fn last_seq(&self, session: &str) -> Result<u64, ApiError> {
+        let view = self.call(reqwest::Method::GET, &format!("/v1/sessions/{session}"), None).await?;
+        Ok(view["lastSeq"].as_u64().unwrap_or(0))
+    }
+
+    pub async fn stream(&self, session: &str, after: u64) -> Result<reqwest::Response, ApiError> {
+        let endpoint = self.endpoint()?;
+        let request = self.http.get(format!("{}/v1/sessions/{session}/stream?after={after}", endpoint.url)).bearer_auth(&endpoint.token);
+        accepted(request.send().await?).await
+    }
+
+    async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
+        let title: String = title.chars().take(200).collect();
+        let made = self.call(reqwest::Method::POST, "/v1/sessions", Some(json!({ "title": title }))).await?;
+        let session = made["id"].as_str().ok_or_else(|| ApiError::Refused("agentd returned a session without an id".to_owned()))?;
+        self.sessions.set(bot, session)?;
+        Ok(session.to_owned())
+    }
+
+    /// Starts a turn in the Bot's session, and makes the session when there is none.
+    /// `turn_id` makes the call safe to repeat.
+    pub async fn send(&self, bot: &str, bot_name: &str, turn_id: &str, text: &str) -> Result<(), ApiError> {
+        let _one_at_a_time = self.opening.lock().await;
+        let body = json!({ "text": text, "turnId": turn_id });
+        let post = async |session: &str| {
+            let path = format!("/v1/sessions/{session}/messages");
+            match self.call(reqwest::Method::POST, &path, Some(body.clone())).await {
+                Err(ApiError::Unreachable(_)) => self.call(reqwest::Method::POST, &path, Some(body.clone())).await,
+                answer => answer,
+            }
+        };
+        if let Some(session) = self.sessions.get(bot) {
+            match post(&session).await {
+                Err(ApiError::Missing(_)) => {}
+                answer => return answer.map(drop),
+            }
+        }
+        let session = self.create_session(bot, bot_name).await?;
+        post(&session).await.map(drop)
+    }
+
+    fn session_of(&self, bot: &str) -> Result<String, ApiError> {
+        self.sessions.get(bot).ok_or_else(|| ApiError::Missing("this Bot has no conversation yet".to_owned()))
+    }
+
+    pub async fn stop(&self, bot: &str, turn_id: &str) -> Result<(), ApiError> {
+        let path = format!("/v1/sessions/{}/stop", self.session_of(bot)?);
+        self.call(reqwest::Method::POST, &path, Some(json!({ "turnId": turn_id }))).await.map(drop)
+    }
+
+    pub async fn decide(&self, bot: &str, call_id: &str, decision: Decision) -> Result<(), ApiError> {
+        let mut url = url::Url::parse("http://127.0.0.1").expect("the address is fixed");
+        url.path_segments_mut().expect("an http address has a path").extend([
+            "v1",
+            "sessions",
+            &self.session_of(bot)?,
+            "approvals",
+            call_id,
+        ]);
+        let decision = match decision {
+            Decision::Approve => "approve",
+            Decision::Deny => "deny",
+        };
+        self.call(reqwest::Method::POST, url.path(), Some(json!({ "decision": decision }))).await.map(drop)
+    }
+}
+
+async fn accepted(answer: reqwest::Response) -> Result<reqwest::Response, ApiError> {
+    let status = answer.status();
+    if status.is_success() {
+        return Ok(answer);
+    }
+    let body: Value = answer.json().await.unwrap_or_default();
+    let message = body["error"].as_str().map_or_else(|| format!("agentd answered {status}"), str::to_owned);
+    Err(match status.as_u16() {
+        404 => ApiError::Missing(message),
+        409 => ApiError::Busy(message),
+        _ => ApiError::Refused(message),
+    })
+}

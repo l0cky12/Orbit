@@ -1,0 +1,182 @@
+//! Runs the real daemon from `dist/main.js` with its fake provider. Build it first with `npm run build`.
+
+use std::{fs, path::Path, sync::Arc, time::Duration};
+
+use orbit_desktop::{
+    agentd::{ApiError, Client, Decision, Launch, Link, supervise},
+    follow::{Update, follow},
+    store::Sessions,
+};
+use serde_json::Value;
+use tokio::{
+    sync::{mpsc, watch},
+    task::JoinHandle,
+    time::timeout,
+};
+
+const SOON: Duration = Duration::from_secs(20);
+
+struct Shell {
+    client: Arc<Client>,
+    link: watch::Receiver<Link>,
+    quit: watch::Sender<bool>,
+    supervisor: JoinHandle<()>,
+}
+
+impl Shell {
+    fn start(home: &Path, launch: Option<Launch>) -> Self {
+        let (link, linked) = watch::channel(Link::Connecting);
+        let (quit, quitting) = watch::channel(false);
+        let sessions = Sessions::open(home.join("sessions.json")).unwrap();
+        Self {
+            client: Arc::new(Client::new(linked.clone(), sessions)),
+            link: linked,
+            quit,
+            supervisor: tokio::spawn(supervise(home.join("agentd"), launch, link, quitting)),
+        }
+    }
+
+    async fn connected(&mut self) -> String {
+        let link = timeout(SOON, self.link.wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
+        let Link::Connected(endpoint) = &*link else { unreachable!() };
+        endpoint.url.clone()
+    }
+
+    async fn quit(self) {
+        self.quit.send_replace(true);
+        timeout(SOON, self.supervisor).await.unwrap().unwrap();
+    }
+
+    fn follow(&self, bot: &'static str) -> Conversation {
+        let (sender, updates) = mpsc::unbounded_channel();
+        let client = self.client.clone();
+        tokio::spawn(
+            async move { follow(&client, bot, |update| sender.send(update).map_err(|_| orbit_desktop::follow::Closed)).await.is_ok() },
+        );
+        Conversation { updates, events: Vec::new() }
+    }
+}
+
+struct Conversation {
+    updates: mpsc::UnboundedReceiver<Update>,
+    events: Vec<Value>,
+}
+
+impl Conversation {
+    async fn next(&mut self) -> Update {
+        let update = timeout(SOON, self.updates.recv()).await.unwrap().unwrap();
+        if let Update::Events { events } = &update {
+            self.events.extend(events.iter().cloned());
+        }
+        update
+    }
+
+    async fn until(&mut self, kind: &str) -> Value {
+        loop {
+            if let Some(event) = self.events.iter().find(|event| event["kind"] == kind) {
+                return event.clone();
+            }
+            self.next().await;
+        }
+    }
+
+    fn kinds(&self) -> Vec<&str> {
+        self.events.iter().filter_map(|event| event["kind"].as_str()).collect()
+    }
+}
+
+fn daemon() -> Launch {
+    let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
+    assert!(built.is_file(), "build agentd first: npm run build");
+    Launch::at(built)
+}
+
+fn home() -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    fs::create_dir(home.path().join("agentd")).unwrap();
+    fs::write(home.path().join("agentd/config.json"), r#"{"port":0,"provider":{"kind":"fake"}}"#).unwrap();
+    home
+}
+
+async fn answers(url: &str) -> bool {
+    reqwest::get(format!("{url}/v1/health")).await.is_ok()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_survives_a_restart_of_the_app() {
+    let home = home();
+    let mut first = Shell::start(home.path(), Some(daemon()));
+    let url = first.connected().await;
+    let mut chat = first.follow("pip");
+    assert_eq!(chat.next().await, Update::Opening { last_seq: 0 });
+
+    first.client.send("pip", "Pip", "turn-1", "hello").await.unwrap();
+    first.client.send("pip", "Pip", "turn-1", "hello").await.unwrap();
+    assert_eq!(chat.until("turn_ended").await["status"], "completed");
+    assert_eq!(chat.kinds().iter().filter(|kind| **kind == "turn_started").count(), 1);
+    first.quit().await;
+    assert!(!answers(&url).await, "the app must stop the daemon that it started");
+
+    let mut second = Shell::start(home.path(), Some(daemon()));
+    second.connected().await;
+    let mut again = second.follow("pip");
+    let Update::Opening { last_seq } = again.next().await else { panic!("history must start with its length") };
+    assert_eq!(last_seq, chat.events.last().unwrap()["seq"].as_u64().unwrap());
+    again.until("turn_ended").await;
+    assert_eq!(again.events, chat.events);
+    second.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approval_waits_for_a_decision() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    let mut chat = shell.follow("pip");
+    let marker = home.path().join("agentd/workspace/ran");
+    let command = serde_json::json!({ "path": "ran", "content": "" });
+    shell.client.send("pip", "Pip", "turn-1", &format!("call write_file {command}")).await.unwrap();
+
+    let waiting = chat.until("waiting_approval").await;
+    assert!(matches!(shell.client.send("pip", "Pip", "turn-2", "more").await, Err(ApiError::Busy(_))));
+    shell.client.decide("pip", waiting["callId"].as_str().unwrap(), Decision::Deny).await.unwrap();
+    assert_eq!(chat.until("tool_result").await["status"], "denied");
+    chat.until("turn_ended").await;
+    assert!(!marker.exists());
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_was_already_running_stays_up() {
+    let home = home();
+    let mut owner = Shell::start(home.path(), Some(daemon()));
+    let url = owner.connected().await;
+    let mut guest = Shell::start(home.path(), None);
+    assert_eq!(guest.connected().await, url);
+    guest.quit().await;
+    assert!(answers(&url).await);
+    owner.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_daemon_is_reported() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), None);
+    timeout(SOON, shell.link.wait_for(|link| matches!(link, Link::Unavailable(_)))).await.unwrap().unwrap();
+    assert!(matches!(shell.client.send("pip", "Pip", "turn-1", "hello").await, Err(ApiError::Unreachable(_))));
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forgetting_a_bot_clears_its_conversation() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    shell.client.send("pip", "Pip", "turn-1", "hello").await.unwrap();
+    let mut chat = shell.follow("pip");
+    chat.until("turn_ended").await;
+    shell.client.sessions.forget("pip").unwrap();
+    while chat.next().await != Update::Cleared {}
+    assert_eq!(chat.next().await, Update::Opening { last_seq: 0 });
+    shell.quit().await;
+}
