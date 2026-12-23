@@ -50,14 +50,20 @@ export interface OpenDialog extends DialogOptions {
   readonly id: number;
 }
 
+/** The host is the id of the element whose region holds the texts. It is null while a new region gets ready. */
+interface Announcements {
+  readonly host: string | null;
+  readonly texts: readonly { readonly id: number; readonly text: string; readonly since: number }[];
+}
+
 interface Overlays {
   readonly menus: readonly OpenMenu[];
   readonly dialogs: readonly OpenDialog[];
   readonly toast: { readonly id: number; readonly text: string; readonly host: Element; readonly age: number } | null;
-  readonly announcement: { readonly id: number; readonly text: string; readonly host: string } | null;
+  readonly announcements: Announcements;
 }
 
-export const overlays = createStore<Overlays>({ menus: [], dialogs: [], toast: null, announcement: null });
+export const overlays = createStore<Overlays>({ menus: [], dialogs: [], toast: null, announcements: { host: null, texts: [] } });
 
 let serial = 0;
 const nextId = () => ++serial;
@@ -112,7 +118,7 @@ export const openSubmenu = (anchor: HTMLElement, entries: readonly MenuEntry[], 
 export function openDialog(options: DialogOptions) {
   closeMenus();
   show({ dialogs: [...overlays.get().dialogs, { ...options, id: nextId() }] });
-  moveAnnouncement();
+  moveAnnouncements();
 }
 
 export const removeDialog = (id: number) => overlays.set({ dialogs: overlays.get().dialogs.filter((dialog) => dialog.id !== id) });
@@ -122,7 +128,7 @@ export const closeDialog = () => topDialog()?.close();
 let toastTimer = 0;
 let toastStart = 0;
 export function toast(text: string) {
-  announce(text);
+  if (overlays.get().toast?.text !== text) announce(text);
   overlays.set({ toast: { id: nextId(), text, host: host(), age: 0 } });
   toastStart = performance.now();
   clearTimeout(toastTimer);
@@ -133,45 +139,38 @@ export function toast(text: string) {
 export function keepNotices(closed: Element) {
   const { toast } = overlays.get();
   if (toast?.host === closed) overlays.set({ toast: { ...toast, host: host(), age: performance.now() - toastStart } });
-  moveAnnouncement();
+  moveAnnouncements();
 }
 
-/** A browser reports new text to a screen reader a moment after it draws it. No event tells the page when. */
-const REPORTING_MS = 100;
-let waiting: string[] = [];
-let pause = 0;
+const KEPT_TEXTS = 20;
 
-/** One text at a time is in the region. Text that replaces it too soon silences it, and text beside it has it read again. */
+/** Each text stays in the region, because a browser reports it a moment later and skips a text that has gone by then. */
 export function announce(text: string) {
-  waiting.push(text);
-  if (!pause) announceNext();
+  const { announcements } = overlays.get();
+  const texts = [...announcements.texts, { id: nextId(), text, since: performance.now() }].slice(-KEPT_TEXTS);
+  overlays.set({ announcements: { ...announcements, texts } });
 }
 
-function announceNext() {
-  const text = waiting.shift();
-  if (text === undefined) return;
-  overlays.set({ announcement: { id: nextId(), text, host: host().id } });
-  pauseAnnouncements();
-}
-
-function pauseAnnouncements() {
-  const id = nextId();
-  pause = id;
-  requestAnimationFrame(() => setTimeout(() => {
-    if (pause !== id) return;
-    pause = 0;
-    announceNext();
-  }, REPORTING_MS));
-}
+/** No event tells the page that a text has been reported. The slowest report measured in Chromium took 167 ms. */
+const REPORTED_MS = 250;
+const REGION_READY_MS = 100;
+let regionTimer = window.setTimeout(fillRegion, REGION_READY_MS);
 
 /**
- * Text left in a covered region is announced again when the dialog above it closes, so the region is emptied.
- * Text that was covered before the browser reported it is the first to be said when the new top region is in place.
+ * Text left in a covered region is announced again when the dialog above it closes, so the covered region is emptied.
+ * Text that may not have been reported yet moves to the region that is now on top.
  */
-function moveAnnouncement() {
-  const { announcement } = overlays.get();
-  if (announcement?.host === host().id) return;
-  if (announcement && pause) waiting.unshift(announcement.text);
-  overlays.set({ announcement: null });
-  pauseAnnouncements();
+function moveAnnouncements() {
+  const { host: from, texts } = overlays.get().announcements;
+  if (from === host().id) return;
+  const now = performance.now();
+  overlays.set({ announcements: { host: null, texts: from === null ? texts : texts.filter(({ since }) => now - since < REPORTED_MS) } });
+  clearTimeout(regionTimer);
+  regionTimer = window.setTimeout(fillRegion, REGION_READY_MS);
+}
+
+function fillRegion() {
+  const since = performance.now();
+  const texts = overlays.get().announcements.texts.map((entry) => ({ ...entry, since }));
+  overlays.set({ announcements: { host: host().id, texts } });
 }
