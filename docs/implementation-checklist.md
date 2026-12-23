@@ -139,7 +139,7 @@ It needs Node, Python with Pillow and NumPy, a headless Chromium, the private ca
 | --- | --- |
 | Interaction checks on the React app | 64 of 64 |
 | Interaction checks on the prototype | 64 of 64 |
-| Checks for saving, loading, and Bot editing | 51 of 51 |
+| Checks for saving, loading, and Bot editing | 53 of 53 |
 | Comparison scenes within 4 pixels | 18 of 18 |
 
 Every scene has the same share of differing pixels, the same edge offsets, and the same region shifts as in the table for milestone 1.
@@ -174,6 +174,8 @@ Routines are saved, but they do not run.
 - The label of the computer window changes after **Wake up**.
 - Read aloud continues when it is started again on the same message.
 - A section or routine name that holds only spaces is ignored.
+- Code inside the label of a link is shown. The prototype shows a digit in its place.
+- Find marks the right letters after a letter such as "İ", which has another length in lower case.
 - A notice appears when saved data cannot be read, or when a change cannot be saved.
 
 ### Not tested
@@ -195,6 +197,7 @@ These points are new:
 | Run the interaction checks | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs` |
 | Run the checks for saving, loading, and Bot editing | `node tools/visual/saving.mjs` |
 | Compare the app with the prototype | `node tools/visual/parity.mjs` |
+| Run only the checks whose name contains a text | `node tools/visual/saving.mjs "deleted"` |
 | Compare all scenes | `ORBIT_PAGE=app/dist/index.html tools/visual/run.sh` |
 
 ## Milestone 3: Native Linux application

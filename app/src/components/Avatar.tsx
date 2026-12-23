@@ -10,20 +10,16 @@ const EYES = [-12, 12];
 
 export interface AvatarProps {
   bot: Pick<Look, "shape" | "color"> & { id: string };
-  /** A CSS length. */
   size: string;
   state?: Mood;
-  /** The eyes follow the pointer. */
   track?: boolean;
   ring?: boolean;
-  /** The accessible name. Leave it out where the Bot's name stands next to the avatar. */
   label?: string;
 }
 
 export function Avatar({ bot, size, state = "idle", track, ring, label }: AvatarProps) {
   const seed = seedOf(bot.id);
-  /* Fixed when the avatar appears. A later change would make the idle animation jump. */
-  const [elapsed] = useState(() => (params.frozen ? 0 : performance.now()));
+  const [mountedAt] = useState(() => (params.frozen ? 0 : performance.now()));
   const d = outline(bot.shape);
   const [ex, ey] = shapes[bot.shape].eyes;
   return (
@@ -37,7 +33,7 @@ export function Avatar({ bot, size, state = "idle", track, ring, label }: Avatar
       style={cssVars({
         "--size": size,
         "--tone": `var(--bot-${bot.color})`,
-        "--phase": `${-Math.round(elapsed + seed * 9000)}ms`,
+        "--phase": `${-Math.round(mountedAt + seed * 9000)}ms`,
         "--pace": `${(5.2 + seed * 3.4).toFixed(2)}s`,
       })}
     >
@@ -82,7 +78,6 @@ export function Avatar({ bot, size, state = "idle", track, ring, label }: Avatar
   );
 }
 
-/** The gradient that every avatar refers to by id. It has to be in the page once. */
 export function AvatarSheen() {
   return (
     <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
@@ -99,12 +94,10 @@ export function AvatarSheen() {
 
 const REACH = 7;
 
-/* A frozen page stays still, except for the face in a dialog. The prototype is captured that way. */
-const TRACKING = params.frozen ? "dialog .avatar[data-track]" : ".avatar[data-track]";
+const TRACKED = params.frozen ? "dialog .avatar[data-track]" : ".avatar[data-track]";
 
-/** Turns the eyes of tracking avatars towards the pointer. It writes styles directly, so moving the mouse renders nothing. */
 export function followPointer({ clientX, clientY }: PointerEvent) {
-  for (const el of document.querySelectorAll<HTMLElement>(TRACKING)) {
+  for (const el of document.querySelectorAll<HTMLElement>(TRACKED)) {
     const box = el.getBoundingClientRect();
     const dx = clientX - (box.left + box.width / 2);
     const dy = clientY - (box.top + box.height / 2);

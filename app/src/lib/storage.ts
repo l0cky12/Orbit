@@ -3,9 +3,7 @@ import { number, object, type Parse } from "./parse";
 export type StorageTrouble = "unreadable" | "unsaved";
 
 export interface SavedDocument<T> {
-  /** The saved value, or null when there is none that this version can read. */
   read(): T | null;
-  /** Saves at once. */
   write(value: T): void;
 }
 
@@ -29,8 +27,7 @@ export function openDocument<T>({ key, version, parse, onTrouble }: {
     }
   };
 
-  /* Set when the only copy of unreadable data is the original, which a save would replace. */
-  let locked = false;
+  let originalKept = false;
 
   return {
     read() {
@@ -51,13 +48,13 @@ export function openDocument<T>({ key, version, parse, onTrouble }: {
           localStorage.removeItem(key);
           onTrouble("unreadable");
         } else {
-          locked = true;
+          originalKept = true;
         }
         return null;
       }
     },
     write(value) {
-      if (!locked) store(key, JSON.stringify({ version, value }));
+      if (!originalKept) store(key, JSON.stringify({ version, value }));
     },
   };
 }

@@ -25,15 +25,16 @@ function highlight(code: string) {
 function inline(text: string) {
   const held: string[] = [];
   const hold = (html: string) => `\uE000${held.push(html) - 1}\uE000`;
+  const release = (html: string) => html.replace(/\uE000(\d+)\uE000/g, (_, i: string) => held[Number(i)] ?? "");
   let s = text.replace(/`([^`]+)`/g, (_, c: string) => hold(`<code>${escape(c)}</code>`));
   s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_, label: string, url: string) =>
-    hold(`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${escape(label)}</a>`));
+    hold(`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${release(escape(label))}</a>`));
   s = escape(s)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
     .replace(/~~(.+?)~~/g, "<del>$1</del>")
     .replace(/(^|\s)@([A-Z]\w+)/g, '$1<span class="mention">@$2</span>');
-  return s.replace(/\uE000(\d+)\uE000/g, (_, i: string) => held[Number(i)] ?? "");
+  return release(s);
 }
 
 function codeBlock(lang: string, code: string) {
@@ -51,13 +52,12 @@ function table(rows: readonly string[]) {
 
 interface Block {
   readonly test: RegExp;
-  /** Takes a single line, even when the next one matches as well. */
-  readonly one?: boolean;
+  readonly singleLine?: boolean;
   readonly html: (lines: readonly string[]) => string;
 }
 
 const BLOCKS: readonly Block[] = [
-  { test: /^#{1,3} /, one: true, html: ([l = ""]) => `<h4>${inline(l.replace(/^#+ /, ""))}</h4>` },
+  { test: /^#{1,3} /, singleLine: true, html: ([l = ""]) => `<h4>${inline(l.replace(/^#+ /, ""))}</h4>` },
   { test: /^\|/, html: table },
   { test: /^> /, html: (ls) => `<blockquote>${ls.map((l) => inline(l.slice(2))).join("<br>")}</blockquote>` },
   { test: /^- \[[ x]\] /, html: (ls) =>
@@ -89,7 +89,7 @@ export function markdown(source: string): string {
     const block = BLOCKS.find((b) => b.test.test(line));
     if (block) {
       i++;
-      while (!block.one && i < lines.length && block.test.test(at(i))) i++;
+      while (!block.singleLine && i < lines.length && block.test.test(at(i))) i++;
       out.push(block.html(lines.slice(start, i)));
       continue;
     }

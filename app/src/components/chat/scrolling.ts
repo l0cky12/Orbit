@@ -18,18 +18,15 @@ interface Shown {
   items: readonly Item[];
   ready: boolean;
   status: Status | undefined;
-  /** Changes whenever the dock takes another height. */
-  dock: string;
+  dockKey: string;
 }
 
 const isOpen = (item: Item | undefined) => item !== undefined && "expanded" in item && item.expanded === true;
 
-/** Opening or closing a fold leaves its heading under the pointer, so it must not move the page. */
-const folded = (before: readonly Item[], now: readonly Item[]) =>
+const onlyFoldsChanged = (before: readonly Item[], now: readonly Item[]) =>
   before !== now && before.length === now.length && now.every((item, i) => item === before[i] || isOpen(item) !== isOpen(before[i]));
 
-/** Keeps the end in view while the reader is there, and leaves the page alone when they have scrolled up. */
-export function useScrolling({ botId, items, ready, status, dock }: Shown) {
+export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
   const pinned = useRef(true);
   const last = useRef<Shown>(null);
 
@@ -37,7 +34,7 @@ export function useScrolling({ botId, items, ready, status, dock }: Shown) {
     const el = scroller();
     if (!el) return;
     const before = last.current;
-    last.current = { botId, items, ready, status, dock };
+    last.current = { botId, items, ready, status, dockKey };
     if (before?.botId !== botId || before.ready !== ready) {
       pinned.current = true;
       return toEnd(el, "instant");
@@ -46,11 +43,11 @@ export function useScrolling({ botId, items, ready, status, dock }: Shown) {
     const added = items.some(({ id }) => !known.has(id));
     const newest = items.at(-1);
     const mine = newest !== undefined && "from" in newest && newest.from === "user";
-    if (folded(before.items, items)) return;
-    /* A new status moves the end too, so the page lands there at once and buttons in the new message hold still. */
-    if (pinned.current && (!added || before.status !== status)) toEnd(el, "instant");
+    if (onlyFoldsChanged(before.items, items)) return;
+    const newStatus = before.status !== status;
+    if (pinned.current && (!added || newStatus)) toEnd(el, "instant");
     else if (added && (pinned.current || mine)) toEnd(el, "smooth");
-  }, [botId, items, ready, status, dock]);
+  }, [botId, items, ready, status, dockKey]);
 
   useEffect(() => {
     const el = scroller();

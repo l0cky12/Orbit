@@ -1,5 +1,3 @@
-/* Checks what the React app adds to the prototype: saving, loading and editing Bots.
- * Usage: node tools/visual/saving.mjs [name part…]. ORBIT_PAGE replaces the built app. */
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
@@ -14,7 +12,6 @@ await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const page = `http://127.0.0.1:${server.address().port}/`;
 const { check, run } = suite(page);
 
-/* The address can set the theme, which hides the saved one. */
 const SAVED_THEME = { query: "" };
 const OPEN_DIALOG = "dialog[open]:not(.is-closing)";
 
@@ -57,15 +54,12 @@ async function rename(t, name) {
   else await t.key("Backspace");
   await t.evaluate(`document.activeElement.blur()`);
 }
-/** Puts text into the storage of the page. `freeze` keeps the open page from writing over it. */
 async function plant(t, entries) {
   await t.open(`${page}?freeze`);
   await t.evaluate(`Object.entries(${js(entries)}).forEach(([key, value]) => localStorage.setItem(key, value))`);
 }
 const stored = (t, key) => t.evaluate(`localStorage.getItem(${js(key)})`);
 const beforeLoad = (t, source) => t.call("Page.addScriptToEvaluateOnNewDocument", { source });
-
-/* Saving */
 
 check("a new Bot keeps its look, its question and its place after a reload", async (t) => {
   await t.act("create-bot");
@@ -437,8 +431,6 @@ check("Settings can put the sample back, and Cancel changes nothing", async (t) 
   await isSample();
 });
 
-/* Loading */
-
 const SLOW = { query: "theme=dark&slow=800" };
 check("opening shows a loading state, then the conversation, then its messages", async (t) => {
   await t.see('[role="status"]', "Opening Orbit");
@@ -483,8 +475,6 @@ check("a new Bot does not wait for a conversation to load", async (t) => {
   equal(await has(t, ".loading"), false, "loading state");
   await t.see(".msg", "I'm Beacon");
 }, SLOW);
-
-/* Editing Bots */
 
 const shapes = (t) => t.evaluate(`['#sidebar [data-bot="marlow"] .avatar', "#details .avatar"].map((s) => document.querySelector(s).dataset.shape)`);
 const tones = (t) => t.evaluate(`['#sidebar [data-bot="marlow"] .avatar', "#details .avatar"].map((s) => document.querySelector(s).style.getPropertyValue("--tone"))`);
@@ -582,6 +572,19 @@ check("avatars keep moving while other things change", async (t) => {
   await t.until(`!document.getAnimations().some((animation) => animation.transitionProperty === "width")`);
   await t.select_bot("tally");
   equal(await t.evaluate(`[...document.querySelectorAll("#sidebar .avatar")].filter((el) => !el.wasHere).length`), 0, "avatars that started again");
+});
+check("code inside the label of a link is shown", async (t) => {
+  await t.send("See [`plan.md` today](https://example.com/plan)");
+  await t.until(`document.querySelector('.bubble a[href="https://example.com/plan"]')`);
+  equal(await t.evaluate(`document.querySelector('.bubble a[href="https://example.com/plan"]').innerHTML`), "<code>plan.md</code> today", "link");
+});
+check("find marks the right letters after a letter that changes length", async (t) => {
+  await t.send("\u0130\u0130 Zebra (1) and zebra (2)");
+  await t.see(".chat", "Zebra (1)");
+  await t.key("f", { ctrl: true });
+  await t.type("zebra (");
+  await t.until(`CSS.highlights.get("find")?.size === 2`);
+  equal(await t.evaluate(`[...CSS.highlights.get("find")].map(String).join("|")`), "Zebra (|zebra (", "marked text");
 });
 
 await run(process.argv.slice(2));

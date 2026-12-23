@@ -23,7 +23,6 @@ function useFill(bot: Bot) {
     : cssVars({ "--fill": `var(--bot-${color}-fill)`, "--fill-text": "#fff" });
 }
 
-/** One handler for every code block, because their markup comes from `markdown`. */
 function copyCode({ target }: MouseEvent) {
   if (!(target instanceof Element) || !target.closest('[data-action="copy-code"]')) return;
   void copyText(target.closest(".code")?.querySelector("code")?.textContent ?? "", "Copied code");
@@ -38,8 +37,7 @@ export function Chat({ bot }: { bot: Bot }) {
   const replyId = useView((v) => v.replyTo);
   const target = items.find(({ id }) => id === replyId);
 
-  /* Scrolling comes before the search, so a match that is opened together with a Bot wins over the jump to the end. */
-  useScrolling({ botId: bot.id, items, ready, status, dock: `${mode} ${target?.id}` });
+  useScrolling({ botId: bot.id, items, ready, status, dockKey: `${mode} ${target?.id}` });
   const matches = useMatches(items);
   useReading();
 

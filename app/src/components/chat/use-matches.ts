@@ -7,22 +7,16 @@ import { highlight, rangeIn, textNodes } from "./highlight";
 import { scroller } from "./scrolling";
 
 const SEARCHED = ".bubble, .card-title, .option-label";
-/** What the head and the dock cover. */
 const COVERED = { top: 120, bottom: 130 };
 
 function search(root: Element, query: string): Range[] {
-  const needle = query.toLowerCase();
-  if (!needle) return [];
-  return textNodes(root).flatMap((node) => {
-    if (!node.parentElement?.closest(SEARCHED)) return [];
-    const hay = node.data.toLowerCase();
-    const found: Range[] = [];
-    for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) {
-      /* A few letters change length in lower case, which would push a range past the end of its text. */
-      if (at + needle.length <= node.length) found.push(rangeIn(node, at, needle.length));
-    }
-    return found;
-  });
+  if (!query) return [];
+  const literal = new RegExp(query.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"), "giu");
+  return textNodes(root).flatMap((node) =>
+    node.parentElement?.closest(SEARCHED)
+      ? Array.from(node.data.matchAll(literal), (match) => rangeIn(node, match.index, match[0].length))
+      : [],
+  );
 }
 
 function reveal(range: Range, el: Element) {
@@ -32,12 +26,10 @@ function reveal(range: Range, el: Element) {
 }
 
 export interface Matches {
-  /** Counted from one. */
   current: number;
   total: number;
 }
 
-/** Marks what the find bar looks for, and scrolls to the current match after the user moves to it. */
 export function useMatches(items: readonly Item[]): Matches {
   const find = useView((v) => v.find);
   const [matches, setMatches] = useState<Matches>({ current: 0, total: 0 });

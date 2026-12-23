@@ -14,8 +14,7 @@ const reactionIn = (items: readonly Item[], itemId: string) => {
   return item?.kind === "text" ? item.reaction : undefined;
 };
 
-/** Choosing the reaction a message already has takes it away. */
-export function react(botId: string, itemId: string, emoji: string) {
+export function toggleReaction(botId: string, itemId: string, emoji: string) {
   core.react({ botId, itemId, emoji: reactionIn(itemsOf(botId), itemId) === emoji ? null : emoji });
 }
 
@@ -43,7 +42,7 @@ function Reactions({ anchor, botId, itemId }: ReactionsProps) {
           key={emoji}
           onClick={() => {
             closeMenus();
-            react(botId, itemId, emoji);
+            toggleReaction(botId, itemId, emoji);
           }}
         >
           {emoji}
@@ -68,7 +67,7 @@ function Reactions({ anchor, botId, itemId }: ReactionsProps) {
 function openEmojiPicker(anchor: Anchor, botId: string, itemId: string) {
   const pick = (emoji: string) => {
     closeMenus();
-    react(botId, itemId, emoji);
+    toggleReaction(botId, itemId, emoji);
   };
   const body = (
     <div className="emoji-picker">
