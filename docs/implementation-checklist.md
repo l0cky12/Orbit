@@ -139,7 +139,7 @@ It needs Node, Python with Pillow and NumPy, a headless Chromium, the private ca
 | --- | --- |
 | Interaction checks on the React app | 64 of 64 |
 | Interaction checks on the prototype | 64 of 64 |
-| Checks for saving, loading, and Bot editing | 53 of 53 |
+| Checks for saving, loading, and Bot editing | 59 of 59 |
 | Comparison scenes within 4 pixels | 18 of 18 |
 
 Every scene has the same share of differing pixels, the same edge offsets, and the same region shifts as in the table for milestone 1.
@@ -170,13 +170,22 @@ Routines are saved, but they do not run.
 
 - **Settings**, **Account** has a new row that puts the sample data back, with a confirmation.
 - The app shows "Opening Orbit" and "Loading conversation" while it loads.
-- **Save** in the Manage dialog also saves the app switches, and **Cancel** changes nothing.
+- **Save** in the Manage dialog also saves the app switches, for that Bot only. **Cancel** changes nothing.
 - The label of the computer window changes after **Wake up**.
 - Read aloud continues when it is started again on the same message.
 - A section or routine name that holds only spaces is ignored.
 - Code inside the label of a link is shown. The prototype shows a digit in its place.
-- Find marks the right letters after a letter such as "İ", which has another length in lower case.
+- Find marks "İ" when you search for "i", and marks the right letters after it.
+- A running task folds on the first click and stays folded.
+- **Move to section** is off for the primary Bot, and its submenu does not open.
+- Shortcuts do nothing until Orbit has opened.
 - A notice appears when saved data cannot be read, or when a change cannot be saved.
+
+### Known limits
+
+- The palette does not find messages in a conversation that is still loading. This happens only with `?slow=` in the address.
+- Below 620 pixels, the **Tab** key can reach the conversation header behind an open drawer. The prototype does the same.
+- Two open windows overwrite each other. The last change is kept.
 
 ### Not tested
 

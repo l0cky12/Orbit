@@ -154,7 +154,7 @@ The edge distance is the pass condition, because the text and the artwork differ
 Three scripts need no private files:
 
 - `interact.mjs` runs 64 interaction checks against the prototype, or against the page in `ORBIT_PAGE`.
-- `saving.mjs` runs 53 checks for saving, loading, and Bot editing against the React app. It serves the page on `127.0.0.1` with a random port while it runs.
+- `saving.mjs` runs 59 checks for saving, loading, and Bot editing against the React app. It serves the page on `127.0.0.1` with a random port while it runs.
 - `parity.mjs` puts the prototype and the React app in the same 116 states, and compares the markup, the position of each element, and every pixel.
 
 `checks.mjs` holds what the first two share.

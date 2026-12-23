@@ -21,10 +21,10 @@ interface Shown {
   dockKey: string;
 }
 
-const isOpen = (item: Item | undefined) => item !== undefined && "expanded" in item && item.expanded === true;
+const foldOf = (item: Item | undefined) => (item !== undefined && "expanded" in item ? item.expanded : undefined);
 
 const onlyFoldsChanged = (before: readonly Item[], now: readonly Item[]) =>
-  before !== now && before.length === now.length && now.every((item, i) => item === before[i] || isOpen(item) !== isOpen(before[i]));
+  before !== now && before.length === now.length && now.every((item, i) => item === before[i] || foldOf(item) !== foldOf(before[i]));
 
 export function useScrolling({ botId, items, ready, status, dockKey }: Shown) {
   const pinned = useRef(true);

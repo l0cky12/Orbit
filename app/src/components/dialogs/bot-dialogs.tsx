@@ -58,13 +58,12 @@ export function openEditAvatar(botId: string) {
 function Manage({ bot }: { bot: Bot }) {
   const apps = useWorld((world) => world.apps);
   const [changed, setChanged] = useState<Readonly<Record<string, boolean>>>({});
-  const save = (form: FormData) => {
-    core.updateBot({ botId: bot.id, patch: { name: textIn(form, "name").trim() || bot.name, about: textIn(form, "about").trim() } });
-    for (const app of apps) {
-      const on = changed[app.name] ?? app.on;
-      if (on !== app.on) core.setApp({ name: app.name, on });
-    }
-  };
+  const allowed = { ...bot.apps, ...changed };
+  const save = (form: FormData) =>
+    core.updateBot({
+      botId: bot.id,
+      patch: { name: textIn(form, "name").trim() || bot.name, about: textIn(form, "about").trim(), apps: allowed },
+    });
   return (
     <form method="dialog" onSubmit={(event) => save(new FormData(event.currentTarget))}>
       <Field label="Name" name="name" defaultValue={bot.name} maxLength={40} required />
@@ -75,8 +74,8 @@ function Manage({ bot }: { bot: Bot }) {
       <div className="field">
         <span>Can use</span>
         <ul className="app-switches">
-          {apps.map(({ name, icon, note, on: saved }) => {
-            const on = changed[name] ?? saved;
+          {apps.map(({ name, icon, note, on: connected }) => {
+            const on = allowed[name] ?? connected;
             return (
               <li key={name}>
                 <Icon name={icon} size={16} />

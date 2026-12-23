@@ -439,6 +439,14 @@ check("opening shows a loading state, then the conversation, then its messages",
   await t.see(".msg", "A3 it is");
   await t.gone(".loading");
 }, SLOW);
+check("shortcuts do nothing until Orbit has opened", async (t) => {
+  await t.see('[role="status"]', "Opening Orbit");
+  for (const key of ["n", "k", ","]) await t.key(key, { ctrl: true });
+  await t.until(`document.querySelector(".msg")`);
+  equal(await has(t, "dialog[open]"), false, "dialog");
+  await t.key("n", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Create new Bot");
+}, SLOW);
 check("a message written while the conversation loads is kept until it can be sent", async (t) => {
   await t.see("#chat", "Loading conversation");
   await t.send("Hello there");
@@ -515,6 +523,21 @@ check("Manage saves the name, the description and the apps", async (t) => {
     await cancel(t);
   }
 });
+check("an app switched on for one Bot stays off for the others", async (t) => {
+  await t.act("manage");
+  await t.click(`${OPEN_DIALOG} [data-app="Notes"]`);
+  await submit(t);
+  await t.select_bot("quill");
+  for (const again of [false, true]) {
+    if (again) await reload(t);
+    await t.act("manage");
+    equal(await notes(t), "false", "Notes for Quill");
+    await cancel(t);
+  }
+  await t.select_bot("marlow");
+  await t.act("manage");
+  equal(await notes(t), "true", "Notes for Marlow");
+});
 check("Cancel in Manage changes nothing", async (t) => {
   const about = await t.evaluate(`document.querySelector(".about").innerText`);
   await t.act("manage");
@@ -577,6 +600,56 @@ check("code inside the label of a link is shown", async (t) => {
   await t.send("See [`plan.md` today](https://example.com/plan)");
   await t.until(`document.querySelector('.bubble a[href="https://example.com/plan"]')`);
   equal(await t.evaluate(`document.querySelector('.bubble a[href="https://example.com/plan"]').innerHTML`), "<code>plan.md</code> today", "link");
+});
+check("a character that Orbit uses to hold code in place is shown", async (t) => {
+  await t.send("Mark \uE0000\uE000 and `x\uE0001\uE000` stay");
+  await t.see(".chat", "Mark");
+  equal(await t.evaluate(`[...document.querySelectorAll(".msg.from-user .bubble")].at(-1).innerText`), "Mark \uE0000\uE000 and x\uE0001\uE000 stay", "message");
+});
+check("a running task can be folded, and a finished one folds by itself", async (t) => {
+  const fold = `document.querySelector('.msg[data-kind="tool"]:last-of-type .tool-head')`;
+  await t.send("run the tests");
+  await t.until(`${fold}?.ariaExpanded === "true"`, 6000);
+  await t.until(`${fold}.closest(".tool").dataset.state !== "running"`, 9000);
+  equal(await t.evaluate(`${fold}.ariaExpanded`), "false", "a finished task");
+  await t.send("run the tests");
+  await t.until(`${fold}?.closest(".tool").dataset.state === "running"`, 6000);
+  await t.mark(fold);
+  equal(await t.evaluate(`${fold}.ariaExpanded`), "false", "a folded task");
+  await t.until(`${fold}.innerText.includes("2 of 3")`, 6000);
+  equal(await t.evaluate(`${fold}.ariaExpanded`), "false", "a folded task after a step");
+  await t.mark(fold);
+  equal(await t.evaluate(`${fold}.ariaExpanded`), "true", "an unfolded task");
+});
+check("a disabled menu item opens no submenu", async (t) => {
+  await botMenu(t, "marlow", "Move to new section");
+  await fill(t, "name", "Work");
+  await submit(t);
+  await botMenu(t, "pip");
+  await t.until(`document.querySelector(".menu")`);
+  const at = (label) => t.evaluate(`(() => {
+    const box = [...document.querySelectorAll(".menu-item")].find((el) => el.innerText.trim().startsWith(${js(label)})).getBoundingClientRect();
+    return [box.x + 30, box.y + box.height / 2];
+  })()`);
+  const hover = async (label) => {
+    await t.mouse("mouseMoved", ...(await at(label)));
+    await t.settle();
+  };
+  await hover("Move to section");
+  equal(await t.evaluate(`document.querySelectorAll(".menu").length`), 1, "menus for Pip");
+  await t.key("Escape");
+  await botMenu(t, "quill");
+  await t.until(`document.querySelector(".menu")`);
+  await hover("Move to section");
+  equal(await t.evaluate(`document.querySelectorAll(".menu").length`), 2, "menus for Quill");
+});
+check("find marks a capital letter that has no plain small letter", async (t) => {
+  await t.send("\u0130zmir");
+  await t.see(".chat", "\u0130zmir");
+  await t.key("f", { ctrl: true });
+  await t.type("izmir");
+  await t.until(`CSS.highlights.get("find")?.size === 1`);
+  equal(await t.evaluate(`[...CSS.highlights.get("find")].map(String).join("|")`), "\u0130zmir", "marked text");
 });
 check("find marks the right letters after a letter that changes length", async (t) => {
   await t.send("\u0130\u0130 Zebra (1) and zebra (2)");

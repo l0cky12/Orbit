@@ -9,12 +9,15 @@ import { scroller } from "./scrolling";
 const SEARCHED = ".bubble, .card-title, .option-label";
 const COVERED = { top: 120, bottom: 130 };
 
+/* "İ" is the only letter that an ignore-case search does not match with its small letter. */
+const plainI = (text: string) => text.replaceAll("İ", "i");
+
 function search(root: Element, query: string): Range[] {
   if (!query) return [];
-  const literal = new RegExp(query.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"), "giu");
+  const literal = new RegExp(plainI(query).replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"), "giu");
   return textNodes(root).flatMap((node) =>
     node.parentElement?.closest(SEARCHED)
-      ? Array.from(node.data.matchAll(literal), (match) => rangeIn(node, match.index, match[0].length))
+      ? Array.from(plainI(node.data).matchAll(literal), (match) => rangeIn(node, match.index, match[0].length))
       : [],
   );
 }

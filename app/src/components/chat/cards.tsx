@@ -131,9 +131,9 @@ export function QuestionCard({ botId, item }: CardProps<QuestionItem>) {
 }
 
 export function ToolCard({ botId, item }: CardProps<ToolItem>) {
-  const { title, app, state, took, steps, expanded = false } = item;
+  const { title, app, state, took, steps, expanded } = item;
   const running = state === "running";
-  const open = running || expanded;
+  const open = expanded ?? running;
   const done = steps.filter((step) => step.done).length;
   const percent = (count: number) => `${(Math.max(0, count) / steps.length) * 100}%`;
   return (
@@ -142,7 +142,7 @@ export function ToolCard({ botId, item }: CardProps<ToolItem>) {
         className="tool-head"
         data-action="toggle-tool"
         aria-expanded={open}
-        onClick={() => core.setExpanded({ botId, itemId: item.id, expanded: !expanded })}
+        onClick={() => core.setExpanded({ botId, itemId: item.id, expanded: !open })}
       >
         <AppIcon icon={app} />
         <span className={cx("tool-title", running && "shimmer")}>{title}</span>

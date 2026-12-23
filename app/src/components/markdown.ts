@@ -24,11 +24,11 @@ function highlight(code: string) {
 
 function inline(text: string) {
   const held: string[] = [];
-  const hold = (html: string) => `\uE000${held.push(html) - 1}\uE000`;
   const release = (html: string) => html.replace(/\uE000(\d+)\uE000/g, (_, i: string) => held[Number(i)] ?? "");
-  let s = text.replace(/`([^`]+)`/g, (_, c: string) => hold(`<code>${escape(c)}</code>`));
+  const hold = (html: string) => `\uE000${held.push(release(html)) - 1}\uE000`;
+  let s = text.replace(/\uE000/g, hold).replace(/`([^`]+)`/g, (_, c: string) => hold(`<code>${escape(c)}</code>`));
   s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_, label: string, url: string) =>
-    hold(`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${release(escape(label))}</a>`));
+    hold(`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${escape(label)}</a>`));
   s = escape(s)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")

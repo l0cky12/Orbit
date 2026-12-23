@@ -78,7 +78,7 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
     if (!hit || hit.button === document.activeElement) return;
     hit.button.focus({ preventScroll: true });
     if (overlays.get().menus[level + 1]?.anchor === hit.button) return;
-    if (hit.action.sub) activate(hit.button, hit.action);
+    if (hit.action.sub && !hit.action.disabled) activate(hit.button, hit.action);
     else closeMenusFrom(level + 1);
   };
 

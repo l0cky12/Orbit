@@ -55,7 +55,7 @@ function dismiss() {
 }
 
 export function onKeyDown(event: KeyboardEvent) {
-  if (event.defaultPrevented || topDialog()) return;
+  if (event.defaultPrevented || core.snapshot().phase !== "ready" || topDialog()) return;
   if (event.key === "Escape" && !menuOpen()) return dismiss();
   const held = [event.altKey && "Alt", event.ctrlKey && "Ctrl", event.shiftKey && "Shift"].filter(Boolean).join(" ");
   if (!held) return;

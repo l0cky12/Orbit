@@ -39,7 +39,7 @@ const bot = object<Bot>(
     suggestions: list(object<Suggestion>({ icon, label: text }, {})),
     voice: object<Voice>({ name: text, speed: number }, {}),
   },
-  { section: text, primary: flag, shared: flag, resting: flag, unread: flag, pinned: flag, hidden: flag },
+  { apps: record(flag), section: text, primary: flag, shared: flag, resting: flag, unread: flag, pinned: flag, hidden: flag },
 );
 
 const id = text;
