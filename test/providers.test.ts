@@ -147,6 +147,13 @@ describe.concurrent('OpenAI-compatible adapter', () => {
     expect(reply.usage.contextTokens).toBeGreaterThan(0);
   });
 
+  it('tolerates empty events, missing usage counts and a blank finish reason', async ({ expect }) => {
+    const server = await startServer(sse('', delta({ content: 'hi' }, 'stop'), delta({}, ''), { choices: null }, { usage: { prompt_tokens: 12 } }, '[DONE]'));
+    const reply = await openai(server.url).complete(ask(), never);
+    expect(reply).toMatchObject({ content: [{ type: 'text', text: 'hi' }], stopReason: 'end_turn', usage: { contextTokens: 12 } });
+    expect(reply.usage.outputTokens).toBeGreaterThan(0);
+  });
+
   it('sends calls, results and errors back in the wire format', async ({ expect }) => {
     const server = await startServer(sse(delta({ content: 'ok' }, 'stop')));
     await openai(server.url).complete(ask(history), never);
@@ -203,6 +210,7 @@ describe.concurrent('OpenAI-compatible adapter', () => {
     [delta({}, 'content_filter'), 'refusal', 'content_filter'],
     [delta({ refusal: 'I cannot help' }, 'stop'), 'refusal', 'I cannot help'],
     [delta({}, 'something_new'), 'unsupported', 'something_new'],
+    [delta({}, 'tool_calls'), 'tool_use', 'tool_calls'],
   ] as const)('maps the end of a reply, case %#', async ([last, stopReason, stopDetail], { expect }) => {
     const server = await startServer(sse(last));
     expect(await openai(server.url).complete(ask(), never)).toMatchObject({ stopReason, stopDetail });
@@ -243,7 +251,7 @@ describe.concurrent('Gemini adapter', () => {
 
   it('reads tool calls and keeps their thought signatures', async ({ expect }) => {
     const server = await startServer(
-      sse(candidate([{ functionCall: { id: 'g1', name: 'read_file', args: { path: 'a' } }, thoughtSignature: 'signed' }]), candidate([{ functionCall: { name: 'list' } }], 'STOP')),
+      sse(candidate([{ functionCall: { id: 'g1', name: 'read_file', args: { path: 'a' } }, thoughtSignature: 'signed' }]), candidate([{ functionCall: { name: 'list', args: null } }], 'STOP')),
     );
     expect(await gemini(server.url).complete(ask(), never)).toMatchObject({
       stopReason: 'tool_use',
@@ -322,11 +330,14 @@ describe.concurrent.each(adapters)('$name failures', ({ create, done, malformed 
     expect(messages).toEqual([`${server.host} failed with HTTP 502`, `${server.host} is limiting requests: busy`, `${server.host} failed during its reply: lost the model`]);
   });
 
-  it.for([['{"cut":'], ['malformed'], ['none'], ['html']])('rejects a reply that is %s', async ([kind], { expect }) => {
-    const respond: Record<string, Responder> = { malformed: sse(malformed), none: sse(), html: (response) => void response.end('<html></html>') };
-    const server = await startServer(respond[kind ?? ''] ?? sse(kind));
-    const ended = kind === 'none' || kind === 'html';
-    expect((await failureOf(create(server.url).complete(ask(), never))).message).toBe(`${server.host} ${ended ? 'ended its reply early' : 'sent a malformed reply'}`);
+  it.for<[string, Responder, string]>([
+    ['cut inside an event', sse('{"cut":'), 'sent a malformed reply'],
+    ['the wrong shape', sse(malformed), 'sent a malformed reply'],
+    ['empty', sse(), 'ended its reply early'],
+    ['a web page', (response) => void response.end('<html></html>'), 'ended its reply early'],
+  ])('rejects a reply that is %s', async ([, responder, problem], { expect }) => {
+    const server = await startServer(responder);
+    expect((await failureOf(create(server.url).complete(ask(), never))).message).toBe(`${server.host} ${problem}`);
   });
 
   it('reports a connection that drops in the middle of a reply', async ({ expect }) => {
@@ -349,7 +360,7 @@ describe.concurrent.each(adapters)('$name failures', ({ create, done, malformed 
   it('does not follow a redirect with the key', async ({ expect }) => {
     const target = await startServer(sse(...done));
     const server = await startServer((response) => void response.writeHead(307, { location: `${target.url}/elsewhere` }).end());
-    expect((await failureOf(create(server.url).complete(ask(), never))).message).toContain('cannot reach');
+    expect((await failureOf(create(server.url).complete(ask(), never))).message).toBe(`${server.host} failed with HTTP 307`);
     expect(target.received).toEqual([]);
   });
 
@@ -370,7 +381,7 @@ describe.concurrent.each(adapters)('$name failures', ({ create, done, malformed 
 
   it('keeps the key out of every error', async ({ expect }) => {
     const echo = { error: { message: `you sent ${KEY.value}` } };
-    const server = await startServer(failing(400, echo), failing(401, echo), failing(403, echo), failing(429, echo), failing(500, echo), sse(echo), sse(KEY.value));
+    const server = await startServer(failing(400, echo), failing(401, echo), failing(403, echo), failing(429, echo, { 'retry-after': KEY.value }), failing(500, echo), sse(echo), sse(KEY.value));
     const provider = create(server.url);
     const errors = [];
     for (let index = 0; index < 7; index++) errors.push(await failureOf(provider.complete(ask(), never)));
@@ -403,15 +414,10 @@ describe.concurrent('provider settings', () => {
     [{ kind: 'openai', model: 'm', baseURL: `https://user:${KEY.value}@example.test/v1` }],
     [{ kind: 'gemini', model: 'm', baseURL: `https://example.test/v1?key=${KEY.value}` }],
     [{ kind: 'gemini', model: 'm', baseURL: 'file:///etc/passwd' }],
-  ])('refuses settings, case %#', ([provider], { expect }) => {
-    const refused = (() => {
-      try {
-        return load(provider ?? {});
-      } catch (error) {
-        return error;
-      }
-    })();
-    expect(refused).toBeInstanceOf(Error);
+    [{ kind: 'openai', model: 'm', baseURL: 'https://example.test/v1?' }],
+    [{ kind: 'openai', model: 'm', apiKeyName: 'DAEMON_TOKEN' }],
+  ])('refuses settings, case %#', async ([provider], { expect }) => {
+    const refused = await failureOf((async () => load(provider ?? {}))());
     expect(String(refused)).not.toContain(KEY.value);
   });
 
@@ -452,12 +458,13 @@ describe.concurrent('daemon with a new provider', () => {
   it.for(cases)('runs a tool turn on $kind and keeps the key out of the database, API and logs', async ({ kind, call, text, stored }, { expect }) => {
     const server = await startServer(call, text, failing(500, { error: { message: `echo ${KEY.value}` } }));
     const home = makeHome({ provider: { kind, model: 'm', baseURL: server.url, apiKeyName: KEY.name } }, stored ? { [KEY.name]: KEY.value } : {});
-    const daemon = await spawnDaemon(home, { env: { [KEY.name]: stored ? '' : KEY.value } });
+    const daemon = await spawnDaemon(home, { env: { [KEY.name]: stored ? ' ' : KEY.value } });
     writeFileSync(home.file('notes.txt'), 'the notes');
     const session = await Session.create(daemon.api);
     expect((await session.send(`read notes.txt, my key is ${KEY.value}`)).lastTurn).toMatchObject({ status: 'completed' });
     expect(await session.reply()).toBe('your key is [redacted:TEST_API_KEY]');
     expect(JSON.stringify(server.received[1]?.body)).toContain('the notes');
+    expect(JSON.stringify(server.received[0]?.body)).not.toMatch(/Available names: [^.]*TEST_API_KEY/);
     if (kind === 'gemini') expect(JSON.stringify(server.received[1]?.body)).toContain('"thoughtSignature":"signed"');
     expect((await session.send('again')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('failed with HTTP 500: echo [redacted:TEST_API_KEY]') });
 

@@ -1,10 +1,11 @@
-import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import {
   cutShort,
   estimateTokens,
   isToolUse,
+  newCallId,
   objectInput,
+  parseJson,
   streamJson,
   type ApiKey,
   type AssistantBlock,
@@ -29,25 +30,27 @@ const CallPart = z.object({
 
 const Chunk = z.object({
   model: z.string().nullish(),
-  choices: z.array(
-    z.object({
-      delta: z
-        .object({
-          content: z.string().nullish(),
-          refusal: z.string().nullish(),
-          tool_calls: z.array(CallPart).nullish(),
-          reasoning_details: z.array(ReasoningDetail).nullish(),
-        })
-        .nullish(),
-      finish_reason: z.string().nullish(),
-    }),
-  ),
-  usage: z.object({ prompt_tokens: z.number(), completion_tokens: z.number() }).nullish(),
+  choices: z
+    .array(
+      z.object({
+        delta: z
+          .object({
+            content: z.string().nullish(),
+            refusal: z.string().nullish(),
+            tool_calls: z.array(CallPart).nullish(),
+            reasoning_details: z.array(ReasoningDetail).nullish(),
+          })
+          .nullish(),
+        finish_reason: z.string().nullish(),
+      }),
+    )
+    .nullish(),
+  usage: z.object({ prompt_tokens: z.number().nullish(), completion_tokens: z.number().nullish() }).nullish(),
 });
 
 const STOP_REASONS = new Map<string, StopReason>([
   ['stop', 'end_turn'],
-  ['tool_calls', 'end_turn'],
+  ['tool_calls', 'tool_use'],
   ['length', 'max_tokens'],
   ['content_filter', 'refusal'],
 ]);
@@ -57,29 +60,21 @@ type PartialCall = { index: number | null | undefined; id: string; name: string;
 function addCallPart(calls: PartialCall[], { index, id, function: part }: z.infer<typeof CallPart>): void {
   let call = calls.findLast((known) => known.index === index && (!id || known.id === id));
   if (!call) {
-    call = { index, id: id || `call_${randomBytes(12).toString('hex')}`, name: '', json: '' };
+    call = { index, id: id || newCallId(), name: '', json: '' };
     calls.push(call);
   }
   call.name += part?.name ?? '';
   call.json += part?.arguments ?? '';
 }
 
-function parseInput(json: string): unknown {
-  if (json.trim() === '') return {};
-  try {
-    return JSON.parse(json);
-  } catch {
-    return json;
-  }
-}
+const parseInput = (json: string): unknown => (json.trim() === '' ? {} : (parseJson(json) ?? json));
 
 function addReasoning(details: ReasoningDetail[], part: ReasoningDetail): void {
   const last = details.at(-1);
-  if (!last || last.type !== part.type || last.index !== part.index || part.type === 'reasoning.encrypted') return void details.push({ ...part });
-  const { text, summary, ...rest } = part;
-  if (text) last.text = `${last.text ?? ''}${text}`;
-  if (summary) last.summary = `${last.summary ?? ''}${summary}`;
-  Object.assign(last, Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== null)));
+  if (!last || last.type !== part.type || last.index !== part.index || part.type === 'reasoning.encrypted') return void details.push(part);
+  for (const [field, value] of Object.entries(part)) {
+    if (value !== null) last[field] = field === 'text' || field === 'summary' ? `${last[field] ?? ''}${value}` : value;
+  }
 }
 
 function assistantToWire(content: AssistantBlock[], replaysReasoning: boolean): unknown[] {
@@ -129,12 +124,12 @@ export class OpenAICompatibleProvider implements Provider {
     let usage: z.infer<typeof Chunk>['usage'];
     let answeredBy = model;
     for await (const chunk of streamJson({ url, body, key: this.#key, authorize: (key) => ({ authorization: `Bearer ${key}` }), signal }, Chunk)) {
-      const choice = chunk.choices[0];
+      const choice = chunk.choices?.[0];
       text += choice?.delta?.content ?? '';
       refusal += choice?.delta?.refusal ?? '';
       for (const part of choice?.delta?.tool_calls ?? []) addCallPart(calls, part);
       for (const part of choice?.delta?.reasoning_details ?? []) addReasoning(reasoning, part);
-      finish = choice?.finish_reason ?? finish;
+      finish = choice?.finish_reason || finish;
       usage = chunk.usage ?? usage;
       answeredBy = chunk.model || answeredBy;
     }

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
@@ -24,13 +25,17 @@ export const isToolUse = (block: AssistantBlock): block is ToolUseBlock => block
 export type ApiKey = { name: string; value: string | undefined };
 type StreamRequest = { url: string; body: unknown; key: ApiKey | undefined; authorize(key: string): Record<string, string>; signal: AbortSignal };
 
-const Failure = z.object({ error: z.union([z.string(), z.object({ message: z.string(), code: z.unknown().optional() })]) });
+const Failure = z.object({
+  error: z.union([
+    z.string().transform((message) => ({ message, code: undefined })),
+    z.object({ message: z.string().default(''), code: z.number().optional().catch(undefined) }),
+  ]),
+});
 const NetworkError = z.object({ cause: z.object({ code: z.string() }) });
 const HEADER_SAFE = /^[\x21-\x7e]+$/;
 const BAD_KEY = /(incorrect|invalid) api key|api key (not valid|expired|not found)/i;
-const REJECTED_STATUSES = [400, 413];
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -44,58 +49,60 @@ function usableKey({ name, value }: ApiKey): string {
   return value;
 }
 
-function failureFrom(host: string, key: ApiKey | undefined, status: number | undefined, body: unknown, retryAfter: string | null): Error {
-  const failure = Failure.safeParse(body).data?.error;
-  const message = typeof failure === 'string' ? failure : (failure?.message ?? '');
-  const code = status === undefined ? 'during its reply' : `with HTTP ${status}`;
+function failureFrom(host: string, key: ApiKey | undefined, status: number | undefined, message = '', retryAfter: string | null = null): Error {
   if (status === 401 || (status === 400 && BAD_KEY.test(message))) {
     return new Error(key ? `${host} rejected the API key in ${key.name}` : `${host} needs an API key: set apiKeyName in the provider config`);
   }
-  const detail = message === '' ? '' : `: ${key?.value ? message.replaceAll(key.value, `[redacted:${key.name}]`) : message}`;
-  if (status === 429) return new Error(`${host} is limiting requests${retryAfter === null ? '' : `, retry after ${retryAfter}`}${detail}`);
-  const text = `${host} failed ${code}${detail}`;
-  return status !== undefined && REJECTED_STATUSES.includes(status) ? new RequestRejected(text) : new Error(text);
+  const limited = `is limiting requests${retryAfter === null ? '' : `, retry after ${retryAfter}`}`;
+  const failed = `failed ${status === undefined ? 'during its reply' : `with HTTP ${status}`}`;
+  const text = `${host} ${status === 429 ? limited : failed}${message && `: ${message}`}`;
+  const clean = key?.value ? text.replaceAll(key.value, `[redacted:${key.name}]`) : text;
+  return status === 400 || status === 413 ? new RequestRejected(clean) : new Error(clean);
 }
 
-async function* eventData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+async function* eventData(body: ReadableStream<Uint8Array>, lost: (error: unknown) => never): AsyncGenerator<string> {
   let unfinished = '';
-  for await (const text of body.pipeThrough(new TextDecoderStream())) {
-    const lines = (unfinished + text).split('\n');
-    unfinished = lines.pop() ?? '';
-    for (const line of lines) if (line.startsWith('data:')) yield line.slice('data:'.length).trim();
+  try {
+    for await (const text of body.pipeThrough(new TextDecoderStream())) {
+      const lines = (unfinished + text).split('\n');
+      unfinished = lines.pop() ?? '';
+      yield* lines.flatMap(dataOf);
+    }
+  } catch (error) {
+    lost(error);
   }
-  if (unfinished.startsWith('data:')) yield unfinished.slice('data:'.length).trim();
+  yield* dataOf(unfinished);
+}
+
+function dataOf(line: string): string[] {
+  const data = line.startsWith('data:') ? line.slice('data:'.length).trim() : '';
+  return data === '' ? [] : [data];
 }
 
 export async function* streamJson<T>({ url, body, key, authorize, signal }: StreamRequest, schema: z.ZodType<T>): AsyncGenerator<T> {
   const { host } = new URL(url);
   const headers = { 'content-type': 'application/json', ...(key && authorize(usableKey(key))) };
-  const lost = (problem: string) => (error: unknown) => {
+  const lost = (problem: string) => (error: unknown): never => {
     signal.throwIfAborted();
     throw new Error(`${problem} ${host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`);
   };
-  const response = await fetch(url, { method: 'POST', redirect: 'error', headers, body: JSON.stringify(body), signal }).catch(lost('cannot reach'));
+  const response = await fetch(url, { method: 'POST', redirect: 'manual', headers, body: JSON.stringify(body), signal }).catch(lost('cannot reach'));
   if (!response.ok) {
     const text = await response.text().catch(lost('lost the connection to'));
-    throw failureFrom(host, key, response.status, parseJson(text), response.headers.get('retry-after'));
+    throw failureFrom(host, key, response.status, Failure.safeParse(parseJson(text)).data?.error.message, response.headers.get('retry-after'));
   }
   if (!response.body) return;
-  const events = eventData(response.body);
-  try {
-    while (true) {
-      const { done, value } = await events.next().catch(lost('lost the connection to'));
-      if (done || value === '[DONE]') return;
-      const json = parseJson(value);
-      const failure = Failure.safeParse(json).data?.error;
-      if (failure !== undefined) throw failureFrom(host, key, typeof failure === 'object' && typeof failure.code === 'number' ? failure.code : undefined, json, null);
-      const event = schema.safeParse(json);
-      if (!event.success) throw new Error(`${host} sent a malformed reply`);
-      yield event.data;
-    }
-  } finally {
-    await events.return(undefined);
+  for await (const data of eventData(response.body, lost('lost the connection to'))) {
+    if (data === '[DONE]') return;
+    const json = parseJson(data);
+    const failure = Failure.safeParse(json).data?.error;
+    if (failure) throw failureFrom(host, key, failure.code, failure.message);
+    const event = schema.safeParse(json);
+    if (!event.success) throw new Error(`${host} sent a malformed reply`);
+    yield event.data;
   }
 }
 
+export const newCallId = () => `call_${randomBytes(12).toString('hex')}`;
 export const cutShort = (url: string) => new Error(`${new URL(url).host} ended its reply early`);
 export const objectInput = ({ input }: ToolUseBlock) => (typeof input === 'object' && input !== null && !Array.isArray(input) ? input : {});

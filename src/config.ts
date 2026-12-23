@@ -14,12 +14,15 @@ const McpServerConfig = z.strictObject({
 });
 export type McpServerConfig = z.infer<typeof McpServerConfig>;
 
-const KeyName = z.string().regex(/^[A-Z][A-Z0-9_]*$/, 'must be the name of an environment variable or secret in capitals, not the key itself');
+const KeyName = z
+  .string()
+  .regex(/^[A-Z][A-Z0-9_]*$/, 'must be the name of an environment variable or secret in capitals, not the key itself')
+  .refine((name) => name !== 'DAEMON_TOKEN', 'must not be DAEMON_TOKEN, which names the token of the daemon');
 const ApiBase = z
   .url({ protocol: /^https?$/ })
   .refine((text) => {
-    const { username, password, search, hash } = new URL(text);
-    return `${username}${password}${search}${hash}` === '';
+    const { username, password } = new URL(text);
+    return username === '' && password === '' && !/[?#]/.test(text);
   }, 'must not contain credentials, a query or a fragment')
   .transform((text) => text.replace(/\/+$/, ''));
 const compatible = { model: z.string().min(1), effort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional() };
@@ -99,8 +102,9 @@ export function loadSecrets(home: string): Record<string, string> {
 }
 
 export function findApiKey(provider: Config['provider'], secrets: Record<string, string>): ApiKey | undefined {
-  const name = 'apiKeyName' in provider ? provider.apiKeyName : undefined;
-  return name === undefined ? undefined : { name, value: (process.env[name] || secrets[name])?.trim() || undefined };
+  if (!('apiKeyName' in provider) || provider.apiKeyName === undefined) return undefined;
+  const name = provider.apiKeyName;
+  return { name, value: process.env[name]?.trim() || secrets[name]?.trim() || undefined };
 }
 
 export function loadOrCreateToken(home: string): string {

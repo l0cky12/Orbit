@@ -1,9 +1,9 @@
-import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import {
   cutShort,
   estimateTokens,
   isToolUse,
+  newCallId,
   objectInput,
   streamJson,
   type ApiKey,
@@ -20,7 +20,7 @@ const Part = z.object({
   text: z.string().optional(),
   thought: z.boolean().optional(),
   thoughtSignature: z.string().optional(),
-  functionCall: z.object({ id: z.string().optional(), name: z.string(), args: z.record(z.string(), z.unknown()).default({}) }).optional(),
+  functionCall: z.object({ id: z.string().optional(), name: z.string(), args: z.record(z.string(), z.unknown()).nullish() }).optional(),
 });
 
 const Chunk = z.object({
@@ -41,7 +41,7 @@ const STOP_REASONS = new Map<string, StopReason>([
 function addPart(content: AssistantBlock[], { text, thought, thoughtSignature, functionCall }: z.infer<typeof Part>): void {
   if (functionCall) {
     const { id, name, args } = functionCall;
-    content.push({ type: 'tool_use', id: id || `call_${randomBytes(12).toString('hex')}`, name, input: args, ...(thoughtSignature && { signature: thoughtSignature }) });
+    content.push({ type: 'tool_use', id: id || newCallId(), name, input: args ?? {}, ...(thoughtSignature && { signature: thoughtSignature }) });
     return;
   }
   if (!text || thought) return;

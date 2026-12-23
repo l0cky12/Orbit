@@ -60,7 +60,8 @@ async function start(config: Config, override: { provider?: Provider }, releases
   const token = loadOrCreateToken(config.home);
   const stored = loadSecrets(config.home);
   const key = findApiKey(config.provider, stored);
-  const secrets = new Secrets(stored, { DAEMON_TOKEN: token, ...apiCredentials(), ...(key?.value && { [key.name]: key.value }) });
+  const injectable = Object.fromEntries(Object.entries(stored).filter(([name, value]) => name !== key?.name || value.trim() !== key.value));
+  const secrets = new Secrets(injectable, { DAEMON_TOKEN: token, ...apiCredentials(), ...(key?.value && { [key.name]: key.value }) });
   const logger = createLogger(secrets.redactDeep);
   const orphans = killOwned(config.home);
   if (orphans > 0) logger.info('killed processes left by an earlier run', { count: orphans });
