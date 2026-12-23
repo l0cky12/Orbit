@@ -1036,5 +1036,234 @@ check("find marks the right letters after a letter that changes length", async (
   equal(await t.evaluate(`[...CSS.highlights.get("find")].map(String).join("|")`), "Zebra (|zebra (", "marked text");
 });
 
+const LOGIN_PAGE = "https://example.com/orbit-sample-sign-in";
+const press = (t, selector) => t.until(`document.querySelector(${js(selector)})`).then(() => t.click(selector));
+const model = (key) => `[data-model="${key}"]`;
+const effort = (level) => `[data-effort="${level}"]`;
+const cli = (provider, rest = "") => `[data-cli="${provider}"]${rest}`;
+const inPicker = (t, attribute) => t.evaluate(`[...document.querySelectorAll(".picker [data-${attribute}]")].map((el) => el.dataset.${attribute})`);
+const pressed = (t, selector) => t.until(`document.querySelector(${js(selector)})?.getAttribute("aria-pressed") === "true"`);
+const savedPrefs = async (t) => JSON.parse(await t.evaluate(`JSON.stringify(Orbit.state.prefs)`));
+async function star(t, key) {
+  await t.evaluate(`document.querySelector(${js(model(key))}).focus()`);
+  await t.click(`${model(key)} + .picker-star`);
+}
+async function openPicker(t) {
+  await t.act("model-picker");
+  await t.until(`document.querySelector(".picker [data-model], .picker-notice") && !document.querySelector(".picker-models[aria-busy=true]")`);
+}
+async function openProviders(t) {
+  await t.evaluate(`void Orbit.openSettings("providers")`);
+  await t.until(`document.querySelector('.providers[aria-busy="false"] [data-cli]')`);
+}
+
+check("the model picker opens above the composer, takes the focus and closes with Escape", async (t) => {
+  await openPicker(t);
+  await t.until(`document.activeElement.matches(".picker-search input")`);
+  await t.until(`document.querySelector(".picker-menu").getBoundingClientRect().bottom <= document.querySelector(".composer").getBoundingClientRect().top`);
+  equal(await inPicker(t, "shelf"), ["favorites", "openai", "anthropic", "ollama", "gemini", "openrouter", "xai"], "the rail");
+  equal(await t.evaluate(`[...document.querySelectorAll(".picker-rail em")].map((el) => el.textContent)`), ["CO", "CL", "OL", "GE", "OR", "XA"], "the badges");
+  await t.key("Escape");
+  await t.gone(".picker");
+  await t.until(`document.activeElement.matches(".picker-trigger")`);
+  await openPicker(t);
+  await t.act("model-picker");
+  await t.gone(".picker");
+});
+
+check("the picker searches the models of every provider", async (t) => {
+  await openPicker(t);
+  await t.type("sample MINI");
+  await t.until(`document.querySelectorAll(".picker [data-model]").length === 1`);
+  equal(await inPicker(t, "model"), ["codex-cli:gpt-sample-mini"], "the match");
+  await t.key("Enter");
+  await t.see(".picker-trigger", "GPT Sample mini · Medium");
+  await t.type(" nothing like it");
+  await t.see(".picker-notice", "No matching models");
+});
+
+check("the provider rail filters the models and says why a provider has none", async (t) => {
+  await openPicker(t);
+  await press(t, '[data-shelf="openai"]');
+  await t.until(`document.querySelectorAll('.picker [data-model^="codex-cli:"]').length === 2`);
+  equal((await inPicker(t, "model")).length, 2, "models of the shelf");
+  await t.see(".picker-notice", "Codex is signed out");
+  for (const shelf of ["ollama", "gemini", "openrouter", "xai"]) {
+    await press(t, `[data-shelf="${shelf}"]`);
+    await t.see(".picker-notice", "Open provider settings");
+    equal(await inPicker(t, "model"), [], `models of ${shelf}`);
+  }
+  await press(t, '[data-action="manage-providers"]');
+  await t.see(`${OPEN_DIALOG} h2`, "Providers & Subscriptions");
+});
+
+check("favorite models have their own shelf and survive a reload", async (t) => {
+  await openPicker(t);
+  await star(t, "claude-cli:sonnet");
+  await star(t, "claude-cli:opus");
+  await t.key("Escape");
+  await t.gone(".picker");
+  await reload(t);
+  await openPicker(t);
+  await pressed(t, '[data-shelf="favorites"]');
+  equal(await inPicker(t, "model"), ["claude-cli:opus", "claude-cli:sonnet"], "the favorites");
+  await star(t, "claude-cli:opus");
+  await t.until(`document.querySelectorAll(".picker [data-model]").length === 1`);
+  await star(t, "claude-cli:sonnet");
+  await t.see(".picker-notice", "Star a model to keep it here.");
+  await t.key("Escape");
+  await t.gone(".picker");
+}, SAVED_THEME);
+
+check("Ctrl 1 to 4 choose the first four listed models and leave the Bot alone", async (t) => {
+  const bot = await t.evaluate("Orbit.state.selected");
+  await openPicker(t);
+  const keys = await inPicker(t, "model");
+  for (const nth of [2, 3, 4]) {
+    await t.key(String(nth), { ctrl: true });
+    await pressed(t, model(keys[nth - 1]));
+  }
+  await t.key("5", { ctrl: true });
+  await pressed(t, model(keys[3]));
+  await t.key("1", { ctrl: true });
+  await pressed(t, model(keys[0]));
+  equal(await t.evaluate("Orbit.state.selected"), bot, "the open Bot");
+});
+
+check("the reasoning pane offers only the levels of the chosen model", async (t) => {
+  await openPicker(t);
+  equal(await inPicker(t, "effort"), ["medium"], "the level agentd is set to");
+  await press(t, model("claude-cli:opus"));
+  await t.until(`document.querySelectorAll(".picker [data-effort]").length === 5`);
+  equal(await inPicker(t, "effort"), ["low", "medium", "high", "extra_high", "max"], "levels of Opus");
+  await press(t, effort("max"));
+  await t.see(".picker-trigger", "Opus · Max");
+  await press(t, '[data-shelf="openai"]');
+  await press(t, model("codex-cli:gpt-sample-mini"));
+  await t.see(".picker-trigger", "GPT Sample mini · Low");
+  equal(await inPicker(t, "effort"), ["low", "medium"], "levels of the small model");
+  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, cli: Orbit.providers.overview.cli.map((cli) => ({ ...cli, models: cli.models.map((each) => ({ ...each, efforts: [], defaultEffort: null })) })) })`);
+  await press(t, model("codex-cli:gpt-sample"));
+  await t.see(".picker-reasoning", "GPT Sample has no reasoning setting.");
+  equal(await inPicker(t, "effort"), [], "levels of a model without any");
+  equal((await savedPrefs(t)).model, { provider: "codex-cli", model: "gpt-sample", name: "GPT Sample" }, "the choice");
+});
+
+check("the chosen model and level survive a reload, and the configured model takes them away", async (t) => {
+  await openPicker(t);
+  await press(t, model("claude-cli:sonnet"));
+  await press(t, effort("extra_high"));
+  await t.key("Escape");
+  await reload(t);
+  await t.see(".picker-trigger", "Sonnet · Extra High");
+  equal((await savedPrefs(t)).model, { provider: "claude-cli", model: "sonnet", name: "Sonnet", effort: "extra_high" }, "the saved choice");
+  await openPicker(t);
+  await press(t, model("anthropic:claude-opus-5-6"));
+  await t.see(".picker-trigger", "claude-opus-5-6 · Medium");
+  equal((await savedPrefs(t)).model, undefined, "the choice");
+}, SAVED_THEME);
+
+check("arrows move through one pane of the picker and Tab stays inside", async (t) => {
+  await openPicker(t);
+  const focused = () => t.evaluate(`document.activeElement.dataset.model ?? document.activeElement.dataset.shelf ?? document.activeElement.tagName`);
+  const keys = await inPicker(t, "model");
+  await t.key("ArrowDown");
+  equal(await focused(), keys[0], "the first row");
+  await t.key("ArrowDown");
+  equal(await focused(), keys[1], "the second row");
+  await t.key("ArrowUp");
+  await t.key("ArrowUp");
+  equal(await focused(), "INPUT", "above the first row");
+  await t.evaluate(`document.querySelector('[data-shelf="favorites"]').focus()`);
+  await t.key("ArrowDown");
+  await t.key("ArrowDown");
+  equal(await focused(), "anthropic", "the third stop of the rail");
+  await t.evaluate(`document.querySelector('[data-shelf="favorites"]').focus()`);
+  await t.key("Tab", { shift: true });
+  await t.until(`document.activeElement.matches(".picker-reasoning button")`);
+});
+
+check("the picker fits a narrow window and the Quick Chat window", async (t) => {
+  await openPicker(t);
+  const outside = `[...document.querySelectorAll(".picker-menu, .picker [data-pane], .picker button:not(.picker-star)")].filter((el) => { const b = el.getBoundingClientRect(); return b.left < 0 || b.right > innerWidth || b.top < 0; }).length`;
+  equal(await t.evaluate(outside), 0, "parts outside the narrow window");
+  for (const layout of ["palette", "panel", "card", "strip"]) {
+    await t.open(`${page}?theme=dark&quick=${layout}`);
+    await openPicker(t);
+    await press(t, model("claude-cli:opus"));
+    await t.see(".picker-trigger", "Opus");
+    equal(await t.evaluate(outside), 0, `parts outside ${layout}`);
+  }
+}, { width: 380, height: 420 });
+
+check("the Providers page shows each state of a CLI", async (t) => {
+  await openProviders(t);
+  await t.see(cli("claude-cli"), "Signed in");
+  await t.see(cli("claude-cli"), "/home/sample/.local/bin/claude");
+  await t.see(cli("claude-cli"), "Fable · Opus · Sonnet · Haiku");
+  await t.see(cli("claude-cli", " .pill"), "Reconnect");
+  await t.see(cli("codex-cli"), "Signed out");
+  await t.see(cli("codex-cli", " .pill"), "Sign in");
+  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, cli: Orbit.providers.overview.cli.map((each) => each.provider === "claude-cli" ? { ...each, signedIn: null } : { ...each, path: null, version: null, signedIn: null, models: [] }) })`);
+  await t.see(cli("claude-cli", " .provider-chip"), "Unknown");
+  await t.see(cli("claude-cli", " .pill"), "Sign in");
+  await t.see(cli("codex-cli", " .provider-chip"), "Not installed");
+  equal(await t.evaluate(`document.querySelectorAll(${js(cli("codex-cli", " button"))}).length`), 0, "buttons of a missing CLI");
+});
+
+check("signing in to Claude Code takes the pasted code and never keeps it", async (t) => {
+  await openProviders(t);
+  await press(t, cli("claude-cli", " .pill"));
+  await t.see(cli("claude-cli", " .provider-chip"), "Signing in");
+  await t.until(`document.querySelector(${js(cli("claude-cli", " a"))})?.href === ${js(LOGIN_PAGE)}`);
+  await press(t, cli("claude-cli", " .login-code input"));
+  await t.type("expired");
+  await t.key("Enter");
+  await t.see(cli("claude-cli", " .login-panel"), "The sign-in code has expired. Start again.");
+  await press(t, cli("claude-cli", " .pill"));
+  await press(t, cli("claude-cli", " .login-code input"));
+  await t.type("secret-code-123");
+  await t.click(cli("claude-cli", " .login-code button"));
+  await t.see(cli("claude-cli", " .provider-chip"), "Signed in");
+  await t.gone(cli("claude-cli", " .login-panel"));
+  equal(await t.evaluate(`JSON.stringify({ ...localStorage }).includes("secret-code-123") || document.documentElement.innerHTML.includes("secret-code-123")`), false, "the code is still here");
+}, SAVED_THEME);
+
+check("signing in to Codex shows a device code and ends by itself", async (t) => {
+  await openProviders(t);
+  await press(t, cli("codex-cli", " .cli-device"));
+  await t.see(cli("codex-cli", " .login-device"), "SAMP-LE12");
+  equal(await has(t, cli("codex-cli", " .login-code")), false, "a field for a code");
+  await t.until(`document.querySelector(${js(cli("codex-cli", " .provider-chip"))}).innerText === "Signed in"`, 9000);
+  await t.gone(cli("codex-cli", " .login-panel"));
+});
+
+check("a sign-in can be cancelled, and is only polled while the page is open", async (t) => {
+  await openProviders(t);
+  await press(t, cli("codex-cli", " .pill"));
+  await t.see(cli("codex-cli", " .login-panel"), "Open the sign-in page");
+  await press(t, `${OPEN_DIALOG} [data-action="close-dialog"]`);
+  await t.gone("dialog[open]");
+  await t.wait(5000);
+  await openProviders(t);
+  await t.see(cli("codex-cli", " .provider-chip"), "Signing in");
+  await press(t, cli("codex-cli", " .pill"));
+  await t.see(cli("codex-cli", " .login-panel"), "Sign-in cancelled.");
+  await t.see(cli("codex-cli", " .provider-chip"), "Signed out");
+});
+
+check("the API key grid shows what agentd uses and how to set up a key", async (t) => {
+  await openProviders(t);
+  const chips = await t.evaluate(`[...document.querySelectorAll(".key-card")].map((el) => [el.dataset.provider, el.querySelector(".provider-chip").innerText])`);
+  equal(chips, [["openai", "Not in use"], ["anthropic", "In use"], ["ollama", "Not in use"], ["gemini", "Not in use"], ["openrouter", "Not in use"], ["xai", "Not in use"]], "the grid");
+  await t.see('[data-provider="anthropic"]', "claude-opus-5-6 · Medium");
+  await press(t, '[aria-label="Set up OpenRouter"]');
+  await t.see(".key-steps", "OPENROUTER_API_KEY");
+  await t.see(".key-steps", "secrets.json");
+  await press(t, '[aria-label="Set up Anthropic"]');
+  equal(await t.evaluate(`document.getElementById("setup-anthropic").innerText.includes("secrets.json")`), false, "a file agentd does not read for Anthropic");
+  equal(await has(t, ".key-grid input"), false, "a field that cannot save");
+});
+
 await run(process.argv.slice(2));
 server.close();
