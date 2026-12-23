@@ -4,12 +4,13 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
 import type { LoginRefusal } from './cli-login.js';
-import type { CronScheduler } from './cron.js';
+import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
 import type { MemoryStore } from './memory.js';
 import { findCliTool, type Providers } from './providers.js';
+import type { Routine, Routines } from './routines/routines.js';
 
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
@@ -19,11 +20,20 @@ const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() 
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
-const CreateCronJob = z.strictObject({
+const cronPattern = {
   expression: z.string().min(1),
-  prompt: z.string().min(1),
   timezone: z.string().min(1).default(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+};
+const CreateCronJob = z.strictObject({ ...cronPattern, prompt: z.string().min(1) });
+const CreateRoutine = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  prompt: z.string().trim().min(1),
+  schedule: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('cron'), ...cronPattern }),
+    z.strictObject({ kind: z.literal('interval'), everySeconds: z.number().int().min(60).max(31_536_000) }),
+  ]),
 });
+const UpdateRoutine = CreateRoutine.partial().extend({ paused: z.boolean().optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
 const MemoryId = z.coerce.number().int().positive();
 
@@ -35,7 +45,7 @@ class HttpError extends Error {
   }
 }
 
-export type ApiDeps = { engine: Engine; providers: Providers; log: EventLog; cron: CronScheduler; memory: MemoryStore; token: string; logger: Logger };
+export type ApiDeps = { engine: Engine; providers: Providers; log: EventLog; cron: CronScheduler; routines: Routines; memory: MemoryStore; token: string; logger: Logger };
 type Reply = { status: number; body: unknown };
 type Request = { params: Record<string, string>; url: URL; body: <T extends z.ZodType>(schema: T) => Promise<z.infer<T>> };
 type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
@@ -78,7 +88,7 @@ const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
   stopping: [503, 'agentd is stopping'],
 };
 
-function routes({ engine, providers, log, cron, memory }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory }: ApiDeps): Route[] {
   const { logins } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -92,6 +102,10 @@ function routes({ engine, providers, log, cron, memory }: ApiDeps): Route[] {
     const view = engine.view(param(request, 'id'));
     if (!view) throw new HttpError(404, 'there is no such session');
     return view;
+  };
+  const known = (routine: Routine | null) => {
+    if (!routine) throw new HttpError(404, 'there is no such routine');
+    return routine;
   };
   const removed = (found: boolean, what: string) => {
     if (!found) throw new HttpError(404, `there is no such ${what}`);
@@ -195,6 +209,21 @@ function routes({ engine, providers, log, cron, memory }: ApiDeps): Route[] {
     ],
     ['DELETE', '/v1/cron/:id', (request) => removed(cron.remove(param(request, 'id')), 'cron job')],
     ['GET', '/v1/cron/:id/runs', (request) => ok({ runs: cron.runs(param(request, 'id')) })],
+    ['GET', '/v1/routines', () => ok({ routines: routines.list() })],
+    ['POST', '/v1/routines', async (request) => ok(routines.create(await request.body(CreateRoutine)), 201)],
+    ['GET', '/v1/routines/:id', (request) => ok(known(routines.get(param(request, 'id'))))],
+    ['PATCH', '/v1/routines/:id', async (request) => ok(known(routines.update(param(request, 'id'), await request.body(UpdateRoutine))))],
+    ['DELETE', '/v1/routines/:id', async (request) => removed(await routines.remove(param(request, 'id')), 'routine')],
+    [
+      'POST',
+      '/v1/routines/:id/run',
+      (request) => {
+        const run = routines.runNow(known(routines.get(param(request, 'id'))).id);
+        if (run === 'active') throw new HttpError(409, 'the last run of this routine is still active');
+        return ok(run, 202);
+      },
+    ],
+    ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
     ['GET', '/v1/memories', () => ok({ memories: memory.list() })],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
   ];
@@ -247,6 +276,7 @@ function isAllowed(incoming: IncomingMessage, token: string): boolean {
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
+  if (error instanceof InvalidSchedule) return new HttpError(400, error.message);
   if (error instanceof URIError) return new HttpError(400, 'the path is not valid');
   return null;
 }

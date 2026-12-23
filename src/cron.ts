@@ -4,16 +4,32 @@ import type { Db } from './db.js';
 import { errorMessage, type Logger } from './logger.js';
 import type { Secrets } from './secrets.js';
 
-export type CronJob = { id: string; expression: string; timezone: string; prompt: string; nextRunAt: string | null; createdAt: string };
+export type CronPattern = { expression: string; timezone: string };
+export type CronJob = CronPattern & { id: string; prompt: string; nextRunAt: string | null; createdAt: string };
 export type CronRun = { jobId: string; scheduledFor: string; firedAt: string; sessionId: string };
 
 const JOB_COLUMNS = 'id, expression, timezone, prompt, next_run_at AS nextRunAt, created_at AS createdAt';
-const pattern = (job: { expression: string; timezone: string }) => new Cron(job.expression, { paused: true, timezone: job.timezone });
-const nextAfter = (job: { expression: string; timezone: string }, now: Date) => pattern(job).nextRun(now)?.toISOString() ?? null;
+const pattern = (cron: CronPattern) => new Cron(cron.expression, { paused: true, timezone: cron.timezone });
+export const nextAfter = (cron: CronPattern, now: Date) => pattern(cron).nextRun(now)?.toISOString() ?? null;
 
-function latestDue(job: CronJob, now: Date): string | null {
+export function latestDue(cron: CronPattern, now: Date): string | null {
   const nextWholeSecond = new Date(Math.floor(now.getTime() / 1000) * 1000 + 1000);
-  return pattern(job).previousRuns(1, nextWholeSecond)[0]?.toISOString() ?? job.nextRunAt;
+  return pattern(cron).previousRuns(1, nextWholeSecond)[0]?.toISOString() ?? null;
+}
+
+export class InvalidSchedule extends Error {
+  constructor(problem: string) {
+    super(`invalid schedule: ${problem}`);
+  }
+}
+
+export function firstRun({ expression, timezone }: CronPattern, secrets: Secrets, now: Date): string {
+  if ([expression, timezone].some((text) => secrets.redact(text) !== text)) throw new InvalidSchedule('it contains a secret');
+  const check = Cron.validate(expression, { timezone });
+  if (!check.valid) throw new InvalidSchedule(check.message);
+  const first = nextAfter({ expression, timezone }, now);
+  if (first === null) throw new InvalidSchedule('it never runs');
+  return first;
 }
 
 export class CronScheduler {
@@ -29,12 +45,9 @@ export class CronScheduler {
     this.#wake = deps.wake;
   }
 
-  add(job: { expression: string; timezone: string; prompt: string }, now = new Date()): CronJob {
-    if ([job.expression, job.timezone].some((text) => this.#secrets.redact(text) !== text)) throw new Error('invalid schedule: it contains a secret');
-    const check = Cron.validate(job.expression, { timezone: job.timezone });
-    if (!check.valid) throw new Error(`invalid schedule: ${check.message}`);
-    const created: CronJob = { id: randomUUID(), ...job, prompt: this.#secrets.redact(job.prompt), nextRunAt: nextAfter(job, now), createdAt: now.toISOString() };
-    if (created.nextRunAt === null) throw new Error('invalid schedule: it never runs');
+  add(job: CronPattern & { prompt: string }, now = new Date()): CronJob {
+    const nextRunAt = firstRun(job, this.#secrets, now);
+    const created: CronJob = { id: randomUUID(), ...job, prompt: this.#secrets.redact(job.prompt), nextRunAt, createdAt: now.toISOString() };
     this.#db
       .prepare('INSERT INTO cron_jobs (id, expression, timezone, prompt, next_run_at, created_at) VALUES (@id, @expression, @timezone, @prompt, @nextRunAt, @createdAt)')
       .run(created);
@@ -69,7 +82,7 @@ export class CronScheduler {
   }
 
   #fire(job: CronJob, now: Date): void {
-    const scheduledFor = latestDue(job, now);
+    const scheduledFor = latestDue(job, now) ?? job.nextRunAt;
     if (scheduledFor === null) return;
     const sessionId = this.#wake(job, scheduledFor);
     this.#db.prepare('INSERT INTO cron_runs (job_id, scheduled_for, fired_at, session_id) VALUES (?, ?, ?, ?)').run(job.id, scheduledFor, now.toISOString(), sessionId);

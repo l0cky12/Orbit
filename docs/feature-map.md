@@ -79,6 +79,20 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | A missed slot runs once | `agentd` | `npx vitest run test/cron.test.ts -t "runs once for the latest slot it missed while the daemon was down"` |
 | Scheduled turns still ask for approval | `agentctl approvals` | `npx vitest run test/cron.test.ts -t "wakes the agent in its own session, where writes still need approval"` |
 
+### Routines
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Create a routine on a cron or interval schedule | `POST /v1/routines` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "counts an interval from the planned time, so late ticks do not make it drift"` |
+| List and read routines | `GET /v1/routines`, `GET /v1/routines/:id` | `npm run verify:live -- routines` |
+| Change, pause or resume a routine | `PATCH /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "does not run while paused, and plans from now when resumed"` |
+| Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |
+| Run a routine now | `POST /v1/routines/:id/run` | `npm run verify:live -- routines` |
+| List the runs of a routine with their outcomes | `GET /v1/routines/:id/runs` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "records why a run failed"` |
+| Routine runs ask before gated actions | `GET /v1/approvals` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "asks before a gated action in a run, and obeys"` |
+| Stop a routine run, also across a crash | `POST /v1/sessions/:id/stop` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "when the stop of a run is committed"` |
+| Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
+
 ### Providers
 
 | Feature | Reached through | Check |
