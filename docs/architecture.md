@@ -102,11 +102,13 @@ The document has two parts.
 | `world` | Bots, conversations, Library, routines, and connected apps |
 | `view` | Theme, panes, selected Bot, drafts, and settings |
 
-Opening Orbit saves nothing until something changes.
+Opening Orbit saves nothing until something changes, even when the address names a Bot that is gone.
 The document has no `world` until something in that part changes, and the app then opens the sample data.
 
 `ui/session.ts` collects the changes of one action and writes the whole document once.
-A reload never finds half of an action, such as an empty message field without the message that was sent from it.
+A reload never finds half of what the user did, such as an empty message field without the message that was sent from it.
+The steps of a simulated reply are saved one at a time.
+When the storage is almost full, a reload can show a finished task without the file that it created.
 If the document does not fit in the storage, the last saved document stays, and the window shows a notice once.
 The next change tries again and saves everything that is new since then.
 

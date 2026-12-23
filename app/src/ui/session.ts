@@ -167,5 +167,6 @@ export async function start() {
   const bot = currentBot();
   if (!bot) return;
   view.set({ selected: bot.id });
+  lastSaved = JSON.stringify(content());
   core.open(bot.id);
 }

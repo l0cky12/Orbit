@@ -109,6 +109,7 @@ const READ = (roots) => `(() => {
     if (typeof el.value === "string" && el.matches("input, textarea")) node.attrs.value = el.value;
     if (!node.attrs.class) delete node.attrs.class;
     for (const child of el.childNodes) {
+      if (child.nodeType === 1 && child.matches("dialog > [role=status]")) continue;
       if (child.nodeType === 1) node.children.push(read(child));
       else if (child.nodeType === 3 && child.data.trim()) {
         const last = node.children.at(-1);

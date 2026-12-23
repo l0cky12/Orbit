@@ -4,6 +4,7 @@ import { useStore } from "../../lib/store";
 import { closeMenus, menuOpen, overlayRoot, overlays } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
 import { Dialog } from "./Dialog";
+import { LiveRegion } from "./LiveRegion";
 import { Menu } from "./Menu";
 
 function useMenusCloseOutside() {
@@ -23,8 +24,12 @@ function useMenusCloseOutside() {
   }, []);
 }
 
+const putOnTop = (notice: HTMLElement | null) => {
+  notice?.togglePopover(true);
+};
+
 export function Overlays() {
-  const { menus, dialogs, toast, announcement } = useStore(overlays, (state) => state);
+  const { menus, dialogs, toast } = useStore(overlays, (state) => state);
   useMenusCloseOutside();
   return (
     <>
@@ -37,10 +42,8 @@ export function Overlays() {
         overlayRoot(),
       )}
       {menus.map((menu, level) => <Menu menu={menu} level={level} key={menu.id} />)}
-      {toast && createPortal(<div className="toast">{toast.text}</div>, toast.host, String(toast.id))}
-      <div id="live" className="visually-hidden" role="status" aria-live="polite">
-        <span key={announcement.id}>{announcement.text}</span>
-      </div>
+      {toast && <div className="toast" popover="manual" ref={putOnTop} key={toast.id}>{toast.text}</div>}
+      <LiveRegion />
     </>
   );
 }

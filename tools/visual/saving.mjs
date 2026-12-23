@@ -351,6 +351,15 @@ check("a saved choice of a Bot that is gone opens another Bot", async (t) => {
   await reload(t);
   await t.until(`document.querySelector('#sidebar [aria-current="true"]') && document.querySelectorAll(".msg").length > 0`);
 });
+check("opening a link to a Bot that is gone saves nothing", async (t) => {
+  await t.select_bot("quill");
+  const before = await stored(t, "orbit");
+  await t.open(`${page}?bot=gone&theme=light&slow=300`);
+  await t.until(`document.querySelector(".msg")`);
+  equal(await stored(t, "orbit"), before, "saved data");
+  await rename(t, "Marla");
+  equal((await stored(t, "orbit")).includes("Marla"), true, "name in the storage");
+});
 for (const [name, source] of [
   ["full", `Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };`],
   ["blocked", `Object.defineProperty(window, "localStorage", { get() { throw new DOMException("blocked", "SecurityError"); } });`],
@@ -453,6 +462,7 @@ for (const [name, act] of Object.entries(ACTIONS)) {
     await act(t);
     const after = await everything(t);
     equal(js(after) === js(before), false, "nothing changed");
+    equal(await t.evaluate("window.writesLeft"), 0, "writes left");
     await reload(t);
     equal(await everything(t), after, "saved data");
   });
@@ -466,6 +476,38 @@ for (const [name, act] of Object.entries(ACTIONS)) {
     equal(await everything(t), before, "saved data");
   });
 }
+const announced = async (t) => {
+  const { nodes } = await t.call("Accessibility.getFullAXTree");
+  const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+  const words = (node) => (node.role.value === "StaticText" ? node.name.value : node.childIds.map((id) => words(byId.get(id))).join(""));
+  return nodes.filter((node) => !node.ignored && node.role.value === "status").map(words).join("");
+};
+async function noticeInSettings(t) {
+  await allowWrites(t, 0);
+  await t.key(",", { ctrl: true });
+  await t.click(`${OPEN_DIALOG} [role="switch"]`);
+  await seesToast(t, "Changes are not being saved in this window");
+}
+check("a notice in a dialog reaches a screen reader", async (t) => {
+  await noticeInSettings(t);
+  equal(await announced(t), "Changes are not being saved in this window", "announcement");
+});
+check("a notice does not blink when the dialog under it closes", async (t) => {
+  await noticeInSettings(t);
+  await t.until(`getComputedStyle(document.querySelector(".toast")).opacity === "1"`);
+  await t.evaluate(`{
+    window.dimmest = 1;
+    const look = () => {
+      const notice = document.querySelector(".toast");
+      window.dimmest = Math.min(window.dimmest, notice ? getComputedStyle(notice).opacity : 0);
+      requestAnimationFrame(look);
+    };
+    look();
+  }`);
+  await t.key("Escape");
+  await dialogsGone(t);
+  equal(await t.evaluate("window.dimmest"), 1, "lowest opacity");
+});
 check("the next change saves what there was no room for", async (t) => {
   await allowWrites(t, 0);
   await t.key("b", { ctrl: true });

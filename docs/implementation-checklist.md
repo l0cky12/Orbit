@@ -139,7 +139,7 @@ It needs Node, Python with Pillow and NumPy, a headless Chromium, the private ca
 | --- | --- |
 | Interaction checks on the React app | 64 of 64 |
 | Interaction checks on the prototype | 64 of 64 |
-| Checks for saving, loading, and Bot editing | 69 of 69 |
+| Checks for saving, loading, and Bot editing | 72 of 72 |
 | Comparison scenes within 4 pixels | 18 of 18 |
 
 Every scene has the same share of differing pixels, the same edge offsets, and the same region shifts as in the table for milestone 1.
@@ -147,6 +147,7 @@ Every scene has the same share of differing pixels, the same edge offsets, and t
 `parity.mjs` finds two intended differences.
 The version line reads "Milestone 2 build" instead of "Milestone 1 prototype".
 The message field also carries its text in the markup, which is not visible.
+It skips the hidden region for announcements that the app has in each dialog and the prototype lacks.
 
 ### Kept after a reload
 
@@ -183,6 +184,7 @@ Routines are saved, but they do not run.
 - Shortcuts do nothing until Orbit has opened.
 - A notice appears when saved data cannot be read, or when a change cannot be saved.
 - A notice stays on screen when the dialog under it closes.
+- Each open dialog has a region of its own for announcements, because a screen reader hears nothing outside the dialog.
 
 ### Known limits
 
