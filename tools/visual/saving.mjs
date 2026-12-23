@@ -178,6 +178,24 @@ check("routines that are added, edited and switched off survive a reload", async
   await reload(t);
   equal(await t.evaluate(routines), expected, "routines");
 });
+check("a blank section or routine name changes nothing", async (t) => {
+  await botMenu(t, "juno", "Move to new section");
+  await fill(t, "name", "   ");
+  await submit(t);
+  equal(await has(t, ".roster-section"), false, "new section");
+  await t.select_bot("quill");
+  const routines = `[...document.querySelectorAll(".routine")].map((el) => el.innerText.trim())`;
+  const before = await t.evaluate(routines);
+  await t.act("add-routine");
+  await fill(t, "title", "   ");
+  await submit(t);
+  equal(await t.evaluate(routines), before, "routines after a blank new one");
+  await t.click(".routine-text");
+  await fill(t, "title", "   ");
+  await fill(t, "when", "   ");
+  await submit(t);
+  equal(await t.evaluate(routines), before, "routines after a blank edit");
+});
 check("an item removed from the Library stays removed", async (t) => {
   await t.select_bot("quill");
   await t.click('[data-tab="library"]');
@@ -357,6 +375,21 @@ for (const [name, source] of [
     equal(await has(t, ".toast"), false, "second notice");
   });
 }
+check("unreadable data stays where it is when there is no room for a copy", async (t) => {
+  await plant(t, { "orbit.world": "{nope" });
+  await beforeLoad(t, `
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.endsWith(".unreadable")) throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, key, value);
+    };`);
+  await t.open(t.url);
+  await seesToast(t, "Changes are not being saved in this window");
+  await t.see(".hero-name", "Marlow");
+  await rename(t, "Marla");
+  await t.see("#sidebar", "Marla");
+  equal(await stored(t, "orbit.world"), "{nope", "old data");
+});
 check("opening Orbit and looking around saves nothing", async (t) => {
   await t.key("f", { ctrl: true });
   await t.key("Escape");

@@ -128,11 +128,15 @@ export const askNewSection = (botId: string) =>
     title: "New section",
     fields: <Field label="Name" name="name" maxLength={30} required />,
     confirm: "Create",
-    onSubmit: (form) => core.moveBot({ botId, section: textIn(form, "name").trim() }),
+    onSubmit: (form) => {
+      const section = textIn(form, "name").trim();
+      if (section) core.moveBot({ botId, section });
+    },
   });
 
 /** Adds a routine, or edits the one it is given. */
-export const askRoutine = (botId: string, routine?: Routine) =>
+export function askRoutine(botId: string, routine?: Routine) {
+  const usual = routine?.when || "Weekdays at 9:00 AM";
   ask({
     ...(routine
       ? { title: "Edit routine", confirm: "Save" }
@@ -140,9 +144,13 @@ export const askRoutine = (botId: string, routine?: Routine) =>
     fields: (
       <>
         <Field label="What should happen" name="title" defaultValue={routine?.title} maxLength={60} required />
-        <Field label="When" name="when" defaultValue={routine?.when || "Weekdays at 9:00 AM"} required />
+        <Field label="When" name="when" defaultValue={usual} required />
       </>
     ),
-    onSubmit: (form) =>
-      core.saveRoutine({ botId, routine: { on: true, ...routine, title: textIn(form, "title"), when: textIn(form, "when") } }),
+    onSubmit: (form) => {
+      const title = textIn(form, "title").trim() || routine?.title;
+      const when = textIn(form, "when").trim() || usual;
+      if (title) core.saveRoutine({ botId, routine: { on: true, ...routine, title, when } });
+    },
   });
+}

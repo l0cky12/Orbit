@@ -29,6 +29,9 @@ export function openDocument<T>({ key, version, parse, onTrouble }: {
     }
   };
 
+  /* Set when the only copy of unreadable data is the original, which a save would replace. */
+  let locked = false;
+
   return {
     read() {
       let raw: string | null;
@@ -43,14 +46,18 @@ export function openDocument<T>({ key, version, parse, onTrouble }: {
         if (saved.version !== version) throw new Error(`${key} has version ${saved.version}, not ${version}`);
         return parse(saved.value, key);
       } catch (error) {
-        console.warn("Orbit kept unreadable saved data aside.", error);
-        if (store(`${key}.unreadable`, raw)) localStorage.removeItem(key);
-        onTrouble("unreadable");
+        console.warn("Orbit found saved data that it cannot read.", error);
+        if (store(`${key}.unreadable`, raw)) {
+          localStorage.removeItem(key);
+          onTrouble("unreadable");
+        } else {
+          locked = true;
+        }
         return null;
       }
     },
     write(value) {
-      store(key, JSON.stringify({ version, value }));
+      if (!locked) store(key, JSON.stringify({ version, value }));
     },
   };
 }
