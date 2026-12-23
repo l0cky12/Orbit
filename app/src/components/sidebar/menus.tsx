@@ -1,7 +1,7 @@
 import type { Bot, BotPatch } from "../../core/types";
 import { copyText } from "../../ui/actions";
 import { openMenu, toast, type Anchor, type MenuEntry } from "../../ui/overlay-state";
-import { core, view } from "../../ui/session";
+import { core, native, view } from "../../ui/session";
 import { THEMES, type Theme } from "../../ui/state";
 import { openAbout } from "../dialogs/about";
 import { askNewSection, confirmDelete } from "../dialogs/bot-dialogs";
@@ -36,9 +36,9 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
       { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", disabled: primary, run: update({ pinned: !bot.pinned }) },
       sectionEntry(bot),
       { label: bot.unread ? "Mark as read" : "Mark as unread", icon: "bell", run: update({ unread: !bot.unread }) },
-      { label: "New window", icon: "window", run: () => toast("Separate windows arrive with the desktop build") },
+      { label: "New window", icon: "window", run: () => toast(native ? "Separate windows are not available yet" : "Separate windows arrive with the desktop build") },
       "-",
-      { label: "Copy conversation ID", icon: "copy", run: () => copyText(`orbit-demo-${bot.id}`, "Copied conversation ID") },
+      { label: "Copy conversation ID", icon: "copy", run: () => copyText(native ? bot.id : `orbit-demo-${bot.id}`, "Copied conversation ID") },
       "-",
       { label: "Hide from sidebar", icon: "eyeOff", disabled: primary, run: update({ hidden: true }) },
       { label: "Delete", icon: "trash", danger: true, disabled: primary, run: () => confirmDelete(bot.id) },

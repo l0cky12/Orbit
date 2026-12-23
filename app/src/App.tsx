@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, type ComponentType } from "react";
 import { AvatarSheen } from "./components/Avatar";
 import { Chat } from "./components/chat/Chat";
 import { Details } from "./components/details/Details";
@@ -10,7 +10,7 @@ import { cx } from "./lib/cx";
 import { closePanes } from "./ui/actions";
 import { useCurrentBot, useLayout, useTheme, useWorld } from "./ui/session";
 
-export function App() {
+export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }> }) {
   const theme = useTheme();
   const phase = useWorld((world) => world.phase);
   const bot = useCurrentBot();
@@ -21,7 +21,7 @@ export function App() {
   return (
     <>
       <AvatarSheen />
-      {phase === "ready" && bot ? <Panes bot={bot} /> : <div className="app" id="app"><Loading label="Opening Orbit" /></div>}
+      {phase === "ready" && bot ? <Content bot={bot} /> : <div className="app" id="app"><Loading label="Opening Orbit" /></div>}
       <Overlays />
     </>
   );

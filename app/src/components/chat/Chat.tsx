@@ -1,5 +1,5 @@
 import type { MouseEvent } from "react";
-import type { Bot } from "../../core/types";
+import type { Bot, Item } from "../../core/types";
 import { firstLine } from "../../core/text";
 import { copyText } from "../../ui/actions";
 import { useItems, useStatus, useView, useWorld, view } from "../../ui/session";
@@ -15,7 +15,7 @@ import { SCROLLER_ID, useScrolling } from "./scrolling";
 import { StatusLine } from "./StatusLine";
 import { useMatches } from "./use-matches";
 
-function useFill(bot: Bot) {
+export function useFill(bot: Bot) {
   const accent = useView((v) => v.prefs.accent);
   const color = accent === "Bot color" ? bot.color : accent.toLowerCase();
   return color === "white"
@@ -26,6 +26,17 @@ function useFill(bot: Bot) {
 function copyCode({ target }: MouseEvent) {
   if (!(target instanceof Element) || !target.closest('[data-action="copy-code"]')) return;
   void copyText(target.closest(".code")?.querySelector("code")?.textContent ?? "", "Copied code");
+}
+
+export function Transcript({ bot, items }: { bot: Bot; items: readonly Item[] }) {
+  const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
+  return (
+    <div className="chat-scroll" id={SCROLLER_ID} tabIndex={-1}>
+      <div className="chat-column" id="messages" role="log" aria-live="off" aria-label="Conversation" onClick={copyCode}>
+        {ready ? <Messages botId={bot.id} items={items} key={bot.id} /> : <Loading label="Loading conversation" bot={bot} />}
+      </div>
+    </div>
+  );
 }
 
 export function Chat({ bot }: { bot: Bot }) {
@@ -45,11 +56,7 @@ export function Chat({ bot }: { bot: Bot }) {
     <main className="chat" id="chat" style={fill}>
       <Head bot={bot} />
       <Find matches={matches} />
-      <div className="chat-scroll" id={SCROLLER_ID} tabIndex={-1}>
-        <div className="chat-column" id="messages" role="log" aria-live="off" aria-label="Conversation" onClick={copyCode}>
-          {ready ? <Messages botId={bot.id} items={items} key={bot.id} /> : <Loading label="Loading conversation" bot={bot} />}
-        </div>
-      </div>
+      <Transcript bot={bot} items={items} />
       <div className="dock" id="dock">
         <StatusLine bot={bot} />
         <div className="reply-bar" id="reply-bar" hidden={!target}>

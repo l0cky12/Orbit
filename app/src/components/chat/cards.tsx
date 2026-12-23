@@ -5,7 +5,7 @@ import type { ApprovalItem, DraftItem, FilesItem, ImagesItem, ItemRef, QuestionI
 import type { IconName } from "../../lib/icon-paths";
 import { cx } from "../../lib/cx";
 import { toast } from "../../ui/overlay-state";
-import { core } from "../../ui/session";
+import { core, native } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { openFile } from "../dialogs/file";
 import { Icon } from "../Icon";
@@ -206,7 +206,7 @@ export function ApprovalCard({ botId, item }: CardProps<ApprovalItem>) {
         >
           Deny
         </button>
-        <span className="split">
+        <span className={native ? undefined : "split"}>
           <button
             className="pill is-solid"
             data-action="approval-allow"
@@ -215,16 +215,18 @@ export function ApprovalCard({ botId, item }: CardProps<ApprovalItem>) {
           >
             {busy ? <><Spinner />Working</> : always ? "Always allow" : "Allow"}
           </button>{" "}
-          <button
-            className="pill is-solid"
-            data-action="approval-menu"
-            aria-label="More allow options"
-            aria-haspopup="menu"
-            disabled={busy}
-            onClick={({ currentTarget }) => openApprovalMenu(currentTarget, botId, item)}
-          >
-            <Icon name="chevronDown" size={14} />
-          </button>
+          {!native && (
+            <button
+              className="pill is-solid"
+              data-action="approval-menu"
+              aria-label="More allow options"
+              aria-haspopup="menu"
+              disabled={busy}
+              onClick={({ currentTarget }) => openApprovalMenu(currentTarget, botId, item)}
+            >
+              <Icon name="chevronDown" size={14} />
+            </button>
+          )}
         </span>
       </footer>
     </section>
