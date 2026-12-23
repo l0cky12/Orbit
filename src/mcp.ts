@@ -164,7 +164,6 @@ export class McpServers {
   }
 
   #logStderr(server: string, stderr: Readable): void {
-    const limit = this.#config.outputLimitBytes + this.#secrets.longestForm;
     let text = '';
     let quiet: NodeJS.Timeout | undefined;
     const write = (clean: string) => clean && this.#log.info('MCP server wrote to stderr', { server, text: clean });
@@ -176,7 +175,7 @@ export class McpServers {
     stderr.setEncoding('utf8');
     stderr.on('data', (chunk: string) => {
       text += chunk;
-      if (text.length > limit) {
+      if (text.length > this.#config.outputLimitBytes + this.#secrets.longestForm) {
         const { clean, unfinished } = this.#secrets.redactCut(text);
         write(clean);
         text = unfinished;

@@ -1,22 +1,32 @@
 import { AnthropicProvider } from './anthropic.js';
+import { noKey, type ApiKeys, type KeyStatus } from './api-keys.js';
 import { claudeCli } from './claude-cli.js';
 import { CliLogins, type LoginView } from './cli-login.js';
 import { CliProvider, readStatus, type CliStatus, type CliTool } from './cli-provider.js';
 import type { CliRunner } from './cli-runner.js';
 import { codexCli } from './codex-cli.js';
-import type { Config } from './config.js';
+import type { ProviderConfig } from './config.js';
 import { FakeProvider } from './fake.js';
 import { GeminiProvider } from './gemini.js';
+import { errorMessage } from './logger.js';
 import { OpenAICompatibleProvider } from './openai-compat.js';
-import type { ApiKey, Provider } from './provider.js';
-import { CLI_KINDS, nativeEffort, publicEffort, selectionSchema, type CliKind, type Selection } from './selection.js';
+import type { Provider } from './provider.js';
+import { nativeEffort, publicEffort, selectionSchema, type CliKind, type Selection } from './selection.js';
 
-type ProviderConfig = Config['provider'];
-type Overview = { configured: Selection; cli: (CliStatus & { login: LoginView | null })[] };
+type ApiProviderConfig = Exclude<ProviderConfig, { kind: CliKind | 'fake' }>;
+type ApiProviderView = Selection & { key: KeyStatus | null; problem: string | null };
+type Overview = { configured: Selection; api: ApiProviderView[]; cli: (CliStatus & { login: LoginView | null })[] };
 
 const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli };
 
 export const findCliTool = (kind: string): CliTool | undefined => Object.values(CLI_TOOLS).find((tool) => tool.kind === kind);
+
+const isApiProvider = (config: ProviderConfig): config is ApiProviderConfig => config.kind !== 'fake' && !findCliTool(config.kind);
+
+function selectionOf(config: ProviderConfig): Selection {
+  const { kind, model, effort } = { model: undefined, effort: undefined, ...config };
+  return { provider: kind, model, effort: publicEffort(effort) };
+}
 
 function withChoice(config: ProviderConfig, { model, effort }: Selection): ProviderConfig {
   if (config.kind === 'fake') return config;
@@ -28,48 +38,64 @@ export class Providers {
   readonly logins: CliLogins;
   readonly selection;
   readonly #config: ProviderConfig;
-  readonly #key: ApiKey | undefined;
+  readonly #configs: ProviderConfig[];
+  readonly #keys: ApiKeys;
   readonly #runner: CliRunner;
-  readonly #default: Provider;
+  readonly #override: Provider | undefined;
+  #default: Provider | undefined;
 
-  constructor(config: ProviderConfig, key: ApiKey | undefined, runner: CliRunner, override?: Provider) {
+  constructor(config: ProviderConfig, configs: ProviderConfig[], keys: ApiKeys, runner: CliRunner, override?: Provider) {
     this.logins = new CliLogins(runner);
-    this.selection = selectionSchema([...new Set([config.kind, ...CLI_KINDS])]);
+    this.selection = selectionSchema(configs.map(({ kind }) => kind));
     this.#config = config;
-    this.#key = key;
+    this.#configs = configs;
+    this.#keys = keys;
     this.#runner = runner;
-    this.#default = override ?? this.#create(config);
+    this.#override = override;
   }
 
   resolve(selection: Selection | null): Provider {
-    if (!selection) return this.#default;
-    const { provider, model, effort } = selection;
-    if (provider === this.#config.kind) return this.#create(withChoice(this.#config, selection));
-    const tool = findCliTool(provider);
-    if (!tool) throw new Error(`the provider ${provider} is no longer configured`);
-    return new CliProvider(tool, this.#runner, { model, effort });
+    if (!selection) return this.#override ?? (this.#default ??= this.#create(this.#config));
+    const config = this.#configs.find(({ kind }) => kind === selection.provider);
+    if (!config) throw new Error(`the provider ${selection.provider} is no longer configured`);
+    return this.#create(withChoice(config, selection));
   }
 
   async overview(): Promise<Overview> {
-    const config = { model: undefined, effort: undefined, ...this.#config };
-    const configured = { provider: config.kind, model: config.model, effort: publicEffort(config.effort) };
     const cli = await Promise.all(Object.values(CLI_TOOLS).map(async (tool) => ({ ...(await readStatus(tool, this.#runner)), login: this.logins.view(tool) })));
-    return { configured, cli };
+    return { configured: selectionOf(this.#config), api: this.#configs.filter(isApiProvider).map((config) => this.#view(config)), cli };
+  }
+
+  findApiProvider(kind: string): ApiProviderConfig | undefined {
+    return this.#configs.filter(isApiProvider).find((config) => config.kind === kind);
+  }
+
+  changeKey(config: ApiProviderConfig, keyName: string, value: string | null): ApiProviderView {
+    if (value === null) this.#keys.remove(keyName);
+    else this.#keys.save(keyName, value);
+    this.#default = undefined;
+    return this.#view(config);
+  }
+
+  #view(config: ApiProviderConfig): ApiProviderView {
+    let problem: string | null = null;
+    try {
+      this.#create({ ...config, model: config.model ?? 'any-model' });
+    } catch (error) {
+      problem = errorMessage(error);
+    }
+    return { ...selectionOf(config), key: this.#keys.status(config), problem };
   }
 
   #create(config: ProviderConfig): Provider {
-    switch (config.kind) {
-      case 'fake':
-        return new FakeProvider();
-      case 'anthropic':
-        return new AnthropicProvider(config);
-      case 'gemini':
-        return new GeminiProvider(config, this.#key);
-      case 'claude-cli':
-      case 'codex-cli':
-        return new CliProvider(CLI_TOOLS[config.kind], this.#runner, { model: config.model, effort: publicEffort(config.effort) });
-      default:
-        return new OpenAICompatibleProvider(config, this.#key);
-    }
+    if (config.kind === 'fake') return new FakeProvider();
+    if (!isApiProvider(config)) return new CliProvider(CLI_TOOLS[config.kind], this.#runner, { model: config.model, effort: publicEffort(config.effort) });
+    const key = this.#keys.find(config);
+    if (config.kind === 'anthropic') return new AnthropicProvider(config, key);
+    const { kind, apiKeyName, baseURL, model } = config;
+    if (apiKeyName !== undefined && !key) throw new Error(noKey(kind, apiKeyName));
+    if (baseURL === undefined) throw new Error(`${kind} has no server: set baseURL for it in config.json and restart the daemon`);
+    if (model === undefined) throw new Error(`${kind} has no model: choose one for this turn or set model for it in config.json`);
+    return kind === 'gemini' ? new GeminiProvider({ model, baseURL }, key) : new OpenAICompatibleProvider({ ...config, kind, model, baseURL }, key);
   }
 }

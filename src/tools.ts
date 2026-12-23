@@ -64,7 +64,7 @@ export class ToolRegistry {
 
 export function builtInTools(deps: { config: Config; workspace: Workspace; secrets: Secrets; memory: MemoryStore; canRunCommands: boolean }): BuiltInTool[] {
   const { config, workspace, secrets, memory, canRunCommands } = deps;
-  const captureBytes = config.outputLimitBytes + secrets.longestForm;
+  const captureBytes = () => config.outputLimitBytes + secrets.longestForm;
   const show = (captured: Captured) => render(captured, config.outputLimitBytes, secrets);
   const path = z.string().min(1).describe('Path relative to the workspace');
 
@@ -75,7 +75,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       schema: z.strictObject({ path }),
       access: 'safe',
       check: (input) => void workspace.resolve(input.path),
-      run: async (input) => ({ status: 'ok', output: show(await workspace.read(input.path, captureBytes)) }),
+      run: async (input) => ({ status: 'ok', output: show(await workspace.read(input.path, captureBytes())) }),
     }),
     defineTool({
       name: 'list_files',
@@ -85,7 +85,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       check: (input) => void workspace.resolve(input.path),
       run: async (input) => {
         const bytes = Buffer.from((await workspace.list(input.path)).join('\n'));
-        return { status: 'ok', output: show({ bytes: bytes.subarray(0, captureBytes), truncated: bytes.length > captureBytes }) };
+        return { status: 'ok', output: show({ bytes: bytes.subarray(0, captureBytes()), truncated: bytes.length > captureBytes() }) };
       },
     }),
     defineTool({
@@ -125,7 +125,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
               home: config.home,
               workspace: workspace.root,
               timeoutMs: input.timeoutMs,
-              captureBytes,
+              captureBytes: captureBytes(),
               signal: context.signal,
             });
             const { outcome } = result;

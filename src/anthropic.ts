@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
-import { isToolUse, objectInput, RequestRejected, type AssistantBlock, type Message, type ModelReply, type ModelRequest, type Provider, type StopReason } from './provider.js';
+import { ANTHROPIC_KEY_NAME, noKey, type FoundKey } from './api-keys.js';
+import { isToolUse, objectInput, RequestRejected, type AssistantBlock, type Message, type ModelReply, type ModelRequest, type Provider, type StopReason, type UserBlock } from './provider.js';
 
 const MAX_OUTPUT_TOKENS = 64_000;
 const REJECTED_STATUSES: unknown[] = [400, 413];
@@ -24,17 +26,28 @@ function fromWire(content: Anthropic.ContentBlock[]): AssistantBlock[] {
   });
 }
 
-const assistantBlock = (block: AssistantBlock) => (isToolUse(block) ? { type: block.type, id: block.id, name: block.name, input: objectInput(block) } : block);
+const wireId = (id: string) => (/^[\w-]+$/.test(id) ? id : createHash('sha256').update(id).digest('hex'));
+const assistantBlock = (block: AssistantBlock) => (isToolUse(block) ? { type: block.type, id: wireId(block.id), name: block.name, input: objectInput(block) } : block);
+const userBlock = (block: UserBlock) => (block.type === 'tool_result' ? { ...block, tool_use_id: wireId(block.tool_use_id) } : block);
 const toWire = (messages: Message[]) =>
-  messages.map((message) => (message.role === 'assistant' ? { ...message, content: message.content.map(assistantBlock) } : message)) as Anthropic.MessageParam[];
+  messages.map(({ role, content }) => ({ role, content: role === 'assistant' ? content.map(assistantBlock) : content.map(userBlock) })) as Anthropic.MessageParam[];
+
+function failureFrom(error: unknown, keyName = ANTHROPIC_KEY_NAME): unknown {
+  if (error instanceof Anthropic.APIError && REJECTED_STATUSES.includes(error.status)) return new RequestRejected(error.message);
+  if (error instanceof Anthropic.AuthenticationError) return new Error(`anthropic rejected its API key: check ${keyName}`);
+  if (error instanceof Anthropic.CredentialsError && error.cause === undefined) return new Error(noKey('anthropic', ANTHROPIC_KEY_NAME));
+  return error;
+}
 
 export class AnthropicProvider implements Provider {
   readonly #client: Anthropic;
+  readonly #keyName: string | undefined;
   readonly #model: string;
   readonly #effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
-  constructor(options: { model: string; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; baseURL?: string | undefined }) {
-    this.#client = new Anthropic({ logLevel: 'off', ...(options.baseURL === undefined ? {} : { baseURL: options.baseURL }) });
+  constructor(options: { model: string; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; baseURL?: string | undefined }, key?: FoundKey) {
+    this.#client = new Anthropic({ logLevel: 'off', ...(options.baseURL !== undefined && { baseURL: options.baseURL }), ...(key?.source === 'secrets.json' && { apiKey: key.value }) });
+    this.#keyName = key?.name;
     this.#model = options.model;
     this.#effort = options.effort;
   }
@@ -58,8 +71,7 @@ export class AnthropicProvider implements Provider {
       { signal },
     );
     const message = await stream.finalMessage().catch((error: unknown) => {
-      if (error instanceof Anthropic.APIError && REJECTED_STATUSES.includes(error.status)) throw new RequestRejected(error.message);
-      throw error;
+      throw failureFrom(error, this.#keyName);
     });
     const { usage } = message;
     return {

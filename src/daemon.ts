@@ -1,6 +1,7 @@
 import { join } from 'node:path';
+import { ApiKeys, savedKeyName } from './api-keys.js';
 import { CliRunner } from './cli-runner.js';
-import { findApiKey, loadConfig, loadOrCreateToken, loadSecrets, writeEndpoint, type Config } from './config.js';
+import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
 import { Engine } from './engine.js';
@@ -10,7 +11,7 @@ import { createLogger, errorMessage } from './logger.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
 import { killOwned, sandboxProblem } from './process.js';
-import type { ApiKey, Provider } from './provider.js';
+import type { Provider } from './provider.js';
 import { Providers } from './providers.js';
 import { Secrets } from './secrets.js';
 import { builtInTools, ToolRegistry } from './tools.js';
@@ -19,17 +20,6 @@ import { Workspace } from './workspace.js';
 const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
-
-function apiCredentials(): Record<string, string> {
-  const names = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
-  return Object.fromEntries(names.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])));
-}
-
-function providerCredentials(key: ApiKey | undefined, stored: Record<string, string>): Record<string, string> {
-  if (!key) return {};
-  const inFile = stored[key.name];
-  return { ...(key.value !== undefined && { [key.name]: key.value }), ...(inFile !== undefined && { [`${key.name} in secrets.json`]: inFile }) };
-}
 
 export async function startDaemon(home: string, override: { provider?: Provider } = {}): Promise<Daemon> {
   const config = loadConfig(home);
@@ -50,9 +40,11 @@ function release(releases: (() => void)[]): void {
 async function start(config: Config, override: { provider?: Provider }, releases: (() => void)[]): Promise<Daemon> {
   const token = loadOrCreateToken(config.home);
   const stored = loadSecrets(config.home);
-  const key = findApiKey(config.provider, stored);
-  const injectable = Object.fromEntries(Object.entries(stored).filter(([name]) => name !== key?.name));
-  const secrets = new Secrets(injectable, { DAEMON_TOKEN: token, ...apiCredentials(), ...providerCredentials(key, stored) });
+  const configs = providerConfigs(config);
+  const keyNames = configs.map(savedKeyName);
+  const injectable = Object.fromEntries(Object.entries(stored).filter(([name]) => !keyNames.includes(name)));
+  const secrets = new Secrets(injectable, { DAEMON_TOKEN: token });
+  const keys = new ApiKeys(config.home, stored, secrets, configs);
   const logger = createLogger(secrets.redactDeep);
   const orphans = killOwned(config.home);
   if (orphans > 0) logger.info('killed processes left by an earlier run', { count: orphans });
@@ -65,7 +57,7 @@ async function start(config: Config, override: { provider?: Provider }, releases
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, canRunCommands: problem === null }), mcp);
-  const providers = new Providers(config.provider, key, new CliRunner(config.home), override.provider);
+  const providers = new Providers(config.provider, configs, keys, new CliRunner(config.home), override.provider);
   const engine = new Engine({ log, tools, memory, secrets, providers, limits: config, logger });
   const cron = new CronScheduler({
     db,

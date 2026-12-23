@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
+import { ApiKeyValue, savedKeyName } from './api-keys.js';
 import type { LoginRefusal } from './cli-login.js';
 import type { CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
@@ -18,6 +19,7 @@ const HEARTBEAT_MS = 15_000;
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
+const SaveKey = z.strictObject({ value: ApiKeyValue });
 const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
 const CreateCronJob = z.strictObject({
   expression: z.string().min(1),
@@ -88,6 +90,17 @@ function routes({ engine, providers, log, cron, memory }: ApiDeps): Route[] {
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
     return tool;
   };
+  const changeKey = (request: Request, value: string | null) => {
+    const config = providers.findApiProvider(param(request, 'provider'));
+    if (!config) throw new HttpError(400, 'there is no such API-key provider');
+    const keyName = savedKeyName(config);
+    if (keyName === undefined) throw new HttpError(400, `${config.kind} has no key name: set apiKeyName for it in config.json and restart the daemon`);
+    try {
+      return ok(providers.changeKey(config, keyName, value));
+    } catch (error) {
+      throw new HttpError(500, `cannot change secrets.json: ${error instanceof z.ZodError ? 'it must hold only names with text values' : errorMessage(error)}`);
+    }
+  };
   const session = (request: Request) => {
     const view = engine.view(param(request, 'id'));
     if (!view) throw new HttpError(404, 'there is no such session');
@@ -150,6 +163,8 @@ function routes({ engine, providers, log, cron, memory }: ApiDeps): Route[] {
       },
     ],
     ['GET', '/v1/providers', async () => ok(await providers.overview())],
+    ['PUT', '/v1/providers/:provider/key', async (request) => changeKey(request, (await request.body(SaveKey)).value)],
+    ['DELETE', '/v1/providers/:provider/key', (request) => changeKey(request, null)],
     ['GET', '/v1/providers/:provider/login', (request) => ok({ login: logins.view(cliTool(request)) })],
     [
       'POST',
