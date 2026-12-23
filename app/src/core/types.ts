@@ -20,6 +20,17 @@ export interface Routine {
   readonly on: boolean;
 }
 
+export const OUTCOMES = ["running", "waiting_approval", "completed", "stopped", "failed"] as const;
+
+/** One pass of a routine. Its messages are the conversation stored under the run's own id, apart from the Bot's chat. */
+export interface RoutineRun {
+  readonly id: string;
+  readonly routineId: string;
+  /** Milliseconds since 1970. */
+  readonly startedAt: number;
+  readonly outcome: (typeof OUTCOMES)[number];
+}
+
 export interface Task {
   readonly title: string;
   readonly step: string;
@@ -143,7 +154,7 @@ export interface ToolItem extends ItemBase<"tool"> {
 export interface ApprovalItem extends ItemBase<"approval"> {
   readonly app: string;
   readonly icon: IconName;
-  readonly state: "open" | "processing" | "allowed" | "denied";
+  readonly state: "open" | "processing" | "allowed" | "denied" | "stopped";
   readonly title: string;
   readonly body?: string;
   readonly detail?: string;
@@ -220,12 +231,15 @@ export type Conversation =
 export interface World {
   readonly phase: "loading" | "ready";
   readonly bots: readonly Bot[];
+  /** Every routine's runs, oldest first. */
+  readonly runs: readonly RoutineRun[];
   readonly conversations: Readonly<Record<string, Conversation>>;
   readonly library: Readonly<Record<string, readonly LibraryItem[]>>;
   readonly apps: readonly App[];
   readonly status: Readonly<Record<string, Status>>;
 }
 
+/** `botId` names the conversation that holds the item: a Bot's own, or a routine run's. */
 export interface ItemRef {
   readonly botId: string;
   readonly itemId: string;
@@ -251,7 +265,8 @@ export interface Core {
   reset(): void;
 
   send(message: Send): void;
-  stop(botId: string): void;
+  /** Takes a Bot's id, or a routine run's to end that run. */
+  stop(id: string): void;
   chooseOption(choice: ItemRef & { option: number }): void;
   writeOther(entry: ItemRef & { text: string }): void;
   answer(ref: ItemRef): void;
@@ -267,7 +282,10 @@ export interface Core {
   updateBot(change: { botId: string; patch: BotPatch }): void;
   moveBot(move: { botId: string; section: string }): void;
   deleteBot(botId: string): void;
-  saveRoutine(change: { botId: string; routine: Omit<Routine, "id"> & { id?: string } }): void;
+  saveRoutine(change: { botId: string; routine: Omit<Routine, "id"> & { id?: string } }): string;
+  deleteRoutine(routine: { botId: string; routineId: string }): void;
+  /** Starts a run now. Does nothing while the routine's last run is still active. */
+  runRoutine(routine: { botId: string; routineId: string }): void;
   wakeComputer(botId: string): void;
   setApp(change: { name: string; on: boolean }): void;
   removeLibraryItem(change: { botId: string; name: string }): void;

@@ -253,6 +253,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       });
     },
     endVoiceChat() {},
+    runRoutine() {},
 
     createBot(look) {
       const id = `bot-${crypto.randomUUID()}`;

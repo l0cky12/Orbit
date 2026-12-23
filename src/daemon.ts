@@ -12,6 +12,7 @@ import { MemoryStore } from './memory.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { ApiKey, Provider } from './provider.js';
 import { Providers } from './providers.js';
+import { Routines } from './routines/routines.js';
 import { Secrets } from './secrets.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { Workspace } from './workspace.js';
@@ -77,17 +78,20 @@ async function start(config: Config, override: { provider?: Provider }, releases
       return sessionId;
     },
   });
+  const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, memory, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
   engine.resume();
   const tick = () => {
-    try {
-      cron.tick();
-    } catch (error) {
-      logger.error('cron tick failed', { error: errorMessage(error) });
+    for (const [name, scheduler] of Object.entries({ cron, routines })) {
+      try {
+        scheduler.tick();
+      } catch (error) {
+        logger.error(`${name} tick failed`, { error: errorMessage(error) });
+      }
     }
   };
   tick();

@@ -155,20 +155,20 @@ It turns off the prototype's hidden live region, which the app does not have, an
 
 - Bots, with their name, look, order, section, and the apps they can use
 - Messages, reactions, answers, approvals, and edited drafts
-- Routines, the Library, and connected apps
+- Routines and their runs, the Library, and connected apps
 - Unsent text for each Bot
 - Theme, accent, tab, sort order, the selected Bot, and every setting
 - The width of the sidebar, and whether the details pane of a wide window is open
 
 In a narrow window, a side pane that covers the conversation is closed after a reload.
-A task that was running is shown as stopped after a reload.
+A task or routine run that was working is shown as stopped after a reload. A routine run that waits for approval still waits.
 **Settings**, **Account**, **Sample data** puts the sample back.
 
 ### Simulated
 
 Everything in the list for milestone 1 is still simulated.
 The delay that shows the loading states is simulated too, and appears only with `?slow=1500` in the address.
-Routines are saved, but they do not run.
+Routines do not run on a schedule. **Run now** in the Routines window plays a simulated run that asks for approval.
 **Attach files**, **Point and Chat**, **Teach a task**, and **Sign out** only show a notice.
 
 ### Differences from the prototype
@@ -274,7 +274,8 @@ A stand-in is a small test program that answers in place of the real service.
 ### Known limits
 
 - Replies come from the provider that `agentd` is set up with. Orbit has no settings for it until milestone 4.
-- Routines, the Library, apps, and the computer view are still simulated.
+- Routines are saved in the window only and cannot run, because the desktop app has no commands for the routines in `agentd`.
+- The Library, apps, and the computer view are still simulated.
 - The desktop app has no voice chat, and does not open at login or update itself. Those settings say so.
 - A release build needs `agentd` on the `PATH`, or its location in `ORBIT_AGENTD`. Milestone 6 packages both.
 - GTK 3 does not support the Wayland protocol for fractional scaling. The compositor scales the window, so text can look soft.
@@ -308,7 +309,9 @@ A stand-in is a small test program that answers in place of the real service.
 - [ ] Agent execution, off by default
 - [ ] Permission levels and approvals
 - [ ] Sandboxed commands
-- [ ] Routines
+- [x] Routines in `agentd`, on cron and interval schedules
+- [x] Routines window with run history, approvals, and stop, simulated in the browser
+- [ ] Routines window connected to `agentd` in the desktop app
 - [ ] Activity log
 - [ ] Immediate stop control
 

@@ -100,9 +100,10 @@ const Account = () => (
   </>
 );
 
-const countMessages = ({ conversations }: World) =>
-  Object.values(conversations)
-    .flatMap((conversation) => (conversation.phase === "ready" ? conversation.items : []))
+const countMessages = ({ bots, conversations }: World) =>
+  bots
+    .map(({ id }) => conversations[id])
+    .flatMap((conversation) => (conversation?.phase === "ready" ? conversation.items : []))
     .filter(({ kind }) => kind === "text").length;
 
 function Usage() {

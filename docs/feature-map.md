@@ -79,6 +79,20 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | A missed slot runs once | `agentd` | `npx vitest run test/cron.test.ts -t "runs once for the latest slot it missed while the daemon was down"` |
 | Scheduled turns still ask for approval | `agentctl approvals` | `npx vitest run test/cron.test.ts -t "wakes the agent in its own session, where writes still need approval"` |
 
+### Routines
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Create a routine on a cron or interval schedule | `POST /v1/routines` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "counts an interval from the planned time, so late ticks do not make it drift"` |
+| List and read routines | `GET /v1/routines`, `GET /v1/routines/:id` | `npm run verify:live -- routines` |
+| Change, pause or resume a routine | `PATCH /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "does not run while paused, and plans from now when resumed"` |
+| Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |
+| Run a routine now | `POST /v1/routines/:id/run` | `npm run verify:live -- routines` |
+| List the runs of a routine with their outcomes | `GET /v1/routines/:id/runs` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "records why a run failed"` |
+| Routine runs ask before gated actions | `GET /v1/approvals` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "asks before a gated action in a run, and obeys"` |
+| Stop a routine run, also across a crash | `POST /v1/sessions/:id/stop` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "when the stop of a run is committed"` |
+| Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
+
 ### Providers
 
 | Feature | Reached through | Check |
@@ -158,6 +172,10 @@ The app shows simulated replies and does not talk to the daemon yet. The approve
 | Filter, search and clear the Library | Library tab | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
 | Remove and reorder Library items | Library tab | `node tools/visual/saving.mjs "an item removed from the Library stays removed" "the order of the Library survives a reload"` |
 | Add, edit and switch off routines | Routines tab | `node tools/visual/saving.mjs "routines that are added, edited and switched off survive a reload"` |
+| List, create, edit, pause and delete routines | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "deleting a routine during a run removes the run and what it saved"` |
+| Run a routine now, and allow or deny what it asks | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a routine run that waits for approval still waits after a reload, and can be allowed"` |
+| Stop a routine run | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a reload in the middle of a routine run stops it"` |
+| Read the run history of a routine | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "data saved before routines had runs still opens"` |
 | Choose the voice and language of a Bot | Details pane | `node tools/visual/saving.mjs "the voice and the language of a Bot survive a reload"` |
 
 ### Window and settings

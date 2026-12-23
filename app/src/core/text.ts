@@ -24,6 +24,7 @@ export function plainText(item: Item): string {
 export function approvalOutcome({ state, rule }: ApprovalItem): string | null {
   if (state === "allowed") return `Allowed · ${rule}`;
   if (state === "denied") return `Denied · ${rule}`;
+  if (state === "stopped") return `Stopped · ${rule}`;
   return null;
 }
 
@@ -48,7 +49,10 @@ export const firstLine = (item: Item): string => plainText(item).split("\n")[0] 
 const DAY_MS = 86_400_000;
 const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
 
-export function timeLabel({ label, at }: TimeItem, now = Date.now()): string {
+export const clock = (at: number): string =>
+  new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+
+export function timeLabel({ label, at }: Pick<TimeItem, "label" | "at">, now = Date.now()): string {
   if (at === undefined) return label;
   const days = Math.round((midnight(now) - midnight(at)) / DAY_MS);
   const day =

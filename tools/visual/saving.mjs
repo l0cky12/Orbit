@@ -177,6 +177,56 @@ check("routines that are added, edited and switched off survive a reload", async
   await reload(t);
   equal(await t.evaluate(routines), expected, "routines");
 });
+const outcomes = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((el) => el.dataset.outcome)`);
+const untilOutcome = (t, outcome) => t.until(`document.querySelector(".run")?.dataset.outcome === "${outcome}"`, 6000);
+async function openRoutine(t) {
+  await t.select_bot("pip");
+  await t.act("open-routines");
+}
+check("a reload in the middle of a routine run stops it", async (t) => {
+  await openRoutine(t);
+  await t.act("run-routine");
+  await t.until(`document.querySelector(".run .tool")`, 6000);
+  await reload(t);
+  await openRoutine(t);
+  await untilOutcome(t, "stopped");
+  await t.see('.run .msg[data-kind="tool"]', "Stopped");
+  equal(await has(t, '[data-action="stop-run"]'), false, "Stop on a run that is over");
+});
+check("a routine run that waits for approval still waits after a reload, and can be allowed", async (t) => {
+  await openRoutine(t);
+  await t.act("run-routine");
+  await untilOutcome(t, "waiting_approval");
+  await reload(t);
+  await openRoutine(t);
+  await untilOutcome(t, "waiting_approval");
+  await t.act("approval-allow");
+  await untilOutcome(t, "completed");
+  await reload(t);
+  await openRoutine(t);
+  equal(await outcomes(t), ["completed"], "runs");
+});
+check("deleting a routine during a run removes the run and what it saved", async (t) => {
+  await openRoutine(t);
+  await t.act("run-routine");
+  await untilOutcome(t, "waiting_approval");
+  await t.act("delete-routine");
+  await t.click(`${OPEN_DIALOG} [type="submit"]`);
+  await t.until(`Orbit.current().routines.length === 1`);
+  await reload(t);
+  const { bots, runs, conversations } = JSON.parse(await stored(t, "orbit")).value.world;
+  equal(runs, [], "runs");
+  equal(Object.keys(conversations).sort(), bots.map(({ id }) => id).sort(), "conversations");
+});
+check("data saved before routines had runs still opens", async (t) => {
+  await rename(t, "Marla");
+  const saved = JSON.parse(await stored(t, "orbit"));
+  delete saved.value.world.runs;
+  await plant(t, { orbit: js(saved) });
+  await reload(t);
+  await t.see(".hero-name", "Marla");
+  equal(await has(t, ".toast"), false, "notice about unreadable data");
+});
 check("a blank section or routine name changes nothing", async (t) => {
   await botMenu(t, "juno", "Move to new section");
   await fill(t, "name", "   ");

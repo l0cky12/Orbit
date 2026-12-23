@@ -122,6 +122,7 @@ export async function spawnDaemon(home: Home, options: { entry?: string; env?: R
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const exited = once(child, 'exit');
+  const outputRead = once(child, 'close');
   const log: string[] = [];
   for (const input of [child.stdout, child.stderr]) createInterface({ input }).on('line', (line) => log.push(line));
   const kill = async (signal: NodeJS.Signals = 'SIGKILL') => {
@@ -129,8 +130,11 @@ export async function spawnDaemon(home: Home, options: { entry?: string; env?: R
     await exited;
   };
   onFileFinished(() => kill());
-  await until('the daemon to start', () => {
-    if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the daemon exited (${child.signalCode ?? child.exitCode}): ${log.join('\n')}`);
+  await until('the daemon to start', async () => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      await outputRead;
+      throw new Error(`the daemon exited (${child.signalCode ?? child.exitCode}): ${log.join('\n')}`);
+    }
     return log.some((line) => line.includes('"daemon started"'));
   });
   return { child, api: ApiClient.fromHome(home.path), log, exited, kill };

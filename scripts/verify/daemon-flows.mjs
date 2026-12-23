@@ -150,4 +150,69 @@ const cron = {
   },
 };
 
-export const daemonFlows = [sessions, approvals, stop, memory, cron].map(daemonFlow);
+const routines = {
+  name: 'routines',
+  async run({ agent, step }) {
+    const file = join(agent.home, 'workspace/report.txt');
+    const ask = (method, path = '', body) => agent.http(method, `/v1/routines${path}`, body);
+    const runIs = (id, outcome) =>
+      until(`a run that is ${outcome}`, async () => {
+        const [run] = (await ask('GET', `/${id}/runs`)).runs;
+        return run?.outcome === outcome && run;
+      });
+    const id = await step('a routine is created on an interval', async () => {
+      const routine = await ask('POST', '', {
+        title: 'Report',
+        prompt: call('write_file', { path: 'report.txt', content: 'done\n' }),
+        schedule: { kind: 'interval', everySeconds: 3600 },
+      });
+      assert.deepEqual(await ask('GET'), { routines: [routine] });
+      return routine.id;
+    });
+    await step('Run now waits for approval before it writes', async () => {
+      await ask('POST', `/${id}/run`);
+      await runIs(id, 'waiting_approval');
+      assert.equal(existsSync(file), false);
+      await assert.rejects(ask('POST', `/${id}/run`), /409/);
+    });
+    await step('the waiting run survives a restart, and denying it writes nothing', async () => {
+      await agent.shutDown();
+      await agent.boot();
+      await runIs(id, 'waiting_approval');
+      await agent.cli('deny', ...(await agent.nextApproval()));
+      await runIs(id, 'completed');
+      assert.equal(existsSync(file), false);
+    });
+    await step('an approved run writes the file', async () => {
+      await ask('POST', `/${id}/run`);
+      await runIs(id, 'waiting_approval');
+      await agent.cli('approve', ...(await agent.nextApproval()));
+      await runIs(id, 'completed');
+      assert.equal(readFileSync(file, 'utf8'), 'done\n');
+    });
+    await step('a stopped run stays stopped', async () => {
+      const { id: turnId, sessionId } = await ask('POST', `/${id}/run`);
+      await runIs(id, 'waiting_approval');
+      assert.deepEqual(await agent.http('POST', `/v1/sessions/${sessionId}/stop`, { turnId }), { result: 'stopped' });
+      await runIs(id, 'stopped');
+      assert.equal(await agent.cli('approvals'), '');
+    });
+    await step('a cron schedule starts runs, and pausing ends them', async () => {
+      const changed = await ask('PATCH', `/${id}`, { prompt: 'say hello', schedule: { kind: 'cron', expression: '* * * * * *', timezone: 'UTC' } });
+      assert.deepEqual([changed.title, changed.prompt], ['Report', 'say hello']);
+      assert.equal((await runIs(id, 'completed')).trigger, 'schedule');
+      const paused = await ask('PATCH', `/${id}`, { paused: true });
+      assert.deepEqual([paused.paused, paused.nextRunAt], [true, null]);
+      const { length } = (await ask('GET', `/${id}/runs`)).runs;
+      await new Promise((resolve) => setTimeout(resolve, 2_500));
+      assert.equal((await ask('GET', `/${id}/runs`)).runs.length, length);
+      assert.notEqual((await ask('PATCH', `/${id}`, { paused: false })).nextRunAt, null);
+    });
+    await step('a deleted routine is gone', async () => {
+      assert.deepEqual(await ask('DELETE', `/${id}`), { removed: true });
+      await assert.rejects(ask('GET', `/${id}`), /404/);
+    });
+  },
+};
+
+export const daemonFlows = [sessions, approvals, stop, memory, cron, routines].map(daemonFlow);

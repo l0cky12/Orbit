@@ -3,11 +3,11 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { appFlow } from './verify/app-flow.mjs';
+import { appFlows } from './verify/app-flows.mjs';
 import { daemonFlows } from './verify/daemon-flows.mjs';
 import { root, runFlow } from './verify/harness.mjs';
 
-const flows = [...daemonFlows, appFlow];
+const flows = [...daemonFlows, ...appFlows];
 const names = flows.map(({ name }) => name).join(', ');
 const artifacts = join(root, 'artifacts/verify-live');
 
@@ -40,7 +40,7 @@ const { entry, chosen } = readArguments();
 rmSync(artifacts, { recursive: true, force: true });
 mkdirSync(artifacts, { recursive: true });
 
-await Promise.all([npm('run', 'build'), chosen.includes(appFlow) ? buildApp() : null]);
+await Promise.all([npm('run', 'build'), chosen.some((flow) => appFlows.includes(flow)) ? buildApp() : null]);
 
 const results = await Promise.all(chosen.map((flow) => runFlow(flow, { entry, artifacts })));
 for (const { name: flow, status: outcome, steps, error } of results) {
