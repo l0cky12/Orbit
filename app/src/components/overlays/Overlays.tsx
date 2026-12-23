@@ -43,7 +43,7 @@ export function Overlays() {
         toast.host,
         String(toast.id),
       )}
-      <LiveRegion since={0} />
+      <LiveRegion host={overlayRoot().id} />
     </>
   );
 }

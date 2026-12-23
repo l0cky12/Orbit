@@ -54,10 +54,10 @@ interface Overlays {
   readonly menus: readonly OpenMenu[];
   readonly dialogs: readonly OpenDialog[];
   readonly toast: { readonly id: number; readonly text: string; readonly host: Element; readonly age: number } | null;
-  readonly announcement: { readonly id: number; readonly text: string };
+  readonly announcement: { readonly id: number; readonly text: string; readonly host: string };
 }
 
-export const overlays = createStore<Overlays>({ menus: [], dialogs: [], toast: null, announcement: { id: 0, text: "" } });
+export const overlays = createStore<Overlays>({ menus: [], dialogs: [], toast: null, announcement: { id: 0, text: "", host: "" } });
 
 let serial = 0;
 const nextId = () => ++serial;
@@ -129,9 +129,9 @@ export function toast(text: string) {
 }
 
 /** A closing dialog takes its toast with it. The age lets the toast go on with its animation in the new place. */
-export function keepToast() {
+export function keepToast(closed: Element) {
   const { toast } = overlays.get();
-  if (toast) overlays.set({ toast: { ...toast, host: host(), age: performance.now() - toastStart } });
+  if (toast?.host === closed) overlays.set({ toast: { ...toast, host: host(), age: performance.now() - toastStart } });
 }
 
-export const announce = (text: string) => overlays.set({ announcement: { id: nextId(), text } });
+export const announce = (text: string) => overlays.set({ announcement: { id: nextId(), text, host: host().id } });

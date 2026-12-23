@@ -10,6 +10,7 @@ export function Dialog({ id, className, title, label, body, onClose }: OpenDialo
   const ref = useRef<HTMLDialogElement>(null);
   const pressed = useRef<EventTarget | null>(null);
   const [closing, setClosing] = useState(false);
+  const elementId = `dialog-${id}`;
 
   useLayoutEffect(() => {
     if (ref.current && !ref.current.open) ref.current.showModal();
@@ -18,6 +19,7 @@ export function Dialog({ id, className, title, label, body, onClose }: OpenDialo
   return (
     <dialog
       ref={ref}
+      id={elementId}
       className={`dialog ${className ?? ""}${closing ? " is-closing" : ""}`}
       aria-label={label ?? title}
       onPointerDown={({ target }) => {
@@ -27,15 +29,15 @@ export function Dialog({ id, className, title, label, body, onClose }: OpenDialo
         /* The backdrop belongs to the dialog element. A drag that began inside, such as selecting text, must not close it. */
         if (target === currentTarget && pressed.current === currentTarget) currentTarget.close();
       }}
-      onClose={() => {
+      onClose={({ currentTarget }) => {
         onClose?.();
-        keepToast();
+        keepToast(currentTarget);
         if (params.frozen) return removeDialog(id);
         setClosing(true);
         setTimeout(removeDialog, CLOSING_MS, id);
       }}
     >
-      {!closing && <LiveRegion since={id} />}
+      {!closing && <LiveRegion host={elementId} />}
       {title && (
         <header className="dialog-head">
           <h2>{title}</h2>

@@ -512,6 +512,38 @@ check("a notice that arrives while a dialog closes is announced once", async (t)
   })()`);
   equal(heard, { closing: true, texts: ["Updates arrive with the packaged app"] }, "announcements");
 });
+check("closing the upper of two dialogs does not announce a notice again", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.click(".settings-invite");
+  await t.see("dialog[open] h2", "Share");
+  await t.evaluate(`document.querySelector('[data-action="open-update"]').click()`);
+  equal(await announced(t), "Updates arrive with the packaged app", "announcement");
+  await t.key("Escape");
+  await t.until(`document.querySelectorAll("dialog").length === 1`);
+  equal(await announced(t), "", "announcement in Settings");
+  await t.key("Escape");
+  await dialogsGone(t);
+  equal(await announced(t), "", "announcement on the page");
+});
+check("a notice on the page stays in place when Settings replaces the palette", async (t) => {
+  await t.click('[data-action="open-update"]');
+  await t.until(`getComputedStyle(document.querySelector(".toast")).opacity === "1"`);
+  await t.key("k", { ctrl: true });
+  await t.type("settings");
+  await t.evaluate(`{
+    const notice = document.querySelector(".toast");
+    const { top } = notice.getBoundingClientRect();
+    window.moved = false;
+    const look = () => {
+      window.moved ||= notice.getBoundingClientRect().top !== top;
+      requestAnimationFrame(look);
+    };
+    look();
+  }`);
+  await t.key("Enter");
+  await t.until(`document.querySelector("dialog[open]")?.ariaLabel === "Settings" && !document.querySelector("dialog:not([open])")`);
+  equal(await t.evaluate("window.moved"), false, "notice moved");
+});
 check("a click on a notice leaves the dialog under it open", async (t) => {
   await noticeInSettings(t);
   await t.click(".toast");
