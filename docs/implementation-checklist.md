@@ -249,11 +249,11 @@ These checks ran on a server without a desktop session, on a virtual X11 display
 | Check | Result |
 | --- | --- |
 | Rust unit tests | 14 of 14 |
-| Rust tests against a real `agentd` | 5 of 5 |
-| Tests for the connection between the interface and the shell | 13 of 13 |
+| Rust tests of the connection to `agentd` | 8 of 8 |
+| Tests for the connection between the interface and the shell | 16 of 16 |
 | Interaction checks on the React app | 64 of 64 |
 | Checks for saving, loading, and Bot editing | 87 of 87 |
-| Launch check, which starts Orbit and `agentd` and looks for the interface | Passed |
+| Launch check, which looks for the interface and then ends Orbit with TERM, HUP, and KILL to see that `agentd` stops | Passed |
 
 ### Acceptance checks
 

@@ -195,9 +195,10 @@ The shell holds the token of `agentd`, and the page cannot read it.
 
 ### Interface to shell
 
-`app/src/native/` is the only part of the interface that knows about Tauri.
-`native/core.ts` implements the `Core` interface, so the components did not have to change.
+`app/src/native/` is the only part of the interface that calls Tauri.
+`native/core.ts` implements the `Core` interface that the components already used.
 In a browser, `core/mock.ts` still answers with simulated replies.
+`app/src/ui/build.ts` lists where the shared components differ between the two, such as voice chat, allow rules, and wording.
 
 Tauri's documentation says that events do not suit large or fast streams, and that channels are ordered and built for streaming.
 The events of a conversation therefore use a channel, `tauri::ipc::Channel<T>`, that is passed as a command argument.
@@ -212,6 +213,8 @@ The Quick Chat window can send a message and answer an approval, but it cannot c
 At the start, the shell reads `endpoint.json` and `token` from the home of `agentd` and asks for `/v1/health`.
 If an `agentd` already answers, the shell uses it and leaves it running when Orbit quits.
 If none answers, the shell starts one, and stops it when Orbit quits.
+Linux also stops that daemon if Orbit crashes or is killed, because the shell asks for a parent-death signal.
+The daemon writes its messages to `agentd.log` in the data folder of the app, and each start empties that file.
 A daemon that ends too early is started again after a delay that grows with each failure.
 
 The shell starts the program in `ORBIT_AGENTD`, or else the `agentd` on the `PATH`.
@@ -230,7 +233,7 @@ Only the main window writes the document.
 The Quick Chat window has no permission to write it, so the two windows cannot overwrite each other.
 
 `agentd` has no endpoint that deletes a session.
-When a Bot is deleted, its conversation leaves the interface but stays in the database.
+When a Bot is deleted, its work stops and its conversation leaves the interface, but the session stays in the database.
 
 ### Hyprland and Wayland
 
