@@ -10,8 +10,10 @@ import type { Bot, Item, Look } from "./core/types";
 import { capture } from "./ui/capture";
 import { closeMenus, type Anchor } from "./ui/overlay-state";
 import { core, currentBot, detailsOpen, itemsOf, view } from "./ui/session";
+import { providers, sampleProviders } from "./ui/models";
 import { shortcuts } from "./ui/shortcuts";
 import type { View } from "./ui/state";
+import type { Overview } from "./core/providers/types";
 
 const state: object = {};
 for (const key of Object.keys(view.get())) {
@@ -67,6 +69,13 @@ const handle = {
   detailsOpen,
   set: (patch: Partial<View>) => flushSync(() => view.set(patch)),
   render: () => flushSync(() => core.replace({ bots: data.bots.map((bot) => ({ ...bot })) })),
+  get providers() {
+    return providers.get();
+  },
+  replaceProviders(overview: Overview) {
+    sampleProviders.replace(overview);
+    return providers.load();
+  },
   closeMenus,
   openSettings: (page?: SettingsPage) => openSettings(page),
   openShortcuts: () => openShortcuts(),

@@ -3,13 +3,14 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
-const licence = readFileSync(new URL("src/assets/fonts/Inter-OFL.txt", import.meta.url), "utf8").trim();
+const licences = ["fonts/Inter-OFL.txt", "providers/LICENSE"].map((file) =>
+  readFileSync(new URL(`src/assets/${file}`, import.meta.url), "utf8").trim());
 
-const keepFontLicence: Plugin = {
-  name: "orbit-font-licence",
-  transformIndexHtml: (html) => html.replace("<!doctype html>\n", (line) => `${line}<!--\n${licence}\n-->\n`),
+const keepLicences: Plugin = {
+  name: "orbit-licences",
+  transformIndexHtml: (html) => html.replace("<!doctype html>\n", (line) => `${line}${licences.map((licence) => `<!--\n${licence}\n-->\n`).join("")}`),
 };
 
 export default defineConfig({
-  plugins: [react(), keepFontLicence, viteSingleFile()],
+  plugins: [react(), keepLicences, viteSingleFile()],
 });
