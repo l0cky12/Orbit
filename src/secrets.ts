@@ -1,6 +1,7 @@
 const PLACEHOLDER = /\{\{secret:([A-Za-z0-9_]+)\}\}/g;
-const MIN_SECRET_LENGTH = 8;
+export const MIN_SECRET_LENGTH = 8;
 const FORMS_PER_PATTERN = 16;
+const MAX_OLD_HIDDEN = 10;
 const BREAK = String.raw`(?:\s|\\+[nr])*`;
 const BREAKS = new RegExp(BREAK, 'g');
 const BREAK_AT = /\s|\\+(?:[nr]|$)/y;
@@ -21,6 +22,10 @@ function formsOf(value: string): Form[] {
   const plain = [value, ...lines].flatMap((text) => [text, JSON.stringify(text).slice(1, -1), encodeURIComponent(text)]);
   const encoded = [...base64Cores(bytes, 'base64'), ...base64Cores(bytes, 'base64url'), hex, hex.toUpperCase()];
   return [...plain.map((text) => ({ text, wraps: false })), ...encoded.map((text) => ({ text, wraps: true }))];
+}
+
+function assertLongEnough(name: string, value: string): void {
+  if (value.length < MIN_SECRET_LENGTH) throw new Error(`secret ${name} is shorter than ${MIN_SECRET_LENGTH} characters, so it cannot be redacted safely`);
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -44,16 +49,31 @@ function endsInside(text: string, start: number, form: Form): boolean {
 
 export class Secrets {
   readonly #values: ReadonlyMap<string, string>;
-  readonly #nameByForm = new Map<string, string>();
-  readonly #forms: Form[];
-  readonly #patterns: RegExp[];
-  readonly longestForm: number;
+  readonly #fixed: [name: string, value: string][];
+  readonly #hidden = new Map<string, string[]>();
+  #nameByForm = new Map<string, string>();
+  #forms: Form[] = [];
+  #patterns: RegExp[] = [];
 
   constructor(injectable: Record<string, string>, redactOnly: Record<string, string> = {}) {
     this.#values = new Map(Object.entries(injectable));
+    this.#fixed = [...Object.entries(injectable), ...Object.entries(redactOnly)];
+    for (const [name, value] of this.#fixed) assertLongEnough(name, value);
+    this.#compile();
+  }
+
+  hide(name: string, values: string[]): void {
+    for (const value of values) assertLongEnough(name, value);
+    const known = this.#hidden.get(name) ?? [];
+    this.#hidden.set(name, [...new Set([...values, ...known])].slice(0, values.length + MAX_OLD_HIDDEN));
+    if (values.some((value) => !known.includes(value))) this.#compile();
+  }
+
+  #compile(): void {
+    const hidden = [...this.#hidden].flatMap(([name, values]) => values.map((value): [string, string] => [name, value]));
+    this.#nameByForm = new Map();
     const forms: Form[] = [];
-    for (const [name, value] of [...Object.entries(injectable), ...Object.entries(redactOnly)]) {
-      if (value.length < MIN_SECRET_LENGTH) throw new Error(`secret ${name} is shorter than ${MIN_SECRET_LENGTH} characters, so it cannot be redacted safely`);
+    for (const [name, value] of [...this.#fixed, ...hidden]) {
       for (const form of formsOf(value)) {
         if (this.#nameByForm.has(form.text)) continue;
         this.#nameByForm.set(form.text, name);
@@ -65,7 +85,10 @@ export class Secrets {
       const group = forms.slice(index * FORMS_PER_PATTERN, (index + 1) * FORMS_PER_PATTERN);
       return new RegExp(group.map(patternOf).join('|'), 'g');
     });
-    this.longestForm = 2 * (forms[0]?.text.length ?? 0);
+  }
+
+  get longestForm(): number {
+    return 2 * (this.#forms[0]?.text.length ?? 0);
   }
 
   get names(): string[] {

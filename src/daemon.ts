@@ -7,6 +7,9 @@ import { Engine } from './engine.js';
 import { EventLog } from './events.js';
 import { createApi, listen } from './http.js';
 import { createLogger, errorMessage } from './logger.js';
+import { Connectors } from './mcp/connectors.js';
+import { presets, type Preset } from './mcp/presets.js';
+import { ConnectorStore } from './mcp/store.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
 import { killOwned, sandboxProblem } from './process.js';
@@ -31,7 +34,9 @@ function providerCredentials(key: ApiKey | undefined, stored: Record<string, str
   return { ...(key.value !== undefined && { [key.name]: key.value }), ...(inFile !== undefined && { [`${key.name} in secrets.json`]: inFile }) };
 }
 
-export async function startDaemon(home: string, override: { provider?: Provider } = {}): Promise<Daemon> {
+type Override = { provider?: Provider; presets?: Preset[] };
+
+export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
   const config = loadConfig(home);
   const lock = lockHome(config.home);
   const releases = [() => void lock.close()];
@@ -47,7 +52,7 @@ function release(releases: (() => void)[]): void {
   for (const step of releases.reverse()) step();
 }
 
-async function start(config: Config, override: { provider?: Provider }, releases: (() => void)[]): Promise<Daemon> {
+async function start(config: Config, override: Override, releases: (() => void)[]): Promise<Daemon> {
   const token = loadOrCreateToken(config.home);
   const stored = loadSecrets(config.home);
   const key = findApiKey(config.provider, stored);
@@ -62,6 +67,7 @@ async function start(config: Config, override: { provider?: Provider }, releases
   const log = new EventLog(db, secrets);
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const mcp = new McpServers({ config, secrets, log: logger });
+  const connectors = new Connectors({ config, store: new ConnectorStore(config.home), mcp, secrets, log: logger, presets: override.presets ?? presets });
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, canRunCommands: problem === null }), mcp);
@@ -78,10 +84,11 @@ async function start(config: Config, override: { provider?: Provider }, releases
     },
   });
 
-  const server = createApi({ engine, providers, log, cron, memory, token, logger });
+  const server = createApi({ engine, providers, log, cron, memory, connectors, token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
+  connectors.start(url);
   engine.resume();
   const tick = () => {
     try {

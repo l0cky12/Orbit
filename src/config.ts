@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
@@ -99,11 +99,26 @@ function assertPrivate(path: string) {
   if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${path} is readable by other users; run: chmod 600 ${path}`);
 }
 
-export function loadSecrets(home: string): Record<string, string> {
+export const CONNECTORS_KEY = 'mcp-connectors';
+
+export function readSecretsFile(home: string): Record<string, unknown> {
   const path = join(home, 'secrets.json');
   if (!existsSync(path)) return {};
   assertPrivate(path);
-  return z.record(z.string().regex(/^[A-Za-z0-9_]+$/), z.string()).parse(readJson(path));
+  return z.record(z.string(), z.unknown()).parse(readJson(path));
+}
+
+export function writeSecretsFile(home: string, content: Record<string, unknown>) {
+  const path = join(home, 'secrets.json');
+  const target = existsSync(path) ? realpathSync(path) : path;
+  const draft = `${target}.${randomBytes(6).toString('hex')}.tmp`;
+  writeFileSync(draft, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
+  renameSync(draft, target);
+}
+
+export function loadSecrets(home: string): Record<string, string> {
+  const { [CONNECTORS_KEY]: _, ...named } = readSecretsFile(home);
+  return z.record(z.string().regex(/^[A-Za-z0-9_]+$/), z.string()).parse(named);
 }
 
 export function findApiKey(provider: Config['provider'], secrets: Record<string, string>): ApiKey | undefined {

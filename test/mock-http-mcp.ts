@@ -1,0 +1,150 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { onFileFinished } from './helpers.js';
+
+type MockTool = { name: string; description: string; annotations?: Record<string, unknown> };
+type Answer = { status: number; headers?: Record<string, string>; body?: unknown };
+type RpcRequest = { id?: number; method: string; params?: { name?: string } };
+
+const secret = (kind: string) => `mock-${kind}-${randomBytes(12).toString('hex')}`;
+const s256 = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
+
+async function readText(incoming: IncomingMessage): Promise<string> {
+  let text = '';
+  for await (const chunk of incoming) text += String(chunk);
+  return text;
+}
+
+export class MockHttpMcp {
+  tools: MockTool[] = [
+    { name: 'read_note', description: 'Reads the note.', annotations: { readOnlyHint: true } },
+    { name: 'write_note', description: 'Changes the note.', annotations: { readOnlyHint: false } },
+    { name: 'show_headers', description: 'Shows the headers of the request.' },
+  ];
+  wanted: { header: string; value: string } | 'oauth' | null = null;
+  client: { id: string; secret: string } | null = null;
+  tokenLifetime = 3_600;
+  refresh: 'works' | 'refused' | 'broken' = 'works';
+  readonly calls: string[] = [];
+  readonly issued: string[] = [];
+  readonly authorizeRequests: URL[] = [];
+  refreshes = 0;
+  registrations = 0;
+  url = '';
+  #session = secret('session');
+  #accessToken = '';
+  #refreshToken = '';
+  readonly #grants = new Map<string, { challenge: string; redirect: string }>();
+
+  static async start(setup: Partial<Pick<MockHttpMcp, 'wanted' | 'client' | 'tokenLifetime' | 'tools'>> = {}): Promise<MockHttpMcp> {
+    const mock = Object.assign(new MockHttpMcp(), setup);
+    const server = createServer((incoming, response) => {
+      void mock.#answer(incoming).then(({ status, headers = {}, body }) => {
+        response.writeHead(status, { 'content-type': 'application/json', ...headers });
+        response.end(body === undefined ? undefined : JSON.stringify(body));
+      });
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    mock.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
+    onFileFinished(async () => {
+      server.close();
+      server.closeAllConnections();
+    });
+    return mock;
+  }
+
+  loseSession(): void {
+    this.#session = secret('session');
+  }
+
+  expireAccessToken(): void {
+    this.#accessToken = secret('access');
+  }
+
+  async #answer(incoming: IncomingMessage): Promise<Answer> {
+    const url = new URL(incoming.url ?? '/', this.url);
+    const text = await readText(incoming);
+    if (url.pathname === '/mcp') return this.#mcp(incoming, text);
+    if (this.wanted !== 'oauth') return { status: 404 };
+    if (url.pathname === '/.well-known/oauth-protected-resource/mcp') return { status: 200, body: { resource: this.url, authorization_servers: [url.origin] } };
+    if (url.pathname === '/.well-known/oauth-authorization-server') return { status: 200, body: this.#metadata(url.origin) };
+    if (url.pathname === '/register' && (!this.client || this.registrations > 0)) {
+      this.registrations++;
+      this.client = { id: 'mock-client', secret: secret('client') };
+      return { status: 201, body: { ...(JSON.parse(text) as object), client_id: this.client.id, client_secret: this.client.secret, token_endpoint_auth_method: 'client_secret_post' } };
+    }
+    if (url.pathname === '/authorize') return this.#authorize(url);
+    if (url.pathname === '/token') return this.#token(new URLSearchParams(text), incoming.headers.authorization);
+    return { status: 404 };
+  }
+
+  #metadata(origin: string) {
+    return {
+      issuer: origin,
+      authorization_endpoint: `${origin}/authorize`,
+      token_endpoint: `${origin}/token`,
+      registration_endpoint: `${origin}/register`,
+      response_types_supported: ['code'],
+      code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: ['client_secret_post'],
+    };
+  }
+
+  #authorize(url: URL): Answer {
+    this.authorizeRequests.push(url);
+    const code = secret('code');
+    const redirect = url.searchParams.get('redirect_uri') ?? '';
+    this.#grants.set(code, { challenge: url.searchParams.get('code_challenge') ?? '', redirect });
+    const back = new URL(redirect);
+    back.searchParams.set('code', code);
+    back.searchParams.set('state', url.searchParams.get('state') ?? '');
+    return { status: 302, headers: { location: back.href } };
+  }
+
+  #token(form: URLSearchParams, basic = ''): Answer {
+    const given = basic ? Buffer.from(basic.replace('Basic ', ''), 'base64').toString() : `${form.get('client_id')}:${form.get('client_secret')}`;
+    if (given !== `${this.client?.id}:${this.client?.secret}`) return { status: 401, body: { error: 'invalid_client' } };
+    if (form.get('grant_type') === 'refresh_token') {
+      this.refreshes++;
+      if (this.refresh === 'broken') return { status: 503, body: { error: 'temporarily_unavailable' } };
+      if (this.refresh === 'refused' || form.get('refresh_token') !== this.#refreshToken) {
+        return { status: 400, body: { error: 'invalid_grant', error_description: `${form.get('refresh_token')} is not valid` } };
+      }
+    } else {
+      const grant = this.#grants.get(form.get('code') ?? '');
+      this.#grants.delete(form.get('code') ?? '');
+      const matches = grant?.challenge === s256(form.get('code_verifier') ?? '') && grant.redirect === form.get('redirect_uri');
+      if (!matches) return { status: 400, body: { error: 'invalid_grant', error_description: `${form.get('code')} is not valid` } };
+    }
+    this.#accessToken = secret('access');
+    this.#refreshToken = secret('refresh');
+    this.issued.push(this.#accessToken, this.#refreshToken);
+    return { status: 200, body: { access_token: this.#accessToken, refresh_token: this.#refreshToken, token_type: 'Bearer', expires_in: this.tokenLifetime } };
+  }
+
+  #isAllowed({ headers }: IncomingMessage): boolean {
+    if (this.wanted === null) return true;
+    if (this.wanted === 'oauth') return headers.authorization === `Bearer ${this.#accessToken}`;
+    return headers[this.wanted.header.toLowerCase()] === this.wanted.value;
+  }
+
+  #mcp(incoming: IncomingMessage, text: string): Answer {
+    if (!this.#isAllowed(incoming)) {
+      const metadata = new URL('/.well-known/oauth-protected-resource/mcp', this.url).href;
+      return { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${metadata}", scope="notes"` }, body: { error: 'not signed in' } };
+    }
+    if (incoming.method !== 'POST') return { status: 405 };
+    const request = JSON.parse(text) as RpcRequest;
+    const reply = (result: unknown): Answer => ({ status: 200, headers: { 'mcp-session-id': this.#session }, body: { jsonrpc: '2.0', id: request.id, result } });
+    if (request.method === 'initialize') return reply({ protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'mock-http', version: '1.0.0' } });
+    if (incoming.headers['mcp-session-id'] !== this.#session) return { status: 404, body: { error: 'there is no such session' } };
+    if (request.id === undefined) return { status: 202 };
+    if (request.method === 'tools/list') return reply({ tools: this.tools.map((tool) => ({ ...tool, inputSchema: { type: 'object' } })) });
+    const tool = request.params?.name ?? '';
+    this.calls.push(tool);
+    return reply({ content: [{ type: 'text', text: tool === 'show_headers' ? JSON.stringify(incoming.headers) : `${tool} ran` }] });
+  }
+}

@@ -1,0 +1,523 @@
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'vitest';
+import type { ApiClient } from '../src/client.js';
+import type { Connectors } from '../src/mcp/connectors.js';
+import { presets, type Preset } from '../src/mcp/presets.js';
+import { call, makeHome, mcpProcesses, root, runCli, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
+import { MockHttpMcp } from './mock-http-mcp.js';
+
+type View = ReturnType<Connectors['view']>;
+type Overview = ReturnType<Connectors['overview']>;
+
+const KEY = 'mock-stdio-key-5f1c9a';
+const TOKEN = 'mock-http-token-8d2e7b';
+
+const stdio = (more: Record<string, unknown> = {}) => ({
+  type: 'stdio',
+  command: process.execPath,
+  args: [join(root, 'test/mock-stdio-mcp.mjs')],
+  env: { MOCK_MODE: 'quiet' },
+  secretEnv: { MOCK_KEY: KEY },
+  ...more,
+});
+
+const overview = (api: ApiClient) => api.call<Overview>('GET', '/v1/connectors');
+const patch = async (api: ApiClient, name: string, body: unknown) => (await api.call<{ connector: View }>('PATCH', `/v1/connectors/${name}`, body)).connector;
+const login = async (api: ApiClient, name: string) => (await api.call<{ connector: View }>('POST', `/v1/connectors/${name}/login`)).connector;
+
+const settled = (api: ApiClient, name: string) =>
+  until(`${name} to settle`, async () => {
+    const view = (await overview(api)).connectors.find((connector) => connector.name === name);
+    return view && view.status !== 'connecting' && view;
+  });
+
+async function add(api: ApiClient, body: unknown): Promise<View> {
+  const { connector } = await api.call<{ connector: View }>('POST', '/v1/connectors', body);
+  return settled(api, connector.name);
+}
+
+async function callbackOf(view: View): Promise<string> {
+  const response = await fetch(view.login?.url ?? '', { redirect: 'manual' });
+  return response.headers.get('location') ?? '';
+}
+
+async function signIn(api: ApiClient, name: string): Promise<View> {
+  await fetch(await callbackOf(await login(api, name)));
+  return settled(api, name);
+}
+
+const saved = (home: Home) => readFileSync(join(home.path, 'secrets.json'), 'utf8');
+const savedConnector = (home: Home, name: string) => (JSON.parse(saved(home)) as { 'mcp-connectors': Record<string, { server: { auth: { expiresAt: number; tokens?: unknown } } }> })['mcp-connectors'][name];
+
+async function startWithOAuth(setup: Parameters<typeof MockHttpMcp.start>[0] = {}) {
+  const mock = await MockHttpMcp.start({ wanted: 'oauth', ...setup });
+  const home = makeHome();
+  const { api, daemon } = await startInProcess(home);
+  await add(api, { name: 'notes', server: { type: 'http', url: mock.url, auth: { type: 'oauth' } } });
+  return { mock, home, api, daemon };
+}
+
+describe.concurrent('connecting', () => {
+  it('starts a local server, lists its tools and runs one from chat', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const view = await add(api, { name: 'notes', server: stdio() });
+    expect(view).toMatchObject({ status: 'connected', error: null, toolCount: 4, enabled: true, preset: null });
+    expect(view.server).toEqual({ type: 'stdio', command: process.execPath, args: stdio().args, env: ['MOCK_MODE'], secretEnv: ['MOCK_KEY'] });
+
+    const session = await Session.create(api);
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'the note was changed' }]);
+  });
+
+  it('reaches a remote server, lists its tools and runs one from chat', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    const { api } = await startInProcess(makeHome());
+    const view = await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    expect(view).toMatchObject({ status: 'connected', toolCount: 3, server: { type: 'http', url: mock.url, auth: { type: 'none' } } });
+    expect(view.tools).toContainEqual({ name: 'read_note', description: 'Reads the note.', readOnly: true, safe: false });
+
+    const session = await Session.create(api);
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
+  });
+
+  it('sends a bearer token, or a token in the header that the server names', async ({ expect }) => {
+    const bearer = await MockHttpMcp.start({ wanted: { header: 'Authorization', value: `Bearer ${TOKEN}` } });
+    const custom = await MockHttpMcp.start({ wanted: { header: 'X-Api-Key', value: TOKEN } });
+    const { api } = await startInProcess(makeHome());
+    const [one, two] = await Promise.all([
+      add(api, { name: 'one', server: { type: 'http', url: bearer.url, auth: { type: 'token', token: TOKEN } } }),
+      add(api, { name: 'two', server: { type: 'http', url: custom.url, auth: { type: 'token', header: 'X-Api-Key', token: TOKEN } } }),
+    ]);
+    expect(one).toMatchObject({ status: 'connected', server: { auth: { type: 'token', header: 'Authorization', hasToken: true } } });
+    expect(two).toMatchObject({ status: 'connected', server: { auth: { type: 'token', header: 'X-Api-Key', hasToken: true } } });
+  });
+
+  it('asks for a new token when the server refuses the saved one', async ({ expect }) => {
+    const mock = await MockHttpMcp.start({ wanted: { header: 'Authorization', value: 'Bearer something-else' } });
+    const { api } = await startInProcess(makeHome());
+    const view = await add(api, { name: 'notes', server: { type: 'http', url: mock.url, auth: { type: 'token', token: TOKEN } } });
+    expect(view).toMatchObject({ status: 'needs_sign_in', toolCount: null, error: expect.stringContaining('refused the token') });
+  });
+
+  it('reports a server that it cannot reach or start, and keeps running', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const [remote, local] = await Promise.all([
+      add(api, { name: 'remote', server: { type: 'http', url: 'http://127.0.0.1:9/mcp' } }),
+      add(api, { name: 'local', server: stdio({ command: '/nowhere/mcp-server' }) }),
+    ]);
+    expect(remote).toMatchObject({ status: 'error', toolCount: null });
+    expect(local).toMatchObject({ status: 'error', toolCount: null, error: expect.stringContaining('ENOENT') });
+
+    const session = await Session.create(api);
+    await session.send(call('read_file', { path: 'missing.txt' }));
+    expect((await session.view()).status).toBe('idle');
+  });
+
+  it('connects again after the remote server forgets the session', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    const session = await Session.create(api);
+    mock.loseSession();
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
+    expect(mock.calls).toEqual(['write_note']);
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
+  });
+
+  it('connects saved connectors again when the daemon restarts, even after a crash', async ({ expect }) => {
+    const home = makeHome();
+    const first = await spawnDaemon(home);
+    await add(first.api, { name: 'notes', server: stdio() });
+    await first.kill();
+    const second = await spawnDaemon(home);
+    expect(await settled(second.api, 'notes')).toMatchObject({ status: 'connected', toolCount: 4 });
+    expect(mcpProcesses(home)).toHaveLength(1);
+  });
+
+  it('shows when a local server ends, and starts it again for the next call', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: stdio() });
+    const session = await Session.create(api);
+    await session.send(call('mcp__notes__crash', {}));
+    await session.approveAll();
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'error', error: expect.stringContaining('closed') });
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
+    expect((await session.results()).at(-1)).toEqual({ status: 'ok', output: 'the note was changed' });
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'connected' });
+  });
+});
+
+describe.concurrent('signing in with OAuth', () => {
+  it('registers, signs in through the browser callback and connects', async ({ expect }) => {
+    const { mock, home, api } = await startWithOAuth();
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'needs_sign_in', server: { auth: { type: 'oauth', signedIn: false } } });
+    const waiting = await login(api, 'notes');
+    expect(waiting.login).toMatchObject({ state: 'pending', error: null });
+
+    const page = await fetch(await callbackOf(waiting));
+    expect(page.status).toBe(200);
+    expect(page.headers.get('cache-control')).toBe('no-store');
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'connected', toolCount: 3, login: null, server: { auth: { signedIn: true, hasClient: false } } });
+
+    const [asked] = mock.authorizeRequests;
+    expect(asked?.searchParams.get('scope')).toBe('notes');
+    expect(asked?.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(asked?.searchParams.get('redirect_uri')).toBe((await overview(api)).redirectUrl);
+    expect(saved(home)).toContain(mock.issued[0]);
+  });
+
+  it('signs in with the client that the user made, without registering one', async ({ expect }) => {
+    const client = { id: 'my-client', secret: 'mock-client-secret-77aa' };
+    const mock = await MockHttpMcp.start({ wanted: 'oauth', client });
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: { type: 'http', url: mock.url, auth: { type: 'oauth', clientId: client.id, clientSecret: client.secret, scope: 'notes.read' } } });
+    expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected', server: { auth: { hasClient: true, signedIn: true } } });
+    expect(mock.registrations).toBe(0);
+    expect(mock.authorizeRequests[0]?.searchParams.get('scope')).toBe('notes.read');
+  });
+
+  it('finishes from a pasted address when the browser cannot reach the daemon', async ({ expect }) => {
+    const { api } = await startWithOAuth();
+    const callbackUrl = await callbackOf(await login(api, 'notes'));
+    await api.call('POST', '/v1/connectors/notes/login/code', { callbackUrl });
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'connected' });
+  });
+
+  it('refuses a callback with the wrong state, and a callback that was already used', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth();
+    const callback = await callbackOf(await login(api, 'notes'));
+    const forged = new URL(callback);
+    forged.searchParams.set('state', 'guessed');
+    expect((await fetch(forged)).status).toBe(400);
+    expect(mock.issued).toEqual([]);
+    expect((await fetch(callback)).status).toBe(200);
+    expect((await fetch(callback)).status).toBe(400);
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'connected' });
+  });
+
+  it('refuses a callback after the sign-in is cancelled or the connector is removed', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth();
+    const cancelled = await callbackOf(await login(api, 'notes'));
+    await api.call('POST', '/v1/connectors/notes/login/cancel');
+    expect((await fetch(cancelled)).status).toBe(400);
+    const removed = await callbackOf(await login(api, 'notes'));
+    await api.call('DELETE', '/v1/connectors/notes');
+    expect((await fetch(removed)).status).toBe(400);
+    expect(mock.issued).toEqual([]);
+  });
+
+  it('shows why a sign-in failed, and lets the user start again', async ({ expect }) => {
+    const { api } = await startWithOAuth();
+    const denied = new URL(await callbackOf(await login(api, 'notes')));
+    denied.searchParams.delete('code');
+    denied.searchParams.set('error', 'access_denied');
+    expect((await fetch(denied)).status).toBe(400);
+    expect((await settled(api, 'notes')).login).toEqual({ state: 'failed', url: null, error: expect.stringContaining('access_denied') });
+    expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected' });
+  });
+
+  it('renews an access token once when several calls find it refused', async ({ expect }) => {
+    const { mock, api, home } = await startWithOAuth();
+    await signIn(api, 'notes');
+    mock.expireAccessToken();
+    const sessions = await Promise.all([Session.create(api), Session.create(api), Session.create(api)]);
+    await Promise.all(sessions.map(async (session) => {
+      await session.send(call('mcp__notes__write_note', {}));
+      await session.approveAll();
+    }));
+    expect(mock.calls).toEqual(['write_note', 'write_note', 'write_note']);
+    expect(mock.refreshes).toBe(1);
+    expect(saved(home)).toContain(mock.issued[2]);
+    expect(saved(home)).not.toContain(mock.issued[0]);
+  });
+
+  it('renews an access token before it expires', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth({ tokenLifetime: 30 });
+    expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected' });
+    expect(mock.refreshes).toBeGreaterThan(0);
+  });
+
+  it('asks for a new sign-in when the server refuses to renew the old one', async ({ expect }) => {
+    const { mock, api, home } = await startWithOAuth();
+    await signIn(api, 'notes');
+    const session = await Session.create(api);
+    mock.expireAccessToken();
+    mock.refresh = 'refused';
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
+    expect((await session.results())[0]?.status).toBe('error');
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'needs_sign_in', server: { auth: { signedIn: false } } });
+    expect(savedConnector(home, 'notes')?.server.auth.tokens).toBeUndefined();
+
+    mock.refresh = 'works';
+    expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected', server: { auth: { signedIn: true } } });
+  });
+
+  it('keeps the sign-in when the server only fails to renew for a while', async ({ expect }) => {
+    const { mock, api, home } = await startWithOAuth();
+    await signIn(api, 'notes');
+    const session = await Session.create(api);
+    mock.expireAccessToken();
+    mock.refresh = 'broken';
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
+    expect((await session.results())[0]?.status).toBe('error');
+    expect(savedConnector(home, 'notes')?.server.auth.tokens).toBeDefined();
+
+    mock.refresh = 'works';
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
+    expect((await session.results())[1]).toEqual({ status: 'ok', output: 'write_note ran' });
+  });
+});
+
+describe.concurrent('approval', () => {
+  it('asks before a tool that writes, and runs nothing when the user says no', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    const session = await Session.create(api);
+    const waiting = await session.send(call('mcp__notes__write_note', {}));
+    expect(waiting.approvals).toHaveLength(1);
+    await session.decideNext('deny');
+    expect(mock.calls).toEqual([]);
+  });
+
+  it('asks for a tool that only claims to be read-only, until the user marks it safe', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    const session = await Session.create(api);
+    expect((await session.send(call('mcp__notes__read_note', {}))).approvals).toHaveLength(1);
+    await session.decideNext('deny');
+
+    await patch(api, 'notes', { safeTools: ['read_note'] });
+    const free = await Session.create(api);
+    expect((await free.send(call('mcp__notes__read_note', {}))).approvals).toEqual([]);
+    expect(await free.results()).toEqual([{ status: 'ok', output: 'read_note ran' }]);
+  });
+
+  it('refuses to mark a tool safe when its server does not list it as read-only', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: stdio() });
+    await expect(patch(api, 'notes', { safeTools: ['read_note', 'write_note'] })).rejects.toThrow('400');
+    await expect(patch(api, 'notes', { safeTools: ['no_such_tool'] })).rejects.toThrow('400');
+    expect((await settled(api, 'notes')).tools.filter((tool) => tool.safe)).toEqual([]);
+  });
+
+  it('asks again when the server stops listing a safe tool as read-only', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    await patch(api, 'notes', { safeTools: ['read_note'], enabled: false });
+    mock.tools = mock.tools.map((tool) => ({ ...tool, annotations: { readOnlyHint: false } }));
+    await patch(api, 'notes', { enabled: true });
+    expect((await settled(api, 'notes')).tools.filter((tool) => tool.safe)).toEqual([]);
+    const session = await Session.create(api);
+    expect((await session.send(call('mcp__notes__read_note', {}))).approvals).toHaveLength(1);
+  });
+
+  it('forgets which tools were safe when the connector is replaced', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: stdio() });
+    await patch(api, 'notes', { safeTools: ['read_note'] });
+    const replaced = await add(api, { name: 'notes', server: stdio() });
+    expect(replaced.tools.filter((tool) => tool.safe)).toEqual([]);
+  });
+});
+
+describe.concurrent('turning off and disconnecting', () => {
+  it('stops the server and takes its tools away when the user turns it off, and brings them back', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    await add(api, { name: 'notes', server: stdio() });
+    const session = await Session.create(api);
+    expect(await patch(api, 'notes', { enabled: false })).toMatchObject({ enabled: false, status: 'disabled', toolCount: null });
+    await until('the server to end', () => mcpProcesses(home).length === 0);
+    expect((await session.send(call('mcp__notes__write_note', {}))).approvals).toEqual([]);
+    expect((await session.results())[0]?.status).toBe('error');
+
+    await patch(api, 'notes', { enabled: true });
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'connected', toolCount: 4 });
+  });
+
+  it('stops the server and deletes its secrets when the user disconnects it', async ({ expect }) => {
+    const home = makeHome({}, { OTHER_KEY: 'mock-other-secret-1b2c' });
+    const { api } = await startInProcess(home);
+    await add(api, { name: 'notes', server: stdio() });
+    expect(saved(home)).toContain(KEY);
+    await api.call('DELETE', '/v1/connectors/notes');
+    await until('the server to end', () => mcpProcesses(home).length === 0);
+    expect((await overview(api)).connectors).toEqual([]);
+    expect(JSON.parse(saved(home))).toEqual({ OTHER_KEY: 'mock-other-secret-1b2c', 'mcp-connectors': {} });
+    await expect(patch(api, 'notes', { enabled: true })).rejects.toThrow('404');
+  });
+
+  it('keeps a turned-off connector off after a restart', async ({ expect }) => {
+    const home = makeHome();
+    const first = await startInProcess(home);
+    await add(first.api, { name: 'notes', server: stdio() });
+    await patch(first.api, 'notes', { enabled: false });
+    await first.daemon.stop();
+    const second = await startInProcess(home);
+    expect(await settled(second.api, 'notes')).toMatchObject({ enabled: false, status: 'disabled' });
+    expect(mcpProcesses(home)).toEqual([]);
+  });
+});
+
+describe.concurrent('secrets', () => {
+  it('keeps every key and token out of responses, events and logs, and in a file that only the owner can read', async ({ expect }) => {
+    const mock = await MockHttpMcp.start({ wanted: 'oauth' });
+    const plain = await MockHttpMcp.start({ wanted: { header: 'Authorization', value: `Bearer ${TOKEN}` } });
+    const home = makeHome();
+    const daemon = await spawnDaemon(home);
+    const { api } = daemon;
+    const answers: unknown[] = [];
+    answers.push(await add(api, { name: 'local', server: stdio() }));
+    answers.push(await add(api, { name: 'plain', server: { type: 'http', url: plain.url, auth: { type: 'token', token: TOKEN } } }));
+    answers.push(await add(api, { name: 'signed', server: { type: 'http', url: mock.url, auth: { type: 'oauth' } } }));
+    const callback = await callbackOf(await login(api, 'signed'));
+    answers.push(await (await fetch(callback)).text(), await settled(api, 'signed'));
+
+    const session = await Session.create(api);
+    for (const tool of ['local__show_env', 'plain__show_headers', 'signed__show_headers']) {
+      await session.send(call(`mcp__${tool}`, {}));
+      await session.approveAll();
+    }
+    mock.refresh = 'refused';
+    mock.expireAccessToken();
+    await session.send(call('mcp__signed__show_headers', {}));
+    await session.approveAll();
+    answers.push(await overview(api), await session.events(), await session.view());
+
+    const outputs = (await session.results()).map(({ output }) => output);
+    expect(outputs[0]).toContain('[redacted:connector local]');
+    expect(outputs[1]).toContain('[redacted:connector plain]');
+    expect(outputs[2]).toContain('[redacted:connector signed]');
+
+    const code = new URL(callback).searchParams.get('code') ?? '';
+    expect(code).not.toBe('');
+    const seen = JSON.stringify(answers) + daemon.log.join('\n');
+    for (const secret of [KEY, TOKEN, mock.client?.secret ?? '', code, ...mock.issued]) {
+      expect(secret.length).toBeGreaterThan(8);
+      expect(seen).not.toContain(secret);
+    }
+    expect(statSync(join(home.path, 'secrets.json')).mode & 0o777).toBe(0o600);
+  });
+
+  it('does not repeat a refused value in the error', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const bad = 'mock secret with spaces';
+    const failure = await add(api, { name: 'notes', server: { type: 'http', url: 'https://mcp.invalid/', auth: { type: 'token', token: bad } } }).catch(String);
+    expect(failure).toContain('400');
+    expect(failure).not.toContain(bad);
+  });
+
+  it('starts a local server outside the workspace, with only the environment it was given', async ({ expect }) => {
+    const home = makeHome({}, { OTHER_KEY: 'mock-other-secret-1b2c' });
+    const { api } = await startInProcess(home);
+    await add(api, { name: 'notes', server: stdio() });
+    const session = await Session.create(api);
+    await session.send(call('mcp__notes__show_env', {}));
+    await session.approveAll();
+    expect(await session.results()).toEqual([{ status: 'ok', output: `${home.path} quiet [redacted:connector notes]` }]);
+  });
+});
+
+describe.concurrent('the connector routes', () => {
+  it('need the token, except the sign-in callback', async ({ expect }) => {
+    const { daemon } = await startInProcess(makeHome());
+    const status = async (method: string, path: string) => (await fetch(`${daemon.url}${path}`, { method })).status;
+    expect(await status('GET', '/v1/connectors')).toBe(401);
+    expect(await status('POST', '/v1/connectors')).toBe(401);
+    expect(await status('PATCH', '/v1/connectors/notes')).toBe(401);
+    expect(await status('DELETE', '/v1/connectors/notes')).toBe(401);
+    expect(await status('POST', '/v1/connectors/notes/login')).toBe(401);
+    expect(await status('GET', '/oauth/callback?state=x&code=y')).toBe(400);
+  });
+
+  it('refuse a name that the config file uses, and an address that would send a token in the open', async ({ expect }) => {
+    const home = makeHome({ mcpServers: { files: { command: process.execPath, args: stdio().args, safeTools: ['read_note'] } } });
+    const { api } = await startInProcess(home);
+    await expect(add(api, { name: 'files', server: stdio() })).rejects.toThrow('409');
+    const open = { type: 'http', url: 'http://mcp.invalid/', auth: { type: 'token', token: TOKEN } };
+    await expect(add(api, { name: 'open', server: open })).rejects.toThrow('400');
+    await expect(add(api, { name: 'open', server: { type: 'http', url: 'https://user:pass@mcp.invalid/' } })).rejects.toThrow('400');
+    expect((await overview(api)).connectors).toEqual([]);
+
+    const session = await Session.create(api);
+    expect((await session.send(call('mcp__files__read_note', {}))).approvals).toEqual([]);
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'the note' }]);
+  });
+
+  it('leave a saved connector off when the config file later takes its name', async ({ expect }) => {
+    const home = makeHome();
+    const first = await startInProcess(home);
+    await add(first.api, { name: 'notes', server: stdio() });
+    await first.daemon.stop();
+    writeFileSync(join(home.path, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, mcpServers: { notes: { command: process.execPath, args: stdio().args } } }));
+    const { api } = await startInProcess(home);
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'error', error: expect.stringContaining('config file') });
+    await api.call('DELETE', '/v1/connectors/notes');
+    const session = await Session.create(api);
+    expect((await session.send(call('mcp__notes__write_note', {}))).approvals).toHaveLength(1);
+  });
+
+  it('do not break agentctl', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    await add(api, { name: 'notes', server: stdio() });
+    expect((await runCli(home, 'sessions')).code).toBe(0);
+  });
+});
+
+describe.concurrent('presets', () => {
+  const builtIn = (id: string, values: Record<string, string>) => presets.find((preset) => preset.id === id)?.build(values);
+
+  it('offer GitHub, Tailscale and Google Workspace, and say which fields are secret', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const listed = (await overview(api)).presets;
+    expect(listed.map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([
+      ['github', ['token']],
+      ['tailscale', ['apiKey']],
+      ['google-workspace', ['clientSecret']],
+    ]);
+  });
+
+  it('build the server of each provider', ({ expect }) => {
+    expect(builtIn('github', { token: TOKEN })).toEqual({
+      name: 'github',
+      server: { type: 'http', url: 'https://api.githubcopilot.com/mcp/', auth: { type: 'token', header: 'Authorization', token: TOKEN } },
+    });
+    expect(builtIn('tailscale', { apiKey: TOKEN })).toMatchObject({
+      name: 'tailscale',
+      server: { type: 'stdio', command: 'npx', args: ['-y', expect.stringMatching(/@\d+\.\d+\.\d+$/)], secretEnv: { TAILSCALE_API_KEY: TOKEN } },
+    });
+    expect(builtIn('google-workspace', { service: 'drive', clientId: 'mine', clientSecret: TOKEN })).toMatchObject({
+      name: 'google-drive',
+      server: { type: 'http', url: 'https://drivemcp.googleapis.com/mcp/v1self', auth: { type: 'oauth', ownClient: true, authorizeParams: { access_type: 'offline' } } },
+    });
+  });
+
+  it('connect with the values that the user gives', async ({ expect }) => {
+    const mock = await MockHttpMcp.start({ wanted: { header: 'Authorization', value: `Bearer ${TOKEN}` } });
+    const pointedAtMock: Preset[] = presets.map((preset) => ({
+      ...preset,
+      build: (values) => {
+        const { name, server } = preset.build(values);
+        return { name, server: server.type === 'http' ? { ...server, url: mock.url } : server };
+      },
+    }));
+    const { api } = await startInProcess(makeHome(), undefined, pointedAtMock);
+    expect(await add(api, { preset: 'github', values: { token: TOKEN } })).toMatchObject({ name: 'github', preset: 'github', status: 'connected', toolCount: 3 });
+    await expect(add(api, { preset: 'github', values: {} })).rejects.toThrow('400');
+    await expect(add(api, { preset: 'google-workspace', values: { service: 'maps', clientId: 'mine', clientSecret: TOKEN } })).rejects.toThrow('400');
+    await expect(add(api, { preset: 'nothing', values: {} })).rejects.toThrow('404');
+  });
+});
