@@ -5,7 +5,8 @@ import type { ApprovalItem, DraftItem, FilesItem, ImagesItem, ItemRef, QuestionI
 import type { IconName } from "../../lib/icon-paths";
 import { cx } from "../../lib/cx";
 import { toast } from "../../ui/overlay-state";
-import { core, native } from "../../ui/session";
+import { build } from "../../ui/build";
+import { core } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { openFile } from "../dialogs/file";
 import { Icon } from "../Icon";
@@ -206,7 +207,7 @@ export function ApprovalCard({ botId, item }: CardProps<ApprovalItem>) {
         >
           Deny
         </button>
-        <span className={native ? undefined : "split"}>
+        <span className={build.allowRules ? "split" : undefined}>
           <button
             className="pill is-solid"
             data-action="approval-allow"
@@ -215,7 +216,7 @@ export function ApprovalCard({ botId, item }: CardProps<ApprovalItem>) {
           >
             {busy ? <><Spinner />Working</> : always ? "Always allow" : "Allow"}
           </button>{" "}
-          {!native && (
+          {build.allowRules && (
             <button
               className="pill is-solid"
               data-action="approval-menu"

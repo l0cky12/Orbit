@@ -1,7 +1,8 @@
 import { flushSync } from "react-dom";
 import type { Look } from "../core/types";
+import { build } from "./build";
 import { toast } from "./overlay-state";
-import { core, currentBot, detailsOpen, isNarrow, native, view } from "./session";
+import { core, currentBot, detailsOpen, isNarrow, view } from "./session";
 import { firstView, freshChat, type View } from "./state";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
@@ -65,7 +66,7 @@ export function stepFind(by: 1 | -1) {
 const SPOKEN = "Could you put together a short plan for the launch week?";
 const NO_VOICE = "Voice is not available in the desktop app yet";
 export function startDictation() {
-  if (native) toast(NO_VOICE);
+  if (!build.voice) toast(NO_VOICE);
   else view.set({ recording: true });
 }
 export const cancelDictation = () => view.set({ recording: false });
@@ -78,7 +79,7 @@ export function finishDictation() {
 }
 
 export function startVoiceChat() {
-  if (native) toast(NO_VOICE);
+  if (!build.voice) toast(NO_VOICE);
   else view.set({ voiceChat: true, voiceMuted: false });
 }
 export const toggleMute = () => view.set({ voiceMuted: !view.get().voiceMuted });

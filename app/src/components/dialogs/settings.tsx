@@ -3,7 +3,8 @@ import { account } from "../../core/sample";
 import type { World } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
 import { openDialog } from "../../ui/overlay-state";
-import { native, useView, useWorld, view } from "../../ui/session";
+import { build } from "../../ui/build";
+import { useView, useWorld, view } from "../../ui/session";
 import { ACCENTS, LANGUAGES, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
@@ -77,7 +78,7 @@ function General() {
         </Row>
         <PickRow label="Microphone" name="mic" choices={MICROPHONE_CHOICES} value={MICROPHONE} onPick={() => {}} />
       </Section>
-      {native ? <DesktopSections /> : <LaterSections />}
+      {build.desktopSettings ? <DesktopSections /> : <LaterSections />}
     </>
   );
 }
@@ -89,10 +90,7 @@ const Account = () => (
       <Fact label="Plan" value={account.plan} note="This person is fictional" />
     </Section>
     <Section>
-      <Row
-        label={native ? "Start over" : "Sample data"}
-        note={native ? "Empty every conversation and restore the first Bots" : "Replace everything saved on this computer"}
-      >
+      <Row label={build.reset.label} note={build.reset.note}>
         <button className="pill is-quiet" onClick={confirmReset}>
           Reset
         </button>
@@ -108,10 +106,11 @@ const countMessages = ({ conversations }: World) =>
 
 function Usage() {
   const messages = useWorld(countMessages);
+  const { usage } = build;
   return (
-    <Section title={native ? "All conversations" : "This month"}>
-      <Fact label="Messages" value={String(messages)} note={native ? "Counted from the conversations in this window" : "Counted from the demo conversations"} />
-      {!native && <Fact label="Model calls" value="0" note="No model is connected" />}
+    <Section title={usage.title}>
+      <Fact label="Messages" value={String(messages)} note={usage.messages} />
+      {usage.modelCalls && <Fact label="Model calls" value="0" note="No model is connected" />}
     </Section>
   );
 }
