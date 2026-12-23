@@ -102,7 +102,7 @@ function Palette({ bot }: BotProps) {
           aria-activedescendant={talking ? undefined : `quick-${bot.id}`}
           autoComplete="off"
           placeholder={`Ask ${bot.name}`}
-          value={draft}
+          value={draft.replaceAll("\n", " ")}
           onChange={({ target }) => writeMessage(bot.id, target.value)}
           onKeyDown={onKeyDown}
         />
@@ -157,12 +157,15 @@ function Card({ bot }: BotProps) {
         <Face bot={bot} size="44px" />
         <div>
           <Picker bot={bot} />
-          <small>{status?.label ?? "Ready"}</small>
+          <StatusLine bot={bot} />
+          {!status && <small>Ready</small>}
         </div>
         <Corner />
       </header>
       <Thread bot={bot} />
-      <Dock bot={bot} />
+      <div className="dock" id="dock">
+        <Composer bot={bot} mode="idle" />
+      </div>
     </>
   );
 }

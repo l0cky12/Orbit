@@ -26,12 +26,6 @@ export interface NativeCore extends Mock {
   adopt(saved: Pick<SavedWorld, "bots" | "apps">): void;
 }
 
-interface Outgoing {
-  readonly text: string;
-  readonly turnId: string;
-  started: boolean;
-}
-
 interface Link {
   chat: Chat;
   history: { readonly lastSeq: number | null } | null;
@@ -89,7 +83,8 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 
 export function createNative({ shell, saved, onRefused, onTrouble, onNews }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
-  const unsent = new Map<string, Outgoing>();
+  const undelivered = new Set<string>();
+  const refused = new Map<string, { readonly text: string; readonly turnId: string }>();
   const listeners = new Set<() => void>();
   let viewing = "";
   let offline: Conversation | null = null;
@@ -106,7 +101,8 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
     const world = mock.snapshot();
     const conversations = Object.entries(world.conversations).map(([id, conversation]) => {
       const link = links.get(id);
-      return [id, link && !link.history ? conversation : (offline ?? LOADING)] as const;
+      const shown = link && !link.history ? conversation : LOADING;
+      return [id, offline && !(shown.phase === "ready" && shown.items.length > 0) ? offline : shown] as const;
     });
     return { ...world, conversations: Object.fromEntries(conversations) };
   };
@@ -118,13 +114,6 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
   mock.subscribe(publish);
 
   const botOf = (id: string) => mock.inspect().bots.find((bot) => bot.id === id);
-
-  function noteStarts(botId: string, events: readonly AgentEvent[]) {
-    const message = unsent.get(botId);
-    if (!message || !events.some((event) => event.kind === "turn_started" && event.turnId === message.turnId)) return;
-    message.started = true;
-    unsent.delete(botId);
-  }
 
   function show(botId: string, { chat, deciding }: Link, unread: boolean) {
     const world = mock.inspect();
@@ -145,7 +134,6 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
     switch (update.kind) {
       case "opening":
         link.history = update.lastSeq > 0 ? { lastSeq: update.lastSeq } : null;
-        offline = null;
         if (link.history) publish();
         break;
       case "cleared":
@@ -154,7 +142,7 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
         link.deciding.clear();
         break;
       case "events": {
-        noteStarts(botId, update.events);
+        for (const event of update.events) if (event.kind === "turn_started") undelivered.delete(event.turnId);
         link.chat = addEvents(link.chat, update.events);
         const { history } = link;
         if (history) {
@@ -201,7 +189,8 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
     },
     reset() {
       shell.resetConversations().then(() => {
-        unsent.clear();
+        undelivered.clear();
+        refused.clear();
         links.clear();
         mock.replace(roster());
         followAll();
@@ -215,15 +204,16 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
       const quoted = mock.inspect().conversations[botId]?.find((item) => item.id === replyTo);
       const line = quoted && firstLine(quoted);
       const full = line ? withQuote(md, line) : md;
-      const before = unsent.get(botId);
-      const message = before?.text === full ? before : { text: full, turnId: crypto.randomUUID(), started: false };
-      unsent.set(botId, message);
-      shell.sendMessage({ botId, botName: bot.name, text: full, turnId: message.turnId }).then(
-        () => {
-          if (unsent.get(botId) === message) unsent.delete(botId);
-        },
+      const before = refused.get(botId);
+      const turnId = before?.text === full ? before.turnId : crypto.randomUUID();
+      refused.delete(botId);
+      undelivered.add(turnId);
+      shell.sendMessage({ botId, botName: bot.name, text: full, turnId }).then(
+        () => void undelivered.delete(turnId),
         (error: unknown) => {
-          if (!message.started) onRefused({ botId, text: md, ...(replyTo && { replyTo }) }, error);
+          if (!undelivered.delete(turnId)) return;
+          refused.set(botId, { text: full, turnId });
+          onRefused({ botId, text: md, ...(replyTo && { replyTo }) }, error);
         },
       );
     },
@@ -253,7 +243,7 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
     },
     deleteBot(botId) {
       links.delete(botId);
-      unsent.delete(botId);
+      refused.delete(botId);
       mock.deleteBot(botId);
       shell.forgetBot(botId).catch(onTrouble);
     },

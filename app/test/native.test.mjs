@@ -125,12 +125,26 @@ test("a Bot without a session opens empty", async () => {
   assert.deepEqual(conversation(), { phase: "ready", items: [] });
 });
 
+test("the reason for being offline shows in an empty chat until agentd answers", async () => {
+  const { core, update, events, conversation } = await openCore();
+  update({ kind: "opening", lastSeq: 0 });
+  core.setAgentd({ state: "unavailable", reason: "agentd was not found." });
+  update({ kind: "opening", lastSeq: 0 });
+  assert.match(conversation().items[0].label, /agentd was not found/);
+  core.setAgentd({ state: "connected", url: "http://127.0.0.1:7717" });
+  assert.deepEqual(conversation(), { phase: "ready", items: [] });
+  events(started(2, "Hello"), said(3, "Hi"), ended(4));
+  core.setAgentd({ state: "unavailable", reason: "agentd stopped." });
+  assert.equal(conversation().items.at(-1).md, "Hi");
+});
+
 test("the offline note gives way to loading, and never turns into the history", async () => {
   const { core, update, events, conversation } = await openCore();
   core.setAgentd({ state: "unavailable", reason: "agentd was not found." });
   assert.match(conversation().items[0].label, /agentd was not found/);
   const phases = [];
   core.subscribe(() => phases.push(conversation().phase));
+  core.setAgentd({ state: "connected", url: "http://127.0.0.1:7717" });
   update({ kind: "opening", lastSeq: 3 });
   events(started(2, "Hello"), said(3, "Hi"));
   assert.equal(phases[0], "loading");
@@ -226,6 +240,36 @@ test("a message whose turn began is not given back, and the same words can be se
   await settled();
   assert.deepEqual(refused, []);
   assert.notEqual(send(), turnId);
+});
+
+test("a refused message whose turn began after all keeps its turn id, so it cannot run twice", async () => {
+  const answers = [Promise.reject(new Error("no answer")), undefined, undefined];
+  const { core, bot, calls, refused, update, events } = await openCore({ sendMessage: () => answers.shift() });
+  update({ kind: "opening", lastSeq: 0 });
+  const send = async () => {
+    core.send({ botId: bot, text: "Go on" });
+    await settled();
+    return calls.at(-1)[1].turnId;
+  };
+  const first = await send();
+  assert.equal(refused.length, 1);
+  events({ ...started(2, "Go on"), turnId: first }, ended(3));
+  assert.equal(await send(), first);
+  assert.notEqual(await send(), first);
+});
+
+test("a message whose turn began is not given back after another one was sent", async () => {
+  let lose;
+  const lost = new Promise((_, reject) => { lose = reject; });
+  const answers = [lost, undefined];
+  const { core, bot, calls, refused, update, events } = await openCore({ sendMessage: () => answers.shift() });
+  update({ kind: "opening", lastSeq: 0 });
+  core.send({ botId: bot, text: "One" });
+  core.send({ botId: bot, text: "Two" });
+  events({ ...started(2, "One"), turnId: calls[0][1].turnId }, ended(3));
+  lose(new Error("no answer"));
+  await settled();
+  assert.deepEqual(refused, []);
 });
 
 test("a refused reply comes back with the message it replies to", async () => {
