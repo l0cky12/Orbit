@@ -1,52 +1,19 @@
 import { once } from 'node:events';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
+import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
-import { findApiKey, loadConfig } from '../src/config.js';
+import { loadConfig } from '../src/config.js';
 import { GeminiProvider } from '../src/gemini.js';
 import { OpenAICompatibleProvider } from '../src/openai-compat.js';
 import { RequestRejected, type Message, type ModelRequest, type Provider } from '../src/provider.js';
-import { makeHome, onFileFinished, Session, spawnDaemon, until } from './helpers.js';
+import { makeHome, Session, spawnDaemon, until } from './helpers.js';
+import { callPart, candidate, delta, failing, sse, startServer, type Responder } from './model-server.js';
 
 const KEY = { name: 'TEST_API_KEY', value: 'dummy-provider-key-0123456789' };
 const TOOL = { name: 'read_file', description: 'Reads a file', inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } };
 const never = new AbortController().signal;
-
-type Responder = (response: ServerResponse) => void;
-type Received = { url: string; headers: IncomingHttpHeaders; body: Record<string, unknown> };
-
-async function startServer(...responders: Responder[]) {
-  const received: Received[] = [];
-  const server = createServer(async (request, response) => {
-    let body = '';
-    for await (const chunk of request) body += String(chunk);
-    received.push({ url: request.url ?? '', headers: request.headers, body: JSON.parse(body) as Record<string, unknown> });
-    (responders[received.length - 1] ?? responders.at(-1))?.(response);
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  onFileFinished(async () => {
-    server.close();
-    server.closeAllConnections();
-  });
-  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { received, host, url: `http://${host}/v1` };
-}
-
-const sse = (...events: unknown[]): Responder => (response) => {
-  response.writeHead(200, { 'content-type': 'text/event-stream' });
-  response.end(events.map((event) => `data: ${typeof event === 'string' ? event : JSON.stringify(event)}\n\n`).join(''));
-};
-const failing = (status: number, body: unknown, headers: Record<string, string> = {}): Responder => (response) => {
-  response.writeHead(status, { 'content-type': 'application/json', ...headers });
-  response.end(typeof body === 'string' ? body : JSON.stringify(body));
-};
-
-const delta = (part: Record<string, unknown>, finish: string | null = null) => ({ model: 'served-model', choices: [{ index: 0, delta: part, finish_reason: finish }] });
-const callPart = (index: number, id: string | undefined, name: string | undefined, args: string) => delta({ tool_calls: [{ index, id, function: { name, arguments: args } }] });
-const candidate = (parts: unknown[], finishReason?: string) => ({ candidates: [{ content: { role: 'model', parts }, finishReason }], modelVersion: 'served-model' });
 
 const ask = (messages: Message[] = [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }], more: Partial<ModelRequest> = {}): ModelRequest => ({
   system: 'be brief',
@@ -408,7 +375,9 @@ describe.concurrent('provider settings', () => {
 
   it.for([
     [{ kind: 'openai' }],
+    [{ kind: 'ollama' }],
     [{ kind: 'openai-compatible', model: 'm' }],
+    [{ kind: 'openai-compatible', baseURL: 'http://localhost:8080/v1' }],
     [{ kind: 'openai', model: 'm', apiKey: KEY.value }],
     [{ kind: 'openai', model: 'm', apiKeyName: KEY.value }],
     [{ kind: 'openai', model: 'm', baseURL: `https://user:${KEY.value}@example.test/v1` }],
@@ -419,17 +388,6 @@ describe.concurrent('provider settings', () => {
   ])('refuses settings, case %#', async ([provider], { expect }) => {
     const refused = await failureOf((async () => load(provider ?? {}))());
     expect(String(refused)).not.toContain(KEY.value);
-  });
-
-  it('finds the key in secrets.json and names the variable when it is missing or unusable', async ({ expect }) => {
-    const provider = load({ kind: 'openai', model: 'm', apiKeyName: 'ONLY_IN_SECRETS' });
-    expect(findApiKey(provider, { ONLY_IN_SECRETS: ' from-file\n' })).toEqual({ name: 'ONLY_IN_SECRETS', value: 'from-file' });
-    expect(findApiKey(load({ kind: 'ollama', model: 'm' }), {})).toBeUndefined();
-    const server = await startServer(sse(delta({}, 'stop')));
-    const using = (value: string | undefined) => failureOf(new OpenAICompatibleProvider({ kind: 'openai', model: 'm', baseURL: server.url }, { name: 'ONLY_IN_SECRETS', value }).complete(ask(), never));
-    expect((await using(undefined)).message).toBe('no API key: set ONLY_IN_SECRETS in the daemon environment or in secrets.json');
-    expect((await using('two\nlines')).message).toBe('the API key in ONLY_IN_SECRETS contains characters that an HTTP header cannot carry');
-    expect(server.received).toEqual([]);
   });
 });
 

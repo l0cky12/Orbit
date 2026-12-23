@@ -239,7 +239,7 @@ describe.concurrent('choosing a provider, model and effort', () => {
   it('refuses an unknown provider, effort or model name', async ({ expect }) => {
     const { daemon } = await start({ kind: 'fake' }, {});
     const session = await createSession(daemon.api);
-    for (const selection of [{ provider: 'openai' }, { provider: 'claude-cli', effort: 'xhigh' }, { provider: 'claude-cli', model: '--bare' }, { provider: 'claude-cli', speed: 'fast' }]) {
+    for (const selection of [{ provider: 'unknown' }, { provider: 'claude-cli', effort: 'xhigh' }, { provider: 'claude-cli', model: '--bare' }, { provider: 'claude-cli', speed: 'fast' }]) {
       await expect(createSession(daemon.api, selection)).rejects.toThrow('400');
       await expect(daemon.api.call('POST', `/v1/sessions/${session.id}/messages`, { text: 'hello', selection })).rejects.toThrow('400');
     }

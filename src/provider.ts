@@ -22,7 +22,7 @@ export interface Provider {
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
 export const isToolUse = (block: AssistantBlock): block is ToolUseBlock => block.type === 'tool_use';
 
-export type ApiKey = { name: string; value: string | undefined };
+export type ApiKey = { name: string; value: string };
 type StreamRequest = { url: string; body: unknown; key: ApiKey | undefined; authorize(key: string): Record<string, string>; signal: AbortSignal };
 
 const Failure = z.object({
@@ -32,7 +32,6 @@ const Failure = z.object({
   ]),
 });
 const NetworkError = z.object({ cause: z.object({ code: z.string() }) });
-const HEADER_SAFE = /^[\x21-\x7e]+$/;
 const BAD_KEY = /(incorrect|invalid) api key|api key (not valid|expired|not found)/i;
 
 export function parseJson(text: string): unknown {
@@ -43,12 +42,6 @@ export function parseJson(text: string): unknown {
   }
 }
 
-function usableKey({ name, value }: ApiKey): string {
-  if (value === undefined) throw new Error(`no API key: set ${name} in the daemon environment or in secrets.json`);
-  if (!HEADER_SAFE.test(value)) throw new Error(`the API key in ${name} contains characters that an HTTP header cannot carry`);
-  return value;
-}
-
 function failureFrom(host: string, key: ApiKey | undefined, status: number | undefined, message = '', retryAfter: string | null = null): Error {
   if (status === 401 || (status === 400 && BAD_KEY.test(message))) {
     return new Error(key ? `${host} rejected the API key in ${key.name}` : `${host} needs an API key: set apiKeyName in the provider config`);
@@ -56,7 +49,7 @@ function failureFrom(host: string, key: ApiKey | undefined, status: number | und
   const limited = `is limiting requests${retryAfter === null ? '' : `, retry after ${retryAfter}`}`;
   const failed = `failed ${status === undefined ? 'during its reply' : `with HTTP ${status}`}`;
   const text = `${host} ${status === 429 ? limited : failed}${message && `: ${message}`}`;
-  const clean = key?.value ? text.replaceAll(key.value, `[redacted:${key.name}]`) : text;
+  const clean = key ? text.replaceAll(key.value, `[redacted:${key.name}]`) : text;
   return status === 400 || status === 413 ? new RequestRejected(clean) : new Error(clean);
 }
 
@@ -81,7 +74,7 @@ function dataOf(line: string): string[] {
 
 export async function* streamJson<T>({ url, body, key, authorize, signal }: StreamRequest, schema: z.ZodType<T>): AsyncGenerator<T> {
   const { host } = new URL(url);
-  const headers = { 'content-type': 'application/json', ...(key && authorize(usableKey(key))) };
+  const headers = { 'content-type': 'application/json', ...(key && authorize(key.value)) };
   const lost = (problem: string) => (error: unknown): never => {
     signal.throwIfAborted();
     throw new Error(`${problem} ${host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`);
