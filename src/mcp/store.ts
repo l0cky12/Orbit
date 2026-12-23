@@ -5,11 +5,13 @@ import { MIN_SECRET_LENGTH } from '../secrets.js';
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+const MAX_SECRET_LENGTH = 8_000;
+
 export const isLoopback = (address: string | URL) => LOOPBACK.has(new URL(address).hostname);
 export const isPrivateUrl = (address: string | URL) => new URL(address).protocol === 'https:' || (new URL(address).protocol === 'http:' && isLoopback(address));
 
 export const ConnectorName = z.string().regex(/^[A-Za-z0-9-]{1,40}$/, 'must be 1 to 40 letters, digits or hyphens');
-export const SecretText = z.string().regex(/^[\x21-\x7e]+$/, 'must be one line without spaces').min(MIN_SECRET_LENGTH).max(8_000);
+export const SecretText = z.string().regex(/^[\x21-\x7e]+$/, 'must be one line without spaces').min(MIN_SECRET_LENGTH).max(MAX_SECRET_LENGTH);
 const EnvName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'must be the name of an environment variable');
 const HeaderName = z.string().regex(/^[A-Za-z0-9-]{1,100}$/, 'must be the name of a header');
 
@@ -18,7 +20,7 @@ const StdioServer = z.strictObject({
   command: z.string().min(1),
   args: z.array(z.string()).default([]),
   env: z.record(EnvName, z.string()).default({}),
-  secretEnv: z.record(EnvName, z.string().min(MIN_SECRET_LENGTH)).default({}),
+  secretEnv: z.record(EnvName, z.string().min(MIN_SECRET_LENGTH).max(MAX_SECRET_LENGTH)).default({}),
 });
 export type StdioServer = z.infer<typeof StdioServer>;
 
@@ -96,7 +98,9 @@ export function secretsOf({ server }: Pick<Connector, 'server'>): string[] {
 
 export function grantSecrets({ client, tokens }: Grant): string[] {
   const values = [client?.client_secret, client?.['registration_access_token'], tokens?.access_token, tokens?.refresh_token, tokens?.['id_token']];
-  return values.filter((value) => typeof value === 'string');
+  const secrets = values.filter((value) => typeof value === 'string');
+  if (secrets.some((secret) => secret.length > MAX_SECRET_LENGTH)) throw new Error(`the server gave a token of more than ${MAX_SECRET_LENGTH} characters`);
+  return secrets;
 }
 
 export class ConnectorStore {

@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream';
+import { runInNewContext } from 'node:vm';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -17,6 +18,8 @@ import type { Tool, ToolOutput } from './tools.js';
 const TOOL_NAME = /^mcp__([A-Za-z0-9-]+)__([A-Za-z0-9_-]+)$/;
 const MAX_TOOL_NAME = 128;
 const MAX_TOOL_PAGES = 100;
+const MAX_TOOL_LIST_LENGTH = 4 * 1024 * 1024;
+const RESULT_CHECK_MS = 1_000;
 const STDERR_QUIET_MS = 200;
 const NO_LONGER_SAFE = 'Not run: this tool now needs approval. Call it again to ask for it.';
 const Arguments = z.record(z.string(), z.unknown());
@@ -29,7 +32,6 @@ const CallResult = z.object({
 type OutputSchema = Record<string, unknown>;
 type Listing = { specs: ToolSpec[]; outputSchemas: Map<string, OutputSchema> };
 type Connection = { client: Client; listing: Promise<Listing> | null };
-type ResultCheck = (result: unknown) => string | null;
 
 export type ListedTool = { name: string; description: string; readOnly: boolean };
 
@@ -44,11 +46,12 @@ export type McpServer = {
 
 type Entry = { name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null };
 
-function compileCheck({ $async: _, ...schema }: OutputSchema): ResultCheck {
+function mismatchOf(result: unknown, { $async: _, ...schema }: OutputSchema): string | null {
   const ajv = new Ajv2020({ strict: false, validateSchema: false, allErrors: true, logger: false });
-  const validate = ajv.compile(schema);
-  return (result) => (validate(result) ? null : ajv.errorsText(validate.errors));
+  return ajv.validate(schema, result) ? null : ajv.errorsText();
 }
+
+const withinTime = <T>(work: () => T, timeout: number): T => runInNewContext('work()', { work }, { timeout }) as T;
 
 async function withOwnSignal<T>(source: AbortSignal, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   source.throwIfAborted();
@@ -167,14 +170,13 @@ export class McpServers {
   }
 
   async #call(entry: Entry, client: Client, tool: string, outputSchema: OutputSchema | undefined, input: z.infer<typeof Arguments>, signal: AbortSignal): Promise<ToolOutput> {
-    const mismatchIn = this.#resultCheck(entry.name, tool, outputSchema);
     const reply = CallResult.parse(
       await withOwnSignal(signal, (own) =>
         client.callTool({ name: tool, arguments: input }, undefined, { signal: own, timeout: entry.server.timeoutMs }),
       ),
     );
     if (reply.isError) return { status: 'error', output: this.#render(reply) };
-    const mismatch = mismatchIn(reply.structuredContent);
+    const mismatch = outputSchema ? this.#mismatch(entry.name, tool, outputSchema, reply.structuredContent) : null;
     if (mismatch !== null) return { status: 'error', output: this.#render(reply, `The tool ran, but its result does not match its output schema: ${mismatch}\n`) };
     return { status: 'ok', output: this.#render(reply) };
   }
@@ -196,13 +198,13 @@ export class McpServers {
     }
   }
 
-  #resultCheck(server: string, tool: string, schema: OutputSchema | undefined): ResultCheck {
+  #mismatch(server: string, tool: string, schema: OutputSchema, result: unknown): string | null {
     try {
-      if (schema) return compileCheck(schema);
+      return withinTime(() => mismatchOf(result, schema), RESULT_CHECK_MS);
     } catch (error) {
       this.#log.error('MCP tool has an output schema that cannot be used, so its result is not checked', { server, tool, error: errorMessage(error) });
+      return null;
     }
-    return () => null;
   }
 
   async #listServer({ name: serverName, server, closing }: Entry, client: Client): Promise<Listing> {
@@ -211,12 +213,16 @@ export class McpServers {
     const listed: ListedTool[] = [];
     let cursor: string | undefined;
     let pages = 0;
+    let length = 0;
+    const deadline = Date.now() + server.connectTimeoutMs;
     do {
       if (++pages > MAX_TOOL_PAGES) throw new Error(`the tool list has more than ${MAX_TOOL_PAGES} pages`);
       const params = cursor === undefined ? {} : { cursor };
       const page = await withOwnSignal(closing.signal, (signal) =>
-        client.request({ method: 'tools/list', params }, ListToolsResultSchema, { timeout: server.timeoutMs, signal }),
+        client.request({ method: 'tools/list', params }, ListToolsResultSchema, { timeout: Math.max(1, deadline - Date.now()), signal }),
       );
+      length += JSON.stringify(page).length;
+      if (length > MAX_TOOL_LIST_LENGTH) throw new Error(`the tool list is longer than ${MAX_TOOL_LIST_LENGTH} characters`);
       for (const tool of page.tools) {
         if (tool.outputSchema) outputSchemas.set(tool.name, tool.outputSchema);
         const name = `mcp__${serverName}__${tool.name}`;

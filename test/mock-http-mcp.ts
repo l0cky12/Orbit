@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { onFileFinished } from './helpers.js';
 
-type MockTool = { name: string; description: string; annotations?: Record<string, unknown> };
+type MockTool = { name: string; description: string; annotations?: Record<string, unknown>; outputSchema?: Record<string, unknown> };
 type Answer = { status: number; headers?: Record<string, string>; body?: unknown };
 type RpcRequest = { id?: number; method: string; params?: { name?: string } };
 
@@ -31,6 +31,9 @@ export class MockHttpMcp {
   givesRefreshTokens = true;
   tokenPath = '/token';
   tokenEcho = false;
+  tokenPadding = '';
+  endless = false;
+  structuredContent: unknown;
   sessions = true;
   down = false;
   silentOn: string | null = null;
@@ -46,7 +49,7 @@ export class MockHttpMcp {
   #refreshToken = '';
   readonly #grants = new Map<string, { challenge: string; redirect: string }>();
 
-  static async start(setup: Partial<Pick<MockHttpMcp, 'wanted' | 'client' | 'tokenLifetime' | 'tools' | 'givesRefreshTokens' | 'tokenEcho' | 'sessions' | 'silentOn'>> = {}): Promise<MockHttpMcp> {
+  static async start(setup: Partial<Pick<MockHttpMcp, 'wanted' | 'client' | 'tokenLifetime' | 'tools' | 'givesRefreshTokens' | 'tokenEcho' | 'tokenPadding' | 'endless' | 'structuredContent' | 'sessions' | 'silentOn'>> = {}): Promise<MockHttpMcp> {
     const mock = Object.assign(new MockHttpMcp(), setup);
     const server = createServer((incoming, response) => {
       if (mock.down) return void incoming.socket.destroy();
@@ -132,7 +135,7 @@ export class MockHttpMcp {
       const matches = grant?.challenge === s256(form.get('code_verifier') ?? '') && grant.redirect === form.get('redirect_uri');
       if (!matches) return { status: 400, body: { error: 'invalid_grant', error_description: `${form.get('code')} is not valid` } };
     }
-    this.#accessToken = secret('access');
+    this.#accessToken = secret('access') + this.tokenPadding;
     this.#refreshToken = secret('refresh');
     this.issued.push(this.#accessToken, this.#refreshToken);
     return { status: 200, body: { access_token: this.#accessToken, ...(this.givesRefreshTokens && { refresh_token: this.#refreshToken }), token_type: 'Bearer', expires_in: this.tokenLifetime } };
@@ -156,10 +159,11 @@ export class MockHttpMcp {
     if (request.method === 'initialize') return reply({ protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'mock-http', version: '1.0.0' } });
     if (this.sessions && incoming.headers['mcp-session-id'] !== this.#session) return { status: 404, body: { error: 'there is no such session' } };
     if (request.id === undefined) return { status: 202 };
-    if (request.method === 'tools/list') return reply({ tools: this.tools.map((tool) => ({ ...tool, inputSchema: { type: 'object' } })) });
+    if (request.method === 'tools/list') return reply({ tools: this.tools.map((tool) => ({ ...tool, inputSchema: { type: 'object' } })), ...(this.endless && { nextCursor: 'more' }) });
     const tool = request.params?.name ?? '';
     this.calls.push(tool);
     if (this.callStatus !== 200) return { status: this.callStatus, body: { error: 'not now' } };
-    return reply({ content: [{ type: 'text', text: tool === 'show_headers' ? JSON.stringify(incoming.headers) : `${tool} ran` }] });
+    const output = tool === 'show_headers' ? JSON.stringify(incoming.headers) : `${tool} ran`;
+    return reply({ content: [{ type: 'text', text: output }], structuredContent: this.structuredContent });
   }
 }

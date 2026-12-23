@@ -164,6 +164,14 @@ describe.concurrent('connecting', () => {
     expect(view).toMatchObject({ status: 'error', error: expect.stringContaining('did not finish connecting') });
   });
 
+  it('gives up on a server that never lists its tools', async ({ expect }) => {
+    const mock = await MockHttpMcp.start({ silentOn: 'tools/list' });
+    const { api } = await startInProcess(makeHome());
+    const started = Date.now();
+    expect(await add(api, { name: 'notes', server: { type: 'http', url: mock.url } })).toMatchObject({ status: 'error', toolCount: null });
+    expect(Date.now() - started).toBeLessThan(30_000);
+  });
+
   it('stops without waiting for a server that does not answer', async ({ expect }) => {
     const mock = await MockHttpMcp.start({ silentOn: 'notifications/initialized' });
     const { api, daemon } = await startInProcess(makeHome());
@@ -178,6 +186,24 @@ describe.concurrent('connecting', () => {
     const { api } = await startInProcess(makeHome());
     const view = await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
     expect(view).toMatchObject({ status: 'error', tools: [], error: expect.stringContaining(`more than ${MAX_RESPONSE_BYTES} bytes`) });
+  });
+
+  it('refuses a tool list that never ends', async ({ expect }) => {
+    const mock = await MockHttpMcp.start({ endless: true, tools: [{ name: 'read_note', description: 'x'.repeat(1024 * 1024) }] });
+    const { api } = await startInProcess(makeHome());
+    const view = await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    expect(view).toMatchObject({ status: 'error', error: expect.stringContaining('the tool list is longer than') });
+  });
+
+  it('skips an output schema that takes too long to check', async ({ expect }) => {
+    const outputSchema = { type: 'object', properties: { text: { type: 'string', pattern: '^(a+)+$' } } };
+    const mock = await MockHttpMcp.start({ tools: [{ name: 'read_note', description: 'Reads the note.', outputSchema }], structuredContent: { text: `${'a'.repeat(32)}!` } });
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    const session = await Session.create(api);
+    await session.send(call('mcp__notes__read_note', {}));
+    await session.approveAll();
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'read_note ran' }]);
   });
 
   it('connects saved connectors again when the daemon restarts, even after a crash', async ({ expect }) => {
@@ -563,6 +589,15 @@ describe.concurrent('secrets', () => {
       expect(text).not.toContain('grant_type');
       expect(text).not.toContain(mock.client?.secret);
     }
+  });
+
+  it('refuses a token that is too long, and does not show it', async ({ expect }) => {
+    const padding = 'x'.repeat(9_000);
+    const { api } = await startWithOAuth({ tokenPadding: padding });
+    const page = await (await fetch(await callbackOf(await login(api, 'notes')))).text();
+    const view = await settled(api, 'notes');
+    expect(view).toMatchObject({ status: 'needs_sign_in', login: { state: 'failed', error: expect.stringContaining('more than 8000 characters') } });
+    expect(page + JSON.stringify(view)).not.toContain(padding.slice(0, 100));
   });
 
   it('does not repeat a refused value in the error', async ({ expect }) => {
