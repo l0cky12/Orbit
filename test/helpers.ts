@@ -15,7 +15,7 @@ import type { AgentEvent } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
 import type { Provider } from '../src/provider.js';
 
-const root = dirname(dirname(fileURLToPath(import.meta.url)));
+export const root = dirname(dirname(fileURLToPath(import.meta.url)));
 export const everythingServer = join(root, 'node_modules/@modelcontextprotocol/server-everything/dist/index.js');
 
 const cleanups: Array<() => Promise<unknown>> = [];

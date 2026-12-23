@@ -55,12 +55,16 @@ export type CommandResult = {
   stdout: Captured;
   stderr: Captured;
 };
-export type Command = Sandbox & {
-  program: string;
+type Limits = { timeoutMs: number; captureBytes: number; signal: AbortSignal };
+export type Command = Sandbox & Limits & { program: string; args: string[] };
+type ProcessSpec = Limits & {
+  file: string;
   args: string[];
-  timeoutMs: number;
-  captureBytes: number;
-  signal: AbortSignal;
+  cwd: string;
+  env: Record<string, string | undefined>;
+  inputFd: 0 | 3;
+  feed(input: Writable): void;
+  onOutput?: (chunk: Buffer) => void;
 };
 
 function capture(stream: Readable, limit: number): () => Captured {
@@ -78,18 +82,33 @@ function capture(stream: Readable, limit: number): () => Captured {
 
 export async function runCommand(command: Command): Promise<CommandResult> {
   const options = sandboxOptions(command);
+  return runProcess({
+    file: 'bwrap',
+    args: ['--args', '3', '--', command.program, ...command.args],
+    cwd: '/',
+    env: { PATH: process.env.PATH, ...ownerEnv(command.home, 'command') },
+    inputFd: 3,
+    feed: (input) => void input.end(options),
+    timeoutMs: command.timeoutMs,
+    captureBytes: command.captureBytes,
+    signal: command.signal,
+  });
+}
+
+export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn('bwrap', ['--args', '3', '--', command.program, ...command.args], {
-      cwd: '/',
-      env: { PATH: process.env.PATH, ...ownerEnv(command.home, 'command') },
+    const child = spawn(spec.file, spec.args, {
+      cwd: spec.cwd,
+      env: spec.env,
       detached: true,
-      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+      stdio: spec.inputFd === 0 ? ['pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe', 'pipe'],
     });
-    const [, outputPipe, errorPipe, optionsPipe] = child.stdio as [null, Readable, Readable, Writable, undefined];
-    optionsPipe.on('error', () => {});
-    optionsPipe.end(options);
-    const stdout = capture(outputPipe, command.captureBytes);
-    const stderr = capture(errorPipe, command.captureBytes);
+    const [outputPipe, errorPipe, inputPipe] = [child.stdio[1], child.stdio[2], child.stdio[spec.inputFd]] as [Readable, Readable, Writable];
+    inputPipe.on('error', () => {});
+    spec.feed(inputPipe);
+    const stdout = capture(outputPipe, spec.captureBytes);
+    const stderr = capture(errorPipe, spec.captureBytes);
+    if (spec.onOutput) for (const pipe of [outputPipe, errorPipe]) pipe.on('data', spec.onOutput);
     const killAll = () => {
       if (child.pid !== undefined) kill(-child.pid);
     };
@@ -97,15 +116,15 @@ export async function runCommand(command: Command): Promise<CommandResult> {
     const timeout = setTimeout(() => {
       timedOut = true;
       killAll();
-    }, command.timeoutMs);
+    }, spec.timeoutMs);
     let pipeGrace: NodeJS.Timeout | undefined;
     const settle = () => {
       clearTimeout(timeout);
       clearTimeout(pipeGrace);
-      command.signal.removeEventListener('abort', killAll);
+      spec.signal.removeEventListener('abort', killAll);
     };
-    if (command.signal.aborted) killAll();
-    else command.signal.addEventListener('abort', killAll, { once: true });
+    if (spec.signal.aborted) killAll();
+    else spec.signal.addEventListener('abort', killAll, { once: true });
     child.on('error', (error) => {
       settle();
       reject(error);

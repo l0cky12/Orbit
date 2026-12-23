@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { RequestRejected, type AssistantBlock, type Message, type ModelReply, type ModelRequest, type Provider, type StopReason } from './provider.js';
+import { isToolUse, objectInput, RequestRejected, type AssistantBlock, type Message, type ModelReply, type ModelRequest, type Provider, type StopReason } from './provider.js';
 
 const MAX_OUTPUT_TOKENS = 64_000;
 const REJECTED_STATUSES: unknown[] = [400, 413];
@@ -24,7 +24,9 @@ function fromWire(content: Anthropic.ContentBlock[]): AssistantBlock[] {
   });
 }
 
-const toWire = (messages: Message[]) => messages as Anthropic.MessageParam[];
+const assistantBlock = (block: AssistantBlock) => (isToolUse(block) ? { type: block.type, id: block.id, name: block.name, input: objectInput(block) } : block);
+const toWire = (messages: Message[]) =>
+  messages.map((message) => (message.role === 'assistant' ? { ...message, content: message.content.map(assistantBlock) } : message)) as Anthropic.MessageParam[];
 
 export class AnthropicProvider implements Provider {
   readonly #client: Anthropic;

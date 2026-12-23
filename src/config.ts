@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
 import type { ApiKey } from './provider.js';
+import { ModelName } from './selection.js';
 
 const McpServerConfig = z.strictObject({
   command: z.string().min(1),
@@ -28,6 +29,7 @@ const ApiBase = z
 const compatible = { model: z.string().min(1), effort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional() };
 const hosted = <const Kind extends string>(kind: Kind, baseURL: string, apiKeyName: string) =>
   z.strictObject({ kind: z.literal(kind), ...compatible, baseURL: ApiBase.default(baseURL), apiKeyName: KeyName.default(apiKeyName) });
+const subscription = { model: ModelName.optional(), effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional() };
 
 const ConfigFile = z.strictObject({
   workspace: z.string().optional(),
@@ -51,6 +53,8 @@ const ConfigFile = z.strictObject({
         baseURL: ApiBase.default('https://generativelanguage.googleapis.com/v1beta'),
         apiKeyName: KeyName.default('GEMINI_API_KEY'),
       }),
+      z.strictObject({ kind: z.literal('claude-cli'), ...subscription }),
+      z.strictObject({ kind: z.literal('codex-cli'), ...subscription }),
       z.strictObject({ kind: z.literal('fake') }),
     ])
     .default({ kind: 'anthropic', model: 'claude-opus-5-6', effort: 'medium' }),
@@ -87,6 +91,7 @@ export function loadConfig(home: string): Config {
   mkdirSync(directory, { recursive: true });
   const config = { ...file, home: realpathSync(home), workspace: realpathSync(directory) };
   if (isInside(config.workspace, config.home)) throw new Error(`the workspace ${config.workspace} must not contain the daemon home ${config.home}`);
+  if (isInside(join(config.home, 'cli'), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${join(config.home, 'cli')}, which agentd empties when it starts`);
   return config;
 }
 

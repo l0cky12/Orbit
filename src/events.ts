@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Db } from './db.js';
 import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
 import type { Secrets } from './secrets.js';
+import type { Selection } from './selection.js';
 
 export type SessionOrigin = { kind: 'chat' } | { kind: 'cron'; jobId: string; scheduledFor: string };
 export type Decision = 'approve' | 'deny';
@@ -9,9 +10,9 @@ export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled'
 export type TurnStatus = 'completed' | 'failed' | 'cancelled';
 
 export type EventBody =
-  | { kind: 'session_created'; title: string; origin: SessionOrigin }
+  | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
   | { kind: 'segment_started'; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; memoryThrough: number }
-  | { kind: 'turn_started'; turnId: string; text: string; context: string; memoryThrough: number }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memoryThrough: number; selection?: Selection | undefined }
   | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; usage: Usage; model: string }
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }

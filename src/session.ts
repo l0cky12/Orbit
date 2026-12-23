@@ -1,6 +1,7 @@
 import { cut } from './output.js';
 import type { AgentEvent, Decision, SessionOrigin, TurnStatus } from './events.js';
-import type { AssistantBlock, Message, ToolSpec, UserBlock } from './provider.js';
+import { isToolUse, type AssistantBlock, type Message, type ToolSpec, type UserBlock } from './provider.js';
+import type { Selection } from './selection.js';
 
 type Approval = { decision: Decision; note: string };
 export type Call = {
@@ -13,12 +14,13 @@ export type Call = {
   started: boolean;
   finished: boolean;
 };
-export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number };
+export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
   title: string;
   origin: SessionOrigin;
+  selection: Selection | null;
   turn: Turn | null;
   lastTurn: LastTurn | null;
   segmentTools: string[] | null;
@@ -37,7 +39,7 @@ export type Step =
   | { kind: 'record_interruption'; call: Call };
 
 export function fold(events: AgentEvent[]): SessionState {
-  const state: SessionState = { title: '', origin: { kind: 'chat' }, turn: null, lastTurn: null, segmentTools: null, contextTokens: 0, memoryThrough: 0 };
+  const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, contextTokens: 0, memoryThrough: 0 };
   const call = (callId: string) => {
     const found = state.turn?.calls.find((candidate) => candidate.callId === callId);
     if (!found) throw new Error(`event log refers to unknown call ${callId}`);
@@ -49,6 +51,7 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'session_created':
         state.title = event.title;
         state.origin = event.origin;
+        state.selection = event.selection ?? null;
         break;
       case 'segment_started':
         state.segmentTools = event.tools.map((tool) => tool.name);
@@ -56,7 +59,7 @@ export function fold(events: AgentEvent[]): SessionState {
         state.memoryThrough = event.memoryThrough;
         break;
       case 'turn_started':
-        state.turn = { turnId: event.turnId, calls: [], modelCalls: 0, precededBy: previousSeq };
+        state.turn = { turnId: event.turnId, calls: [], modelCalls: 0, precededBy: previousSeq, selection: event.selection ?? state.selection };
         state.memoryThrough = event.memoryThrough;
         break;
       case 'assistant_message':
@@ -123,6 +126,18 @@ export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: nu
   return { kind: 'call_model' };
 }
 
+const isSameModel = (one?: Selection, other?: Selection) => one?.provider === other?.provider && one?.model === other?.model;
+
+function withoutForeignThinking(events: AgentEvent[]): AgentEvent[] {
+  const created = events.find((event) => event.kind === 'session_created');
+  const chosen = new Map(events.flatMap((event) => (event.kind === 'turn_started' ? [[event.turnId, event.selection ?? created?.selection] as const] : [])));
+  const current = [...chosen.values()].at(-1);
+  return events.map((event) => {
+    if (event.kind !== 'assistant_message' || isSameModel(chosen.get(event.turnId), current)) return event;
+    return { ...event, content: event.content.filter((block) => block.type === 'text' || isToolUse(block)) };
+  });
+}
+
 const TURN_STOPPED = 'The user stopped this turn before it finished. Do not continue it unless they ask.';
 
 export function buildConversation(events: AgentEvent[], through = Infinity): { system: string; tools: ToolSpec[]; messages: Message[] } {
@@ -136,7 +151,7 @@ export function buildConversation(events: AgentEvent[], through = Infinity): { s
   };
   const { summary } = segment;
   if (summary) pushUser({ type: 'text', text: `Summary of the conversation so far:\n${summary.text}` });
-  for (const event of events) {
+  for (const event of withoutForeignThinking(events)) {
     if (event.seq <= (summary?.through ?? 0) || event.seq > through) continue;
     if (event.kind === 'turn_started') pushUser({ type: 'text', text: `<context>\n${event.context}\n</context>\n\n${event.text}` });
     if (event.kind === 'assistant_message' && event.content.length > 0) messages.push({ role: 'assistant', content: event.content });

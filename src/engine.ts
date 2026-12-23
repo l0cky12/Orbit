@@ -6,7 +6,8 @@ import { renderMemories, type MemoryStore } from './memory.js';
 import { renderText } from './output.js';
 import { isToolUse, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
 import type { Secrets } from './secrets.js';
-import { awaitingApproval, buildConversation, fold, nextStep, shortTranscript, type Call, type LastTurn, type SessionState, type Step } from './session.js';
+import type { Selection } from './selection.js';
+import { awaitingApproval, buildConversation, fold, nextStep, shortTranscript, type Call, type LastTurn, type SessionState, type Step, type Turn } from './session.js';
 import type { ToolOutput, ToolRegistry } from './tools.js';
 
 export type Limits = { maxModelCallsPerTurn: number; compactAtTokens: number; outputLimitBytes: number };
@@ -15,6 +16,7 @@ export type SessionView = {
   id: string;
   title: string;
   origin: SessionOrigin;
+  selection: Selection | null;
   status: 'idle' | 'running' | 'waiting_approval';
   lastTurn: LastTurn | null;
   lastSeq: number;
@@ -24,6 +26,7 @@ export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session';
 export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call';
 export type StopResult = 'stopped' | 'not_running';
 
+type ProviderChoice = { resolve(selection: Selection | null): Provider };
 type Run = { controller: AbortController; done: Promise<void> };
 
 const INTERRUPTED = 'The daemon stopped while this was running, so it may or may not have taken effect. It was not run again. Check the current state before you retry.';
@@ -76,18 +79,18 @@ export class Engine {
   readonly #tools: ToolRegistry;
   readonly #memory: MemoryStore;
   readonly #secrets: Secrets;
-  readonly #provider: Provider;
+  readonly #providers: ProviderChoice;
   readonly #limits: Limits;
   readonly #logger: Logger;
   readonly #running = new Map<string, Run>();
   #shuttingDown = false;
 
-  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; secrets: Secrets; provider: Provider; limits: Limits; logger: Logger }) {
+  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; secrets: Secrets; providers: ProviderChoice; limits: Limits; logger: Logger }) {
     this.#log = deps.log;
     this.#tools = deps.tools;
     this.#memory = deps.memory;
     this.#secrets = deps.secrets;
-    this.#provider = deps.provider;
+    this.#providers = deps.providers;
     this.#limits = deps.limits;
     this.#logger = deps.logger;
   }
@@ -127,13 +130,13 @@ export class Engine {
     return result;
   }
 
-  createSession(title: string, origin: SessionOrigin = { kind: 'chat' }): string {
+  createSession(title: string, origin: SessionOrigin = { kind: 'chat' }, selection?: Selection): string {
     const sessionId = randomUUID();
-    this.#log.append(sessionId, [{ kind: 'session_created', title, origin }]);
+    this.#log.append(sessionId, [{ kind: 'session_created', title, origin, selection }]);
     return sessionId;
   }
 
-  post(sessionId: string, text: string, turnId: string = randomUUID()): PostResult {
+  post(sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection): PostResult {
     const result = this.#log.transaction((): PostResult => {
       const events = this.#log.read(sessionId);
       if (events.length === 0) return 'unknown_session';
@@ -142,7 +145,7 @@ export class Engine {
       if (state.turn) return 'busy';
       const added = state.segmentTools ? this.#memory.list(state.memoryThrough) : [];
       const context = [`Current time: ${new Date().toString()}`, ...(added.length > 0 ? [`Facts saved since this conversation started:\n${renderMemories(added)}`] : [])].join('\n');
-      this.#log.append(sessionId, [{ kind: 'turn_started', turnId, text, context, memoryThrough: added.at(-1)?.id ?? state.memoryThrough }]);
+      this.#log.append(sessionId, [{ kind: 'turn_started', turnId, text, context, memoryThrough: added.at(-1)?.id ?? state.memoryThrough, selection }]);
       return 'started';
     });
     if (result === 'started') this.#kick(sessionId);
@@ -174,6 +177,7 @@ export class Engine {
       id: sessionId,
       title: state.title,
       origin: state.origin,
+      selection: state.selection,
       status: step === 'idle' ? 'idle' : step === 'wait_for_approval' ? 'waiting_approval' : 'running',
       lastTurn: state.lastTurn,
       lastSeq: last.seq,
@@ -202,7 +206,7 @@ export class Engine {
         const state = fold(events);
         const step = this.#nextStep(state);
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;
-        const bodies = await this.#perform(sessionId, state.turn.turnId, events, step, signal);
+        const bodies = await this.#perform(sessionId, state.turn, events, step, signal);
         if (!signal.aborted) this.#log.append(sessionId, bodies);
       }
     } catch (error) {
@@ -212,13 +216,13 @@ export class Engine {
     if (signal.aborted) this.#kick(sessionId);
   }
 
-  async #perform(sessionId: string, turnId: string, events: AgentEvent[], step: Exclude<Step, { kind: 'idle' | 'wait_for_approval' }>, signal: AbortSignal): Promise<EventBody[]> {
+  async #perform(sessionId: string, { turnId, selection }: Turn, events: AgentEvent[], step: Exclude<Step, { kind: 'idle' | 'wait_for_approval' }>, signal: AbortSignal): Promise<EventBody[]> {
     switch (step.kind) {
       case 'start_segment':
-        return this.#withModel(turnId, signal, () => this.#startSegment(events, step.summarizeThrough, signal));
+        return this.#withModel(turnId, signal, () => this.#startSegment(events, selection, step.summarizeThrough, signal));
       case 'call_model':
         return this.#withModel(turnId, signal, async () => {
-          const reply = await this.#provider.complete({ ...buildConversation(events), allowTools: true }, signal);
+          const reply = await this.#providers.resolve(selection).complete({ ...buildConversation(events), allowTools: true }, signal);
           return this.#recordReply(events, turnId, reply);
         });
       case 'stop_at_limit':
@@ -245,8 +249,8 @@ export class Engine {
     }
   }
 
-  async #startSegment(events: AgentEvent[], summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
-    const summary = summarizeThrough === null ? null : { text: await this.#summarize(events, summarizeThrough, signal), through: summarizeThrough };
+  async #startSegment(events: AgentEvent[], selection: Selection | null, summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
+    const summary = summarizeThrough === null ? null : { text: await this.#summarize(this.#providers.resolve(selection), events, summarizeThrough, signal), through: summarizeThrough };
     const tools = await this.#tools.specs();
     const memories = this.#memory.list();
     return [
@@ -260,13 +264,13 @@ export class Engine {
     ];
   }
 
-  async #summarize(events: AgentEvent[], through: number, signal: AbortSignal): Promise<string> {
+  async #summarize(provider: Provider, events: AgentEvent[], through: number, signal: AbortSignal): Promise<string> {
     const conversation = buildConversation(events, through);
     const ask = (messages: Message[], text: string) => {
       const last = messages.at(-1);
       const request = { type: 'text' as const, text };
       const asked: Message[] = last?.role === 'user' ? [...messages.slice(0, -1), { role: 'user', content: [...last.content, request] }] : [...messages, { role: 'user', content: [request] }];
-      return this.#provider.complete({ ...conversation, messages: asked, allowTools: false }, signal);
+      return provider.complete({ ...conversation, messages: asked, allowTools: false }, signal);
     };
     const askShortened = (limitBytes: number): Promise<ModelReply> =>
       ask([], `A shortened transcript of the conversation:\n${shortTranscript(conversation.messages, limitBytes)}\n\n${SUMMARIZE}`).catch((error: unknown) => {
