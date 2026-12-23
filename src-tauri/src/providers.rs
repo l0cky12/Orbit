@@ -1,0 +1,114 @@
+use serde::{Deserialize, Deserializer, Serialize};
+
+/// The command line tools that agentd can sign in to and choose for one turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Cli {
+    ClaudeCli,
+    CodexCli,
+}
+
+impl Cli {
+    pub(crate) fn login_path(self) -> &'static str {
+        match self {
+            Self::ClaudeCli => "/v1/providers/claude-cli/login",
+            Self::CodexCli => "/v1/providers/codex-cli/login",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+    ExtraHigh,
+    Max,
+}
+
+/// agentd can drop a level that comes without its model, so the model is required.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    pub provider: Cli,
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<Effort>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LoginMethod {
+    Browser,
+    Device,
+}
+
+/// Only the fields named here reach the WebView, whatever else agentd answers.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Overview {
+    configured: Configured,
+    cli: Vec<CliStatus>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Configured {
+    provider: String,
+    model: Option<String>,
+    effort: Option<Effort>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CliStatus {
+    provider: Cli,
+    name: String,
+    path: Option<String>,
+    version: Option<String>,
+    signed_in: Option<bool>,
+    models: Vec<Model>,
+    login: Option<Login>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Model {
+    id: String,
+    name: String,
+    efforts: Vec<Effort>,
+    default_effort: Option<Effort>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum LoginState {
+    Pending,
+    Completed,
+    Failed,
+    Cancelled,
+    TimedOut,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Login {
+    state: LoginState,
+    method: LoginMethod,
+    #[serde(deserialize_with = "https_only")]
+    url: Option<String>,
+    code: Option<String>,
+    accepts_code: bool,
+    error: Option<String>,
+    started_at: String,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct LoginAnswer {
+    pub login: Option<Login>,
+}
+
+/// The app opens this link in the browser of the user, so a link that is not https never leaves the shell.
+fn https_only<'de, D: Deserializer<'de>>(source: D) -> Result<Option<String>, D::Error> {
+    let link = Option::<String>::deserialize(source)?;
+    Ok(link.filter(|link| url::Url::parse(link).is_ok_and(|url| url.scheme() == "https")))
+}

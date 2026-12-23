@@ -1,0 +1,219 @@
+use std::{
+    fs,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use orbit_desktop::{
+    agentd::{ApiError, Client, Link, supervise},
+    providers::{Cli, LoginMethod, Selection},
+    store::Sessions,
+};
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::watch,
+    time::timeout,
+};
+
+const TOKEN: &str = "the-token-of-agentd";
+
+#[derive(Clone, Debug, PartialEq)]
+struct Request {
+    line: String,
+    authorization: String,
+    body: Value,
+}
+
+/// Stands in for agentd: it records each request, and gives the answer of the route.
+struct Daemon {
+    client: Client,
+    requests: Arc<Mutex<Vec<Request>>>,
+    _home: tempfile::TempDir,
+    _quit: watch::Sender<bool>,
+}
+
+impl Daemon {
+    async fn answering(answer: impl Fn(&str) -> (u16, Value) + Send + Sync + 'static) -> Self {
+        let home = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = json!({ "url": format!("http://{}", listener.local_addr().unwrap()) });
+        fs::write(home.path().join("endpoint.json"), endpoint.to_string()).unwrap();
+        fs::write(home.path().join("token"), TOKEN).unwrap();
+
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let (request, stream) = read(stream).await;
+                let (status, body) = match request.line.as_str() {
+                    "GET /v1/health" => (200, json!({})),
+                    line => answer(line),
+                };
+                if request.line != "GET /v1/health" {
+                    seen.lock().unwrap().push(request);
+                }
+                write(stream, status, &body.to_string()).await;
+            }
+        });
+
+        let (link, mut linked) = watch::channel(Link::Connecting);
+        let (quit, quitting) = watch::channel(false);
+        tokio::spawn(supervise(home.path().to_owned(), None, home.path().join("log"), link, quitting));
+        timeout(Duration::from_secs(20), linked.wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
+        let client = Client::new(linked, Sessions::open(home.path().join("sessions.json")).unwrap());
+        Self { client, requests, _home: home, _quit: quit }
+    }
+
+    fn asked(&self) -> Vec<(String, Value)> {
+        self.requests.lock().unwrap().iter().map(|request| (request.line.clone(), request.body.clone())).collect()
+    }
+}
+
+async fn read(mut stream: TcpStream) -> (Request, TcpStream) {
+    let mut bytes = Vec::new();
+    loop {
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let header = |name: &str| {
+                head.lines()
+                    .filter_map(|line| line.split_once(": "))
+                    .find(|(found, _)| found.eq_ignore_ascii_case(name))
+                    .map(|(_, value)| value.to_owned())
+            };
+            let length = header("content-length").map_or(0, |length| length.parse().unwrap());
+            if body.len() >= length {
+                let line = head.lines().next().unwrap().trim_end_matches(" HTTP/1.1").to_owned();
+                let request = Request {
+                    line,
+                    authorization: header("authorization").unwrap_or_default(),
+                    body: serde_json::from_str(body).unwrap_or_default(),
+                };
+                return (request, stream);
+            }
+        }
+        let mut chunk = [0; 4096];
+        let count = stream.read(&mut chunk).await.unwrap();
+        assert_ne!(count, 0, "the request ended early");
+        bytes.extend_from_slice(&chunk[..count]);
+    }
+}
+
+async fn write(mut stream: TcpStream, status: u16, body: &str) {
+    let head = format!(
+        "HTTP/1.1 {status} Answer\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(head.as_bytes()).await.unwrap();
+    stream.write_all(body.as_bytes()).await.unwrap();
+}
+
+fn login(url: &str) -> Value {
+    json!({ "state": "pending", "method": "browser", "url": url, "code": null, "acceptsCode": true, "error": null, "startedAt": "2026-12-23T10:00:00.000Z" })
+}
+
+fn claude(login: &Value) -> Value {
+    json!({
+        "provider": "claude-cli", "name": "Claude Code", "path": "/usr/bin/claude", "version": "2.1.0", "signedIn": null,
+        "models": [{ "id": "opus", "name": "Opus", "efforts": ["low", "extra_high"], "defaultEffort": null }], "login": login,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_overview_keeps_what_is_unknown() {
+    let sent = json!({ "configured": { "provider": "fake" }, "cli": [claude(&Value::Null)] });
+    let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
+    let overview = serde_json::to_value(daemon.client.providers().await.unwrap()).unwrap();
+    assert_eq!(overview, json!({ "configured": { "provider": "fake", "model": null, "effort": null }, "cli": [claude(&Value::Null)] }));
+    assert_eq!(daemon.asked(), [("GET /v1/providers".to_owned(), Value::Null)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_step_of_a_sign_in_reaches_its_endpoint() {
+    let daemon = Daemon::answering(|_| (200, json!({ "login": login("https://claude.com/oauth") }))).await;
+    let client = &daemon.client;
+    let started = client.start_login(Cli::CodexCli, LoginMethod::Device).await.unwrap();
+    client.login(Cli::ClaudeCli).await.unwrap();
+    client.submit_login_code(Cli::ClaudeCli, "a#b").await.unwrap();
+    client.cancel_login(Cli::ClaudeCli).await.unwrap();
+    assert_eq!(serde_json::to_value(started).unwrap(), login("https://claude.com/oauth"));
+    assert_eq!(
+        daemon.asked(),
+        [
+            ("POST /v1/providers/codex-cli/login".to_owned(), json!({ "method": "device" })),
+            ("GET /v1/providers/claude-cli/login".to_owned(), Value::Null),
+            ("POST /v1/providers/claude-cli/login/code".to_owned(), json!({ "code": "a#b" })),
+            ("POST /v1/providers/claude-cli/login/cancel".to_owned(), json!({})),
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_carries_the_model_and_the_effort_of_its_turn() {
+    let daemon = Daemon::answering(|_| (200, json!({ "id": "session-1" }))).await;
+    let selection: Selection =
+        serde_json::from_value(json!({ "provider": "codex-cli", "model": "gpt-6", "effort": "extra_high" })).unwrap();
+    daemon.client.send("pip", "Pip", "turn-1", "hello", Some(&selection)).await.unwrap();
+    daemon.client.send("pip", "Pip", "turn-2", "again", None).await.unwrap();
+    let messages: Vec<Value> = daemon.asked().into_iter().filter(|(line, _)| line.ends_with("/messages")).map(|(_, body)| body).collect();
+    assert_eq!(
+        messages,
+        [
+            json!({ "text": "hello", "turnId": "turn-1", "selection": { "provider": "codex-cli", "model": "gpt-6", "effort": "extra_high" } }),
+            json!({ "text": "again", "turnId": "turn-2" }),
+        ]
+    );
+}
+
+#[test]
+fn a_choice_that_agentd_would_misread_is_refused_at_the_bridge() {
+    let refused = [
+        json!({ "provider": "anthropic", "model": "claude-opus-5-6" }),
+        json!({ "provider": "../sessions", "model": "opus" }),
+        json!({ "provider": "claude-cli", "model": "opus", "effort": "xhigh" }),
+        json!({ "provider": "claude-cli", "effort": "high" }),
+        json!({ "provider": "claude-cli", "model": "opus", "token": "x" }),
+    ];
+    for selection in refused {
+        assert!(serde_json::from_value::<Selection>(selection.clone()).is_err(), "{selection}");
+    }
+    assert!(serde_json::from_value::<Cli>(json!("openai")).is_err());
+    assert!(serde_json::from_value::<LoginMethod>(json!("password")).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_token_goes_to_agentd_and_never_to_the_web_view() {
+    let daemon = Daemon::answering(|line| {
+        let mut login = login("https://claude.com/oauth");
+        login["token"] = json!(TOKEN);
+        let mut claude = claude(&login);
+        claude["token"] = json!(TOKEN);
+        match line {
+            "GET /v1/providers" => (200, json!({ "configured": { "provider": "fake", "apiKey": TOKEN }, "cli": [claude], "token": TOKEN })),
+            _ => (200, json!({ "login": login, "token": TOKEN })),
+        }
+    })
+    .await;
+    let overview = serde_json::to_string(&daemon.client.providers().await.unwrap()).unwrap();
+    let login = serde_json::to_string(&daemon.client.login(Cli::ClaudeCli).await.unwrap()).unwrap();
+    assert!(!overview.contains(TOKEN), "{overview}");
+    assert!(!login.contains(TOKEN), "{login}");
+    assert!(daemon.requests.lock().unwrap().iter().all(|request| request.authorization == format!("Bearer {TOKEN}")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_link_that_is_not_https_never_reaches_the_app() {
+    for link in ["http://claude.com/oauth", "file:///etc/passwd", "javascript:alert(1)", "not a link"] {
+        let daemon = Daemon::answering(move |_| (200, json!({ "login": login(link) }))).await;
+        let shown = serde_json::to_value(daemon.client.login(Cli::ClaudeCli).await.unwrap()).unwrap();
+        assert_eq!(shown["url"], Value::Null, "{link}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_sign_in_step_says_why() {
+    let daemon = Daemon::answering(|_| (409, json!({ "error": "no sign-in waits for a code" }))).await;
+    let refusal = daemon.client.submit_login_code(Cli::ClaudeCli, "a#b").await;
+    assert!(matches!(refusal, Err(ApiError::Busy(reason)) if reason == "no sign-in waits for a code"));
+}
