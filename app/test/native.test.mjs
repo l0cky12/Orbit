@@ -12,7 +12,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { addEvents, emptyChat } = await vite.ssrLoadModule("/src/native/events.ts");
-const { createNative, roster } = await vite.ssrLoadModule("/src/native/core.ts");
+const { createNative, roster, withoutMessage } = await vite.ssrLoadModule("/src/native/core.ts");
 
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
 const started = (seq, text, minute = 0) => ({ seq, at: at(minute), kind: "turn_started", turnId: `turn-${seq}`, text });
@@ -272,6 +272,29 @@ test("a message whose turn began is not given back after another one was sent", 
   lose(new Error("no answer"));
   await settled();
   assert.deepEqual(refused, []);
+});
+
+test("two refused messages keep their own turn ids", async () => {
+  const { core, bot, calls, refused, arrived, update, events } = await openCore({ sendMessage: () => Promise.reject(new Error("no answer")) });
+  update({ kind: "opening", lastSeq: 0 });
+  const send = async (text) => {
+    core.send({ botId: bot, text });
+    await settled();
+    return calls.at(-1)[1].turnId;
+  };
+  const first = await send("First");
+  const second = await send("Second");
+  assert.equal(refused.length, 2);
+  events({ ...started(2, "First"), turnId: first }, ended(3));
+  assert.deepEqual(arrived, [{ botId: bot, text: "First" }]);
+  assert.equal(await send("Second"), second);
+});
+
+test("a message that began leaves the draft, and other words stay", () => {
+  assert.equal(withoutMessage("Yes ", "Yes"), "");
+  assert.equal(withoutMessage("Yes\nand then ", "Yes"), "and then ");
+  assert.equal(withoutMessage("Second\nYes", "Yes"), "Second");
+  assert.equal(withoutMessage("Yes please", "Yes"), "Yes please");
 });
 
 test("a refused reply comes back with the message it replies to", async () => {

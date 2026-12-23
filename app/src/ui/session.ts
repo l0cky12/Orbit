@@ -7,7 +7,7 @@ import { object } from "../lib/parse";
 import { nowhere, openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
-import { createNative, type News } from "../native/core";
+import { createNative, type News, withoutMessage } from "../native/core";
 import { openShellStorage } from "../native/documents";
 import { announce, toast } from "./overlay-state";
 import { params } from "./params";
@@ -70,9 +70,10 @@ export const native = isNative
       onArrived({ botId, text, replyTo }) {
         const { drafts, replyTo: current } = view.get();
         const draft = drafts[botId] ?? "";
-        if (draft !== text && !draft.startsWith(`${text}\n`)) return;
+        const rest = withoutMessage(draft, text);
+        if (rest === draft) return;
         view.set({
-          drafts: { ...drafts, [botId]: draft.slice(text.length + 1) },
+          drafts: { ...drafts, [botId]: rest },
           ...(replyTo && replyTo === current && { replyTo: null }),
         });
       },

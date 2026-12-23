@@ -88,10 +88,14 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
   return null;
 }
 
+/* A returned message sits on lines of its own in the draft, next to whatever else was typed. */
+export const withoutMessage = (draft: string, text: string): string =>
+  draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
+
 export function createNative({ shell, saved, onRefused, onArrived, onTrouble, onNews }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const undelivered = new Set<string>();
-  const refused = new Map<string, { readonly message: Outgoing; readonly text: string; readonly turnId: string }>();
+  const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
   const listeners = new Set<() => void>();
   let viewing = "";
   let offline: Conversation | null = null;
@@ -136,11 +140,11 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     });
   }
 
-  function arrived(botId: string, turnId: string) {
+  function arrived(turnId: string) {
     undelivered.delete(turnId);
-    const given = refused.get(botId);
-    if (given?.turnId !== turnId) return;
-    refused.delete(botId);
+    const given = refused.get(turnId);
+    if (!given) return;
+    refused.delete(turnId);
     onArrived(given.message);
   }
 
@@ -157,7 +161,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         link.deciding.clear();
         break;
       case "events": {
-        for (const event of update.events) if (event.kind === "turn_started") arrived(botId, event.turnId);
+        for (const event of update.events) if (event.kind === "turn_started") arrived(event.turnId);
         link.chat = addEvents(link.chat, update.events);
         const { history } = link;
         if (history) {
@@ -219,16 +223,16 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       const quoted = mock.inspect().conversations[botId]?.find((item) => item.id === replyTo);
       const line = quoted && firstLine(quoted);
       const full = line ? withQuote(md, line) : md;
-      const before = refused.get(botId);
-      const turnId = before?.text === full ? before.turnId : crypto.randomUUID();
-      refused.delete(botId);
+      const again = [...refused].find(([, given]) => given.message.botId === botId && given.full === full);
+      const turnId = again?.[0] ?? crypto.randomUUID();
+      refused.delete(turnId);
       undelivered.add(turnId);
       shell.sendMessage({ botId, botName: bot.name, text: full, turnId }).then(
         () => void undelivered.delete(turnId),
         (error: unknown) => {
           if (!undelivered.delete(turnId)) return;
           const message = { botId, text: md, ...(replyTo && { replyTo }) };
-          refused.set(botId, { message, text: full, turnId });
+          refused.set(turnId, { message, full });
           onRefused(message, error);
         },
       );
@@ -259,7 +263,6 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     },
     deleteBot(botId) {
       links.delete(botId);
-      refused.delete(botId);
       mock.deleteBot(botId);
       shell.forgetBot(botId).catch(onTrouble);
     },

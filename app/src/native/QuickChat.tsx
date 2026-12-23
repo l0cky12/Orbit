@@ -77,6 +77,7 @@ function Palette({ bot }: BotProps) {
   const bots = useBots();
   const talking = useTalking();
   const draft = useView((v) => v.drafts[bot.id] ?? "");
+  const line = draft.replaceAll("\n", " ");
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!draft.trim()) return;
@@ -102,8 +103,8 @@ function Palette({ bot }: BotProps) {
           aria-activedescendant={talking ? undefined : `quick-${bot.id}`}
           autoComplete="off"
           placeholder={`Ask ${bot.name}`}
-          value={draft.replaceAll("\n", " ")}
-          onChange={({ target }) => writeMessage(bot.id, target.value)}
+          value={line}
+          onChange={({ target: { value } }) => writeMessage(bot.id, value.startsWith(line) ? draft + value.slice(line.length) : value)}
           onKeyDown={onKeyDown}
         />
       </form>
