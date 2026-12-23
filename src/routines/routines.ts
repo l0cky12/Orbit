@@ -35,6 +35,7 @@ export class Routines {
   readonly #engine: Engine;
   readonly #secrets: Secrets;
   readonly #logger: Logger;
+  readonly #removing = new Set<string>();
 
   constructor(deps: { db: Db; engine: Engine; secrets: Secrets; logger: Logger }) {
     this.#db = deps.db;
@@ -83,11 +84,17 @@ export class Routines {
   }
 
   async remove(id: string): Promise<boolean> {
-    for (let run = this.#activeRun(id); run; run = this.#activeRun(id)) await this.#engine.stopTurn(run.sessionId, run.id);
-    return this.#db.transaction(() => {
-      this.#db.prepare('DELETE FROM routine_runs WHERE routine_id = ?').run(id);
-      return this.#db.prepare('DELETE FROM routines WHERE id = ?').run(id).changes > 0;
-    })();
+    this.#removing.add(id);
+    try {
+      const run = this.#activeRun(id);
+      if (run) await this.#engine.stopTurn(run.sessionId, run.id);
+      return this.#db.transaction(() => {
+        this.#db.prepare('DELETE FROM routine_runs WHERE routine_id = ?').run(id);
+        return this.#db.prepare('DELETE FROM routines WHERE id = ?').run(id).changes > 0;
+      })();
+    } finally {
+      this.#removing.delete(id);
+    }
   }
 
   runs(id: string): RoutineRun[] {
@@ -98,7 +105,7 @@ export class Routines {
   runNow(id: string, now = new Date()): RoutineRun | 'active' | null {
     const routine = this.#stored(id);
     if (!routine) return null;
-    if (this.#activeRun(id)) return 'active';
+    if (this.#isBusy(id)) return 'active';
     const run = this.#db.transaction(() => this.#start(routine, { trigger: 'manual', scheduledFor: null }, now)).immediate();
     return { ...run, outcome: 'running', reason: '' };
   }
@@ -116,7 +123,7 @@ export class Routines {
 
   #fire(routine: Routine, nextRunAt: string, now: Date): void {
     const { due, next } = slotsAt(routine.schedule, nextRunAt, now);
-    if (this.#activeRun(routine.id)) this.#logger.info('routine skipped a slot, because its last run is still active', { routineId: routine.id, scheduledFor: due });
+    if (this.#isBusy(routine.id)) this.#logger.info('routine skipped a slot, because its last run is still active', { routineId: routine.id, scheduledFor: due });
     else this.#start(routine, { trigger: 'schedule', scheduledFor: due }, now);
     this.#db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(next, routine.id);
   }
@@ -141,6 +148,10 @@ export class Routines {
     const { redact } = this.#secrets;
     const shown = schedule.kind === 'cron' ? { ...schedule, expression: redact(schedule.expression), timezone: redact(schedule.timezone) } : schedule;
     return { ...rest, title: redact(title), prompt: redact(prompt), schedule: shown };
+  }
+
+  #isBusy(id: string): boolean {
+    return this.#removing.has(id) || this.#activeRun(id) !== undefined;
   }
 
   #activeRun(id: string): RunRow | undefined {

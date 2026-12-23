@@ -196,23 +196,21 @@ describe('the routine clock', () => {
     expect(engine.pendingApprovals()).toEqual([]);
   });
 
-  it('also stops a run that starts while the routine is being deleted', async ({ expect }) => {
-    const { engine, routines, latest } = makeClockRig();
-    const routine = routines.create({ ...brief, prompt: WRITE });
-    routines.runNow(routine.id);
+  it('starts no run while the routine is being deleted', async ({ expect }) => {
+    const { engine, routines, latest, slots } = makeClockRig();
+    const routine = routines.create({ ...brief, prompt: WRITE }, at('10:02:00'));
+    routines.tick(at('10:05:00'));
     await latest(routine, 'waiting_approval');
     const { stopTurn } = engine;
-    const stopped: string[] = [];
     engine.stopTurn = async (sessionId, turnId) => {
       const result = await stopTurn.call(engine, sessionId, turnId);
-      if (stopped.push(sessionId) === 1) {
-        routines.runNow(routine.id);
-        await latest(routine, 'waiting_approval');
-      }
+      routines.tick(at('10:10:00'));
+      expect(routines.runNow(routine.id)).toBe('active');
+      expect(slots(routine)).toEqual(['2030-01-01T10:05:00.000Z']);
       return result;
     };
     expect(await routines.remove(routine.id)).toBe(true);
-    expect(stopped.map((id) => engine.view(id)?.lastTurn?.status)).toEqual(['cancelled', 'cancelled']);
+    expect(routines.get(routine.id)).toBeNull();
     expect(engine.pendingApprovals()).toEqual([]);
   });
 });
