@@ -1,0 +1,47 @@
+import { useEffect } from "react";
+import { createPortal } from "react-dom";
+import { useStore } from "../../lib/store";
+import { closeMenus, menuOpen, overlayRoot, overlays } from "../../ui/overlay-state";
+import { params } from "../../ui/params";
+import { Dialog } from "./Dialog";
+import { Menu } from "./Menu";
+
+function useMenusCloseOutside() {
+  useEffect(() => {
+    const leave = new AbortController();
+    const { signal } = leave;
+    document.addEventListener("pointerdown", ({ target }) => {
+      if (!menuOpen() || !(target instanceof Node)) return;
+      if (target instanceof Element && target.closest(".menu")) return;
+      const anchor = overlays.get().menus[0]?.anchor;
+      if (anchor instanceof Node && anchor.contains(target)) return;
+      closeMenus();
+    }, { capture: true, signal });
+    addEventListener("resize", () => closeMenus(), { signal });
+    if (!params.frozen) addEventListener("blur", () => closeMenus(), { signal });
+    return () => leave.abort();
+  }, []);
+}
+
+export function Overlays() {
+  const { menus, dialogs, toast } = useStore(overlays, (state) => state);
+  useMenusCloseOutside();
+  return (
+    <>
+      {createPortal(
+        dialogs.map((dialog) => (
+          <div style={{ display: "contents" }} key={dialog.id}>
+            <Dialog {...dialog} />
+          </div>
+        )),
+        overlayRoot(),
+      )}
+      {menus.map((menu, level) => <Menu menu={menu} level={level} key={menu.id} />)}
+      {toast && createPortal(
+        <div className="toast" style={{ animationDelay: `${-toast.age}ms` }}>{toast.text}</div>,
+        toast.host,
+        String(toast.id),
+      )}
+    </>
+  );
+}

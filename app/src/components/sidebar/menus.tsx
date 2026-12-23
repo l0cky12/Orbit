@@ -1,0 +1,86 @@
+import type { Bot, BotPatch } from "../../core/types";
+import { copyText } from "../../ui/actions";
+import { openMenu, toast, type Anchor, type MenuEntry } from "../../ui/overlay-state";
+import { core, view } from "../../ui/session";
+import { THEMES, type Theme } from "../../ui/state";
+import { openAbout } from "../dialogs/about";
+import { askNewSection, confirmDelete } from "../dialogs/bot-dialogs";
+import { openSettings } from "../dialogs/settings";
+import { openShare } from "../dialogs/share";
+import { openShortcuts } from "../dialogs/shortcuts";
+
+function sectionEntry(bot: Bot): MenuEntry {
+  const disabled = bot.primary === true;
+  const askNew = () => askNewSection(bot.id);
+  const names = [...new Set(core.snapshot().bots.flatMap(({ section }) => section || []))];
+  if (!names.length) return { label: "Move to new section", icon: "folderPlus", disabled, run: askNew };
+  const move = (section: string) => () => core.moveBot({ botId: bot.id, section });
+  return {
+    label: "Move to section",
+    icon: "folderPlus",
+    disabled,
+    sub: [
+      ...names.map((name) => ({ label: name, checked: bot.section === name, run: move(name) })),
+      ...(bot.section ? [{ label: "No section", run: move("") }] : []),
+      { label: "New section", icon: "plus", run: askNew },
+    ],
+  };
+}
+
+export function openBotMenu(anchor: Anchor, bot: Bot) {
+  const primary = bot.primary === true;
+  const update = (patch: BotPatch) => () => core.updateBot({ botId: bot.id, patch });
+  openMenu(
+    anchor,
+    [
+      { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", disabled: primary, run: update({ pinned: !bot.pinned }) },
+      sectionEntry(bot),
+      { label: bot.unread ? "Mark as read" : "Mark as unread", icon: "bell", run: update({ unread: !bot.unread }) },
+      { label: "New window", icon: "window", run: () => toast("Separate windows arrive with the desktop build") },
+      "-",
+      { label: "Copy conversation ID", icon: "copy", run: () => copyText(`orbit-demo-${bot.id}`, "Copied conversation ID") },
+      "-",
+      { label: "Hide from sidebar", icon: "eyeOff", disabled: primary, run: update({ hidden: true }) },
+      { label: "Delete", icon: "trash", danger: true, disabled: primary, run: () => confirmDelete(bot.id) },
+    ],
+    { width: 199 },
+  );
+}
+
+function showHiddenBots() {
+  const hidden = core.snapshot().bots.filter((bot) => bot.hidden);
+  if (!hidden.length) toast("No hidden Bots");
+  for (const bot of hidden) core.updateBot({ botId: bot.id, patch: { hidden: false } });
+}
+
+const THEME_LABELS = { system: "Follow system", light: "Light", dark: "Dark" } satisfies Record<Theme, string>;
+
+export function openAccountMenu(anchor: Anchor) {
+  const { theme: current } = view.get();
+  const themeEntry = (theme: Theme) => ({
+    label: THEME_LABELS[theme],
+    checked: theme === current,
+    run: () => view.set({ theme }),
+  });
+  openMenu(
+    anchor,
+    [
+      { label: "Invite teammates", icon: "people", run: openShare },
+      "-",
+      { label: "Settings", icon: "gear", run: () => openSettings() },
+      {
+        label: "More",
+        icon: "more",
+        sub: [
+          { label: "Keyboard shortcuts", icon: "keyboard", run: openShortcuts },
+          { label: "Hidden Bots", icon: "eyeOff", run: showHiddenBots },
+          { label: "About Orbit", icon: "star", run: openAbout },
+        ],
+      },
+      "-",
+      { label: "Theme", icon: "moon", sub: THEMES.map(themeEntry) },
+      { label: "Sign out", icon: "close", run: () => toast("There is no account to sign out of. This profile is fictional.") },
+    ],
+    { side: "above", width: 212 },
+  );
+}

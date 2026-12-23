@@ -1,0 +1,164 @@
+import { memo, useState, type MouseEvent } from "react";
+import { timeLabel } from "../../core/text";
+import type { Item, NoteItem, TextItem } from "../../core/types";
+import { cx } from "../../lib/cx";
+import { useCapture } from "../../ui/capture";
+import { core, useWorld } from "../../ui/session";
+import { Avatar } from "../Avatar";
+import { Icon } from "../Icon";
+import { markdown } from "../markdown";
+import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
+import { openMessageMenu, openReactMenu, replyTo } from "./menus";
+
+const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
+
+function sideOf(item: Item): "center" | "user" | "bot" {
+  switch (item.kind) {
+    case "time":
+    case "note":
+    case "event":
+      return "center";
+    case "text":
+    case "files":
+    case "images":
+      return item.from;
+    case "question":
+    case "tool":
+    case "approval":
+    case "draft":
+      return "bot";
+    default:
+      return item satisfies never;
+  }
+}
+
+const isFlat = ({ kind }: Item) => kind === "text" || kind === "images" || kind === "files";
+
+function gapBefore(item: Item, prev: Item | undefined) {
+  if (!prev) return "none";
+  if (item.kind === "time") return "time";
+  const side = sideOf(item);
+  const above = sideOf(prev);
+  if (side === "center" || above === "center") return "center";
+  if (side !== above) return "turn";
+  const signed = item.kind === "text" && item.author;
+  return isFlat(item) && isFlat(prev) && !signed ? "tight" : "stack";
+}
+
+export const Messages = memo(function Messages({ botId, items }: { botId: string; items: readonly Item[] }) {
+  const quiet = useCapture((capture) => capture.quiet);
+  const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));
+  const list = quiet ? items : [SIMULATED, ...items];
+  return list.map((item, i) => (
+    <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} key={item.id} />
+  ));
+});
+
+interface EntryProps {
+  item: Item;
+  gap: string;
+  isNew: boolean;
+  botId: string;
+}
+
+const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
+  const frame = { "data-gap": gap, "data-key": item.id };
+  const entering = isNew && "is-new";
+  switch (item.kind) {
+    case "time":
+      return <div className={cx("msg-time", entering)} {...frame}>{timeLabel(item)}</div>;
+    case "note":
+      return <div className={cx("msg-note", entering)} {...frame}>{item.label}</div>;
+    case "event":
+      return (
+        <div className={cx("msg-event", entering)} {...frame}>
+          {item.lead} <Icon name={item.icon} size={13} /> <span>{item.detail}</span>
+        </div>
+      );
+  }
+
+  const reaction = item.kind === "text" && item.reaction;
+  const onContextMenu = (event: MouseEvent) => {
+    if (String(getSelection()).trim()) return;
+    event.preventDefault();
+    openMessageMenu({ x: event.clientX, y: event.clientY }, botId, item);
+  };
+  return (
+    <article
+      className={cx(`msg from-${sideOf(item)}`, entering)}
+      data-kind={item.kind}
+      data-id={item.id}
+      {...frame}
+      onContextMenu={onContextMenu}
+    >
+      <div className="msg-body">
+        <Content item={item} botId={botId} />
+        {reaction && (
+          <button
+            className="reaction"
+            data-action="remove-reaction"
+            aria-label={`Reaction ${reaction}`}
+            onClick={() => core.react({ botId, itemId: item.id, emoji: null })}
+          >
+            {reaction}
+          </button>
+        )}
+      </div>
+      <div className="msg-actions">
+        <button data-action="react-menu" aria-label="Add reaction" onClick={({ currentTarget }) => openReactMenu(currentTarget, botId, item.id)}>
+          <Icon name="smile" size={15} />
+        </button>
+        <button data-action="reply" aria-label="Reply" onClick={() => replyTo(item.id)}>
+          <Icon name="reply" size={15} />
+        </button>
+        <button
+          data-action="message-menu"
+          aria-label="More"
+          aria-haspopup="menu"
+          onClick={({ currentTarget }) => openMessageMenu(currentTarget, botId, item)}
+        >
+          <Icon name="more" size={15} />
+        </button>
+      </div>
+    </article>
+  );
+});
+
+type Said = Exclude<Item, { kind: "time" | "note" | "event" }>;
+
+function Content({ item, botId }: { item: Said; botId: string }) {
+  switch (item.kind) {
+    case "text":
+      return <Bubble item={item} />;
+    case "question":
+      return <QuestionCard item={item} botId={botId} />;
+    case "tool":
+      return <ToolCard item={item} botId={botId} />;
+    case "approval":
+      return <ApprovalCard item={item} botId={botId} />;
+    case "draft":
+      return <DraftCard item={item} botId={botId} />;
+    case "files":
+      return <FileCards item={item} />;
+    case "images":
+      return <ImageRow item={item} />;
+    default:
+      return item satisfies never;
+  }
+}
+
+function Bubble({ item }: { item: TextItem }) {
+  const author = useWorld((world) => world.bots.find(({ id }) => id === item.author));
+  return (
+    <>
+      {author && (
+        <span className="byline">
+          <Avatar bot={author} size="18px" />
+          {author.name}
+        </span>
+      )}
+      {item.replyTo && <span className="quote">{item.replyTo}</span>}
+      <div className="bubble" dangerouslySetInnerHTML={{ __html: markdown(item.md) }} />
+    </>
+  );
+}

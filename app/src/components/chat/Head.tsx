@@ -1,0 +1,31 @@
+import type { Bot } from "../../core/types";
+import { openDrawer, toggleDetails } from "../../ui/actions";
+import { useLayout } from "../../ui/session";
+import { Avatar } from "../Avatar";
+import { openShare } from "../dialogs/share";
+import { Icon } from "../Icon";
+
+export function Head({ bot }: { bot: Bot }) {
+  const { detailsOpen } = useLayout();
+  return (
+    <header className="chat-head">
+      <button className="round menu-button" data-action="open-drawer" aria-label="Show Bots" onClick={openDrawer}>
+        <Icon name="columns" size={18} />
+      </button>
+      <button
+        className="identity avatar-host"
+        id="identity"
+        data-action="toggle-details"
+        aria-expanded={detailsOpen}
+        aria-label={`${bot.name}, ${detailsOpen ? "hide" : "show"} details`}
+        onClick={toggleDetails}
+      >
+        <Avatar bot={bot} size="var(--identity-avatar)" key={bot.id} />
+        <span className="identity-name">{bot.name}</span>
+        {bot.shared && <Icon name="people" size={14} />}
+        <span className="identity-more"><Icon name="chevronRight" size={12} /></span>
+      </button>
+      <button className="pill share" data-action="share" onClick={() => openShare()}>Share</button>
+    </header>
+  );
+}

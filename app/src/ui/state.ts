@@ -1,0 +1,120 @@
+import { flag, list, object, oneOf, record, text, type Parse } from "../lib/parse";
+
+export const THEMES = ["system", "light", "dark"] as const;
+export type Theme = (typeof THEMES)[number];
+
+export const ACCENTS = ["Bot color", "Blue", "Green", "Purple"] as const;
+export const LANGUAGES = ["Follow system", "English", "Español", "Français", "Deutsch"] as const;
+
+export const SORT = {
+  by: ["Date", "Name"],
+  order: ["Descending", "Ascending"],
+  group: ["Time", "Type", "None"],
+} as const;
+
+export const TABS = ["activity", "library"] as const;
+export type Tab = (typeof TABS)[number];
+
+export type Filter = "all" | "files" | "pages" | "media";
+
+export interface Sort {
+  readonly by: (typeof SORT.by)[number];
+  readonly order: (typeof SORT.order)[number];
+  readonly group: (typeof SORT.group)[number];
+}
+
+export interface Prefs {
+  readonly accent: (typeof ACCENTS)[number];
+  readonly language: (typeof LANGUAGES)[number];
+  readonly spelling: boolean;
+  readonly modifierSend: boolean;
+  readonly chatShortcut: boolean;
+  readonly login: boolean;
+  readonly voiceOnPoint: boolean;
+  readonly tray: boolean;
+  readonly notify: boolean;
+  readonly sound: boolean;
+  readonly autoUpdate: boolean;
+  readonly reads: boolean;
+  readonly writes: boolean;
+}
+
+export type Toggle = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
+
+export interface SavedView {
+  readonly theme: Theme;
+  readonly compact: boolean;
+  readonly details: boolean;
+  readonly selected: string;
+  readonly tab: Tab;
+  readonly sort: Sort;
+  readonly drafts: Readonly<Record<string, string>>;
+  readonly hiddenSuggestions: readonly string[];
+  readonly prefs: Prefs;
+}
+
+export interface Find {
+  readonly query: string;
+  readonly index: number;
+  readonly moved?: boolean;
+}
+
+export interface View extends SavedView {
+  readonly drawer: "sidebar" | "details" | null;
+  readonly query: string;
+  readonly filter: Filter;
+  readonly expandedGroups: Readonly<Record<string, boolean>>;
+  readonly find: Find | null;
+  readonly replyTo: string | null;
+  readonly recording: boolean;
+  readonly voiceChat: boolean;
+  readonly voiceMuted: boolean;
+  readonly reading: { readonly id: string; readonly paused: boolean } | null;
+}
+
+export const firstView: SavedView = {
+  theme: "dark",
+  compact: false,
+  details: true,
+  selected: "marlow",
+  tab: "activity",
+  sort: { by: "Date", order: "Descending", group: "Time" },
+  drafts: {},
+  hiddenSuggestions: [],
+  prefs: {
+    accent: "Bot color", language: "Follow system", spelling: true, modifierSend: false, chatShortcut: true, login: true,
+    voiceOnPoint: false, tray: true, notify: true, sound: false, autoUpdate: true, reads: true, writes: false,
+  },
+};
+
+export const freshChat = {
+  drawer: null,
+  query: "",
+  filter: "all",
+  expandedGroups: {},
+  find: null,
+  replyTo: null,
+  recording: false,
+  voiceChat: false,
+  voiceMuted: false,
+  reading: null,
+} satisfies Partial<View>;
+
+export const savedPart = ({
+  theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs,
+}: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs });
+
+export const parseView: Parse<SavedView> = object<SavedView>({
+  theme: oneOf(THEMES),
+  compact: flag,
+  details: flag,
+  selected: text,
+  tab: oneOf(TABS),
+  sort: object<Sort>({ by: oneOf(SORT.by), order: oneOf(SORT.order), group: oneOf(SORT.group) }, {}),
+  drafts: record(text),
+  hiddenSuggestions: list(text),
+  prefs: object<Prefs>({
+    accent: oneOf(ACCENTS), language: oneOf(LANGUAGES), spelling: flag, modifierSend: flag, chatShortcut: flag, login: flag,
+    voiceOnPoint: flag, tray: flag, notify: flag, sound: flag, autoUpdate: flag, reads: flag, writes: flag,
+  }, {}),
+}, {});

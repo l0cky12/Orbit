@@ -1,0 +1,11 @@
+const query = new URLSearchParams(location.search);
+
+const ms = Number(query.get("slow"));
+
+export const params = {
+  theme: query.get("theme"),
+  layout: query.get("layout"),
+  bot: query.get("bot"),
+  frozen: query.has("freeze"),
+  slow: Number.isFinite(ms) && ms > 0 ? ms : 0,
+} as const;

@@ -6,7 +6,7 @@ The last full check run was on 2026-12-22.
 | Milestone | Status |
 | --- | --- |
 | 1. Visual prototype | Approved on 2026-12-22 |
-| 2. React components | Not started |
+| 2. React components | Built on 2026-12-22, waiting for approval |
 | 3. Native Linux application | Not started |
 | 4. Model services | Not started |
 | 5. Autonomous agents | Not started |
@@ -48,7 +48,7 @@ Each of these has at least one automated check in `tools/visual/interact.mjs`.
 
 The prototype keeps four things in the browser's local storage: the theme, the compact sidebar, the right-pane toggle, and the selected Bot.
 A reload resets everything else, including the accent, the other settings, new messages, and new or changed Bots.
-Milestone 2 adds storage for the rest.
+Milestone 2 adds storage for the rest, in the React app.
 
 ### Simulated
 
@@ -117,17 +117,118 @@ The other 13 are 2 or 3 pixels.
 | Compare all scenes | `tools/visual/run.sh` |
 | Compare one scene | `tools/visual/run.sh main-dark` |
 
+The commands for the React app are in the section for milestone 2.
+
 The comparison writes to `verification/`, which holds reference imagery and stays out of Git.
 It needs Node, Python with Pillow and NumPy, a headless Chromium, the private captures, and the private fixtures.
 
-## Milestone 2: React components
+## Milestone 2
 
-- [ ] Vite, React, and TypeScript project that uses `tokens.css`
-- [ ] Components for every part of the prototype
-- [ ] Bot creation and editing
-- [ ] Search, settings, menus, dialogs, and shortcuts
-- [ ] Mock data and all settings that survive a restart
-- [ ] Comparison scenes and interaction checks against the new page
+- [x] Vite, React, and TypeScript project that uses `tokens.css`
+- [x] Components for every part of the prototype
+- [x] Bot creation and editing
+- [x] Search, settings, menus, dialogs, and shortcuts
+- [x] Mock data and all settings that survive a restart
+- [x] Comparison scenes and interaction checks against the new page
+- [x] Code review by GPT Sol
+- [ ] Approval
+
+### Check results
+
+| Check | Result |
+| --- | --- |
+| Interaction checks on the React app | 64 of 64 |
+| Interaction checks on the prototype | 64 of 64 |
+| Checks for saving, loading, and Bot editing | 87 of 87 |
+| Comparison scenes within 4 pixels | 18 of 18 |
+
+Every scene has the same share of differing pixels, the same edge offsets, and the same region shifts as in the table for milestone 1.
+The match score of the color swatches is 0.001 lower in `dialog-create-dark` and 0.002 lower in `dialog-create-light`.
+The prototype gets the same scores when its hidden live region is off, because Chromium then smooths edges in a dialog differently.
+
+`parity.mjs` finds two intended differences.
+The version line reads "Milestone 2 build" instead of "Milestone 1 prototype".
+The message field also carries its text in the markup, which is not visible.
+It turns off the prototype's hidden live region, which the app does not have, and skips `aria-live` on the conversation.
+
+### Kept after a reload
+
+- Bots, with their name, look, order, section, and the apps they can use
+- Messages, reactions, answers, approvals, and edited drafts
+- Routines, the Library, and connected apps
+- Unsent text for each Bot
+- Theme, accent, tab, sort order, the selected Bot, and every setting
+- The width of the sidebar, and whether the details pane of a wide window is open
+
+In a narrow window, a side pane that covers the conversation is closed after a reload.
+A task that was running is shown as stopped after a reload.
+**Settings**, **Account**, **Sample data** puts the sample back.
+
+### Simulated
+
+Everything in the list for milestone 1 is still simulated.
+The delay that shows the loading states is simulated too, and appears only with `?slow=1500` in the address.
+Routines are saved, but they do not run.
+**Attach files**, **Point and Chat**, **Teach a task**, and **Sign out** only show a notice.
+
+### Differences from the prototype
+
+- **Settings**, **Account** has a new row that puts the sample data back, with a confirmation.
+- The app shows "Opening Orbit" and "Loading conversation" while it loads.
+- **Save** in the Manage dialog also saves the app switches, for that Bot only. **Cancel** changes nothing.
+- The label of the computer window changes after **Wake up**.
+- Read aloud continues when it is started again on the same message.
+- A section or routine name that holds only spaces is ignored.
+- Code inside the label of a link is shown. The prototype shows a digit in its place.
+- Find marks "İ" when you search for "i", and marks the right letters after it.
+- A running task folds on the first click and stays folded.
+- **Move to section** is off for the primary Bot, and its submenu does not open.
+- Shortcuts do nothing until Orbit has opened.
+- A notice appears when saved data cannot be read, or when a change cannot be saved.
+- A notice stays on screen when the dialog under it closes.
+- Notices and replies are announced with `document.ariaNotify`, because a screen reader hears nothing from a live region outside an open dialog.
+  The conversation itself is not a live region, so each reply is announced once.
+  The outcome of a request is announced too, and pictures are announced when they can be opened.
+  A draft that is sent or discarded is announced by its notice alone.
+  The title of a task is announced by the status line alone.
+
+### Known limits
+
+- The palette does not find messages in a conversation that is still loading. This happens only with `?slow=` in the address.
+- A click on a notice that lies behind an open dialog closes the dialog, like any click outside it. The prototype does the same.
+- Orbit announces notices and replies with `document.ariaNotify`. Browsers older than Chrome 141, Edge 141, Firefox 150, and Safari 27 lack it, and announce nothing.
+  WebKitGTK, which Tauri uses on Linux, is reported to lack it too. The desktop app may need its own way to announce.
+- The status line is a live region that also shows when a message is read aloud. What a Bot is doing is not announced during that time, or while a dialog is open. The reply is.
+  The title of a task that starts and ends while Orbit is in a background tab is not announced. The reply is announced when you return.
+  When you go back to a Bot that is still working, its task is announced again.
+- When two announcements come close together, a screen reader may speak only the last one.
+- A notice that is raised again while it is still on screen is not announced again. A held key would otherwise announce it many times.
+- Below 620 pixels, the **Tab** key can reach the conversation header behind an open drawer. The prototype does the same.
+- Two open windows overwrite each other. The last change is kept.
+- While the browser's storage is full, nothing new is saved. The app says so once in each window.
+
+### Not tested
+
+The list for milestone 1 still applies.
+These points are new:
+
+- Local storage in a full Chrome, in Firefox, and in WebKitGTK
+- Names typed with an input method editor
+- Conversations with thousands of messages
+
+### Commands
+
+| Task | Command |
+| --- | --- |
+| Install the packages | `cd app && npm ci` |
+| Open the app and reload it on each change | `cd app && npm run dev` |
+| Check the types and build `app/dist/index.html` | `cd app && npm run build` |
+| Run the two check suites that CI runs, after a build | `cd app && npm test` |
+| Run the interaction checks | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs` |
+| Run the checks for saving, loading, and Bot editing | `node tools/visual/saving.mjs` |
+| Compare the app with the prototype | `node tools/visual/parity.mjs` |
+| Run only the checks whose name contains a text | `node tools/visual/saving.mjs "deleted"` |
+| Compare all scenes | `ORBIT_PAGE=app/dist/index.html tools/visual/run.sh` |
 
 ## Milestone 3: Native Linux application
 

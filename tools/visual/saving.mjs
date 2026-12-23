@@ -1,0 +1,1040 @@
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { suite } from "./checks.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const html = await readFile(process.env.ORBIT_PAGE || join(root, "app/dist/index.html"));
+/* Chromium sometimes shows a page from file:// no saved data after a reload. Over HTTP it does not. */
+const server = createServer((_, response) => response.setHeader("Content-Type", "text/html").end(html));
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const page = `http://127.0.0.1:${server.address().port}/`;
+const { check, run } = suite(page);
+
+const SAVED_THEME = { query: "" };
+const OPEN_DIALOG = "dialog[open]:not(.is-closing)";
+const UPDATE = "Updates arrive with the packaged app";
+const UNSAVED = "Changes are not being saved in this window";
+
+const reload = async (t) => {
+  await t.open(t.url);
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
+};
+const js = JSON.stringify;
+const equal = (actual, expected, what) => {
+  if (js(actual) !== js(expected)) throw new Error(`${what}: ${js(actual)} is not ${js(expected)}`);
+};
+
+const transcript = (t) => t.evaluate(`[...document.querySelectorAll(".msg")].map((el) => el.innerText)`);
+const composer = (t) => t.evaluate(`document.getElementById("composer-input").value`);
+const has = (t, selector) => t.evaluate(`Boolean(document.querySelector(${js(selector)}))`);
+const seesToast = (t, text) => t.see(".toast", text);
+
+async function botMenu(t, id, ...labels) {
+  await t.click(`#sidebar [data-bot="${id}"]`, "right");
+  for (const label of labels) await t.pick(label);
+}
+async function fill(t, name, text) {
+  const field = `${OPEN_DIALOG} [name="${name}"]`;
+  await t.until(`document.querySelector(${js(field)})`);
+  await t.evaluate(`document.querySelector(${js(field)}).select()`);
+  await t.type(text);
+}
+async function submit(t) {
+  await t.click(`${OPEN_DIALOG} [type="submit"]`);
+  await t.gone("dialog[open]");
+}
+async function cancel(t) {
+  await t.click(`${OPEN_DIALOG} [data-action="close-dialog"]`);
+  await t.gone("dialog[open]");
+}
+async function rename(t, name) {
+  await t.click('[data-input="name"]');
+  await t.evaluate(`getSelection().selectAllChildren(document.querySelector('[data-input="name"]'))`);
+  if (name) await t.type(name);
+  else {
+    await t.key("Backspace");
+    await t.until(`document.querySelector('[data-input="name"]').innerText.trim() === ""`);
+  }
+  await t.evaluate(`document.activeElement.blur()`);
+}
+async function plant(t, entries) {
+  await t.open(`${page}?freeze`);
+  await t.evaluate(`Object.entries(${js(entries)}).forEach(([key, value]) => localStorage.setItem(key, value))`);
+}
+const stored = (t, key) => t.evaluate(`localStorage.getItem(${js(key)})`);
+const beforeLoad = (t, source) => t.call("Page.addScriptToEvaluateOnNewDocument", { source });
+
+check("a new Bot keeps its look, its question and its place after a reload", async (t) => {
+  await t.act("create-bot");
+  await fill(t, "name", "Beacon");
+  await t.click(`${OPEN_DIALOG} [data-shape="gem"]`);
+  await t.click(`${OPEN_DIALOG} [data-color="pink"]`);
+  await submit(t);
+  await t.until(`document.querySelector('.msg[data-kind="question"]')`, 8000);
+  const before = await transcript(t);
+  const order = `[...document.querySelectorAll("#sidebar [data-bot]")].map((el) => el.dataset.bot)`;
+  const places = await t.evaluate(order);
+  await reload(t);
+  equal(await transcript(t), before, "conversation");
+  equal(await t.evaluate(order), places, "order of the Bots");
+  await t.see('#sidebar [aria-current="true"]', "Beacon");
+  await t.until(`document.querySelector('#sidebar [aria-current="true"] .avatar').dataset.shape === "gem"`);
+  await t.until(`document.querySelector('#sidebar [aria-current="true"] .avatar').style.getPropertyValue("--tone").includes("pink")`);
+});
+check("a sent message and its reply survive a reload", async (t) => {
+  await t.send("Hello there");
+  await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+  const before = await transcript(t);
+  await reload(t);
+  equal(await transcript(t), before, "conversation");
+});
+check("a reload in the middle of a task ends it and the Bot still answers", async (t) => {
+  await t.send("run the tests");
+  await t.until(`document.querySelector('.msg[data-kind="tool"]:last-of-type')?.innerText.includes(" of 3")`, 6000);
+  await reload(t);
+  await t.gone(".status:not([hidden])");
+  await t.see('.msg[data-kind="tool"]', "Stopped");
+  await t.send("Hello there");
+  await t.see(".status", "Thinking");
+  await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+});
+check("a reload while pictures load leaves no empty picture", async (t) => {
+  await t.send("draw a poster");
+  await t.until(`document.querySelectorAll(".image-tile.is-pending").length === 2`, 6000);
+  await reload(t);
+  await t.until(`document.querySelectorAll(".msg").length > 0`);
+  equal(await t.evaluate(`document.querySelectorAll(".image-tile.is-pending").length`), 0, "pictures that never load");
+});
+check("a reload while an approval runs asks again", async (t) => {
+  await t.select_bot("sprocket");
+  await t.act("approval-allow");
+  await reload(t);
+  await t.act("approval-deny");
+  await t.until(`Orbit.messages().some((m) => m.kind === "approval" && m.state === "denied")`);
+});
+check("every Bot keeps its own unsent message", async (t) => {
+  await t.select_bot("pip");
+  await t.click("#composer-input");
+  await t.type("For Pip");
+  await t.select_bot("quill");
+  equal(await composer(t), "", "message to Quill");
+  await t.click("#composer-input");
+  await t.type("For Quill");
+  await reload(t);
+  equal(await composer(t), "For Quill", "message to Quill");
+  await t.select_bot("pip");
+  equal(await composer(t), "For Pip", "message to Pip");
+});
+check("a reaction survives a reload, and so does taking it back", async (t) => {
+  await t.select_bot("juno");
+  await t.click('.msg[data-kind="text"]', "right");
+  await t.click(".menu-reactions [data-emoji]");
+  await t.until(`document.querySelector(".reaction")`);
+  await reload(t);
+  await t.until(`document.querySelector(".reaction")`);
+  await t.click(".reaction");
+  await t.until(`!document.querySelector(".reaction")`);
+  await reload(t);
+  equal(await has(t, ".reaction"), false, "reaction");
+});
+check("pinned, hidden and unread Bots survive a reload", async (t) => {
+  await botMenu(t, "juno", "Pin");
+  await botMenu(t, "fern", "Hide from sidebar");
+  await botMenu(t, "tally", "Mark as unread");
+  await reload(t);
+  await t.until(`document.querySelector('#pinned [data-bot="juno"]')`);
+  await t.gone('#sidebar [data-bot="fern"]');
+  await t.until(`document.querySelector('#sidebar [data-bot="tally"] .unread')`);
+});
+check("a new section and its Bots survive a reload", async (t) => {
+  await botMenu(t, "juno", "Move to new section");
+  await fill(t, "name", "Travel");
+  await submit(t);
+  await botMenu(t, "fern", "Move to section", "Travel");
+  const roster = `[...document.querySelectorAll("#roster > *")].map((el) => el.dataset.bot ?? el.innerText).slice(-3)`;
+  equal(await t.evaluate(roster), ["Travel", "juno", "fern"], "end of the list");
+  await reload(t);
+  equal(await t.evaluate(roster), ["Travel", "juno", "fern"], "end of the list");
+  await botMenu(t, "juno", "Move to section", "No section");
+  await botMenu(t, "fern", "Move to section", "No section");
+  await t.gone(".roster-section");
+});
+check("routines that are added, edited and switched off survive a reload", async (t) => {
+  await t.select_bot("quill");
+  await t.act("add-routine");
+  await fill(t, "title", "Reading list");
+  await fill(t, "when", "Sundays at 10:00 AM");
+  await submit(t);
+  await t.mark(`[...document.querySelectorAll(".routine-text")].find((el) => el.innerText.includes("Battery news digest"))`);
+  await fill(t, "title", "Battery digest");
+  await submit(t);
+  await t.click('.routine [role="switch"]');
+  const routines = `[...document.querySelectorAll(".routine")].map((el) => [el.innerText.trim(), el.querySelector("[role=switch]").ariaChecked])`;
+  const expected = [["Battery digest\nEvery weekday at 8:00 AM", "false"], ["Reading list\nSundays at 10:00 AM", "true"]];
+  equal(await t.evaluate(routines), expected, "routines");
+  await reload(t);
+  equal(await t.evaluate(routines), expected, "routines");
+});
+check("a blank section or routine name changes nothing", async (t) => {
+  await botMenu(t, "juno", "Move to new section");
+  await fill(t, "name", "   ");
+  await submit(t);
+  equal(await has(t, ".roster-section"), false, "new section");
+  await t.select_bot("quill");
+  const routines = `[...document.querySelectorAll(".routine")].map((el) => el.innerText.trim())`;
+  const before = await t.evaluate(routines);
+  await t.act("add-routine");
+  await fill(t, "title", "   ");
+  await submit(t);
+  equal(await t.evaluate(routines), before, "routines after a blank new one");
+  await t.click(".routine-text");
+  await fill(t, "title", "   ");
+  await fill(t, "when", "   ");
+  await submit(t);
+  equal(await t.evaluate(routines), before, "routines after a blank edit");
+});
+check("an item removed from the Library stays removed", async (t) => {
+  await t.select_bot("quill");
+  await t.click('[data-tab="library"]');
+  await t.click('.library-more[data-name="Battery glossary"]');
+  await t.pick("Remove");
+  await t.until(`document.querySelectorAll(".library-row").length === 5`);
+  await reload(t);
+  await t.until(`document.querySelectorAll(".library-row").length === 5`);
+  equal(await has(t, '[data-name="Battery glossary"]'), false, "removed item");
+});
+check("an answered question stays answered", async (t) => {
+  await t.select_bot("tally");
+  await t.click('[data-action="toggle-option"]');
+  await t.act("submit-question");
+  const answers = `[...document.querySelectorAll('.msg[data-kind="question"] .option[data-chosen="true"]')].map((el) => el.innerText)`;
+  const before = await t.evaluate(answers);
+  await reload(t);
+  equal(await has(t, '[data-action="toggle-option"]'), false, "open question");
+  equal(await t.evaluate(answers), before, "answers");
+});
+check("a half-answered question keeps its choices and its own words", async (t) => {
+  await t.select_bot("tally");
+  await t.click('[data-action="toggle-option"]');
+  await t.click('[data-input="other"]');
+  await t.type("The gym");
+  await reload(t);
+  equal(await t.evaluate(`document.querySelectorAll('[data-action="toggle-option"][aria-checked="true"]').length`), 1, "choices");
+  equal(await t.evaluate(`document.querySelector('[data-input="other"]').value`), "The gym", "own words");
+});
+check("an edited mail draft keeps its text", async (t) => {
+  await t.select_bot("pip");
+  await t.act("draft-edit");
+  await t.click('[data-input="draft"]');
+  await t.type("Edited. ");
+  await reload(t);
+  await t.until(`document.querySelector('[data-input="draft"]').value.includes("Edited. ")`);
+  await t.act("draft-discard");
+  await reload(t);
+  equal(await has(t, '[data-action="draft-send"]'), false, "open draft");
+});
+check("a decided approval stays decided", async (t) => {
+  await t.select_bot("sprocket");
+  await t.act("approval-deny");
+  await t.until(`Orbit.messages().at(-1).from === "bot" && !Orbit.statusOf("sprocket")`, 6000);
+  const before = await transcript(t);
+  await reload(t);
+  equal(await transcript(t), before, "conversation");
+});
+check("theme, accent, panes and the chosen tab survive a reload", async (t) => {
+  await t.key("b", { ctrl: true });
+  await t.click('[data-tab="library"]');
+  await t.key(",", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Theme");
+  await t.select("Theme", "Light");
+  await t.select("Accent", "Purple");
+  await t.key("Escape");
+  const bubble = `getComputedStyle(document.querySelector(".msg.from-user .bubble")).backgroundColor`;
+  const color = await t.evaluate(bubble);
+  await reload(t);
+  equal(await t.evaluate(`document.documentElement.dataset.theme`), "light", "theme");
+  equal(await t.evaluate(bubble), color, "accent");
+  await t.until(`document.getElementById("app").matches(".is-compact.has-details")`);
+  await t.until(`document.querySelector('[data-tab="library"]').ariaSelected === "true"`);
+  await t.act("toggle-details");
+  await reload(t);
+  await t.until(`!document.getElementById("app").matches(".has-details")`);
+}, SAVED_THEME);
+check("every switch in Settings keeps its new position", async (t) => {
+  const flipped = {};
+  const visit = async (id, each) => {
+    await t.click(`.settings-nav [data-page="${id}"]`);
+    for (const key of await t.evaluate(`[...document.querySelectorAll("dialog[open] [data-toggle]")].map((el) => el.dataset.toggle)`)) await each(key);
+  };
+  const position = (key) => t.evaluate(`document.querySelector('dialog[open] [data-toggle="${key}"]').ariaChecked`);
+  const everyPage = async (each) => {
+    await t.key(",", { ctrl: true });
+    await t.see(OPEN_DIALOG, "Theme");
+    for (const id of ["general", "permissions"]) await visit(id, each);
+  };
+  await everyPage(async (key) => {
+    const before = await position(key);
+    await t.click(`dialog[open] [data-toggle="${key}"]`);
+    flipped[key] = await position(key);
+    if (flipped[key] === before) throw new Error(`${key} did not switch`);
+  });
+  if (Object.keys(flipped).length < 9) throw new Error(`Only ${Object.keys(flipped).length} switches were found`);
+  await reload(t);
+  const after = {};
+  await everyPage(async (key) => (after[key] = await position(key)));
+  equal(after, flipped, "switches");
+});
+check("the order of the Library survives a reload", async (t) => {
+  await t.select_bot("quill");
+  await t.click('[data-tab="library"]');
+  await t.act("sort-menu");
+  await t.pick("Group by");
+  await t.pick("Type");
+  await t.key("Escape");
+  const list = `document.querySelector("#details").innerText`;
+  await t.until(`!${list}.includes("Last week")`);
+  const before = await t.evaluate(list);
+  await reload(t);
+  equal(await t.evaluate(list), before, "Library");
+});
+check("a connected app stays connected", async (t) => {
+  await t.act("open-apps");
+  await t.click(`${OPEN_DIALOG} [data-app="Notes"]`);
+  await t.until(`document.querySelector('dialog[open] [data-app="Notes"]').innerText === "Connected"`);
+  await reload(t);
+  await t.act("open-apps");
+  equal(await t.evaluate(`document.querySelector('dialog[open] [data-app="Notes"]').innerText`), "Connected", "Notes");
+});
+check("the voice and the language of a Bot survive a reload", async (t) => {
+  await t.act("voice-menu");
+  await t.click('[data-voice="Marisol"]');
+  await t.key("Escape");
+  await t.act("language-menu");
+  await t.pick("Français");
+  await reload(t);
+  await t.see('[data-action="voice-menu"]', "Marisol");
+  await t.see('[data-action="language-menu"]', "Français");
+});
+check("a change is saved at once, not when the window closes", async (t) => {
+  await rename(t, "Marla");
+  equal((await stored(t, "orbit")).includes("Marla"), true, "name in the storage");
+});
+
+const WRONG = {
+  "text that is not JSON": () => "{nope",
+  "a later version": (raw) => js({ ...JSON.parse(raw), version: 99 }),
+  "a missing part": (raw) => js({ ...JSON.parse(raw), value: {} }),
+  "a wrong value in a Bot": (raw) => raw.replace(/"shape":"[^"]+"/, '"shape":"unknown"'),
+  "a wrong value in the interface": (raw) => raw.replace(/"theme":"[^"]+"/, '"theme":"unknown"'),
+};
+for (const [name, damage] of Object.entries(WRONG)) {
+  check(`saved data with ${name} opens the sample and keeps the old copy`, async (t) => {
+    await t.key("b", { ctrl: true });
+    await rename(t, "Marla");
+    const raw = damage(await stored(t, "orbit"));
+    await plant(t, { orbit: raw });
+    await reload(t);
+    await seesToast(t, "Saved data could not be read");
+    await t.see(".hero-name", "Marlow");
+    equal(await has(t, "#app.is-compact"), false, "compact list");
+    equal(await stored(t, "orbit.unreadable"), raw, "old copy");
+    await rename(t, "Marnie");
+    await reload(t);
+    await t.see(".hero-name", "Marnie");
+    equal(await has(t, ".toast"), false, "notice after the repair");
+  });
+}
+check("a saved choice of a Bot that is gone opens another Bot", async (t) => {
+  await t.key("b", { ctrl: true });
+  const raw = await stored(t, "orbit");
+  await plant(t, { orbit: raw.replace(/"selected":"[^"]+"/, '"selected":"nobody"') });
+  await reload(t);
+  await t.until(`document.querySelector('#sidebar [aria-current="true"]') && document.querySelectorAll(".msg").length > 0`);
+});
+check("opening a link to a Bot that is gone saves nothing", async (t) => {
+  await t.select_bot("quill");
+  const before = await stored(t, "orbit");
+  await t.open(`${page}?bot=gone&theme=light&slow=300`);
+  await t.until(`document.querySelector(".msg")`);
+  equal(await stored(t, "orbit"), before, "saved data");
+  await rename(t, "Marla");
+  equal((await stored(t, "orbit")).includes("Marla"), true, "name in the storage");
+});
+for (const [name, source] of [
+  ["full", `Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };`],
+  ["blocked", `Object.defineProperty(window, "localStorage", { get() { throw new DOMException("blocked", "SecurityError"); } });`],
+]) {
+  check(`${name} storage is reported once and the app keeps working`, async (t) => {
+    await beforeLoad(t, source);
+    await t.open(t.url);
+    await rename(t, "Marla");
+    await seesToast(t, UNSAVED);
+    await t.until(`!document.querySelector(".toast")`, 5000);
+    await t.send("Hello there");
+    await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+    await t.wait(400);
+    equal(await has(t, ".toast"), false, "second notice");
+  });
+}
+check("unreadable data stays where it is when there is no room for a copy", async (t) => {
+  await plant(t, { orbit: "{nope" });
+  await beforeLoad(t, `
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.endsWith(".unreadable")) throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, key, value);
+    };`);
+  await t.open(t.url);
+  await seesToast(t, UNSAVED);
+  await t.see(".hero-name", "Marlow");
+  await rename(t, "Marla");
+  await t.see("#sidebar", "Marla");
+  equal(await stored(t, "orbit"), "{nope", "old data");
+});
+
+const allowWrites = (t, count) => t.evaluate(`{
+  window.writesLeft = ${count};
+  window.setItem ??= Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) {
+    if (window.writesLeft-- < 1) throw new DOMException("full", "QuotaExceededError");
+    window.setItem.call(this, key, value);
+  };
+}`);
+const leaveRoomFor = (t, letters) => t.evaluate(`{
+  let size = 0;
+  for (let step = 2 ** 23; step >= 1; step /= 2) {
+    try {
+      localStorage.setItem("filler", "z".repeat(size + step));
+      size += step;
+    } catch {}
+  }
+  localStorage.setItem("filler", "z".repeat(size - ${letters}));
+}`);
+const everything = async (t) => ({
+  bots: await t.evaluate("Orbit.data.bots.map(({ id, name }) => [id, name])"),
+  selected: await t.evaluate(`document.querySelector('#sidebar [aria-current="true"]').dataset.bot`),
+  messages: await transcript(t),
+  draft: await composer(t),
+  compact: await has(t, "#app.is-compact"),
+});
+const dialogsGone = (t) => t.until(`!document.querySelector("dialog")`);
+async function createBot(t, name) {
+  await t.key("n", { ctrl: true });
+  await fill(t, "name", name);
+  await submit(t);
+  await dialogsGone(t);
+  await t.see(".hero-name", name);
+}
+async function writeDraft(t, text) {
+  await t.click("#composer-input");
+  await t.type(text);
+}
+async function askForReset(t) {
+  await t.key(",", { ctrl: true });
+  await t.click('.settings-nav [data-page="account"]');
+  await t.mark(`[...document.querySelectorAll("dialog[open] .setting-row")].find((el) => el.innerText.includes("Sample data"))?.querySelector("button")`);
+  await t.see(".dialog-small", "Go back to the sample data?");
+}
+const ACTIONS = {
+  "sending a message": (t) => t.key("Enter"),
+  "creating a Bot": (t) => createBot(t, "Beacon"),
+  "deleting a Bot": async (t) => {
+    await botMenu(t, "marlow", "Delete");
+    await submit(t);
+    await dialogsGone(t);
+  },
+  "going back to the sample": async (t) => {
+    await askForReset(t);
+    await t.click('.dialog-small [type="submit"]');
+    await t.gone(".dialog-small");
+  },
+};
+for (const [name, act] of Object.entries(ACTIONS)) {
+  const customize = async (t) => {
+    await t.key("b", { ctrl: true });
+    await rename(t, "Marla");
+    await writeDraft(t, "Hello there");
+  };
+  check(`${name} is saved whole, in one write`, async (t) => {
+    await customize(t);
+    const before = await everything(t);
+    await allowWrites(t, 1);
+    await act(t);
+    const after = await everything(t);
+    equal(js(after) === js(before), false, "nothing changed");
+    equal(await t.evaluate("window.writesLeft"), 0, "writes left");
+    await reload(t);
+    equal(await everything(t), after, "saved data");
+  });
+  check(`${name} without room leaves the last save whole`, async (t) => {
+    await customize(t);
+    const before = await everything(t);
+    await allowWrites(t, 0);
+    await act(t);
+    await seesToast(t, UNSAVED);
+    await reload(t);
+    equal(await everything(t), before, "saved data");
+  });
+}
+async function noticeInSettings(t) {
+  await allowWrites(t, 0);
+  await t.key(",", { ctrl: true });
+  await t.click(`${OPEN_DIALOG} [role="switch"]`);
+  await seesToast(t, UNSAVED);
+}
+/** Like Chromium, the recorder loses what is announced before the page is first drawn. */
+const RECORDER = `{
+  let drawn = false;
+  requestAnimationFrame(() => requestAnimationFrame(() => (drawn = true)));
+  window.announced = [];
+  document.ariaNotify = (text) => drawn && window.announced.push(text);
+}`;
+async function record(t) {
+  await beforeLoad(t, RECORDER);
+  await reload(t);
+}
+const told = async (t) => {
+  await t.wait(400);
+  return t.evaluate(`[
+    ...window.announced,
+    ...[...document.querySelectorAll('[aria-live], [role="log"], [role="status"], [role="alert"]')]
+      .filter((el) => el.ariaLive !== "off" && el.innerText.trim())
+      .map((el) => "live region: " + el.innerText),
+  ]`);
+};
+const raiseUpdate = `document.querySelector('[data-action="open-update"]').click()`;
+const pressSettings = `document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }))`;
+check("a notice that a dialog covers at once is announced once", async (t) => {
+  await record(t);
+  await t.evaluate(`${raiseUpdate}; ${pressSettings}`);
+  await t.until(`document.querySelector("dialog[open]")?.ariaLabel === "Settings"`);
+  await seesToast(t, UPDATE);
+  equal(await told(t), [UPDATE], "announcements in Settings");
+  await t.key("Escape");
+  await dialogsGone(t);
+  equal(await told(t), [UPDATE], "announcements after Settings");
+});
+check("a notice is announced once while slow dialogs open and close over it", async (t) => {
+  await record(t);
+  await noticeInSettings(t);
+  const steps = await t.evaluate(`(async () => {
+    const steps = [];
+    const { showModal } = HTMLDialogElement.prototype;
+    HTMLDialogElement.prototype.showModal = function () {
+      for (const end = performance.now() + 300; performance.now() < end; );
+      showModal.call(this);
+      steps.push("opened");
+      this.addEventListener("close", () => steps.push("closed"));
+    };
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 160));
+    for (let round = 0; round < 3; round++) {
+      document.querySelector(".settings-invite").click();
+      await pause();
+      [...document.querySelectorAll("dialog[open] .dialog-close")].at(-1).click();
+      await pause();
+    }
+    return steps;
+  })()`);
+  equal(steps, ["opened", "closed", "opened", "closed", "opened", "closed"], "dialog changes");
+  await t.key("Escape");
+  await dialogsGone(t);
+  equal(await told(t), [UNSAVED], "announcements");
+});
+check("two notices raised at once are both announced, in order", async (t) => {
+  await record(t);
+  await allowWrites(t, 0);
+  await t.key(",", { ctrl: true });
+  await t.evaluate(`${raiseUpdate}; document.querySelector('dialog[open] [role="switch"]').click()`);
+  await seesToast(t, UNSAVED);
+  equal(await told(t), [UPDATE, UNSAVED], "announcements");
+});
+check("a held key announces its notice once and does not delay the next one", async (t) => {
+  await record(t);
+  await t.evaluate(`window.held = setInterval(() => ${raiseUpdate}, 33)`);
+  await t.wait(1000);
+  await t.evaluate("clearInterval(window.held)");
+  await t.act("account-menu");
+  await t.pick("Sign out");
+  await t.until(`document.querySelector(".toast").textContent !== ${js(UPDATE)}`);
+  equal(await told(t), [UPDATE, await t.evaluate(`document.querySelector(".toast").textContent`)], "announcements");
+});
+check("a notice that comes back after it is gone is announced again", async (t) => {
+  await record(t);
+  await t.act("open-update");
+  await seesToast(t, UPDATE);
+  await t.until(`!document.querySelector(".toast")`, 4000);
+  await t.act("open-update");
+  equal(await told(t), [UPDATE, UPDATE], "announcements");
+});
+check("a notice that arrives while a dialog closes is announced once", async (t) => {
+  await record(t);
+  await t.key(",", { ctrl: true });
+  const closing = await t.evaluate(`(async () => {
+    const dialog = document.querySelector("dialog[open]");
+    const closed = new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+    dialog.querySelector(".dialog-close").click();
+    await closed;
+    await new Promise(requestAnimationFrame);
+    ${raiseUpdate};
+    return dialog.isConnected;
+  })()`);
+  equal(closing, true, "dialog is still closing");
+  await dialogsGone(t);
+  equal(await told(t), [UPDATE], "announcements");
+});
+check("a notice at startup is announced once the page is drawn", async (t) => {
+  await plant(t, { orbit: "{first" });
+  await record(t);
+  await seesToast(t, "Saved data could not be read");
+  equal(await told(t), [await t.evaluate(`document.querySelector(".toast").textContent`)], "announcements");
+});
+check("each new message of a Bot is announced once, and the rest of the conversation is not", async (t) => {
+  await record(t);
+  await t.send("Remind me every week");
+  await t.until(`Orbit.messages().at(-1).kind === "question"`, 6000);
+  await t.gone(".status");
+  await t.send("Hello there");
+  await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+  await t.gone(".status");
+  const announcements = ["Marlow: When should this run?", `Marlow: ${await t.evaluate("Orbit.messages().at(-1).md")}`];
+  equal(await told(t), announcements, "announcements");
+  await t.key(",", { ctrl: true });
+  await t.key("Escape");
+  await dialogsGone(t);
+  await t.select_bot("quill");
+  equal(await told(t), announcements, "announcements after Settings and in another conversation");
+});
+check("the end of a voice chat is announced once", async (t) => {
+  await record(t);
+  await t.act("voice-chat");
+  await t.act("voice-end");
+  equal(await told(t), ["Marlow: Voice chat ended, Simulated"], "announcements");
+});
+for (const [action, outcome] of Object.entries({ allow: "Allowed", deny: "Denied" })) {
+  check(`a request and its outcome are each announced once: ${action}`, async (t) => {
+    await record(t);
+    await t.send("Book a venue");
+    await t.until(`Orbit.messages().at(-1).kind === "approval"`, 6000);
+    await t.gone(".status");
+    const announcements = ["Marlow: Submit the form on harborprint.example?"];
+    equal(await told(t), announcements, "announcements of the request");
+    await t.act(`approval-${action}`);
+    await t.until(`Orbit.messages().at(-1).kind === "text"`, 6000);
+    announcements.push(`Marlow: ${outcome} · Submit forms`, `Marlow: ${await t.evaluate("Orbit.messages().at(-1).md")}`);
+    equal(await told(t), announcements, "announcements");
+  });
+}
+check("the title of a task is announced once, by the status line", async (t) => {
+  await record(t);
+  await t.send("Fix the bug");
+  await t.until(`document.querySelector(".status-label")?.textContent === "Checking the project"`, 6000);
+  equal(await told(t), ["live region: Checking the project"], "announcements during the task");
+  await t.until(`Orbit.messages().at(-1).md?.startsWith("Fixed.")`, 9000);
+  await t.gone(".status");
+  equal((await told(t)).map((text) => text.slice(0, 14)), ["Marlow: Fixed."], "announcements after the task");
+});
+check("pictures are announced once, when they can be opened", async (t) => {
+  await record(t);
+  await t.evaluate(`(() => {
+    const notify = document.ariaNotify;
+    document.ariaNotify = (text) => notify(document.querySelector('[aria-label="Open Direction B.png"]') ? text : "too early: " + text);
+  })()`);
+  await t.send("Draw a poster");
+  await t.until(`document.querySelector(".image-tile.is-pending")`, 6000);
+  await t.until(`!document.querySelector(".image-tile.is-pending")`, 6000);
+  await t.gone(".status");
+  const reply = await t.evaluate("Orbit.messages().at(-1).md.replaceAll('*', '')");
+  equal(await told(t), ["Marlow: Direction A.png, Direction B.png", `Marlow: ${reply}`], "announcements");
+});
+check("going back to the sample announces nothing", async (t) => {
+  await t.select_bot("sprocket");
+  await t.act("approval-deny");
+  await t.until(`Orbit.messages().at(-1).kind === "text"`, 6000);
+  await record(t);
+  await t.see(".receipt", "Denied");
+  await ACTIONS["going back to the sample"](t);
+  await t.key("Escape");
+  await dialogsGone(t);
+  await t.select_bot("sprocket");
+  await t.see(".approval", "Allow Sprocket to open a pull request?");
+  equal(await told(t), [], "announcements");
+});
+check("a notice on the page stays in place when Settings replaces the palette", async (t) => {
+  await t.click('[data-action="open-update"]');
+  await t.until(`getComputedStyle(document.querySelector(".toast")).opacity === "1"`);
+  await t.key("k", { ctrl: true });
+  await t.type("settings");
+  await t.evaluate(`{
+    const notice = document.querySelector(".toast");
+    const { top } = notice.getBoundingClientRect();
+    window.moved = false;
+    const look = () => {
+      window.moved ||= notice.getBoundingClientRect().top !== top;
+      requestAnimationFrame(look);
+    };
+    look();
+  }`);
+  await t.key("Enter");
+  await t.until(`document.querySelector("dialog[open]")?.ariaLabel === "Settings" && !document.querySelector("dialog:not([open])")`);
+  equal(await t.evaluate("window.moved"), false, "notice moved");
+});
+check("a click on a notice leaves the dialog under it open", async (t) => {
+  await noticeInSettings(t);
+  await t.click(".toast");
+  equal(await has(t, OPEN_DIALOG), true, "dialog is open");
+});
+check("a notice does not blink when the dialog under it closes", async (t) => {
+  await noticeInSettings(t);
+  await t.until(`getComputedStyle(document.querySelector(".toast")).opacity === "1"`);
+  await t.evaluate(`{
+    window.dimmest = 1;
+    const look = () => {
+      const notice = document.querySelector(".toast");
+      window.dimmest = Math.min(window.dimmest, notice?.checkVisibility() ? getComputedStyle(notice).opacity : 0);
+      requestAnimationFrame(look);
+    };
+    look();
+  }`);
+  await t.key("Escape");
+  await dialogsGone(t);
+  equal(await t.evaluate("window.dimmest"), 1, "lowest opacity");
+});
+check("the next change saves what there was no room for", async (t) => {
+  await allowWrites(t, 0);
+  await t.key("b", { ctrl: true });
+  await t.send("Hello there");
+  await seesToast(t, UNSAVED);
+  await allowWrites(t, Infinity);
+  await rename(t, "Marnie");
+  await reload(t);
+  await t.see(".hero-name", "Marnie");
+  equal((await transcript(t)).some((text) => text.includes("Hello there")), true, "message in the conversation");
+  equal(await composer(t), "", "draft");
+  equal(await has(t, "#app.is-compact"), true, "compact list");
+});
+check("a draft that is cleared makes room for a message in a full storage", async (t) => {
+  await t.select_bot("quill");
+  await writeDraft(t, "q".repeat(3000));
+  await t.select_bot("marlow");
+  await leaveRoomFor(t, 500);
+  await t.send(`Hello there ${"m".repeat(1500)}`);
+  await seesToast(t, UNSAVED);
+  await t.select_bot("quill");
+  await t.click("#composer-input");
+  await t.evaluate(`document.getElementById("composer-input").select()`);
+  await t.key("Backspace");
+  await reload(t);
+  equal(await composer(t), "", "draft for Quill");
+  await t.select_bot("marlow");
+  equal((await transcript(t)).some((text) => text.includes("Hello there")), true, "message in the conversation");
+  equal(await composer(t), "", "draft for Marlow");
+});
+check("a second unreadable save does not replace the copy of the first", async (t) => {
+  for (const raw of ["{first", "{second", "{third"]) {
+    await plant(t, { orbit: raw });
+    await reload(t);
+    await seesToast(t, "Saved data could not be read");
+  }
+  equal(await t.evaluate("Object.values(localStorage).sort()"), ["{first", "{second", "{third"], "copies");
+});
+check("two Bots made while the clock stands still stay apart", async (t) => {
+  await beforeLoad(t, "Date.now = () => 1800000000000;");
+  await t.open(t.url);
+  await createBot(t, "Beacon");
+  await writeDraft(t, "For Beacon only");
+  await createBot(t, "Lantern");
+  equal(await composer(t), "", "draft of the second Bot");
+  await t.see("#sidebar", "Beacon");
+});
+check("messages, Bots and routines can be made over plain HTTP from another computer", async (t) => {
+  await t.open(t.url.replace("127.0.0.1", "orbit.test"));
+  equal(await t.evaluate("isSecureContext"), false, "secure page");
+  await t.send("Hello there");
+  await t.see(".msg", "Hello there");
+  await createBot(t, "Beacon");
+  await t.select_bot("quill");
+  await t.act("add-routine");
+  await fill(t, "title", "Morning check");
+  await submit(t);
+  await t.see(".routine", "Morning check");
+});
+check("opening Orbit and looking around saves nothing", async (t) => {
+  await t.key("f", { ctrl: true });
+  await t.key("Escape");
+  await t.resize(700, 900);
+  await t.resize(1536, 912);
+  equal(await t.evaluate("Object.keys(localStorage)"), [], "saved data");
+});
+check("the capture mode neither shows nor changes saved data", async (t) => {
+  await rename(t, "Marla");
+  await reload(t);
+  await t.open(`${page}?freeze`);
+  await t.see("#sidebar", "Marlow");
+  await rename(t, "Marnie");
+  await t.see("#sidebar", "Marnie");
+  await t.wait(400);
+  await reload(t);
+  await t.see("#sidebar", "Marla");
+});
+check("Settings can put the sample back, and Cancel changes nothing", async (t) => {
+  await rename(t, "Marla");
+  await t.send("Hello there");
+  await t.key("b", { ctrl: true });
+  await askForReset(t);
+  await t.click('.dialog-small [data-action="close-dialog"]');
+  await t.gone(".dialog-small");
+  equal(await t.evaluate(`Orbit.bot("marlow").name`), "Marla", "name after Cancel");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await askForReset(t);
+  await t.click('.dialog-small [type="submit"]');
+  await t.gone(".dialog-small");
+  const isSample = async () => {
+    await t.see(".hero-name", "Marlow");
+    equal(await t.evaluate(`[...document.querySelectorAll(".msg")].some((el) => el.innerText.includes("Hello there"))`), false, "old message");
+    equal(await has(t, "#app.is-compact"), false, "compact list");
+  };
+  await isSample();
+  await reload(t);
+  await isSample();
+});
+
+const SLOW = { query: "theme=dark&slow=800" };
+check("opening shows a loading state, then the conversation, then its messages", async (t) => {
+  await t.see('[role="status"]', "Opening Orbit");
+  await t.see('#chat [role="status"]', "Loading conversation");
+  await t.see("#sidebar", "Marlow");
+  await t.see(".msg", "A3 it is");
+  await t.gone(".loading");
+}, SLOW);
+check("shortcuts do nothing until Orbit has opened", async (t) => {
+  await t.see('[role="status"]', "Opening Orbit");
+  for (const key of ["n", "k", ","]) await t.key(key, { ctrl: true });
+  await t.until(`document.querySelector(".msg")`);
+  equal(await has(t, "dialog[open]"), false, "dialog");
+  await t.key("n", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Create new Bot");
+}, SLOW);
+check("a message written while the conversation loads is kept until it can be sent", async (t) => {
+  await t.see("#chat", "Loading conversation");
+  await t.send("Hello there");
+  equal(await composer(t), "Hello there", "message");
+  await t.until(`document.querySelector(".msg")`);
+  await t.click("#composer-input");
+  await t.key("Enter");
+  equal(await composer(t), "", "message after sending");
+  await t.see(".msg.from-user", "Hello there");
+}, SLOW);
+check("a conversation loads once", async (t) => {
+  await t.until(`document.querySelector(".msg")`);
+  await t.select_bot("quill");
+  await t.see("#chat", "Loading conversation");
+  await t.until(`document.querySelector(".msg")`);
+  await t.select_bot("marlow");
+  equal(await has(t, ".loading"), false, "loading state");
+  await t.see(".msg", "A3 it is");
+}, SLOW);
+check("changing the Bot while its conversation loads shows the right messages", async (t) => {
+  await t.until(`document.querySelector(".msg")`);
+  await t.select_bot("quill");
+  await t.select_bot("juno");
+  await t.see(".msg", "night train");
+  await t.wait(900);
+  await t.see(".msg", "night train");
+  await t.gone(".loading");
+}, SLOW);
+check("a new Bot does not wait for a conversation to load", async (t) => {
+  await t.until(`document.querySelector(".msg")`);
+  await t.act("create-bot");
+  await fill(t, "name", "Beacon");
+  await submit(t);
+  equal(await has(t, ".loading"), false, "loading state");
+  await t.see(".msg", "I'm Beacon");
+}, SLOW);
+
+const shapes = (t) => t.evaluate(`['#sidebar [data-bot="marlow"] .avatar', "#details .avatar"].map((s) => document.querySelector(s).dataset.shape)`);
+const tones = (t) => t.evaluate(`['#sidebar [data-bot="marlow"] .avatar', "#details .avatar"].map((s) => document.querySelector(s).style.getPropertyValue("--tone"))`);
+check("a new shape and color show in every place and survive a reload", async (t) => {
+  await t.act("edit-avatar");
+  await t.click(`${OPEN_DIALOG} [data-shape="kite"]`);
+  await t.click(`${OPEN_DIALOG} [data-color="red"]`);
+  await submit(t);
+  for (const again of [false, true]) {
+    if (again) await reload(t);
+    equal(await shapes(t), ["kite", "kite"], "shapes");
+    equal(await tones(t), ["var(--bot-red)", "var(--bot-red)"], "colors");
+  }
+});
+check("Cancel in the avatar dialog changes nothing", async (t) => {
+  const before = [await shapes(t), await tones(t)];
+  await t.act("edit-avatar");
+  await t.click(`${OPEN_DIALOG} [data-shape="kite"]`);
+  await t.click(`${OPEN_DIALOG} [data-color="red"]`);
+  await cancel(t);
+  equal([await shapes(t), await tones(t)], before, "avatar");
+});
+const notes = (t) => t.evaluate(`document.querySelector('dialog[open] [data-app="Notes"]').ariaChecked`);
+check("Manage saves the name, the description and the apps", async (t) => {
+  await t.act("manage");
+  await fill(t, "name", "Marla");
+  await fill(t, "about", "Paints signs.");
+  equal(await notes(t), "false", "Notes at first");
+  await t.click(`${OPEN_DIALOG} [data-app="Notes"]`);
+  await submit(t);
+  for (const again of [false, true]) {
+    if (again) await reload(t);
+    await t.see("#sidebar", "Marla");
+    await t.see(".hero-name", "Marla");
+    await t.see(".about", "Paints signs.");
+    await t.act("manage");
+    equal(await notes(t), "true", "Notes");
+    await cancel(t);
+  }
+});
+check("an app switched on for one Bot stays off for the others", async (t) => {
+  await t.act("manage");
+  await t.click(`${OPEN_DIALOG} [data-app="Notes"]`);
+  await submit(t);
+  await t.select_bot("quill");
+  for (const again of [false, true]) {
+    if (again) await reload(t);
+    await t.act("manage");
+    equal(await notes(t), "false", "Notes for Quill");
+    await cancel(t);
+  }
+  await t.select_bot("marlow");
+  await t.act("manage");
+  equal(await notes(t), "true", "Notes for Marlow");
+});
+check("Cancel in Manage changes nothing", async (t) => {
+  const about = await t.evaluate(`document.querySelector(".about").innerText`);
+  await t.act("manage");
+  await fill(t, "name", "Marla");
+  await fill(t, "about", "Paints signs.");
+  await t.click(`${OPEN_DIALOG} [data-app="Notes"]`);
+  await cancel(t);
+  await t.see(".hero-name", "Marlow");
+  equal(await t.evaluate(`document.querySelector(".about").innerText`), about, "description");
+  await t.act("manage");
+  equal(await notes(t), "false", "Notes");
+});
+check("an empty name goes back to the old one", async (t) => {
+  await rename(t, "");
+  await t.see(".hero-name", "Marlow");
+  await t.see("#sidebar", "Marlow");
+});
+check("a deleted Bot is gone after a confirmation, also after a reload", async (t) => {
+  await botMenu(t, "marlow", "Delete");
+  await t.see(OPEN_DIALOG, "Delete Marlow?");
+  await cancel(t);
+  await t.see("#sidebar", "Marlow");
+  await botMenu(t, "marlow", "Delete");
+  await submit(t);
+  await t.gone('#sidebar [data-bot="marlow"]');
+  await t.until(`document.querySelector('#sidebar [aria-current="true"]') && document.querySelectorAll(".msg").length > 0`);
+  await reload(t);
+  equal(await has(t, '#sidebar [data-bot="marlow"]'), false, "deleted Bot");
+});
+check("a Bot can be deleted while it answers", async (t) => {
+  await t.send("fix the bug");
+  await t.see(".status", "Thinking");
+  await botMenu(t, "marlow", "Delete");
+  await submit(t);
+  await t.gone('#sidebar [data-bot="marlow"]');
+  await t.gone(".status:not([hidden])");
+  await t.wait(2500);
+  equal(await t.evaluate(`document.querySelectorAll('#sidebar [data-bot="marlow"]').length`), 0, "deleted Bot");
+});
+check("a Bot that answers in the background marks itself unread", async (t) => {
+  const unread = `document.querySelector('#sidebar [data-bot="marlow"] .unread')`;
+  await t.select_bot("tally");
+  await t.select_bot("marlow");
+  await t.until(`!${unread}`);
+  await t.send("Hello there");
+  await t.select_bot("tally");
+  equal(await t.evaluate(`Boolean(${unread})`), false, "unread before the reply");
+  await t.until(unread, 6000);
+  await reload(t);
+  await t.until(unread);
+  await t.select_bot("marlow");
+  await t.until(`!${unread}`);
+  equal(await t.evaluate(`Orbit.messages().at(-1).from`), "bot", "sender of the last message");
+});
+check("avatars keep moving while other things change", async (t) => {
+  await t.evaluate(`document.querySelectorAll("#sidebar .avatar").forEach((el) => (el.wasHere = true))`);
+  await t.send("Hello there");
+  await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+  await rename(t, "Marla");
+  await t.key("b", { ctrl: true });
+  await t.until(`!document.getAnimations().some((animation) => animation.transitionProperty === "width")`);
+  await t.select_bot("tally");
+  equal(await t.evaluate(`[...document.querySelectorAll("#sidebar .avatar")].filter((el) => !el.wasHere).length`), 0, "avatars that started again");
+});
+check("code inside the label of a link is shown", async (t) => {
+  await t.send("See [`plan.md` today](https://example.com/plan)");
+  await t.until(`document.querySelector('.bubble a[href="https://example.com/plan"]')`);
+  equal(await t.evaluate(`document.querySelector('.bubble a[href="https://example.com/plan"]').innerHTML`), "<code>plan.md</code> today", "link");
+});
+check("a character that Orbit uses to hold code in place is shown", async (t) => {
+  await t.send("Mark \uE0000\uE000 and `x\uE0001\uE000` stay");
+  await t.see(".chat", "Mark");
+  equal(await t.evaluate(`[...document.querySelectorAll(".msg.from-user .bubble")].at(-1).innerText`), "Mark \uE0000\uE000 and x\uE0001\uE000 stay", "message");
+});
+check("a running task can be folded, and a finished one folds by itself", async (t) => {
+  const fold = `document.querySelector('.msg[data-kind="tool"]:last-of-type .tool-head')`;
+  await t.send("run the tests");
+  await t.until(`${fold}?.ariaExpanded === "true"`, 6000);
+  await t.until(`${fold}.closest(".tool").dataset.state !== "running"`, 9000);
+  equal(await t.evaluate(`${fold}.ariaExpanded`), "false", "a finished task");
+  await t.send("run the tests");
+  await t.until(`${fold}?.closest(".tool").dataset.state === "running"`, 6000);
+  await t.mark(fold);
+  equal(await t.evaluate(`${fold}.ariaExpanded`), "false", "a folded task");
+  await t.until(`${fold}.innerText.includes("2 of 3")`, 6000);
+  equal(await t.evaluate(`${fold}.ariaExpanded`), "false", "a folded task after a step");
+  await t.mark(fold);
+  equal(await t.evaluate(`${fold}.ariaExpanded`), "true", "an unfolded task");
+});
+check("a disabled menu item opens no submenu", async (t) => {
+  await botMenu(t, "marlow", "Move to new section");
+  await fill(t, "name", "Work");
+  await submit(t);
+  await botMenu(t, "pip");
+  await t.until(`document.querySelector(".menu")`);
+  const at = (label) => t.evaluate(`(() => {
+    const box = [...document.querySelectorAll(".menu-item")].find((el) => el.innerText.trim().startsWith(${js(label)})).getBoundingClientRect();
+    return [box.x + 30, box.y + box.height / 2];
+  })()`);
+  const hover = async (label) => {
+    await t.mouse("mouseMoved", ...(await at(label)));
+    await t.settle();
+  };
+  await hover("Move to section");
+  equal(await t.evaluate(`document.querySelectorAll(".menu").length`), 1, "menus for Pip");
+  await t.key("Escape");
+  await botMenu(t, "quill");
+  await t.until(`document.querySelector(".menu")`);
+  await hover("Move to section");
+  equal(await t.evaluate(`document.querySelectorAll(".menu").length`), 2, "menus for Quill");
+});
+check("find marks a capital letter that has no plain small letter", async (t) => {
+  await t.send("\u0130zmir");
+  await t.see(".chat", "\u0130zmir");
+  await t.key("f", { ctrl: true });
+  await t.type("izmir");
+  await t.until(`CSS.highlights.get("find")?.size === 1`);
+  equal(await t.evaluate(`[...CSS.highlights.get("find")].map(String).join("|")`), "\u0130zmir", "marked text");
+});
+check("find marks the right letters after a letter that changes length", async (t) => {
+  await t.send("\u0130\u0130 Zebra (1) and zebra (2)");
+  await t.see(".chat", "Zebra (1)");
+  await t.key("f", { ctrl: true });
+  await t.type("zebra (");
+  await t.until(`CSS.highlights.get("find")?.size === 2`);
+  equal(await t.evaluate(`[...CSS.highlights.get("find")].map(String).join("|")`), "Zebra (|zebra (", "marked text");
+});
+
+await run(process.argv.slice(2));
+server.close();
