@@ -9,18 +9,23 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-cancel-login",
     "allow-decide",
     "allow-desktop-status",
     "allow-follow",
     "allow-forget-bot",
     "allow-load-documents",
+    "allow-login-status",
     "allow-notify",
+    "allow-provider-overview",
     "allow-remove-document",
     "allow-reset-conversations",
     "allow-save-document",
     "allow-send-message",
     "allow-show-quick-chat",
+    "allow-start-login",
     "allow-stop-turn",
+    "allow-submit-login-code",
     "allow-sync-desktop"
   ]
 }

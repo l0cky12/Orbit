@@ -226,7 +226,7 @@ export class Connectors {
   }
 
   #isReserved = (name: string) => Object.hasOwn(this.#config.mcpServers, name);
-  #hide = (name: string, values: string[]) => this.#secrets.hide(`connector ${name}`, values);
+  #hide = (name: string, values: string[]) => this.#secrets.hideRotating(`connector ${name}`, values);
   #text = (error: unknown) => this.#secrets.redact(describe(error)).slice(0, MAX_ERROR_LENGTH);
 
   #connect(name: string): void {

@@ -127,7 +127,7 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
 
 type Said = Exclude<Item, { kind: "time" | "note" | "event" }>;
 
-function Content({ item, botId }: { item: Said; botId: string }) {
+export function Content({ item, botId }: { item: Said; botId: string }) {
   switch (item.kind) {
     case "text":
       return <Bubble item={item} />;

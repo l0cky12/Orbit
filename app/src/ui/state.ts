@@ -1,5 +1,6 @@
 import { flag, list, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
+import { CLIS, EFFORTS, type ModelChoice } from "../core/providers/types";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -39,6 +40,8 @@ export interface Prefs {
   readonly reads: boolean;
   readonly writes: boolean;
   readonly quickLayout?: QuickLayout;
+  readonly model?: ModelChoice;
+  readonly favorites?: readonly string[];
 }
 
 export type Toggle = { [K in keyof Prefs]-?: Prefs[K] extends boolean ? K : never }[keyof Prefs];
@@ -118,5 +121,9 @@ export const parseView: Parse<SavedView> = object<SavedView>({
   prefs: object<Prefs>({
     accent: oneOf(ACCENTS), language: oneOf(LANGUAGES), spelling: flag, modifierSend: flag, chatShortcut: flag, login: flag,
     voiceOnPoint: flag, tray: flag, notify: flag, sound: flag, autoUpdate: flag, reads: flag, writes: flag,
-  }, { quickLayout: oneOf(QUICK_LAYOUTS) }),
+  }, {
+    quickLayout: oneOf(QUICK_LAYOUTS),
+    model: object<ModelChoice>({ provider: oneOf(CLIS), model: text, name: text }, { effort: oneOf(EFFORTS) }),
+    favorites: list(text),
+  }),
 }, {});

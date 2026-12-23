@@ -95,6 +95,20 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | A missed slot runs once | `agentd` | `npx vitest run test/cron.test.ts -t "runs once for the latest slot it missed while the daemon was down"` |
 | Scheduled turns still ask for approval | `agentctl approvals` | `npx vitest run test/cron.test.ts -t "wakes the agent in its own session, where writes still need approval"` |
 
+### Routines
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Create a routine on a cron or interval schedule | `POST /v1/routines` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "counts an interval from the planned time, so late ticks do not make it drift"` |
+| List and read routines | `GET /v1/routines`, `GET /v1/routines/:id` | `npm run verify:live -- routines` |
+| Change, pause or resume a routine | `PATCH /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "does not run while paused, and plans from now when resumed"` |
+| Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |
+| Run a routine now | `POST /v1/routines/:id/run` | `npm run verify:live -- routines` |
+| List the runs of a routine with their outcomes | `GET /v1/routines/:id/runs` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "records why a run failed"` |
+| Routine runs ask before gated actions | `GET /v1/approvals` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "asks before a gated action in a run, and obeys"` |
+| Stop a routine run, also across a crash | `POST /v1/sessions/:id/stop` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "when the stop of a run is committed"` |
+| Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
+
 ### Providers
 
 | Feature | Reached through | Check |
@@ -109,9 +123,11 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Sign in to a CLI | `POST /v1/providers/:provider/login`, `GET /v1/providers/:provider/login` | `npx vitest run test/cli-providers.test.ts -t "reports a Codex sign-in that completes and one that fails"` |
 | Paste the code of a sign-in | `POST /v1/providers/:provider/login/code` | `npx vitest run test/cli-providers.test.ts -t "signs in to Claude Code with a pasted code, one sign-in at a time"` |
 | Cancel a sign-in | `POST /v1/providers/:provider/login/cancel` | `npx vitest run test/cli-providers.test.ts -t "shows the link and code of a Codex device sign-in, and cancels it"` |
-| Choose the provider, model and effort | `POST /v1/sessions`, `POST /v1/sessions/:id/messages` | `npx vitest run test/cli-providers.test.ts -t "switches for one turn, returns to the choice of the session, and keeps it after a restart"` |
+| Choose the provider, model and effort | `POST /v1/sessions`, `POST /v1/sessions/:id/messages` | `npx vitest run test/cli-providers.test.ts -t "switches for one turn, returns to the choice of the session, and keeps it after a restart"`, `npx vitest run test/api-keys.test.ts -t "sends each turn to the server of its provider, with the key and model of that provider"` |
+| See which providers can run a turn | `GET /v1/providers` | `npx vitest run test/api-keys.test.ts -t "lists every API-key provider, and names the setting that a turn is missing"` |
 | Scripted provider for tests | `provider.kind`: `fake` | `npm run verify:live -- sessions` |
-| Keys come from the environment or a file | `secrets.json` | `npx vitest run test/providers.test.ts -t "finds the key in secrets.json and names the variable when it is missing or unusable"` |
+| Keys come from the environment or a file | `secrets.json`, `GET /v1/providers` | `npx vitest run test/api-keys.test.ts -t "uses the environment first and says that it shadows a saved key"` |
+| Save, replace or delete an API key without a restart | `PUT /v1/providers/:provider/key`, `DELETE /v1/providers/:provider/key` | `npx vitest run test/api-keys.test.ts -t "saves, updates and deletes the key of"` |
 
 ### Safety of the daemon
 
@@ -133,6 +149,12 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
+| Choose a model for the next messages | Model pill in the composer | `node tools/visual/saving.mjs "the model picker opens above the composer" "the chosen model and level survive a reload"` |
+| Find a model by name or provider | Model picker | `node tools/visual/saving.mjs "the picker searches the models of every provider" "the provider rail filters the models"` |
+| Choose a reasoning level | Model picker | `node tools/visual/saving.mjs "the reasoning pane offers only the levels of the chosen model"` |
+| Keep favorite models | Model picker, star | `node tools/visual/saving.mjs "favorite models have their own shelf"` |
+| Switch between the first four models | Model picker, Ctrl 1 to Ctrl 4 | `node tools/visual/saving.mjs "Ctrl 1 to 4 choose the first four listed models"` |
+| Choose a model in a narrow or Quick Chat window | Model pill in the composer | `node tools/visual/saving.mjs "the picker fits a narrow window" "the picker fits every Quick Chat window"` |
 | Add files and tools from the plus menu | Composer, plus button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "composer menu opens from the plus button and Escape closes it"` |
 | Watch a task run its steps, copy its code | Composer | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` |
 | Fold a task | Task title | `node tools/visual/saving.mjs "a running task can be folded, and a finished one folds by itself"` |
@@ -169,6 +191,10 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | Filter, search and clear the Library | Library tab | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
 | Remove and reorder Library items | Library tab | `node tools/visual/saving.mjs "an item removed from the Library stays removed" "the order of the Library survives a reload"` |
 | Add, edit and switch off routines | Routines tab | `node tools/visual/saving.mjs "routines that are added, edited and switched off survive a reload"` |
+| List, create, edit, pause and delete routines | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "deleting a routine during a run removes the run and what it saved"` |
+| Run a routine now, and allow or deny what it asks | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a routine run that waits for approval still waits after a reload, and can be allowed"` |
+| Stop a routine run | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a reload in the middle of a routine run stops it"` |
+| Read the run history of a routine | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "data saved before routines had runs still opens"` |
 | Choose the voice and language of a Bot | Details pane | `node tools/visual/saving.mjs "the voice and the language of a Bot survive a reload"` |
 
 ### Window and settings
@@ -177,6 +203,9 @@ Only the Connectors page does, and only when the address has the `agentd` option
 |---|---|---|
 | Theme and accent | Settings | `node tools/visual/saving.mjs "theme, accent, panes and the chosen tab survive a reload"` |
 | Other settings | Settings, Ctrl , | `node tools/visual/saving.mjs "every switch in Settings keeps its new position"` |
+| See the state of the Claude Code and Codex CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
+| Sign in to a CLI | Settings, Providers | `node tools/visual/saving.mjs "signing in to Claude Code takes the pasted code" "signing in to Codex shows a device code" "a sign-in can be cancelled"` |
+| See how to set up an API key | Settings, Providers | `node tools/visual/saving.mjs "the API key grid shows what agentd uses"` |
 | Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |
 | Connect an app | Ctrl Shift M | `node tools/visual/saving.mjs "a connected app stays connected"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |

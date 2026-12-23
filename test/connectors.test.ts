@@ -342,13 +342,13 @@ describe.concurrent('signing in with OAuth', () => {
     const { mock, api, home } = await startWithOAuth();
     await signIn(api, 'notes');
     const session = await Session.create(api);
+    const waiting = await session.send(call('mcp__notes__write_note', {}));
     let release = () => {};
     mock.refreshGate = new Promise((resolve) => {
       release = resolve;
     });
     mock.refresh = 'refused';
     mock.expireAccessToken();
-    const waiting = await session.send(call('mcp__notes__write_note', {}));
     await session.decide(waiting.approvals[0]?.callId ?? '', 'approve');
     await until('the renewal to start', () => mock.refreshes === 1);
     await signIn(api, 'notes');
@@ -578,6 +578,25 @@ describe.concurrent('secrets', () => {
       expect(seen).not.toContain(secret);
     }
     expect(statSync(join(home.path, 'secrets.json')).mode & 0o777).toBe(0o600);
+  });
+
+  it('keeps connectors when a provider key changes, and the provider key when a connector changes', async ({ expect }) => {
+    const providerKey = 'dummy-provider-key-41d7';
+    const home = makeHome({}, { OTHER_SECRET: 'dummy-other-secret' });
+    const { api, daemon } = await startInProcess(home);
+    const names = () => Object.keys(JSON.parse(saved(home)) as object).sort();
+    await add(api, { name: 'notes', server: stdio() });
+
+    await api.call('PUT', '/v1/providers/openai/key', { value: providerKey });
+    expect(names()).toEqual(['OPENAI_API_KEY', 'OTHER_SECRET', 'mcp-connectors']);
+    await patch(api, 'notes', { safe: { read_note: true } });
+    expect(saved(home)).toContain(providerKey);
+    await api.call('DELETE', '/v1/providers/openai/key');
+    expect(names()).toEqual(['OTHER_SECRET', 'mcp-connectors']);
+    await daemon.stop();
+
+    const again = await startInProcess(home);
+    expect(await settled(again.api, 'notes')).toMatchObject({ status: 'connected', tools: expect.arrayContaining([expect.objectContaining({ name: 'read_note', safe: true })]) });
   });
 
   it('does not show what a sign-in server sends back with an error', async ({ expect }) => {

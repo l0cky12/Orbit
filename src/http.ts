@@ -3,14 +3,16 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
+import { ApiKeyValue, savedKeyName } from './api-keys.js';
 import type { LoginRefusal } from './cli-login.js';
-import type { CronScheduler } from './cron.js';
+import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import type { MemoryStore } from './memory.js';
 import { findCliTool, type Providers } from './providers.js';
+import type { Routines } from './routines/routines.js';
 
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
@@ -19,13 +21,23 @@ const HEARTBEAT_MS = 15_000;
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
+const SaveKey = z.strictObject({ value: ApiKeyValue });
 const FinishLogin = z.strictObject({ callbackUrl: z.url({ protocol: /^https?$/ }).max(8_000) });
 const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
-const CreateCronJob = z.strictObject({
+const cronPattern = {
   expression: z.string().min(1),
-  prompt: z.string().min(1),
   timezone: z.string().min(1).default(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+};
+const CreateCronJob = z.strictObject({ ...cronPattern, prompt: z.string().min(1) });
+const CreateRoutine = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  prompt: z.string().trim().min(1),
+  schedule: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('cron'), ...cronPattern }),
+    z.strictObject({ kind: z.literal('interval'), everySeconds: z.number().int().min(60).max(31_536_000) }),
+  ]),
 });
+const UpdateRoutine = CreateRoutine.partial().extend({ paused: z.boolean().optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
 const MemoryId = z.coerce.number().int().positive();
 
@@ -37,7 +49,17 @@ class HttpError extends Error {
   }
 }
 
-export type ApiDeps = { engine: Engine; providers: Providers; log: EventLog; cron: CronScheduler; memory: MemoryStore; connectors: Connectors; token: string; logger: Logger };
+export type ApiDeps = {
+  engine: Engine;
+  providers: Providers;
+  log: EventLog;
+  cron: CronScheduler;
+  routines: Routines;
+  memory: MemoryStore;
+  connectors: Connectors;
+  token: string;
+  logger: Logger;
+};
 type Reply = { status: number; body: unknown };
 type Request = { params: Record<string, string>; url: URL; body: <T extends z.ZodType>(schema: T) => Promise<z.infer<T>> };
 type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
@@ -82,7 +104,7 @@ const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, memory, connectors }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, connectors }: ApiDeps): Route[] {
   const { logins } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -92,10 +114,25 @@ function routes({ engine, providers, log, cron, memory, connectors }: ApiDeps): 
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
     return tool;
   };
+  const changeKey = (request: Request, value: string | null) => {
+    const config = providers.findApiProvider(param(request, 'provider'));
+    if (!config) throw new HttpError(400, 'there is no such API-key provider');
+    const keyName = savedKeyName(config);
+    if (keyName === undefined) throw new HttpError(400, `${config.kind} has no key name: set apiKeyName for it in config.json and restart the daemon`);
+    try {
+      return ok(providers.changeKey(config, keyName, value));
+    } catch (error) {
+      throw new HttpError(500, `cannot change secrets.json: ${error instanceof z.ZodError ? 'it must hold only names with text values' : errorMessage(error)}`);
+    }
+  };
   const session = (request: Request) => {
     const view = engine.view(param(request, 'id'));
     if (!view) throw new HttpError(404, 'there is no such session');
     return view;
+  };
+  const known = <T>(found: T | null): T => {
+    if (found === null) throw new HttpError(404, 'there is no such routine');
+    return found;
   };
   const removed = (found: boolean, what: string) => {
     if (!found) throw new HttpError(404, `there is no such ${what}`);
@@ -154,6 +191,8 @@ function routes({ engine, providers, log, cron, memory, connectors }: ApiDeps): 
       },
     ],
     ['GET', '/v1/providers', async () => ok(await providers.overview())],
+    ['PUT', '/v1/providers/:provider/key', async (request) => changeKey(request, (await request.body(SaveKey)).value)],
+    ['DELETE', '/v1/providers/:provider/key', (request) => changeKey(request, null)],
     ['GET', '/v1/providers/:provider/login', (request) => ok({ login: logins.view(cliTool(request)) })],
     [
       'POST',
@@ -213,6 +252,21 @@ function routes({ engine, providers, log, cron, memory, connectors }: ApiDeps): 
     ],
     ['DELETE', '/v1/cron/:id', (request) => removed(cron.remove(param(request, 'id')), 'cron job')],
     ['GET', '/v1/cron/:id/runs', (request) => ok({ runs: cron.runs(param(request, 'id')) })],
+    ['GET', '/v1/routines', () => ok({ routines: routines.list() })],
+    ['POST', '/v1/routines', async (request) => ok(routines.create(await request.body(CreateRoutine)), 201)],
+    ['GET', '/v1/routines/:id', (request) => ok(known(routines.get(param(request, 'id'))))],
+    ['PATCH', '/v1/routines/:id', async (request) => ok(known(routines.update(param(request, 'id'), await request.body(UpdateRoutine))))],
+    ['DELETE', '/v1/routines/:id', async (request) => removed(await routines.remove(param(request, 'id')), 'routine')],
+    [
+      'POST',
+      '/v1/routines/:id/run',
+      (request) => {
+        const run = known(routines.runNow(param(request, 'id')));
+        if (run === 'active') throw new HttpError(409, 'the last run of this routine is still active');
+        return ok(run, 202);
+      },
+    ],
+    ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
     ['GET', '/v1/memories', () => ok({ memories: memory.list() })],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
   ];
@@ -269,6 +323,7 @@ function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
+  if (error instanceof InvalidSchedule) return new HttpError(400, error.message);
   if (error instanceof URIError) return new HttpError(400, 'the path is not valid');
   return null;
 }

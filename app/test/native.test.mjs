@@ -1,20 +1,11 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
+import { test } from "node:test";
 import { testConnectors } from "./connectors.mjs";
+import { load } from "./vite.mjs";
 
-const vite = await createServer({
-  root: fileURLToPath(new URL("..", import.meta.url)),
-  server: { middlewareMode: true, hmr: false, ws: false },
-  appType: "custom",
-  optimizeDeps: { noDiscovery: true },
-  logLevel: "error",
-});
-after(() => vite.close());
-const { addEvents, emptyChat } = await vite.ssrLoadModule("/src/native/events.ts");
-const { createNative, roster, withoutMessage } = await vite.ssrLoadModule("/src/native/core.ts");
-await testConnectors(vite);
+const { addEvents, emptyChat } = await load("/src/native/events.ts");
+const { createNative, roster, withoutMessage } = await load("/src/native/core.ts");
+await testConnectors(load);
 
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
 const started = (seq, text, minute = 0) => ({ seq, at: at(minute), kind: "turn_started", turnId: `turn-${seq}`, text });
@@ -306,4 +297,14 @@ test("a refused reply comes back with the message it replies to", async () => {
   core.send({ botId: bot, text: "Why?", replyTo: "t3" });
   await settled();
   assert.deepEqual(refused[0][0], { botId: bot, text: "Why?", replyTo: "t3" });
+});
+
+test("the chosen model goes with the message, and a message without one sends none", async () => {
+  const { core, bot, calls, update } = await openCore();
+  update({ kind: "opening", lastSeq: 0 });
+  const selection = { provider: "claude-cli", model: "opus", effort: "high" };
+  core.send({ botId: bot, text: "One", selection });
+  core.send({ botId: bot, text: "Two" });
+  assert.deepEqual(calls[0][1].selection, selection);
+  assert.equal("selection" in calls[1][1], false);
 });

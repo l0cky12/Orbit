@@ -13,6 +13,10 @@ const browser = {
     teach: "Recording a task arrives with the desktop build",
     newWindow: "Separate windows arrive with the desktop build",
   },
+  routines: {
+    canRun: true,
+    note: "Nothing runs on a schedule in this demo. Run now plays a simulated run.",
+  },
   usage: { title: "This month", messages: "Counted from the demo conversations", modelCalls: true },
   reset: {
     label: "Sample data",
@@ -36,6 +40,10 @@ const desktop: typeof browser = {
     attach: "Attachments are not available yet",
     teach: "Recording a task is not available yet",
     newWindow: "Separate windows are not available yet",
+  },
+  routines: {
+    canRun: false,
+    note: "Routines are saved in this window only. The desktop app can't run them yet.",
   },
   usage: { title: "All conversations", messages: "Counted from the conversations in this window", modelCalls: false },
   reset: {

@@ -43,6 +43,26 @@ CREATE TABLE IF NOT EXISTS cron_runs (
   session_id TEXT NOT NULL,
   PRIMARY KEY (job_id, scheduled_for)
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS routines (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  schedule TEXT NOT NULL,
+  paused INTEGER NOT NULL,
+  next_run_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS routine_runs (
+  id TEXT PRIMARY KEY,
+  routine_id TEXT NOT NULL,
+  trigger TEXT NOT NULL,
+  scheduled_for TEXT,
+  started_at TEXT NOT NULL,
+  session_id TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS runs_by_routine ON routine_runs(routine_id);
 `;
 
 export function openDatabase(path: string): Db {

@@ -42,6 +42,7 @@
 
 .section { margin-bottom: var(--section-gap); }
 .section > header { display: flex; justify-content: space-between; margin: 0 12px var(--section-label-gap); font-size: var(--label-size); line-height: var(--label-line); letter-spacing: var(--label-track); }
+.section > header > span { display: flex; gap: 14px; }
 .section h3 { color: var(--text-soft); }
 .section > header button { color: var(--text-soft); font-size: var(--small-size); }
 .section > header button:hover { color: var(--text); }

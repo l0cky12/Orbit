@@ -6,6 +6,7 @@ import { useScrolling } from "../components/chat/scrolling";
 import { StatusLine } from "../components/chat/StatusLine";
 import { Caps } from "../components/dialogs/Caps";
 import { Icon } from "../components/Icon";
+import { PickerTrigger } from "../components/models/ModelPicker";
 import type { Bot } from "../core/types";
 import { cx } from "../lib/cx";
 import { sendMessage, writeMessage } from "../ui/actions";
@@ -107,6 +108,7 @@ function Palette({ bot }: BotProps) {
           onChange={({ target: { value } }) => writeMessage(bot.id, value.startsWith(line) ? draft + value.slice(line.length) : value)}
           onKeyDown={onKeyDown}
         />
+        <PickerTrigger />
       </form>
       {talking ? (
         <>

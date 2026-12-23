@@ -4,10 +4,10 @@ import { test } from "node:test";
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 const only = async (client) => (await client.overview()).connectors[0];
 
-export async function testConnectors(vite) {
-  const { agentdClient } = await vite.ssrLoadModule("/src/components/connectors/agentd.ts");
-  const { sampleClient } = await vite.ssrLoadModule("/src/components/connectors/sample.ts");
-  const { readLines, readPairs, statusOf, titleOf } = await vite.ssrLoadModule("/src/components/connectors/words.ts");
+export async function testConnectors(load) {
+  const { agentdClient } = await load("/src/components/connectors/agentd.ts");
+  const { sampleClient } = await load("/src/components/connectors/sample.ts");
+  const { readLines, readPairs, statusOf, titleOf } = await load("/src/components/connectors/words.ts");
   const quick = () => sampleClient({ connectMs: 0, signInMs: 0 });
 
   test("each action calls its agentd route and sends no token of its own", async () => {

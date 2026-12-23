@@ -1,11 +1,14 @@
+import { activeRun } from "../../core/routines";
 import type { Bot, Item, Routine, Suggestion, Task } from "../../core/types";
 import { sendMessage } from "../../ui/actions";
 import { useCapture } from "../../ui/capture";
-import { core, useItems, useView, view } from "../../ui/session";
+import { core, useItems, useView, useWorld, view } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { askRoutine, openManage } from "../dialogs/bot-dialogs";
 import { openComputer } from "../dialogs/computer";
 import { Icon } from "../Icon";
+import { outcomeLabels } from "../routines/outcome-labels";
+import { openRoutines } from "../routines/Routines";
 import { Switch } from "../Switch";
 import { openLanguageMenu, openVoiceMenu } from "./menus";
 import { Section } from "./Section";
@@ -44,21 +47,29 @@ function Tasks({ bot }: { bot: Bot }) {
   );
 }
 
-const RoutineRow = ({ bot, routine }: { bot: Bot; routine: Routine }) => (
-  <div className="routine" data-routine={routine.id}>
-    <Icon name="clock" size={16} />
-    <button className="routine-text" data-action="edit-routine" data-routine={routine.id} onClick={() => askRoutine(bot.id, routine)}>
-      <b>{routine.title}</b>
-      <small>{routine.when}</small>
-    </button>
-    <Switch
-      on={routine.on}
-      label={routine.title}
-      onToggle={() => core.saveRoutine({ botId: bot.id, routine: { ...routine, on: !routine.on } })}
-      data={{ "data-action": "toggle-routine", "data-routine": routine.id }}
-    />
-  </div>
-);
+function RoutineRow({ bot, routine }: { bot: Bot; routine: Routine }) {
+  const run = useWorld((world) => activeRun(world.runs, routine.id));
+  return (
+    <div className="routine" data-routine={routine.id}>
+      <Icon name="clock" size={16} />
+      <button
+        className="routine-text"
+        data-action={run ? "open-run" : "edit-routine"}
+        data-routine={routine.id}
+        onClick={() => (run ? openRoutines(bot.id, routine.id) : askRoutine(bot.id, routine))}
+      >
+        <b>{routine.title}</b>
+        <small>{run ? outcomeLabels[run.outcome] : routine.when}</small>
+      </button>
+      <Switch
+        on={routine.on}
+        label={routine.title}
+        onToggle={() => core.saveRoutine({ botId: bot.id, routine: { ...routine, on: !routine.on } })}
+        data={{ "data-action": "toggle-routine", "data-routine": routine.id }}
+      />
+    </div>
+  );
+}
 
 function Suggestions({ bot }: { bot: Bot }) {
   const hidden = useView((v) => v.hiddenSuggestions.includes(bot.id));
@@ -154,24 +165,33 @@ export function Activity({ bot }: { bot: Bot }) {
         </Section>
       )}
       <Tasks bot={bot} />
-      {bot.routines.length > 0 && (
+      {(bot.routines.length > 0 || !quiet) && (
         <Section
           id="routines"
           data-key="routines"
           title="Routines"
           aside={
             !quiet && (
-              <button data-action="add-routine" onClick={() => askRoutine(bot.id)}>
-                Add
-              </button>
+              <span>
+                {bot.routines.length > 0 && (
+                  <button data-action="open-routines" onClick={() => openRoutines(bot.id)}>
+                    View all
+                  </button>
+                )}
+                <button data-action="add-routine" onClick={() => askRoutine(bot.id)}>
+                  Add
+                </button>
+              </span>
             )
           }
         >
-          <div className="panel-card">
-            {bot.routines.map((routine) => (
-              <RoutineRow key={routine.id} bot={bot} routine={routine} />
-            ))}
-          </div>
+          {bot.routines.length > 0 && (
+            <div className="panel-card">
+              {bot.routines.map((routine) => (
+                <RoutineRow key={routine.id} bot={bot} routine={routine} />
+              ))}
+            </div>
+          )}
         </Section>
       )}
       <Suggestions bot={bot} />

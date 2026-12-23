@@ -280,6 +280,14 @@ it('redacts long text quickly when the text and the secret repeat themselves', (
   expect(Date.now() - started).toBeLessThan(5_000);
 });
 
+it('keeps hiding a replaced key while the tokens of a connector change many times', ({ expect }) => {
+  const secrets = new Secrets({});
+  secrets.hide({ API_KEY: 'first-api-key' });
+  secrets.hide({ API_KEY: 'second-api-key' });
+  for (let turn = 0; turn < 50; turn++) secrets.hideRotating('connector notes', [`notes-token-${turn}`]);
+  expect(secrets.redact('first-api-key second-api-key notes-token-48. notes-token-49.')).toBe('[redacted:API_KEY] [redacted:API_KEY] [redacted:connector notes]. [redacted:connector notes].');
+});
+
 it('refuses secrets that are too short to redact safely', ({ expect }) => {
   expect(() => new Secrets({ PIN: '1234' })).toThrow('shorter than 8');
 });

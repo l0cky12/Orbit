@@ -77,7 +77,7 @@ In a browser the Bots are simulated, and the app makes no network requests unles
 | `ui/` | Interface state, user actions, shortcuts, and menu and dialog state |
 | `components/` | The React components |
 | `lib/` | A store, browser storage, a parser, and the icon paths |
-| `styles/` | The style sheets of the prototype, plus `app.css` |
+| `styles/` | The style sheets of the prototype, plus `app.css` and `routines.css` |
 
 ### The core
 
@@ -99,7 +99,7 @@ The document has two parts.
 
 | Part | Contents |
 | --- | --- |
-| `world` | Bots, conversations, Library, routines, and connected apps |
+| `world` | Bots, conversations, Library, routines and their runs, and connected apps |
 | `view` | Theme, panes, selected Bot, drafts, and settings |
 
 Opening Orbit saves nothing until something changes, even when the address names a Bot that is gone.

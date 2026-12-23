@@ -216,7 +216,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       }).catch(onTrouble);
     },
 
-    send({ botId, text, replyTo }) {
+    send({ botId, text, replyTo, selection }) {
       const bot = botOf(botId);
       const md = text.trim();
       if (!bot || !md) return;
@@ -227,7 +227,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       const turnId = again?.[0] ?? crypto.randomUUID();
       refused.delete(turnId);
       undelivered.add(turnId);
-      shell.sendMessage({ botId, botName: bot.name, text: full, turnId }).then(
+      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, ...(selection && { selection }) }).then(
         () => void undelivered.delete(turnId),
         (error: unknown) => {
           if (!undelivered.delete(turnId)) return;
@@ -253,6 +253,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       });
     },
     endVoiceChat() {},
+    runRoutine() {},
 
     createBot(look) {
       const id = `bot-${crypto.randomUUID()}`;

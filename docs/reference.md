@@ -10,7 +10,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
-| `agentd.sqlite` | Events, memories, cron jobs, and cron runs. |
+| `agentd.sqlite` | Events, memories, cron jobs, routines, and the runs of both. |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
 
@@ -172,6 +172,13 @@ Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body 
 | `POST /v1/cron` | `{expression, prompt, timezone?}` | 201 and the job |
 | `DELETE /v1/cron/:id` | | `{removed}` |
 | `GET /v1/cron/:id/runs` | | `{runs}` |
+| `GET /v1/routines` | | `{routines}` |
+| `POST /v1/routines` | `{title, prompt, schedule}` | 201 and the routine |
+| `GET /v1/routines/:id` | | The routine |
+| `PATCH /v1/routines/:id` | `{title?, prompt?, schedule?, paused?}` | The routine |
+| `DELETE /v1/routines/:id` | | `{removed}` |
+| `POST /v1/routines/:id/run` | | 202 and the run |
+| `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
 | `GET /v1/memories` | | `{memories}` |
 | `DELETE /v1/memories/:id` | | `{removed}` |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
@@ -191,12 +198,27 @@ These errors have a specific meaning:
 |---|---|
 | 400 | The body, the schedule, or the path is not valid. |
 | 401 | The token is wrong, or the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port. |
-| 404 | There is no such endpoint, session, waiting call, job, memory, connector, or preset. |
-| 409 | The session is still busy, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, or no sign-in is waiting. |
+| 404 | There is no such endpoint, session, waiting call, job, routine, memory, connector, or preset. |
+| 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, or no sign-in is waiting. |
 | 413 | The body is too large. |
 | 502 | The sign-in of a connector could not start. |
 
 Send the same `turnId` again when you retry a message. The daemon starts the turn only once.
+
+### Routines
+
+A routine sends its `prompt` to a new session each time it runs. Its `schedule` has one of two shapes:
+
+- `{"kind": "cron", "expression": "0 9 * * 1-5", "timezone": "Europe/Berlin"}`. The default time zone is the daemon's.
+- `{"kind": "interval", "everySeconds": 3600}`. The interval is from one minute to one year.
+
+A paused routine has a `nextRunAt` of `null`. Pausing does not stop an active run.
+A routine has one active run at most. A slot that comes due during a run is skipped, and `POST /v1/routines/:id/run` answers 409.
+When the daemon was down for several slots, the routine runs once, for the latest one.
+Deleting a routine stops its active run and deletes its history. The sessions of its runs stay.
+
+A run has an `outcome` of `running`, `waiting_approval`, `completed`, `stopped`, or `failed`.
+A run asks for approval like any other session. To stop a run, send its `id` as the `turnId` to `POST /v1/sessions/:id/stop`, with the run's `sessionId` in the path.
 
 ### Events
 

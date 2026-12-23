@@ -13,6 +13,7 @@ use crate::{
     follow::{Update, follow as follow_bot},
     hyprland::Report,
     notify::Notice,
+    providers::{Cli, Login, LoginMethod, Overview, Selection},
     shortcut::Shortcut,
     windows::QUICK_CHAT,
 };
@@ -21,21 +22,26 @@ type Answer<T = ()> = Result<T, ApiError>;
 
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        cancel_login,
         decide,
         desktop_status,
         follow,
         forget_bot,
         hide_quick_chat,
         load_documents,
+        login_status,
         looking_at,
         notify,
         open_main,
+        provider_overview,
         remove_document,
         reset_conversations,
         save_document,
         send_message,
         show_quick_chat,
+        start_login,
         stop_turn,
+        submit_login_code,
         sync_desktop,
     ]
 }
@@ -69,8 +75,40 @@ async fn follow(window: WebviewWindow, shell: State<'_, Shell>, bot_id: String, 
 }
 
 #[tauri::command]
-async fn send_message(shell: State<'_, Shell>, bot_id: String, bot_name: String, turn_id: String, text: String) -> Answer {
-    shell.client.send(&bot_id, &bot_name, &turn_id, &text).await
+async fn send_message(
+    shell: State<'_, Shell>,
+    bot_id: String,
+    bot_name: String,
+    turn_id: String,
+    text: String,
+    selection: Option<Selection>,
+) -> Answer {
+    shell.client.send(&bot_id, &bot_name, &turn_id, &text, selection.as_ref()).await
+}
+
+#[tauri::command]
+async fn provider_overview(shell: State<'_, Shell>) -> Answer<Overview> {
+    shell.client.providers().await
+}
+
+#[tauri::command]
+async fn login_status(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Login>> {
+    shell.client.login(provider).await
+}
+
+#[tauri::command]
+async fn start_login(shell: State<'_, Shell>, provider: Cli, method: LoginMethod) -> Answer<Option<Login>> {
+    shell.client.start_login(provider, method).await
+}
+
+#[tauri::command]
+async fn submit_login_code(shell: State<'_, Shell>, provider: Cli, code: String) -> Answer<Option<Login>> {
+    shell.client.submit_login_code(provider, &code).await
+}
+
+#[tauri::command]
+async fn cancel_login(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Login>> {
+    shell.client.cancel_login(provider).await
 }
 
 #[tauri::command]

@@ -1,9 +1,9 @@
 import { byKind, flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { paths, type IconName } from "../lib/icon-paths";
 import {
-  COLORS, SHAPES,
-  type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type Routine, type Step,
-  type Suggestion, type Task, type Voice,
+  COLORS, OUTCOMES, SHAPES,
+  type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type Routine,
+  type RoutineRun, type Step, type Suggestion, type Task, type Voice,
 } from "./types";
 
 export interface SavedWorld {
@@ -11,6 +11,7 @@ export interface SavedWorld {
   readonly conversations: Readonly<Record<string, readonly Item[]>>;
   readonly library: Readonly<Record<string, readonly LibraryItem[]>>;
   readonly apps: readonly App[];
+  readonly runs?: readonly RoutineRun[];
 }
 
 const isIcon = (name: string): name is IconName => Object.hasOwn(paths, name);
@@ -61,7 +62,7 @@ const item = byKind<Item>({
   approval: object(
     {
       id, kind: oneOf(["approval"]), app: text, icon, title: text, rule: text,
-      state: oneOf(["open", "processing", "allowed", "denied"]),
+      state: oneOf(["open", "processing", "allowed", "denied", "stopped"]),
     },
     { body: text, detail: text, always: flag, expanded: flag },
   ),
@@ -91,7 +92,7 @@ const world = object<SavedWorld>(
     library: record(list(libraryItem)),
     apps: list(object<App>({ name: text, icon, note: text, on: flag }, {})),
   },
-  {},
+  { runs: list(object<RoutineRun>({ id: text, routineId: text, startedAt: number, outcome: oneOf(OUTCOMES) }, {})) },
 );
 
 export const parseWorld: Parse<SavedWorld> = (input, path = "world") => {

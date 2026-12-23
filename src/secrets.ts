@@ -93,29 +93,37 @@ function redactForms(text: string, { forms, heads }: FormGroup): string {
 
 export class Secrets {
   readonly #values: ReadonlyMap<string, string>;
-  readonly #fixed: [name: string, value: string][];
-  readonly #hidden = new Map<string, string[]>();
+  readonly #permanent = new Map<string, string>();
+  readonly #rotating = new Map<string, string[]>();
   #forms: Form[] = [];
   #groups: FormGroup[] = [];
 
   constructor(injectable: Record<string, string>, redactOnly: Record<string, string> = {}) {
     this.#values = new Map(Object.entries(injectable));
-    this.#fixed = [...Object.entries(injectable), ...Object.entries(redactOnly)];
-    for (const [name, value] of this.#fixed) assertLongEnough(name, value);
+    this.hide(injectable);
+    this.hide(redactOnly);
+  }
+
+  hide(values: Record<string, string>): void {
+    for (const [name, value] of Object.entries(values)) {
+      assertLongEnough(name, value);
+      if (!this.#permanent.has(value)) this.#permanent.set(value, name);
+    }
     this.#compile();
   }
 
-  hide(name: string, values: string[]): void {
+  hideRotating(name: string, values: string[]): void {
     for (const value of values) assertLongEnough(name, value);
-    const known = this.#hidden.get(name) ?? [];
-    this.#hidden.set(name, [...new Set([...values, ...known])].slice(0, values.length + MAX_OLD_HIDDEN));
+    const known = this.#rotating.get(name) ?? [];
+    this.#rotating.set(name, [...new Set([...values, ...known])].slice(0, values.length + MAX_OLD_HIDDEN));
     if (values.some((value) => !known.includes(value))) this.#compile();
   }
 
   #compile(): void {
-    const hidden = [...this.#hidden].flatMap(([name, values]) => values.map((value): [string, string] => [name, value]));
+    const permanent = [...this.#permanent].flatMap(([value, name]) => formsOf(name, value));
+    const rotating = [...this.#rotating].flatMap(([name, values]) => values.flatMap((value) => formsOf(name, value)));
     const byText = new Map<string, Form>();
-    for (const form of [...this.#fixed, ...hidden].flatMap(([name, value]) => formsOf(name, value))) {
+    for (const form of [...permanent, ...rotating]) {
       if (!byText.has(form.text)) byText.set(form.text, form);
     }
     const forms = [...byText.values()].sort((a, b) => b.text.length - a.text.length);

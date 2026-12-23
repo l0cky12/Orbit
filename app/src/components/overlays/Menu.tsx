@@ -12,7 +12,7 @@ const boxOf = (anchor: Anchor) =>
     ? anchor.getBoundingClientRect()
     : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y };
 
-function place(el: HTMLElement, anchor: Anchor, { side = "below", frame }: Pick<MenuOptions, "side" | "frame">) {
+function place(el: HTMLElement, anchor: Anchor, { side = "below", frame, lift }: Pick<MenuOptions, "side" | "frame" | "lift">) {
   const box = boxOf(anchor);
   const onElement = anchor instanceof Element;
   const { offsetWidth: width, offsetHeight: height } = el;
@@ -23,7 +23,7 @@ function place(el: HTMLElement, anchor: Anchor, { side = "below", frame }: Pick<
     top = box.top - 6;
     if (left + width > innerWidth - EDGE) left = box.left - width - 2;
   } else if (side === "above") {
-    top = box.top - height - 5;
+    top = frame && lift !== undefined ? frame.getBoundingClientRect().top - height - lift : box.top - height - 5;
   } else {
     if (side === "end") left = box.right - width;
     if (top + height > innerHeight - EDGE) top = box.top - height - (side === "end" || onElement ? 4 : 0);
@@ -47,7 +47,7 @@ const isAction = (entry: MenuEntry | undefined): entry is MenuAction =>
 
 export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { anchor, entries, host, className, width, focus } = menu;
+  const { anchor, entries, host, className, width, focus, dialogLabel } = menu;
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -89,6 +89,7 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
     const at = buttons.findIndex((button) => button === document.activeElement);
     const typing = target instanceof HTMLInputElement;
     if (typing && key !== "ArrowDown" && key !== "ArrowUp" && key !== "Escape") return event.stopPropagation();
+    if (dialogLabel && key !== "Escape") return;
 
     const hit = actionAt(target);
     if (key === "ArrowDown") focusButton(el, at + 1);
@@ -112,7 +113,8 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
     <div
       ref={ref}
       className={`menu ${className ?? ""}`}
-      role="menu"
+      role={dialogLabel ? "dialog" : "menu"}
+      aria-label={dialogLabel}
       tabIndex={-1}
       style={width ? { width } : undefined}
       onClick={({ target }) => {
