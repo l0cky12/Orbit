@@ -111,6 +111,7 @@ Each Google app is its own connector, with its own sign-in.
 The redirect URL contains the port of the daemon, so keep `port` fixed if you use a client of your own.
 
 A connector has a `status` of `disabled`, `connecting`, `connected`, `needs_sign_in`, or `error`. Its `toolCount` is `null` unless it is connected.
+The daemon gives up on a remote server that does not connect within 15 seconds, and refuses an answer of more than 16 MB.
 
 ## Tools
 
@@ -173,8 +174,8 @@ Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body 
 | `GET /v1/memories` | | `{memories}` |
 | `DELETE /v1/memories/:id` | | `{removed}` |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
-| `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name. |
-| `PATCH /v1/connectors/:name` | `{enabled?, safeTools?}` | `{connector}` |
+| `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
+| `PATCH /v1/connectors/:name` | `{enabled?, safe?}`. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. | `{connector}` |
 | `DELETE /v1/connectors/:name` | | `{removed}` |
 | `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |
@@ -190,7 +191,7 @@ These errors have a specific meaning:
 | 400 | The body, the schedule, or the path is not valid. |
 | 401 | The token is wrong, or the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port. |
 | 404 | There is no such endpoint, session, waiting call, job, memory, connector, or preset. |
-| 409 | The session is still busy, the call was already decided the other way, `mcpServers` already uses the name, or no sign-in is waiting. |
+| 409 | The session is still busy, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, or no sign-in is waiting. |
 | 413 | The body is too large. |
 | 502 | The sign-in of a connector could not start. |
 

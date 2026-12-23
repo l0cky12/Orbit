@@ -99,7 +99,7 @@ If the daemon was off for several slots, it runs only the latest one.
 ## MCP servers
 
 The daemon starts each server when it first needs it.
-If a server dies during a call, the call returns an error and the next call starts a new server. The daemon does not retry, because the tool may already have run.
+If a server dies during a call, the call returns an error and the next call starts a new server. The daemon does not retry, because the tool may already have run. It repeats a call only when a remote server refuses it because the session is gone, which means that the tool did not run.
 
 If a tool declares an output schema, the daemon checks each result against it. A result that does not match becomes an error that says the tool ran and includes its text output, or the structured result if there is no text. The check uses JSON Schema 2020-12 and ignores `format`. If a schema cannot be used, the daemon logs that and does not check the result.
 
@@ -112,8 +112,8 @@ A connector is an MCP server that you add through the API instead of the configu
 Every tool of a connector asks first, until you let that one tool run without asking.
 You can do that only for a tool that its server lists with `readOnlyHint`. The hint alone changes nothing, because a server could call a write read-only.
 So a server cannot turn off an approval by itself. It can still lie to you, so allow tools only on servers that you trust.
-If a server later lists such a tool without the hint, the tool asks again. The daemon forgets your choice and logs that.
-If you replace a connector, all of its tools ask again.
+If a server later lists such a tool without the hint, the tool asks again. The daemon forgets your choice and logs that. It reads the list again after each new connection and when the server reports a change. If a call was already let through without asking, the daemon stops it before it reaches the server.
+If you replace a connector, all of its tools ask again. You cannot replace one while a chat has an open call to it, so your approval never reaches a different server.
 
 `safeTools` in the configuration works as before. You wrote it by hand, so the daemon does not compare it with the hint.
 
@@ -124,7 +124,7 @@ An open session follows the rules in [Memory and summaries](#memory-and-summarie
 
 - New tools reach it at its next summary.
 - If you turn a connector off or disconnect it, the session writes a summary before its next message and then offers the current tools.
-- A connector that needs a new sign-in keeps its tools. A call to one returns an error that says so.
+- A connector that needs a new sign-in, or that the daemon cannot reach, keeps its tools. A call to one returns an error that says why. If the session writes a summary during that time, it loses those tools until a later summary.
 
 ### Keys and sign-ins
 
@@ -133,7 +133,7 @@ The model cannot name these values with `{{secret:NAME}}`. If one appears in tex
 Disconnecting deletes the values from the file. It does not revoke them at the service, so revoke a token there if it may have leaked.
 
 The browser returns from a sign-in to `/oauth/callback`, which cannot send the daemon's token. The daemon accepts the call only with the random `state` of a sign-in that is waiting, and only once. A sign-in expires after 15 minutes.
-The daemon renews an access token one minute before it expires, or when the server refuses it. If the service refuses to renew it, the connector needs a new sign-in. If the service only fails for a while, the daemon keeps the sign-in.
+The daemon renews an access token one minute before it expires, or when the server refuses it. It sends the renewal only to the address where you signed in, so a service that moves that address needs a new sign-in. If the service refuses to renew it, the connector needs a new sign-in. If the service only fails for a while, the daemon keeps the sign-in.
 
 Google's address ends in `v1self`. Google offers it for clients that cannot show Google's own confirmation prompts, so the approvals of the daemon are the only check before a write.
 
