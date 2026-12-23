@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { closeDialog, removeDialog, type OpenDialog } from "../../ui/overlay-state";
+import { closeDialog, keepToast, removeDialog, type OpenDialog } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
 import { Icon } from "../Icon";
 
@@ -28,6 +28,7 @@ export function Dialog({ id, className, title, label, body, onClose }: OpenDialo
       }}
       onClose={() => {
         onClose?.();
+        keepToast();
         if (params.frozen) return removeDialog(id);
         setClosing(true);
         setTimeout(removeDialog, CLOSING_MS, id);

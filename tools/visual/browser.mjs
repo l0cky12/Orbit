@@ -13,7 +13,7 @@ function findChromium() {
 
 export async function launch() {
   const profile = mkdtempSync(join(tmpdir(), "orbit-chromium-"));
-  const child = spawn(findChromium(), ["--no-sandbox", "--hide-scrollbars", "--font-render-hinting=none", "--remote-debugging-pipe", `--user-data-dir=${profile}`], {
+  const child = spawn(findChromium(), ["--no-sandbox", "--hide-scrollbars", "--font-render-hinting=none", "--remote-debugging-pipe", "--host-resolver-rules=MAP orbit.test 127.0.0.1", `--user-data-dir=${profile}`], {
     stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
   });
   const waiting = new Map();
@@ -103,7 +103,7 @@ export async function launch() {
       async key(key, { ctrl, alt, shift } = {}) {
         const modifiers = (alt ? 1 : 0) | (ctrl ? 2 : 0) | (shift ? 8 : 0);
         const text = key === "Enter" ? "\r" : undefined;
-        const code = key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Tab: 9 }[key];
+        const code = key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Backspace: 8, Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Tab: 9 }[key];
         await call("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, modifiers, text, windowsVirtualKeyCode: code });
         await call("Input.dispatchKeyEvent", { type: "keyUp", key, modifiers, windowsVirtualKeyCode: code });
         await this.settle();

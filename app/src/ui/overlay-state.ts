@@ -126,4 +126,9 @@ export function toast(text: string) {
   toastTimer = window.setTimeout(() => overlays.set({ toast: null }), 2600);
 }
 
+export function keepToast() {
+  const { toast } = overlays.get();
+  if (toast) overlays.set({ toast: { ...toast, host: host() } });
+}
+
 export const announce = (text: string) => overlays.set({ announcement: { id: nextId(), text } });

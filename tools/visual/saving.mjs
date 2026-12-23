@@ -51,7 +51,10 @@ async function rename(t, name) {
   await t.click('[data-input="name"]');
   await t.evaluate(`getSelection().selectAllChildren(document.querySelector('[data-input="name"]'))`);
   if (name) await t.type(name);
-  else await t.key("Backspace");
+  else {
+    await t.key("Backspace");
+    await t.until(`document.querySelector('[data-input="name"]').innerText.trim() === ""`);
+  }
   await t.evaluate(`document.activeElement.blur()`);
 }
 async function plant(t, entries) {
@@ -314,42 +317,37 @@ check("the voice and the language of a Bot survive a reload", async (t) => {
 });
 check("a change is saved at once, not when the window closes", async (t) => {
   await rename(t, "Marla");
-  equal((await stored(t, "orbit.world")).includes("Marla"), true, "name in the storage");
+  equal((await stored(t, "orbit")).includes("Marla"), true, "name in the storage");
 });
 
 const WRONG = {
   "text that is not JSON": () => "{nope",
   "a later version": (raw) => js({ ...JSON.parse(raw), version: 99 }),
   "a missing part": (raw) => js({ ...JSON.parse(raw), value: {} }),
-  "a wrong value": (raw) => raw.replace(/"(shape|theme)":"[^"]+"/, '"$1":"unknown"'),
+  "a wrong value in a Bot": (raw) => raw.replace(/"shape":"[^"]+"/, '"shape":"unknown"'),
+  "a wrong value in the interface": (raw) => raw.replace(/"theme":"[^"]+"/, '"theme":"unknown"'),
 };
-for (const key of ["orbit.world", "orbit.interface"]) {
-  for (const [name, damage] of Object.entries(WRONG)) {
-    check(`${key} with ${name} opens the sample and keeps the old copy`, async (t) => {
-      await t.key("b", { ctrl: true });
-      await rename(t, "Marla");
-      await t.until(`localStorage.getItem("orbit.world")?.includes("Marla") && localStorage.getItem("orbit.interface")?.includes('"compact":true')`);
-      const raw = damage(await stored(t, key));
-      await plant(t, { [key]: raw });
-      await reload(t);
-      await seesToast(t, "Saved data could not be read");
-      const isWorld = key === "orbit.world";
-      await t.see(".hero-name", isWorld ? "Marlow" : "Marla");
-      equal(await t.evaluate(`Orbit.bot("marlow").name`), isWorld ? "Marlow" : "Marla", "name");
-      equal(await has(t, "#app.is-compact"), isWorld, "compact list");
-      equal(await stored(t, `${key}.unreadable`), raw, "old copy");
-      await rename(t, "Marnie");
-      await reload(t);
-      await t.see(".hero-name", "Marnie");
-      equal(await has(t, ".toast"), false, "notice after the repair");
-    });
-  }
+for (const [name, damage] of Object.entries(WRONG)) {
+  check(`saved data with ${name} opens the sample and keeps the old copy`, async (t) => {
+    await t.key("b", { ctrl: true });
+    await rename(t, "Marla");
+    const raw = damage(await stored(t, "orbit"));
+    await plant(t, { orbit: raw });
+    await reload(t);
+    await seesToast(t, "Saved data could not be read");
+    await t.see(".hero-name", "Marlow");
+    equal(await has(t, "#app.is-compact"), false, "compact list");
+    equal(await stored(t, "orbit.unreadable"), raw, "old copy");
+    await rename(t, "Marnie");
+    await reload(t);
+    await t.see(".hero-name", "Marnie");
+    equal(await has(t, ".toast"), false, "notice after the repair");
+  });
 }
 check("a saved choice of a Bot that is gone opens another Bot", async (t) => {
   await t.key("b", { ctrl: true });
-  await t.until(`localStorage.getItem("orbit.interface")`);
-  const raw = await stored(t, "orbit.interface");
-  await plant(t, { "orbit.interface": raw.replace(/"selected":"[^"]+"/, '"selected":"nobody"') });
+  const raw = await stored(t, "orbit");
+  await plant(t, { orbit: raw.replace(/"selected":"[^"]+"/, '"selected":"nobody"') });
   await reload(t);
   await t.until(`document.querySelector('#sidebar [aria-current="true"]') && document.querySelectorAll(".msg").length > 0`);
 });
@@ -370,7 +368,7 @@ for (const [name, source] of [
   });
 }
 check("unreadable data stays where it is when there is no room for a copy", async (t) => {
-  await plant(t, { "orbit.world": "{nope" });
+  await plant(t, { orbit: "{nope" });
   await beforeLoad(t, `
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -382,83 +380,150 @@ check("unreadable data stays where it is when there is no room for a copy", asyn
   await t.see(".hero-name", "Marlow");
   await rename(t, "Marla");
   await t.see("#sidebar", "Marla");
-  equal(await stored(t, "orbit.world"), "{nope", "old data");
+  equal(await stored(t, "orbit"), "{nope", "old data");
 });
-const noRoomFor = (blocked) => `{
-  const setItem = Storage.prototype.setItem;
+
+const allowWrites = (t, count) => t.evaluate(`{
+  window.writesLeft = ${count};
+  window.setItem ??= Storage.prototype.setItem;
   Storage.prototype.setItem = function (key, value) {
-    if (key === ${js(blocked)} && !window.hasRoom) throw new DOMException("full", "QuotaExceededError");
-    setItem.call(this, key, value);
+    if (window.writesLeft-- < 1) throw new DOMException("full", "QuotaExceededError");
+    window.setItem.call(this, key, value);
   };
-}`;
-check("a message that could not be saved is still in the composer after a reload", async (t) => {
-  await t.click("#composer-input");
-  await t.type("Hello there");
-  await t.until(`localStorage.getItem("orbit.interface")?.includes("Hello there")`);
-  await t.evaluate(noRoomFor("orbit.world"));
-  await t.key("Enter");
-  await t.until(`document.getElementById("composer-input").value === ""`);
-  await seesToast(t, "Changes are not being saved in this window");
-  await reload(t);
-  equal(await composer(t), "Hello there", "draft");
+}`);
+const leaveRoomFor = (t, letters) => t.evaluate(`{
+  let size = 0;
+  for (let step = 2 ** 23; step >= 1; step /= 2) {
+    try {
+      localStorage.setItem("filler", "z".repeat(size + step));
+      size += step;
+    } catch {}
+  }
+  localStorage.setItem("filler", "z".repeat(size - ${letters}));
+}`);
+const everything = async (t) => ({
+  bots: await t.evaluate("Orbit.data.bots.map(({ id, name }) => [id, name])"),
+  selected: await t.evaluate(`document.querySelector('#sidebar [aria-current="true"]').dataset.bot`),
+  messages: await transcript(t),
+  draft: await composer(t),
+  compact: await has(t, "#app.is-compact"),
 });
-check("a message that is saved later does not come back to the composer", async (t) => {
+const dialogsGone = (t) => t.until(`!document.querySelector("dialog")`);
+async function createBot(t, name) {
+  await t.key("n", { ctrl: true });
+  await fill(t, "name", name);
+  await submit(t);
+  await dialogsGone(t);
+  await t.see(".hero-name", name);
+}
+async function writeDraft(t, text) {
   await t.click("#composer-input");
-  await t.type("Hello there");
-  await t.evaluate(noRoomFor("orbit.world"));
-  await t.key("Enter");
-  await seesToast(t, "Changes are not being saved in this window");
-  await t.evaluate("window.hasRoom = true");
-  await rename(t, "Marnie");
-  await reload(t);
-  equal((await transcript(t)).some((text) => text.includes("Hello there")), true, "message in the conversation");
-  equal(await composer(t), "", "draft");
-});
-check("a draft is saved while the conversations cannot be saved", async (t) => {
-  await t.evaluate(noRoomFor("orbit.world"));
-  await rename(t, "Marla");
-  await seesToast(t, "Changes are not being saved in this window");
-  await t.click("#composer-input");
-  await t.type("Hello there");
-  await reload(t);
-  await t.see(".hero-name", "Marlow");
-  equal(await composer(t), "Hello there", "draft");
-});
-check("the interface is saved with the next change when there is room again", async (t) => {
-  await t.evaluate(noRoomFor("orbit.interface"));
+  await t.type(text);
+}
+async function askForReset(t) {
+  await t.key(",", { ctrl: true });
+  await t.click('.settings-nav [data-page="account"]');
+  await t.mark(`[...document.querySelectorAll("dialog[open] .setting-row")].find((el) => el.innerText.includes("Sample data"))?.querySelector("button")`);
+  await t.see(".dialog-small", "Go back to the sample data?");
+}
+const ACTIONS = {
+  "sending a message": (t) => t.key("Enter"),
+  "creating a Bot": (t) => createBot(t, "Beacon"),
+  "deleting a Bot": async (t) => {
+    await botMenu(t, "marlow", "Delete");
+    await submit(t);
+    await dialogsGone(t);
+  },
+  "going back to the sample": async (t) => {
+    await askForReset(t);
+    await t.click('.dialog-small [type="submit"]');
+    await t.gone(".dialog-small");
+  },
+};
+for (const [name, act] of Object.entries(ACTIONS)) {
+  const customize = async (t) => {
+    await t.key("b", { ctrl: true });
+    await rename(t, "Marla");
+    await writeDraft(t, "Hello there");
+  };
+  check(`${name} is saved whole, in one write`, async (t) => {
+    await customize(t);
+    const before = await everything(t);
+    await allowWrites(t, 1);
+    await act(t);
+    const after = await everything(t);
+    equal(js(after) === js(before), false, "nothing changed");
+    await reload(t);
+    equal(await everything(t), after, "saved data");
+  });
+  check(`${name} without room leaves the last save whole`, async (t) => {
+    await customize(t);
+    const before = await everything(t);
+    await allowWrites(t, 0);
+    await act(t);
+    await seesToast(t, "Changes are not being saved in this window");
+    await reload(t);
+    equal(await everything(t), before, "saved data");
+  });
+}
+check("the next change saves what there was no room for", async (t) => {
+  await allowWrites(t, 0);
   await t.key("b", { ctrl: true });
+  await t.send("Hello there");
   await seesToast(t, "Changes are not being saved in this window");
-  await t.evaluate("window.hasRoom = true");
+  await allowWrites(t, Infinity);
   await rename(t, "Marnie");
   await reload(t);
   await t.see(".hero-name", "Marnie");
+  equal((await transcript(t)).some((text) => text.includes("Hello there")), true, "message in the conversation");
+  equal(await composer(t), "", "draft");
   equal(await has(t, "#app.is-compact"), true, "compact list");
+});
+check("a draft that is cleared makes room for a message in a full storage", async (t) => {
+  await t.select_bot("quill");
+  await writeDraft(t, "q".repeat(3000));
+  await t.select_bot("marlow");
+  await leaveRoomFor(t, 500);
+  await t.send(`Hello there ${"m".repeat(1500)}`);
+  await seesToast(t, "Changes are not being saved in this window");
+  await t.select_bot("quill");
+  await t.click("#composer-input");
+  await t.evaluate(`document.getElementById("composer-input").select()`);
+  await t.key("Backspace");
+  await reload(t);
+  equal(await composer(t), "", "draft for Quill");
+  await t.select_bot("marlow");
+  equal((await transcript(t)).some((text) => text.includes("Hello there")), true, "message in the conversation");
+  equal(await composer(t), "", "draft for Marlow");
 });
 check("a second unreadable save does not replace the copy of the first", async (t) => {
   for (const raw of ["{first", "{second", "{third"]) {
-    await plant(t, { "orbit.world": raw });
+    await plant(t, { orbit: raw });
     await reload(t);
     await seesToast(t, "Saved data could not be read");
   }
   equal(await t.evaluate("Object.values(localStorage).sort()"), ["{first", "{second", "{third"], "copies");
 });
-check("a new Bot does not take over the draft of a Bot that was lost, even when the clock stands still", async (t) => {
+check("two Bots made while the clock stands still stay apart", async (t) => {
   await beforeLoad(t, "Date.now = () => 1800000000000;");
   await t.open(t.url);
-  const create = async (name) => {
-    await t.act("create-bot");
-    await fill(t, "name", name);
-    await submit(t);
-    await t.see(".hero-name", name);
-  };
-  await create("Beacon");
-  await t.click("#composer-input");
-  await t.type("For Beacon only");
-  await t.until(`localStorage.getItem("orbit.interface")?.includes("For Beacon only")`);
-  await plant(t, { "orbit.world": "{nope" });
-  await reload(t);
-  await create("Lantern");
-  equal(await composer(t), "", "draft of the new Bot");
+  await createBot(t, "Beacon");
+  await writeDraft(t, "For Beacon only");
+  await createBot(t, "Lantern");
+  equal(await composer(t), "", "draft of the second Bot");
+  await t.see("#sidebar", "Beacon");
+});
+check("messages, Bots and routines can be made over plain HTTP from another computer", async (t) => {
+  await t.open(t.url.replace("127.0.0.1", "orbit.test"));
+  equal(await t.evaluate("isSecureContext"), false, "secure page");
+  await t.send("Hello there");
+  await t.see(".msg", "Hello there");
+  await createBot(t, "Beacon");
+  await t.select_bot("quill");
+  await t.act("add-routine");
+  await fill(t, "title", "Morning check");
+  await submit(t);
+  await t.see(".routine", "Morning check");
 });
 check("opening Orbit and looking around saves nothing", async (t) => {
   await t.key("f", { ctrl: true });
@@ -482,19 +547,13 @@ check("Settings can put the sample back, and Cancel changes nothing", async (t) 
   await rename(t, "Marla");
   await t.send("Hello there");
   await t.key("b", { ctrl: true });
-  const ask = async () => {
-    await t.key(",", { ctrl: true });
-    await t.click('.settings-nav [data-page="account"]');
-    await t.mark(`[...document.querySelectorAll("dialog[open] .setting-row")].find((el) => el.innerText.includes("Sample data"))?.querySelector("button")`);
-    await t.see(".dialog-small", "Go back to the sample data?");
-  };
-  await ask();
+  await askForReset(t);
   await t.click('.dialog-small [data-action="close-dialog"]');
   await t.gone(".dialog-small");
   equal(await t.evaluate(`Orbit.bot("marlow").name`), "Marla", "name after Cancel");
   await t.key("Escape");
   await t.gone("dialog[open]");
-  await ask();
+  await askForReset(t);
   await t.click('.dialog-small [type="submit"]');
   await t.gone(".dialog-small");
   const isSample = async () => {

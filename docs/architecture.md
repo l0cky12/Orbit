@@ -94,27 +94,29 @@ React then leaves every other component alone, which keeps the avatars moving wh
 
 ### Saved data
 
-The app keeps two documents in the browser's local storage.
+The app keeps one document in the browser's local storage, under the key `orbit`.
+The document has two parts.
 
-| Key | Contents |
+| Part | Contents |
 | --- | --- |
-| `orbit.world` | Bots, conversations, Library, routines, and connected apps |
-| `orbit.interface` | Theme, panes, selected Bot, drafts, and settings |
+| `world` | Bots, conversations, Library, routines, and connected apps |
+| `view` | Theme, panes, selected Bot, drafts, and settings |
 
-Orbit saves each change at once.
 Opening Orbit saves nothing until something changes.
-Each document has a version number.
-`core/saved.ts` and `ui/state.ts` check every field when a document is read.
-If a document cannot be read, the app copies it to a key that ends in `.unreadable`, opens the sample data, and shows a notice.
-If that key is taken, the app adds a number, such as `.unreadable-2`, so an earlier copy is never replaced.
+The document has no `world` until something in that part changes, and the app then opens the sample data.
+
+`ui/session.ts` collects the changes of one action and writes the whole document once.
+A reload never finds half of an action, such as an empty message field without the message that was sent from it.
+If the document does not fit in the storage, the last saved document stays, and the window shows a notice once.
+The next change tries again and saves everything that is new since then.
+
+The document has a version number.
+`core/saved.ts` and `ui/state.ts` check every field when the document is read.
+If the document cannot be read, the app copies it to `orbit.unreadable`, opens the sample data, and shows a notice.
+If that key is taken, the app adds a number, such as `orbit.unreadable-2`, so an earlier copy is never replaced.
 If there is no room for the copy, the app leaves the document in place and saves nothing over it.
 
-While `orbit.world` cannot be saved, a draft that you send or empty stays in `orbit.interface`.
-Otherwise a full storage could keep the emptied message field and lose the message that was sent from it.
-Newer text for the same Bot replaces that draft.
-The draft goes away when `orbit.world` is saved again.
-
-New Bots, messages, and routines get a random ID, so neither damaged data nor a wrong clock can make the app use an ID twice.
+New Bots, messages, and routines get a random ID, so a wrong clock cannot make the app use an ID twice.
 
 A reply that is still being written does not continue after a reload.
 A task that was running is shown as stopped, and an approval that was being processed is open again.
@@ -124,7 +126,7 @@ The native application needs one owner for the data instead.
 
 Chromium can lose sight of the storage when a page is opened from a `file://` address.
 In 3 of 418 reloads the page saw no saved data, although the data was still there.
-A change made in such a window would replace it.
+Any change in such a window, even a new theme, would replace all of it.
 This never happened in 515 reloads over HTTP, so use `npm run dev` for anything longer than a look.
 
 ### Address options

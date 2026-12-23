@@ -1,4 +1,3 @@
-import type { SavedDocument } from "../lib/storage";
 import { sample, voices } from "./sample";
 import type { SavedWorld } from "./saved";
 import { greet, replyTo, replyToAnswer, type Script, type Turn } from "./script";
@@ -56,7 +55,12 @@ const pause = (ms: number, signal: AbortSignal) =>
     }, { once: true });
   });
 
-export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>; delay: number }): Mock {
+interface SavedCopy {
+  read(): SavedWorld | undefined;
+  write(world: SavedWorld): void;
+}
+
+export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }): Mock {
   let world = EMPTY;
   let loaded = false;
   let viewing = "";
@@ -96,7 +100,7 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
     if (loaded) save();
   };
 
-  const nextId = () => `m${crypto.randomUUID()}`;
+  const nextId = () => `m${crypto.getRandomValues(new Uint32Array(4)).join("-")}`;
   const botOf = (id: string) => world.bots.find((bot) => bot.id === id);
   const itemsOf = (id: string) => world.conversations[id] ?? [];
 

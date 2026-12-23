@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from "react";
 import { createMock } from "../core/mock";
-import { parseWorld } from "../core/saved";
+import { parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
 import { plainText } from "../core/text";
+import { object } from "../lib/parse";
 import { nowhere, openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { announce, toast } from "./overlay-state";
 import { params } from "./params";
-import { firstView, freshChat, parseView, savedPart, THEMES, writtenDrafts, type SavedView, type View } from "./state";
+import { firstView, freshChat, parseView, savedPart, THEMES, type SavedView, type View } from "./state";
 
 const TROUBLE = {
   unreadable: "Saved data could not be read. Orbit opened the sample and kept the old copy.",
@@ -20,41 +21,55 @@ const onTrouble = (trouble: StorageTrouble) => {
   reported.add(trouble);
 };
 
-const savedWorld = params.frozen
-  ? nowhere
-  : openDocument({ key: "orbit.world", version: 1, parse: parseWorld, onTrouble });
-const savedView = params.frozen
-  ? nowhere
-  : openDocument<SavedView>({ key: "orbit.interface", version: 1, parse: parseView, onTrouble });
+interface Saved {
+  world?: SavedWorld;
+  view: SavedView;
+}
 
-let worldIsSaved = true;
+const orbit = params.frozen
+  ? nowhere
+  : openDocument<Saved>({
+      key: "orbit",
+      version: 1,
+      parse: object<Saved>({ view: parseView }, { world: parseWorld }),
+      onTrouble,
+    });
+const saved = orbit.read();
+
+let world = saved?.world;
 export const core = createMock({
   saved: {
-    read: savedWorld.read,
-    write(world) {
-      worldIsSaved = savedWorld.write(world);
-      saveView();
-      return worldIsSaved;
+    read: () => world,
+    write(next) {
+      world = next;
+      save();
     },
   },
   delay: params.slow,
 });
 
-const saved = savedView.read() ?? firstView;
+const savedView = saved?.view ?? firstView;
 export const view = createStore<View>({
-  ...saved,
+  ...savedView,
   ...freshChat,
-  theme: THEMES.find((theme) => theme === params.theme) ?? saved.theme,
-  selected: params.bot ?? saved.selected,
+  theme: THEMES.find((theme) => theme === params.theme) ?? savedView.theme,
+  selected: params.bot ?? savedView.selected,
 });
 
-let lastSaved = savedPart(view.get());
-function saveView() {
-  const part = savedPart(view.get());
-  const next = worldIsSaved ? part : { ...part, drafts: { ...lastSaved.drafts, ...writtenDrafts(part) } };
-  if (JSON.stringify(next) !== JSON.stringify(lastSaved) && savedView.write(next)) lastSaved = next;
+const content = (): Saved => ({ ...(world && { world }), view: savedPart(view.get()) });
+let lastSaved = JSON.stringify(content());
+let saving = false;
+function save() {
+  if (saving) return;
+  saving = true;
+  queueMicrotask(() => {
+    saving = false;
+    const next = content();
+    const text = JSON.stringify(next);
+    if (text !== lastSaved && orbit.write(next)) lastSaved = text;
+  });
 }
-view.subscribe(saveView);
+view.subscribe(save);
 
 function watchMedia(query: string) {
   const list = matchMedia(query);
