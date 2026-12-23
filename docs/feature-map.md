@@ -1,0 +1,164 @@
+# Feature map
+
+Every feature a user can reach today, and the command that proves it. A pull request that adds, changes or removes a feature changes its row here.
+
+`npm run lint:rules` fails when a command names a flow, test or check that does not exist, or when an `agentctl` command, an HTTP route or a provider kind is missing from this page.
+
+Run the commands from the repository root, after this setup:
+
+```sh
+npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
+```
+
+`npm run verify:live` runs all of its flows at once and saves the proof in `artifacts/verify-live/`.
+
+## Daemon
+
+### Sessions and turns
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Health answer | `GET /v1/health` | `npm run verify:live -- sessions` |
+| Create a session | `agentctl new`, `POST /v1/sessions` | `npm run verify:live -- sessions` |
+| List sessions and read one | `agentctl sessions`, `GET /v1/sessions`, `GET /v1/sessions/:id` | `npm run verify:live -- sessions` |
+| Send a message and follow the turn | `agentctl send`, `POST /v1/sessions/:id/messages` | `npm run verify:live -- sessions` |
+| A repeated request starts one turn | `POST /v1/sessions/:id/messages` | `npx vitest run test/daemon.test.ts -t "starts a turn once when a client repeats its request"` |
+| Read the event history | `GET /v1/sessions/:id/events` | `npm run verify:live -- sessions` |
+| Watch events live | `agentctl watch`, `GET /v1/stream`, `GET /v1/sessions/:id/stream` | `npm run verify:live -- sessions` |
+| Resume a stream after a lost connection | `Last-Event-ID` header | `npx vitest run test/daemon.test.ts -t "resumes a stream from the last event a client saw"` |
+| Sessions survive a restart | `agentd` | `npm run verify:live -- sessions` |
+| A crash repeats no side effect | `agentd` | `npx vitest run test/crash-recovery.test.ts` |
+| Long conversations are summarized | `compactAtTokens` | `npx vitest run test/daemon.test.ts -t "summarizes a long conversation and drops the old messages from later requests"` |
+| A turn has a limit on model calls | `maxModelCallsPerTurn` | `npx vitest run test/daemon.test.ts -t "ends a turn that never stops calling tools"` |
+
+### Approvals and stop
+
+| Feature | Reached through | Check |
+|---|---|---|
+| List calls that wait | `agentctl approvals`, `GET /v1/approvals` | `npm run verify:live -- approvals` |
+| Approve a call | `agentctl approve`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
+| Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
+| Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |
+| An approval survives a restart | `agentd` | `npx vitest run test/crash-recovery.test.ts -t "keeps waiting for an approval it was waiting for, and runs the call once"` |
+| Stop a running tool call | `POST /v1/sessions/:id/stop` | `npm run verify:live -- stop` |
+| Stop a call that waits for approval | `POST /v1/sessions/:id/stop` | `npm run verify:live -- stop` |
+| Stop a model call | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "ends a turn during a model call, and the session answers the next message"` |
+| Stop kills the command and its children | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "kills the running command and everything it started, and runs no later call"` |
+
+### Tools
+
+| Feature | Reached through | Check |
+|---|---|---|
+| List files in the workspace | `list_files` | `npm run verify:live -- sessions` |
+| Read a file in the workspace | `read_file` | `npx vitest run test/confinement.test.ts -t "allows ordinary paths, links inside the workspace and URLs"` |
+| Write a file after approval | `write_file` | `npm run verify:live -- approvals` |
+| File tools cannot leave the workspace | `read_file`, `write_file`, `list_files` | `npx vitest run test/confinement.test.ts -t "refuses paths that leave the workspace, before anyone is asked to approve them"` |
+| Run a command after approval | `run_command` | `npx vitest run test/end-to-end.test.ts -t "runs the whole product through agentctl"` |
+| A command sees and writes only the workspace | `run_command` | `npx vitest run test/confinement.test.ts -t "hides every file outside the workspace, however the command names it"`, `npx vitest run test/confinement.test.ts -t "writes only to the workspace and a private /tmp"` |
+| A command has a time limit | `commandTimeoutMs` | `npx vitest run test/confinement.test.ts -t "kills everything a command started when it times out, including children in their own session"` |
+| Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
+| MCP tools ask first unless marked safe | `safeTools` | `npx vitest run test/approval-gate.test.ts -t "asks before calling an MCP tool the user has not marked as safe"` |
+
+### Memories
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Save a fact after approval | `remember` | `npm run verify:live -- memory` |
+| Another session recalls the fact | `agentctl send` | `npm run verify:live -- memory` |
+| List memories | `agentctl memory list`, `GET /v1/memories` | `npm run verify:live -- memory` |
+| Remove a memory | `agentctl memory remove`, `DELETE /v1/memories/:id` | `npm run verify:live -- memory` |
+
+### Cron
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Add a job with a time zone | `agentctl cron add`, `POST /v1/cron` | `npm run verify:live -- cron`, `npx vitest run test/cron.test.ts -t "follows the time zone of the job"` |
+| List jobs | `agentctl cron list`, `GET /v1/cron` | `npm run verify:live -- cron` |
+| List the runs of a job | `agentctl cron runs`, `GET /v1/cron/:id/runs` | `npm run verify:live -- cron` |
+| Remove a job | `agentctl cron remove`, `DELETE /v1/cron/:id` | `npm run verify:live -- cron` |
+| A missed slot runs once | `agentd` | `npx vitest run test/cron.test.ts -t "runs once for the latest slot it missed while the daemon was down"` |
+| Scheduled turns still ask for approval | `agentctl approvals` | `npx vitest run test/cron.test.ts -t "wakes the agent in its own session, where writes still need approval"` |
+
+### Providers
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Claude | `provider.kind`: `anthropic` | `npx vitest run test/secret-redaction.test.ts -t "keeps secrets out of the database, the wire, the API and the logs while tools receive them"` |
+| Hosted OpenAI-style providers | `provider.kind`: `openai`, `xai`, `openrouter` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"` |
+| Local or custom servers | `provider.kind`: `ollama`, `openai-compatible` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"`, `npx vitest run test/providers.test.ts -t "needs no key for a local server, and says what to set when the server wants one"` |
+| Gemini | `provider.kind`: `gemini` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"` |
+| Scripted provider for tests | `provider.kind`: `fake` | `npm run verify:live -- sessions` |
+| Keys come from the environment or a file | `secrets.json` | `npx vitest run test/providers.test.ts -t "finds the key in secrets.json and names the variable when it is missing or unusable"` |
+
+### Safety of the daemon
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Only a client with the token gets in | `token` | `npx vitest run test/approval-gate.test.ts -t "refuses requests without the token or with a foreign Host header"` |
+| Secrets stay out of the model, storage and logs | `secrets.json` | `npx vitest run test/secret-redaction.test.ts` |
+| One daemon for each home, with private files | `AGENTD_HOME` | `npx vitest run test/daemon.test.ts -t "lets only one daemon use a home"`, `npx vitest run test/daemon.test.ts -t "keeps its files private and refuses a readable secrets file"` |
+
+## App
+
+The app shows simulated replies and does not talk to the daemon yet. The approved prototype is not listed, because the app replaced it.
+
+### Conversation
+
+| Feature | Reached through | Check |
+|---|---|---|
+| The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
+| Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
+| Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
+| Add files and tools from the plus menu | Composer, plus button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "composer menu opens from the plus button and Escape closes it"` |
+| Watch a task run its steps, copy its code | Composer | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` |
+| Fold a task | Task title | `node tools/visual/saving.mjs "a running task can be folded, and a finished one folds by itself"` |
+| Stop a task | Stop button | `npm run verify:live -- app` |
+| Allow or decline an approval | Approval card | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "settles the approval card"` |
+| Answer or skip a question | Question card | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "answering the open question continues the conversation" "typing a message instead marks the question skipped"` |
+| Edit and send a mail draft | Draft card | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a draft can be edited and sent"` |
+| Images in a reply | Conversation | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "images arrive after their placeholders"` |
+| Reply to or copy a message | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "right-click on a message opens reply, copy and read aloud"` |
+| React to a message | Message menu | `node tools/visual/saving.mjs "a reaction survives a reload, and so does taking it back"` |
+| Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
+| Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
+| Voice chat | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
+| Read a message aloud | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"` |
+
+### Bots and sidebar
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Create a Bot | New Bot, Ctrl N | `npm run verify:live -- app`, `node tools/visual/saving.mjs "a new Bot keeps its look, its question and its place after a reload"` |
+| Change the shape and color of a Bot | Avatar in the details pane | `node tools/visual/saving.mjs "a new shape and color show in every place and survive a reload"` |
+| Edit the name, description and apps of a Bot | Manage | `node tools/visual/saving.mjs "Manage saves the name, the description and the apps"` |
+| Delete a Bot | Manage | `node tools/visual/saving.mjs "a deleted Bot is gone after a confirmation, also after a reload"` |
+| Pin, hide or mark a Bot unread | Bot menu | `node tools/visual/saving.mjs "pinned, hidden and unread Bots survive a reload"` |
+| A Bot that answers in the background is unread | Sidebar | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |
+| Group Bots in sections | Sidebar | `node tools/visual/saving.mjs "a new section and its Bots survive a reload"` |
+| Find a Bot or a settings page | Ctrl K | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the palette filters, moves with arrows and opens a Bot" "the palette opens a settings page"` |
+
+### Details pane
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Open and close the pane | Header button, Ctrl Alt B | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the details pane closes and opens from the header"` |
+| Filter, search and clear the Library | Library tab | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
+| Remove and reorder Library items | Library tab | `node tools/visual/saving.mjs "an item removed from the Library stays removed" "the order of the Library survives a reload"` |
+| Add, edit and switch off routines | Routines tab | `node tools/visual/saving.mjs "routines that are added, edited and switched off survive a reload"` |
+| Choose the voice and language of a Bot | Details pane | `node tools/visual/saving.mjs "the voice and the language of a Bot survive a reload"` |
+
+### Window and settings
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Theme and accent | Settings | `node tools/visual/saving.mjs "theme, accent, panes and the chosen tab survive a reload"` |
+| Other settings | Settings, Ctrl , | `node tools/visual/saving.mjs "every switch in Settings keeps its new position"` |
+| Connect an app | Ctrl Shift M | `node tools/visual/saving.mjs "a connected app stays connected"` |
+| Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
+| Keyboard shortcuts | Ctrl / | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |
+| Layout for narrow windows | Window width | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "below 1100" "below 900" "below 620" "resizing across every width"` |
+| Everything is saved on this device | Reload | `node tools/visual/saving.mjs "a sent message and its reply survive a reload"` |
+| Damaged saved data is kept, and the sample opens | Reload | `node tools/visual/saving.mjs "opens the sample and keeps the old copy"` |
+| Put the sample data back | Settings | `node tools/visual/saving.mjs "Settings can put the sample back, and Cancel changes nothing"` |
+| Screen readers hear new messages | Live region | `node tools/visual/saving.mjs "each new message of a Bot is announced once, and the rest of the conversation is not"` |
+| Every button works | All Bots and tabs | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every button works for"` |
