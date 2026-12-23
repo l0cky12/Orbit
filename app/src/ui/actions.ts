@@ -25,8 +25,8 @@ export function deleteBot(botId: string) {
 }
 
 export function resetToSample() {
-  core.reset();
   view.set({ ...firstView, ...freshChat });
+  core.reset();
   core.open(firstView.selected);
 }
 

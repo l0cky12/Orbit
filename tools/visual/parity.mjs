@@ -165,7 +165,7 @@ async function capture(browser, page, { roots, steps, width, height, theme, layo
     await tab.evaluate("localStorage.clear()");
     await tab.open(url);
     // Chromium smooths edges in a dialog differently while the page has a clipped element, such as the prototype's live region.
-    await tab.evaluate(`document.getElementById("live")?.style.setProperty("display", "none")`);
+    if (page === prototype) await tab.evaluate(`document.getElementById("live").style.setProperty("display", "none")`);
     const t = Object.assign(Object.create(tab), {
       async mark(find) {
         if (!(await tab.evaluate(`(() => { document.querySelectorAll("[data-probe]").forEach((el) => delete el.dataset.probe); const el = ${find}; if (el) el.dataset.probe = ""; return Boolean(el); })()`))) throw new Error(`Nothing to click: ${find}`);

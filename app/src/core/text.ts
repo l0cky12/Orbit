@@ -1,4 +1,4 @@
-import type { Item, TimeItem } from "./types";
+import type { ApprovalItem, Item, TimeItem } from "./types";
 
 export function plainText(item: Item): string {
   switch (item.kind) {
@@ -18,6 +18,26 @@ export function plainText(item: Item): string {
       return "";
     default:
       return item satisfies never;
+  }
+}
+
+export function approvalOutcome({ state, rule }: ApprovalItem): string | null {
+  if (state === "allowed") return `Allowed · ${rule}`;
+  if (state === "denied") return `Denied · ${rule}`;
+  return null;
+}
+
+export function spokenText(item: Item): string {
+  if ("from" in item && item.from === "user") return "";
+  switch (item.kind) {
+    case "event":
+      return [item.lead, item.detail].filter(Boolean).join(", ");
+    case "approval":
+      return approvalOutcome(item) ?? item.title;
+    case "images":
+      return item.items.some((picture) => picture.pending) ? "" : plainText(item);
+    default:
+      return plainText(item);
   }
 }
 

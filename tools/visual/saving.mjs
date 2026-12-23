@@ -606,6 +606,49 @@ check("each new message of a Bot is announced once, and the rest of the conversa
   await t.select_bot("quill");
   equal(await told(t), announcements, "announcements after Settings and in another conversation");
 });
+check("the end of a voice chat is announced once", async (t) => {
+  await record(t);
+  await t.act("voice-chat");
+  await t.act("voice-end");
+  equal(await told(t), ["Marlow: Voice chat ended, Simulated"], "announcements");
+});
+for (const [action, outcome] of Object.entries({ allow: "Allowed", deny: "Denied" })) {
+  check(`a request and its outcome are each announced once: ${action}`, async (t) => {
+    await record(t);
+    await t.send("Book a venue");
+    await t.until(`Orbit.messages().at(-1).kind === "approval"`, 6000);
+    await t.gone(".status");
+    const announcements = ["Marlow: Submit the form on harborprint.example?"];
+    equal(await told(t), announcements, "announcements of the request");
+    await t.act(`approval-${action}`);
+    await t.until(`Orbit.messages().at(-1).kind === "text"`, 6000);
+    announcements.push(`Marlow: ${outcome} · Submit forms`, `Marlow: ${await t.evaluate("Orbit.messages().at(-1).md")}`);
+    equal(await told(t), announcements, "announcements");
+  });
+}
+check("pictures are announced once, when they can be opened", async (t) => {
+  await record(t);
+  await t.send("Draw a poster");
+  await t.until(`document.querySelector(".image-tile.is-pending")`, 6000);
+  equal(await t.evaluate("window.announced"), [], "announcements before the pictures are ready");
+  await t.until(`!document.querySelector(".image-tile.is-pending")`, 6000);
+  await t.gone(".status");
+  const reply = await t.evaluate("Orbit.messages().at(-1).md.replaceAll('*', '')");
+  equal(await told(t), ["Marlow: Direction A.png, Direction B.png", `Marlow: ${reply}`], "announcements");
+});
+check("going back to the sample announces nothing", async (t) => {
+  await t.select_bot("sprocket");
+  await t.act("approval-deny");
+  await t.until(`Orbit.messages().at(-1).kind === "text"`, 6000);
+  await record(t);
+  await t.see(".receipt", "Denied");
+  await ACTIONS["going back to the sample"](t);
+  await t.key("Escape");
+  await dialogsGone(t);
+  await t.select_bot("sprocket");
+  await t.see(".approval", "Allow Sprocket to open a pull request?");
+  equal(await told(t), [], "announcements");
+});
 check("a notice on the page stays in place when Settings replaces the palette", async (t) => {
   await t.click('[data-action="open-update"]');
   await t.until(`getComputedStyle(document.querySelector(".toast")).opacity === "1"`);

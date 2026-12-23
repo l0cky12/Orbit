@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { approvalOutcome } from "../../core/text";
 import type { ApprovalItem, DraftItem, FilesItem, ImagesItem, ItemRef, QuestionItem, ToolItem } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
 import { cx } from "../../lib/cx";
@@ -172,10 +173,8 @@ export function ToolCard({ botId, item }: CardProps<ToolItem>) {
 export function ApprovalCard({ botId, item }: CardProps<ApprovalItem>) {
   const { app, icon, state, title, body, detail, rule, always, expanded = false } = item;
   const ref: ItemRef = { botId, itemId: item.id };
-  if (state === "allowed" || state === "denied") {
-    const ok = state === "allowed";
-    return <Receipt app={app} icon={icon} ok={ok} note={`${ok ? "Allowed" : "Denied"} · ${rule}`} />;
-  }
+  const outcome = approvalOutcome(item);
+  if (outcome) return <Receipt app={app} icon={icon} ok={state === "allowed"} note={outcome} />;
   const busy = state === "processing";
   return (
     <section className="card approval" aria-label="Approval request">

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { createMock } from "../core/mock";
 import { parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
-import { plainText } from "../core/text";
+import { spokenText } from "../core/text";
 import { object } from "../lib/parse";
 import { nowhere, openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
@@ -151,11 +151,10 @@ function announceReplies() {
     const bot = currentBot();
     const known = bot && before.conversations[bot.id];
     if (bot && known?.phase === "ready" && known !== now.conversations[bot.id]) {
-      const ids = new Set(known.items.map((item) => item.id));
+      const said = new Map(known.items.map((item) => [item.id, spokenText(item)]));
       for (const item of itemsIn(now, bot.id)) {
-        const text = plainText(item);
-        const own = "from" in item && item.from === "user";
-        if (text && !own && !ids.has(item.id)) announce(`${bot.name}: ${text}`);
+        const text = spokenText(item);
+        if (text && text !== said.get(item.id)) announce(`${bot.name}: ${text}`);
       }
     }
     before = now;

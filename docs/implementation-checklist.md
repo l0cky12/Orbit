@@ -139,7 +139,7 @@ It needs Node, Python with Pillow and NumPy, a headless Chromium, the private ca
 | --- | --- |
 | Interaction checks on the React app | 64 of 64 |
 | Interaction checks on the prototype | 64 of 64 |
-| Checks for saving, loading, and Bot editing | 81 of 81 |
+| Checks for saving, loading, and Bot editing | 86 of 86 |
 | Comparison scenes within 4 pixels | 18 of 18 |
 
 Every scene has the same share of differing pixels, the same edge offsets, and the same region shifts as in the table for milestone 1.
@@ -188,6 +188,8 @@ Routines are saved, but they do not run.
 - A notice stays on screen when the dialog under it closes.
 - Notices and replies are announced with `document.ariaNotify`, because a screen reader hears nothing from a live region outside an open dialog.
   The conversation itself is not a live region, so each reply is announced once.
+  The outcome of a request is announced too, and pictures are announced when they can be opened.
+  A draft that is sent or discarded is announced by its notice alone.
 
 ### Known limits
 
