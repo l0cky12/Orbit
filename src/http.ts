@@ -3,19 +3,21 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { z } from 'zod';
+import type { LoginRefusal } from './cli-login.js';
 import type { CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
 import type { MemoryStore } from './memory.js';
+import { findCliTool, type Providers } from './providers.js';
 
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
 const HEARTBEAT_MS = 15_000;
 
-const CreateSession = z.strictObject({ title: z.string().max(200).default('') });
-const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional() });
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
+const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
+const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
 const CreateCronJob = z.strictObject({
   expression: z.string().min(1),
@@ -33,7 +35,7 @@ class HttpError extends Error {
   }
 }
 
-export type ApiDeps = { engine: Engine; log: EventLog; cron: CronScheduler; memory: MemoryStore; token: string; logger: Logger };
+export type ApiDeps = { engine: Engine; providers: Providers; log: EventLog; cron: CronScheduler; memory: MemoryStore; token: string; logger: Logger };
 type Reply = { status: number; body: unknown };
 type Request = { params: Record<string, string>; url: URL; body: <T extends z.ZodType>(schema: T) => Promise<z.infer<T>> };
 type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
@@ -70,7 +72,22 @@ function matchPath(pattern: string, path: string): Record<string, string> | null
   return params;
 }
 
-function routes({ engine, log, cron, memory }: ApiDeps): Route[] {
+const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
+  unsupported: [400, 'this provider has no such sign-in method'],
+  waiting: [409, 'a sign-in for this provider is already waiting'],
+  stopping: [503, 'agentd is stopping'],
+};
+
+function routes({ engine, providers, log, cron, memory }: ApiDeps): Route[] {
+  const { logins } = providers;
+  const selection = providers.selection.optional();
+  const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
+  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection });
+  const cliTool = (request: Request) => {
+    const tool = findCliTool(param(request, 'provider'));
+    if (!tool) throw new HttpError(404, 'there is no such CLI provider');
+    return tool;
+  };
   const session = (request: Request) => {
     const view = engine.view(param(request, 'id'));
     if (!view) throw new HttpError(404, 'there is no such session');
@@ -83,14 +100,21 @@ function routes({ engine, log, cron, memory }: ApiDeps): Route[] {
   return [
     ['GET', '/v1/health', () => ok({ status: 'ok' })],
     ['GET', '/v1/sessions', () => ok({ sessions: log.recentSessionIds(50).map((id) => engine.view(id)) })],
-    ['POST', '/v1/sessions', async (request) => ok(engine.view(engine.createSession((await request.body(CreateSession)).title)), 201)],
+    [
+      'POST',
+      '/v1/sessions',
+      async (request) => {
+        const created = await request.body(CreateSession);
+        return ok(engine.view(engine.createSession(created.title, { kind: 'chat' }, created.selection)), 201);
+      },
+    ],
     ['GET', '/v1/sessions/:id', (request) => ok(session(request))],
     [
       'POST',
       '/v1/sessions/:id/messages',
       async (request) => {
-        const { text, turnId } = await request.body(PostMessage);
-        const result = engine.post(param(request, 'id'), text, turnId);
+        const message = await request.body(PostMessage);
+        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
         return ok({ result }, 202);
@@ -123,6 +147,37 @@ function routes({ engine, log, cron, memory }: ApiDeps): Route[] {
         if (result === 'turn_stopped') throw new HttpError(409, 'the turn was stopped, so this call will not run');
         if (result === 'conflict') throw new HttpError(409, 'this call was already decided the other way');
         return ok({ result });
+      },
+    ],
+    ['GET', '/v1/providers', async () => ok(await providers.overview())],
+    ['GET', '/v1/providers/:provider/login', (request) => ok({ login: logins.view(cliTool(request)) })],
+    [
+      'POST',
+      '/v1/providers/:provider/login',
+      async (request) => {
+        const tool = cliTool(request);
+        const { method } = await request.body(StartLogin);
+        const login = logins.start(tool, method);
+        if (typeof login === 'string') throw new HttpError(...LOGIN_REFUSALS[login]);
+        return ok({ login }, 202);
+      },
+    ],
+    [
+      'POST',
+      '/v1/providers/:provider/login/code',
+      async (request) => {
+        const tool = cliTool(request);
+        if (!logins.submitCode(tool, (await request.body(SubmitCode)).code)) throw new HttpError(409, 'no sign-in for this provider is waiting for a code');
+        return ok({ login: logins.view(tool) }, 202);
+      },
+    ],
+    [
+      'POST',
+      '/v1/providers/:provider/login/cancel',
+      async (request) => {
+        const login = await logins.cancel(cliTool(request));
+        if (!login) throw new HttpError(409, 'no sign-in for this provider is waiting');
+        return ok({ login });
       },
     ],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],

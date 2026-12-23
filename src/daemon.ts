@@ -1,19 +1,17 @@
 import { join } from 'node:path';
-import { AnthropicProvider } from './anthropic.js';
+import { CliRunner } from './cli-runner.js';
 import { findApiKey, loadConfig, loadOrCreateToken, loadSecrets, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
 import { Engine } from './engine.js';
 import { EventLog } from './events.js';
-import { FakeProvider } from './fake.js';
-import { GeminiProvider } from './gemini.js';
 import { createApi, listen } from './http.js';
 import { createLogger, errorMessage } from './logger.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
-import { OpenAICompatibleProvider } from './openai-compat.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { ApiKey, Provider } from './provider.js';
+import { Providers } from './providers.js';
 import { Secrets } from './secrets.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { Workspace } from './workspace.js';
@@ -21,19 +19,6 @@ import { Workspace } from './workspace.js';
 const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
-
-function createProvider(config: Config['provider'], key: ApiKey | undefined): Provider {
-  switch (config.kind) {
-    case 'fake':
-      return new FakeProvider();
-    case 'anthropic':
-      return new AnthropicProvider(config);
-    case 'gemini':
-      return new GeminiProvider(config, key);
-    default:
-      return new OpenAICompatibleProvider(config, key);
-  }
-}
 
 function apiCredentials(): Record<string, string> {
   const names = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
@@ -80,7 +65,8 @@ async function start(config: Config, override: { provider?: Provider }, releases
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, canRunCommands: problem === null }), mcp);
-  const engine = new Engine({ log, tools, memory, secrets, provider: override.provider ?? createProvider(config.provider, key), limits: config, logger });
+  const providers = new Providers(config.provider, key, new CliRunner(config.home), override.provider);
+  const engine = new Engine({ log, tools, memory, secrets, providers, limits: config, logger });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -92,7 +78,7 @@ async function start(config: Config, override: { provider?: Provider }, releases
     },
   });
 
-  const server = createApi({ engine, log, cron, memory, token, logger });
+  const server = createApi({ engine, providers, log, cron, memory, token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
@@ -116,7 +102,7 @@ async function start(config: Config, override: { provider?: Provider }, releases
       clearInterval(timer);
       server.close();
       server.closeAllConnections();
-      await Promise.all([engine.stop(), mcp.close()]);
+      await Promise.all([engine.stop(), providers.logins.close(), mcp.close()]);
       killOwned(config.home);
       release(releases);
       logger.info('daemon stopped');
