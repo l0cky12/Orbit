@@ -498,6 +498,27 @@ const silent = async (t, where) => {
   await t.wait(REPORTED_MS);
   equal(await announced(t), "", where);
 };
+/** Collects each text that stays in a region for as long as a browser needs to report it. */
+const listen = (t) => t.evaluate(`{
+  window.heard = [];
+  let standing = [];
+  new MutationObserver(() => {
+    const top = [...document.querySelectorAll("dialog[open]")].at(-1) ?? null;
+    const before = standing;
+    standing = [...document.querySelectorAll('[role="status"]')].filter((region) => region.textContent).map((region) => {
+      const text = (region.closest("dialog") === top ? "" : "covered: ") + region.textContent;
+      const known = before.find((entry) => entry.region === region && entry.text === text);
+      if (known) return known;
+      const entry = { region, text };
+      setTimeout(() => standing.includes(entry) && window.heard.push(text), 90);
+      return entry;
+    });
+  }).observe(document.body, { childList: true, subtree: true, attributeFilter: ["open"] });
+}`);
+const heard = async (t) => {
+  await t.wait(2 * REPORTED_MS);
+  return t.evaluate("window.heard");
+};
 const raiseNotice = `document.querySelector('[data-action="open-update"]').click()`;
 const pressSettings = `document.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }))`;
 check("a notice that a new dialog covers at once is announced in that dialog", async (t) => {
@@ -522,18 +543,20 @@ check("a notice that is covered twice at once is announced in the last dialog", 
   await t.until(`document.querySelector("dialog[open]")?.ariaLabel === "Settings" && !document.querySelector("dialog:not([open])")`);
   await reported(t, "Updates arrive with the packaged app", "announcement in Settings");
 });
-check("two notices raised at once are both announced", async (t) => {
+check("two notices raised at once are announced one after the other", async (t) => {
   await allowWrites(t, 0);
   await t.key(",", { ctrl: true });
+  await listen(t);
   await t.evaluate(`${raiseNotice}; document.querySelector('dialog[open] [role="switch"]').click()`);
-  await reported(t, "Updates arrive with the packaged appChanges are not being saved in this window", "announcements");
+  equal(await heard(t), ["Updates arrive with the packaged app", "Changes are not being saved in this window"], "announcements");
 });
 check("a notice that waits for a dialog to close does not silence a newer one", async (t) => {
   await allowWrites(t, 0);
   await t.key(",", { ctrl: true });
+  await listen(t);
   await t.evaluate(`document.querySelector('dialog[open] [role="switch"]').click(); document.querySelector(".dialog-close").click(); setTimeout(() => ${raiseNotice}, 90)`);
   await dialogsGone(t);
-  await reported(t, "Changes are not being saved in this windowUpdates arrive with the packaged app", "announcements");
+  equal(await heard(t), ["Changes are not being saved in this window", "Updates arrive with the packaged app"], "announcements");
 });
 check("a notice in a dialog reaches a screen reader", async (t) => {
   await noticeInSettings(t);
@@ -547,18 +570,18 @@ check("a notice at startup reaches a screen reader", async (t) => {
 });
 check("a notice that arrives while a dialog closes is announced once", async (t) => {
   await t.key(",", { ctrl: true });
-  const heard = await t.evaluate(`(async () => {
+  await listen(t);
+  const closing = await t.evaluate(`(async () => {
     const dialog = document.querySelector("dialog[open]");
     const closed = new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
     dialog.querySelector(".dialog-close").click();
     await closed;
     await new Promise(requestAnimationFrame);
-    document.querySelector('[data-action="open-update"]').click();
-    const closing = dialog.isConnected;
-    await new Promise((resolve) => setTimeout(resolve, ${REPORTED_MS}));
-    return { closing, texts: [...document.querySelectorAll('[role="status"]')].map((el) => el.textContent).filter(Boolean) };
+    ${raiseNotice};
+    return dialog.isConnected;
   })()`);
-  equal(heard, { closing: true, texts: ["Updates arrive with the packaged app"] }, "announcements");
+  equal(closing, true, "dialog is still closing");
+  equal(await heard(t), ["Updates arrive with the packaged app"], "announcements");
 });
 check("closing the upper of two dialogs does not announce a notice again", async (t) => {
   await t.key(",", { ctrl: true });

@@ -191,6 +191,7 @@ Routines are saved, but they do not run.
 - The palette does not find messages in a conversation that is still loading. This happens only with `?slow=` in the address.
 - A click on a notice that lies behind an open dialog closes the dialog, like any click outside it. The prototype does the same.
 - A browser does not tell the page when it has passed an announcement on to a screen reader. When a dialog opens or closes within about a tenth of a second of an announcement, Orbit makes it again, so it may be announced twice.
+- Announcements that come close together follow each other about a tenth of a second apart. A browser would otherwise drop one or read two as one text.
 - Below 620 pixels, the **Tab** key can reach the conversation header behind an open drawer. The prototype does the same.
 - Two open windows overwrite each other. The last change is kept.
 - While the browser's storage is full, nothing new is saved. The app says so once in each window.
