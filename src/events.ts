@@ -5,7 +5,8 @@ import type { Secrets } from './secrets.js';
 
 export type SessionOrigin = { kind: 'chat' } | { kind: 'cron'; jobId: string; scheduledFor: string };
 export type Decision = 'approve' | 'deny';
-export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted';
+export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled';
+export type TurnStatus = 'completed' | 'failed' | 'cancelled';
 
 export type EventBody =
   | { kind: 'session_created'; title: string; origin: SessionOrigin }
@@ -18,7 +19,7 @@ export type EventBody =
   | { kind: 'tool_started'; turnId: string; callId: string }
   | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string }
   | { kind: 'request_rejected'; turnId: string }
-  | { kind: 'turn_ended'; turnId: string; status: 'completed' | 'failed'; reason: string };
+  | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string };
 
 export type AgentEvent = EventBody & { seq: number; sessionId: string; at: string };
 

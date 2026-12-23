@@ -1,5 +1,5 @@
 import { cut } from './output.js';
-import type { AgentEvent, Decision, SessionOrigin } from './events.js';
+import type { AgentEvent, Decision, SessionOrigin, TurnStatus } from './events.js';
 import type { AssistantBlock, Message, ToolSpec, UserBlock } from './provider.js';
 
 type Approval = { decision: Decision; note: string };
@@ -14,7 +14,7 @@ export type Call = {
   finished: boolean;
 };
 export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number };
-export type LastTurn = { turnId: string; status: 'completed' | 'failed'; reason: string };
+export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
   title: string;
@@ -123,6 +123,8 @@ export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: nu
   return { kind: 'call_model' };
 }
 
+const TURN_STOPPED = 'The user stopped this turn before it finished. Do not continue it unless they ask.';
+
 export function buildConversation(events: AgentEvent[], through = Infinity): { system: string; tools: ToolSpec[]; messages: Message[] } {
   const segment = events.findLast((event) => event.kind === 'segment_started');
   if (!segment) throw new Error('session has no segment');
@@ -139,6 +141,7 @@ export function buildConversation(events: AgentEvent[], through = Infinity): { s
     if (event.kind === 'turn_started') pushUser({ type: 'text', text: `<context>\n${event.context}\n</context>\n\n${event.text}` });
     if (event.kind === 'assistant_message' && event.content.length > 0) messages.push({ role: 'assistant', content: event.content });
     if (event.kind === 'tool_result') pushUser({ type: 'tool_result', tool_use_id: event.callId, content: event.output, is_error: event.status !== 'ok' });
+    if (event.kind === 'turn_ended' && event.status === 'cancelled') pushUser({ type: 'text', text: TURN_STOPPED });
   }
   return { system: segment.system, tools: segment.tools, messages };
 }
