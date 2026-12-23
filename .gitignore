@@ -13,3 +13,5 @@ todo.md
 tools/visual/fixtures/
 
 __pycache__/
+
+artifacts/

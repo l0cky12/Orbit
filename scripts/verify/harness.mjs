@@ -1,0 +1,210 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { appendFileSync, createWriteStream, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+export const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+export const call = (tool, input) => `call ${tool} ${JSON.stringify(input)}`;
+
+const commandTimeoutMs = 30_000;
+const stepTimeoutMs = 60_000;
+const liveProcesses = new Set();
+const temporaryHomes = new Set();
+
+// Each child leads its own process group, so this also ends the MCP servers agentd started.
+function killGroup({ pid }) {
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+  }
+}
+
+process.once('exit', () => {
+  for (const child of liveProcesses) killGroup(child);
+  for (const home of temporaryHomes) rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});
+
+export async function until(what, probe, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await probe();
+    if (value) return value;
+    await sleep(25);
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+function start(file, args, env, options = {}) {
+  const child = spawn(process.execPath, [file, ...args], { cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'], ...options });
+  liveProcesses.add(child);
+  const closed = once(child, 'close').finally(() => liveProcesses.delete(child));
+  return { child, closed };
+}
+
+export class Agent {
+  #daemon = null;
+  #entry;
+  #env;
+  #folder;
+
+  constructor({ entry, folder, config }) {
+    this.home = realpathSync(mkdtempSync(join(tmpdir(), 'verify-live-')));
+    temporaryHomes.add(this.home);
+    writeFileSync(join(this.home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, ...config }));
+    this.#env = { PATH: process.env.PATH, HOME: this.home, AGENTD_HOME: this.home };
+    this.#entry = entry;
+    this.#folder = folder;
+  }
+
+  #log(text) {
+    appendFileSync(join(this.#folder, 'transcript.txt'), `${text.trimEnd()}\n\n`);
+  }
+
+  async boot() {
+    const { ApiClient } = await import('../../dist/client.js');
+    const { child, closed } = start(this.#entry, [], this.#env);
+    this.#daemon = { child, closed };
+    let output = '';
+    const file = createWriteStream(join(this.#folder, 'daemon.log'), { flags: 'a' });
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.on('data', (chunk) => {
+        output += chunk;
+        file.write(chunk);
+      });
+    }
+    closed.then(() => file.end());
+    await until('the daemon to start', () => {
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the daemon exited (${child.signalCode ?? child.exitCode}): ${output.slice(-600)}`);
+      return output.includes('"daemon started"');
+    });
+    this.client = ApiClient.fromHome(this.home);
+    this.url = JSON.parse(readFileSync(join(this.home, 'endpoint.json'), 'utf8')).url;
+    this.#log(`# agentd started, pid ${child.pid}`);
+  }
+
+  async shutDown() {
+    if (!this.#daemon) return;
+    const { child, closed } = this.#daemon;
+    this.#daemon = null;
+    const force = setTimeout(() => killGroup(child), 10_000);
+    child.kill('SIGTERM');
+    const [code, signal] = await closed;
+    clearTimeout(force);
+    this.#log(`# agentd stopped (${signal ?? code})`);
+    if (code !== 0) throw new Error(`agentd did not shut down cleanly (${signal ?? code})`);
+  }
+
+  async runCli(...args) {
+    const { child, closed } = start('dist/cli.js', args, this.#env, { timeout: commandTimeoutMs, killSignal: 'SIGKILL' });
+    let output = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (output += chunk));
+    const [code, signal] = await closed;
+    this.#log(`$ agentctl ${args.map((arg) => (/^[\w./:-]+$/.test(arg) ? arg : JSON.stringify(arg))).join(' ')}\n${output}[exit ${signal ?? code}]`);
+    return { code, output };
+  }
+
+  async watch(args, whileWatching) {
+    const { child, closed } = start('dist/cli.js', ['watch', ...args], this.#env);
+    let output = '';
+    child.stdout.on('data', (chunk) => (output += chunk));
+    try {
+      await whileWatching((text) => until(`agentctl watch to print ${text}`, () => output.includes(text)));
+    } finally {
+      child.kill();
+      await closed;
+      this.#log(`$ agentctl ${['watch', ...args].join(' ')}\n${output}[stopped]`);
+    }
+  }
+
+  async cli(...args) {
+    const { code, output } = await this.runCli(...args);
+    if (code !== 0) throw new Error(`agentctl ${args[0]} exited with ${code}: ${output}`);
+    return output.trim();
+  }
+
+  async http(method, path, body) {
+    const answer = await this.client.call(method, path, body);
+    this.#log(`${method} ${path}${body ? ` ${JSON.stringify(body)}` : ''}\n${JSON.stringify(answer, null, 2)}`);
+    return answer;
+  }
+
+  session = (id) => this.http('GET', `/v1/sessions/${id}`);
+  events = async (id) => (await this.client.call('GET', `/v1/sessions/${id}/events`)).events;
+  results = async (id) => (await this.events(id)).filter(({ kind }) => kind === 'tool_result').map(({ status, output }) => ({ status, output }));
+
+  async stop(id) {
+    const { result } = await this.http('POST', `/v1/sessions/${id}/stop`, {});
+    return result;
+  }
+
+  async nextApproval() {
+    const [session, callId] = (await this.cli('approvals')).split(/\s+/);
+    if (!callId) throw new Error('no call is waiting for approval');
+    return [session, callId];
+  }
+
+  async saveEvents() {
+    if (!this.#daemon || !this.client) return;
+    const { sessions } = await this.client.call('GET', '/v1/sessions');
+    const saved = {};
+    for (const { id } of sessions) saved[id] = await this.events(id);
+    writeFileSync(join(this.#folder, 'events.json'), `${JSON.stringify(saved, null, 2)}\n`);
+  }
+
+  async close() {
+    try {
+      await this.saveEvents();
+    } finally {
+      await this.shutDown();
+    }
+  }
+}
+
+export const daemonFlow = ({ name, config = {}, run }) => ({
+  name,
+  async run({ step, folder, entry }) {
+    const agent = new Agent({ entry, folder, config });
+    try {
+      await step('agentd starts with the fake provider', () => agent.boot());
+      await run({ agent, step });
+      await step('agentd shuts down and logged no error', async () => {
+        await agent.close();
+        const errors = readFileSync(join(folder, 'daemon.log'), 'utf8').split('\n').filter((line) => line.includes('"level":"error"'));
+        if (errors.length > 0) throw new Error(errors.join('\n'));
+      });
+    } finally {
+      await agent.close().catch((error) => appendFileSync(join(folder, 'transcript.txt'), `# cleanup failed: ${error.message}\n`));
+    }
+  },
+});
+
+export async function runFlow({ name, run }, { entry, artifacts }) {
+  const folder = join(artifacts, name);
+  mkdirSync(folder, { recursive: true });
+  const steps = [];
+  const step = async (title, action) => {
+    const started = performance.now();
+    const record = { name: title, status: 'failed', ms: 0 };
+    steps.push(record);
+    try {
+      const late = sleep(stepTimeoutMs, null, { ref: false }).then(() => {
+        throw new Error(`the step took longer than ${stepTimeoutMs / 1000} s`);
+      });
+      const value = await Promise.race([action(), late]);
+      record.status = 'passed';
+      return value;
+    } finally {
+      record.ms = Math.round(performance.now() - started);
+    }
+  };
+  try {
+    await run({ step, folder, entry });
+    return { name, status: 'passed', steps };
+  } catch (error) {
+    return { name, status: 'failed', steps, error: error.stack };
+  }
+}
