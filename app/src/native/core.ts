@@ -16,7 +16,7 @@ export interface NativeOptions {
   readonly shell: Pick<Shell, "follow" | "sendMessage" | "stopTurn" | "decide" | "forgetBot" | "resetConversations">;
   readonly saved: SavedCopy;
   /** The daemon did not take a message. It was not added to the conversation. */
-  onRefused(message: { botId: string; text: string }, error: unknown): void;
+  onRefused(message: { botId: string; text: string; replyTo?: string }, error: unknown): void;
   onTrouble(error: unknown): void;
   onNews(news: News): void;
 }
@@ -26,6 +26,12 @@ export interface NativeCore extends Mock {
   setAgentd(state: AgentdState): void;
   /** Takes over the Bots that another window saved. */
   adopt(saved: Pick<SavedWorld, "bots" | "apps">): void;
+}
+
+interface Outgoing {
+  readonly text: string;
+  readonly turnId: string;
+  started: boolean;
 }
 
 interface Link {
@@ -89,7 +95,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 /** The Bots, settings and apps of the mock, with conversations that come from agentd. */
 export function createNative({ shell, saved, onRefused, onTrouble, onNews }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
-  const unsent = new Map<string, { readonly text: string; readonly turnId: string }>();
+  const unsent = new Map<string, Outgoing>();
   const listeners = new Set<() => void>();
   let viewing = "";
   let offline: Conversation | null = null;
@@ -119,6 +125,14 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
 
   const botOf = (id: string) => mock.inspect().bots.find((bot) => bot.id === id);
 
+  /** A message whose turn began has arrived, even when the daemon's answer to it was lost. */
+  function noteStarts(botId: string, events: readonly AgentEvent[]) {
+    const message = unsent.get(botId);
+    if (!message || !events.some((event) => event.kind === "turn_started" && event.turnId === message.turnId)) return;
+    message.started = true;
+    unsent.delete(botId);
+  }
+
   function show(botId: string, { chat, deciding }: Link, unread: boolean) {
     const world = mock.inspect();
     const before = new Map((world.conversations[botId] ?? []).map((item) => [item.id, item]));
@@ -147,6 +161,7 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
         link.deciding.clear();
         break;
       case "events": {
+        noteStarts(botId, update.events);
         link.chat = addEvents(link.chat, update.events);
         const { history } = link;
         if (history) {
@@ -194,6 +209,7 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
     reset() {
       shell.resetConversations().then(() => {
         unsent.clear();
+        links.clear();
         mock.replace(roster());
         followAll();
       }).catch(onTrouble);
@@ -208,13 +224,15 @@ export function createNative({ shell, saved, onRefused, onTrouble, onNews }: Nat
       const full = line ? withQuote(md, line) : md;
       /* The daemon starts a turn once per id, so a second try with the same id cannot send the message twice. */
       const before = unsent.get(botId);
-      const message = before?.text === full ? before : { text: full, turnId: crypto.randomUUID() };
+      const message = before?.text === full ? before : { text: full, turnId: crypto.randomUUID(), started: false };
       unsent.set(botId, message);
-      shell.sendMessage({ botId, botName: bot.name, ...message }).then(
+      shell.sendMessage({ botId, botName: bot.name, text: full, turnId: message.turnId }).then(
         () => {
           if (unsent.get(botId) === message) unsent.delete(botId);
         },
-        (error: unknown) => onRefused({ botId, text: md }, error),
+        (error: unknown) => {
+          if (!message.started) onRefused({ botId, text: md, ...(replyTo && { replyTo }) }, error);
+        },
       );
     },
     stop(botId) {

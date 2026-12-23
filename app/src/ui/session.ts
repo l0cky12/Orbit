@@ -59,9 +59,13 @@ export const native = isNative
   ? createNative({
       shell,
       saved: savedCopy,
-      onRefused({ botId, text }, error) {
-        const { drafts } = view.get();
-        if (!drafts[botId]) view.set({ drafts: { ...drafts, [botId]: text } });
+      onRefused({ botId, text, replyTo }, error) {
+        const { drafts, replyTo: newer } = view.get();
+        const draft = drafts[botId];
+        view.set({
+          drafts: { ...drafts, [botId]: draft ? `${text}\n${draft}` : text },
+          ...(replyTo && !newer && currentBot()?.id === botId && { replyTo }),
+        });
         toast(troubleOf(error));
       },
       onTrouble: (error) => toast(troubleOf(error)),

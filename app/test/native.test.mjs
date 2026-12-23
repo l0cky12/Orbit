@@ -200,3 +200,39 @@ test("the app saves reactions, and leaves messages to agentd", async () => {
   reopened.events(started(2, "Hello"), said(3, "Hi"), ended(4));
   assert.equal(reopened.conversation().items.at(-1).reaction, "🎉");
 });
+
+test("starting over opens every conversation empty", async () => {
+  const { core, update, events, conversation } = await openCore();
+  update({ kind: "opening", lastSeq: 0 });
+  events(started(2, "Hello"), said(3, "Hi"), ended(4));
+  core.reset();
+  await settled();
+  update({ kind: "opening", lastSeq: 0 });
+  assert.deepEqual(conversation(), { phase: "ready", items: [] });
+});
+
+test("a message whose turn began is not given back, and the same words can be sent again", async () => {
+  let lose;
+  const lost = new Promise((_, reject) => { lose = reject; });
+  const { core, bot, calls, refused, update, events } = await openCore({ sendMessage: () => lost });
+  update({ kind: "opening", lastSeq: 0 });
+  const send = () => {
+    core.send({ botId: bot, text: "Go on" });
+    return calls.at(-1)[1].turnId;
+  };
+  const turnId = send();
+  events({ ...started(2, "Go on"), turnId }, ended(3));
+  lose(new Error("no answer"));
+  await settled();
+  assert.deepEqual(refused, []);
+  assert.notEqual(send(), turnId);
+});
+
+test("a refused reply comes back with the message it replies to", async () => {
+  const { core, bot, refused, update, events } = await openCore({ sendMessage: () => Promise.reject(new Error("busy")) });
+  update({ kind: "opening", lastSeq: 0 });
+  events(started(2, "Hello"), said(3, "Hi"), ended(4));
+  core.send({ botId: bot, text: "Why?", replyTo: "t3" });
+  await settled();
+  assert.deepEqual(refused[0][0], { botId: bot, text: "Why?", replyTo: "t3" });
+});
