@@ -1,0 +1,17 @@
+{
+  "prototype/scripts/store.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "prototypes/exec.ts": {
+    "no-useless-return": {
+      "count": 1
+    }
+  },
+  "tools/visual/parity.mjs": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  }
+}

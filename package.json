@@ -15,6 +15,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "lint": "eslint . --max-warnings 0 --suppressions-location scripts/lint/suppressions.json && knip --treat-config-hints-as-errors",
+    "lint:rules": "node --test scripts/lint/*.test.mjs",
     "verify:live": "node scripts/verify-live.mjs"
   },
   "dependencies": {
@@ -27,11 +29,54 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/server-everything": "1.0.0",
-    "@modelcontextprotocol/server-filesystem": "1.0.0",
     "@types/better-sqlite3": "7.6.13",
     "@types/node": "20.19.43",
+    "@typescript/native": "npm:typescript@7.1.2",
+    "eslint": "10.17.0",
+    "knip": "6.57.0",
     "tsx": "4.23.16",
-    "typescript": "7.1.2",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "typescript-eslint": "8.77.0",
     "vitest": "4.1.12"
+  },
+  "knip": {
+    "ignoreExportsUsedInFile": true,
+    "ignoreBinaries": [
+      "bwrap"
+    ],
+    "ignoreDependencies": [
+      "tsx"
+    ],
+    "workspaces": {
+      ".": {
+        "entry": [
+          "src/{main,cli}.ts",
+          "prototypes/*.ts",
+          "test/*.mjs",
+          "tools/*.mjs",
+          "tools/visual/*.mjs",
+          "scripts/*.mjs",
+          "scripts/lint/*.test.mjs"
+        ],
+        "project": [
+          "src/**/*.ts",
+          "test/**/*.{ts,mjs}",
+          "prototypes/*.ts",
+          "tools/**/*.mjs",
+          "scripts/**/*.mjs"
+        ]
+      },
+      "app": {
+        "vite": false,
+        "entry": [
+          "src/main.tsx",
+          "vite.config.ts"
+        ],
+        "project": [
+          "src/**/*.{ts,tsx}",
+          "*.ts"
+        ]
+      }
+    }
   }
 }
