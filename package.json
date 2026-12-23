@@ -14,7 +14,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "verify:live": "node scripts/verify-live.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
