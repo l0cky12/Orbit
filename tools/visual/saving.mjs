@@ -525,6 +525,32 @@ check("closing the upper of two dialogs does not announce a notice again", async
   await dialogsGone(t);
   equal(await announced(t), "", "announcement on the page");
 });
+check("a notice is not announced again when a dialog opened after it closes", async (t) => {
+  const notice = "Updates arrive with the packaged app";
+  await t.click('[data-action="open-update"]');
+  equal(await announced(t), notice, "announcement on the page");
+  await t.key(",", { ctrl: true });
+  await t.evaluate(`document.querySelector('[data-action="open-update"]').click()`);
+  equal(await announced(t), notice, "announcement in Settings");
+  await t.click(".settings-invite");
+  await t.see("dialog[open] h2", "Share");
+  await t.key("Escape");
+  await t.until(`document.querySelectorAll("dialog").length === 1`);
+  equal(await announced(t), "", "announcement in Settings after Share");
+  await t.evaluate(`document.querySelector('[data-action="open-update"]').click()`);
+  equal(await announced(t), notice, "second announcement in Settings");
+  await t.key("Escape");
+  await dialogsGone(t);
+  equal(await announced(t), "", "announcement on the page after Settings");
+});
+check("a notice on the page is not announced again when Settings closes", async (t) => {
+  await t.click('[data-action="open-update"]');
+  equal(await announced(t), "Updates arrive with the packaged app", "announcement");
+  await t.key(",", { ctrl: true });
+  await t.key("Escape");
+  await dialogsGone(t);
+  equal(await announced(t), "", "announcement after Settings");
+});
 check("a notice on the page stays in place when Settings replaces the palette", async (t) => {
   await t.click('[data-action="open-update"]');
   await t.until(`getComputedStyle(document.querySelector(".toast")).opacity === "1"`);

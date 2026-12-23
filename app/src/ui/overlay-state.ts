@@ -57,7 +57,8 @@ interface Overlays {
   readonly announcement: { readonly id: number; readonly text: string; readonly host: string };
 }
 
-export const overlays = createStore<Overlays>({ menus: [], dialogs: [], toast: null, announcement: { id: 0, text: "", host: "" } });
+const SILENCE = { id: 0, text: "", host: "" };
+export const overlays = createStore<Overlays>({ menus: [], dialogs: [], toast: null, announcement: SILENCE });
 
 let serial = 0;
 const nextId = () => ++serial;
@@ -109,9 +110,10 @@ export function openMenu(anchor: Anchor, entries: readonly MenuEntry[], options:
 export const openSubmenu = (anchor: HTMLElement, entries: readonly MenuEntry[], level: number, focus?: MenuOptions["focus"]) =>
   pushMenu(anchor, entries, { side: "right", ...(focus && { focus }) }, level);
 
+/** Text left in a region that a dialog covers is announced again when that dialog closes. */
 export function openDialog(options: DialogOptions) {
   closeMenus();
-  show({ dialogs: [...overlays.get().dialogs, { ...options, id: nextId() }] });
+  show({ dialogs: [...overlays.get().dialogs, { ...options, id: nextId() }], announcement: SILENCE });
 }
 
 export const removeDialog = (id: number) => overlays.set({ dialogs: overlays.get().dialogs.filter((dialog) => dialog.id !== id) });
