@@ -15,7 +15,7 @@ The daemon writes `tool_started` to disk before a tool runs, and `tool_result` a
 A crash can leave a call that started and has no result. What happens next depends on the tool:
 
 - A tool that needs approval is not run again. The daemon records the call as `interrupted`, and tells the model to check the current state.
-- A safe tool is run again, because it only reads. This includes the MCP tools you list in `safeTools`, so list only tools that are safe to repeat.
+- A safe tool is run again, because it only reads. This includes the MCP tools you list in `safeTools` or let run without asking, so choose only tools that are safe to repeat.
   If you take a tool off that list, a call that has not run yet returns an error, and the model has to ask again.
 
 The daemon cannot know whether an interrupted call took effect. It reports that instead of guessing.
@@ -67,7 +67,7 @@ Some things stay open:
 
 - A command can use the network, and that includes services on your own computer.
 - An MCP server runs as your user, with access to all your files. Bubblewrap does not cover it.
-- An MCP server starts in the workspace. A file that a command leaves there, such as `.npmrc`, can change how that server starts next time.
+- An MCP server from `mcpServers` starts in the workspace. A file that a command leaves there, such as `.npmrc`, can change how that server starts next time. A connector starts in the home of the daemon instead, where commands cannot write.
 - A bug in the Linux kernel could let a program out.
 
 Read a command before you approve it. `agentctl` prints control characters as codes, so they cannot hide part of a command.
@@ -102,6 +102,40 @@ The daemon starts each server when it first needs it.
 If a server dies during a call, the call returns an error and the next call starts a new server. The daemon does not retry, because the tool may already have run.
 
 If a tool declares an output schema, the daemon checks each result against it. A result that does not match becomes an error that says the tool ran and includes its text output, or the structured result if there is no text. The check uses JSON Schema 2020-12 and ignores `format`. If a schema cannot be used, the daemon logs that and does not check the result.
+
+## Connectors
+
+A connector is an MCP server that you add through the API instead of the configuration. Both kinds share one client and one set of tool names.
+
+### Which tools ask first
+
+Every tool of a connector asks first, until you let that one tool run without asking.
+You can do that only for a tool that its server lists with `readOnlyHint`. The hint alone changes nothing, because a server could call a write read-only.
+So a server cannot turn off an approval by itself. It can still lie to you, so allow tools only on servers that you trust.
+If a server later lists such a tool without the hint, the tool asks again. The daemon forgets your choice and logs that.
+If you replace a connector, all of its tools ask again.
+
+`safeTools` in the configuration works as before. You wrote it by hand, so the daemon does not compare it with the hint.
+
+### When a change takes effect
+
+A change applies to the connector at once, and new sessions see it at once.
+An open session follows the rules in [Memory and summaries](#memory-and-summaries), because its tool list is fixed between two summaries:
+
+- New tools reach it at its next summary.
+- If you turn a connector off or disconnect it, the session writes a summary before its next message and then offers the current tools.
+- A connector that needs a new sign-in keeps its tools. A call to one returns an error that says so.
+
+### Keys and sign-ins
+
+The daemon stores the keys and tokens of connectors in `secrets.json`, next to your other secrets. It writes a temporary file with mode `0600` and renames it, so a crash cannot leave half a file.
+The model cannot name these values with `{{secret:NAME}}`. If one appears in text, the daemon replaces it with `[redacted:connector <name>]`.
+Disconnecting deletes the values from the file. It does not revoke them at the service, so revoke a token there if it may have leaked.
+
+The browser returns from a sign-in to `/oauth/callback`, which cannot send the daemon's token. The daemon accepts the call only with the random `state` of a sign-in that is waiting, and only once. A sign-in expires after 15 minutes.
+The daemon renews an access token one minute before it expires, or when the server refuses it. If the service refuses to renew it, the connector needs a new sign-in. If the service only fails for a while, the daemon keeps the sign-in.
+
+Google's address ends in `v1self`. Google offers it for clients that cannot show Google's own confirmation prompts, so the approvals of the daemon are the only check before a write.
 
 ## When the database is locked
 
