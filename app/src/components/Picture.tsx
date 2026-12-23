@@ -19,7 +19,6 @@ const scenes = {
     ${[40, 80, 120].map((x) => `<circle cx="${x}" cy="50" r="13" fill="#a9c7b5"/>${[0, 1, 2, 3, 4, 5].map((i) => `<circle cx="${(x + 18 * Math.cos(i)).toFixed(1)}" cy="${(50 + 18 * Math.sin(i * 1.047)).toFixed(1)}" r="3.2" fill="#5c7a68"/>`).join("")}`).join("")}`,
 };
 
-/** One of the drawn placeholder pictures. */
 export function Picture({ scene }: { scene: Scene }) {
   return (
     <svg

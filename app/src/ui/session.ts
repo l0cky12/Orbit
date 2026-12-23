@@ -27,7 +27,6 @@ const savedView = params.frozen
   ? nowhere
   : openDocument<SavedView>({ key: "orbit.interface", version: 1, parse: parseView, onTrouble });
 
-/** The Bots. The interface talks to them only through `Core`, apart from the inspection handle. */
 export const core = createMock({ saved: savedWorld, delay: params.slow });
 
 const saved = savedView.read() ?? firstView;
@@ -38,7 +37,6 @@ export const view = createStore<View>({
   selected: params.bot ?? saved.selected,
 });
 
-/* The view also holds passing state, such as an open drawer. That is no reason to save. */
 let lastSaved = JSON.stringify(savedPart(view.get()));
 view.subscribe(() => {
   const part = savedPart(view.get());
@@ -75,7 +73,6 @@ const isDetailsOpen = ({ details, drawer }: Pick<View, "details" | "drawer">, na
 export const isNarrow = () => sizes.narrow.get();
 export const detailsOpen = () => isDetailsOpen(view.get(), isNarrow());
 
-/** How the three panes are arranged at this window size. */
 export function useLayout() {
   const narrow = useMedia(sizes.narrow);
   const rail = useMedia(sizes.rail);
@@ -102,7 +99,6 @@ export function useTheme(): "light" | "dark" {
 export const useWorld = <S>(select: (world: World) => S): S => useStore({ get: core.snapshot, subscribe: core.subscribe }, select);
 export const useView = <S>(select: (value: View) => S): S => useStore(view, select);
 
-/** The Bot on screen. A selection that no longer exists, such as a deleted Bot, falls back to the first one. */
 const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? bots[0];
 
 export const currentBot = () => pick(core.snapshot().bots, view.get().selected);
@@ -123,7 +119,6 @@ export const useItems = (id: string) => useWorld((world) => itemsIn(world, id));
 export const useStatus = (id: string): Status | undefined => useWorld((world) => world.status[id]);
 export const useMood = (bot: Bot): Mood => useStatus(bot.id)?.state ?? (bot.resting ? "sleeping" : "idle");
 
-/** Reads out what the Bot on screen says as it arrives. Text that was there already is left alone. */
 function announceReplies() {
   let before = core.snapshot();
   core.subscribe(() => {

@@ -14,23 +14,19 @@ export interface MenuAction {
   readonly icon?: IconName;
   readonly value?: string;
   readonly danger?: boolean;
-  /** Present on a choice, whether or not it is the chosen one. */
   readonly checked?: boolean;
   readonly disabled?: boolean;
   readonly sub?: readonly MenuEntry[];
   readonly run?: () => void;
 }
-/** `"-"` is a separator. A `body` is any other content, such as a row of reactions. */
 export type MenuEntry = "-" | { readonly body: ReactNode } | MenuAction;
 
 export interface MenuOptions {
   readonly className?: string;
   readonly width?: number;
   readonly side?: "below" | "above" | "end" | "right";
-  /** The element whose left edge the menu lines up with, when that is not the anchor. */
   readonly frame?: Element | null;
   readonly onClose?: () => void;
-  /** Where the focus goes when the menu opens. The default is its first input, or else the menu itself. */
   readonly focus?: "first" | "none";
 }
 
@@ -45,7 +41,6 @@ export interface OpenMenu extends MenuOptions {
 export interface DialogOptions {
   readonly className?: string;
   readonly title?: string;
-  /** The accessible name, when it differs from the visible title. */
   readonly label?: string;
   readonly body: ReactNode;
   readonly onClose?: () => void;
@@ -56,7 +51,6 @@ export interface OpenDialog extends DialogOptions {
 }
 
 interface Overlays {
-  /** The open menu and its submenus, outermost first. */
   readonly menus: readonly OpenMenu[];
   readonly dialogs: readonly OpenDialog[];
   readonly toast: { readonly id: number; readonly text: string; readonly host: Element } | null;
@@ -68,10 +62,8 @@ export const overlays = createStore<Overlays>({ menus: [], dialogs: [], toast: n
 let serial = 0;
 const nextId = () => ++serial;
 
-/** Draws at once, because the caller measures the overlay or moves the focus into it next. */
 const show = (patch: Partial<Overlays>) => flushSync(() => overlays.set(patch));
 
-/** Sits beside the app in index.html, so it exists before the first render. */
 export function overlayRoot(): HTMLElement {
   const root = document.getElementById("overlays");
   if (!root) throw new Error("index.html has no #overlays element");
@@ -109,7 +101,6 @@ function pushMenu(anchor: Anchor, entries: readonly MenuEntry[], options: MenuOp
   show({ menus: [...overlays.get().menus, { ...options, id: nextId(), anchor, entries, host: host(), returnTo }] });
 }
 
-/** Opens a menu at an element or a point. Asking again for the same element closes it. */
 export function openMenu(anchor: Anchor, entries: readonly MenuEntry[], options: MenuOptions = {}) {
   if (overlays.get().menus[0]?.anchor === anchor) closeMenus({ restoreFocus: true });
   else pushMenu(anchor, entries, options, 0);

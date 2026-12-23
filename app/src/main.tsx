@@ -29,5 +29,4 @@ void start();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root element");
-/* Drawn before the browser paints, so the window never shows an empty frame. */
 flushSync(() => createRoot(root).render(<StrictMode><App /></StrictMode>));

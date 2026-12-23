@@ -6,13 +6,11 @@ import {
   type Suggestion, type Task, type Voice,
 } from "./types";
 
-/** The part of the world that outlives a reload. Live status is left out because no reply survives one either. */
 export interface SavedWorld {
   readonly bots: readonly Bot[];
   readonly conversations: Readonly<Record<string, readonly Item[]>>;
   readonly library: Readonly<Record<string, readonly LibraryItem[]>>;
   readonly apps: readonly App[];
-  /** The number the next id takes. */
   readonly serial: number;
 }
 

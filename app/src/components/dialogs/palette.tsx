@@ -44,7 +44,6 @@ const COMMANDS: readonly Result[] = [
 const LEAD = 24;
 const SNIPPET = 90;
 
-/** The words around a match, on one line. */
 function snippet(text: string, needle: string) {
   const line = text.replace(/\s+/g, " ");
   const at = Math.max(0, line.toLowerCase().indexOf(needle) - LEAD);
@@ -146,7 +145,6 @@ function Palette() {
   useEffect(() => input.current?.focus(), []);
 
   const results = search(query, { bots, conversations, library });
-  /* A reply that arrives while the palette is open can shorten the list. */
   const at = Math.min(marked, Math.max(0, results.length - 1));
 
   const onKeyDown = (event: KeyboardEvent) => {

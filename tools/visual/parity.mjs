@@ -1,5 +1,3 @@
-/* Opens the prototype and the React app in the same state, then compares their elements, positions and pixels.
-   Usage: node tools/visual/parity.mjs [name part…]. Pictures of cases that differ go to verification/parity/. */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -73,7 +71,6 @@ for (const from of ["user", "bot"]) {
 }
 add("chat emoji picker", ".menu", [run(`Orbit.messageMenu({ x: 620, y: 300 }, Orbit.messages().find((m) => m.kind === "text"))`), (t) => t.mark(`document.querySelector(".menu-reactions > :last-child")`)]);
 
-/* Each entry names the pane that holds the button, because that pane is a drawer in a small window. */
 const dialogs = [
   ["create", [act("create-bot")], "open-drawer"],
   ["edit avatar", [act("edit-avatar")], "toggle-details"],
@@ -89,7 +86,6 @@ for (const [name, steps, pane] of dialogs) {
   for (const look of [{}, { theme: "light" }]) add(`dialog ${name}`, OVERLAY, steps, look);
   add(`dialog ${name}`, OVERLAY, pane ? [act(pane), ...steps] : steps, { width: 500 });
 }
-/* The account page is left out, because the app adds a row for going back to the sample data. */
 for (const page of ["usage", "bots", "permissions", "vault"]) add(`dialog settings ${page}`, OVERLAY, [run(`Orbit.openSettings(${JSON.stringify(page)})`)]);
 add("dialog settings picker", OVERLAY, [run("Orbit.openSettings()"), (t) => t.click('[data-pick="theme"]')]);
 add("dialog settings scrolled", OVERLAY, [run(`Orbit.openSettings(); document.querySelector(".settings-page").scrollTop = 600`)]);
@@ -101,7 +97,6 @@ add("dialog edit routine", OVERLAY, [set({ selected: "pip" }), act("edit-routine
 add("dialog library file", OVERLAY, [set({ selected: "pip", tab: "library" }), act("open-library-item")]);
 add("dialog image", OVERLAY, [run(`Orbit.set({ selected: Orbit.data.bots.find((b) => Orbit.data.conversations[b.id].some((m) => m.kind === "images")).id })`), act("open-image")]);
 
-/* Attributes that hold generated ids, or that only say how the element was built. */
 const READ = (roots) => `(() => {
   const skip = /^(style|id|for|name|value|open|autofocus|checked|data-probe|aria-labelledby|aria-controls|aria-describedby|aria-activedescendant|tabindex)$/;
   const read = (el) => {

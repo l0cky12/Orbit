@@ -5,7 +5,6 @@ import {
 } from "../../ui/overlay-state";
 import { Icon } from "../Icon";
 
-/** The smallest gap between a menu and the edge of the window. */
 const EDGE = 8;
 
 const boxOf = (anchor: Anchor) =>
@@ -38,7 +37,6 @@ function place(el: HTMLElement, anchor: Anchor, { side = "below", frame }: Pick<
 
 const buttonsOf = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
 
-/** Focuses the button at `index`, counting round from either end. */
 function focusButton(el: HTMLElement, index: number) {
   const buttons = buttonsOf(el);
   buttons.at(((index % buttons.length) + buttons.length) % buttons.length)?.focus();
@@ -63,7 +61,6 @@ export function Menu({ menu, level }: { menu: OpenMenu; level: number }) {
     else if (focus !== "none") (el.querySelector("input") ?? el).focus({ preventScroll: true });
   }, [menu, anchor, focus]);
 
-  /** The action behind an element inside the menu, with its button. */
   const actionAt = (target: EventTarget) => {
     const button = target instanceof Element ? target.closest<HTMLButtonElement>(".menu-item") : null;
     const entry = button ? entries[Number(button.dataset.index)] : undefined;

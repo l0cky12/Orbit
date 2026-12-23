@@ -5,7 +5,6 @@ import { shapes } from "../avatar-shapes";
 
 export type Face = Pick<Look, "shape" | "color">;
 
-/** A look that is being chosen. `choices` counts the choices, so that the face can react to each one. */
 export function useDraftLook(first: Face) {
   const [draft, setDraft] = useState({ look: first, choices: 0 });
   const choose = (change: Partial<Face>) => setDraft(({ look, choices }) => ({ look: { ...look, ...change }, choices: choices + 1 }));
@@ -19,7 +18,6 @@ export function DraftFace({ id, look, choices }: { id: string; look: Face; choic
   }, [choices]);
   return (
     <div className="create-face" ref={ref}>
-      {/* A new avatar for each choice, because the hop has to start again. */}
       <Avatar key={choices} bot={{ id, ...look }} size="84px" track />
     </div>
   );

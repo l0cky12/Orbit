@@ -94,7 +94,6 @@ function Bots() {
         ))}
       </div>
       <nav className="roster" id="roster" aria-label="All Bots">
-        {/* One flat list, so a Bot that moves to another section keeps its avatar. */}
         {roster.flatMap((bot, index) => [
           bot.section && bot.section !== roster[index - 1]?.section && (
             <h3 key={`section-${bot.id}`} className="roster-section" data-key={`section-${bot.section}`}>

@@ -38,7 +38,6 @@ function helpers(tab, url) {
   return t;
 }
 
-/** Checks of the page at an address. Each check gets its own tab, which starts without saved data and opens with `query`. */
 export function suite(page) {
   const cases = [];
   const check = (name, run, { width = 1536, height = 912, query = "theme=dark" } = {}) => cases.push({ name, run, width, height, query });

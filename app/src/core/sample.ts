@@ -245,7 +245,6 @@ const apps: readonly App[] = [
 ];
 export const account = { name: "Sam Okafor", initials: "SO", plan: "Local profile" } as const;
 
-/** Item ids run in one series across the conversations: m0, m1 and so on. */
 export const sample = () => {
   let serial = 0;
   const numbered = (items: readonly NewItem[]): readonly Item[] => items.map((item) => ({ ...item, id: `m${serial++}` }));

@@ -7,7 +7,6 @@ import type { Bot, Conversation, Core, Item, ItemRef, LibraryItem, NewItem, Stat
 
 type Of<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 
-/** The whole world as plain data, so the inspection handle can swap parts of it. */
 export interface MockWorld {
   readonly bots: readonly Bot[];
   readonly conversations: Readonly<Record<string, readonly Item[]>>;
@@ -29,7 +28,6 @@ const isKind = <K extends Item["kind"]>(item: Item, kind: K): item is Of<K> => i
 const without = <T>(entries: Readonly<Record<string, T>>, key: string): Record<string, T> =>
   Object.fromEntries(Object.entries(entries).filter(([name]) => name !== key));
 
-/** What an interrupted reply leaves behind, so nothing looks as if it were still under way. */
 function settle(item: Item): Item | null {
   switch (item.kind) {
     case "tool":
@@ -58,10 +56,6 @@ const pause = (ms: number, signal: AbortSignal) =>
     }, { once: true });
   });
 
-/**
- * The simulated Bots. Every reply comes from script.ts and nothing leaves the page.
- * `delay` holds back the world and then each conversation, which is how the loading states can be seen.
- */
 export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>; delay: number }): Mock {
   let world = EMPTY;
   let loaded = false;
@@ -138,7 +132,6 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
     return full.id;
   }
 
-  /** Ends the current reply of a Bot. Its script stops at the wait it is in. */
   function interrupt(id: string) {
     const run = runs.get(id);
     if (!run) return;

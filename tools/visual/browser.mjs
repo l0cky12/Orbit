@@ -50,7 +50,6 @@ export async function launch() {
     });
 
   async function page({ width, height, scale = 1, mobile = false }) {
-    /* A context of its own, so no page sees what another one saved. */
     const { browserContextId } = await send("Target.createBrowserContext");
     const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });

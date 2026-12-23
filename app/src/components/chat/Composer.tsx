@@ -23,7 +23,6 @@ const Wave = () => (
 export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const draft = useView((v) => v.drafts[bot.id] ?? "");
   const muted = useView((v) => v.voiceMuted);
-  /* Runs after every render, because React writes the whole class name and drops what the fit added. */
   useLayoutEffect(fitComposer);
 
   const onSubmit = (event: FormEvent) => {

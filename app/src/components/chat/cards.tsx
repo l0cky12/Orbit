@@ -151,7 +151,6 @@ export function ToolCard({ botId, item }: CardProps<ToolItem>) {
       </button>
       {running && (
         <div className="meter" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={steps.length}>
-          {/* The key replays the growth animation for each finished step. */}
           <i style={{ ...cssVars({ "--from": percent(done - 1) }), width: percent(done) }} key={done} />
         </div>
       )}

@@ -307,7 +307,6 @@ const FACE = `document.body.innerHTML.length + "|" + JSON.stringify([Orbit.state
 for (const bot of ["pip", "marlow", "quill", "tally", "sprocket", "juno", "fern", "launch-crew"]) {
   for (const tab of ["activity", "library"]) {
     check(`every button works for ${bot}, ${tab}`, async (t) => {
-      /* Every button starts from the sample data, not from what the button before it saved. */
       await t.call("Page.addScriptToEvaluateOnNewDocument", { source: "localStorage.clear()" });
       const ready = `Orbit.set({ selected: ${JSON.stringify(bot)}, tab: "${tab}" })`;
       await t.evaluate(ready);

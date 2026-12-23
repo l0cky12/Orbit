@@ -1,7 +1,6 @@
 const MAX_HEIGHT = 176;
 const ONE_LINE = 30;
 
-/** Grows the message field with its text and tells the page how much room the dock takes. */
 export function fitComposer() {
   const input = document.getElementById("composer-input");
   if (input) {

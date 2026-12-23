@@ -17,7 +17,6 @@ function commitOnEnter(event: KeyboardEvent<HTMLElement>) {
   event.currentTarget.blur();
 }
 
-/** Needs the Bot's id as its key, so that a name being edited never ends up on another Bot. */
 export function Hero({ bot }: { bot: Bot }) {
   const mood = useMood(bot);
   const name = useRef<HTMLHeadingElement>(null);
@@ -25,7 +24,6 @@ export function Hero({ bot }: { bot: Bot }) {
   useLayoutEffect(() => {
     latest.current = bot;
   }, [bot]);
-  /* A shortcut can select another Bot during an edit. The field then goes away without a blur event. */
   useLayoutEffect(() => {
     const el = name.current;
     return () => {

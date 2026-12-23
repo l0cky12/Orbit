@@ -23,7 +23,6 @@ function useMenusCloseOutside() {
   }, []);
 }
 
-/** Everything that floats above the app. The calls that open it are in `ui/overlay-state`. */
 export function Overlays() {
   const { menus, dialogs, toast, announcement } = useStore(overlays, (state) => state);
   useMenusCloseOutside();

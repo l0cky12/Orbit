@@ -39,10 +39,8 @@ export interface Prefs {
   readonly writes: boolean;
 }
 
-/** The names of the settings that are on or off. */
 export type Toggle = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
 
-/** How the window is arranged and what the user has typed but not sent. Survives a reload. */
 export interface SavedView {
   readonly theme: Theme;
   readonly compact: boolean;
@@ -58,7 +56,6 @@ export interface SavedView {
 export interface Find {
   readonly query: string;
   readonly index: number;
-  /** Set once the user moves between matches, which is when the chat scrolls to them. */
   readonly moved?: boolean;
 }
 
@@ -68,7 +65,6 @@ export interface View extends SavedView {
   readonly filter: Filter;
   readonly expandedGroups: Readonly<Record<string, boolean>>;
   readonly find: Find | null;
-  /** The id of the item the next message answers. */
   readonly replyTo: string | null;
   readonly recording: boolean;
   readonly voiceChat: boolean;
@@ -91,7 +87,6 @@ export const firstView: SavedView = {
   },
 };
 
-/** What belongs to the conversation on screen, so it goes when another Bot is selected. */
 export const freshChat = {
   drawer: null,
   query: "",

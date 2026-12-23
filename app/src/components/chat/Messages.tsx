@@ -45,7 +45,6 @@ function gapBefore(item: Item, prev: Item | undefined) {
   return isFlat(item) && isFlat(prev) && !signed ? "tight" : "stack";
 }
 
-/** Mounted once for each Bot, so only what arrives while it is on screen animates. */
 export const Messages = memo(function Messages({ botId, items }: { botId: string; items: readonly Item[] }) {
   const quiet = useCapture((capture) => capture.quiet);
   const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));

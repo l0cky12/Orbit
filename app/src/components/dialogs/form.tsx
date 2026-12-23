@@ -29,7 +29,6 @@ export const FormButtons = ({ confirm, danger, disabled }: FormButtonsProps) => 
   </footer>
 );
 
-/** The text of a named field. */
 export const textIn = (form: FormData, name: string) => {
   const value = form.get(name);
   return typeof value === "string" ? value : "";
@@ -59,6 +58,5 @@ function QuestionForm({ text, fields, confirm, danger, onSubmit }: Omit<Question
   );
 }
 
-/** A small dialog with one decision to make. */
 export const ask = ({ title, ...question }: Question) =>
   openDialog({ className: "dialog-small", title, body: <QuestionForm {...question} /> });

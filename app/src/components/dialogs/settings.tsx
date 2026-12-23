@@ -121,7 +121,6 @@ function General() {
         <Row label="Exit computer viewer" note="Press twice to give control back">
           <Caps keys={["Alt", "Alt"]} />
         </Row>
-        {/* No microphone is used, so there is one choice and nothing to store. */}
         <PickRow label="Microphone" name="mic" choices={MICROPHONE_CHOICES} value={MICROPHONE} onPick={() => {}} />
       </Section>
       <Section title="Point and Chat">

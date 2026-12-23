@@ -5,12 +5,10 @@ export type CommandId =
 export interface Shortcut {
   readonly label: string;
   readonly hint?: readonly [keys: readonly string[], text: string];
-  /** Keys as shown, separated by spaces. A bind without a command is handled by the field that has the focus. */
   readonly binds: readonly (readonly [keys: string, command?: CommandId])[];
   readonly joiner?: string;
 }
 
-/** The one list of shortcuts. The keyboard handler and the shortcuts dialog both read it. */
 export const shortcuts: readonly { readonly title: string; readonly rows: readonly Shortcut[] }[] = [
   { title: "Essentials", rows: [
     { label: "Search", binds: [["Ctrl K", "palette"], ["Ctrl Shift F", "palette"]], joiner: "or" },

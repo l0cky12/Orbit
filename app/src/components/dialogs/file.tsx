@@ -2,10 +2,8 @@ import type { FileRef, Scene } from "../../core/types";
 import { openDialog } from "../../ui/overlay-state";
 import { Picture } from "../Picture";
 
-/** What a file, a picture and a Library entry have in common. */
 export type OpenableFile = Pick<FileRef, "name"> & { type?: string; size?: string; group?: string; scene?: Scene };
 
-/** The lengths of the grey lines that stand for text, in percent. */
 const LINES = Array.from({ length: 13 }, (_, i) => (i % 5 === 0 ? 46 : 78 + ((i * 7) % 20)));
 
 const Paper = () => (

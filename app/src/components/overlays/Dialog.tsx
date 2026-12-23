@@ -3,7 +3,6 @@ import { closeDialog, removeDialog, type OpenDialog } from "../../ui/overlay-sta
 import { params } from "../../ui/params";
 import { Icon } from "../Icon";
 
-/** Matches the length of the closing transition in overlays.css. */
 const CLOSING_MS = 160;
 
 export function Dialog({ id, className, title, label, body, onClose }: OpenDialog) {

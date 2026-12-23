@@ -4,7 +4,6 @@ import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { stopReading, toggleReading } from "./reading";
 
-/** What the Bot is doing. Reading aloud comes first, because the user started it. */
 export function StatusLine({ bot }: { bot: Bot }) {
   const status = useStatus(bot.id);
   const reading = useView((v) => v.reading);

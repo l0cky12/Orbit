@@ -1,4 +1,3 @@
-/** Turns unknown data into a typed value, or throws with the path of the first thing that is wrong. */
 export type Parse<T> = (input: unknown, path?: string) => T;
 
 type OptionalKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? K : never }[keyof T];
@@ -42,7 +41,6 @@ export const object = <T extends object>(required: RequiredFields<T>, optional: 
     for (const [key, parse, needed] of fields) {
       if (needed || input[key] !== undefined) out[key] = parse(input[key], `${path}.${key}`);
     }
-    // The two field tables name every key of T, so the loop above has built one.
     return out as T;
   };
 };

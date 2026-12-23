@@ -1,11 +1,9 @@
 import type { IconName } from "../lib/icon-paths";
 import type { Mood, NewItem } from "./types";
 
-/** What a scripted reply can do. Every wait ends early when the turn is stopped or replaced. */
 export interface Turn {
   wait(ms: number): Promise<void>;
   status(state: Mood, label: string): void;
-  /** Adds an item and returns its id. */
   push(item: NewItem): string;
   say(md: string): void;
   think(ms?: number, label?: string): Promise<void>;

@@ -10,7 +10,6 @@ import { closeMenus, menuOpen, topDialog } from "./overlay-state";
 import { core, currentBot, view } from "./session";
 import { shortcuts, type CommandId } from "./shortcuts";
 
-/** The Bots in the order the sidebar shows them, which differs from the stored order when some are pinned or grouped. */
 const listedBots = () => [...document.querySelectorAll<HTMLElement>("#sidebar [data-bot]")].flatMap((row) => row.dataset.bot ?? []);
 
 function step(by: 1 | -1) {
@@ -47,7 +46,6 @@ for (const [keys, command] of shortcuts.flatMap(({ rows }) => rows.flatMap(({ bi
   if (command) combos.set(`${held.sort().join(" ")}|${(ARROWS[key] ?? key).toLowerCase()}`, command);
 }
 
-/** Escape closes the innermost thing that is open. */
 function dismiss() {
   const { find, recording, replyTo, drawer } = view.get();
   if (find) closeFind();
@@ -59,7 +57,6 @@ function dismiss() {
 export function onKeyDown(event: KeyboardEvent) {
   if (event.defaultPrevented || topDialog()) return;
   if (event.key === "Escape" && !menuOpen()) return dismiss();
-  /* Alphabetical, like the keys of `combos`. */
   const held = [event.altKey && "Alt", event.ctrlKey && "Ctrl", event.shiftKey && "Shift"].filter(Boolean).join(" ");
   if (!held) return;
   const command = combos.get(`${held}|${event.key.toLowerCase()}`);

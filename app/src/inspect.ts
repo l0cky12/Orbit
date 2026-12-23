@@ -13,10 +13,6 @@ import { core, currentBot, detailsOpen, itemsOf, view } from "./ui/session";
 import { shortcuts } from "./ui/shortcuts";
 import type { View } from "./ui/state";
 
-/**
- * `window.Orbit` lets the checks in tools/visual read the app and stage a scene. The app itself never uses it.
- * It writes straight into the simulated world, so it has to go behind a flag once a real agent stands behind `Core`.
- */
 const state: object = {};
 for (const key of Object.keys(view.get())) {
   Object.defineProperty(state, key, {
@@ -70,7 +66,6 @@ const handle = {
   statusOf: (id: string) => core.snapshot().status[id],
   detailsOpen,
   set: (patch: Partial<View>) => flushSync(() => view.set(patch)),
-  /** Copies the Bots, because a scene may have changed one in place. */
   render: () => flushSync(() => core.replace({ bots: data.bots.map((bot) => ({ ...bot })) })),
   closeMenus,
   openSettings: (page?: SettingsPage) => openSettings(page),

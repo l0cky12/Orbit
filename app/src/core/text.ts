@@ -1,6 +1,5 @@
 import type { Item, TimeItem } from "./types";
 
-/** What an item says without its Markdown marks, for previews, quotes, copying and announcements. */
 export function plainText(item: Item): string {
   switch (item.kind) {
     case "text":

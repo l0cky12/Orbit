@@ -55,7 +55,6 @@ export function openEditAvatar(botId: string) {
   if (bot) openDialog({ className: "dialog-create is-avatar", title: `${bot.name}'s avatar`, body: <EditAvatar bot={bot} /> });
 }
 
-/** Works on a draft. Nothing changes, the connections included, until Save. */
 function Manage({ bot }: { bot: Bot }) {
   const apps = useWorld((world) => world.apps);
   const [changed, setChanged] = useState<Readonly<Record<string, boolean>>>({});
@@ -134,7 +133,6 @@ export const askNewSection = (botId: string) =>
     },
   });
 
-/** Adds a routine, or edits the one it is given. */
 export function askRoutine(botId: string, routine?: Routine) {
   const usual = routine?.when || "Weekdays at 9:00 AM";
   ask({

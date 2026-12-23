@@ -14,7 +14,6 @@ export function toggleReading() {
   if (reading) view.set({ reading: { ...reading, paused: !reading.paused } });
 }
 
-/** Moves a mark from word to word through the message in `view.reading`. No sound is played. */
 export function useReading() {
   const id = useView((v) => v.reading?.id);
   useEffect(() => {
