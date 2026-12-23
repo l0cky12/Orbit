@@ -219,6 +219,7 @@ These points are new:
 | Install the packages | `cd app && npm ci` |
 | Open the app and reload it on each change | `cd app && npm run dev` |
 | Check the types and build `app/dist/index.html` | `cd app && npm run build` |
+| Run the two check suites that CI runs, after a build | `cd app && npm test` |
 | Run the interaction checks | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs` |
 | Run the checks for saving, loading, and Bot editing | `node tools/visual/saving.mjs` |
 | Compare the app with the prototype | `node tools/visual/parity.mjs` |

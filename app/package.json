@@ -10,7 +10,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "ORBIT_PAGE=dist/index.html node ../tools/visual/interact.mjs && node ../tools/visual/saving.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
