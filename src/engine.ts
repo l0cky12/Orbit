@@ -21,9 +21,14 @@ export type SessionView = {
   approvals: PendingApproval[];
 };
 export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session';
-export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'unknown_call';
+export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call';
+export type StopResult = 'stopped' | 'not_running';
+
+type Run = { controller: AbortController; done: Promise<void> };
 
 const INTERRUPTED = 'The daemon stopped while this was running, so it may or may not have taken effect. It was not run again. Check the current state before you retry.';
+const STOPPED_WHILE_RUNNING = 'The user stopped the turn while this was running, so it may have partly taken effect. Check the current state before you retry.';
+const STOPPED_BEFORE_RUNNING = 'Not run: the user stopped the turn first.';
 const NOW_NEEDS_APPROVAL = 'Not run: this tool now needs approval. Call it again to ask for it.';
 const STOP_SHORTENING_BELOW_BYTES = 4_000;
 const SUMMARIZE =
@@ -49,6 +54,23 @@ function withUniqueCallIds(events: AgentEvent[], content: AssistantBlock[]): Ass
   });
 }
 
+function finishCall(turnId: string, call: Call, status: ToolStatus, output: string): EventBody[] {
+  return [{ kind: 'tool_result', turnId, callId: call.callId, status, output }];
+}
+
+async function untilAborted<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  let abort = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason as Error);
+    signal.addEventListener('abort', abort);
+  });
+  try {
+    return await Promise.race([work, aborted]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 export class Engine {
   readonly #log: EventLog;
   readonly #tools: ToolRegistry;
@@ -57,8 +79,8 @@ export class Engine {
   readonly #provider: Provider;
   readonly #limits: Limits;
   readonly #logger: Logger;
-  readonly #running = new Map<string, Promise<void>>();
-  readonly #stopping = new AbortController();
+  readonly #running = new Map<string, Run>();
+  #shuttingDown = false;
 
   constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; secrets: Secrets; provider: Provider; limits: Limits; logger: Logger }) {
     this.#log = deps.log;
@@ -75,8 +97,34 @@ export class Engine {
   }
 
   async stop(): Promise<void> {
-    this.#stopping.abort();
-    await Promise.all(this.#running.values());
+    this.#shuttingDown = true;
+    const runs = [...this.#running.values()];
+    for (const run of runs) run.controller.abort();
+    await Promise.all(runs.map((run) => run.done));
+  }
+
+  async stopTurn(sessionId: string, turnId?: string): Promise<StopResult> {
+    const result = this.#log.transaction((): StopResult => {
+      const { turn } = fold(this.#log.read(sessionId));
+      if (!turn || (turnId !== undefined && turnId !== turn.turnId)) return 'not_running';
+      this.#log.append(sessionId, [
+        ...turn.calls
+          .filter((call) => !call.finished)
+          .map((call): EventBody => ({
+            kind: 'tool_result',
+            turnId: turn.turnId,
+            callId: call.callId,
+            status: 'cancelled',
+            output: call.started ? STOPPED_WHILE_RUNNING : STOPPED_BEFORE_RUNNING,
+          })),
+        { kind: 'turn_ended', turnId: turn.turnId, status: 'cancelled', reason: 'stopped by the user' },
+      ]);
+      return 'stopped';
+    });
+    const run = this.#running.get(sessionId);
+    if (result === 'stopped') run?.controller.abort();
+    if (run?.controller.signal.aborted) await run.done;
+    return result;
   }
 
   createSession(title: string, origin: SessionOrigin = { kind: 'chat' }): string {
@@ -106,6 +154,7 @@ export class Engine {
       const events = this.#log.read(sessionId);
       const earlier = events.find((event) => event.kind === 'approval_decided' && event.callId === callId);
       if (earlier?.kind === 'approval_decided') return earlier.decision === decision ? 'already_decided' : 'conflict';
+      if (events.some((event) => event.kind === 'tool_result' && event.callId === callId && event.status === 'cancelled')) return 'turn_stopped';
       const { turn } = fold(events);
       if (!turn || !awaitingApproval(turn).some((call) => call.callId === callId)) return 'unknown_call';
       this.#log.append(sessionId, [{ kind: 'approval_decided', turnId: turn.turnId, callId, decision, note }]);
@@ -141,65 +190,64 @@ export class Engine {
   }
 
   #kick(sessionId: string): void {
-    if (this.#stopping.signal.aborted || this.#running.has(sessionId)) return;
-    this.#running.set(sessionId, Promise.resolve().then(() => this.#advance(sessionId)));
+    if (this.#shuttingDown || this.#running.has(sessionId)) return;
+    const controller = new AbortController();
+    this.#running.set(sessionId, { controller, done: Promise.resolve().then(() => this.#advance(sessionId, controller.signal)) });
   }
 
-  async #advance(sessionId: string): Promise<void> {
+  async #advance(sessionId: string, signal: AbortSignal): Promise<void> {
     try {
-      while (!this.#stopping.signal.aborted) {
+      while (!signal.aborted) {
         const events = this.#log.read(sessionId);
         const state = fold(events);
         const step = this.#nextStep(state);
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;
-        await this.#perform(sessionId, state.turn.turnId, events, step);
+        const bodies = await this.#perform(sessionId, state.turn.turnId, events, step, signal);
+        if (!signal.aborted) this.#log.append(sessionId, bodies);
       }
     } catch (error) {
       this.#logger.error('session stopped; it resumes when the daemon restarts', { sessionId, error: errorMessage(error) });
     }
     this.#running.delete(sessionId);
+    if (signal.aborted) this.#kick(sessionId);
   }
 
-  async #perform(sessionId: string, turnId: string, events: AgentEvent[], step: Exclude<Step, { kind: 'idle' | 'wait_for_approval' }>): Promise<void> {
+  async #perform(sessionId: string, turnId: string, events: AgentEvent[], step: Exclude<Step, { kind: 'idle' | 'wait_for_approval' }>, signal: AbortSignal): Promise<EventBody[]> {
     switch (step.kind) {
       case 'start_segment':
-        return this.#withModel(sessionId, turnId, () => this.#startSegment(events, step.summarizeThrough));
+        return this.#withModel(turnId, signal, () => this.#startSegment(events, step.summarizeThrough, signal));
       case 'call_model':
-        return this.#withModel(sessionId, turnId, async () => {
-          const reply = await this.#provider.complete({ ...buildConversation(events), allowTools: true }, this.#stopping.signal);
+        return this.#withModel(turnId, signal, async () => {
+          const reply = await this.#provider.complete({ ...buildConversation(events), allowTools: true }, signal);
           return this.#recordReply(events, turnId, reply);
         });
       case 'stop_at_limit':
-        return this.#log.append(sessionId, [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }]);
+        return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
       case 'record_denial':
-        return this.#finishCall(sessionId, turnId, step.call, 'denied', `The user denied this call.${step.note ? ` They said: ${step.note}` : ''}`);
+        return finishCall(turnId, step.call, 'denied', `The user denied this call.${step.note ? ` They said: ${step.note}` : ''}`);
       case 'record_interruption':
-        return this.#finishCall(sessionId, turnId, step.call, 'interrupted', INTERRUPTED);
+        return finishCall(turnId, step.call, 'interrupted', INTERRUPTED);
       case 'run_tool':
-        return this.#runTool(sessionId, turnId, step.call);
+        return this.#runTool(sessionId, turnId, step.call, signal);
       default:
         return step satisfies never;
     }
   }
 
-  async #withModel(sessionId: string, turnId: string, work: () => Promise<EventBody[]>): Promise<void> {
-    let bodies: EventBody[];
+  async #withModel(turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>): Promise<EventBody[]> {
     try {
-      bodies = await work();
+      return await untilAborted(signal, work());
     } catch (error) {
-      if (this.#stopping.signal.aborted) return;
-      bodies = [
+      return [
         ...(error instanceof RequestRejected ? [{ kind: 'request_rejected' as const, turnId }] : []),
         { kind: 'turn_ended', turnId, status: 'failed', reason: `model call failed: ${errorMessage(error)}` },
       ];
     }
-    this.#log.append(sessionId, bodies);
   }
 
-  async #startSegment(events: AgentEvent[], summarizeThrough: number | null): Promise<EventBody[]> {
-    const summary = summarizeThrough === null ? null : { text: await this.#summarize(events, summarizeThrough), through: summarizeThrough };
+  async #startSegment(events: AgentEvent[], summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
+    const summary = summarizeThrough === null ? null : { text: await this.#summarize(events, summarizeThrough, signal), through: summarizeThrough };
     const tools = await this.#tools.specs();
-    this.#stopping.signal.throwIfAborted();
     const memories = this.#memory.list();
     return [
       {
@@ -212,13 +260,13 @@ export class Engine {
     ];
   }
 
-  async #summarize(events: AgentEvent[], through: number): Promise<string> {
+  async #summarize(events: AgentEvent[], through: number, signal: AbortSignal): Promise<string> {
     const conversation = buildConversation(events, through);
     const ask = (messages: Message[], text: string) => {
       const last = messages.at(-1);
       const request = { type: 'text' as const, text };
       const asked: Message[] = last?.role === 'user' ? [...messages.slice(0, -1), { role: 'user', content: [...last.content, request] }] : [...messages, { role: 'user', content: [request] }];
-      return this.#provider.complete({ ...conversation, messages: asked, allowTools: false }, this.#stopping.signal);
+      return this.#provider.complete({ ...conversation, messages: asked, allowTools: false }, signal);
     };
     const askShortened = (limitBytes: number): Promise<ModelReply> =>
       ask([], `A shortened transcript of the conversation:\n${shortTranscript(conversation.messages, limitBytes)}\n\n${SUMMARIZE}`).catch((error: unknown) => {
@@ -272,23 +320,19 @@ export class Engine {
     }
   }
 
-  async #runTool(sessionId: string, turnId: string, call: Call): Promise<void> {
+  async #runTool(sessionId: string, turnId: string, call: Call, signal: AbortSignal): Promise<EventBody[]> {
     const tool = this.#tools.find(call.tool);
     if (call.access === 'safe' && tool?.access === 'needs_approval') {
-      return call.started ? this.#finishCall(sessionId, turnId, call, 'interrupted', INTERRUPTED) : this.#finishCall(sessionId, turnId, call, 'error', NOW_NEEDS_APPROVAL);
+      return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'error', NOW_NEEDS_APPROVAL);
     }
     if (!call.started) this.#log.append(sessionId, [{ kind: 'tool_started', turnId, callId: call.callId }]);
     let result: ToolOutput;
     try {
       if (!tool) throw new Error(`there is no tool named ${call.tool}`);
-      result = await tool.run(this.#secrets.inject(call.input), { sessionId, callId: call.callId, signal: this.#stopping.signal });
+      result = await tool.run(this.#secrets.inject(call.input), { sessionId, callId: call.callId, signal });
     } catch (error) {
       result = { status: 'error', output: renderText(errorMessage(error), this.#limits.outputLimitBytes, this.#secrets) };
     }
-    if (!this.#stopping.signal.aborted) this.#finishCall(sessionId, turnId, call, result.status, result.output);
-  }
-
-  #finishCall(sessionId: string, turnId: string, call: Call, status: ToolStatus, output: string): void {
-    this.#log.append(sessionId, [{ kind: 'tool_result', turnId, callId: call.callId, status, output }]);
+    return finishCall(turnId, call, result.status, result.output);
   }
 }

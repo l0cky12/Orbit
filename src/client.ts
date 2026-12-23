@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readEndpoint } from './config.js';
+import type { StopResult } from './engine.js';
 import type { AgentEvent } from './events.js';
 
 export class ApiClient {
@@ -20,6 +21,11 @@ export class ApiClient {
   async call<T>(method: string, path: string, body?: unknown): Promise<T> {
     const response = await this.#fetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return (await response.json()) as T;
+  }
+
+  async stopTurn(sessionId: string, turnId?: string): Promise<StopResult> {
+    const { result } = await this.call<{ result: StopResult }>('POST', `/v1/sessions/${encodeURIComponent(sessionId)}/stop`, { turnId });
+    return result;
   }
 
   async *events(sessionId: string | null, after = 0, signal?: AbortSignal): AsyncGenerator<AgentEvent> {

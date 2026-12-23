@@ -15,6 +15,7 @@ const HEARTBEAT_MS = 15_000;
 
 const CreateSession = z.strictObject({ title: z.string().max(200).default('') });
 const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional() });
+const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
 const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
 const CreateCronJob = z.strictObject({
   expression: z.string().min(1),
@@ -96,6 +97,14 @@ function routes({ engine, log, cron, memory }: ApiDeps): Route[] {
       },
     ],
     [
+      'POST',
+      '/v1/sessions/:id/stop',
+      async (request) => {
+        const { turnId } = await request.body(StopTurn);
+        return ok({ result: await engine.stopTurn(session(request).id, turnId) });
+      },
+    ],
+    [
       'GET',
       '/v1/sessions/:id/events',
       (request) => {
@@ -111,6 +120,7 @@ function routes({ engine, log, cron, memory }: ApiDeps): Route[] {
         const { decision, note } = await request.body(DecideApproval);
         const result = engine.decide(param(request, 'id'), param(request, 'callId'), decision, note);
         if (result === 'unknown_call') throw new HttpError(404, 'no call with this id is waiting for approval');
+        if (result === 'turn_stopped') throw new HttpError(409, 'the turn was stopped, so this call will not run');
         if (result === 'conflict') throw new HttpError(409, 'this call was already decided the other way');
         return ok({ result });
       },
