@@ -2,7 +2,7 @@ import { sample, voices } from "./sample";
 import type { SavedWorld } from "./saved";
 import { greet, replyTo, replyToAnswer, type Script, type Turn } from "./script";
 import { firstLine } from "./text";
-import type { Bot, Conversation, Core, Item, ItemRef, LibraryItem, NewItem, Status, World } from "./types";
+import type { Bot, Conversation, Core, Item, ItemRef, LibraryItem, Look, NewItem, Status, World } from "./types";
 
 type Of<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 
@@ -55,10 +55,19 @@ const pause = (ms: number, signal: AbortSignal) =>
     }, { once: true });
   });
 
-interface SavedCopy {
+export interface SavedCopy {
   read(): SavedWorld | undefined;
   write(world: SavedWorld): void;
 }
+
+export const freshBot = (id: string, { name, shape, color }: Look): Bot => ({
+  id, name, shape, color, preview: "", about: "", routines: [], tasks: [],
+  suggestions: [{ icon: "clock", label: "Create a routine" }], computer: { state: "asleep" },
+  voice: { name: voices[0].name, speed: 1 }, language: "Auto-detect",
+});
+
+/** A new Bot goes below the first one, which is the primary Bot. */
+export const withNewBot = ([first, ...rest]: readonly Bot[], bot: Bot): readonly Bot[] => (first ? [first, bot, ...rest] : [bot]);
 
 export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }): Mock {
   let world = EMPTY;
@@ -306,22 +315,16 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
       push(botId, { kind: "event", icon: "voice", lead: "Voice chat ended", detail: "Simulated" });
     },
 
-    createBot({ name, shape, color }) {
+    createBot(look) {
       const id = `bot-${nextId()}`;
-      const bot: Bot = {
-        id, name, shape, color, preview: "", about: "", routines: [], tasks: [],
-        suggestions: [{ icon: "clock", label: "Create a routine" }], computer: { state: "asleep" },
-        voice: { name: voices[0].name, speed: 1 }, language: "Auto-detect",
-      };
-      const [first, ...rest] = world.bots;
       opened = new Set([...opened, id]);
       viewing = id;
       update({
-        bots: first ? [first, bot, ...rest] : [bot],
+        bots: withNewBot(world.bots, freshBot(id, look)),
         conversations: { ...world.conversations, [id]: [] },
       });
       stamp(id);
-      void run(id, greet(name));
+      void run(id, greet(look.name));
       return id;
     },
     updateBot: ({ botId, patch }) => editBot(botId, (bot) => ({ ...bot, ...patch })),

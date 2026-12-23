@@ -7,9 +7,13 @@ export interface SavedDocument<T> {
   write(value: T): boolean;
 }
 
+export type DocumentStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
 export const nowhere: SavedDocument<never> = { read: () => null, write: () => true };
 
-export function openDocument<T>({ key, version, parse, onTrouble }: {
+export function openDocument<T>({ storage, key, version, parse, onTrouble }: {
+  /** A function, because a browser that blocks storage throws on the first mention of `localStorage`. */
+  storage: () => DocumentStorage;
   key: string;
   version: number;
   parse: Parse<T>;
@@ -19,7 +23,7 @@ export function openDocument<T>({ key, version, parse, onTrouble }: {
 
   const store = (name: string, content: string): boolean => {
     try {
-      localStorage.setItem(name, content);
+      storage().setItem(name, content);
       return true;
     } catch {
       onTrouble("unsaved");
@@ -29,7 +33,7 @@ export function openDocument<T>({ key, version, parse, onTrouble }: {
 
   const freeCopyName = () => {
     let name = `${key}.unreadable`;
-    for (let n = 2; localStorage.getItem(name) !== null; n++) name = `${key}.unreadable-${n}`;
+    for (let n = 2; storage().getItem(name) !== null; n++) name = `${key}.unreadable-${n}`;
     return name;
   };
 
@@ -39,7 +43,7 @@ export function openDocument<T>({ key, version, parse, onTrouble }: {
     read() {
       let raw: string | null;
       try {
-        raw = localStorage.getItem(key);
+        raw = storage().getItem(key);
       } catch {
         return null;
       }
@@ -51,7 +55,7 @@ export function openDocument<T>({ key, version, parse, onTrouble }: {
       } catch (error) {
         console.warn("Orbit found saved data that it cannot read.", error);
         if (store(freeCopyName(), raw)) {
-          localStorage.removeItem(key);
+          storage().removeItem(key);
           onTrouble("unreadable");
         } else {
           originalKept = true;
