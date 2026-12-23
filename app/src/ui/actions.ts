@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import type { Look } from "../core/types";
 import { toast } from "./overlay-state";
 import { core, currentBot, detailsOpen, isNarrow, view } from "./session";
@@ -74,7 +75,8 @@ export function finishDictation() {
   const bot = currentBot();
   if (!bot) return;
   const draft = view.get().drafts[bot.id];
-  view.set({ recording: false, ...patchDrafts(bot.id, draft ? `${draft} ${SPOKEN}` : SPOKEN) });
+  /* Drawn at once, because the message field has to be back before it can take the focus. */
+  flushSync(() => view.set({ recording: false, ...patchDrafts(bot.id, draft ? `${draft} ${SPOKEN}` : SPOKEN) }));
   focusComposer();
 }
 

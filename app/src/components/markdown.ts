@@ -1,0 +1,100 @@
+import { iconMarkup } from "./Icon";
+
+const ENTITIES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const escape = (text: string) => text.replace(/[&<>"']/g, (c) => ENTITIES[c] ?? c);
+
+const KEYWORDS =
+  "async await break case class const def do else enum export false fn for from function if impl import in let match mod mut new None null pub return self struct true type use var while with yield";
+const TOKEN = new RegExp(
+  `(//[^\\n]*|#[^\\n\\[!][^\\n]*)|("(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*'|\`[^\`]*\`)|\\b(${KEYWORDS.split(" ").join("|")})\\b|\\b(\\d[\\d_.]*)\\b|\\b([A-Za-z_]\\w*)(?=\\()`,
+  "g",
+);
+const CLASSES = ["comment", "string", "keyword", "number", "call"];
+
+function highlight(code: string) {
+  let out = "";
+  let last = 0;
+  for (const m of code.matchAll(TOKEN)) {
+    const kind = CLASSES[m.slice(1).findIndex((g) => g !== undefined)];
+    out += `${escape(code.slice(last, m.index))}<span class="tok-${kind}">${escape(m[0])}</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + escape(code.slice(last));
+}
+
+function inline(text: string) {
+  const held: string[] = [];
+  const hold = (html: string) => `\uE000${held.push(html) - 1}\uE000`;
+  let s = text.replace(/`([^`]+)`/g, (_, c: string) => hold(`<code>${escape(c)}</code>`));
+  s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_, label: string, url: string) =>
+    hold(`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${escape(label)}</a>`));
+  s = escape(s)
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
+    .replace(/~~(.+?)~~/g, "<del>$1</del>")
+    .replace(/(^|\s)@([A-Z]\w+)/g, '$1<span class="mention">@$2</span>');
+  return s.replace(/\uE000(\d+)\uE000/g, (_, i: string) => held[Number(i)] ?? "");
+}
+
+function codeBlock(lang: string, code: string) {
+  return `<figure class="code"><figcaption><span>${escape(lang || "text")}</span>
+    <button class="code-copy" data-action="copy-code">${iconMarkup("copy", 14)}<span>Copy</span></button></figcaption>
+    <pre><code>${highlight(code)}</code></pre></figure>`;
+}
+
+function table(rows: readonly string[]) {
+  const cells = (row: string) => row.replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+  const [head = "", , ...body] = rows;
+  const line = (row: string, tag: "th" | "td") => `<tr>${cells(row).map((c) => `<${tag}>${c}</${tag}>`).join("")}</tr>`;
+  return `<div class="table-wrap"><table><thead>${line(head, "th")}</thead><tbody>${body.map((r) => line(r, "td")).join("")}</tbody></table></div>`;
+}
+
+interface Block {
+  readonly test: RegExp;
+  /** Takes a single line, even when the next one matches as well. */
+  readonly one?: boolean;
+  readonly html: (lines: readonly string[]) => string;
+}
+
+const BLOCKS: readonly Block[] = [
+  { test: /^#{1,3} /, one: true, html: ([l = ""]) => `<h4>${inline(l.replace(/^#+ /, ""))}</h4>` },
+  { test: /^\|/, html: table },
+  { test: /^> /, html: (ls) => `<blockquote>${ls.map((l) => inline(l.slice(2))).join("<br>")}</blockquote>` },
+  { test: /^- \[[ x]\] /, html: (ls) =>
+    `<ul class="tasks">${ls.map((l) => `<li data-done="${l[3] === "x"}">${inline(l.slice(6))}</li>`).join("")}</ul>` },
+  { test: /^- /, html: (ls) => `<ul>${ls.map((l) => `<li>${inline(l.slice(2))}</li>`).join("")}</ul>` },
+  { test: /^\d+\. /, html: (ls) => `<ol>${ls.map((l) => `<li>${inline(l.replace(/^\d+\. /, ""))}</li>`).join("")}</ol>` },
+];
+
+/** Everything from `source` is escaped, so the result is safe to insert as HTML. */
+export function markdown(source: string): string {
+  const lines = source.split("\n");
+  const out: string[] = [];
+  let i = 0;
+  const at = (n: number) => lines[n] ?? "";
+  while (i < lines.length) {
+    const line = at(i);
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+    if (line.startsWith("```")) {
+      const start = ++i;
+      while (i < lines.length && !at(i).startsWith("```")) i++;
+      out.push(codeBlock(line.slice(3).trim(), lines.slice(start, i).join("\n")));
+      i++;
+      continue;
+    }
+    const start = i;
+    const block = BLOCKS.find((b) => b.test.test(line));
+    if (block) {
+      i++;
+      while (!block.one && i < lines.length && block.test.test(at(i))) i++;
+      out.push(block.html(lines.slice(start, i)));
+      continue;
+    }
+    while (i < lines.length && at(i).trim() && !at(i).startsWith("```") && !BLOCKS.some((b) => b.test.test(at(i)))) i++;
+    out.push(`<p>${lines.slice(start, i).map(inline).join("<br>")}</p>`);
+  }
+  return out.join("");
+}

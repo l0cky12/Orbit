@@ -1,0 +1,116 @@
+import { useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
+import type { Bot } from "../../core/types";
+import { cx } from "../../lib/cx";
+import {
+  cancelDictation, endVoiceChat, finishDictation, sendMessage, startDictation, startVoiceChat, toggleMute, writeMessage,
+} from "../../ui/actions";
+import { useItems, useView, view } from "../../ui/session";
+import { Avatar, cssVars } from "../Avatar";
+import { Icon } from "../Icon";
+import { fitComposer } from "./fit-composer";
+import { openComposerMenu } from "./menus";
+
+export type ComposerMode = "voice" | "dictate" | "idle";
+
+const BARS = Array.from({ length: 72 }, (_, i) => (0.25 + 0.75 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6))).toFixed(2));
+
+const Wave = () => (
+  <span className="wave" aria-hidden="true">
+    {BARS.map((height, i) => <i style={cssVars({ "--i": String(i), "--h": height })} key={i} />)}
+  </span>
+);
+
+export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
+  const draft = useView((v) => v.drafts[bot.id] ?? "");
+  const muted = useView((v) => v.voiceMuted);
+  /* Runs after every render, because React writes the whole class name and drops what the fit added. */
+  useLayoutEffect(fitComposer);
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (mode === "idle") sendMessage(draft);
+  };
+  return (
+    <form
+      className={cx("composer", mode === "idle" && draft.trim() && "has-text", mode === "voice" && muted && "is-muted")}
+      id="composer"
+      data-mode={mode}
+      onSubmit={onSubmit}
+    >
+      {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : mode === "dictate" ? <Dictation /> : <Writing bot={bot} draft={draft} />}
+    </form>
+  );
+}
+
+function Writing({ bot, draft }: { bot: Bot; draft: string }) {
+  const asked = useItems(bot.id).some((item) => item.kind === "question" && item.state === "open");
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (view.get().prefs.modifierSend && !event.ctrlKey) return;
+    event.preventDefault();
+    sendMessage(draft);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="composer-button"
+        data-action="composer-menu"
+        aria-label="Attach"
+        aria-haspopup="menu"
+        onClick={({ currentTarget }) => openComposerMenu(currentTarget)}
+      >
+        <Icon name="plus" size={20} />
+      </button>
+      <textarea
+        id="composer-input"
+        rows={1}
+        aria-label="Message"
+        placeholder={asked ? "Type your answer, or talk about something else" : `Message ${bot.name}`}
+        value={draft}
+        onChange={({ target }) => writeMessage(bot.id, target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <button type="button" className="composer-button" data-action="dictate" aria-label="Dictate" data-tip="Dictate  Ctrl D" onClick={startDictation}>
+        <Icon name="mic" size={17} />
+      </button>
+      <span className="composer-swap">
+        <button type="button" className="composer-button is-fill voice-button" data-action="voice-chat" aria-label="Start voice chat" onClick={startVoiceChat}>
+          <Icon name="voice" size={17} />
+        </button>
+        <button type="submit" className="composer-button is-fill send-button" aria-label="Send">
+          <Icon name="arrowUp" size={16} />
+        </button>
+      </span>
+    </>
+  );
+}
+
+const Dictation = () => (
+  <>
+    <button type="button" className="composer-button" data-action="dictate-cancel" aria-label="Cancel dictation" onClick={cancelDictation}>
+      <Icon name="close" size={15} />
+    </button>
+    <Wave />
+    <small className="composer-note">Simulated dictation</small>
+    <button type="button" className="composer-button is-fill" data-action="dictate-done" aria-label="Use dictated text" onClick={finishDictation}>
+      <Icon name="check" size={16} />
+    </button>
+  </>
+);
+
+const VoiceChat = ({ bot, muted }: { bot: Bot; muted: boolean }) => (
+  <>
+    <span className="voice-face">
+      <Avatar bot={bot} size="28px" state={muted ? "idle" : "speaking"} />
+    </span>
+    <Wave />
+    <small className="composer-note">Simulated voice chat</small>
+    <button type="button" className="composer-button" data-action="voice-mute" aria-pressed={muted} aria-label="Mute" onClick={toggleMute}>
+      <Icon name="mic" size={17} />
+    </button>
+    <button type="button" className="composer-button is-end" data-action="voice-end" aria-label="End voice chat" onClick={endVoiceChat}>
+      <Icon name="close" size={15} />
+    </button>
+  </>
+);

@@ -1,4 +1,114 @@
-import type { Item } from "../../core/types";
-import { openMenu, type Anchor } from "../../ui/overlay-state";
+import type { ApprovalItem, Item } from "../../core/types";
+import { plainText } from "../../core/text";
+import { copyText, focusComposer } from "../../ui/actions";
+import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
+import { core, itemsOf, useItems, view } from "../../ui/session";
+import { Icon } from "../Icon";
+import { readAloud } from "./reading";
 
-export const openMessageMenu = (anchor: Anchor, _botId: string, _item: Item) => openMenu(anchor, []);
+const REACTIONS = ["👍", "👎", "❤️", "😂", "🎉"];
+const EMOJI = "😀 😄 😁 😂 🤣 🙂 😉 😍 🥰 😘 😎 🤓 🤔 🫡 😴 🥳 😮 😢 😭 😤 🙃 🫠 🤯 🥶 👍 👎 👏 🙌 🙏 💪 👀 🫶 ❤️ 🧡 💛 💚 💙 💜 🔥 ✨ 🎉 🎊 🚀 ⭐ ✅ ❌ 💡 📌 🌊 🌱 ☕ 🍋".split(" ");
+
+const reactionIn = (items: readonly Item[], itemId: string) => {
+  const item = items.find(({ id }) => id === itemId);
+  return item?.kind === "text" ? item.reaction : undefined;
+};
+
+/** Choosing the reaction a message already has takes it away. */
+export function react(botId: string, itemId: string, emoji: string) {
+  core.react({ botId, itemId, emoji: reactionIn(itemsOf(botId), itemId) === emoji ? null : emoji });
+}
+
+export function replyTo(itemId: string) {
+  view.set({ replyTo: itemId });
+  focusComposer();
+}
+
+interface ReactionsProps {
+  anchor: Anchor;
+  botId: string;
+  itemId: string;
+}
+
+function Reactions({ anchor, botId, itemId }: ReactionsProps) {
+  const chosen = reactionIn(useItems(botId), itemId);
+  return (
+    <div className="menu-reactions">
+      {REACTIONS.map((emoji) => (
+        <button
+          role="menuitem"
+          data-emoji={emoji}
+          aria-pressed={chosen === emoji}
+          aria-label={`React ${emoji}`}
+          key={emoji}
+          onClick={() => {
+            closeMenus();
+            react(botId, itemId, emoji);
+          }}
+        >
+          {emoji}
+        </button>
+      ))}
+      <button
+        role="menuitem"
+        data-emoji="more"
+        aria-label="More reactions"
+        onClick={({ currentTarget }) => {
+          const { left, top } = (currentTarget.closest(".menu") ?? currentTarget).getBoundingClientRect();
+          closeMenus();
+          openEmojiPicker(anchor instanceof Element ? anchor : { x: left, y: top }, botId, itemId);
+        }}
+      >
+        <Icon name="smilePlus" size={16} />
+      </button>
+    </div>
+  );
+}
+
+function openEmojiPicker(anchor: Anchor, botId: string, itemId: string) {
+  const pick = (emoji: string) => {
+    closeMenus();
+    react(botId, itemId, emoji);
+  };
+  const body = (
+    <div className="emoji-picker">
+      <h4>Pick a reaction</h4>
+      <div className="emoji-grid">
+        {EMOJI.map((emoji) => (
+          <button data-emoji={emoji} key={emoji} onClick={() => pick(emoji)}>
+            {emoji}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  openMenu(anchor, [{ body }], { width: 306 });
+}
+
+export const openReactMenu = (anchor: HTMLElement, botId: string, itemId: string) =>
+  openMenu(anchor, [{ body: <Reactions anchor={anchor} botId={botId} itemId={itemId} /> }], { width: 212 });
+
+export const openMessageMenu = (anchor: Anchor, botId: string, item: Item) =>
+  openMenu(anchor, [
+    { body: <Reactions anchor={anchor} botId={botId} itemId={item.id} /> },
+    "-",
+    { label: "Reply", icon: "reply", run: () => replyTo(item.id) },
+    { label: "Copy", icon: "copy", run: () => void copyText(plainText(item), "Copied message") },
+    { label: "Copy request ID", icon: "hash", run: () => void copyText(`demo-${item.id}`, "Copied request ID") },
+    { label: "Read aloud", icon: "speaker", disabled: item.kind !== "text", run: () => readAloud(item.id) },
+  ], { width: 212 });
+
+export function openApprovalMenu(anchor: HTMLElement, botId: string, item: ApprovalItem) {
+  const choose = (always: boolean) => () => core.setAlways({ botId, itemId: item.id, always });
+  openMenu(anchor, [
+    { label: "Allow once", checked: !item.always, run: choose(false) },
+    { label: "Always allow", checked: Boolean(item.always), run: choose(true) },
+  ], { side: "end", width: 170 });
+}
+
+export const openComposerMenu = (anchor: HTMLElement) =>
+  openMenu(anchor, [
+    { label: "Attach files", icon: "paperclip", run: () => toast("Attachments are simulated in this prototype") },
+    { label: "Point and Chat", icon: "pointer", run: () => toast("Point and Chat arrives with the desktop build") },
+    { label: "Teach a task", icon: "record", run: () => toast("Recording a task arrives with the desktop build") },
+  ], { side: "above", frame: anchor.closest(".composer"), width: 199, className: "composer-menu" });
