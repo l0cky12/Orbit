@@ -225,7 +225,7 @@ A debug build with neither starts `dist/main.js` from the repository.
 | Data | Owner | Place |
 | --- | --- | --- |
 | Messages, approvals, and tool calls | `agentd` | `agentd.sqlite` in the home of `agentd` |
-| The session of each Bot | Shell | `sessions.json` in the data folder of the app |
+| The session of each Bot, and the sessions whose work must still stop | Shell | `sessions.json` in the data folder of the app |
 | Names of Bots, settings, theme, and drafts | Shell | `documents/orbit.json` in the data folder of the app |
 
 The data folder is `~/.local/share/io.github.l0cky12.Orbit/`.
@@ -234,6 +234,7 @@ The Quick Chat window has no permission to write it, so the two windows cannot o
 
 `agentd` has no endpoint that deletes a session.
 When a Bot is deleted, its work stops and its conversation leaves the interface, but the session stays in the database.
+If `agentd` does not answer at that moment, the shell stops the work as soon as `agentd` answers again.
 
 ### Hyprland and Wayland
 

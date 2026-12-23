@@ -249,8 +249,8 @@ These checks ran on a server without a desktop session, on a virtual X11 display
 | Check | Result |
 | --- | --- |
 | Rust unit tests | 14 of 14 |
-| Rust tests of the connection to `agentd` | 8 of 8 |
-| Tests for the connection between the interface and the shell | 16 of 16 |
+| Rust tests of the connection to `agentd` | 10 of 10 |
+| Tests for the connection between the interface and the shell | 19 of 19 |
 | Interaction checks on the React app | 64 of 64 |
 | Checks for saving, loading, and Bot editing | 87 of 87 |
 | Launch check, which looks for the interface and then ends Orbit with TERM, HUP, and KILL to see that `agentd` stops | Passed |
@@ -278,12 +278,13 @@ A stand-in is a small test program that answers in place of the real service.
 - The desktop app has no voice chat, and does not open at login or update itself. Those settings say so.
 - A release build needs `agentd` on the `PATH`, or its location in `ORBIT_AGENTD`. Milestone 6 packages both.
 - GTK 3 does not support the Wayland protocol for fractional scaling. The compositor scales the window, so text can look soft.
+- Some versions of the desktop portal refuse the Quick Chat shortcut until Orbit is installed with a desktop file. A key that runs `orbit --quick-chat` works without the portal.
 - On Wayland an application cannot place its own window. Quick Chat needs the example window rules to appear where its layout belongs.
 - A click on a notification may not bring Orbit to the front on Wayland, because no activation token is passed on.
 - When a Bot is deleted or the sample data is put back, the old sessions stay in `agentd`.
 - Orbit reads the whole history again at each start.
 - A reply that you read in Quick Chat still shows as unread in the main window.
-- When `agentd` is missing or stops, only the settings and a notice after you send say so. A restart takes a few seconds.
+- When `agentd` is missing or stops, a chat that already shows messages says so only after you send. A restart takes a few seconds.
 - Some NVIDIA drivers may need `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 
 ### Commands
