@@ -92,11 +92,15 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
     for (const listener of [...listeners]) listener();
   };
 
+  const save = () => {
+    const { bots, conversations, library, apps } = world;
+    saved.write({ bots, conversations, library, apps, serial });
+  };
+
   const update = (patch: Partial<MockWorld>) => {
     world = { ...world, ...patch };
     publish();
-    const { bots, conversations, library, apps } = world;
-    if (loaded) saved.write({ bots, conversations, library, apps, serial });
+    if (loaded) save();
   };
 
   const nextId = () => `m${serial++}`;
@@ -215,10 +219,11 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
     stamped.clear();
     serial = from;
     loaded = true;
-    update({
+    world = {
       bots, library, apps, status: {},
       conversations: Object.fromEntries(bots.map(({ id }) => [id, settled(conversations[id] ?? [])])),
-    });
+    };
+    publish();
   };
 
   const startWithSample = () => {
@@ -235,6 +240,7 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
     inspect: () => world,
     replace: update,
 
+    /* Loading saves nothing. A browser can fail to show what it holds, and the sample must not replace that. */
     async load() {
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
       const found = saved.read();
@@ -249,7 +255,10 @@ export function createMock({ saved, delay }: { saved: SavedDocument<SavedWorld>;
         publish();
       }, delay);
     },
-    reset: startWithSample,
+    reset() {
+      startWithSample();
+      save();
+    },
 
     send({ botId, text, replyTo: quotedId }) {
       const md = text.trim();

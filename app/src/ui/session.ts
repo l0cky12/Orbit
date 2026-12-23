@@ -14,7 +14,11 @@ const TROUBLE = {
   unsaved: "Changes are not being saved in this window",
 } satisfies Record<StorageTrouble, string>;
 
-const onTrouble = (trouble: StorageTrouble) => toast(TROUBLE[trouble]);
+const reported = new Set<StorageTrouble>();
+const onTrouble = (trouble: StorageTrouble) => {
+  if (!reported.has(trouble)) toast(TROUBLE[trouble]);
+  reported.add(trouble);
+};
 
 const savedWorld = params.frozen
   ? nowhere
@@ -33,7 +37,16 @@ export const view = createStore<View>({
   theme: THEMES.find((theme) => theme === params.theme) ?? saved.theme,
   selected: params.bot ?? saved.selected,
 });
-view.subscribe(() => savedView.write(savedPart(view.get())));
+
+/* The view also holds passing state, such as an open drawer. That is no reason to save. */
+let lastSaved = JSON.stringify(savedPart(view.get()));
+view.subscribe(() => {
+  const part = savedPart(view.get());
+  const content = JSON.stringify(part);
+  if (content === lastSaved) return;
+  lastSaved = content;
+  savedView.write(part);
+});
 
 function watchMedia(query: string) {
   const list = matchMedia(query);
