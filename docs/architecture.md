@@ -1,7 +1,6 @@
 # Architecture
 
-This document explains how the prototype and the React app are built, and how the native application is planned around them.
-The prototype and the React app exist today.
+This document explains how the prototype, the React app, and the desktop app are built, and what is planned next.
 Everything under "Planned application" is a design for later milestones and has not been built or tested.
 
 ## The prototype
@@ -61,7 +60,7 @@ Four kinds have a `state` field, and each one allows only these values:
 | `approval` | `open`, `processing`, `allowed`, `denied` |
 | `draft` | `open`, `editing`, `sent`, `discarded` |
 
-The native application is meant to keep these kinds.
+The desktop app keeps these kinds.
 The simulation in `scripts/simulate.js` produces the same items that a real agent would, so the interface does not need to know the difference.
 
 ## The React app
@@ -69,11 +68,12 @@ The simulation in `scripts/simulate.js` produces the same items that a real agen
 The app in `app/` is the approved prototype as React components in TypeScript.
 It keeps the prototype's style sheets, class names, and `data-` attributes, so the same checks run against both.
 Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype.
-The Bots are still simulated, and the app makes no network requests.
+In a browser the Bots are simulated, and the app makes no network requests.
 
 | Folder in `app/src/` | Contents |
 | --- | --- |
 | `core/` | The Bots and everything they own: types, sample data, reply scripts, and the simulated core |
+| `native/` | The connection to the desktop app, and the Quick Chat window |
 | `ui/` | Interface state, user actions, shortcuts, and menu and dialog state |
 | `components/` | The React components |
 | `lib/` | A store, browser storage, a parser, and the icon paths |
@@ -94,7 +94,7 @@ React then leaves every other component alone, which keeps the avatars moving wh
 
 ### Saved data
 
-The app keeps one document in the browser's local storage, under the key `orbit`.
+In a browser, the app keeps one document in the local storage, under the key `orbit`.
 The document has two parts.
 
 | Part | Contents |
@@ -124,7 +124,7 @@ A reply that is still being written does not continue after a reload.
 A task that was running is shown as stopped, and an approval that was being processed is open again.
 
 Two windows with the same storage overwrite each other, and the last change wins.
-The native application needs one owner for the data instead.
+The desktop app has one owner for the data instead.
 
 Chromium can lose sight of the storage when a page is opened from a `file://` address.
 In 3 of 418 reloads the page saw no saved data, although the data was still there.
@@ -173,58 +173,106 @@ Three scripts need no private files:
 Each check runs in its own browser context, so no check sees the saved data of another.
 CI builds the React app and runs the first two against it. It uses the full Chromium of the CI machine.
 
-## Planned application
+## The desktop app
 
-The native application uses Tauri 2, with Rust for the core and React with TypeScript for the interface.
-The version details below were checked against the current Tauri 2 and Hyprland documentation on 2026-12-22.
+On 2026-12-23 the user chose the core.
+The desktop app is a Tauri 2 shell in `src-tauri/` around `agentd`, the Node daemon in `src/`.
+`agentd` is not rewritten in Rust.
 
 ```text
-React interface
+React interface (app/)
     │  commands and channels
-Rust core
-    ├── store        SQLite: Bots, messages, routines, files, activity log
-    ├── providers    model services behind one trait
-    ├── agents       task loop, tools, approvals, stop control
-    └── desktop      Hyprland, portals, notifications, tray, secrets
+Rust shell (src-tauri/)
+    ├── windows, tray, notifications, shortcut, Hyprland
+    ├── interface data: names, settings, drafts
+    │  HTTP and server-sent events on 127.0.0.1
+agentd (src/)
+    └── SQLite: sessions, messages, approvals, memories, schedules
 ```
 
-The interface never talks to a model service, the file system, or the desktop directly.
-It sends a command to the core, and the core decides whether the action is allowed.
+The interface never talks to `agentd`, the file system, or the desktop directly.
+The shell holds the token of `agentd`, and the page cannot read it.
 
-### Interface
+### Interface to shell
 
-The interface is the React app described above.
-In milestone 3 a client for the native core replaces `core/mock.ts`.
-The simulated replies stay until real services arrive in milestone 4.
+`app/src/native/` is the only part of the interface that knows about Tauri.
+`native/core.ts` implements the `Core` interface, so the components did not have to change.
+In a browser, `core/mock.ts` still answers with simulated replies.
 
-### Interface to core
-
-Tauri offers events and channels for sending data to the interface.
-Tauri's documentation says that events carry untyped JSON strings and do not suit large or fast streams.
-Channels are ordered and built for streaming.
-Model output and task progress therefore use a channel, `tauri::ipc::Channel<T>`, that is passed as a command argument.
+Tauri's documentation says that events do not suit large or fast streams, and that channels are ordered and built for streaming.
+The events of a conversation therefore use a channel, `tauri::ipc::Channel<T>`, that is passed as a command argument.
 
 By default, Tauri lets every window call every command that the application registers.
 Orbit instead declares its commands in `build.rs` with `AppManifest::commands`.
-Each window then gets only the permissions that its capability file lists.
-The Quick Chat window, for example, can send a message but cannot change settings.
+Each window then gets only the permissions in its file in `src-tauri/capabilities/`.
+The Quick Chat window can send a message and answer an approval, but it cannot change settings or delete a Bot.
 
-### Storage and secrets
+### Connection to agentd
 
-SQLite holds the application data.
+At the start, the shell reads `endpoint.json` and `token` from the home of `agentd` and asks for `/v1/health`.
+If an `agentd` already answers, the shell uses it and leaves it running when Orbit quits.
+If none answers, the shell starts one, and stops it when Orbit quits.
+A daemon that ends too early is started again after a delay that grows with each failure.
+
+The shell starts the program in `ORBIT_AGENTD`, or else the `agentd` on the `PATH`.
+A debug build with neither starts `dist/main.js` from the repository.
+
+### Saved data in the desktop app
+
+| Data | Owner | Place |
+| --- | --- | --- |
+| Messages, approvals, and tool calls | `agentd` | `agentd.sqlite` in the home of `agentd` |
+| The session of each Bot | Shell | `sessions.json` in the data folder of the app |
+| Names of Bots, settings, theme, and drafts | Shell | `documents/orbit.json` in the data folder of the app |
+
+The data folder is `~/.local/share/io.github.l0cky12.Orbit/`.
+Only the main window writes the document.
+The Quick Chat window has no permission to write it, so the two windows cannot overwrite each other.
+
+`agentd` has no endpoint that deletes a session.
+When a Bot is deleted, its conversation leaves the interface but stays in the database.
+
+### Hyprland and Wayland
+
+A small client asks Hyprland three questions over `.socket.sock`: its version, its monitors, and its registered shortcuts.
+It opens the socket, writes, reads, and closes at once, because Hyprland handles requests one at a time.
+It never sends a command that changes something.
+On other compositors this part is off, and settings do not show the Hyprland section.
+
+The global shortcut for Quick Chat goes through the XDG GlobalShortcuts portal, with the `ashpd` library.
+On a desktop without that portal, a key can run `orbit --quick-chat` instead, and settings say so.
+Orbit shows an example for the Hyprland configuration, and never edits the file.
+The example is in Lua when the user has a `hyprland.lua`, and in the older syntax otherwise.
+
+The tray icon uses the StatusNotifier interface through the `ksni` library, so it needs no appindicator library.
+Closing the main window keeps Orbit in the tray, and quits when no bar shows the tray.
+Notifications use the Freedesktop interface, with one notification for each Bot.
+
+### Quick Chat layouts
+
+Quick Chat has four layouts with matching tray menus: palette, side panel, corner card, and bottom strip.
+The **Layout** setting switches between them while Orbit runs.
+The user still has to decide which one stays.
+
+## Planned application
+
+These parts are designs for later milestones and have not been built or tested.
+
+### Secrets
+
 API keys go to the Secret Service, and the database stores only the name of the entry.
 Logs never contain keys.
 
 ### Model services
 
-Each service implements one Rust trait with a streaming reply, a tool-call format, and a list of what the model supports.
 The planned services are OpenAI, Anthropic, xAI, Gemini, OpenRouter, Ollama, and local servers with an OpenAI-compatible interface.
 The last three can share most of one implementation.
+They are added to `agentd`, not to the shell.
 
 ### Agents
 
-An agent is a loop: ask the model, run a tool, return the result.
-Agent execution is off until the user turns it on for a Bot.
+`agentd` already runs the loop: ask the model, run a tool, and return the result.
+Milestone 5 adds the interface for permissions and keeps these rules:
 
 - Each tool has a permission level: allowed, ask, or blocked.
 - An action that needs permission stops the loop and creates an `approval` item.
@@ -234,23 +282,9 @@ Agent execution is off until the user turns it on for a Bot.
 
 There is no unrestricted computer access at any level.
 
-### Hyprland and Wayland
+### Point and Chat, and voice
 
-Hyprland has two sockets in `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/`.
-
-| Socket | Use | Rule |
-| --- | --- | --- |
-| `.socket.sock` | Requests, such as the window list | Open it, write, read, and close at once. Hyprland handles requests one at a time, and an open connection can freeze it for up to five seconds. |
-| `.socket2.sock` | Events, such as a changed active window | Keep one connection open and read lines in the form `EVENT>>DATA`. |
-
-On other compositors the `desktop` module turns these features off, and the rest of the application works as usual.
-
-A global shortcut for Quick Chat goes through the XDG GlobalShortcuts portal.
-The application registers a named shortcut, and the user binds a key to it in their own configuration.
-Orbit can show an example line, but it never edits the Hyprland configuration.
-The example has to match the installed version, because the configuration syntax differs between Hyprland versions.
-
-Point and Chat uses the screenshot portal, voice input uses PipeWire, and notifications use the Freedesktop interface.
+Point and Chat uses the screenshot portal, and voice input uses PipeWire.
 
 ### Packaging
 
@@ -260,15 +294,12 @@ It never includes `reference/`, `verification/`, or `tools/`.
 
 ## Open questions
 
-The core is the user's decision, and it has to be made before milestone 3 starts.
-This document plans a Rust core.
-On 2026-12-22, `main` gained `agentd`, a Node daemon with sessions, approvals, an event log, and a local HTTP interface.
-Building both would duplicate that work.
+Milestone 3 answered these questions in code, but only a real Hyprland session can confirm the first two:
 
-These points need research or a real Hyprland session, and milestone 3 settles them:
+- The tray does not depend on Tauri's own support, because that needs an appindicator library.
+- The shortcut does not use Tauri's plugin, because the portal is the supported way on Wayland.
+- Orbit has its own small Hyprland client, because it needs three requests.
+- `agentd` runs commands inside bubblewrap.
 
-- Whether Tauri's tray support works with the bars that Hyprland users run
-- Whether Tauri's own global shortcut plugin works on Wayland
-- Whether to use the `hyprland-rs` library or a small client of our own
-- How text looks at fractional scale factors under WebKitGTK, because the prototype was only checked in Chromium
-- Which sandbox to use for agent commands
+One question is still open: how text looks at fractional scale factors under WebKitGTK.
+GTK 3 cannot ask for a fractional scale, so the compositor scales the window.
