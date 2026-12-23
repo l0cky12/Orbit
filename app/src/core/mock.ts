@@ -50,8 +50,8 @@ function settle(item: Item): Item | null {
 
 const settled = (items: readonly Item[]): readonly Item[] => items.map(settle).filter((item) => item !== null);
 
-const denyOpen = (item: Item): Item =>
-  item.kind === "approval" && item.state === "open" ? { ...item, state: "denied" } : item;
+const withdraw = (item: Item): Item =>
+  item.kind === "approval" && item.state === "open" ? { ...item, state: "stopped" } : item;
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -222,7 +222,7 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
     interrupt(id);
     const run = runOf(id);
     if (!run || !isActive(run)) return;
-    editItems(id, (items) => items.map(denyOpen));
+    editItems(id, (items) => items.map(withdraw));
     push(id, { kind: "note", label: "Stopped" });
     setOutcome(id, "stopped");
   }

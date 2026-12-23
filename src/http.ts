@@ -10,7 +10,7 @@ import type { AgentEvent, EventLog } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
 import type { MemoryStore } from './memory.js';
 import { findCliTool, type Providers } from './providers.js';
-import type { Routine, Routines } from './routines/routines.js';
+import type { Routines } from './routines/routines.js';
 
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
@@ -103,9 +103,9 @@ function routes({ engine, providers, log, cron, routines, memory }: ApiDeps): Ro
     if (!view) throw new HttpError(404, 'there is no such session');
     return view;
   };
-  const known = (routine: Routine | null) => {
-    if (!routine) throw new HttpError(404, 'there is no such routine');
-    return routine;
+  const known = <T>(found: T | null): T => {
+    if (found === null) throw new HttpError(404, 'there is no such routine');
+    return found;
   };
   const removed = (found: boolean, what: string) => {
     if (!found) throw new HttpError(404, `there is no such ${what}`);
@@ -218,7 +218,7 @@ function routes({ engine, providers, log, cron, routines, memory }: ApiDeps): Ro
       'POST',
       '/v1/routines/:id/run',
       (request) => {
-        const run = routines.runNow(known(routines.get(param(request, 'id'))).id);
+        const run = known(routines.runNow(param(request, 'id')));
         if (run === 'active') throw new HttpError(409, 'the last run of this routine is still active');
         return ok(run, 202);
       },

@@ -24,6 +24,7 @@ export function plainText(item: Item): string {
 export function approvalOutcome({ state, rule }: ApprovalItem): string | null {
   if (state === "allowed") return `Allowed · ${rule}`;
   if (state === "denied") return `Denied · ${rule}`;
+  if (state === "stopped") return `Stopped · ${rule}`;
   return null;
 }
 

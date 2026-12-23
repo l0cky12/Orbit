@@ -214,9 +214,9 @@ check("deleting a routine during a run removes the run and what it saved", async
   await t.click(`${OPEN_DIALOG} [type="submit"]`);
   await t.until(`Orbit.current().routines.length === 1`);
   await reload(t);
-  const { runs, conversations } = JSON.parse(await stored(t, "orbit")).value.world;
+  const { bots, runs, conversations } = JSON.parse(await stored(t, "orbit")).value.world;
   equal(runs, [], "runs");
-  equal(Object.keys(conversations).filter((id) => id.startsWith("run-")), [], "conversations of runs");
+  equal(Object.keys(conversations).sort(), bots.map(({ id }) => id).sort(), "conversations");
 });
 check("data saved before routines had runs still opens", async (t) => {
   await rename(t, "Marla");

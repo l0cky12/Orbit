@@ -12,7 +12,6 @@ export const runsOf = (runs: readonly RoutineRun[], routineId: string): readonly
 export const activeRun = (runs: readonly RoutineRun[], routineId: string): RoutineRun | undefined =>
   runsOf(runs, routineId).find(isActive);
 
-/** What a run looks like in the simulation: some work, then one step that needs a decision. */
 export const runScript = ({ title }: Routine): Script => async (turn) => {
   await turn.think(700);
   await turn.work({ title: "Gathering what's new", app: "globe", steps: ["Open the sources", "Pick out what changed"], took: "2s" });

@@ -153,7 +153,7 @@ export interface ToolItem extends ItemBase<"tool"> {
 export interface ApprovalItem extends ItemBase<"approval"> {
   readonly app: string;
   readonly icon: IconName;
-  readonly state: "open" | "processing" | "allowed" | "denied";
+  readonly state: "open" | "processing" | "allowed" | "denied" | "stopped";
   readonly title: string;
   readonly body?: string;
   readonly detail?: string;

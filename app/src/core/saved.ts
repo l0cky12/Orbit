@@ -62,7 +62,7 @@ const item = byKind<Item>({
   approval: object(
     {
       id, kind: oneOf(["approval"]), app: text, icon, title: text, rule: text,
-      state: oneOf(["open", "processing", "allowed", "denied"]),
+      state: oneOf(["open", "processing", "allowed", "denied", "stopped"]),
     },
     { body: text, detail: text, always: flag, expanded: flag },
   ),

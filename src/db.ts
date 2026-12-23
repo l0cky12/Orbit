@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS routine_runs (
   started_at TEXT NOT NULL,
   session_id TEXT NOT NULL
 ) STRICT;
-CREATE INDEX IF NOT EXISTS runs_by_routine ON routine_runs(routine_id, started_at);
+CREATE INDEX IF NOT EXISTS runs_by_routine ON routine_runs(routine_id);
 `;
 
 export function openDatabase(path: string): Db {

@@ -11,7 +11,6 @@ const finishAnimations = `Promise.allSettled(document.getAnimations()
   .filter((animation) => animation.effect.getComputedTiming().endTime < Infinity)
   .map((animation) => animation.finished)).then(() => true)`;
 
-/** Opens the built page in its own browser, runs `drive`, then checks that the page reported no error. */
 async function onPage({ step, folder }, drive) {
   const browser = await launch();
   try {
@@ -133,6 +132,7 @@ const routinesFlow = {
       await press('stop-run');
       await outcomes(['stopped', 'completed', 'completed']);
       assert.equal(await tab.evaluate('document.querySelector(\'[data-action="approval-allow"]\')'), null);
+      assert.equal(await tab.evaluate('document.querySelector(".run .receipt").textContent.includes("Stopped")'), true);
       await shoot('9-run-stopped');
     });
     await step('the history shows every run and survives a reload', async () => {

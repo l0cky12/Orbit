@@ -7,8 +7,8 @@ import { errorMessage, type Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
 import { firstRun, slotsAt, type Schedule } from './schedule.js';
 
-export type RoutineDraft = { title: string; prompt: string; schedule: Schedule };
-export type RoutineChange = { [K in keyof RoutineDraft]?: RoutineDraft[K] | undefined } & { paused?: boolean | undefined };
+type RoutineDraft = { title: string; prompt: string; schedule: Schedule };
+type RoutineChange = { [K in keyof RoutineDraft]?: RoutineDraft[K] | undefined } & { paused?: boolean | undefined };
 export type Routine = RoutineDraft & { id: string; paused: boolean; nextRunAt: string | null; createdAt: string; updatedAt: string };
 
 export type RunOutcome = 'running' | 'waiting_approval' | 'completed' | 'stopped' | 'failed';
@@ -46,7 +46,7 @@ export class Routines {
   create({ title, prompt, schedule }: RoutineDraft, now = new Date()): Routine {
     const createdAt = now.toISOString();
     const nextRunAt = firstRun(schedule, this.#secrets, now);
-    const created = this.#secrets.redactDeep({ id: randomUUID(), title, prompt, schedule, paused: false, nextRunAt, createdAt, updatedAt: createdAt });
+    const created = this.#clean({ id: randomUUID(), title, prompt, schedule, paused: false, nextRunAt, createdAt, updatedAt: createdAt });
     this.#db
       .prepare(
         `INSERT INTO routines (id, title, prompt, schedule, paused, next_run_at, created_at, updated_at)
@@ -58,49 +58,46 @@ export class Routines {
 
   list(): Routine[] {
     const rows = this.#db.prepare<[], RoutineRow>(`SELECT ${ROUTINE_COLUMNS} FROM routines ORDER BY created_at, id`).all();
-    return this.#secrets.redactDeep(rows.map(toRoutine));
+    return rows.map((row) => this.#clean(toRoutine(row)));
   }
 
   get(id: string): Routine | null {
-    const row = this.#db.prepare<[string], RoutineRow>(`SELECT ${ROUTINE_COLUMNS} FROM routines WHERE id = ?`).get(id);
-    return row ? this.#secrets.redactDeep(toRoutine(row)) : null;
+    const routine = this.#stored(id);
+    return routine && this.#clean(routine);
   }
 
   update(id: string, change: RoutineChange, now = new Date()): Routine | null {
-    const before = this.get(id);
+    const before = this.#stored(id);
     if (!before) return null;
     const { title = before.title, prompt = before.prompt, schedule = before.schedule, paused = before.paused } = change;
     const replan = (before.paused && !paused) || !isDeepStrictEqual(schedule, before.schedule);
     const planned = replan ? firstRun(schedule, this.#secrets, now) : before.nextRunAt;
-    const after = this.#secrets.redactDeep({ ...before, title, prompt, schedule, paused, nextRunAt: paused ? null : planned, updatedAt: now.toISOString() });
+    const after = { ...before, title: this.#secrets.redact(title), prompt: this.#secrets.redact(prompt), schedule, paused, nextRunAt: paused ? null : planned, updatedAt: now.toISOString() };
     this.#db
       .prepare(
         `UPDATE routines SET title = @title, prompt = @prompt, schedule = @schedule, paused = @paused, next_run_at = @nextRunAt, updated_at = @updatedAt
          WHERE id = @id`,
       )
       .run(toRow(after));
-    return after;
+    return this.#clean(after);
   }
 
   async remove(id: string): Promise<boolean> {
-    const active = this.#activeRun(id);
-    const stopped = active && this.#engine.stopTurn(active.sessionId, active.id);
-    const found = this.#db.transaction(() => {
+    for (let run = this.#activeRun(id); run; run = this.#activeRun(id)) await this.#engine.stopTurn(run.sessionId, run.id);
+    return this.#db.transaction(() => {
       this.#db.prepare('DELETE FROM routine_runs WHERE routine_id = ?').run(id);
       return this.#db.prepare('DELETE FROM routines WHERE id = ?').run(id).changes > 0;
     })();
-    await stopped;
-    return found;
   }
 
   runs(id: string): RoutineRun[] {
-    const rows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS} ORDER BY run.started_at DESC, run.rowid DESC LIMIT 100`).all(id);
-    return this.#secrets.redactDeep(rows.map((row) => this.#toRun(row)));
+    const rows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS} ORDER BY run.rowid DESC LIMIT 100`).all(id);
+    return rows.map((row) => this.#toRun(row));
   }
 
-  runNow(id: string, now = new Date()): RoutineRun | 'unknown' | 'active' {
-    const routine = this.get(id);
-    if (!routine) return 'unknown';
+  runNow(id: string, now = new Date()): RoutineRun | 'active' | null {
+    const routine = this.#stored(id);
+    if (!routine) return null;
     if (this.#activeRun(id)) return 'active';
     const run = this.#db.transaction(() => this.#start(routine, { trigger: 'manual', scheduledFor: null }, now)).immediate();
     return { ...run, outcome: 'running', reason: '' };
@@ -124,7 +121,6 @@ export class Routines {
     this.#db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(next, routine.id);
   }
 
-  /** The run id is also the turn id, so a run's outcome is read from the turn it started and survives a crash with it. */
   #start({ id: routineId, title, prompt }: Routine, start: Pick<RunStart, 'trigger' | 'scheduledFor'>, now: Date): RunStart {
     const startedAt = now.toISOString();
     const sessionId = this.#engine.createSession(`Routine: ${title}`, { kind: 'cron', jobId: routineId, scheduledFor: start.scheduledFor ?? startedAt });
@@ -136,12 +132,24 @@ export class Routines {
     return run;
   }
 
+  #stored(id: string): Routine | null {
+    const row = this.#db.prepare<[string], RoutineRow>(`SELECT ${ROUTINE_COLUMNS} FROM routines WHERE id = ?`).get(id);
+    return row ? toRoutine(row) : null;
+  }
+
+  #clean({ title, prompt, schedule, ...rest }: Routine): Routine {
+    const { redact } = this.#secrets;
+    const shown = schedule.kind === 'cron' ? { ...schedule, expression: redact(schedule.expression), timezone: redact(schedule.timezone) } : schedule;
+    return { ...rest, title: redact(title), prompt: redact(prompt), schedule: shown };
+  }
+
   #activeRun(id: string): RunRow | undefined {
-    return this.#db.prepare<[string], RunRow>(`${RUN_ROWS} AND ended.seq IS NULL`).get(id);
+    const newest = this.#db.prepare<[string], RunRow>(`${RUN_ROWS} ORDER BY run.rowid DESC LIMIT 1`).get(id);
+    return newest?.status ? undefined : newest;
   }
 
   #toRun({ status, reason, ...run }: RunRow): RoutineRun {
-    if (status) return { ...run, outcome: ENDED[status], reason: reason ?? '' };
+    if (status) return { ...run, outcome: ENDED[status], reason: this.#secrets.redact(reason ?? '') };
     const waiting = this.#engine.view(run.sessionId)?.status === 'waiting_approval';
     return { ...run, outcome: waiting ? 'waiting_approval' : 'running', reason: '' };
   }

@@ -44,6 +44,7 @@
 .dialog-small form > p { padding: 0 6px 2px; }
 .dialog-small > p { padding: 0 23px 14px; }
 .dialog-small .field + .field { margin-top: 12px; }
+.dialog-small form > p + .field { margin-top: 12px; }
 .dialog-share .share-add { display: flex; gap: 8px; }
 .dialog-share .share-add .field { flex: 1; }
 .dialog-share .share-add .pill { height: 37px; }

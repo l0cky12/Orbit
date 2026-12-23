@@ -38,7 +38,7 @@ function makeClockRig() {
     await engine.stop();
     db.close();
   });
-  const open = () => new Routines({ db, engine, secrets, logger });
+  const open = (known = secrets) => new Routines({ db, engine, secrets: known, logger });
   const routines = open();
   const latest = (routine: Routine, outcome: RunOutcome) =>
     until(`a run that is ${outcome}`, () => {
@@ -156,7 +156,7 @@ describe('the routine clock', () => {
     routines.update(routine.id, { paused: true });
     expect(routines.runNow(routine.id)).toMatchObject({ trigger: 'manual' });
     expect(routines.get(routine.id)?.nextRunAt).toBeNull();
-    expect(routines.runNow('missing')).toBe('unknown');
+    expect(routines.runNow('missing')).toBeNull();
   });
 
   it('refuses schedules that are wrong, never run or hold a secret, and hides secrets in the text', ({ expect }) => {
@@ -168,6 +168,52 @@ describe('the routine clock', () => {
     const routine = routines.create({ ...brief, title: 'Fly to Secret/Zone', prompt: 'open Secret/Zone' });
     expect(JSON.stringify([routine, routines.list()])).not.toContain('Secret/Zone');
     expect(() => routines.update(routine.id, { schedule: { ...everyFiveMinutes, expression: 'soon' } })).toThrow('invalid schedule');
+  });
+
+  it('keeps a schedule intact when a secret added later looks like part of it', ({ expect }) => {
+    const { routines, open } = makeClockRig();
+    const inParis = { ...everyFiveMinutes, timezone: 'Europe/Paris' };
+    const cron = routines.create({ ...brief, schedule: inParis }, at('10:02:00'));
+    const interval = routines.create({ ...brief, schedule: everyTenMinutes }, at('10:02:00'));
+    const later = open(new Secrets({ ZONE: 'Europe/Paris', DAY: '2030-01-01', KEY: 'everySeconds' }));
+    expect(JSON.stringify(later.update(cron.id, { title: 'Renamed' }))).not.toContain('Europe/Paris');
+    expect(later.update(interval.id, { title: 'Renamed' })).toMatchObject({ schedule: everyTenMinutes, nextRunAt: '2030-01-01T10:12:00.000Z' });
+    expect(routines.get(cron.id)).toMatchObject({ title: 'Renamed', schedule: inParis, nextRunAt: '2030-01-01T10:05:00.000Z' });
+  });
+
+  it('keeps the routine and its history when its run cannot be stopped', async ({ expect }) => {
+    const { engine, routines, latest } = makeClockRig();
+    const routine = routines.create({ ...brief, prompt: WRITE });
+    routines.runNow(routine.id);
+    await latest(routine, 'waiting_approval');
+    const { stopTurn } = engine;
+    engine.stopTurn = () => Promise.reject(new Error('disk full'));
+    await expect(routines.remove(routine.id)).rejects.toThrow('disk full');
+    expect(routines.get(routine.id)).toEqual(routine);
+    expect(routines.runs(routine.id)).toMatchObject([{ outcome: 'waiting_approval' }]);
+    engine.stopTurn = stopTurn;
+    expect(await routines.remove(routine.id)).toBe(true);
+    expect(engine.pendingApprovals()).toEqual([]);
+  });
+
+  it('also stops a run that starts while the routine is being deleted', async ({ expect }) => {
+    const { engine, routines, latest } = makeClockRig();
+    const routine = routines.create({ ...brief, prompt: WRITE });
+    routines.runNow(routine.id);
+    await latest(routine, 'waiting_approval');
+    const { stopTurn } = engine;
+    const stopped: string[] = [];
+    engine.stopTurn = async (sessionId, turnId) => {
+      const result = await stopTurn.call(engine, sessionId, turnId);
+      if (stopped.push(sessionId) === 1) {
+        routines.runNow(routine.id);
+        await latest(routine, 'waiting_approval');
+      }
+      return result;
+    };
+    expect(await routines.remove(routine.id)).toBe(true);
+    expect(stopped.map((id) => engine.view(id)?.lastTurn?.status)).toEqual(['cancelled', 'cancelled']);
+    expect(engine.pendingApprovals()).toEqual([]);
   });
 });
 
