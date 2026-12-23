@@ -572,6 +572,21 @@ check("a notice that waits for a dialog to close does not silence a newer one", 
   await dialogsGone(t);
   equal(await heard(t), ["Changes are not being saved in this window", "Updates arrive with the packaged app"], "announcements");
 });
+check("a notice is announced at most twice while dialogs open and close quickly", async (t) => {
+  await allowWrites(t, 0);
+  await t.key(",", { ctrl: true });
+  await listen(t);
+  await t.evaluate(`{
+    document.querySelector('dialog[open] [role="switch"]').click();
+    const invite = () => document.querySelector(".settings-invite").click();
+    const closeShare = () => [...document.querySelectorAll("dialog[open] .dialog-close")].at(-1).click();
+    for (let step = 0; step < 6; step++) setTimeout(step % 2 ? closeShare : invite, 210 + 285 * step);
+  }`);
+  await t.wait(6 * 285);
+  const texts = await heard(t);
+  equal([...new Set(texts)], ["Changes are not being saved in this window"], "announcements");
+  equal(texts.length <= 2, true, `announced ${texts.length} times, at most twice`);
+});
 check("a notice in a dialog reaches a screen reader", async (t) => {
   await noticeInSettings(t);
   await reported(t, "Changes are not being saved in this window", "announcement");

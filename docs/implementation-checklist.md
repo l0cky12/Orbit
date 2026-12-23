@@ -139,7 +139,7 @@ It needs Node, Python with Pillow and NumPy, a headless Chromium, the private ca
 | --- | --- |
 | Interaction checks on the React app | 64 of 64 |
 | Interaction checks on the prototype | 64 of 64 |
-| Checks for saving, loading, and Bot editing | 85 of 85 |
+| Checks for saving, loading, and Bot editing | 86 of 86 |
 | Comparison scenes within 4 pixels | 18 of 18 |
 
 Every scene has the same share of differing pixels, the same edge offsets, and the same region shifts as in the table for milestone 1.
@@ -191,6 +191,8 @@ Routines are saved, but they do not run.
 - The palette does not find messages in a conversation that is still loading. This happens only with `?slow=` in the address.
 - A click on a notice that lies behind an open dialog closes the dialog, like any click outside it. The prototype does the same.
 - A browser does not tell the page when it has passed an announcement on to a screen reader. When a dialog opens or closes within a quarter of a second after an announcement, Orbit makes it again, so it may be announced twice.
+- Two announcements that come close together may reach a screen reader in reverse order, but neither is lost.
+  Chromium reversed 7 of 12 pairs that were about 0.06 seconds apart.
 - A notice that is raised again while it is still on screen is not announced again. A held key would otherwise announce it many times.
 - Below 620 pixels, the **Tab** key can reach the conversation header behind an open drawer. The prototype does the same.
 - Two open windows overwrite each other. The last change is kept.

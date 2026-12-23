@@ -155,6 +155,7 @@ export function announce(text: string) {
 const REPORTED_MS = 250;
 const REGION_READY_MS = 100;
 let regionTimer = window.setTimeout(fillRegion, REGION_READY_MS);
+let emptiedAt = 0;
 
 /**
  * Text left in a covered region is announced again when the dialog above it closes, so the covered region is emptied.
@@ -163,14 +164,17 @@ let regionTimer = window.setTimeout(fillRegion, REGION_READY_MS);
 function moveAnnouncements() {
   const { host: from, texts } = overlays.get().announcements;
   if (from === host().id) return;
-  const now = performance.now();
-  overlays.set({ announcements: { host: null, texts: from === null ? texts : texts.filter(({ since }) => now - since < REPORTED_MS) } });
+  if (from !== null) {
+    emptiedAt = performance.now();
+    overlays.set({ announcements: { host: null, texts: texts.filter(({ since }) => emptiedAt - since < REPORTED_MS) } });
+  }
   clearTimeout(regionTimer);
   regionTimer = window.setTimeout(fillRegion, REGION_READY_MS);
 }
 
+/** The time that a text stood in earlier regions counts. Otherwise quick dialog changes would repeat it again and again. */
 function fillRegion() {
-  const since = performance.now();
-  const texts = overlays.get().announcements.texts.map((entry) => ({ ...entry, since }));
+  const now = performance.now();
+  const texts = overlays.get().announcements.texts.map((entry) => ({ ...entry, since: now - Math.max(0, emptiedAt - entry.since) }));
   overlays.set({ announcements: { host: host().id, texts } });
 }
