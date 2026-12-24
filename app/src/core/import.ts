@@ -95,12 +95,20 @@ const isMessage = ({ kind }: Item) => kind !== "time" && kind !== "note" && kind
 export const countMessages = (items: readonly Item[]): number => items.filter(isMessage).length;
 
 const VIEW_ONLY = new Set(["expanded", "reaction"]);
-const fingerprint = (entry: Item): string =>
-  JSON.stringify(entry, (key, value: unknown) => {
+/** The label of a dated time item is in the time zone of the computer that wrote it. */
+const comparable = (entry: Item): Item => (entry.kind === "time" && entry.at !== undefined ? { ...entry, label: "" } : entry);
+const fingerprints = new WeakMap<Item, string>();
+function fingerprint(entry: Item): string {
+  const known = fingerprints.get(entry);
+  if (known !== undefined) return known;
+  const made = JSON.stringify(comparable(entry), (key, value: unknown) => {
     if (VIEW_ONLY.has(key)) return undefined;
     if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
     return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)));
   });
+  fingerprints.set(entry, made);
+  return made;
+}
 
 function holdsInOrder(held: readonly string[], wanted: readonly string[]): boolean {
   if (wanted.length > held.length) return false;

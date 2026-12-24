@@ -26,25 +26,29 @@ export const useCopies = () => useStore(imports, ({ copies }) => copies);
 
 export const currentCopies = () => imports.get().copies;
 
+/** The lock is shared with other tabs. A page over plain HTTP has none, so there only this tab takes turns. */
+const locks: LockManager | undefined = navigator.locks;
 let queue: Promise<unknown> = Promise.resolve();
 function inTurn<T>(change: () => T | Promise<T>): Promise<T> {
-  const result = queue.then(change);
+  const result = queue.then(async (): Promise<T> => (locks ? locks.request(KEY, change) : change()));
   queue = result.catch(() => {});
   return result;
 }
 
 const stored = () => saved.read() ?? [];
 
+/** `unsure` means that the disk confirmed neither the change nor its undo, so a restart may show either. */
+export type Saving = "saved" | "unsaved" | "unsure";
+
 /** Shows the copies only once they are on the disk. A failed write puts back what was there. */
-async function write(copies: readonly ImportedCopy[]): Promise<boolean> {
+async function write(copies: readonly ImportedCopy[]): Promise<Saving> {
   const before = stored();
-  if (!saved.write(copies)) return false;
-  if (!(await savedToDisk(KEY))) {
-    saved.write(before);
-    return false;
+  if (!saved.write(copies)) return "unsaved";
+  if (await savedToDisk(KEY)) {
+    imports.set({ copies });
+    return "saved";
   }
-  imports.set({ copies });
-  return true;
+  return saved.write(before) && (await savedToDisk(KEY)) ? "unsaved" : "unsure";
 }
 
 export const refreshCopies = () => inTurn(() => imports.set({ copies: stored() }));
@@ -52,7 +56,7 @@ export const refreshCopies = () => inTurn(() => imports.set({ copies: stored() }
 /** A page over plain HTTP has no `crypto.randomUUID`. */
 const newId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
 
-export const addCopies = (conversations: readonly ImportedConversation[]): Promise<{ added: number } | "full" | "unsaved"> =>
+export const addCopies = (conversations: readonly ImportedConversation[]): Promise<{ added: number } | "full" | Exclude<Saving, "saved">> =>
   inTurn(async () => {
     const copies = stored();
     const importedAt = new Date().toISOString();
@@ -60,8 +64,9 @@ export const addCopies = (conversations: readonly ImportedConversation[]): Promi
       .filter(({ state }) => state === "new")
       .map(({ conversation }): ImportedCopy => ({ ...conversation, id: newId(), importedAt }));
     const next = [...copies, ...added];
-    if (added.length && JSON.stringify(next).length > MAX_COPIES_MB * MB) return "full";
-    return !added.length || (await write(next)) ? { added: added.length } : "unsaved";
+    if (added.length && new Blob([JSON.stringify(next)]).size > MAX_COPIES_MB * MB) return "full";
+    const saving = added.length ? await write(next) : "saved";
+    return saving === "saved" ? { added: added.length } : saving;
   });
 
-export const removeCopy = (id: string): Promise<boolean> => inTurn(() => write(stored().filter((copy) => copy.id !== id)));
+export const removeCopy = (id: string): Promise<Saving> => inTurn(() => write(stored().filter((copy) => copy.id !== id)));

@@ -209,6 +209,15 @@ test("only a conversation that is held whole and in order is a duplicate", () =>
   assert.deepEqual(states(entry(note), world), ["new"], "only a note");
 });
 
+test("a backup from another time zone is the same conversation", () => {
+  const at = now.getTime();
+  const held = (label, when = at) => ready({ kind: "time", label, at: when }, said("One"));
+  const world = worldOf({ pip: held("9:00 AM") });
+  const entry = ({ items }) => [{ bot: { id: "pip", name: "PIP" }, exportedAt: now.toISOString(), items }];
+  assert.deepEqual(states(entry(held("6:00 PM")), world), ["current"]);
+  assert.deepEqual(states(entry(held("9:00 AM", at + 1)), world), ["new"]);
+});
+
 test("a conversation is not called new while the current one has not loaded", () => {
   const entry = { bot: { id: "pip", name: "PIP" }, exportedAt: now.toISOString(), items: ready(said("One")).items };
   for (const missing of [{ phase: "loading" }, OFFLINE, undefined]) {
@@ -223,6 +232,15 @@ test("a long message made to be slow is shown at once", () => {
     markdown(md);
     assert.ok(performance.now() - start < 1500, md.slice(0, 12));
   }
+});
+
+test("a question with very many options is shown at once", () => {
+  const options = Array.from({ length: 100_000 }, () => "A");
+  const { items } = ready({ kind: "question", title: "Which?", options, state: "answered", answer: options.map(() => 0) });
+  const start = performance.now();
+  const html = conversationHtml(items, "Pip", () => "Another Bot");
+  assert.ok(performance.now() - start < 1500);
+  assert.equal(html.match(/aria-label="Done"/g).length, 1);
 });
 
 test("copies that were saved are read back, and a damaged list is refused", () => {

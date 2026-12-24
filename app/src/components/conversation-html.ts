@@ -39,17 +39,19 @@ function itemHtml(item: Item, botName: string, nameOf: (botId: string) => string
         markdown(item.md, { controls: false }),
         paragraph(item.reaction && `Reaction: ${item.reaction}`, "transcript-status"),
       );
-    case "question":
+    case "question": {
+      const answer = new Set(item.answer);
       return entry(
         "bot",
         `${botName} asked: ${item.title}`,
         paragraph(item.subtitle),
         list([
-          ...item.options.map((option, i) => box(item.answer?.includes(i) ?? false) + escapeHtml(option)),
+          ...item.options.map((option, i) => box(answer.has(i)) + escapeHtml(option)),
           ...(item.otherText?.trim() ? [box(true) + escapeHtml(`Something else: ${item.otherText}`)] : []),
         ]),
         paragraph(QUESTION_OUTCOMES[item.state], "transcript-status"),
       );
+    }
     case "tool":
       return entry("bot", `${botName} used a tool: ${item.title} (${progress(item)})`, list(item.steps.map(stepHtml)));
     case "approval":

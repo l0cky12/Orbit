@@ -83,8 +83,8 @@ function Preview({ fileName, conversations, saving, onCancel, onImport }: {
   onImport: () => void;
 }) {
   const copies = useCopies();
-  const loaded = useWorld((world) => world.bots.filter(isLoaded(world)).length);
-  const entries = useMemo(() => previewImport(conversations, core.snapshot(), copies), [conversations, copies, loaded]);
+  const world = useWorld((value) => value);
+  const entries = useMemo(() => previewImport(conversations, world, copies), [conversations, world, copies]);
   const waiting = entries.filter(({ state }) => state === "unloaded").length;
   const fresh = entries.filter(({ state }) => state === "new").length;
   const outcome = [
@@ -112,8 +112,9 @@ function Preview({ fileName, conversations, saving, onCancel, onImport }: {
 }
 
 const UNSAVED = {
-  full: `Imported copies can take up to ${MAX_COPIES_MB} MB together. Remove a copy to make room.`,
-  unsaved: "The copies could not be saved, so nothing was imported.",
+  full: `was not imported. Imported copies can take up to ${MAX_COPIES_MB} MB together. Remove a copy to make room.`,
+  unsaved: "was not imported. The copies could not be saved.",
+  unsure: "may not be imported. The disk confirmed neither the copies nor their removal, so look here again after you restart Orbit.",
 };
 
 interface Chosen {
@@ -133,7 +134,7 @@ function ImportSection() {
     setChosen(null);
     const result = await readImport(file, MAX_COPIES_MB);
     if (turn !== reading.current) return;
-    setChosen({ fileName: file.name, ...(result.ok ? { conversations: result.conversations } : { trouble: result.reason }) });
+    setChosen({ fileName: file.name, ...(result.ok ? { conversations: result.conversations } : { trouble: `was not imported. ${result.reason}` }) });
   };
   const add = async (file: Chosen, conversations: readonly ImportedConversation[]) => {
     setSaving(true);
@@ -165,7 +166,7 @@ function ImportSection() {
       </Row>
       {chosen?.trouble && (
         <p className="backup-note is-trouble" role="alert">
-          {chosen.fileName} was not imported. {chosen.trouble}
+          {chosen.fileName} {chosen.trouble}
         </p>
       )}
       {chosen?.conversations && (
@@ -179,8 +180,8 @@ function ImportSection() {
 }
 
 function viewCopy({ bot, items, exportedAt, importedAt }: ImportedCopy) {
-  const known = [...core.snapshot().bots, ...currentCopies().map((copy) => copy.bot)];
-  const html = conversationHtml(items, bot.name, (id) => known.find((other) => other.id === id)?.name ?? "Another Bot");
+  const names = new Map([...currentCopies().map((copy) => copy.bot), ...core.snapshot().bots].map(({ id, name }) => [id, name]));
+  const html = conversationHtml(items, bot.name, (id) => names.get(id) ?? "Another Bot");
   openDialog({
     className: "dialog-file",
     label: `Read-only copy of ${bot.name}`,
@@ -198,6 +199,11 @@ function viewCopy({ bot, items, exportedAt, importedAt }: ImportedCopy) {
   });
 }
 
+const NOT_REMOVED = {
+  unsaved: "could not be removed",
+  unsure: "may not be removed. Look here again after you restart Orbit",
+};
+
 const confirmRemove = ({ id, bot }: ImportedCopy) =>
   ask({
     title: `Remove the copy of ${bot.name}?`,
@@ -205,7 +211,8 @@ const confirmRemove = ({ id, bot }: ImportedCopy) =>
     confirm: "Remove",
     danger: true,
     onSubmit: async () => {
-      if (!(await removeCopy(id))) toast(`The copy of ${bot.name} could not be removed`);
+      const saving = await removeCopy(id);
+      if (saving !== "saved") toast(`The copy of ${bot.name} ${NOT_REMOVED[saving]}`);
     },
   });
 
