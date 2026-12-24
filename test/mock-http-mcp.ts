@@ -27,7 +27,7 @@ export class MockHttpMcp {
   wanted: { header: string; value: string } | 'oauth' | null = null;
   client: { id: string; secret: string } | null = null;
   tokenLifetime = 3_600;
-  refresh: 'works' | 'refused' | 'broken' | 'garbled' | 'garbled error' | 'described error' = 'works';
+  refresh: 'works' | 'refused' | 'broken' | 'garbled' | 'garbled error' | 'described error' | 'unknown error' = 'works';
   refreshGate: Promise<void> = Promise.resolve();
   givesRefreshTokens = true;
   tokenPath = '/token';
@@ -40,6 +40,7 @@ export class MockHttpMcp {
   down = false;
   silentOn: string | null = null;
   callStatus = 200;
+  callGate: Promise<void> = Promise.resolve();
   unanswered = 0;
   readonly calls: string[] = [];
   readonly issued: string[] = [];
@@ -88,6 +89,7 @@ export class MockHttpMcp {
     const url = new URL(incoming.url ?? '/', this.url);
     const text = await readText(incoming);
     if (url.pathname === '/mcp') return this.#mcp(incoming, text);
+    if (url.pathname === '/moved') return { status: 307, headers: { location: `/mcp?key=${STRAY_TOKEN}` } };
     if (this.wanted !== 'oauth') return { status: 404 };
     if (url.pathname === '/.well-known/oauth-protected-resource/mcp') return { status: 200, body: { resource: this.url, authorization_servers: [url.origin] } };
     if (url.pathname === '/.well-known/oauth-authorization-server' && this.describesSignIn) return { status: 200, body: this.#metadata(url.origin) };
@@ -133,6 +135,7 @@ export class MockHttpMcp {
       await this.refreshGate;
       if (this.refresh.startsWith('garbled')) return { status: this.refresh === 'garbled' ? 200 : 502, text: STRAY_TOKEN };
       if (this.refresh === 'described error') return { status: 400, body: { error: 'invalid_request', error_description: STRAY_TOKEN } };
+      if (this.refresh === 'unknown error') return { status: 400, body: { error: 'constructor', error_description: STRAY_TOKEN } };
       if (this.refresh === 'broken') return { status: 503, body: { error: 'temporarily_unavailable' } };
       if (this.refresh === 'refused' || form.get('refresh_token') !== this.#refreshToken) {
         return { status: 400, body: { error: 'invalid_grant', error_description: `${form.get('refresh_token')} is not valid` } };
@@ -155,7 +158,7 @@ export class MockHttpMcp {
     return headers[this.wanted.header.toLowerCase()] === this.wanted.value;
   }
 
-  #mcp(incoming: IncomingMessage, text: string): Answer | null {
+  async #mcp(incoming: IncomingMessage, text: string): Promise<Answer | null> {
     if (!this.#isAllowed(incoming)) {
       const metadata = new URL('/.well-known/oauth-protected-resource/mcp', this.url).href;
       return { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${metadata}", scope="notes"` }, body: { error: 'not signed in' } };
@@ -170,7 +173,8 @@ export class MockHttpMcp {
     if (request.method === 'tools/list') return reply({ tools: this.tools.map((tool) => ({ ...tool, inputSchema: { type: 'object' } })), ...(this.endless && { nextCursor: 'more' }) });
     const tool = request.params?.name ?? '';
     this.calls.push(tool);
-    if (this.callStatus !== 200) return { status: this.callStatus, body: { error: 'not now' } };
+    await this.callGate;
+    if (this.callStatus !== 200) return { status: this.callStatus, headers: this.callStatus < 400 ? { location: this.url } : {}, body: { error: 'not now' } };
     const output = tool === 'show_headers' ? JSON.stringify(incoming.headers) : `${tool} ran`;
     return reply({ content: [{ type: 'text', text: output }], structuredContent: this.structuredContent });
   }

@@ -31,7 +31,7 @@ const CallResult = z.object({
 
 type OutputSchema = Record<string, unknown>;
 type Listing = { specs: ToolSpec[]; listed: ListedTool[]; outputSchemas: Map<string, OutputSchema> };
-type Connection = { client: Client; listing: Promise<Listing> | null };
+type Connection = { client: Client; listing: Promise<Listing> | null; users: number };
 
 export type ListedTool = { name: string; description: string; readOnly: boolean };
 
@@ -44,7 +44,7 @@ export type McpServer = {
   failed?(error: unknown): void;
 };
 
-type Entry = { name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null };
+type Entry = { name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection> };
 
 function mismatchOf(result: unknown, { $async: _, ...schema }: OutputSchema): string | null {
   const ajv = new Ajv2020({ strict: false, validateSchema: false, allErrors: true, logger: false });
@@ -94,7 +94,7 @@ export class McpServers {
 
   put(name: string, server: McpServer): void {
     this.remove(name);
-    this.#entries.set(name, { name, server, closing: new AbortController(), connecting: null });
+    this.#entries.set(name, { name, server, closing: new AbortController(), connecting: null, replaced: new Set() });
   }
 
   remove(name: string): void {
@@ -155,7 +155,8 @@ export class McpServers {
 
   async #close(entry: Entry): Promise<void> {
     entry.closing.abort(new Error(`the MCP server ${entry.name} was disconnected`));
-    await entry.connecting?.then(({ client }) => client.close()).catch(() => undefined);
+    const open = [entry.connecting, ...entry.replaced];
+    await Promise.allSettled(open.map(async (connection) => (await connection)?.client.close()));
   }
 
   #fromConfig(name: string, server: McpServerConfig): McpServer {
@@ -189,6 +190,7 @@ export class McpServers {
   async #withConnection<T>(entry: Entry, work: (connection: Connection) => Promise<T>, mayRepeat = () => true): Promise<T> {
     const connecting = this.#connect(entry);
     const connection = await connecting;
+    connection.users++;
     try {
       return await work(connection);
     } catch (error) {
@@ -198,9 +200,12 @@ export class McpServers {
       if (!sessionLost || !mayRepeat()) throw error;
       if (entry.connecting === connecting) entry.connecting = null;
       delete connection.client.onclose;
-      await connection.client.close();
-      return await work(await this.#connect(entry));
+      entry.replaced.add(connection);
+    } finally {
+      connection.users--;
+      if (connection.users === 0 && entry.replaced.delete(connection)) await connection.client.close();
     }
+    return this.#withConnection(entry, work, () => false);
   }
 
   #mismatch(server: string, tool: string, schema: OutputSchema, result: unknown): string | null {
@@ -282,7 +287,7 @@ export class McpServers {
     const transport = server.open();
     if (transport instanceof StdioClientTransport && transport.stderr) this.#logStderr(name, transport.stderr as Readable);
     const client = new Client({ name: 'agentd', version: '0.1.0' });
-    const connection: Connection = { client, listing: null };
+    const connection: Connection = { client, listing: null, users: 0 };
     client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
       connection.listing = null;
     });

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { OAUTH_ERRORS } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { z } from 'zod';
 import type { Config } from '../config.js';
@@ -18,7 +19,6 @@ const STDIO_CONNECT_TIMEOUT_MS = 30_000;
 const HTTP_CONNECT_TIMEOUT_MS = 15_000;
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
 const RENEW_BEFORE_MS = 60_000;
-const ERROR_CODE = /^[a-z_]{1,40}$/;
 const MAX_ERROR_LENGTH = 500;
 const LOGIN_EXPIRED = 'the sign-in took too long; start it again';
 const LOGIN_REPLACED = 'this sign-in was replaced or cancelled';
@@ -51,9 +51,14 @@ function withHeader(init: RequestInit | undefined, name: string, value: string):
   return { ...init, headers };
 }
 
-function withTimeLimit(init: RequestInit): RequestInit {
+async function post(send: FetchLike, url: string | URL, init: RequestInit): Promise<Response> {
   const limit = AbortSignal.timeout(CALL_TIMEOUT_MS);
-  return { ...init, signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit };
+  const response = await send(url, { ...init, redirect: 'manual', signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit });
+  const target = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+  if (target === null) return response;
+  await response.body?.cancel();
+  const { origin, pathname } = new URL(target, url);
+  throw new Error(`the server moved to ${origin}${pathname}; add it again with that address`);
 }
 
 const signInOf = (name: string) => `${name} sign-in`;
@@ -174,7 +179,8 @@ export class Connectors {
     try {
       if (Date.now() > login.expiresAt) throw new Error(LOGIN_EXPIRED);
       const code = answer.get('code');
-      if (!code) throw new Error(`the server refused the sign-in: ${ERROR_CODE.exec(answer.get('error') ?? '')?.[0] ?? 'it sent no code'}`);
+      const refusal = answer.get('error') ?? '';
+      if (!code) throw new Error(`the server refused the sign-in: ${Object.hasOwn(OAUTH_ERRORS, refusal) ? refusal : 'it sent no code'}`);
       if (code.length >= MIN_SECRET_LENGTH) this.#hide(signInOf(name), [code]);
       const grant = await pending.finish(code);
       if (this.#logins.get(name) !== login) throw new Error(LOGIN_REPLACED);
@@ -290,7 +296,7 @@ export class Connectors {
     };
     const transport = new StreamableHTTPClientTransport(new URL(url), {
       fetch: (input, init) =>
-        send(input, init?.method === 'POST' ? withTimeLimit(init) : init).catch((error: unknown) => {
+        (init?.method === 'POST' ? post(send, input, init) : send(input, init)).catch((error: unknown) => {
           if (error instanceof SignInNeeded) this.#fail(live, error);
           throw error;
         }),

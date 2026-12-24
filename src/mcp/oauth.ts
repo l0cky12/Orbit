@@ -27,6 +27,7 @@ async function withoutServerText<T>(request: Promise<T>): Promise<T> {
   try {
     return await request;
   } catch (error) {
+    if (!(error instanceof Error)) throw new Error('the sign-in server sent an error that cannot be read');
     if (error instanceof OAuthError) error.message = `the sign-in server answered ${/^HTTP \d{3}(?=:)/.exec(error.message)?.[0] ?? error.errorCode}`;
     throw error;
   }

@@ -136,28 +136,48 @@ describe.concurrent('connecting', () => {
     expect(await session.results()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
   });
 
-  it('ends a request that the remote server never answers', async ({ expect }) => {
-    const timeout = AbortSignal.timeout.bind(AbortSignal);
-    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(Math.min(ms, 1_000)));
-    onTestFinished(() => spy.mockRestore());
-    const mock = await MockHttpMcp.start({ silentOn: 'tools/list' });
-    const { api } = await startInProcess(makeHome());
-    await api.call('POST', '/v1/connectors', { name: 'notes', server: { type: 'http', url: mock.url } });
-    await until('the request to arrive', () => mock.unanswered === 1);
-    expect(await settled(api, 'notes')).toMatchObject({ status: 'error', toolCount: null });
-    await until('the request to end', () => mock.unanswered === 0);
-  });
-
-  it.for([true, false])('does not repeat an approved call that the server answers with 404 (sessions: %s)', async (sessions, { expect }) => {
+  it.for([
+    [404, true],
+    [404, false],
+    [307, true],
+    [308, false],
+  ] as const)('does not repeat an approved call that the server answers with %s (sessions: %s)', async ([status, sessions], { expect }) => {
     const mock = await MockHttpMcp.start({ sessions });
     const { api } = await startInProcess(makeHome());
     await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
-    mock.callStatus = 404;
+    mock.callStatus = status;
     const session = await Session.create(api);
     await session.send(call('mcp__notes__write_note', {}));
     await session.approveAll();
     expect(mock.calls).toEqual(['write_note']);
     expect((await session.results())[0]?.status).toBe('error');
+  });
+
+  it('names the new address of a server that moved', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    const { api } = await startInProcess(makeHome());
+    const view = await add(api, { name: 'notes', server: { type: 'http', url: new URL('/moved', mock.url).href } });
+    expect(view).toMatchObject({ status: 'error', toolCount: null, error: `the server moved to ${mock.url}; add it again with that address` });
+  });
+
+  it('keeps the answer of a running call when another call finds the session lost', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    const [first, second] = [await Session.create(api), await Session.create(api)];
+    let answer = () => {};
+    mock.callGate = new Promise((resolve) => (answer = resolve));
+    await first.send(call('mcp__notes__write_note', {}));
+    const running = first.approveAll();
+    await until('the first call to arrive', () => mock.calls.length === 1);
+    mock.loseSession();
+    mock.callGate = Promise.resolve();
+    await second.send(call('mcp__notes__write_note', {}));
+    await second.approveAll();
+    answer();
+    await running;
+    expect(mock.calls).toEqual(['write_note', 'write_note']);
+    for (const session of [first, second]) expect(await session.results()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
   });
 
   it('shows an error while the network is down, and connects again with the next call', async ({ expect }) => {
@@ -280,6 +300,27 @@ describe.concurrent('connecting', () => {
     await session.approveAll();
     expect((await session.results()).at(-1)).toEqual({ status: 'ok', output: 'the note was changed' });
     expect(await settled(api, 'notes')).toMatchObject({ status: 'connected' });
+  });
+});
+
+describe('the time limit of a request', () => {
+  it('ends a request that the remote server never answers', async ({ expect }) => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const limits: AbortController[] = [];
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      if (ms !== 60_000) return timeout(ms);
+      const limit = new AbortController();
+      limits.push(limit);
+      return limit.signal;
+    });
+    onTestFinished(() => spy.mockRestore());
+    const mock = await MockHttpMcp.start({ silentOn: 'tools/list' });
+    const { api } = await startInProcess(makeHome());
+    await api.call('POST', '/v1/connectors', { name: 'notes', server: { type: 'http', url: mock.url } });
+    await until('the request to arrive', () => mock.unanswered === 1);
+    for (const limit of limits) limit.abort(new Error('the time is up'));
+    await until('the request to end', () => mock.unanswered === 0);
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'error', toolCount: null, error: expect.stringContaining('the time is up') });
   });
 });
 
@@ -696,6 +737,8 @@ describe.concurrent('secrets', () => {
   it.for([
     ['access_denied', 'access_denied'],
     [STRAY_TOKEN, 'it sent no code'],
+    ['stray_token_like_a_code', 'it sent no code'],
+    ['constructor', 'it sent no code'],
   ] as const)('shows only the error code of a refused sign-in (%s)', async ([error, shown], { expect }) => {
     const { api } = await startWithOAuth();
     const back = new URL(await callbackOf(await login(api, 'notes')));
@@ -705,7 +748,7 @@ describe.concurrent('secrets', () => {
     const page = await (await fetch(back)).text();
     const view = await settled(api, 'notes');
     expect(view.login).toMatchObject({ state: 'failed', error: `the server refused the sign-in: ${shown}` });
-    expect(JSON.stringify([page, view])).not.toContain(STRAY_TOKEN);
+    expect(JSON.stringify([page, view])).not.toMatch(/stray/);
   });
 
   it('does not show what a sign-in server sends back with an error', async ({ expect }) => {
@@ -719,7 +762,7 @@ describe.concurrent('secrets', () => {
     }
   });
 
-  it.for(['garbled', 'garbled error', 'described error'] as const)('does not quote what the server says when a renewal fails (%s)', async (refresh, { expect }) => {
+  it.for(['garbled', 'garbled error', 'described error', 'unknown error'] as const)('does not quote what the server says when a renewal fails (%s)', async (refresh, { expect }) => {
     const { mock, api } = await startWithOAuth();
     await signIn(api, 'notes');
     const session = await Session.create(api);
@@ -728,7 +771,7 @@ describe.concurrent('secrets', () => {
     await session.send(call('mcp__notes__write_note', {}));
     await session.approveAll();
     const [result] = await session.results();
-    expect(result).toEqual({ status: 'error', output: expect.stringMatching(/not JSON|HTTP 502|invalid_request/) });
+    expect(result).toEqual({ status: 'error', output: expect.stringMatching(/not JSON|HTTP 502|invalid_request|cannot be read/) });
     expect(JSON.stringify([result, await overview(api)])).not.toContain(STRAY_TOKEN.slice(0, 5));
   });
 

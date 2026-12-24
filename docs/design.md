@@ -22,6 +22,7 @@ The daemon cannot know whether an interrupted call took effect. It reports that 
 
 A remote MCP server can end its session at any time. The daemon reads the tool list again just before an approved call, so it finds a lost session before it sends the call.
 If the server answers the approved call itself with a 404, the daemon returns the error and does not send the call again.
+The daemon also does not follow a redirect from a remote server when it sends a request. It shows the new address, so that you can add the server again with it.
 
 A turn that waits for approval still waits after a restart. A decision counts once, and a second, different decision gets an error.
 
