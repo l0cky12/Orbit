@@ -2,6 +2,9 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { completionScript } from './cli-completions.js';
+import { readStatus, renderDoctor, renderStatus, runDoctor } from './cli-health.js';
+import { findLogFile, readLogLines } from './cli-logs.js';
 import { ApiClient } from './client.js';
 import { defaultHome } from './config.js';
 import type { CronJob, CronRun } from './cron.js';
@@ -28,6 +31,11 @@ const USAGE = `Usage: agentctl <command>
   memory remove <id>
   skill list | skill show <slug> | skill remove <slug>
   skill save <slug> <file>             save a SKILL.md file as a skill, or replace the skill
+  doctor [--json]                      check the setup, and print a fix for each problem
+  status [--json]                      show whether the daemon runs, and what it holds
+  logs [--follow] [--lines <n>] [--file <path>]
+                                       print the daemon log without secrets, the newest 100 lines by default
+  completion <bash|zsh|fish>           print a completion script for the shell
 
 A memory category is user_profile, world, behavior or workstream.
 Set AGENTD_HOME to use a daemon home other than ~/.agentd.
@@ -39,6 +47,12 @@ const visible = (text: string) =>
   text.replace(UNPRINTABLE, (character) => Array.from({ length: character.length }, (_, index) => `\\u${character.charCodeAt(index).toString(16).padStart(4, '0')}`).join(''));
 
 const print = (line: string) => void process.stdout.write(`${visible(line)}\n`);
+
+// A reader such as head closes the pipe once it has enough, and that is no failure.
+process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code !== 'EPIPE') throw error;
+  process.exit(0);
+});
 
 function describe(event: AgentEvent): string | null {
   switch (event.kind) {
@@ -176,10 +190,62 @@ async function run(api: ApiClient, positionals: string[], { timezone, category, 
   }
 }
 
+const OPTIONS = {
+  timezone: { type: 'string' },
+  category: { type: 'string' },
+  subject: { type: 'string' },
+  json: { type: 'boolean', default: false },
+  follow: { type: 'boolean', default: false },
+  lines: { type: 'string', default: '100' },
+  file: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+} as const;
+
+const parse = () => parseArgs({ allowPositionals: true, options: OPTIONS });
+type Values = ReturnType<typeof parse>['values'];
+type WithoutDaemon = (home: string, args: string[], values: Values) => Promise<void>;
+
+function lineCount(text: string): number {
+  if (!/^[1-9]\d*$/.test(text)) throw new Error(`--lines must be a whole number above 0, not ${JSON.stringify(text)}`);
+  return Number(text);
+}
+
+const report = (json: boolean, value: unknown, text: string) => print(json ? JSON.stringify(value, null, 2) : text);
+
+const WITHOUT_DAEMON = new Map<string, WithoutDaemon>([
+  [
+    'doctor',
+    async (home, _, { json }) => {
+      const doctor = await runDoctor(home);
+      report(json, doctor, renderDoctor(doctor));
+      process.exitCode = doctor.ok ? 0 : 1;
+    },
+  ],
+  [
+    'status',
+    async (home, _, { json }) => {
+      const status = await readStatus(home);
+      report(json, status, renderStatus(status));
+      process.exitCode = status.state === 'running' ? 0 : 1;
+    },
+  ],
+  [
+    'logs',
+    async (home, _, { follow, lines, file }) => {
+      for await (const line of readLogLines(findLogFile(home, file), { home, lines: lineCount(lines), follow })) print(line);
+    },
+  ],
+  ['completion', async (_, [shell]) => void process.stdout.write(completionScript(shell))],
+]);
+
 try {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { timezone: { type: 'string' }, category: { type: 'string' }, subject: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
+  const { values, positionals } = parse();
+  const [command = '', ...rest] = positionals;
+  const home = defaultHome();
+  const withoutDaemon = WITHOUT_DAEMON.get(command);
   if (values.help) process.stdout.write(USAGE);
-  else await run(ApiClient.fromHome(defaultHome()), positionals, values);
+  else if (withoutDaemon) await withoutDaemon(home, rest, values);
+  else await run(ApiClient.fromHome(home), positionals, values);
 } catch (error) {
   process.stderr.write(`agentctl: ${visible(errorMessage(error))}\n`);
   process.exitCode = 1;

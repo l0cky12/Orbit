@@ -98,11 +98,17 @@ export function isInside(root: string, path: string): boolean {
   return rel === '' || (rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel));
 }
 
+/** Checks config.json as agentd does when it starts, and creates nothing. */
+export function readConfigFile(home: string) {
+  const path = join(home, 'config.json');
+  return ConfigFile.parse(existsSync(path) ? readJson(path) : {});
+}
+
 export function loadConfig(home: string): Config {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   chmodSync(home, 0o700);
   const path = join(home, 'config.json');
-  const { workspace, ...file } = ConfigFile.parse(existsSync(path) ? readJson(path) : {});
+  const { workspace, ...file } = readConfigFile(home);
   const kinds = [file.provider, ...file.providers].map(({ kind }) => kind);
   const repeated = kinds.find((kind, index) => kinds.indexOf(kind) !== index);
   if (repeated) throw new Error(`${path} has more than one entry for the provider ${repeated}`);

@@ -35,6 +35,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
+- `agentctl doctor`, `agentctl status`, and `agentctl logs`, to check the setup and read the daemon log without secrets, and `agentctl completion` for bash, zsh, and fish
 
 #### Packaging
 
