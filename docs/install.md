@@ -47,7 +47,7 @@ Orbit is now in your application launcher. You can also start it with `orbit`.
 
 ## Run the AppImage
 
-1. Install [bubblewrap](https://github.com/containers/bubblewrap) with your package manager. Without it, `agentd` works but cannot run commands.
+1. Install `ca-certificates`, `fuse3` and [bubblewrap](https://github.com/containers/bubblewrap) with your package manager. Orbit does not work without the first two. Without bubblewrap, `agentd` works but cannot run commands.
 
 2. Download the `.AppImage` file from the [Releases page](https://github.com/l0cky12/grok-bot-clone/releases).
 
@@ -157,6 +157,8 @@ Do this once. The updater accepts a package only if its signature matches the pu
 4. In `src-tauri/tauri.conf.json`, replace `REPLACE_WITH_THE_UPDATER_PUBLIC_KEY` with the content of `~/.tauri/orbit.key.pub`, and commit that change. The public key is not a secret.
 
 Without `TAURI_SIGNING_PRIVATE_KEY`, the workflow still builds the packages and warns that it skipped signing. It then writes `latest.unsigned.json`, which shows the layout of the manifest with empty signatures. Do not publish that file. If the public key does not match the private key, the workflow fails.
+
+To build a package on your own computer without the key, add `--no-sign` to `tauri build`.
 
 ### Release a version
 
