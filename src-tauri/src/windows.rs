@@ -18,7 +18,7 @@ pub fn builder<'a, R: Runtime>(
     }
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()))
         .on_navigation(|url| {
-            let own = url.scheme() == "tauri";
+            let own = matches!(url.scheme(), "tauri" | "blob");
             if !own {
                 open_in_browser(url);
             }
