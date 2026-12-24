@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { activityOf, matching, runsToRead, type ApprovalOutcome, type Entry, type Shown } from "../../core/activity";
+import { activityOf, gapIn, matching, runsToRead, type ApprovalOutcome, type Entry, type Shown } from "../../core/activity";
 import { clock, timeLabel } from "../../core/text";
 import type { Bot } from "../../core/types";
 import { native, useWorld, view } from "../../ui/session";
@@ -25,6 +25,14 @@ const OUTCOMES: readonly { readonly label: string; readonly outcome: ApprovalOut
   { label: "Stopped", outcome: "stopped" },
   { label: "Waiting", outcome: "waiting" },
 ];
+
+const GAPS = {
+  loading: { empty: "Loading activity", filtered: "Looking through older activity" },
+  offline: {
+    empty: "Orbit is not connected, so it can't show this activity yet.",
+    filtered: "Orbit is not connected, so some activity is missing",
+  },
+};
 
 function Row({ bot, entry }: { bot: Bot; entry: Entry }) {
   const { icon, title, outcome } = describe(entry);
@@ -121,12 +129,12 @@ export function ActivityLog({ bot }: { bot: Bot }) {
     clearSearch();
   };
 
+  const sources = shown.kind === "run" ? [] : [bot, ...unread];
+  const gap = sources.map(({ id }) => gapIn(world.conversations[id])).find((each) => each !== null);
   const isFiltered = shown.kind !== "all" || query.trim() !== "";
-  const summary = unread.length > 0
-    ? "Looking through older runs"
-    : rows.length === 0
-      ? "Nothing matches these filters"
-      : `Showing ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`;
+  const found = rows.length === 0
+    ? "Nothing matches these filters"
+    : `Showing ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`;
 
   return (
     <Section id="activity-log" data-key="activity-log" title="Activity log">
@@ -148,7 +156,7 @@ export function ActivityLog({ bot }: { bot: Bot }) {
           </label>
           <Chips shown={shown} onShow={show} />
           <div className="log-summary">
-            <p role="status">{isFiltered && summary}</p>
+            <p role="status">{isFiltered && (gap ? GAPS[gap].filtered : found)}</p>
             {isFiltered && (
               <button data-action="activity-clear" onClick={clearAll}>
                 Clear filters
@@ -171,7 +179,9 @@ export function ActivityLog({ bot }: { bot: Bot }) {
           )}
         </>
       ) : (
-        <p className="log-none">No activity yet. Routine runs, tool calls and approvals will show here.</p>
+        <p className="log-none">
+          {gap ? GAPS[gap].empty : "No activity yet. Routine runs, tool calls and approvals will show here."}
+        </p>
       )}
     </Section>
   );

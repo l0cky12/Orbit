@@ -1,3 +1,4 @@
+import { OFFLINE_NOTE } from "../core/activity";
 import { createMock, freshBot, withNewBot, type Mock, type SavedCopy } from "../core/mock";
 import { isActive } from "../core/routines";
 import { sample } from "../core/sample";
@@ -348,7 +349,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       const label = state.state === "unavailable" ? `Orbit is not connected. ${state.reason}` : null;
       const shown = offline?.phase === "ready" ? offline.items[0] : undefined;
       if (label === (shown?.kind === "note" ? shown.label : null)) return;
-      offline = label === null ? null : { phase: "ready", items: [{ id: "offline", kind: "note", label }] };
+      offline = label === null ? null : { phase: "ready", items: [{ id: OFFLINE_NOTE, kind: "note", label }] };
       publish();
     },
     adopt({ bots, apps }) {

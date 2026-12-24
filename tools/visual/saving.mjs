@@ -1457,7 +1457,7 @@ check("the Activity log filters by kind and by approval outcome", async (t) => {
     await t.click(kindChip(kind));
     await pressed(t, kindChip(kind));
     equal(await pressedChips(t), [kind], "the pressed chips");
-    equal([...new Set((await logRows(t)).map(([entry]) => entry))].filter((entry) => entry !== kind), [], `other entries under ${kind}`);
+    equal([...new Set((await logRows(t)).map(([entry]) => entry))], [kind], `the entries under ${kind}`);
   }
   for (const [outcome, label] of [["waiting", "Waiting for your approval"], ["denied", "Denied"]]) {
     await t.click(outcomeChip(outcome));
@@ -1598,6 +1598,28 @@ check("the skill picker says when skills load, cannot be read or are missing", a
   })()`), true, "the marked row in view");
 });
 
+/** Runs after standInShell. The check says whether agentd answers. */
+function agentdSwitch() {
+  const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
+  const callbacks = new Map();
+  let changed;
+  let agentd = { state: "connected", url: "http://127.0.0.1" };
+  globalThis.setAgentd = (next) => {
+    agentd = next;
+    callbacks.get(changed)({ event: "desktop-changed", id: 1, payload: null });
+  };
+  globalThis.__TAURI_INTERNALS__.transformCallback = (run) => {
+    const id = transformCallback(run);
+    callbacks.set(id, run);
+    return id;
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "plugin:event|listen" && args.event === "desktop-changed") changed = args.handler;
+    const answer = await invoke(command, args);
+    return command === "desktop_status" ? { ...answer, agentd } : answer;
+  };
+}
+
 /** Runs after standInShell. Pip has 14 finished runs of one routine, and only the oldest one asked for an approval. A run is read when the check answers it. */
 function longHistory() {
   const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
@@ -1646,10 +1668,10 @@ check("a filter on the desktop reads older runs before it says that nothing matc
   await t.see('.log-summary [role="status"]', "Showing 6 entries");
   await t.click(kindChip("approval"));
   await t.click(outcomeChip("allowed"));
-  equal([await logStatus(t), await t.evaluate("runReads.length")], ["Looking through older runs", 6], "the log while runs are read");
+  equal([await logStatus(t), await t.evaluate("runReads.length")], ["Looking through older activity", 6], "the log while runs are read");
   await t.evaluate("answerRuns()");
   await t.until("runReads.length === 12");
-  equal(await logStatus(t), "Looking through older runs", "the status while older runs are left");
+  equal(await logStatus(t), "Looking through older activity", "the status while older runs are left");
   await t.evaluate("answerRuns()");
   await t.until("runReads.length === 14");
   await t.evaluate("answerRuns()");
@@ -1657,6 +1679,27 @@ check("a filter on the desktop reads older runs before it says that nothing matc
   equal(await logRows(t), [["approval", "Allowed"]], "the approval in the oldest run");
   await t.click(outcomeChip("denied"));
   await t.see('.log-summary [role="status"]', "Nothing matches these filters");
+});
+
+check("the Activity log says when it cannot read activity", async (t) => {
+  const away = { state: "unavailable", reason: "agentd stopped." };
+  await beforeLoad(t, `(${standInShell})(); (${agentdSwitch})(); (${longHistory})();`);
+  await t.open(t.url);
+  await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.see(".log-none", "No activity yet");
+  await t.evaluate(`setAgentd(${js(away)})`);
+  await t.see(".log-none", "Orbit is not connected");
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  await t.click(kindChip("approval"));
+  await t.see('.log-summary [role="status"]', "Orbit is not connected, so some activity is missing");
+  await t.click(kindChip("run"));
+  await t.see('.log-summary [role="status"]', "Showing 6 entries");
+  await t.click(kindChip("approval"));
+  await t.evaluate(`setAgentd({ state: "connected", url: "http://127.0.0.1" })`);
+  await t.see('.log-summary [role="status"]', "Looking through older activity");
 });
 
 check("the picker fits every Quick Chat window and its choice goes with the message", async (t) => {

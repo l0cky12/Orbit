@@ -4,7 +4,7 @@ import { load } from "./vite.mjs";
 
 const { createNative } = await load("/src/native/core.ts");
 const { createMock } = await load("/src/core/mock.ts");
-const { activityOf, matching, runsToRead } = await load("/src/core/activity.ts");
+const { activityOf, gapIn, matching, runsToRead } = await load("/src/core/activity.ts");
 const { textOf } = await load("/src/components/details/activity-text.ts");
 
 const time = (minute) => `2026-12-01T09:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -158,9 +158,25 @@ test("the runs that are read hold every one of the newest entries", () => {
   const newest = activityOf(bot, world).slice(0, 3);
   assert.deepEqual(newest.map(({ source }) => source), ["long", "b4", "b3"]);
   const read = (conversations, after) => runsToRead(bot, { runs, conversations }, after).map(({ id }) => id);
-  assert.deepEqual(read({}, 2), ["b4", "b3", "b2", "long"], "a run that started before the time can still hold a later entry");
-  assert.deepEqual(read(world.conversations, 2), ["b4", "b3", "b2"], "a run that was read is not read again");
+  assert.deepEqual(read({}, 2.5), ["b4", "b3", "b2", "long"], "a run that started before the time can still hold a later entry");
+  assert.deepEqual(read(world.conversations, 2.5), ["b4", "b3", "b2"], "a run that was read is not read again");
+  assert.deepEqual(read(world.conversations, 2), ["b4", "b3", "b2", "b1"], "an entry can have the very time that the next run starts");
   assert.deepEqual(read(world.conversations), ["b4", "b3", "b2", "b1"], "with too few entries every run counts");
+});
+
+test("a run that could not be read while agentd was away is still unread", async () => {
+  const { core, bot, inRun } = await openNative();
+  const unread = () => {
+    const world = core.snapshot();
+    return [gapIn(world.conversations.s1), runsToRead(world.bots.find(({ id }) => id === bot), world).length];
+  };
+  assert.deepEqual(unread(), [null, 0]);
+  core.setAgentd({ state: "unavailable", reason: "agentd stopped." });
+  assert.deepEqual(unread(), ["offline", 1]);
+  core.setAgentd({ state: "connected", url: "http://127.0.0.1" });
+  inRun(...asks);
+  core.setAgentd({ state: "unavailable", reason: "agentd stopped." });
+  assert.deepEqual(unread(), [null, 0], "what was read stays read");
 });
 
 const approval = (state, title = `Send the ${state} note?`) => ({ id: state, kind: "approval", app: "Files", icon: "page", state, title, body: "", detail: "", rule: "" });
