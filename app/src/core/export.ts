@@ -1,4 +1,4 @@
-import { approvalOutcome } from "./text";
+import { approvalOutcome, OFFLINE_ID } from "./text";
 import type { ApprovalItem, DraftItem, Item, QuestionItem, Sender, Step, TimeItem, ToolItem, World } from "./types";
 
 const MAX_NAME = 60;
@@ -36,16 +36,24 @@ const blocks = (...parts: readonly (string | false | undefined)[]) => parts.filt
 
 const checkbox = (checked: boolean, text: string) => `- [${checked ? "x" : " "}] ${text}`;
 
-function dateLabel({ label, at }: TimeItem): string {
+export function dateLabel({ label, at }: TimeItem): string {
   if (at === undefined) return label;
   return `${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}, ${label}`;
 }
 
+export const QUESTION_OUTCOMES = { open: "Not answered yet", answered: "Answered", skipped: "Skipped" } satisfies Record<QuestionItem["state"], string>;
+
+export const DRAFT_OUTCOMES = {
+  open: "Not sent", editing: "Not sent", sent: "Sent", discarded: "Discarded",
+} satisfies Record<DraftItem["state"], string>;
+
+export const approvalStatus = (item: ApprovalItem): string =>
+  approvalOutcome(item) ?? (item.state === "processing" ? "Being processed" : "Waiting for an answer");
+
 function questionBody({ subtitle, options, state, answer = [], otherText }: QuestionItem): string {
   const list = options.map((option, i) => checkbox(answer.includes(i), escaped(option)));
   if (otherText?.trim()) list.push(checkbox(true, `Something else: ${escaped(otherText)}`));
-  const outcome = { open: "Not answered yet", answered: "Answered", skipped: "Skipped" }[state];
-  return blocks(subtitle && escaped(subtitle), list.join("\n"), outcome);
+  return blocks(subtitle && escaped(subtitle), list.join("\n"), QUESTION_OUTCOMES[state]);
 }
 
 function stepLine({ label, detail, done = false }: Step): string {
@@ -53,16 +61,13 @@ function stepLine({ label, detail, done = false }: Step): string {
   return blocks(checkbox(done, detail ? escaped(detail) : "Output"), fenced(label).replace(/^(?=.)/gm, "  "));
 }
 
-const progress = ({ state, took }: ToolItem) => (state === "running" ? "running" : took ?? "done");
+export const progress = ({ state, took }: ToolItem) => (state === "running" ? "running" : took ?? "done");
 
-function approvalBody(item: ApprovalItem): string {
-  const pending = item.state === "processing" ? "Being processed" : "Waiting for an answer";
-  return blocks(item.body && escaped(item.body), item.detail && fenced(item.detail), escaped(approvalOutcome(item) ?? pending));
-}
+const approvalBody = (item: ApprovalItem): string =>
+  blocks(item.body && escaped(item.body), item.detail && fenced(item.detail), escaped(approvalStatus(item)));
 
 function draftBody({ lead, leadValue, body, state }: DraftItem): string {
-  const outcome = { open: "Not sent", editing: "Not sent", sent: "Sent", discarded: "Discarded" }[state];
-  return blocks(leadValue && escaped(lead ? `${lead}: ${leadValue}` : leadValue), fenced(body), outcome);
+  return blocks(leadValue && escaped(lead ? `${lead}: ${leadValue}` : leadValue), fenced(body), DRAFT_OUTCOMES[state]);
 }
 
 function itemMarkdown(item: Item, botName: string, nameOf: (botId: string) => string | undefined): string {
@@ -107,10 +112,14 @@ function itemMarkdown(item: Item, botName: string, nameOf: (botId: string) => st
   }
 }
 
-function safeName(name: string): string {
+export function safeName(name: string): string {
   const words = name.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) ?? ["conversation"];
   return [...words.join("-")].slice(0, MAX_NAME).join("").replace(/-$/, "");
 }
+
+export const CONVERSATION_FORMAT = "orbit-conversation";
+export const WORKSPACE_FORMAT = "orbit-workspace";
+export const EXPORT_VERSION = 1;
 
 export type ExportFormat = "md" | "json";
 
@@ -128,10 +137,31 @@ export function exportConversation(world: World, botId: string, format: ExportFo
   const { items } = conversation;
   const fileName = `orbit-${safeName(name)}.${format}`;
   if (format === "json") {
-    const saved = { format: "orbit-conversation", version: 1, exportedAt: now.toISOString(), bot: { id, name }, items };
+    const saved = { format: CONVERSATION_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), bot: { id, name }, items };
     return { name: fileName, type: "application/json", text: `${JSON.stringify(saved, null, 2)}\n` };
   }
   const nameOf = (author: string) => world.bots.find((other) => other.id === author)?.name;
   const parts = [`# ${escaped(name)}`, ...items.map((item) => itemMarkdown(item, name, nameOf))];
   return { name: fileName, type: "text/markdown", text: `${parts.join("\n\n")}\n` };
+}
+
+/** Null while the conversation loads, and while a note about agentd stands in for it. */
+export function loadedItems({ conversations }: World, botId: string): readonly Item[] | null {
+  const conversation = conversations[botId];
+  if (conversation?.phase !== "ready" || conversation.items[0]?.id === OFFLINE_ID) return null;
+  return conversation.items;
+}
+
+export function exportWorkspace(world: World, now = new Date()): ExportFile | null {
+  const conversations = world.bots.flatMap(({ id, name }) => {
+    const items = loadedItems(world, id);
+    return items ? [{ bot: { id, name }, items }] : [];
+  });
+  if (!conversations.length) return null;
+  const saved = { format: WORKSPACE_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), conversations };
+  return {
+    name: `orbit-backup-${saved.exportedAt.slice(0, 10)}.json`,
+    type: "application/json",
+    text: `${JSON.stringify(saved, null, 2)}\n`,
+  };
 }

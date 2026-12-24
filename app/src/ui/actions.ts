@@ -1,4 +1,5 @@
 import { flushSync } from "react-dom";
+import type { ExportFile } from "../core/export";
 import type { Look } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
 import { shell, troubleOf } from "../native/bridge";
@@ -89,6 +90,16 @@ export function endVoiceChat() {
   const bot = currentBot();
   view.set({ voiceChat: false });
   if (bot) core.endVoiceChat(bot.id);
+}
+
+export function saveFile({ name, type, text }: ExportFile) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  toast(`Downloading ${name}`);
 }
 
 const NO_CLIPBOARD = "The clipboard isn't available here";
