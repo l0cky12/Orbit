@@ -1,0 +1,150 @@
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
+import { delimiter, join } from 'node:path';
+import { afterEach, describe, it, vi } from 'vitest';
+import { runCommand, sandboxProblem, type Command } from '../src/process.js';
+import { LIMITED_SCOPE, sandboxOptions } from '../src/sandbox.js';
+import { makeHome, onFileFinished, type Home } from './helpers.js';
+
+const PATH = '/usr/bin:/bin';
+/* Node 20 pads a shorter abstract socket name with null characters. */
+const ABSTRACT_NAME_LENGTH = 107;
+
+function hasUserSession(): boolean {
+  try {
+    const [file = '', ...args] = LIMITED_SCOPE;
+    execFileSync(file, [...args, 'true'], { stdio: 'ignore', timeout: 5_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function run(home: Home, program: string, args: string[], more: Partial<Command> = {}) {
+  mkdirSync(home.workspace, { recursive: true });
+  const { outcome, stdout, stderr } = await runCommand({
+    ...{ program, args, home: home.path, workspace: home.workspace, cwd: home.workspace, env: { PATH } },
+    ...{ timeoutMs: 20_000, captureBytes: 4_000_000, signal: new AbortController().signal },
+    ...more,
+  });
+  return { outcome, stdout: stdout.bytes.toString(), stderr: stderr.bytes.toString() };
+}
+
+function stubSystemdRun(home: Home, script: string) {
+  const folder = join(home.path, 'stubs');
+  mkdirSync(folder);
+  writeFileSync(join(folder, 'systemd-run'), `#!/bin/sh\n${script}\n`);
+  chmodSync(join(folder, 'systemd-run'), 0o755);
+  vi.stubEnv('PATH', `${folder}${delimiter}${process.env.PATH ?? PATH}`);
+}
+
+afterEach(() => void vi.unstubAllEnvs());
+
+const succeeded = { kind: 'exited', code: 0 };
+
+describe('the network of a command', () => {
+  const socketName = `orbit-network-${process.pid}-`.padEnd(ABSTRACT_NAME_LENGTH, 'x');
+  const reachAbstract = `import socket; s = socket.socket(socket.AF_UNIX); s.connect("\\0${socketName}"); print(s.recv(99).decode())`;
+  const interfaces = (devices: string) => devices.split('\n').slice(2).flatMap((line) => line.split(':')[0]?.trim() || []);
+
+  async function hostServices(): Promise<{ port: number }> {
+    const [tcp, abstract] = [0, 1].map(() => createServer((socket) => socket.end('reached the host')));
+    if (!tcp || !abstract) throw new Error('no servers');
+    tcp.listen(0, '127.0.0.1');
+    abstract.listen(`\0${socketName}`);
+    await Promise.all([once(tcp, 'listening'), once(abstract, 'listening')]);
+    onFileFinished(async () => [tcp, abstract].forEach((server) => server.close()));
+    return { port: (tcp.address() as AddressInfo).port };
+  }
+
+  it('is off unless the caller asks for it', async ({ expect }) => {
+    const home = makeHome();
+    const { port } = await hostServices();
+    const reachLoopback = `exec 3<>/dev/tcp/127.0.0.1/${port}; cat <&3`;
+
+    expect(interfaces((await run(home, 'cat', ['/proc/net/dev'])).stdout)).toEqual(['lo']);
+    expect((await run(home, 'bash', ['-c', reachLoopback])).stderr).toContain('Connection refused');
+    expect((await run(home, 'python3', ['-c', reachAbstract])).stderr).toContain('ConnectionRefusedError');
+
+    const network = { network: true };
+    expect(interfaces((await run(home, 'cat', ['/proc/net/dev'], network)).stdout)).toEqual(interfaces(readFileSync('/proc/net/dev', 'utf8')));
+    expect(await run(home, 'bash', ['-c', reachLoopback], network)).toMatchObject({ outcome: succeeded, stdout: 'reached the host' });
+    expect(await run(home, 'python3', ['-c', reachAbstract], network)).toMatchObject({ outcome: succeeded, stdout: 'reached the host\n' });
+  });
+
+  it('changes nothing else in the options', ({ expect }) => {
+    const sandbox = { home: '/h', workspace: '/h/w', cwd: '/h/w', env: {} };
+    const optionsOf = (network?: boolean) => sandboxOptions({ ...sandbox, ...(network === undefined ? {} : { network }) }).split('\0');
+    expect(optionsOf()).toEqual(optionsOf(false));
+    expect(optionsOf(false).filter((option) => option !== '--unshare-net')).toEqual(optionsOf(true));
+    expect(optionsOf()).toContain('--unshare-net');
+  });
+});
+
+describe('the arguments of a command', () => {
+  it('arrive unchanged', async ({ expect }) => {
+    const args = ['', ' ', "it's", '"', '\\', '\\0', '$HOME `id` $(id)', '*', '-n', 'a\nb\r\n', '\u0001\u0081\u0088 \u20ac \u{1f600}', "'\\''", '</dev/null', '#', ';'];
+    const { outcome, stdout } = await run(makeHome(), 'printf', ['%s\\0', ...args]);
+    expect(outcome).toEqual(succeeded);
+    expect(stdout.split('\0').slice(0, -1)).toEqual(args);
+  });
+
+  it('can be many and long', async ({ expect }) => {
+    const args = [...Array.from({ length: 9_000 }, () => 'x'.repeat(100)), 'y'.repeat(130_000)];
+    const { outcome, stdout } = await run(makeHome(), 'printf', ['%s', ...args]);
+    expect(outcome).toEqual(succeeded);
+    expect(stdout).toBe(args.join(''));
+  });
+
+  it('cannot contain a null character', async ({ expect }) => {
+    await expect(run(makeHome(), 'echo', ['a\0b'])).rejects.toThrow('the program or an argument contains a null character');
+  });
+
+  it('leave the input of the program empty', async ({ expect }) => {
+    expect(await run(makeHome(), 'cat', [])).toEqual({ outcome: succeeded, stdout: '', stderr: '' });
+  });
+});
+
+describe('the limits of a command', () => {
+  it.runIf(hasUserSession())('come from a systemd scope', async ({ expect }) => {
+    const home = makeHome();
+    const running = run(home, 'sh', ['-c', 'cat /proc/self/cgroup > cgroup; touch started; until [ -e go ]; do sleep 0.05; done']);
+    await vi.waitUntil(() => existsSync(home.file('started')), { timeout: 10_000 });
+    const scope = /\/(run-[^/\n]+\.scope)$/m.exec(home.read('cgroup') ?? '')?.[1] ?? '';
+    const properties = execFileSync('systemctl', ['--user', 'show', scope, '-p', 'MemoryMax,MemorySwapMax,TasksMax,Description']).toString();
+    writeFileSync(home.file('go'), '');
+    expect((await running).outcome).toEqual(succeeded);
+    expect(properties).toMatch(/^MemoryMax=\d+$/m);
+    expect(properties).toMatch(/^MemorySwapMax=0$/m);
+    expect(properties).toMatch(/^TasksMax=1024$/m);
+    expect(properties).not.toContain('started');
+  });
+
+  it('are asked of systemd-run, which starts the same sandbox', async ({ expect }) => {
+    const home = makeHome();
+    const log = join(home.path, 'systemd-run.log');
+    stubSystemdRun(home, `echo "$*" >> '${log}'\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"`);
+    expect(await run(home, 'echo', ['an-argument'])).toEqual({ outcome: succeeded, stdout: 'an-argument\n', stderr: '' });
+    const limits = '--user --scope --quiet --collect --property MemoryMax=50% --property MemorySwapMax=0 --property TasksMax=1024 --';
+    expect(readFileSync(log, 'utf8')).toBe(`${limits} true\n${limits} bwrap --args 3 -- /bin/sh\n`);
+  });
+
+  it.for([
+    ['systemd-run fails', (home: Home) => stubSystemdRun(home, 'echo "Failed to connect to bus" >&2; exit 1')],
+    ['there is no user session', () => ['XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'].forEach((name) => vi.stubEnv(name, undefined))],
+  ] as const)('are left out when %s', async ([, breakSystemd], { expect }) => {
+    const home = makeHome();
+    breakSystemd(home);
+    expect(await run(home, 'sh', ['-c', 'ls -A ..; cat /proc/net/dev | grep -c :'])).toEqual({ outcome: succeeded, stdout: 'workspace\n1\n', stderr: '' });
+    expect(await sandboxProblem(home.path, home.workspace)).toBeNull();
+  });
+
+  it('do not hide that bubblewrap is missing', async ({ expect }) => {
+    const home = makeHome();
+    mkdirSync(home.workspace);
+    vi.stubEnv('PATH', '/nonexistent');
+    expect(await sandboxProblem(home.path, home.workspace)).toContain('ENOENT');
+  });
+});

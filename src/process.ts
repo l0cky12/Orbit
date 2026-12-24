@@ -2,10 +2,11 @@ import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Readable, Writable } from 'node:stream';
 import { errorMessage } from './logger.js';
-import { sandboxOptions, type Sandbox } from './sandbox.js';
+import { LIMITED_SCOPE, programScript, sandboxOptions, type Sandbox } from './sandbox.js';
 
 const MARKER = 'AGENTD_OWNER';
 const PIPE_GRACE_MS = 1_000;
+const SCOPE_PROBE_MS = 5_000;
 
 export const ownerEnv = (home: string, owner: string) => ({ [MARKER]: `${home}:${owner}` });
 
@@ -64,6 +65,7 @@ type ProcessSpec = Limits & {
   env: Record<string, string | undefined>;
   inputFd: 0 | 3;
   feed(input: Writable): void;
+  script?: string;
   onOutput?: (chunk: Buffer) => void;
 };
 
@@ -80,15 +82,31 @@ function capture(stream: Readable, limit: number): () => Captured {
   return () => ({ bytes: Buffer.concat(chunks), truncated });
 }
 
+async function canLimit(env: ProcessSpec['env'], signal: AbortSignal): Promise<boolean> {
+  const [file = '', ...args] = [...LIMITED_SCOPE, 'true'];
+  try {
+    const { outcome } = await runProcess({ file, args, cwd: '/', env, inputFd: 0, feed: (input) => void input.end(), timeoutMs: SCOPE_PROBE_MS, captureBytes: 0, signal });
+    return outcome.kind === 'exited' && outcome.code === 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function runCommand(command: Command): Promise<CommandResult> {
   const options = sandboxOptions(command);
+  const script = programScript(command.program, command.args);
+  const { PATH, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS } = process.env;
+  const env = { PATH, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS, ...ownerEnv(command.home, 'command') };
+  const sandbox = ['bwrap', '--args', '3', '--', '/bin/sh'];
+  const [file = '', ...args] = (await canLimit(env, command.signal)) ? [...LIMITED_SCOPE, ...sandbox] : sandbox;
   return runProcess({
-    file: 'bwrap',
-    args: ['--args', '3', '--', command.program, ...command.args],
+    file,
+    args,
     cwd: '/',
-    env: { PATH: process.env.PATH, ...ownerEnv(command.home, 'command') },
+    env,
     inputFd: 3,
     feed: (input) => void input.end(options),
+    script,
     timeoutMs: command.timeoutMs,
     captureBytes: command.captureBytes,
     signal: command.signal,
@@ -101,11 +119,15 @@ export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
       cwd: spec.cwd,
       env: spec.env,
       detached: true,
-      stdio: spec.inputFd === 0 ? ['pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe', 'pipe'],
+      stdio: spec.inputFd === 0 ? ['pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe', 'pipe'],
     });
     const [outputPipe, errorPipe, inputPipe] = [child.stdio[1], child.stdio[2], child.stdio[spec.inputFd]] as [Readable, Readable, Writable];
     inputPipe.on('error', () => {});
     spec.feed(inputPipe);
+    if (spec.script !== undefined) {
+      child.stdin?.on('error', () => {});
+      child.stdin?.end(spec.script);
+    }
     const stdout = capture(outputPipe, spec.captureBytes);
     const stderr = capture(errorPipe, spec.captureBytes);
     if (spec.onOutput) for (const pipe of [outputPipe, errorPipe]) pipe.on('data', spec.onOutput);
