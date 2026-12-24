@@ -23,7 +23,7 @@ import { makeHome, processesNaming, root, Session, spawnDaemon, until, type Home
 type Program = 'claude' | 'codex';
 type Reply = { answer?: { text: string; tool_calls: { name: string; input: string }[] }; error?: string; stderr?: string; ownTool?: string; reconnects?: boolean; refused?: boolean; crash?: boolean; hang?: boolean };
 type Script = { signedIn?: boolean; catalogue?: boolean; replies?: Reply[]; login?: 'completes' | 'fails' };
-type RecordedCall = { args: string[]; env: Record<string, string>; prompt: string; instructions: string };
+type RecordedCall = { args: string[]; env: Record<string, string>; prompt: string; image?: string; instructions: string };
 type Overview = { configured: Selection; cli: (CliStatus & { login: LoginView | null })[] };
 
 const TOKEN = 'sk-stub-token-1234567890';
@@ -150,6 +150,25 @@ describe.concurrent('a turn on a CLI subscription', () => {
     expect(await daemon.api.stopTurn(session.id)).toBe('stopped');
     await until('the CLI to be gone', () => stubs.running().length === 0);
     expect((await session.settled()).lastTurn).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('shows a screenshot to Claude Code on its input, and to Codex in a file that is gone afterwards', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { claude: { replies: [says('a cat')] }, codex: { replies: [says('a cat')] } });
+    const runner = new CliRunner(home.path, [stubs.directory, ...(process.env.PATH ?? '').split(':')]);
+    const data = Buffer.from('pixels').toString('base64');
+    const asked: ModelRequest = { ...request, allowTools: false, messages: [{ role: 'user', content: [{ type: 'image', mediaType: 'image/png', data }, { type: 'text', text: 'What is this?' }] }] };
+    for (const tool of [claudeCli, codexCli]) {
+      expect((await new CliProvider(tool, runner, {}).complete(asked, new AbortController().signal)).content).toEqual([{ type: 'text', text: 'a cat' }]);
+    }
+    const [claude, codex] = [stubs.recorded('claude')[0], stubs.recorded('codex')[0]];
+    expect(claude?.args).toEqual(expect.arrayContaining(['--input-format', 'stream-json', '--verbose']));
+    expect(JSON.parse(claude?.prompt ?? '')).toEqual({
+      type: 'user',
+      message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data } }, { type: 'text', text: '{"role":"user","text":"What is this?"}\n' }] },
+    });
+    expect(codex).toMatchObject({ image: data, prompt: '{"role":"user","text":"What is this?"}\n' });
+    expect(readdirSync(join(home.path, 'cli'))).toEqual([]);
   });
 
   it('says how to fix a missing program', async ({ expect }) => {

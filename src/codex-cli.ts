@@ -60,11 +60,12 @@ export const codexCli: CliTool = {
       defaultEffort: publicEffort(model.default_reasoning_level) ?? null,
     }));
   },
-  turnArgs: ({ instructionsFile, schemaFile, model, effort }) => [
+  turnArgs: ({ instructionsFile, schemaFile, imageFile, model, effort }) => [
     ...['exec', '--json', '--output-schema', schemaFile, '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--color', 'never'],
     ...[...SETTINGS, `model_instructions_file=${JSON.stringify(instructionsFile)}`].flatMap((setting) => ['-c', setting]),
     ...(model === undefined ? [] : ['-m', model]),
     ...(effort === undefined ? [] : ['-c', `model_reasoning_effort="${effort}"`]),
+    ...(imageFile === undefined ? [] : [`--image=${imageFile}`]),
     '-',
   ],
   readTurn(stdout) {

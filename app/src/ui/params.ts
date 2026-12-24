@@ -7,6 +7,7 @@ export const params = {
   layout: query.get("layout"),
   bot: query.get("bot"),
   quick: query.get("quick"),
+  point: query.get("point"),
   frozen: query.has("freeze"),
   demo: query.has("demo"),
   onboarding: query.has("onboarding"),

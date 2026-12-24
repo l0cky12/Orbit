@@ -17,6 +17,7 @@ use tokio::{
 use crate::desktop::{Action, Desktop};
 
 const ID: &str = "quick-chat";
+const POINT_AND_CHAT_ID: &str = "point-and-chat";
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -86,6 +87,14 @@ async fn hold(
     })
 }
 
+fn action_of(id: &str) -> Option<Action> {
+    match id {
+        ID => Some(Action::ToggleQuickChat),
+        POINT_AND_CHAT_ID => Some(Action::TogglePointAndChat),
+        _ => None,
+    }
+}
+
 async fn listen(
     portal: &GlobalShortcuts,
     switched_off: impl Future<Output = ()>,
@@ -96,8 +105,11 @@ async fn listen(
     let kept = async {
         let mut presses = portal.receive_activated().await?;
         let mut changes = portal.receive_shortcuts_changed().await?;
-        let wanted = NewShortcut::new(ID, "Open Quick Chat").preferred_trigger("LOGO+space");
-        let bound = portal.bind_shortcuts(&session, &[wanted], None, Default::default()).await?.response()?;
+        let wanted = [
+            NewShortcut::new(ID, "Open Quick Chat").preferred_trigger("LOGO+space"),
+            NewShortcut::new(POINT_AND_CHAT_ID, "Ask about the screen").preferred_trigger("LOGO+SHIFT+space"),
+        ];
+        let bound = portal.bind_shortcuts(&session, &wanted, None, Default::default()).await?.response()?;
         let publish = |trigger: Option<&str>| {
             state.send_replace(Shortcut::Bound { trigger: trigger.unwrap_or_default().to_owned() });
         };
@@ -105,8 +117,8 @@ async fn listen(
         loop {
             tokio::select! {
                 Some(press) = presses.next() => {
-                    if press.shortcut_id() == ID {
-                        let _ = actions.send(Action::ToggleQuickChat);
+                    if let Some(action) = action_of(press.shortcut_id()) {
+                        let _ = actions.send(action);
                     }
                 }
                 Some(change) = changes.next() => {

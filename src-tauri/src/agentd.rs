@@ -376,7 +376,13 @@ impl Client {
         self.call_within(ANSWER_WITHIN, method, path, body).await
     }
 
-    async fn call_within(&self, limit: Duration, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, ApiError> {
+    pub(crate) async fn call_within(
+        &self,
+        limit: Duration,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, ApiError> {
         let mut request = self.request(method, path)?.timeout(limit);
         if let Some(body) = body {
             request = request.json(&body);

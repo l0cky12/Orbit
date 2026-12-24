@@ -31,6 +31,13 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Long conversations are summarized | `compactAtTokens` | `npx vitest run test/daemon.test.ts -t "summarizes a long conversation and drops the old messages from later requests"` |
 | A turn has a limit on model calls | `maxModelCallsPerTurn` | `npx vitest run test/daemon.test.ts -t "ends a turn that never stops calling tools"` |
 
+### Point & Chat
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Ask a question about a screenshot | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts` |
+| Neither the screenshot nor the question is stored | `POST /v1/point-and-chat` | `npx vitest run test/point-and-chat.test.ts -t "shows the model the screen, and stores neither the screen nor the question"` |
+
 ### Approvals and stop
 
 | Feature | Reached through | Check |
@@ -183,6 +190,16 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
 | Voice chat | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
 | Read a message aloud | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"` |
+
+### Point & Chat
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Ask about the screen and see drawings on it | Super Shift Space, tray menu, `orbit --point-and-chat` | `node tools/visual/saving.mjs "a question about the screen is answered with drawings on it"` |
+| Turn a 3D model | Drag or arrow keys on its card | `node tools/visual/saving.mjs "a 3D model turns with the mouse and the arrow keys"` |
+| Clear the drawings | Clear | `node tools/visual/saving.mjs "Clear removes the drawings and keeps the screen"` |
+| Dismiss Point & Chat | Escape | `node tools/visual/saving.mjs "Escape dismisses Point & Chat at once, also while it answers"` |
+| Type when there is no voice input | Microphone button | `node tools/visual/saving.mjs "Point & Chat asks for typing when there is no voice input"` |
 
 ### Bots and sidebar
 
