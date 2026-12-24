@@ -48,6 +48,7 @@ const COMMANDS: &[&str] = &[
     "save_provider_key",
     "save_skill",
     "send_message",
+    "set_open_at_login",
     "show_point_and_chat",
     "show_quick_chat",
     "start_connector_login",

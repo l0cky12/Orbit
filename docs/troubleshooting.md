@@ -8,6 +8,7 @@ Find your problem in this list:
 - [Restore the database from a backup](#restore-the-database-from-a-backup)
 - [Text looks soft on a scaled monitor](#text-looks-soft-on-a-scaled-monitor)
 - [The tray icon is missing](#the-tray-icon-is-missing)
+- [Orbit does not open at login](#orbit-does-not-open-at-login)
 - [Quick Chat on Wayland](#quick-chat-on-wayland)
 - [The window is blank or flickers](#the-window-is-blank-or-flickers)
 
@@ -186,6 +187,14 @@ Orbit shows its icon through the StatusNotifier interface, so your bar or deskto
 The tray changes what the close button does. With a tray, Orbit hides the window and keeps running. Without a tray, Orbit quits, and it stops the `agentd` that it started. Routines then stop too, unless [agentd runs as a service](install.md#choose-how-agentd-runs).
 
 The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
+
+## Orbit does not open at login
+
+**General**, **Open at login** in the settings writes the file `~/.config/autostart/io.github.l0cky12.Orbit.desktop`. Your desktop reads that file when you log in.
+
+- After a login, Orbit starts in the tray and opens no window. If no tray appears within 10 seconds, the window opens minimized.
+- On Hyprland and other compositors without a desktop environment, nothing may read the autostart folder. Start Orbit from the configuration of the compositor instead, with the command `orbit --at-login`.
+- If you move the AppImage or give it a new name, the file still has the old location, and the switch shows off. Turn it on again.
 
 ## Quick Chat on Wayland
 

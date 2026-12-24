@@ -78,6 +78,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_provider_key,
         save_skill,
         send_message,
+        set_open_at_login,
         show_point_and_chat,
         show_quick_chat,
         start_connector_login,
@@ -448,6 +449,7 @@ struct Status {
     tray_shown: bool,
     notifications: Option<String>,
     hyprland: Option<Report>,
+    open_at_login: Option<bool>,
 }
 
 #[tauri::command]
@@ -467,5 +469,11 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
     let (notifications, hyprland) = tokio::join!(shell.notifier.server(), hyprland);
     let shortcut = shell.shortcut.borrow().clone();
     let tray_shown = *shell.tray.borrow();
-    Ok(Status { agentd, shortcut, tray_shown, notifications, hyprland })
+    let open_at_login = shell.autostart.is_on().inspect_err(|error| eprintln!("orbit: {error}")).ok();
+    Ok(Status { agentd, shortcut, tray_shown, notifications, hyprland, open_at_login })
+}
+
+#[tauri::command]
+async fn set_open_at_login(shell: State<'_, Shell>, on: bool) -> Answer {
+    Ok(shell.autostart.set(on)?)
 }

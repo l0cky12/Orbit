@@ -14,6 +14,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Orbit as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
+- **Open at login** in the settings, which starts Orbit in the tray
 - Hyprland section in the settings, with an example configuration that Orbit never applies by itself ([#13])
 - Model picker in the message field, and a **Providers** page in the settings ([#16])
 - API keys that you save, replace, and delete in the settings, without a restart ([#18], [#24])
@@ -87,7 +88,7 @@ These changes are not on `main`. Some of them may move to a later version.
 ### Known limitations
 
 - Connected apps in the desktop app show examples only.
-- The desktop app has no voice chat, does not take attachments, does not open at login, and does not update itself.
+- The desktop app has no voice chat, does not take attachments, and does not update itself.
 - Orbit is not tested on a real Hyprland session yet.
 
 [1.0.0]: https://github.com/l0cky12/grok-bot-clone/commits/main
