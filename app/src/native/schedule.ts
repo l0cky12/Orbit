@@ -28,7 +28,7 @@ function timeOf(text: string): { readonly hour: number; readonly minute: number 
 }
 
 function intervalOf(text: string): Schedule | null {
-  const [, count, unit] = /^every (?:(\d+) )?(day|hour|minute|second)s?$/.exec(text) ?? [];
+  const [, count, unit] = /^every (?:(0*[1-9]\d*) )?(day|hour|minute|second)s?$/.exec(text) ?? [];
   const seconds = UNITS.find(([name]) => name === unit)?.[1];
   return seconds ? { kind: "interval", everySeconds: Number(count ?? 1) * seconds } : null;
 }

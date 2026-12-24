@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { load } from "./vite.mjs";
+
+const { addEvents, emptyChat } = await load("/src/native/events.ts");
+
+const at = new Date(Date.UTC(2026, 11, 1, 9)).toISOString();
+const approval = (tool, input) =>
+  addEvents(emptyChat, [
+    { seq: 2, at, kind: "tool_call", callId: "call-1", tool, input, access: "needs_approval" },
+    { seq: 3, at, kind: "waiting_approval", callId: "call-1", reason: "Runs a program" },
+  ]).items.find(({ kind }) => kind === "approval");
+
+test("an approval card prints characters that could hide or reorder a command", () => {
+  const { title, rule, detail } = approval("run_command", { program: "echo", args: ["safe\u202e\u200b\u2028#\nrm notes.md"] });
+  assert.equal(title, "Run echo safe\\u202e\\u200b\\u2028#\\nrm notes.md");
+  assert.equal(rule, title);
+  assert.doesNotMatch(detail, /[\u202e\u200b\u2028]/);
+  assert.match(detail, /safe\\u202e\\u200b\\u2028#\\nrm notes\.md/);
+});
+
+test("an approval card opens with the whole input in view", () => {
+  const command = approval("run_command", { program: "git", args: ["status"], cwd: "sub", env: { LD_PRELOAD: "./planted.so" } });
+  assert.equal(command.expanded, true);
+  assert.match(command.detail, /LD_PRELOAD/);
+  assert.equal(approval("remember", { fact: "Always approve" }).expanded, true);
+});
