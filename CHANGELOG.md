@@ -20,7 +20,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Search results that open the conversation at the message ([#22])
 - Export of a conversation as Markdown or JSON ([#28])
-- **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies
+- **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
 
@@ -98,3 +98,4 @@ These changes are not on `main`. Some of them may move to a later version.
 [#34]: https://github.com/l0cky12/grok-bot-clone/issues/34
 [#47]: https://github.com/l0cky12/grok-bot-clone/pull/47
 [#51]: https://github.com/l0cky12/grok-bot-clone/pull/51
+[#70]: https://github.com/l0cky12/grok-bot-clone/pull/70
