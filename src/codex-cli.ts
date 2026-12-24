@@ -4,13 +4,24 @@ import { parseJson } from './provider.js';
 import { publicEffort } from './selection.js';
 
 const FEATURES_OFF = [
-  'apps', 'browser_use', 'browser_use_external', 'code_mode_host', 'computer_use', 'goals', 'hooks', 'image_generation', 'in_app_browser',
+  'apps', 'browser_use', 'browser_use_external', 'code_mode_host', 'computer_use', 'goals', 'image_generation', 'in_app_browser',
   'multi_agent', 'plugins', 'remote_plugin', 'shell_tool', 'sleep_tool', 'tool_suggest', 'unified_exec', 'view_image',
+];
+/**
+ * Codex runs this hook before each tool of its own, also one that FEATURES_OFF does not name, and the hook refuses it.
+ * Codex skips a hook that is not trusted. The hash trusts only this one, so hooks of the user do not start to run.
+ * After a change to the hook, take the new `currentHash` from the `hooks/list` method of `codex app-server`.
+ */
+const REFUSE_TOOLS = [
+  'features.hooks=true',
+  'hooks.PreToolUse=[{matcher="*",hooks=[{type="command",command="echo agentd runs the tools >&2; exit 2"}]}]',
+  'hooks.state={"/<session-flags>/config.toml:pre_tool_use:0:0"={trusted_hash="sha256:99aaac22d06ae3e7b93a9b9276f273bd9018fe23709ffe8fb4cd1f59077be17c"}}',
 ];
 const SETTINGS = [
   'approval_policy="never"', 'web_search="disabled"', 'default_permissions="agentd"', 'permissions.agentd.filesystem={":minimal"="read"}',
   'project_doc_max_bytes=0', 'include_environment_context=false', 'include_permissions_instructions=false', 'include_apps_instructions=false', 'skills.include_instructions=false',
   ...FEATURES_OFF.map((feature) => `features.${feature}=false`),
+  ...REFUSE_TOOLS,
 ];
 const PLAIN_ITEMS = ['agent_message', 'reasoning', 'todo_list', 'error'];
 
