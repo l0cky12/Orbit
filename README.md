@@ -1,23 +1,81 @@
-# grok-bot-clone
+# Orbit
 
-A personal agent daemon that runs on your own computer.
-`agentd` is the daemon. `agentctl` is a thin command-line client for it.
-The daemon keeps sessions in SQLite, runs tools in one workspace directory, asks you before it writes, and wakes up on a schedule.
-It runs as a normal process, without Docker or a virtual machine.
+Orbit is a desktop app for personal AI Bots that run on your own Linux computer.
+A Bot chats with you, works with files in one workspace folder, runs commands in a sandbox, and wakes up on a schedule. It asks you before it writes a file or runs a command.
+
+Three programs make up Orbit:
+
+- `orbit` is the desktop app.
+- `agentd` is the daemon. It keeps the conversations in SQLite, calls the model, and runs the tools. It is a normal process, without Docker or a virtual machine.
+- `agentctl` is a command-line client for the daemon.
+
+> [!NOTE]
+> Version 1.0 is not released yet. Today you build Orbit from this repository. The [changelog](CHANGELOG.md) lists what is done and what is still in progress.
+
+## Install
+
+Orbit runs on 64-bit x86 Linux. These are the packages for v1.0. Each one includes the daemon and its own copy of Node 24.
+
+| Package | For | State |
+|---|---|---|
+| Arch package | Arch Linux and its derivatives | [Build it from this repository](docs/install.md#arch-linux) today. An AUR package is planned for v1.0. |
+| `.deb` | Debian 13, Ubuntu 24.04, and later versions | [Install it](docs/install.md#debian-and-ubuntu) when v1.0 is on the release page |
+| Signed `AppImage` | Other distributions with glibc 2.39 or later | [Download it](docs/install.md#appimage) when v1.0 is on the release page |
+
+Every v1.0 download will be listed in a signed `SHA256SUMS` file. [Check your download](docs/install.md#check-your-download) before you install it.
+
+On Ubuntu 24.04, Bots cannot run commands until an administrator allows bubblewrap. [Troubleshooting](docs/troubleshooting.md#bots-cannot-run-commands-on-ubuntu) explains the fix.
+
+## Start your first chat
+
+You need an Anthropic API key, or the Claude Code or Codex program with a subscription.
+
+1. Open Orbit from your application launcher, or run `orbit`. Orbit starts `agentd` for you.
+
+2. Press **Ctrl+,** to open the settings, and choose **Providers**.
+
+3. Connect one model service.
+
+	- With an Anthropic API key, choose **Set up** next to Anthropic, paste the key, and choose **Save key**. You do not need to restart anything.
+	- With a Claude or ChatGPT subscription, choose **Sign in** next to Claude Code or Codex, and follow the steps. Then close the settings and pick one of its models in the message field.
+
+4. Close the settings, type a message, and press **Enter**.
+
+The Bot answers in the conversation. If it wants to write a file or run a command, a card shows the whole call. Nothing runs until you choose **Allow**.
+
+To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
+
+1. Save the API key under **Providers**. Ollama needs no key.
+
+2. Name the service and a model in `~/.agentd/config.json`. The names are `openai`, `xai`, `gemini`, `openrouter`, and `ollama`.
+
+	```json
+	{ "provider": { "kind": "ollama", "model": "<model>" } }
+	```
+
+3. Quit Orbit from its tray menu, and open it again.
+
+If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
+
+## Common questions
+
+**Where do my conversations go?** They stay in `~/.agentd` on your computer. `agentd` sends each conversation to the model service that you chose, because the model needs it to answer. With Ollama on the same computer, it does not leave the computer.
+
+**Where are my API keys?** A key that you save in Orbit is in `~/.agentd/secrets.json`, which only your user can read. The file is not encrypted.
+
+**Can a Bot change my files without asking?** The built-in tools ask before every write and every command. An MCP server is a program that you add yourself. Its tools ask too, unless you list them in `safeTools`. The [security policy](SECURITY.md) explains the limits.
+
+**Do routines run while Orbit is closed?** Only if `agentd` runs as a service. See [Choose how agentd runs](docs/install.md#choose-how-agentd-runs).
+
+**Does Orbit run on macOS or Windows?** No package is planned for them in v1.0. The daemon is untested on macOS.
+
+## Run the daemon from source
 
 You need Linux and Node 24.
 To let the agent run commands, you also need [bubblewrap](https://github.com/containers/bubblewrap). Most distributions have it as the package `bubblewrap`.
-Ubuntu 24.04 blocks bubblewrap until an administrator adds an AppArmor profile that allows it.
-Without bubblewrap the daemon still works, but it does not offer `run_command`. macOS is untested.
+Without bubblewrap the daemon still works, but it does not offer `run_command`.
 
-## Install Orbit
-
-Orbit is the desktop app for the daemon. There is a package for Arch Linux, a `.deb` package, and an AppImage.
-To install one of them, follow [Install Orbit](docs/install.md).
-Each of them includes Node.
-To run the daemon from source instead, start with [Try it without an API key](#try-it-without-an-api-key).
-
-## Try it without an API key
+### Try it without an API key
 
 The fake provider follows a script in your message, so you can try every feature offline.
 
@@ -62,7 +120,7 @@ The fake provider follows a script in your message, so you can try every feature
 	kill %1
 	```
 
-## Use Claude
+### Use Claude
 
 1. Sign in.
 
@@ -79,10 +137,10 @@ The fake provider follows a script in your message, so you can try every feature
 	agentctl send "$(agentctl new)" 'What files are in the workspace?'
 	```
 
-## Keep it running
+### Keep it running
 
 If the daemon crashes, it continues open turns when it starts again. It does not start itself again.
-On Linux, a systemd user service can do that.
+On Linux, a systemd user service can do that. The Arch package and the `.deb` already contain one, so these steps are only for a daemon that you run from source.
 
 1. Save this unit as `~/.config/systemd/user/agentd.service`. Change the two paths to match your computer.
 
@@ -115,6 +173,10 @@ The tests use the fake provider and local MCP servers. They need bubblewrap, and
 
 ## Read more
 
+- [Install Orbit on Linux](docs/install.md) covers each package, updates, removal, and how to publish a release.
+- [Troubleshooting](docs/troubleshooting.md) covers Ubuntu, Wayland, and Hyprland.
+- [Security policy](SECURITY.md) explains how to report a vulnerability, and what the sandbox protects.
+- [Changelog](CHANGELOG.md) lists what is in v1.0.
 - [Reference](docs/reference.md) lists the configuration, tools, commands, and HTTP API.
 - [Design](docs/design.md) explains crash recovery, approvals, secrets, and what the workspace does not protect.
 - [Prototype results](docs/prototypes.md) has the measurements behind three design choices.

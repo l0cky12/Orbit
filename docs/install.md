@@ -1,16 +1,45 @@
-# Install Orbit
+# Install Orbit on Linux
 
-This page shows how to install, update, and remove Orbit, and how to publish a release. Every package contains the Orbit app and the `agentd` daemon, and supports `x86_64` only.
+This page shows how to install, start, update, and remove Orbit, and how to [publish a release](#publish-a-release). Orbit supports 64-bit x86 (`x86_64`) only.
 
-| Package | Use it on | Includes `agentctl` and the user service |
-|---|---|---|
-| `orbit-desktop` | Arch Linux | Yes |
-| `.deb` | Ubuntu 24.04 or later, Debian 13 or later | Yes |
-| AppImage | Other distributions with glibc 2.39 or later | No |
+Version 1.0 is not released yet. Until then, [build the Arch package](#arch-linux) yourself. The release workflow already builds the `.deb` and the `AppImage`, but no release has them yet.
 
-Each package includes its own copy of Node 24. The package manager of your distribution does not update this copy. It changes only when you install a newer version of Orbit.
+| Package | Use it on | State | Includes `agentctl` and the user service |
+|---|---|---|---|
+| Arch package, built from this repository | Arch Linux | Works today | Yes |
+| Arch package from the AUR | Arch Linux | Planned for v1.0 | Yes |
+| `.deb` | Debian 13 or later, Ubuntu 24.04 or later | Download it when v1.0 is released | Yes |
+| Signed `AppImage` | Other distributions with glibc 2.39 or later | Download it when v1.0 is released | No |
 
-## Install on Arch Linux
+Every package contains the Orbit app, the `agentd` daemon, and its own copy of Node 24. The package manager of your distribution does not update this copy. It changes only when you install a newer version of Orbit.
+
+After you install Orbit, [start your first chat](../README.md#start-your-first-chat).
+
+## Check your download
+
+This section applies to the files on the v1.0 release page. The release will have a `SHA256SUMS` file with the checksum of each download, and a signature of that file.
+
+1. Download the package, `SHA256SUMS`, and its signature into the same folder.
+
+2. Check the signature of `SHA256SUMS`. The release notes will name the signature file, the public key, and the command.
+
+	The signature shows that the list comes from the Orbit project. If the check fails, stop and delete the files.
+
+3. Compare the package with the list.
+
+	```sh
+	sha256sum --check --ignore-missing SHA256SUMS
+	```
+
+	The command prints the name of your file and `OK`. If it prints `FAILED`, or finds no file to check, do not install the package.
+
+A checksum without a valid signature shows only that the download is complete. It does not show who made the file.
+
+## Arch Linux
+
+The `orbit-desktop` package contains the Orbit app, the `agentd` daemon, and the `agentctl` command. It also installs bubblewrap.
+
+### Build the package from this repository
 
 1. Install the build tools.
 
@@ -35,21 +64,31 @@ Orbit is now in your application launcher. You can also start it with `orbit`.
 
 `makepkg` builds the last commit of your clone. It ignores changes that you have not committed.
 
-## Install the .deb
+### Install from the AUR
 
-1. Download the `.deb` file from the [Releases page](https://github.com/l0cky12/grok-bot-clone/releases).
+An AUR package is planned for v1.0 and does not exist yet. An AUR package with a similar name is not from this project. This page will name the package when it is published.
 
-2. Install it. `apt` also installs bubblewrap.
+## Debian and Ubuntu
+
+When v1.0 is on the [release page](https://github.com/l0cky12/grok-bot-clone/releases):
+
+1. Download the `.deb` file, and [check your download](#check-your-download).
+
+2. Install the file. The `./` tells `apt` to install a local file with its dependencies. One of them is bubblewrap, which Bots need to run commands.
 
 	```sh
 	sudo apt install ./Orbit_*_amd64.deb
 	```
 
-## Run the AppImage
+3. On Ubuntu 24.04, [allow bubblewrap in AppArmor](troubleshooting.md#bots-cannot-run-commands-on-ubuntu).
 
-1. Install `ca-certificates`, `fuse3` and [bubblewrap](https://github.com/containers/bubblewrap) with your package manager. Orbit does not work without the first two. Without bubblewrap, `agentd` works but cannot run commands.
+## AppImage
 
-2. Download the `.AppImage` file from the [Releases page](https://github.com/l0cky12/grok-bot-clone/releases).
+The `AppImage` is one file that runs without installation. When v1.0 is on the [release page](https://github.com/l0cky12/grok-bot-clone/releases):
+
+1. Download the `.AppImage` file, and [check your download](#check-your-download).
+
+2. Install `ca-certificates`, `fuse3`, and `bubblewrap` with the package manager of your distribution. An `AppImage` cannot install other packages. Without CA certificates, Orbit does not work. Without bubblewrap, Orbit works, but Bots cannot run commands.
 
 3. Make the file executable, and start it.
 
@@ -58,11 +97,17 @@ Orbit is now in your application launcher. You can also start it with `orbit`.
 	./Orbit_*_amd64.AppImage
 	```
 
+	If it reports that FUSE is missing, start it with `./Orbit_*_amd64.AppImage --appimage-extract-and-run`.
+
+4. On Ubuntu 24.04, [allow bubblewrap in AppArmor](troubleshooting.md#bots-cannot-run-commands-on-ubuntu).
+
+Some desktops refuse the Quick Chat shortcut for a program without an installed desktop file. [Quick Chat on Wayland](troubleshooting.md#quick-chat-on-wayland) shows another way to open it.
+
 ## Choose how agentd runs
 
 Orbit starts `agentd` when no daemon is running, and stops it when you quit Orbit. To use only the app, you do not need to do anything else.
 
-To run routines while Orbit is closed, run `agentd` as a user service. It then starts when you log in and stops when you log out. Orbit connects to it. The AppImage does not include this service.
+To run routines while Orbit is closed, run `agentd` as a user service. The Arch package and the `.deb` contain the unit file for it. The `AppImage` does not. The service starts when you log in and stops when you log out. Orbit connects to it.
 
 1. If you wrote `~/.config/systemd/user/agentd.service` yourself, stop that service and delete the file. Otherwise systemd uses your file instead of the packaged one.
 
@@ -87,16 +132,22 @@ To run routines while Orbit is closed, run `agentd` as a user service. It then s
 
 To stop the service, run `systemctl --user stop agentd`. To stop it from starting at login, run `systemctl --user disable agentd`. To read its log, run `journalctl --user -u agentd`.
 
-## Update
+## Update Orbit
+
+Orbit contains an updater that accepts only signed packages, but the app has no button for it yet. Until it does, install each new version yourself.
 
 1. Quit Orbit from its tray menu.
 
-2. Install the new version. For the `.deb` and the AppImage, download the new file and repeat the steps above. On Arch Linux, run these commands in `grok-bot-clone/packaging/arch`. The `-C` and `-f` options make `makepkg` build again when the version number is the same.
+2. Install the new version.
 
-	```sh
-	git pull
-	makepkg -Csif
-	```
+	- For the `.deb` and the `AppImage`, download the new file and repeat the steps in [Debian and Ubuntu](#debian-and-ubuntu) or [AppImage](#appimage).
+
+	- For the Arch package, run these commands in `grok-bot-clone/packaging/arch`. The `-C` and `-f` options make `makepkg` build again when the version number is the same.
+
+		```sh
+		git pull
+		makepkg -Csif
+		```
 
 3. If you use the service, restart it.
 
@@ -104,24 +155,23 @@ To stop the service, run `systemctl --user stop agentd`. To stop it from startin
 	systemctl --user restart agentd
 	```
 
-Orbit contains an updater that accepts only signed packages, but the app has no button for it yet.
+## Remove Orbit
 
-## Remove
-
-1. If you enabled the service, disable it first. `systemctl` made a link in your home directory that `pacman` does not remove.
+1. If you enabled the service, disable it first. `systemctl` made a link in your home directory that the package manager does not remove.
 
 	```sh
 	systemctl --user disable --now agentd
 	```
 
-2. Quit Orbit from its tray menu, then remove the package. If you use the AppImage, delete the file instead.
+2. Quit Orbit from its tray menu, then remove the package.
 
-	```sh
-	sudo pacman -R orbit-desktop   # Arch Linux
-	sudo apt remove orbit          # Ubuntu and Debian
-	```
+	- Arch Linux: `sudo pacman -R orbit-desktop`
 
-This removes every file that the package installed. Your own data stays in these directories:
+	- Debian and Ubuntu: `sudo apt remove orbit`
+
+	- AppImage: delete the file.
+
+This removes the program. Your own data stays in these directories:
 
 | Directory | Contents |
 |---|---|
@@ -172,5 +222,7 @@ To build a package on your own computer without the key, add `--no-sign` to `tau
 	gh run download <run-id> --dir release
 	gh release create v1.0.0 --verify-tag release/{orbit-desktop,orbit-linux}/* release/updater/latest.json
 	```
+
+The workflow does not make `SHA256SUMS` or its signature yet. Add both to the release, because [Check your download](#check-your-download) tells people to use them.
 
 `latest.json` lists the `.deb` and the AppImage only. The Arch package updates through `makepkg`.

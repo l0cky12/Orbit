@@ -43,7 +43,7 @@ let endHighlight = () => {};
 export function jumpToMessage(itemId: string) {
   const el = scroller();
   const message = el?.querySelector<HTMLElement>(`[data-id="${CSS.escape(itemId)}"]`);
-  if (!el || !message) return;
+  if (!el || !message) return null;
   const box = message.getBoundingClientRect();
   const spare = el.clientHeight - COVERED.top - COVERED.bottom - box.height;
   el.scrollBy({ top: box.top - COVERED.top - Math.max(0, spare / 2), behavior: "instant" });
@@ -55,4 +55,5 @@ export function jumpToMessage(itemId: string) {
     clearTimeout(timer);
     delete message.dataset.jumped;
   };
+  return message;
 }

@@ -1,4 +1,4 @@
-import { sample, voices } from "./sample";
+import { sampleWithRuns, voices } from "./sample";
 import { activeRun, isActive, isWaiting, runScript } from "./routines";
 import type { SavedWorld } from "./saved";
 import { greet, replyTo, replyToAnswer, type Script, type Turn } from "./script";
@@ -49,9 +49,6 @@ function settle(item: Item): Item | null {
 }
 
 const settled = (items: readonly Item[]): readonly Item[] => items.map(settle).filter((item) => item !== null);
-
-const withdraw = (item: Item): Item =>
-  item.kind === "approval" && item.state === "open" ? { ...item, state: "stopped" } : item;
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -141,7 +138,8 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
     update({ status: status ? { ...world.status, [id]: status } : without(world.status, id) });
 
   function push(id: string, item: NewItem): string {
-    const full = { ...item, id: nextId() };
+    const logged = item.kind === "tool" || item.kind === "approval";
+    const full = { ...item, id: nextId(), ...(logged && { at: Date.now() }) };
     editItems(id, (items) => [...items, full]);
     const fromUser = "from" in item && item.from === "user";
     const unread = !fromUser && viewing !== id;
@@ -219,11 +217,14 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
   }
 
   function stop(id: string) {
-    interrupt(id);
     const run = runOf(id);
-    if (!run || !isActive(run)) return;
-    editItems(id, (items) => items.map(withdraw));
-    push(id, { kind: "note", label: "Stopped" });
+    if (!turns.has(id) && !isWaiting(itemsOf(id))) return;
+    const inTool = itemsOf(id).some((item) => item.kind === "tool" && item.state === "running");
+    const isPending = ({ state }: Of<"approval">) => state === "processing" || state === "open";
+    editItems(id, (items) =>
+      items.map((item) => (item.kind === "approval" && isPending(item) ? { ...item, state: "stopped" } : item)));
+    interrupt(id);
+    if (run || !inTool) push(id, { kind: "note", label: "Stopped" });
     setOutcome(id, "stopped");
   }
 
@@ -276,7 +277,7 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
     /* Loading saves nothing. A browser can fail to show what it holds, and the sample must not replace that. */
     async load() {
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-      startWith(saved.read() ?? sample());
+      startWith(saved.read() ?? sampleWithRuns());
     },
     open(botId) {
       viewing = botId;
@@ -287,7 +288,7 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
       }, delay);
     },
     reset() {
-      startWith(sample());
+      startWith(sampleWithRuns());
       save();
     },
 
