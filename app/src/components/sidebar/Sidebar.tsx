@@ -116,6 +116,7 @@ function Toggle() {
   return (
     <button
       className="round sidebar-toggle"
+      id="sidebar-toggle"
       data-action="toggle-sidebar"
       aria-label="Toggle sidebar"
       aria-expanded={!compact}

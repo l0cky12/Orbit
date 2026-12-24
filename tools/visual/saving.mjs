@@ -1929,31 +1929,66 @@ for (const [name, toggle] of Object.entries(TOGGLES))
     await t.until(sidebarWidth(280));
     equal(await expanded(t), "true", "aria-expanded at the start");
     await toggle(t);
-    equal(await t.evaluate(`${sidebarMotion} > 0`), true, "the sidebar moves");
     await t.until(sidebarWidth(88));
     equal(await expanded(t), "false", "aria-expanded when collapsed");
     await toggle(t);
     await t.until(sidebarWidth(280));
     equal(await expanded(t), "true", "aria-expanded when expanded");
   });
-check("a collapsed sidebar stays collapsed after a reload, and an expanded one expanded", async (t) => {
+check("the sidebar passes through the widths between collapsed and expanded", async (t) => {
+  await t.evaluate(`window.widths = []; new ResizeObserver(([{ target }]) => widths.push(target.offsetWidth)).observe(document.getElementById("sidebar"))`);
   for (const width of [88, 280]) {
+    await t.evaluate("widths.length = 0");
     await t.act("toggle-sidebar");
     await t.until(sidebarWidth(width));
+    equal(await t.evaluate("widths.some((width) => width > 100 && width < 270)"), true, `a width between on the way to ${width}`);
+  }
+});
+check("a collapsed sidebar stays collapsed after a reload, and an expanded one expanded", async (t) => {
+  await beforeLoad(t, `window.motions = []; document.addEventListener("transitionrun", ({ target }) => target.closest("#sidebar") && motions.push(target.className), true)`);
+  await reload(t);
+  for (const width of [88, 280]) {
+    await t.act("toggle-sidebar");
+    await t.until(`${sidebarWidth(width)} && motions.length > 0`);
     await reload(t);
     equal(await t.evaluate(sidebarWidth(width)), true, `${width} wide right after the reload`);
-  }
-});
-check("the sidebar opens in place without moving on a load", async (t) => {
-  await beforeLoad(t, `window.motions = []; document.addEventListener("transitionrun", ({ target }) => target.closest("#sidebar") && motions.push(target.className), true)`);
-  for (const width of [280, 88]) {
-    await reload(t);
     await t.wait(300);
     equal(await t.evaluate("motions"), [], `what moves on a load ${width} wide`);
-    await t.act("toggle-sidebar");
-    await t.until("motions.length > 0");
   }
 });
+check("focus moves to the toggle when the control that has it leaves the sidebar", async (t) => {
+  const focused = "document.activeElement.id";
+  const focus = (what) => t.evaluate(`document.querySelector(${js(what)}).focus()`);
+  await focus('#sidebar [data-action="open-palette"]');
+  await pressB(t, 2);
+  await t.until(sidebarWidth(88));
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus after a collapse from Search");
+  await focus('#sidebar .only-compact [data-action="create-bot"]');
+  await pressB(t, 2);
+  await t.until(sidebarWidth(280));
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus after an expansion from Create Bot");
+  await t.resize(800, 912);
+  await t.until(sidebarWidth(88));
+  await pressB(t, 2);
+  await t.until(sidebarWidth(280));
+  await focus('#sidebar [data-action="open-palette"]');
+  await t.key("Escape");
+  await t.until(sidebarWidth(88));
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus after Escape closes the open rail");
+  await t.resize(500, 912);
+  await t.until(`document.getElementById("sidebar").inert`);
+  equal(await t.evaluate(focused), "menu-button", "focus in a narrow window");
+  await t.resize(800, 912);
+  await t.until(`!document.getElementById("sidebar").inert`);
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus back in a small window");
+});
+for (const [width, wide] of [[1000, 88], [800, 280]])
+  check(`the sidebar toggle works beside open Bot details at ${width} wide`, async (t) => {
+    await t.act("toggle-details");
+    await t.until(`!document.getElementById("details").inert`);
+    await t.click("#sidebar-toggle");
+    await t.until(sidebarWidth(wide));
+  }, { width });
 check("the sidebar changes at once with reduced motion", async (t) => {
   await t.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await t.act("toggle-sidebar");
@@ -1990,7 +2025,7 @@ check("the drawer of a narrow window opens and closes with every toggle and give
   for (const close of [...Object.values(TOGGLES), (page) => page.key("Escape")]) {
     await t.act("open-drawer");
     await t.until(open);
-    await t.evaluate(`document.querySelector('[data-action="toggle-sidebar"]').focus()`);
+    equal(await t.evaluate(`document.activeElement.id`), "sidebar-toggle", "what has focus in the drawer");
     await close(t);
     await t.until(shut);
     equal(await t.evaluate(`document.activeElement.id`), "menu-button", "what has focus");

@@ -55,10 +55,7 @@ export function toggleSidebar() {
   else if (drawer === "sidebar") closePanes();
   else view.set({ drawer: "sidebar" });
 }
-export function closePanes() {
-  view.set({ drawer: null });
-  if (document.activeElement?.closest("#sidebar")) document.getElementById("menu-button")?.focus();
-}
+export const closePanes = () => view.set({ drawer: null });
 
 export function openFind(query?: string) {
   const input = document.getElementById("find-input");

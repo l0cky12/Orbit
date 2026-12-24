@@ -28,8 +28,19 @@ export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }>
   );
 }
 
+function useSidebarFocus({ single, compact, sidebarOpen }: ReturnType<typeof useLayout>) {
+  useLayoutEffect(() => {
+    const collapsed = `#menu-button, .sidebar ${compact ? ".only-full" : ".only-compact"}`;
+    const drawer = sidebarOpen ? "#chat" : "#sidebar";
+    if (!document.activeElement?.closest(single ? drawer : collapsed)) return;
+    document.getElementById(single && !sidebarOpen ? "menu-button" : "sidebar-toggle")?.focus();
+  }, [single, compact, sidebarOpen]);
+}
+
 function Panes({ bot }: { bot: Bot }) {
-  const { narrow, rail, single, compact, detailsOpen, sidebarOpen } = useLayout();
+  const layout = useLayout();
+  const { narrow, rail, single, compact, detailsOpen, sidebarOpen } = layout;
+  useSidebarFocus(layout);
   const [starting, setStarting] = useState(true);
   useEffect(() => {
     const frame = requestAnimationFrame(() => setStarting(false));
