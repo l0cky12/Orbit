@@ -1,7 +1,5 @@
+import { escapeHtml as escape } from "../lib/html";
 import { iconMarkup } from "./Icon";
-
-const ENTITIES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const escape = (text: string) => text.replace(/[&<>"']/g, (c) => ENTITIES[c] ?? c);
 
 const KEYWORDS =
   "async await break case class const def do else enum export false fn for from function if impl import in let match mod mut new None null pub return self struct true type use var while with yield";
@@ -37,9 +35,11 @@ function inline(text: string) {
   return release(s);
 }
 
-function codeBlock(lang: string, code: string) {
+const copyButton = () => `<button class="code-copy" data-action="copy-code">${iconMarkup("copy", 14)}<span>Copy</span></button>`;
+
+function codeBlock(lang: string, code: string, controls: boolean) {
   return `<figure class="code"><figcaption><span>${escape(lang || "text")}</span>
-    <button class="code-copy" data-action="copy-code">${iconMarkup("copy", 14)}<span>Copy</span></button></figcaption>
+    ${controls ? copyButton() : ""}</figcaption>
     <pre><code>${highlight(code)}</code></pre></figure>`;
 }
 
@@ -67,7 +67,7 @@ const BLOCKS: readonly Block[] = [
 ];
 
 /** Everything from `source` is escaped, so the result is safe to insert as HTML. */
-export function markdown(source: string): string {
+export function markdown(source: string, { controls = true } = {}): string {
   const lines = source.split("\n");
   const out: string[] = [];
   let i = 0;
@@ -81,7 +81,7 @@ export function markdown(source: string): string {
     if (line.startsWith("```")) {
       const start = ++i;
       while (i < lines.length && !at(i).startsWith("```")) i++;
-      out.push(codeBlock(line.slice(3).trim(), lines.slice(start, i).join("\n")));
+      out.push(codeBlock(line.slice(3).trim(), lines.slice(start, i).join("\n"), controls));
       i++;
       continue;
     }
