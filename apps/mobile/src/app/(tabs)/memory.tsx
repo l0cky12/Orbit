@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
-import { DaemonError, problemText } from '../../api/client';
+import { isUnsupported, problemText } from '../../api/client';
 import type { Memory } from '../../api/schema';
 import { relativeTime } from '../../lib/when';
 import { useClient } from '../../state/app';
@@ -13,8 +13,6 @@ import { haptics } from '../../ui/haptics';
 import { Label } from '../../ui/Label';
 import { Notice, Screen, Trouble } from '../../ui/Screen';
 import { space } from '../../ui/theme';
-
-const isUnsupported = (error: unknown) => error instanceof DaemonError && error.problem === 'unsupported';
 
 function AddMemory({ onAdded }: { onAdded: () => void }) {
   const router = useRouter();

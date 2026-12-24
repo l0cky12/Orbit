@@ -63,6 +63,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run lint:rules
+      - run: node --test scripts/smoke-deb/*.test.mjs
       - run: npm run verify:live
         env:
           ORBIT_CHROMIUM: /usr/bin/chromium

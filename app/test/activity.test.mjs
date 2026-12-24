@@ -57,7 +57,7 @@ async function openNative() {
       followRun: async (id, onUpdate) => void followed.set(id, onUpdate),
     },
     saved: { read: () => undefined, write() {} },
-    onRefused() {}, onArrived() {}, onTrouble: assert.fail, onNews() {},
+    onRefused() {}, onArrived() {}, onTrouble: assert.fail, onNews() {}, onTurnEnded() {},
   });
   core.followRoutines();
   await core.load();

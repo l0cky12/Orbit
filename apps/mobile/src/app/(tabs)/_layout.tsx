@@ -17,6 +17,10 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Icon sf={{ default: 'star', selected: 'star.fill' }} />
         <NativeTabs.Trigger.Label>Memory</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="skills">
+        <NativeTabs.Trigger.Icon sf={{ default: 'book', selected: 'book.fill' }} />
+        <NativeTabs.Trigger.Label>Skills</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="settings">
         <NativeTabs.Trigger.Icon sf={{ default: 'gearshape', selected: 'gearshape.fill' }} />
         <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>

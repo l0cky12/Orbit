@@ -161,13 +161,16 @@ check("a new section and its Bots survive a reload", async (t) => {
   await botMenu(t, "fern", "Move to section", "No section");
   await t.gone(".roster-section");
 });
+const repeats = (t, choice) => t.click(`${OPEN_DIALOG} [name="repeat"][value="${choice}"]`);
+const editRoutine = (t, title) => t.mark(`[...document.querySelectorAll(".routine-text")].find((el) => el.innerText.includes(${js(title)}))`);
 check("routines that are added, edited and switched off survive a reload", async (t) => {
   await t.select_bot("quill");
   await t.act("add-routine");
   await fill(t, "title", "Reading list");
+  await repeats(t, "advanced");
   await fill(t, "when", "Sundays at 10:00 AM");
   await submit(t);
-  await t.mark(`[...document.querySelectorAll(".routine-text")].find((el) => el.innerText.includes("Battery news digest"))`);
+  await editRoutine(t, "Battery news digest");
   await fill(t, "title", "Battery digest");
   await submit(t);
   await t.click('.routine [role="switch"]');
@@ -176,6 +179,73 @@ check("routines that are added, edited and switched off survive a reload", async
   equal(await t.evaluate(routines), expected, "routines");
   await reload(t);
   equal(await t.evaluate(routines), expected, "routines");
+});
+check("the schedule builder shows the next runs, and a routine opens on its own schedule", async (t) => {
+  const set = (name, value) => t.evaluate(`(() => {
+    const field = document.querySelector(${js(`${OPEN_DIALOG} [name="${name}"]`)});
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, ${js(value)});
+    field.dispatchEvent(new Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+  })()`);
+  const shows = async (summary, runs = 5) => {
+    await t.see(`${OPEN_DIALOG} [role="status"]`, summary);
+    equal(await t.evaluate(`document.querySelectorAll(${js(`${OPEN_DIALOG} .schedule-preview li`)}).length`), runs, `runs of "${summary}"`);
+    equal(await t.evaluate(`document.querySelector(${js(`${OPEN_DIALOG} [type="submit"]`)}).disabled`), !runs, `Save is off for "${summary}"`);
+  };
+  const writes = (text) => t.until(`document.querySelector(${js(`${OPEN_DIALOG} [name="when"]`)})?.value === ${js(text)}`);
+  const day = (value) => t.click(`${OPEN_DIALOG} [name="day"][value="${value}"]`);
+  await t.select_bot("quill");
+  await t.act("add-routine");
+  await fill(t, "title", "Water the plants");
+  await shows("Runs on weekdays at 9:00 AM");
+  await repeats(t, "daily");
+  await set("time", "18:15");
+  await shows("Runs every day at 6:15 PM");
+  await repeats(t, "interval");
+  await fill(t, "count", "0");
+  await shows("Choose a whole number of hours, 1 or more.", 0);
+  await fill(t, "count", "30");
+  await set("unit", "minute");
+  await shows("Runs every 30 minutes");
+  await repeats(t, "days");
+  await day(1);
+  await shows("Choose at least one day.", 0);
+  await day(2);
+  await day(4);
+  await shows("Runs on Tuesdays and Thursdays at 6:15 PM");
+  await submit(t);
+  await t.see(".routine", "Tuesdays and Thursdays at 6:15 PM");
+  await editRoutine(t, "Water the plants");
+  await shows("Runs on Tuesdays and Thursdays at 6:15 PM");
+  equal(await t.evaluate(`[...document.querySelectorAll(${js(`${OPEN_DIALOG} :checked`)})].map((el) => el.value)`), ["days", "2", "4"], "the choices of the saved routine");
+  await repeats(t, "advanced");
+  await writes("Tuesdays and Thursdays at 6:15 PM");
+  await fill(t, "when", "whenever");
+  await shows("Orbit can't read this.", 0);
+  await fill(t, "when", "   ");
+  await shows("Write when it should run.", 0);
+  await fill(t, "when", "0 9 1 * *");
+  await shows("Runs on the cron schedule 0 9 1 * *");
+  await submit(t);
+  await reload(t);
+  await t.select_bot("quill");
+  await editRoutine(t, "Water the plants");
+  await writes("0 9 1 * *");
+  await repeats(t, "interval");
+  await shows("Runs every 2 hours");
+  await submit(t);
+  await editRoutine(t, "Water the plants");
+  await t.see(`${OPEN_DIALOG} .schedule-preview`, "The planned times stay as they are.");
+  equal(await has(t, `${OPEN_DIALOG} .schedule-preview li`), false, "times of an interval that is already counting");
+  await repeats(t, "advanced");
+  await fill(t, "when", "Every 120 minutes");
+  equal(await has(t, `${OPEN_DIALOG} .schedule-preview li`), false, "times of the same interval in other words");
+  await fill(t, "when", "Every 3 hours");
+  await shows("Runs every 3 hours");
+  const first = `document.querySelector(${js(`${OPEN_DIALOG} .schedule-preview time`)}).dateTime`;
+  const planned = await t.evaluate(first);
+  await t.evaluate("{ const now = Date.now; Date.now = () => now() + 3_600_000; }");
+  await t.until(`Date.parse(${first}) - Date.parse(${js(planned)}) >= 3_600_000`);
+  await cancel(t);
 });
 const outcomes = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((el) => el.dataset.outcome)`);
 const untilOutcome = (t, outcome) => t.until(`document.querySelector(".run")?.dataset.outcome === "${outcome}"`, 6000);
@@ -303,7 +373,6 @@ check("a blank section or routine name changes nothing", async (t) => {
   equal(await t.evaluate(routines), before, "routines after a blank new one");
   await t.click(".routine-text");
   await fill(t, "title", "   ");
-  await fill(t, "when", "   ");
   await submit(t);
   equal(await t.evaluate(routines), before, "routines after a blank edit");
 });
@@ -1308,6 +1377,51 @@ check("Settings shows where a skill comes from, and Escape goes back to it", asy
   await t.gone("dialog[open]");
 });
 
+async function openPalette(t, text) {
+  await t.key("k", { ctrl: true });
+  await t.until(`document.activeElement.matches(".palette-field input")`);
+  await t.type(text);
+}
+
+check("the palette finds a skill and shows it in Settings", async (t) => {
+  await openPalette(t, "weekly rep");
+  await t.see(".palette-row[aria-selected=true]", "Weekly report");
+  await t.key("Enter");
+  await t.until(`document.querySelector('.dialog-settings [data-page="skills"]')?.getAttribute("aria-current") === "page"`);
+  await t.until(`document.activeElement.dataset.skill === "weekly-report"`);
+});
+
+check("the palette finds a routine with its Bot and opens it", async (t) => {
+  await openPalette(t, "friday wrap");
+  await t.see(".palette-row[aria-selected=true]", "Friday wrap-up");
+  await t.see(".palette-row[aria-selected=true]", "Pip · Paused");
+  await t.key("Enter");
+  await t.see('.dialog-wide[open] .settings-nav [aria-current="page"]', "Friday wrap-up");
+  await t.until(`document.activeElement.matches('.settings-nav [aria-current="page"]')`);
+});
+
+check("skills that load late join the palette and leave the marked row alone", async (t) => {
+  await openHeldSkills(t);
+  await openPalette(t, "vault");
+  const marked = `document.querySelector('.palette-row[aria-selected="true"]').innerText`;
+  await t.see(".palette-row[aria-selected=true]", "Vault");
+  const before = await t.evaluate(marked);
+  const many = Array.from({ length: 40 }, (_, i) => ({ slug: `skill-${i}`, name: `Vault skill ${i}`, description: "Use it often." }));
+  await answerSkills(t, "resolve", { skills: [...many, { slug: "keys", name: "Keys", description: "Use for vault skill 37." }], broken: [] });
+  await t.until(`[...document.querySelectorAll(".palette-row")].filter((row) => row.innerText.includes("Vault skill")).length === 5`);
+  equal(await t.evaluate(marked), before, "the marked row");
+  await t.type(" skill 37");
+  await t.see(".palette-list", "Skills · by description");
+  await t.see(".palette-row[aria-selected=true]", "Vault skill 37");
+  await t.key("Enter");
+  await t.until(`document.activeElement.dataset.skill === "skill-37"`);
+  await t.until(`(() => {
+    const row = document.activeElement.closest(".setting-row").getBoundingClientRect();
+    const pane = document.activeElement.closest(".scrolls").getBoundingClientRect();
+    return row.top >= pane.top && row.bottom <= pane.bottom;
+  })()`);
+});
+
 check("the model picker opens above the composer, takes the focus and closes with Escape", async (t) => {
   await openPicker(t);
   await t.until(`document.activeElement.matches(".picker-search input")`);
@@ -1851,6 +1965,116 @@ check("the Memory page shows one category at a time", async (t) => {
   await press(t, '[data-pick="memory-filter"]');
   await t.evaluate(`[...document.querySelectorAll('[role^="menuitem"]')].find((el) => el.innerText.includes("Ongoing work")).click()`);
   await factsBecome(t, ["The beta opens in September"]);
+});
+
+/** Runs after standInShell. agentd starts out missing, and `workspace.files` is what it lists later. */
+function standInWorkspace() {
+  const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
+  const callbacks = new Map();
+  const followed = [];
+  const modifiedAt = new Date().toISOString();
+  const file = (path, type) => ({ path, type, size: 1200, modifiedAt });
+  globalThis.workspace = { files: null, saved: [], refusal: null };
+  const answers = {
+    list_library_files() {
+      if (!workspace.files) throw { kind: "unreachable", message: "agentd took too long" };
+      if (workspace.refusal) throw { kind: "refused", message: workspace.refusal };
+      return { files: workspace.files, truncated: false };
+    },
+    preview_library_file({ path }) {
+      const damagedImage = { kind: "image", data: "AAAA" };
+      const text = { kind: "text", text: `Content of ${path}`, truncated: false };
+      return { file: workspace.files.find((each) => each.path === path), preview: path.endsWith(".png") ? damagedImage : text };
+    },
+    save_library_file({ path }) {
+      workspace.saved.push(path);
+      return "/home/someone/Downloads/plan (1).md";
+    },
+    delete_library_file({ path }) {
+      workspace.files = workspace.files.filter((each) => each.path !== path);
+    },
+  };
+  let index = 1;
+  workspace.tell = (event) => {
+    const update = { index: index++, message: { kind: "events", events: [{ at: modifiedAt, ...event }] } };
+    for (const id of followed) callbacks.get(id)(update);
+  };
+  workspace.fill = () => { workspace.files = [file("notes/plan.md", "text/markdown"), file("old/plan.md", "text/markdown"), file("cost.png", "image/png")]; };
+  globalThis.__TAURI_INTERNALS__.transformCallback = (run) => {
+    const id = transformCallback(run);
+    callbacks.set(id, run);
+    return id;
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "follow") followed.push(args.updates.id);
+    return command in answers ? answers[command](args) : invoke(command, args);
+  };
+}
+async function openWorkspaceLibrary(t) {
+  await beforeLoad(t, `(${standInShell})(); (${standInWorkspace})();`);
+  await t.open(t.url);
+  await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.click('[data-tab="library"]');
+  await t.see('.library [role="alert"]', "Orbit cannot reach agentd");
+}
+const libraryRows = `[...document.querySelectorAll(".library-open")].map((row) => row.dataset.name).join()`;
+
+check("the desktop Library lists, previews, saves and deletes workspace files", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate("workspace.files = []");
+  await t.act("library-retry");
+  await t.see(".library .empty", "Nothing here yet");
+  await t.evaluate("workspace.fill()");
+  await t.act("library-refresh");
+  await t.until(`${libraryRows} === "notes/plan.md,old/plan.md,cost.png"`);
+  await t.click('.library-open[data-name="old/plan.md"]');
+  await t.see(".dialog-file .file-text", "Content of old/plan.md");
+  await t.act("save-file");
+  await t.see(".toast", "Saved plan (1).md to your Downloads folder");
+  equal(await t.evaluate("workspace.saved.join()"), "old/plan.md", "the saved file");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.click('.library-open[data-name="cost.png"]');
+  await t.see(".dialog-file .file-note", "Orbit cannot show this image");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.click('.library-more[data-name="old/plan.md"]');
+  await t.pick("Delete");
+  await t.see("dialog[open]", "old/plan.md will be deleted");
+  await t.act("close-dialog");
+  await t.gone("dialog[open]");
+  equal(await t.evaluate("workspace.files.length"), 3, "files after Cancel");
+  await t.click('.library-more[data-name="old/plan.md"]');
+  await t.pick("Delete");
+  await t.click('dialog[open] [type="submit"]');
+  await t.until(`${libraryRows} === "notes/plan.md,cost.png"`);
+});
+
+check("the desktop Library keeps a long reason inside its pane", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate(`Object.assign(workspace, { files: [], refusal: "cannot read /" + "folder".repeat(40) })`);
+  await t.act("library-retry");
+  await t.see('.library [role="alert"]', "Orbit cannot read the workspace");
+  equal(await t.evaluate(`(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)(document.querySelector(".library .empty p"))`), 0, "the text past the edge");
+  equal(await t.evaluate(`document.querySelector(".library .empty p").getBoundingClientRect().right <= document.querySelector("#details").getBoundingClientRect().right`), true, "the reason ends inside the pane");
+});
+
+check("the desktop Library shows the files that a turn left behind", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate("workspace.files = []");
+  await t.act("library-retry");
+  await t.see(".library .empty", "Nothing here yet");
+  await t.evaluate(`workspace.tell({ seq: 1, kind: "turn_started", turnId: "turn-1", text: "Write a plan" })`);
+  await t.see(".msg", "Write a plan");
+  await t.evaluate(`{ workspace.fill(); workspace.tell({ seq: 2, kind: "turn_ended", turnId: "turn-1", status: "completed", reason: "" }); }`);
+  await t.until(`${libraryRows} === "notes/plan.md,old/plan.md,cost.png"`);
+  await t.evaluate("workspace.files = workspace.files.slice(0, 1)");
+  await t.act("toggle-details");
+  await t.until(`document.querySelector("#details").inert`);
+  await t.act("toggle-details");
+  await t.until(`${libraryRows} === "notes/plan.md"`);
 });
 
 /** Runs after standInShell. It keeps the documents over a reload, and agentd uses OpenAI without a key. */
