@@ -2,6 +2,8 @@ import { flag, list, object, oneOf, record, text, type Parse } from "../lib/pars
 import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
 import { CLIS, EFFORTS, type ModelChoice } from "../core/providers/types";
 import type { Color } from "../core/types";
+import { parseVoice, type VoiceConfig } from "../core/voice/config";
+import type { Listening } from "../native/dictation";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -49,6 +51,7 @@ export interface Prefs {
   readonly quickLayout?: QuickLayout;
   readonly model?: ModelChoice;
   readonly favorites?: readonly string[];
+  readonly voice?: VoiceConfig;
   /** The random id for crash and health reports. It exists only while the user agrees to send them. */
   readonly telemetryId?: string;
 }
@@ -80,7 +83,7 @@ export interface View extends SavedView {
   readonly expandedGroups: Readonly<Record<string, boolean>>;
   readonly find: Find | null;
   readonly replyTo: string | null;
-  readonly recording: boolean;
+  readonly recording: "simulated" | Listening | null;
   readonly voiceChat: boolean;
   readonly voiceMuted: boolean;
   readonly reading: { readonly id: string; readonly paused: boolean } | null;
@@ -112,7 +115,7 @@ export const freshChat = {
   expandedGroups: {},
   find: null,
   replyTo: null,
-  recording: false,
+  recording: null,
   voiceChat: false,
   voiceMuted: false,
   reading: null,
@@ -140,6 +143,7 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     quickLayout: oneOf(QUICK_LAYOUTS),
     model: object<ModelChoice>({ provider: oneOf(CLIS), model: text, name: text }, { effort: oneOf(EFFORTS) }),
     favorites: list(text),
+    voice: parseVoice,
     telemetryId: text,
   }),
 }, {});

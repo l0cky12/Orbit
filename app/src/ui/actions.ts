@@ -3,15 +3,19 @@ import type { ExportFile } from "../core/export";
 import type { Look } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
 import { isWaiting } from "../core/routines";
+import { localEngine, type VoiceConfig } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
+import { dictate, type Dictation } from "../native/dictation";
 import { build } from "./build";
 import { toast } from "./overlay-state";
+import { params } from "./params";
 import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, view } from "./session";
 import { firstView, freshChat, type View } from "./state";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
 
 export function selectBot(botId: string) {
+  cancelDictation();
   view.set({ ...freshChat, selected: botId });
   core.updateBot({ botId, patch: { unread: false } });
   core.open(botId);
@@ -30,6 +34,7 @@ export function deleteBot(botId: string) {
 }
 
 export function resetToSample() {
+  cancelDictation();
   view.set({ ...firstView, ...freshChat });
   core.reset();
   core.open(firstView.selected);
@@ -90,17 +95,48 @@ export function stepFind(by: 1 | -1) {
 
 const SPOKEN = "Could you put together a short plan for the launch week?";
 const NO_VOICE = "Voice is not available in the desktop app yet";
-export function startDictation() {
-  if (!build.voice) toast(NO_VOICE);
-  else view.set({ recording: true });
+let dictation: Dictation | null = null;
+
+function writeSpoken(botId: string, spoken: string) {
+  const draft = view.get().drafts[botId];
+  flushSync(() => view.set({ recording: null, ...patchDrafts(botId, draft ? `${draft} ${spoken}` : spoken) }));
+  focusComposer();
+  const input = document.getElementById("composer-input");
+  if (input instanceof HTMLTextAreaElement) input.setSelectionRange(input.value.length, input.value.length);
 }
-export const cancelDictation = () => view.set({ recording: false });
-export function finishDictation() {
+
+function dictateLocally(voice: VoiceConfig) {
   const bot = currentBot();
   if (!bot) return;
-  const draft = view.get().drafts[bot.id];
-  flushSync(() => view.set({ recording: false, ...patchDrafts(bot.id, draft ? `${draft} ${SPOKEN}` : SPOKEN) }));
-  focusComposer();
+  dictation = dictate(localEngine(voice), {
+    onPhase: (recording) => view.set({ recording }),
+    onText: (spoken) => writeSpoken(bot.id, spoken),
+    onTrouble(reason) {
+      view.set({ recording: null });
+      toast(reason);
+    },
+  });
+}
+
+export function startDictation() {
+  const { voice } = view.get().prefs;
+  if (voice?.engine === "local" && build.localVoice) {
+    if (params.quick) toast("Dictate in the main Orbit window");
+    else dictateLocally(voice);
+    return;
+  }
+  if (voice?.engine === "local") toast("Local AI needs the desktop app, so this dictation is simulated");
+  if (!build.voice) toast(NO_VOICE);
+  else view.set({ recording: "simulated" });
+}
+export function cancelDictation() {
+  dictation?.cancel();
+  view.set({ recording: null });
+}
+export function finishDictation() {
+  const bot = currentBot();
+  if (view.get().recording !== "simulated") dictation?.finish();
+  else if (bot) writeSpoken(bot.id, SPOKEN);
 }
 
 export function startVoiceChat() {

@@ -120,6 +120,10 @@
 .setting-row small { color: var(--text-faint); font-size: var(--label-size); line-height: 17px; }
 .setting-row .select, .memory-search .select { gap: 4.5px; height: 32px; margin: 0; padding: 0 9.5px; border: 1px solid var(--panel-border); border-radius: 9px; font-size: var(--ui-size); }
 .fact { color: var(--text-soft); }
+.fact[data-state="missing"] { color: var(--danger); }
+.voice-fields { display: grid; gap: 12px; padding: 14px; border-top: 1px solid var(--hairline); }
+.voice-heard { padding: 10px 14px 12px; border-top: 1px solid var(--hairline); color: var(--text-soft); overflow-wrap: anywhere; }
+.voice-heard.is-trouble { color: var(--danger); }
 .memories p { margin: 0; padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
 .memories > * + * { margin-top: 23.6px; }
 .memories .memory-trouble { padding-block: 8px; color: var(--danger); }

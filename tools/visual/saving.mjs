@@ -2405,6 +2405,191 @@ check("the computer view in the browser preview says that live status needs the 
   equal(await has(t, `${COMPUTER} [data-action="refresh-computer"], ${COMPUTER} [data-action="copy-diagnostics"]`), false, "live actions in the preview");
 });
 
+/** Runs after freshInstall. The test sets what the local engine finds and hears, and no microphone or model is needed. */
+function localVoice() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const ready = (detail) => ({ state: "ready", detail });
+  Object.assign(globalThis, {
+    voice: {
+      status: { runtime: ready("/usr/bin/whisper-cli"), model: ready("/models/ggml-base.bin"), microphone: ready("Records with parec"), folder: "/models", installed: ["base"] },
+      spoken: "Hello from my microphone", refused: null, held: false,
+    },
+    voiceCalls: [],
+  });
+  const answers = {
+    voice_status: () => globalThis.voice.status,
+    start_dictation: () => {
+      if (globalThis.voice.refused) throw { kind: "refused", message: globalThis.voice.refused };
+    },
+    finish_dictation: async () => {
+      while (globalThis.voice.held) await new Promise((resolve) => setTimeout(resolve, 20));
+      if (globalThis.voice.crash) throw { kind: "refused", message: globalThis.voice.crash };
+      return globalThis.voice.spoken;
+    },
+    cancel_dictation: () => {},
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (!(command in answers)) return invoke(command, args);
+    globalThis.voiceCalls.push([command, args]);
+    return answers[command](args);
+  };
+}
+const NOTHING_INSTALLED = {
+  runtime: { state: "missing", detail: "whisper-cli was not found. Install whisper.cpp." },
+  model: { state: "missing", detail: "No model at /models/ggml-base.bin" },
+  microphone: { state: "missing", detail: "No recorder was found." }, folder: "/models", installed: [],
+};
+const DRAFT = `document.getElementById("composer-input").value`;
+const hearsVoice = (t) => t.see(".composer-note", "Listening on this computer");
+const voiceCalls = (t) => t.evaluate("voiceCalls.map(([command]) => command)");
+const checkIs = (t, name, text) => t.see(`[data-check="${name}"]`, text);
+async function openVoice(t) {
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
+  await t.key(",", { ctrl: true });
+  await press(t, '.settings-nav [data-page="voice"]');
+  await t.see(OPEN_DIALOG, "Local Voice-to-Text");
+}
+async function pickVoice(t, name, label) {
+  await press(t, `[data-pick="${name}"]`);
+  await t.pick(label);
+}
+async function desktopVoice(t) {
+  await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${localVoice})();`);
+  await t.open(t.url);
+  await openVoice(t);
+}
+async function useLocalVoice(t) {
+  await desktopVoice(t);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await checkIs(t, "runtime", "Ready");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+}
+
+check("the Voice page keeps the engine, the model and the paths after a reload", async (t) => {
+  await desktopVoice(t);
+  equal(await has(t, '[data-pick="voiceModel"]'), false, "local choices while the engine is built in");
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await pickVoice(t, "voiceModel", "My own file");
+  await press(t, '[name="modelPath"]');
+  await t.type("/models/mine.bin");
+  await press(t, '[name="programPath"]');
+  await t.type("/opt/whisper-cli");
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.voice?.programPath === "/opt/whisper-cli"`);
+  await t.open(t.url);
+  await openVoice(t);
+  const typed = (name) => t.evaluate(`document.querySelector('[name="${name}"]').value`);
+  equal([await typed("modelPath"), await typed("programPath")], ["/models/mine.bin", "/opt/whisper-cli"], "the paths");
+  await t.until(`voiceCalls.length > 0`);
+  equal(await t.evaluate("voiceCalls.at(-1)"), ["voice_status", { engine: { runtime: "whisper", program: "/opt/whisper-cli", model: { file: "/models/mine.bin" } } }], "the engine that is checked");
+  await pickVoice(t, "voiceRuntime", "Local server");
+  await press(t, '[name="serverUrl"]');
+  await t.type("http://127.0.0.1:9/inference");
+  await t.until(`voiceCalls.at(-1)[1].engine.address === "http://127.0.0.1:9/inference"`);
+});
+check("the Voice page says what is missing, and checks again", async (t) => {
+  await desktopVoice(t);
+  await t.evaluate(`globalThis.found = voice.status; voice.status = ${js(NOTHING_INSTALLED)}`);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  for (const name of ["runtime", "model", "microphone"]) await checkIs(t, name, "Missing");
+  await t.see(OPEN_DIALOG, "Not ready");
+  await t.see(OPEN_DIALOG, "whisper-cli was not found. Install whisper.cpp.");
+  await t.see(OPEN_DIALOG, "No model at /models/ggml-base.bin");
+  await t.see(OPEN_DIALOG, "No recorder was found.");
+  equal(await has(t, '[data-action="copy-model-download"]'), true, "a way to get the model");
+  await t.evaluate("voice.status = found");
+  await t.act("check-voice");
+  await checkIs(t, "runtime", "Ready");
+  await t.see(OPEN_DIALOG, "Ready to dictate");
+  equal(await has(t, '[data-action="copy-model-download"]'), false, "a download for an installed model");
+});
+check("the microphone test shows the words or the reason", async (t) => {
+  await desktopVoice(t);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await t.act("test-voice");
+  await t.see('[data-action="test-voice"]', "Stop");
+  await t.act("test-voice");
+  await t.see(".voice-heard", "Hello from my microphone");
+  await t.evaluate(`voice.refused = "The microphone could not be opened"`);
+  await t.act("test-voice");
+  await t.see(".voice-heard.is-trouble", "The microphone could not be opened");
+  await t.see('[data-action="test-voice"]', "Record");
+  await t.evaluate("voice.refused = null");
+  await t.act("test-voice");
+  await t.see('[data-action="test-voice"]', "Stop");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.until(`voiceCalls.at(-1)[0] === "cancel_dictation"`);
+});
+check("a local dictation lands after the words that are already in the composer", async (t) => {
+  await useLocalVoice(t);
+  await t.click("#composer-input");
+  await t.type("Note:");
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await t.until(`${DRAFT} === "Note: Hello from my microphone"`);
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  await t.type(". Thanks");
+  equal(await t.evaluate(DRAFT), "Note: Hello from my microphone. Thanks", "what is typed after a dictation");
+});
+check("a cancelled local dictation leaves the draft alone, also while it is written", async (t) => {
+  await useLocalVoice(t);
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-cancel");
+  await t.until(`voiceCalls.at(-1)[0] === "cancel_dictation"`);
+  await t.evaluate("voice.held = true; voiceCalls.length = 0");
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await t.see(".composer-note", "Writing the text");
+  const first = await t.evaluate(`document.querySelector("#sidebar [aria-current]").dataset.bot`);
+  await t.click("#sidebar [data-bot]:not([aria-current])");
+  await t.until(`voiceCalls.at(-1)[0] === "cancel_dictation"`);
+  await t.evaluate("voice.held = false");
+  await t.wait(200);
+  equal(await voiceCalls(t), ["start_dictation", "finish_dictation", "cancel_dictation"], "the calls");
+  equal(await t.evaluate(DRAFT), "", "the draft of the next Bot");
+  await t.click(`#sidebar [data-bot="${first}"]`);
+  await t.until(`document.querySelector("#sidebar [aria-current]").dataset.bot === "${first}"`);
+  equal(await t.evaluate(DRAFT), "", "the draft of the Bot that listened");
+});
+check("a local dictation that cannot start or crashes says why and gives the composer back", async (t) => {
+  await useLocalVoice(t);
+  await t.evaluate(`voice.refused = "whisper-cli was not found"`);
+  await t.act("dictate");
+  await seesToast(t, "whisper-cli was not found");
+  await t.gone(".composer-note");
+  await t.evaluate(`Object.assign(voice, { refused: null, crash: "The transcription failed" })`);
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await seesToast(t, "The transcription failed");
+  equal(await t.evaluate(DRAFT), "", "the draft");
+});
+check("the desktop app without Local AI still says that voice is not available", async (t) => {
+  await desktopVoice(t);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.act("dictate");
+  await seesToast(t, "Voice is not available in the desktop app yet");
+  equal(await voiceCalls(t), [], "calls to the local engine");
+});
+check("the browser says that Local AI needs the desktop app and keeps its simulated dictation", async (t) => {
+  await openVoice(t);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await t.see(OPEN_DIALOG, "Needs the desktop app");
+  equal(await has(t, '[data-action="test-voice"]'), false, "a test that cannot run");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.act("dictate");
+  await seesToast(t, "Local AI needs the desktop app, so this dictation is simulated");
+  await t.see(".composer-note", "Simulated dictation");
+  await t.act("dictate-done");
+  await t.until(`${DRAFT}.length > 3`);
+});
+
 check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {
   await settledWithoutWizard(t, "wizard in the preview");
   await t.open(`${page}?onboarding`);

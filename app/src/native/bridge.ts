@@ -6,6 +6,7 @@ import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
+import type { LocalEngine, Size } from "../core/voice/config";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 
@@ -108,6 +109,19 @@ export interface DesktopStatus {
   } | null;
 }
 
+export interface VoiceCheck {
+  readonly state: "ready" | "missing";
+  readonly detail: string;
+}
+
+export interface VoiceStatus {
+  readonly runtime: VoiceCheck;
+  readonly model: VoiceCheck | null;
+  readonly microphone: VoiceCheck;
+  readonly folder: string;
+  readonly installed: readonly Size[];
+}
+
 export const troubleOf = (error: unknown): string =>
   typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error);
 
@@ -178,6 +192,11 @@ export const shell = {
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
   cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
 
+  voiceStatus: (engine: LocalEngine) => invoke<VoiceStatus>("voice_status", { engine }),
+  startDictation: (id: number, engine: LocalEngine) => invoke<void>("start_dictation", { id, engine }),
+  finishDictation: (id: number) => invoke<string>("finish_dictation", { id }),
+  cancelDictation: (id: number) => invoke<void>("cancel_dictation", { id }),
+
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),
   notify: (notice: Notice) => invoke<void>("notify", { notice }),
@@ -197,5 +216,6 @@ export const shell = {
   onDesktopChanged: (run: () => void) => listen("desktop-changed", run),
   onQuickChatOpened: (run: (botId: string | null) => void) => listen<string | null>("quick-chat-opened", ({ payload }) => run(payload)),
   onBotOpened: (run: (threadId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
+  onMainHidden: (run: () => void) => listen("main-hidden", run),
 };
 export type Shell = typeof shell;
