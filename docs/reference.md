@@ -189,6 +189,7 @@ A session that has already started gets a new catalog only after its next summar
 | `agentctl skill show <slug>` | Prints the name, the description, and the instructions of a skill. |
 | `agentctl skill save <slug> <file>` | Saves a `SKILL.md` file as a skill, or replaces the skill. Takes only the name, the description, and the instructions from the file. |
 | `agentctl skill remove <slug>` | Deletes a skill and its helper files. |
+| `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. The default log is `agentd.log` in the daemon home. |
 
 A schedule is a cron expression with five fields, or six fields when the first one is seconds.
 

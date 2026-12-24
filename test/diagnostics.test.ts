@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { describe, it } from 'vitest';
 import { collectDiagnostics, redactSecrets } from '../src/diagnostics.js';
 import { makeHome, root, startInProcess, type Home } from './helpers.js';
@@ -232,5 +234,23 @@ describe('collectDiagnostics', () => {
     writeFileSync(join(home.path, 'secrets.json'), valid);
     writeLog(home, logLine({ message: 'no Authorization header for https://mcp.example/mcp', server: 'hosted' }));
     expect((await collectDiagnostics({ home: home.path, env })).log?.entries).toMatchObject([{ message: 'no Authorization header for https://mcp.example/mcp', server: 'hosted' }]);
+  });
+});
+
+describe('agentd diagnostics', () => {
+  it('prints only the redacted report, starts no daemon and changes no file', async ({ expect }) => {
+    const home = makeHome({}, { DEMO: 'saved-placeholder' });
+    const logFile = join(home.path, 'desktop.log');
+    writeFileSync(logFile, logLine({ message: 'request failed', error: `it said saved-placeholder and environment-placeholder and sk-ant-${FILLER}`, prompt: 'private chat' }));
+    const before = snapshot(home.path);
+    const env = { PATH: process.env.PATH, HOME: home.path, AGENTD_HOME: home.path, EXAMPLE_TOKEN: 'environment-placeholder' };
+    const { stdout, stderr } = await promisify(execFile)(process.execPath, [join(root, 'dist/main.js'), 'diagnostics', logFile], { env, timeout: 20_000 });
+    expect(JSON.parse(stdout)).toMatchObject({
+      daemon: { home: '~', state: 'stopped' },
+      log: { path: '~/desktop.log', entries: [{ message: 'request failed', error: 'it said [redacted:DEMO] and [redacted:EXAMPLE_TOKEN] and [redacted]' }] },
+    });
+    for (const secret of ['saved-placeholder', 'environment-placeholder', FILLER, 'private chat', home.path]) expect(stdout).not.toContain(secret);
+    expect(stderr).toBe('');
+    expect(snapshot(home.path)).toEqual(before);
   });
 });

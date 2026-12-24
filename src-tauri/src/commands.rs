@@ -9,7 +9,7 @@ use tauri::{
 
 use crate::{
     Followed, Shell,
-    agentd::{ApiError, Decision, Link},
+    agentd::{self, ApiError, Decision, Link},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     hyprland::Report,
@@ -33,6 +33,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         capture_again,
         captured_picture,
         captured_region,
+        collect_diagnostics,
         create_routine,
         create_skill,
         decide,
@@ -243,6 +244,12 @@ async fn submit_login_code(shell: State<'_, Shell>, provider: Cli, code: String)
 #[tauri::command]
 async fn cancel_login(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Login>> {
     shell.client.cancel_login(provider).await
+}
+
+#[tauri::command]
+async fn collect_diagnostics(shell: State<'_, Shell>) -> Answer<String> {
+    let launch = shell.launch.as_ref().ok_or_else(|| ApiError::Unreachable("agentd was not found on this computer".to_owned()))?;
+    launch.diagnostics(&agentd::home(), &shell.log).await
 }
 
 #[tauri::command]

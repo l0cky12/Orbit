@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { shell, type AgentdState, type QuickLayout, type ShortcutState } from "../../native/bridge";
 import { useDesktopStatus } from "../../native/desktop";
-import { copyText } from "../../ui/actions";
-import { currentBot, useView } from "../../ui/session";
+import { copyDiagnostics, copyText } from "../../ui/actions";
+import { currentBot, useView, view } from "../../ui/session";
+import { withTelemetry } from "../../ui/state";
+import { Switch } from "../Switch";
 import { Fact, PickRow, Row, Section, setPref, ToggleRow, type Choice } from "./setting-rows";
 
 const NOT_YET = "Not available yet";
@@ -35,6 +38,29 @@ function connection(agentd: AgentdState): [value: string, note?: string] {
     case "connecting":
       return ["Connecting"];
   }
+}
+
+function Diagnostics() {
+  const [collecting, setCollecting] = useState(false);
+  const telemetry = useView((v) => v.prefs.telemetryId !== undefined);
+  const copy = () => {
+    setCollecting(true);
+    void copyDiagnostics().finally(() => setCollecting(false));
+  };
+  const label = "Send crash and health reports";
+  return (
+    <Section title="Diagnostics">
+      <Row label="For a bug report" note="Keys, tokens and messages are left out. Read the text before you share it.">
+        <button className="pill is-quiet" data-action="copy-diagnostics" disabled={collecting} onClick={copy}>Copy Redacted Diagnostics</button>
+      </Row>
+      <Row label={label} note="Off until you turn it on. This version saves your choice but sends nothing yet.">
+        <Switch
+          large on={telemetry} label={label} data={{ "data-toggle": "telemetry" }}
+          onToggle={() => view.set({ prefs: withTelemetry(view.get().prefs, !telemetry) })}
+        />
+      </Row>
+    </Section>
+  );
 }
 
 export function DesktopSections() {
@@ -78,6 +104,7 @@ export function DesktopSections() {
           <pre className="setting-example">{status.hyprland.example}</pre>
         </Section>
       )}
+      <Diagnostics />
       <Section title="About this build">
         <Fact label="agentd" value={link} note={address} />
         <ToggleRow label="Update automatically" name="autoUpdate" note={NOT_YET} />

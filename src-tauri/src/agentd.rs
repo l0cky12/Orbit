@@ -11,7 +11,7 @@ use std::{
 
 use rustix::process::{Pid, Signal, geteuid, kill_process, set_parent_process_death_signal};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::{
     sync::{
         Notify,
@@ -36,6 +36,7 @@ const STOP_WITHIN: Duration = Duration::from_secs(5);
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 /// agentd asks each command line tool for up to 10 seconds before it answers.
 const OVERVIEW_WITHIN: Duration = Duration::from_secs(30);
+const DIAGNOSTICS_WITHIN: Duration = Duration::from_secs(15);
 
 pub fn home() -> PathBuf {
     env::var_os("AGENTD_HOME")
@@ -152,6 +153,21 @@ impl Launch {
             (cfg!(debug_assertions) && built.is_file()).then_some(built)
         };
         named.or_else(installed).or_else(in_checkout).map(Self::at)
+    }
+
+    /// Runs agentd once more, only to print its redacted report, so this also works while the daemon cannot start.
+    /// An error never quotes what that agentd wrote, because only a finished report is redacted.
+    pub async fn diagnostics(&self, home: &Path, log: &Path) -> Result<String, ApiError> {
+        let mut command = tokio::process::Command::new(&self.program);
+        command.args(&self.script).arg("diagnostics").arg(log).env("AGENTD_HOME", home).stdin(Stdio::null()).kill_on_drop(true);
+        let output = timeout(DIAGNOSTICS_WITHIN, command.output())
+            .await
+            .map_err(|_| ApiError::Unreachable("agentd took too long".to_owned()))?
+            .map_err(|error| ApiError::Unreachable(format!("cannot run {}: {error}", self.program.display())))?;
+        String::from_utf8(output.stdout)
+            .ok()
+            .filter(|report| output.status.success() && serde_json::from_str::<Map<String, Value>>(report).is_ok())
+            .ok_or_else(|| ApiError::Refused("agentd gave no report".to_owned()))
     }
 
     fn start(&self, home: &Path, log: &Path) -> io::Result<Daemon> {

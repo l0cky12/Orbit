@@ -19,6 +19,7 @@ mod windows;
 use std::{
     collections::HashMap,
     error::Error,
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -55,6 +56,8 @@ type Follows = HashMap<(String, Followed), async_runtime::JoinHandle<()>>;
 struct Shell {
     client: Arc<Client>,
     documents: Documents,
+    launch: Option<Launch>,
+    log: PathBuf,
     desktop: watch::Sender<Desktop>,
     actions: mpsc::UnboundedSender<Action>,
     tray: watch::Receiver<bool>,
@@ -127,7 +130,8 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let (tray_shown, tray) = watch::channel(false);
     let (shortcut_state, shortcut) = watch::channel(Shortcut::Off);
 
-    let supervisor = async_runtime::spawn(agentd::supervise(agentd::home(), Launch::find(), data.join("agentd.log"), link, quitting));
+    let (launch, log) = (Launch::find(), data.join("agentd.log"));
+    let supervisor = async_runtime::spawn(agentd::supervise(agentd::home(), launch.clone(), log.clone(), link, quitting));
     async_runtime::spawn(tray::run(desktop.subscribe(), actions.clone(), tray_shown));
     async_runtime::spawn(shortcut::run(app_id.clone(), desktop.subscribe(), actions.clone(), shortcut_state));
     async_runtime::spawn(act(app.handle().clone(), asked, desktop.subscribe()));
@@ -145,6 +149,8 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     app.manage(Shell {
         client,
         documents,
+        launch,
+        log,
         desktop,
         notifier: Notifier::new(app_id, actions.clone()),
         actions,

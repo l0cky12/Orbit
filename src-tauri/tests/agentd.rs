@@ -437,6 +437,46 @@ async fn a_skill_is_created_changed_and_deleted_on_disk() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn diagnostics_are_redacted_and_work_with_and_without_a_running_daemon() {
+    let home = home();
+    // The daemon keeps its place in agentd.log, so its next line could land inside one that is planted there.
+    let (agentd, log) = (home.path().join("agentd"), home.path().join("planted.log"));
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    shell.client.save_key("xai", FAKE_KEY).await.unwrap();
+    let token = fs::read_to_string(agentd.join("token")).unwrap();
+    let line = json!({ "level": "error", "message": "request failed", "error": format!("it said {FAKE_KEY} and {token}") });
+    fs::write(&log, format!("{line}\n")).unwrap();
+
+    let running = daemon().diagnostics(&agentd, &log).await.unwrap();
+    shell.quit().await;
+    let stopped = daemon().diagnostics(&agentd, &log).await.unwrap();
+    for (text, state) in [(running, "running"), (stopped, "stopped")] {
+        let report: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(report["daemon"]["state"], state);
+        assert_eq!(report["log"]["entries"][0]["message"], "request failed");
+        assert!(!text.contains(FAKE_KEY) && !text.contains(token.trim()), "{text}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn output_that_is_not_a_finished_report_is_never_passed_on() {
+    let home = home();
+    let script = home.path().join("other.js");
+    for body in [
+        format!("console.log('{FAKE_KEY}')"),
+        format!("console.log('{{}}'); console.error('{FAKE_KEY}'); process.exitCode = 1"),
+        format!("throw new Error('{FAKE_KEY}')"),
+    ] {
+        fs::write(&script, body).unwrap();
+        let refused = Launch::at(script.clone()).diagnostics(home.path(), &home.path().join("agentd.log")).await.unwrap_err();
+        assert!(matches!(&refused, ApiError::Refused(message) if message == "agentd gave no report"), "{refused:?}");
+    }
+    let missing = Launch::at(home.path().join("missing")).diagnostics(home.path(), &home.path().join("agentd.log")).await;
+    assert!(matches!(missing, Err(ApiError::Unreachable(_))), "{missing:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_routine_keeps_its_bot_and_its_runs_after_a_restart() {
     let home = home();
     let mut first = Shell::start(home.path(), Some(daemon()));

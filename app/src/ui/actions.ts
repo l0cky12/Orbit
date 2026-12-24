@@ -1,6 +1,7 @@
 import { flushSync } from "react-dom";
 import type { Look } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
+import { shell, troubleOf } from "../native/bridge";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { core, currentBot, detailsOpen, isNarrow, view } from "./session";
@@ -90,11 +91,22 @@ export function endVoiceChat() {
   if (bot) core.endVoiceChat(bot.id);
 }
 
+const NO_CLIPBOARD = "The clipboard isn't available here";
 export async function copyText(text: string, said: string) {
   try {
     await navigator.clipboard.writeText(text);
     toast(said);
   } catch {
-    toast("The clipboard isn't available here");
+    toast(NO_CLIPBOARD);
   }
+}
+
+const writeLater = async (text: Promise<string>) => navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
+
+/** WebKit accepts a copy only during the click, so the copy starts before the report is ready. */
+export async function copyDiagnostics() {
+  const report = shell.collectDiagnostics();
+  const [collected, copied] = await Promise.allSettled([report, writeLater(report)]);
+  if (collected.status === "rejected") toast(`Diagnostics could not be collected: ${troubleOf(collected.reason)}`);
+  else toast(copied.status === "fulfilled" ? "Copied redacted diagnostics" : NO_CLIPBOARD);
 }

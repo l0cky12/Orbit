@@ -5,6 +5,7 @@ const COMMANDS: &[&str] = &[
     "capture_again",
     "captured_picture",
     "captured_region",
+    "collect_diagnostics",
     "create_routine",
     "create_skill",
     "decide",
