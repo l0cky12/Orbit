@@ -236,8 +236,15 @@ check("the schedule builder shows the next runs, and a routine opens on its own 
   await editRoutine(t, "Water the plants");
   await t.see(`${OPEN_DIALOG} .schedule-preview`, "The planned times stay as they are.");
   equal(await has(t, `${OPEN_DIALOG} .schedule-preview li`), false, "times of an interval that is already counting");
-  await fill(t, "count", "3");
+  await repeats(t, "advanced");
+  await fill(t, "when", "Every 120 minutes");
+  equal(await has(t, `${OPEN_DIALOG} .schedule-preview li`), false, "times of the same interval in other words");
+  await fill(t, "when", "Every 3 hours");
   await shows("Runs every 3 hours");
+  const first = `document.querySelector(${js(`${OPEN_DIALOG} .schedule-preview time`)}).dateTime`;
+  const planned = await t.evaluate(first);
+  await t.evaluate("{ const now = Date.now; Date.now = () => now() + 3_600_000; }");
+  await t.until(`Date.parse(${first}) - Date.parse(${js(planned)}) >= 3_600_000`);
   await cancel(t);
 });
 const outcomes = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((el) => el.dataset.outcome)`);

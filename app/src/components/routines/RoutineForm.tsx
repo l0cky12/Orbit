@@ -3,7 +3,7 @@ import type { Routine } from "../../core/types";
 import { build } from "../../ui/build";
 import { core } from "../../ui/session";
 import { Field, FormButtons, textIn } from "../dialogs/form";
-import { draftOf, writeDraft, type Draft } from "./schedule-draft";
+import { draftOf, isSameWhen, writeDraft, type Draft } from "./schedule-draft";
 import { previewOf } from "./schedule-preview";
 import { ScheduleBuilder, SchedulePreview } from "./ScheduleBuilder";
 
@@ -18,9 +18,14 @@ export function RoutineForm({ botId, routine, onSaved }: RoutineFormProps) {
   useEffect(() => first.current?.focus(), []);
   const usual = routine?.when || "Weekdays at 9:00 AM";
   const [changed, setChanged] = useState<Draft>();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
   const written = changed ? writeDraft(changed) : { when: usual };
-  const preview = "when" in written ? previewOf(written.when) : written;
-  const kept = "when" in written && written.when === routine?.when;
+  const preview = "when" in written ? previewOf(written.when, new Date(now)) : written;
+  const kept = "when" in written && routine !== undefined && isSameWhen(written.when, routine.when);
   const save = (form: FormData) => {
     const title = textIn(form, "title").trim() || routine?.title;
     if (!title || !("when" in written)) return;

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 process.env.TZ = "America/Chicago";
-const { chooseRepeat, draftOf, writeDraft } = await load("/src/components/routines/schedule-draft.ts");
+const { chooseRepeat, draftOf, isSameWhen, writeDraft } = await load("/src/components/routines/schedule-draft.ts");
 const { previewOf } = await load("/src/components/routines/schedule-preview.ts");
 const { parseWhen } = await load("/src/native/schedule.ts");
 
@@ -47,6 +47,16 @@ test("a cron schedule that a choice can show opens as that choice", () => {
   assert.equal(draftOf("0 9 * * MON-FRI").repeat, "weekdays");
   assert.deepEqual(draftOf("5 7 * * 7,3").days, [0, 3]);
   assert.deepEqual(draftOf("5 7 * * sun,wed").days, [0, 3]);
+  assert.deepEqual(draftOf("0 9 * * TUE-THU").days, [2, 3, 4]);
+  assert.deepEqual(draftOf("0 9 * * 1,5-7").days, [0, 1, 5, 6]);
+  assert.equal(draftOf("0 9 * * 5-1").repeat, "advanced");
+});
+
+test("two texts for one schedule count as the same", () => {
+  assert.equal(isSameWhen("Every 2 hours", "every 120 minutes"), true);
+  assert.equal(isSameWhen("Every 2 hours", "Every 3 hours"), false);
+  assert.equal(isSameWhen("0 0 9 * * *", "0 0 9 * * *"), true);
+  assert.equal(isSameWhen("0 0 9 * * *", "0 0 8 * * *"), false);
 });
 
 test("Advanced starts with the chosen schedule, and keeps a text that no choice can write", () => {
