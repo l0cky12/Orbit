@@ -134,7 +134,7 @@ To stop the service, run `systemctl --user stop agentd`. To stop it from startin
 
 ## Update Orbit
 
-Orbit contains an updater that accepts only signed packages, but the app has no button for it yet. Until it does, install each new version yourself.
+Orbit contains an updater, but the app does not look for updates and has no button for it yet. Until it does, install each new version yourself.
 
 1. Quit Orbit from its tray menu.
 
@@ -154,6 +154,22 @@ Orbit contains an updater that accepts only signed packages, but the app has no 
 	```sh
 	systemctl --user restart agentd
 	```
+
+### How Orbit checks an update
+
+The updater reads `latest.json` from the latest release on GitHub, over HTTPS. That file names the new version, and gives the address and the signature of the `.deb` and the `AppImage`. The updater makes these checks:
+
+1. The version in `latest.json` must be newer than the installed one. A beta such as `1.2.0-beta.3` is older than `1.2.0`.
+
+2. The signature must match the downloaded package and the public key inside the installed app.
+
+3. The version inside the signature must be the version in `latest.json`. Nobody can offer an old package as a new version, even though `latest.json` itself is not signed.
+
+If a check fails, the updater installs nothing, and the installed version stays. Orbit has no setting that turns these checks off.
+
+The public key in this repository is still a placeholder. A copy of Orbit that you build today therefore refuses every update. A maintainer adds the real key when they [set up signing](#set-up-signing).
+
+The updater has no beta channel. The [update Worker](../infra/update-worker/README.md) in this repository has one, but the app does not use that Worker yet.
 
 ## Remove Orbit
 
@@ -186,7 +202,7 @@ This section is for maintainers. The `Package` workflow builds the three package
 
 ### Set up signing
 
-Do this once. The updater accepts a package only if its signature matches the public key inside the installed app.
+Do this once, before the first release. [How Orbit checks an update](#how-orbit-checks-an-update) explains what the updater does with the key.
 
 1. Make a key pair. Choose a password when the command asks for one.
 

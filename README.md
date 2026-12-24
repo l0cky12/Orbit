@@ -67,6 +67,8 @@ If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 
 **Do routines run while Orbit is closed?** Only if `agentd` runs as a service. See [Choose how agentd runs](docs/install.md#choose-how-agentd-runs).
 
+**Does Orbit update itself?** Not yet. You install each new version yourself, as [Update Orbit](docs/install.md#update-orbit) explains. The app already contains an updater that refuses unsigned packages. [How Orbit checks an update](docs/install.md#how-orbit-checks-an-update) lists its checks.
+
 **Does Orbit run on macOS or Windows?** No package is planned for them in v1.0. The daemon is untested on macOS.
 
 ## Run the daemon from source
@@ -142,7 +144,7 @@ The fake provider follows a script in your message, so you can try every feature
 If the daemon crashes, it continues open turns when it starts again. It does not start itself again.
 On Linux, a systemd user service can do that. The Arch package and the `.deb` already contain one, so these steps are only for a daemon that you run from source.
 
-1. Save this unit as `~/.config/systemd/user/agentd.service`. Change the two paths to match your computer.
+1. Save this unit as `~/.config/systemd/user/agentd.service`. Change the two paths to match your computer. The first one must be Node 24, and the Node package of your distribution can be older.
 
 	```ini
 	[Unit]

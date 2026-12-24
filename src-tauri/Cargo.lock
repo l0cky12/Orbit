@@ -2420,6 +2420,7 @@ name = "orbit-desktop"
 version = "0.2.0"
 dependencies = [
  "ashpd",
+ "base64 0.23.1",
  "futures-util",
  "ksni",
  "reqwest",

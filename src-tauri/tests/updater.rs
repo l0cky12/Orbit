@@ -1,0 +1,250 @@
+//! Runs the updater with Orbit's own configuration against a local release server.
+//!
+//! `tauri signer sign` made the signatures in `updater/`, like in the release workflow. Nobody kept the private keys.
+
+use std::{fs, path::PathBuf};
+
+use base64::{Engine, prelude::BASE64_STANDARD};
+use serde_json::{Value, json};
+use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+use tauri_plugin_updater::{Config, Error, Update, Updater, UpdaterExt};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
+
+const TARGET: &str = "linux-x86_64-appimage";
+
+const INSTALLED: &[u8] = b"the installed Orbit";
+const ORBIT_1_2_0: &[u8] = b"\x7fELF stands in for Orbit 1.2.0, padded to the size of an ELF header.";
+const ORBIT_1_0_0: &[u8] = b"\x7fELF stands in for Orbit 1.0.0, padded to the size of an ELF header.";
+
+const PUBLIC_KEY: &str = include_str!("updater/orbit.pub");
+const SIGNATURE: &str = include_str!("updater/1.2.0.sig");
+const SIGNATURE_BY_OTHER_KEY: &str = include_str!("updater/1.2.0-by-other-key.sig");
+const SIGNATURE_WITHOUT_VERSION: &str = include_str!("updater/1.2.0-without-version.sig");
+const SIGNATURE_OF_1_0_0: &str = include_str!("updater/1.0.0.sig");
+
+/// An installed Orbit that finds `manifest` and `package` on the release server.
+struct Orbit {
+    updater: Updater,
+    program: PathBuf,
+    _home: tempfile::TempDir,
+}
+
+impl Orbit {
+    async fn new(installed: &str, public_key: Option<&str>, mut manifest: Value, package: &[u8]) -> Self {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        if let Some(link) = manifest.pointer_mut(&format!("/platforms/{TARGET}/url")).filter(|link| link.is_null()) {
+            *link = json!(format!("{url}/package"));
+        }
+        let manifest = manifest.as_str().map_or_else(|| manifest.to_string(), str::to_owned);
+        tokio::spawn(serve(server, manifest.into_bytes(), package.to_vec()));
+
+        let home = tempfile::tempdir().unwrap();
+        let program = home.path().join("Orbit.AppImage");
+        fs::write(&program, INSTALLED).unwrap();
+
+        let mut context = mock_context::<MockRuntime, _>(noop_assets());
+        context.package_info_mut().version = installed.parse().unwrap();
+        context.config_mut().plugins.0.insert("updater".to_owned(), shipped_config());
+        let app = mock_builder().plugin(tauri_plugin_updater::Builder::new().build()).build(context).unwrap();
+        let mut updater = app.updater_builder().target(TARGET).executable_path(&program).no_proxy();
+        if let Some(key) = public_key {
+            updater = updater.pubkey(key);
+        }
+        let updater = updater.endpoints(vec![format!("{url}/latest.json").parse().unwrap()]).unwrap().build().unwrap();
+        Self { updater, program, _home: home }
+    }
+
+    async fn offer(&self) -> Update {
+        self.updater.check().await.unwrap().expect("the release is newer")
+    }
+
+    fn program(&self) -> Vec<u8> {
+        fs::read(&self.program).unwrap()
+    }
+}
+
+async fn serve(server: TcpListener, manifest: Vec<u8>, package: Vec<u8>) {
+    while let Ok((mut stream, _)) = server.accept().await {
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            request.push(stream.read_u8().await.unwrap());
+        }
+        let body = if request.starts_with(b"GET /latest.json ") { &manifest } else { &package };
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+        stream.write_all(&[head.as_bytes(), body].concat()).await.unwrap();
+    }
+}
+
+fn shipped_config() -> Value {
+    let mut config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    config["plugins"]["updater"].take()
+}
+
+/// The layout that the release workflow writes. The server fills in the address of the package.
+fn manifest(version: &str, signature: &str) -> Value {
+    json!({
+        "version": version,
+        "pub_date": "2026-12-20T10:00:00Z",
+        "platforms": { TARGET: { "url": null, "signature": signature } },
+    })
+}
+
+fn decode(text: &str) -> Vec<u8> {
+    BASE64_STANDARD.decode(text).unwrap()
+}
+
+/// The key ID follows the two bytes that name the algorithm, in the second line of a key and of a signature.
+fn with_the_key_id_of(public_key: &str, signature: &str) -> String {
+    let second_line = |file: &str| String::from_utf8(decode(file)).unwrap().lines().nth(1).unwrap().to_owned();
+    let line = second_line(signature);
+    let mut forged = decode(&line);
+    forged[2..10].copy_from_slice(&decode(&second_line(public_key))[2..10]);
+    let text = String::from_utf8(decode(signature)).unwrap();
+    BASE64_STANDARD.encode(text.replace(&line, &BASE64_STANDARD.encode(forged)))
+}
+
+fn with_the_version_changed(signature: &str, from: &str, to: &str) -> String {
+    let text = String::from_utf8(decode(signature)).unwrap();
+    let changed = text.replace(&format!("version:{from}"), &format!("version:{to}"));
+    assert_ne!(changed, text);
+    BASE64_STANDARD.encode(changed)
+}
+
+async fn refusal(public_key: Option<&str>, version: &str, signature: &str, package: &[u8]) -> Error {
+    let orbit = Orbit::new("1.1.0", public_key, manifest(version, signature), package).await;
+    let error = orbit.offer().await.download_and_install(|_, _| {}, || {}).await.expect_err("the package must be refused");
+    assert_eq!(orbit.program(), INSTALLED, "a refused package must not replace Orbit");
+    error
+}
+
+#[tokio::test]
+async fn a_signed_newer_release_is_installed() {
+    let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
+    let update = orbit.offer().await;
+    assert_eq!((update.current_version.as_str(), update.version.as_str()), ("1.1.0", "1.2.0"));
+    update.download_and_install(|_, _| {}, || {}).await.unwrap();
+    assert_eq!(orbit.program(), ORBIT_1_2_0);
+}
+
+#[tokio::test]
+async fn a_package_that_does_not_match_its_signature_is_refused() {
+    let changed = [ORBIT_1_2_0, b"!"].concat();
+    let cut = &ORBIT_1_2_0[..ORBIT_1_2_0.len() - 1];
+    for package in [&changed, cut, ORBIT_1_0_0, b""] {
+        let error = refusal(Some(PUBLIC_KEY), "1.2.0", SIGNATURE, package).await;
+        assert_eq!(format!("{error:?}"), "Minisign(InvalidSignature)");
+    }
+}
+
+#[tokio::test]
+async fn a_package_that_changes_after_the_download_is_refused() {
+    let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
+    let update = orbit.offer().await;
+    let mut package = update.download(|_, _| {}, || {}).await.unwrap();
+    *package.last_mut().unwrap() ^= 1;
+    assert!(matches!(update.install(package), Err(Error::Minisign(_))));
+    assert_eq!(orbit.program(), INSTALLED);
+}
+
+#[tokio::test]
+async fn a_missing_or_unreadable_signature_is_refused() {
+    let half = &SIGNATURE[..SIGNATURE.len() / 2 / 4 * 4];
+    for signature in ["", "not base64!", &BASE64_STANDARD.encode("not a signature"), half] {
+        let error = refusal(Some(PUBLIC_KEY), "1.2.0", signature, ORBIT_1_2_0).await;
+        assert!(matches!(error, Error::Minisign(_) | Error::Base64(_)), "{signature:?}: {error:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_signature_by_another_key_is_refused() {
+    let error = refusal(Some(PUBLIC_KEY), "1.2.0", SIGNATURE_BY_OTHER_KEY, ORBIT_1_2_0).await;
+    assert_eq!(format!("{error:?}"), "Minisign(UnexpectedKeyId)");
+
+    let forged = with_the_key_id_of(PUBLIC_KEY, SIGNATURE_BY_OTHER_KEY);
+    let error = refusal(Some(PUBLIC_KEY), "1.2.0", &forged, ORBIT_1_2_0).await;
+    assert_eq!(format!("{error:?}"), "Minisign(InvalidSignature)");
+}
+
+#[tokio::test]
+async fn the_key_in_the_shipped_configuration_does_not_accept_the_test_key() {
+    refusal(None, "1.2.0", SIGNATURE, ORBIT_1_2_0).await;
+}
+
+#[tokio::test]
+async fn an_old_package_announced_as_a_new_version_is_refused() {
+    let error = refusal(Some(PUBLIC_KEY), "1.2.0", SIGNATURE_OF_1_0_0, ORBIT_1_0_0).await;
+    assert!(
+        matches!(&error, Error::SignedVersionMismatch { signed, announced } if (signed.as_str(), announced.as_str()) == ("1.0.0", "1.2.0")),
+        "{error:?}"
+    );
+
+    let relabelled = with_the_version_changed(SIGNATURE_OF_1_0_0, "1.0.0", "1.2.0");
+    let error = refusal(Some(PUBLIC_KEY), "1.2.0", &relabelled, ORBIT_1_0_0).await;
+    assert_eq!(format!("{error:?}"), "Minisign(InvalidSignature)");
+}
+
+#[tokio::test]
+async fn a_signature_that_names_no_version_is_refused() {
+    let error = refusal(Some(PUBLIC_KEY), "1.2.0", SIGNATURE_WITHOUT_VERSION, ORBIT_1_2_0).await;
+    assert!(matches!(error, Error::MissingSignedVersion), "{error:?}");
+}
+
+#[tokio::test]
+async fn only_a_newer_version_is_offered() {
+    for (installed, released, offered) in [
+        ("1.1.9", "1.2.0", true),
+        ("1.9.0", "1.10.0", true),
+        ("1.1.0", "v1.2.0", true),
+        ("1.2.0-beta.3", "1.2.0", true),
+        ("1.2.0-beta.9", "1.2.0-beta.10", true),
+        ("1.2.0", "1.2.0", false),
+        ("1.2.1", "1.2.0", false),
+        ("1.10.0", "1.9.0", false),
+        ("2.0.0", "1.2.0", false),
+        ("1.2.0", "1.2.0-beta.3", false),
+    ] {
+        let orbit = Orbit::new(installed, Some(PUBLIC_KEY), manifest(released, SIGNATURE), ORBIT_1_2_0).await;
+        let update = orbit.updater.check().await.unwrap();
+        assert_eq!(update.is_some(), offered, "{released} for an installed {installed}");
+    }
+}
+
+#[tokio::test]
+async fn a_malformed_manifest_offers_nothing() {
+    let edited = |edit: fn(&mut Value)| {
+        let mut manifest = manifest("1.2.0", SIGNATURE);
+        edit(&mut manifest);
+        manifest
+    };
+    for (problem, manifest) in [
+        ("is not JSON", json!("<html>")),
+        ("is empty", json!({})),
+        ("has no version", edited(|manifest| drop(manifest.as_object_mut().unwrap().remove("version")))),
+        ("has a short version", edited(|manifest| manifest["version"] = json!("1.2"))),
+        ("has a version with a space", edited(|manifest| manifest["version"] = json!("1.2.0 "))),
+        ("has a numeric version", edited(|manifest| manifest["version"] = json!(2))),
+        ("has a date without a time", edited(|manifest| manifest["pub_date"] = json!("2026-12-20"))),
+        ("has no packages", edited(|manifest| drop(manifest.as_object_mut().unwrap().remove("platforms")))),
+        ("has no package for this computer", edited(|manifest| manifest["platforms"] = json!({}))),
+        ("has a package without a signature", edited(|manifest| manifest["platforms"][TARGET] = json!({ "url": "https://example.com" }))),
+        ("has a package without an address", edited(|manifest| manifest["platforms"][TARGET] = json!({ "signature": SIGNATURE }))),
+        ("has a package with a broken address", edited(|manifest| manifest["platforms"][TARGET]["url"] = json!("Orbit.AppImage"))),
+    ] {
+        let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest, ORBIT_1_2_0).await;
+        assert!(orbit.updater.check().await.is_err(), "a manifest that {problem}");
+    }
+}
+
+#[test]
+fn the_shipped_configuration_requires_a_trusted_https_connection() {
+    let config: Config = serde_json::from_value(shipped_config()).unwrap();
+    assert!(!config.endpoints.is_empty());
+    assert!(config.endpoints.iter().all(|endpoint| endpoint.scheme() == "https"));
+    assert!(!config.dangerous_insecure_transport_protocol);
+    assert!(!config.dangerous_accept_invalid_certs);
+    assert!(!config.dangerous_accept_invalid_hostnames);
+}

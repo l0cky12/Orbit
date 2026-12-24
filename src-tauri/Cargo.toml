@@ -32,5 +32,9 @@ tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "process",
 url = "2"
 zbus = { version = "6.8.0", default-features = false, features = ["tokio"] }
 
+[dev-dependencies]
+base64 = "0.23"
+tauri = { version = "2.13.1", features = ["test"] }
+
 [profile.release]
 strip = true
