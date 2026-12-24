@@ -22,6 +22,7 @@ use crate::{
     routines::{Listing, RoutineChange, Run},
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
+    voice::{self, Engine},
     windows::QUICK_CHAT,
 };
 
@@ -33,6 +34,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         add_memory,
         ask_about_screen,
         cancel_connector_login,
+        cancel_dictation,
         cancel_login,
         capture_again,
         captured_picture,
@@ -52,6 +54,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         desktop_status,
         dismiss_point_and_chat,
         finish_connector_login,
+        finish_dictation,
         follow,
         follow_routines,
         follow_run,
@@ -81,6 +84,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         show_point_and_chat,
         show_quick_chat,
         start_connector_login,
+        start_dictation,
         start_login,
         stop_run,
         stop_turn,
@@ -88,6 +92,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         sync_desktop,
         update_connector,
         update_routine,
+        voice_status,
     ]
 }
 
@@ -468,4 +473,24 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
     let shortcut = shell.shortcut.borrow().clone();
     let tray_shown = *shell.tray.borrow();
     Ok(Status { agentd, shortcut, tray_shown, notifications, hyprland })
+}
+
+#[tauri::command]
+async fn voice_status(shell: State<'_, Shell>, engine: Engine) -> Answer<voice::Status> {
+    Ok(shell.voice.status(&engine).await)
+}
+
+#[tauri::command]
+async fn start_dictation(shell: State<'_, Shell>, id: u32, engine: Engine) -> Answer {
+    shell.voice.start(id, engine).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn finish_dictation(shell: State<'_, Shell>, id: u32) -> Answer<String> {
+    shell.voice.finish(id).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+fn cancel_dictation(shell: State<'_, Shell>, id: u32) {
+    shell.voice.cancel(id);
 }

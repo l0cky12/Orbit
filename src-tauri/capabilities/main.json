@@ -12,6 +12,7 @@
     "allow-add-connector",
     "allow-add-memory",
     "allow-cancel-connector-login",
+    "allow-cancel-dictation",
     "allow-cancel-login",
     "allow-collect-diagnostics",
     "allow-connector-cli-login",
@@ -27,6 +28,7 @@
     "allow-delete-skill",
     "allow-desktop-status",
     "allow-finish-connector-login",
+    "allow-finish-dictation",
     "allow-follow",
     "allow-follow-routines",
     "allow-follow-run",
@@ -52,12 +54,14 @@
     "allow-send-message",
     "allow-show-quick-chat",
     "allow-start-connector-login",
+    "allow-start-dictation",
     "allow-start-login",
     "allow-stop-run",
     "allow-stop-turn",
     "allow-submit-login-code",
     "allow-sync-desktop",
     "allow-update-connector",
-    "allow-update-routine"
+    "allow-update-routine",
+    "allow-voice-status"
   ]
 }
