@@ -50,10 +50,10 @@ export class CliRunner {
     return runProcess({ file, args, cwd: this.#directory, env, inputFd: 0, feed, captureBytes: CAPTURE_BYTES, ...options });
   }
 
-  async withFiles<T>(contents: Record<string, string>, use: (path: (name: string) => string) => Promise<T>): Promise<T> {
+  async withFiles<T>(contents: Record<string, string | Buffer>, use: (path: (name: string) => string) => Promise<T>): Promise<T> {
     const directory = mkdtempSync(join(this.#directory, 'call-'));
     try {
-      for (const [name, text] of Object.entries(contents)) writeFileSync(join(directory, name), text, { mode: 0o600 });
+      for (const [name, content] of Object.entries(contents)) writeFileSync(join(directory, name), content, { mode: 0o600 });
       return await use((name) => join(directory, name));
     } finally {
       rmSync(directory, { recursive: true, force: true });

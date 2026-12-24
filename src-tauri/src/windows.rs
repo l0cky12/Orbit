@@ -4,6 +4,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindow
 
 pub const MAIN: &str = "main";
 pub const QUICK_CHAT: &str = "quick-chat";
+pub const POINT_AND_CHAT: &str = "point-and-chat";
 
 const LONGEST_LINK: usize = 4096;
 

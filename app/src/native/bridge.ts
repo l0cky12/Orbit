@@ -67,6 +67,14 @@ export interface Desktop {
   readonly bots: readonly BotLine[];
 }
 
+/** The part of a picture that one monitor fills, in fractions of the picture. */
+export interface Region {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface Notice {
   readonly botId: string;
   readonly title: string;
@@ -150,6 +158,14 @@ export const shell = {
   hideQuickChat: () => invoke<void>("hide_quick_chat"),
   lookingAt: (botId: string) => invoke<void>("looking_at", { botId }),
   openMain: (botId: string) => invoke<void>("open_main", { botId }),
+
+  capturedRegion: () => invoke<Region | null>("captured_region"),
+  capturedPicture: () => invoke<ArrayBuffer>("captured_picture"),
+  showPointAndChat: () => invoke<void>("show_point_and_chat"),
+  askAboutScreen: (question: { question: string; image: { mediaType: string; data: string }; selection?: Selection }) =>
+    invoke<unknown>("ask_about_screen", { question }),
+  captureAgain: () => invoke<void>("capture_again"),
+  dismissPointAndChat: () => invoke<void>("dismiss_point_and_chat"),
 
   onDesktopChanged: (run: () => void) => listen("desktop-changed", run),
   onQuickChatOpened: (run: (botId: string | null) => void) => listen<string | null>("quick-chat-opened", ({ payload }) => run(payload)),
