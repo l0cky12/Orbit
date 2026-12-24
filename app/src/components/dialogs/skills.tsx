@@ -152,19 +152,15 @@ function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
   );
 }
 
-interface SkillsProps {
-  /** The skill to show first. */
-  readonly item?: string | undefined;
-}
-export function Skills({ item }: SkillsProps) {
+export function Skills({ skillSlug }: { skillSlug?: string | undefined }) {
   const { loading, trouble } = useSkills();
   const [editing, setEditing] = useState<{ readonly skill: Skill | null } | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const [target, setTarget] = useState<{ readonly slug: string | undefined } | null>(item ? { slug: item } : null);
+  const [target, setTarget] = useState<{ readonly slug: string | undefined } | null>(skillSlug ? { slug: skillSlug } : null);
   useEffect(() => void skills.load(), []);
   useEffect(() => {
     if (!target) return;
-    /* The question before a delete can still be open here, and nothing under an open dialog takes the focus. */
+    /* Settings focuses its menu after this effect, and nothing takes the focus under the question before a delete, so this waits for both. */
     const timer = setTimeout(() => {
       const edit = target.slug && root.current?.querySelector<HTMLElement>(`[data-skill="${target.slug}"]`);
       const button = edit || root.current?.querySelector<HTMLElement>('[data-action="new-skill"]');

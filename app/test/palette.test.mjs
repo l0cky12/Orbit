@@ -29,7 +29,7 @@ test("a skill is found by a part of its name or its slug, in any letter case", (
 test("a skill that only its description matches comes after everything else", () => {
   const skills = [skill("key-audit", "Key audit", "Use for a vault."), skill("vault", "Vault rules", "Use for keys.")];
   const found = find("vault", { skills });
-  assert.deepEqual(found.map(({ group, label }) => [group, label]), [["Skills", "Vault rules"], ["Settings", "Vault"], ["Skills", "Key audit"]]);
+  assert.deepEqual(found.map(({ group, label }) => [group, label]), [["Skills", "Vault rules"], ["Settings", "Vault"], ["Skills · by description", "Key audit"]]);
 });
 
 test("a routine shows its Bot and whether it is paused, across Bots and hidden ones", () => {
@@ -52,8 +52,7 @@ test("the groups that were there keep their order, and names come before message
     library: { s: [{ name: "settings.json" }] },
   });
   const groups = found.map(({ group }) => group).filter((group, i, all) => group !== all[i - 1]);
-  assert.deepEqual(groups, ["Bots", "Skills", "Routines", "Messages", "Library", "Settings", "Skills"]);
-  assert.equal(found.at(-1).heading, "Skills · by description");
+  assert.deepEqual(groups, ["Bots", "Skills", "Routines", "Messages", "Library", "Settings", "Skills · by description"]);
 });
 
 test("long lists stop at five rows in each group", () => {
@@ -64,12 +63,15 @@ test("long lists stop at five rows in each group", () => {
   });
   const first = ["Tide 0", "Tide 1", "Tide 2", "Tide 3", "Tide 4"];
   assert.deepEqual(labels(found, "Skills"), first);
+  assert.deepEqual(labels(found, "Skills · by description"), []);
   assert.deepEqual(labels(found, "Routines"), first);
 });
 
 test("the names and the descriptions of skills share the five rows", () => {
   const skills = Array.from({ length: 9 }, (_, i) => (i % 2 ? skill(`s${i}`, `Tide ${i}`, "Use.") : skill(`s${i}`, `Sea ${i}`, "Use for a tide.")));
-  assert.deepEqual(labels(find("tide", { skills }), "Skills"), ["Tide 1", "Tide 3", "Tide 5", "Tide 7", "Sea 0"]);
+  const found = find("tide", { skills });
+  assert.deepEqual(labels(found, "Skills"), ["Tide 1", "Tide 3", "Tide 5", "Tide 7"]);
+  assert.deepEqual(labels(found, "Skills · by description"), ["Sea 0"]);
 });
 
 test("an empty query shows no skills and no routines", () => {

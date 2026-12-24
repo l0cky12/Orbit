@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
+import { matchSkills } from "../../core/skills/pick";
 import type { SkillSummary } from "../../core/skills/types";
 import type { Bot, World } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
@@ -19,7 +20,7 @@ import { openShortcuts } from "./shortcuts";
 
 interface Result {
   readonly key: string;
-  readonly group: "Bots" | "Skills" | "Routines" | "Messages" | "Library" | "Commands" | "Settings";
+  readonly group: "Bots" | "Skills" | "Routines" | "Messages" | "Library" | "Commands" | "Settings" | "Skills · by description";
   readonly heading?: string;
   readonly label: string;
   readonly parts?: readonly string[];
@@ -65,13 +66,12 @@ export function search(query: string, { bots, skills, conversations, library }: 
     .map((bot): Result => ({ key: `bot ${bot.id}`, group: "Bots", label: bot.name, note: bot.preview, face: bot, run: () => selectBot(bot.id) }));
   if (!needle) return [...people.slice(0, 6), ...COMMANDS.slice(0, 4)];
 
-  const isNamed = ({ name, slug }: SkillSummary) => hit(name) || hit(slug);
-  const named = skills.filter(isNamed).slice(0, GROUP_LIMIT).map(skillResult);
+  const matching = matchSkills(skills, typed);
+  const named = matching.named.slice(0, GROUP_LIMIT).map(skillResult);
   /* A common word is in many descriptions, so these come last and never take Enter from another match. */
-  const described = skills
-    .filter((skill) => !isNamed(skill) && hit(skill.description))
+  const described = matching.described
     .slice(0, GROUP_LIMIT - named.length)
-    .map((skill): Result => ({ ...skillResult(skill), heading: "Skills · by description" }));
+    .map((skill): Result => ({ ...skillResult(skill), group: "Skills · by description" }));
   const routines = bots.flatMap((bot) =>
     bot.routines
       .filter(({ title }) => hit(title))
@@ -172,7 +172,8 @@ function Palette() {
   useEffect(() => input.current?.focus(), []);
   useEffect(() => void skillStore.load(), []);
 
-  const results = search(query, { bots, skills: list?.skills ?? [], conversations, library });
+  const find = (text: string) => search(text, { bots, skills: list?.skills ?? [], conversations, library });
+  const results = find(query);
   /* The mark follows its row, because the skills can load after the other results are on the page. */
   const at = Math.max(0, results.findIndex(({ key }) => key === marked));
 
@@ -206,7 +207,7 @@ function Palette() {
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setMarked(null);
+            setMarked(find(event.target.value)[0]?.key ?? null);
           }}
           onKeyDown={onKeyDown}
         />

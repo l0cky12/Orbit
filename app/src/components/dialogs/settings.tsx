@@ -149,7 +149,11 @@ const Vault = () => (
   </Section>
 );
 
-export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<{ item?: string | undefined }> }[] = [
+interface Shown {
+  readonly page: SettingsPage;
+  readonly skillSlug?: string | undefined;
+}
+export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<Pick<Shown, "skillSlug">> }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
   { id: "account", label: "Account", icon: "person", Content: Account },
@@ -162,11 +166,6 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "vault", label: "Vault", icon: "vault", Content: Vault },
 ];
 
-interface Shown {
-  readonly page: SettingsPage;
-  /** What the page starts on, such as the slug of a skill. */
-  readonly item?: string | undefined;
-}
 function Settings({ first }: { first: Shown }) {
   const [shown, setShown] = useState(first);
   const nav = useRef<HTMLElement>(null);
@@ -200,7 +199,7 @@ function Settings({ first }: { first: Shown }) {
             id === shown.page && (
               <Fragment key={id}>
                 <h2>{title}</h2>
-                <Content item={shown.item} />
+                <Content skillSlug={shown.skillSlug} />
               </Fragment>
             ),
         )}
@@ -209,5 +208,5 @@ function Settings({ first }: { first: Shown }) {
   );
 }
 
-export const openSettings = (page: SettingsPage = "general", item?: string) =>
-  openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={{ page, item }} /> });
+export const openSettings = (page: SettingsPage = "general", skillSlug?: string) =>
+  openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={{ page, skillSlug }} /> });
