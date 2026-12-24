@@ -35,7 +35,7 @@ const CallResult = z.object({
 type OutputSchema = Record<string, unknown>;
 type Listing = { specs: ToolSpec[]; listed: ListedTool[]; outputSchemas: Map<string, OutputSchema> };
 type Connection = { client: Client; listing: Promise<Listing> | null; wasListed: boolean; users: number };
-type Permit = { tool: string; refusal: string | null };
+type Permit = { tool: string; connection: Connection | null; refusal: string | null };
 
 export type ListedTool = { name: string; description: string; readOnly: boolean };
 
@@ -154,10 +154,11 @@ export class McpServers {
       check: (input) => void Arguments.parse(input),
       run: (input, context) => {
         const wasApproved = this.#wasApproved(context);
-        const permit: Permit = { tool: toolName, refusal: null };
+        const permit: Permit = { tool: toolName, connection: null, refusal: null };
         if (!wasApproved) entry.permits.add(permit);
         let sent = false;
         const work = async (connection: Connection): Promise<ToolOutput> => {
+          permit.connection = connection;
           if (wasApproved && connection.client.transport?.sessionId !== undefined) connection.listing = null;
           const { outputSchemas } = await beforeDeadline(entry.server.connectTimeoutMs, entry.closing.signal, (ready) => this.#currentListing(entry, connection, ready));
           const check = () => {
@@ -332,7 +333,7 @@ export class McpServers {
     const connection: Connection = { client, listing: null, wasListed: false, users: 0 };
     client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
       connection.listing = null;
-      if (connection.wasListed) for (const permit of permits) permit.refusal ??= TOOLS_CHANGED;
+      if (connection.wasListed) for (const permit of permits) if (permit.connection === connection) permit.refusal ??= TOOLS_CHANGED;
     });
     try {
       await beforeDeadline(server.connectTimeoutMs, closing.signal, () => client.connect(transport, { timeout: server.connectTimeoutMs }));

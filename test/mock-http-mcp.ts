@@ -64,7 +64,7 @@ export class MockHttpMcp {
   registrations = 0;
   url = '';
   #session = secret('session');
-  #stream: ServerResponse | null = null;
+  readonly #open: ServerResponse[] = [];
   #accessToken = '';
   #refreshToken = '';
   readonly #grants = new Map<string, { challenge: string; redirect: string }>();
@@ -81,7 +81,7 @@ export class MockHttpMcp {
         const { status, headers = {}, body, text = body === undefined ? undefined : JSON.stringify(body) } = answer;
         response.writeHead(status, { 'content-type': 'application/json', ...headers });
         if (headers['content-type'] === 'text/event-stream') {
-          mock.#stream = response;
+          mock.#open.push(response);
           return response.flushHeaders();
         }
         response.end(text);
@@ -105,12 +105,12 @@ export class MockHttpMcp {
     this.#accessToken = secret('access');
   }
 
-  get isStreaming(): boolean {
-    return this.#stream !== null;
+  get streamsOpened(): number {
+    return this.#open.length;
   }
 
-  reportChangedTools(): void {
-    this.#stream?.write(`data: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })}\n\n`);
+  reportChangedTools(stream = -1): void {
+    this.#open.at(stream)?.write(`data: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })}\n\n`);
   }
 
   async #answer(incoming: IncomingMessage): Promise<Answer | null> {

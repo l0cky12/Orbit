@@ -41,7 +41,7 @@ export class ConnectorProblem extends Error {
   }
 }
 
-type Live = { status: 'connecting' | 'connected' | 'needs_sign_in' | 'error'; error: string | null; tools: ListedTool[]; token?: string };
+type Live = { status: 'connecting' | 'connected' | 'needs_sign_in' | 'error'; error: string | null; tools: ListedTool[] | null; token?: string };
 type Login = { expiresAt: number; error: string | null; pending: PendingLogin | null };
 
 function shouldRenew({ tokens, expiresAt }: OAuth): boolean {
@@ -146,7 +146,7 @@ export class Connectors {
 
   update(name: string, { enabled, safe = {} }: z.infer<typeof UpdateConnector>) {
     const connector = this.#find(name);
-    const readOnly = new Set(this.#live.get(name)?.tools.filter((tool) => tool.readOnly).map((tool) => tool.name));
+    const readOnly = new Set(this.#live.get(name)?.tools?.filter((tool) => tool.readOnly).map((tool) => tool.name));
     const safeTools = new Set(connector.safeTools);
     for (const [tool, isSafe] of Object.entries(safe)) {
       if (!isSafe) safeTools.delete(tool);
@@ -221,7 +221,7 @@ export class Connectors {
   }
 
   #view(name: string, { preset, enabled, server, safeTools }: Connector) {
-    const { status, error, tools } = this.#live.get(name) ?? { status: 'disabled', error: null, tools: [] };
+    const { status, error, tools } = this.#live.get(name) ?? { status: 'disabled', error: null, tools: null };
     return {
       name,
       preset: preset ?? null,
@@ -229,8 +229,8 @@ export class Connectors {
       server: serverView(server),
       status,
       error,
-      toolCount: status === 'connected' ? tools.length : null,
-      tools: tools.map((tool) => ({ ...tool, safe: safeTools.includes(tool.name) })),
+      toolCount: status === 'connected' && tools ? tools.length : null,
+      tools: (tools ?? []).map((tool) => ({ ...tool, safe: safeTools.includes(tool.name) })),
       login: this.#loginView(name),
     };
   }
@@ -272,13 +272,13 @@ export class Connectors {
 
   #connect(name: string, keepsCalls = false): void {
     const { server } = this.#find(name);
-    const live: Live = { status: 'connecting', error: null, tools: [] };
+    const live: Live = { status: 'connecting', error: null, tools: null };
     this.#live.set(name, live);
     if (this.#isReserved(name)) return this.#fail(live, new Error(`mcpServers in the config file already has a server named ${name}`));
     this.#mcp[keepsCalls ? 'replace' : 'put'](name, {
       timeoutMs: CALL_TIMEOUT_MS,
       connectTimeoutMs: server.type === 'stdio' ? STDIO_CONNECT_TIMEOUT_MS : HTTP_CONNECT_TIMEOUT_MS,
-      isSafe: (tool) => live.tools.every(({ name: listed, readOnly }) => listed !== tool || readOnly) && (this.#store.get(name)?.safeTools.includes(tool) ?? false),
+      isSafe: (tool) => (live.tools?.some(({ name: listed, readOnly }) => listed === tool && readOnly) ?? true) && (this.#store.get(name)?.safeTools.includes(tool) ?? false),
       open: () => (server.type === 'stdio' ? this.#openStdio(name, server) : this.#openHttp(name, server, live)),
       listed: (tools) => {
         Object.assign(live, { status: 'connected', error: null, tools });
@@ -302,10 +302,10 @@ export class Connectors {
 
   #dropUnsafe(name: string, tools: ListedTool[]): void {
     const connector = this.#find(name);
-    const writes = new Set(tools.filter((tool) => !tool.readOnly).map((tool) => tool.name));
-    const withdrawn = connector.safeTools.filter((tool) => writes.has(tool));
+    const readOnly = new Set(tools.filter((tool) => tool.readOnly).map((tool) => tool.name));
+    const withdrawn = connector.safeTools.filter((tool) => !readOnly.has(tool));
     if (withdrawn.length === 0) return;
-    this.#store.put(name, { ...connector, safeTools: connector.safeTools.filter((tool) => !writes.has(tool)) });
+    this.#store.put(name, { ...connector, safeTools: connector.safeTools.filter((tool) => readOnly.has(tool)) });
     this.#mcp.withdraw(name, withdrawn);
     this.#log.info('MCP tools are no longer listed as read-only, so they ask again', { server: name, tools: withdrawn });
   }

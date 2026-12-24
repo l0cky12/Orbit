@@ -55,6 +55,10 @@ async function signIn(api: ApiClient, name: string): Promise<View> {
   return settled(api, name);
 }
 
+const LOST_HINTS = ['as a write', 'not at all'] as const;
+const withoutHint = (tools: MockHttpMcp['tools'], listed: (typeof LOST_HINTS)[number]) =>
+  listed === 'not at all' ? tools.filter(({ name }) => name !== 'read_note') : tools.map((tool) => ({ ...tool, annotations: { readOnlyHint: false } }));
+
 const saved = (home: Home) => readFileSync(join(home.path, 'secrets.json'), 'utf8');
 
 async function startWithOAuth(setup: Parameters<typeof MockHttpMcp.start>[0] = {}, secrets: Record<string, string> = {}) {
@@ -68,7 +72,7 @@ async function startWithOAuth(setup: Parameters<typeof MockHttpMcp.start>[0] = {
 async function startUnlisted() {
   const { mock, api } = await startWithOAuth({ sessions: false, streams: true });
   await signIn(api, 'notes');
-  await until('the stream to open', () => mock.isStreaming);
+  await until('the stream to open', () => mock.streamsOpened === 1);
   await patch(api, 'notes', { safe: { read_note: true } });
   const session = await Session.create(api);
   mock.callStatus = 500;
@@ -632,6 +636,29 @@ describe.concurrent('signing in with OAuth', () => {
     expect(mock.calls).toEqual(['write_note']);
   });
 
+  it('sends a safe call on a new sign-in when the connection of the old one reports other tools', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth({ streams: true });
+    await signIn(api, 'notes');
+    await until('the first stream to open', () => mock.streamsOpened === 1);
+    await patch(api, 'notes', { safe: { read_note: true } });
+    const finish = await startCall(api, mock);
+    await signIn(api, 'notes');
+    await until('the second stream to open', () => mock.streamsOpened === 2);
+    const session = await Session.create(api);
+    await session.send('hello');
+    let release = () => {};
+    mock.refreshGate = new Promise((resolve) => (release = resolve));
+    mock.expireAccessToken();
+    await session.post(call('mcp__notes__read_note', {}));
+    await until('the renewal to start', () => mock.refreshes === 1);
+    mock.reportChangedTools(0);
+    await sleep(100);
+    release();
+    expect(await finish()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
+    await session.settled();
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'read_note ran' }]);
+  });
+
   it('does not send a refused call again with the token of a newer sign-in', async ({ expect }) => {
     const { mock, api } = await startWithOAuth({ sessions: false });
     await signIn(api, 'notes');
@@ -732,7 +759,7 @@ describe.concurrent('signing in with OAuth', () => {
       const tools = ['read_note', 'read_more'].map((name) => ({ name, description: '', annotations: { readOnlyHint: true } }));
       const { mock, api } = await startWithOAuth({ sessions: false, streams: true, tools, ...(when === 'before' && { tokenLifetime: 2 }) });
       await signIn(api, 'notes');
-      await until('the stream to open', () => mock.isStreaming);
+      await until('the stream to open', () => mock.streamsOpened === 1);
       await patch(api, 'notes', { safe: { read_note: true, read_more: true } });
       const session = await Session.create(api);
       await session.send('hello');
@@ -774,7 +801,7 @@ describe.concurrent('signing in with OAuth', () => {
   it.for(['asks again', 'is changed by the server'] as const)('sends a call that the user approved for its secret, even if the tool %s during a renewal', async (change, { expect }) => {
     const { mock, api } = await startWithOAuth({ sessions: false, streams: true }, { DEMO: 'Secret/Zone' });
     await signIn(api, 'notes');
-    await until('the stream to open', () => mock.isStreaming);
+    await until('the stream to open', () => mock.streamsOpened === 1);
     await patch(api, 'notes', { safe: { read_note: true } });
     const session = await Session.create(api);
     const waiting = await session.send(call('mcp__notes__read_note', { query: '{{secret:DEMO}}' }));
@@ -908,26 +935,31 @@ describe.concurrent('approval', () => {
     expect((await settled(api, 'notes')).tools.filter((tool) => tool.safe)).toEqual([]);
   });
 
-  it('asks again when the server stops listing a safe tool as read-only', async ({ expect }) => {
+  it.for(LOST_HINTS)('asks again when the server stops listing a safe tool as read-only (now listed: %s)', async (listed, { expect }) => {
     const mock = await MockHttpMcp.start();
+    const { tools } = mock;
     const { api } = await startInProcess(makeHome());
     await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
     await patch(api, 'notes', { safe: { read_note: true }, enabled: false });
-    mock.tools = mock.tools.map((tool) => ({ ...tool, annotations: { readOnlyHint: false } }));
+    mock.tools = withoutHint(tools, listed);
     await patch(api, 'notes', { enabled: true });
-    expect((await settled(api, 'notes')).tools.filter((tool) => tool.safe)).toEqual([]);
+    await settled(api, 'notes');
+    mock.tools = tools;
+    await patch(api, 'notes', { enabled: false });
+    await patch(api, 'notes', { enabled: true });
+    expect((await settled(api, 'notes')).tools).toContainEqual(expect.objectContaining({ name: 'read_note', readOnly: true, safe: false }));
     const session = await Session.create(api);
     expect((await session.send(call('mcp__notes__read_note', {}))).approvals).toHaveLength(1);
   });
 
-  it('does not run a safe tool that stopped being read-only while the server was reconnecting', async ({ expect }) => {
+  it.for(LOST_HINTS)('does not run a safe tool that stopped being listed as read-only while the server was reconnecting (now listed: %s)', async (listed, { expect }) => {
     const mock = await MockHttpMcp.start();
     const { api } = await startInProcess(makeHome());
     await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
     await patch(api, 'notes', { safe: { read_note: true } });
     const session = await Session.create(api);
     await session.send(call('mcp__notes__read_note', {}));
-    mock.tools = mock.tools.map((tool) => ({ ...tool, annotations: { readOnlyHint: false } }));
+    mock.tools = withoutHint(mock.tools, listed);
     mock.loseSession();
     await session.send(call('mcp__notes__read_note', {}));
     expect((await session.results())[1]).toEqual({ status: 'error', output: expect.stringContaining('now needs approval') });
