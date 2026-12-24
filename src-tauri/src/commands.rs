@@ -16,6 +16,7 @@ use crate::{
     providers::{ApiProvider, Cli, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
     shortcut::Shortcut,
+    skills::{Skill, SkillList, SkillText},
     windows::QUICK_CHAT,
 };
 
@@ -25,17 +26,21 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         cancel_login,
         create_routine,
+        create_skill,
         decide,
         decide_run,
         delete_provider_key,
         delete_routine,
+        delete_skill,
         desktop_status,
         follow,
         follow_routines,
         follow_run,
         forget_bot,
         hide_quick_chat,
+        list_skills,
         load_documents,
+        load_skill,
         login_status,
         looking_at,
         notify,
@@ -46,6 +51,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         run_routine,
         save_document,
         save_provider_key,
+        save_skill,
         send_message,
         show_quick_chat,
         start_login,
@@ -165,6 +171,31 @@ async fn save_provider_key(shell: State<'_, Shell>, provider: String, value: Str
 #[tauri::command]
 async fn delete_provider_key(shell: State<'_, Shell>, provider: String) -> Answer<ApiProvider> {
     shell.client.delete_key(&provider).await
+}
+
+#[tauri::command]
+async fn list_skills(shell: State<'_, Shell>) -> Answer<SkillList> {
+    shell.client.skills().await
+}
+
+#[tauri::command]
+async fn load_skill(shell: State<'_, Shell>, slug: String) -> Answer<Skill> {
+    shell.client.skill(&slug).await
+}
+
+#[tauri::command]
+async fn create_skill(shell: State<'_, Shell>, slug: String, text: SkillText) -> Answer<Skill> {
+    shell.client.create_skill(&slug, &text).await
+}
+
+#[tauri::command]
+async fn save_skill(shell: State<'_, Shell>, slug: String, text: SkillText) -> Answer<Skill> {
+    shell.client.save_skill(&slug, &text).await
+}
+
+#[tauri::command]
+async fn delete_skill(shell: State<'_, Shell>, slug: String) -> Answer {
+    shell.client.delete_skill(&slug).await
 }
 
 #[tauri::command]

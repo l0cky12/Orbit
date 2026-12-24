@@ -1169,6 +1169,54 @@ async function openProviders(t) {
   await t.until(`document.querySelector('.providers[aria-busy="false"] [data-cli]')`);
 }
 
+const skillNames = (t) => t.evaluate(`[...document.querySelectorAll(".skills [data-skill]")].map((el) => el.dataset.skill)`);
+async function openSkills(t) {
+  await t.evaluate(`void Orbit.openSettings("skills")`);
+  await t.until(`document.querySelector('.skills[aria-busy="false"] [data-skill]')`);
+}
+async function fillSkill(t, fields) {
+  for (const [name, value] of Object.entries(fields)) {
+    await t.evaluate(`document.querySelector('.skill-editor [name="${name}"]').select()`);
+    await t.type(value);
+  }
+}
+const saveSkill = (t) => t.click(".skill-editor footer .is-solid");
+
+check("Settings creates, edits and deletes a skill", async (t) => {
+  await openSkills(t);
+  await t.act("new-skill");
+  await t.until(`document.activeElement.matches('.skill-editor [name="name"]')`);
+  await fillSkill(t, { name: "Trip plan", description: "Use for travel.", instructions: "Ask for the dates." });
+  equal(await t.evaluate(`document.querySelector('.skill-editor [name="folder"]').value`), "trip-plan", "the suggested folder");
+  await saveSkill(t);
+  await t.see(".skills", "Use for travel.");
+  equal(await skillNames(t), ["meeting-notes", "trip-plan", "weekly-report"], "skills after the create");
+
+  await press(t, '[data-skill="trip-plan"]');
+  await t.until(`document.querySelector('.skill-editor [name="instructions"]')?.value === "Ask for the dates."`);
+  await fillSkill(t, { name: "Travel plan" });
+  await saveSkill(t);
+  await t.see(".skills", "Travel plan");
+  equal(await skillNames(t), ["meeting-notes", "trip-plan", "weekly-report"], "skills after the edit");
+
+  await press(t, '[data-skill="trip-plan"]');
+  await press(t, ".skill-editor .is-danger");
+  await t.see(".dialog-small", "Delete Travel plan?");
+  await t.click(".dialog-small .is-danger");
+  await t.until(`document.querySelector(".skills") && !document.querySelector('[data-skill="trip-plan"]')`);
+  equal(await skillNames(t), ["meeting-notes", "weekly-report"], "skills after the delete");
+});
+
+check("a new skill never replaces one with the same folder", async (t) => {
+  await openSkills(t);
+  await t.act("new-skill");
+  await t.until(`document.querySelector(".skill-editor")`);
+  await fillSkill(t, { name: "Weekly report", description: "Another one.", instructions: "Replace it." });
+  await saveSkill(t);
+  await t.see('.skill-editor [role="alert"]', "already exists");
+  equal(await t.evaluate(`document.querySelector('.skill-editor [name="instructions"]').value`), "Replace it.", "the typed text");
+});
+
 check("the model picker opens above the composer, takes the focus and closes with Escape", async (t) => {
   await openPicker(t);
   await t.until(`document.activeElement.matches(".picker-search input")`);

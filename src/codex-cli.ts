@@ -3,6 +3,8 @@ import type { CliTool } from './cli-provider.js';
 import { parseJson } from './provider.js';
 import { publicEffort } from './selection.js';
 
+/** Another version can have a tool that FEATURES_OFF does not name. Before you add one, compare the tools it offers the model with these settings. */
+const TESTED_VERSIONS = ['0.179.0', '0.180.0'];
 const FEATURES_OFF = [
   'apps', 'browser_use', 'browser_use_external', 'code_mode_host', 'computer_use', 'goals', 'hooks', 'image_generation', 'in_app_browser',
   'multi_agent', 'plugins', 'remote_plugin', 'shell_tool', 'sleep_tool', 'tool_suggest', 'unified_exec', 'view_image',
@@ -38,6 +40,13 @@ export const codexCli: CliTool = {
   kind: 'codex-cli',
   name: 'Codex',
   program: 'codex',
+  async checkBeforeTurn(run) {
+    const { outcome, stdout } = await run(['--version']);
+    const version = /^codex-cli (\d+\.\d+\.\d+\S*)$/.exec(stdout.bytes.toString().trim())?.[1];
+    const tested = `agentd works only with the versions it was tested with (${TESTED_VERSIONS.join(', ')})`;
+    if (outcome.kind !== 'exited' || outcome.code !== 0 || version === undefined) throw new Error(`Codex was not started: it did not report its version, and ${tested}`);
+    if (!TESTED_VERSIONS.includes(version)) throw new Error(`Codex was not started: this is version ${version.slice(0, 40)}, and ${tested}. Install one of these versions, or update Orbit`);
+  },
   statusArgs: ['login', 'status'],
   isSignedIn: ({ outcome }) => (outcome.kind === 'exited' ? outcome.code === 0 : null),
   login: { args: { browser: ['login'], device: ['login', '--device-auth'] }, domains: ['openai.com', 'chatgpt.com'], acceptsCode: false },

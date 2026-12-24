@@ -1,6 +1,7 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
@@ -135,6 +136,12 @@ export const shell = {
   cancelLogin: (provider: Cli) => invoke<Login | null>("cancel_login", { provider }),
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
+
+  listSkills: () => invoke<SkillList>("list_skills"),
+  loadSkill: (slug: string) => invoke<Skill>("load_skill", { slug }),
+  createSkill: (slug: string, text: SkillText) => invoke<Skill>("create_skill", { slug, text }),
+  saveSkill: (slug: string, text: SkillText) => invoke<Skill>("save_skill", { slug, text }),
+  deleteSkill: (slug: string) => invoke<void>("delete_skill", { slug }),
 
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),

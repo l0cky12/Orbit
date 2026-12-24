@@ -30,12 +30,15 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - MCP servers that run as local programs ([#1])
 - Stop for the active turn, which also ends the commands it started ([#10])
 - Routines on cron and interval schedules ([#17])
+- Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
 
 #### Packaging
 
 - `PKGBUILD` that builds an Arch package with Orbit, `agentd`, `agentctl`, and a systemd user service ([#23])
+- Workflow that builds the Arch package, a `.deb`, and an `AppImage`, and signs updates when the signing key is set ([#32])
+- Node 24 LTS in every package, in place of Node 20 ([#32])
 
 #### Documentation
 
@@ -55,12 +58,12 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 These changes are not on `main`. Some of them may move to a later version.
 
-- **Packages.** An AUR package, a `.deb`, and a signed `AppImage`, with a signed `SHA256SUMS` file. Issue [#32] tracks the `.deb`, the `AppImage`, signed updates, and the move from Node 20 to Node 24 LTS.
+- **Packages.** An AUR package, a signed `SHA256SUMS` file, and a button in the app that installs updates.
 - **Sandbox.** No network for commands by default, limits on memory and processes, and no secrets in the process list ([#33])
 - **Restart of agentd.** Tests and limits for how Orbit restarts a daemon that crashed ([#34])
 - **Activity log.** A list of what a Bot did, and one Stop for chats and routines ([#26], [#31])
 - **Connectors.** MCP servers over HTTP, sign-in with OAuth, and presets for some services ([#15])
-- **Memory and skills.** Durable memory and reusable skills for Bots
+- **Memory.** Durable memory for Bots
 - **Diagnostics.** An export of redacted diagnostics for bug reports
 
 ### Known limitations
@@ -68,7 +71,6 @@ These changes are not on `main`. Some of them may move to a later version.
 - The Library, connected apps, and the computer view in the desktop app show examples only.
 - The desktop app has no voice chat, does not take attachments, does not open at login, and does not update itself.
 - Orbit is not tested on a real Hyprland session yet.
-- The Arch package contains Node 20, which no longer gets security fixes from the Node project.
 
 [1.0.0]: https://github.com/l0cky12/grok-bot-clone/commits/main
 [#1]: https://github.com/l0cky12/grok-bot-clone/pull/1

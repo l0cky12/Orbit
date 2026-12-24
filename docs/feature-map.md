@@ -84,6 +84,20 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | List memories | `agentctl memory list`, `GET /v1/memories` | `npm run verify:live -- memory` |
 | Remove a memory | `agentctl memory remove`, `DELETE /v1/memories/:id` | `npm run verify:live -- memory` |
 
+### Skills
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Save a skill from a file | `agentctl skill save`, `PUT /v1/skills/:slug` | `npm run verify:live -- skills` |
+| List skills | `agentctl skill list`, `GET /v1/skills`, `skill_list` | `npm run verify:live -- skills` |
+| Read a skill | `agentctl skill show`, `GET /v1/skills/:slug` | `npm run verify:live -- skills` |
+| Remove a skill | `agentctl skill remove`, `DELETE /v1/skills/:slug` | `npm run verify:live -- skills` |
+| Create a skill without replacing one | `POST /v1/skills` | `npx vitest run test/skills.test.ts -t "creates, reads, replaces and deletes a skill"` |
+| A new session knows each skill, and reads one when it needs it | `skill_load` | `npm run verify:live -- skills` |
+| The assistant saves and deletes a skill after approval | `skill_save`, `skill_delete` | `npm run verify:live -- skills` |
+| A skill cannot reach files outside its folder | `skill_load`, `skill_save` | `npx vitest run test/skills.test.ts -t "never follows a link or a path out of a skill"`, `npx vitest run test/skills.test.ts -t "does not write through a linked SKILL.md"` |
+| The list of skills in the prompt stays small | `agentctl send` | `npx vitest run test/skills.test.ts -t "keeps the catalog small"` |
+
 ### Cron
 
 | Feature | Reached through | Check |
@@ -207,6 +221,7 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | See the state of the Claude Code and Codex CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
 | Sign in to a CLI | Settings, Providers | `node tools/visual/saving.mjs "signing in to Claude Code takes the pasted code" "signing in to Codex shows a device code" "a sign-in can be cancelled"` |
 | See how to set up an API key | Settings, Providers | `node tools/visual/saving.mjs "the API key grid shows what agentd uses"` |
+| Create, edit and delete skills | Settings, Skills | `node tools/visual/saving.mjs "Settings creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
 | Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |
 | Connect an app | Ctrl Shift M | `node tools/visual/saving.mjs "a connected app stays connected"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
