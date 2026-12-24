@@ -44,6 +44,11 @@ export class ConnectorProblem extends Error {
 type Live = { status: 'connecting' | 'connected' | 'needs_sign_in' | 'error'; error: string | null; tools: ListedTool[] | null; token?: string };
 type Login = { expiresAt: number; error: string | null; pending: PendingLogin | null };
 
+function readOnlyNames(tools: ListedTool[]): Set<string> {
+  const writes = new Set(tools.filter((tool) => !tool.readOnly).map((tool) => tool.name));
+  return new Set(tools.map((tool) => tool.name).filter((name) => !writes.has(name)));
+}
+
 function shouldRenew({ tokens, expiresAt }: OAuth): boolean {
   if (tokens?.refresh_token === undefined || tokens.expires_in === undefined || expiresAt === undefined) return false;
   return expiresAt - Date.now() < Math.min(RENEW_BEFORE_MS, tokens.expires_in * 500);
@@ -146,7 +151,7 @@ export class Connectors {
 
   update(name: string, { enabled, safe = {} }: z.infer<typeof UpdateConnector>) {
     const connector = this.#find(name);
-    const readOnly = new Set(this.#live.get(name)?.tools?.filter((tool) => tool.readOnly).map((tool) => tool.name));
+    const readOnly = readOnlyNames(this.#live.get(name)?.tools ?? []);
     const safeTools = new Set(connector.safeTools);
     for (const [tool, isSafe] of Object.entries(safe)) {
       if (!isSafe) safeTools.delete(tool);
@@ -278,7 +283,7 @@ export class Connectors {
     this.#mcp[keepsCalls ? 'replace' : 'put'](name, {
       timeoutMs: CALL_TIMEOUT_MS,
       connectTimeoutMs: server.type === 'stdio' ? STDIO_CONNECT_TIMEOUT_MS : HTTP_CONNECT_TIMEOUT_MS,
-      isSafe: (tool) => (live.tools?.some(({ name: listed, readOnly }) => listed === tool && readOnly) ?? true) && (this.#store.get(name)?.safeTools.includes(tool) ?? false),
+      isSafe: (tool) => (live.tools === null || readOnlyNames(live.tools).has(tool)) && (this.#store.get(name)?.safeTools.includes(tool) ?? false),
       open: () => (server.type === 'stdio' ? this.#openStdio(name, server) : this.#openHttp(name, server, live)),
       listed: (tools) => {
         Object.assign(live, { status: 'connected', error: null, tools });
@@ -302,7 +307,7 @@ export class Connectors {
 
   #dropUnsafe(name: string, tools: ListedTool[]): void {
     const connector = this.#find(name);
-    const readOnly = new Set(tools.filter((tool) => tool.readOnly).map((tool) => tool.name));
+    const readOnly = readOnlyNames(tools);
     const withdrawn = connector.safeTools.filter((tool) => !readOnly.has(tool));
     if (withdrawn.length === 0) return;
     this.#store.put(name, { ...connector, safeTools: connector.safeTools.filter((tool) => readOnly.has(tool)) });

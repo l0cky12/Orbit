@@ -55,9 +55,12 @@ async function signIn(api: ApiClient, name: string): Promise<View> {
   return settled(api, name);
 }
 
-const LOST_HINTS = ['as a write', 'not at all'] as const;
-const withoutHint = (tools: MockHttpMcp['tools'], listed: (typeof LOST_HINTS)[number]) =>
-  listed === 'not at all' ? tools.filter(({ name }) => name !== 'read_note') : tools.map((tool) => ({ ...tool, annotations: { readOnlyHint: false } }));
+const LOST_HINTS = ['as a write', 'as read-only and as a write', 'not at all'] as const;
+const withoutHint = (tools: MockHttpMcp['tools'], listed: (typeof LOST_HINTS)[number]) => {
+  if (listed === 'not at all') return tools.filter(({ name }) => name !== 'read_note');
+  const writes = tools.map((tool) => ({ ...tool, annotations: { readOnlyHint: false } }));
+  return listed === 'as a write' ? writes : [...tools, ...writes];
+};
 
 const saved = (home: Home) => readFileSync(join(home.path, 'secrets.json'), 'utf8');
 
@@ -933,6 +936,14 @@ describe.concurrent('approval', () => {
     await expect(patch(api, 'notes', { safe: { read_note: true, write_note: true } })).rejects.toThrow('400');
     await expect(patch(api, 'notes', { safe: { no_such_tool: true } })).rejects.toThrow('400');
     expect((await settled(api, 'notes')).tools.filter((tool) => tool.safe)).toEqual([]);
+  });
+
+  it('refuses to mark a tool safe when its server lists it as read-only and as a write', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    mock.tools = withoutHint(mock.tools, 'as read-only and as a write');
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    await expect(patch(api, 'notes', { safe: { read_note: true } })).rejects.toThrow('400');
   });
 
   it.for(LOST_HINTS)('asks again when the server stops listing a safe tool as read-only (now listed: %s)', async (listed, { expect }) => {
