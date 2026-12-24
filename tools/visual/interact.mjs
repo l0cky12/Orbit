@@ -142,7 +142,8 @@ check("every listed shortcut runs without an error", async (t) => {
     const held = combo.split(" ");
     const key = held.pop();
     const before = await t.evaluate(FACE);
-    await t.key({ "↑": "ArrowUp", "↓": "ArrowDown", "←": "ArrowLeft", "→": "ArrowRight" }[key] || key.toLowerCase(), { ctrl: held.includes("Ctrl"), alt: held.includes("Alt"), shift: held.includes("Shift") });
+    if (held.includes("Cmd")) await t.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: key.toLowerCase(), modifiers: 4 });
+    else await t.key({ "↑": "ArrowUp", "↓": "ArrowDown", "←": "ArrowLeft", "→": "ArrowRight" }[key] || key.toLowerCase(), { ctrl: held.includes("Ctrl"), alt: held.includes("Alt"), shift: held.includes("Shift") });
     await t.wait(60);
     if ((await t.evaluate(FACE)) === before) throw new Error(`${combo} changed nothing`);
     await t.evaluate(`document.querySelectorAll("dialog[open]").forEach((d) => d.remove()); Orbit.closeMenus()`);

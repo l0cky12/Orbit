@@ -4,7 +4,7 @@ import { selectionOf } from "../core/providers/catalog";
 import { shell, troubleOf } from "../native/bridge";
 import { build } from "./build";
 import { toast } from "./overlay-state";
-import { core, currentBot, detailsOpen, isNarrow, view } from "./session";
+import { core, currentBot, detailsOpen, isNarrow, isRail, view } from "./session";
 import { firstView, freshChat, type View } from "./state";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
@@ -49,9 +49,16 @@ export function toggleDetails() {
   if (isNarrow()) view.set({ drawer: detailsOpen() ? null : "details" });
   else view.set({ details: !view.get().details });
 }
-export const toggleCompact = () => view.set({ compact: !view.get().compact });
-export const openDrawer = () => view.set({ drawer: "sidebar" });
-export const closePanes = () => view.set({ drawer: null });
+export function toggleSidebar() {
+  const { compact, drawer } = view.get();
+  if (!isRail()) view.set({ compact: !compact });
+  else if (drawer === "sidebar") closePanes();
+  else view.set({ drawer: "sidebar" });
+}
+export function closePanes() {
+  view.set({ drawer: null });
+  if (document.activeElement?.closest("#sidebar")) document.getElementById("menu-button")?.focus();
+}
 
 export function openFind(query?: string) {
   const input = document.getElementById("find-input");

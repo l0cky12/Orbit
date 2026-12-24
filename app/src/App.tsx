@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ComponentType } from "react";
+import { useEffect, useLayoutEffect, useState, type ComponentType } from "react";
 import { AvatarSheen } from "./components/Avatar";
 import { Chat } from "./components/chat/Chat";
 import { Details } from "./components/details/Details";
@@ -29,10 +29,17 @@ export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }>
 }
 
 function Panes({ bot }: { bot: Bot }) {
-  const { narrow, single, compact, detailsOpen, sidebarOpen } = useLayout();
+  const { narrow, rail, single, compact, detailsOpen, sidebarOpen } = useLayout();
+  const [starting, setStarting] = useState(true);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setStarting(false));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const frame = cx(
     "app",
+    starting && "is-starting",
     single && "is-single",
+    rail && "is-rail",
     narrow && "is-narrow",
     compact && "is-compact",
     detailsOpen && "has-details",

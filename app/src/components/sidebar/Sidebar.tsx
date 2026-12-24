@@ -1,10 +1,10 @@
 import type { MouseEvent } from "react";
 import { account } from "../../core/sample";
 import type { Bot } from "../../core/types";
-import { selectBot } from "../../ui/actions";
+import { selectBot, toggleSidebar } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
-import { core, useCurrentBot, useMood, useStatus, useWorld } from "../../ui/session";
-import { Avatar } from "../Avatar";
+import { core, useCurrentBot, useLayout, useMood, useStatus, useWorld } from "../../ui/session";
+import { Avatar, cssVars } from "../Avatar";
 import { openApps } from "../dialogs/apps";
 import { openCreateBot } from "../dialogs/bot-dialogs";
 import { openPalette } from "../dialogs/palette";
@@ -16,7 +16,7 @@ interface EntryProps {
   selected: boolean;
 }
 
-function Pin({ bot, selected }: EntryProps) {
+function Pin({ bot, selected, index }: EntryProps & { index: number }) {
   const mood = useMood(bot);
   return (
     <button
@@ -25,6 +25,7 @@ function Pin({ bot, selected }: EntryProps) {
       data-action="select-bot"
       data-bot={bot.id}
       title={bot.name}
+      style={cssVars({ "--i": String(index) })}
       aria-current={selected || undefined}
       onClick={() => selectBot(bot.id)}
     >
@@ -42,7 +43,7 @@ function Pin({ bot, selected }: EntryProps) {
   );
 }
 
-function Row({ bot, selected }: EntryProps) {
+function Row({ bot, selected, compact }: EntryProps & { compact: boolean }) {
   const mood = useMood(bot);
   const status = useStatus(bot.id);
   return (
@@ -51,6 +52,7 @@ function Row({ bot, selected }: EntryProps) {
       data-key={bot.id}
       data-action="select-bot"
       data-bot={bot.id}
+      title={compact ? bot.name : undefined}
       aria-current={selected || undefined}
       onClick={() => selectBot(bot.id)}
     >
@@ -85,12 +87,14 @@ function openMenuAtPointer(event: MouseEvent) {
 function Bots() {
   const visible = useWorld((world) => world.bots).filter((bot) => !bot.hidden);
   const selected = useCurrentBot()?.id;
+  const { compact } = useLayout();
+  const pinned = visible.filter(isPinned);
   const roster = visible.filter((bot) => !isPinned(bot));
   return (
     <div className="sidebar-scroll" onContextMenu={openMenuAtPointer}>
-      <div className="pinned" id="pinned">
-        {visible.filter(isPinned).map((bot) => (
-          <Pin key={bot.id} bot={bot} selected={bot.id === selected} />
+      <div className="pinned" id="pinned" style={cssVars({ "--n": String(pinned.length) })}>
+        {pinned.map((bot, index) => (
+          <Pin key={bot.id} bot={bot} selected={bot.id === selected} index={index} />
         ))}
       </div>
       <nav className="roster" id="roster" aria-label="All Bots">
@@ -100,31 +104,53 @@ function Bots() {
               {bot.section}
             </h3>
           ),
-          <Row key={bot.id} bot={bot} selected={bot.id === selected} />,
+          <Row key={bot.id} bot={bot} selected={bot.id === selected} compact={compact} />,
         ])}
       </nav>
     </div>
   );
 }
 
+function Toggle() {
+  const { compact } = useLayout();
+  return (
+    <button
+      className="round sidebar-toggle"
+      data-action="toggle-sidebar"
+      aria-label="Toggle sidebar"
+      aria-expanded={!compact}
+      aria-controls="sidebar"
+      data-tip={`${compact ? "Expand" : "Collapse"} sidebar  Ctrl B`}
+      onClick={toggleSidebar}
+    >
+      <Icon name="columns" size={18} />
+    </button>
+  );
+}
+
 export const Sidebar = () => (
   <>
+    <Toggle />
     <div className="sidebar-top">
-      <button className="round" data-action="open-palette" aria-label="Search" data-tip="Search  Ctrl K" onClick={openPalette}>
-        <Icon name="search" size={18} />
-      </button>
-      <button className="round" data-action="create-bot" aria-label="Create Bot" data-tip="New Bot  Ctrl N" onClick={() => openCreateBot()}>
-        <Icon name="plus" size={20} />
-      </button>
+      <div className="only-full">
+        <button className="round" data-action="open-palette" aria-label="Search" data-tip="Search  Ctrl K" data-tip-end="" onClick={openPalette}>
+          <Icon name="search" size={18} />
+        </button>
+        <button className="round" data-action="create-bot" aria-label="Create Bot" data-tip="New Bot  Ctrl N" data-tip-end="" onClick={() => openCreateBot()}>
+          <Icon name="plus" size={20} />
+        </button>
+      </div>
     </div>
     <Bots />
     <div className="sidebar-foot">
-      <button className="rail-button only-compact" data-action="create-bot" aria-label="Create Bot" onClick={() => openCreateBot()}>
-        <Icon name="plus" size={20} />
-      </button>
-      <button className="rail-button only-compact" data-action="open-apps" aria-label="Connect apps" onClick={openApps}>
-        <Icon name="apps" size={18} />
-      </button>
+      <div className="only-compact">
+        <button className="rail-button" data-action="create-bot" aria-label="Create Bot" onClick={() => openCreateBot()}>
+          <Icon name="plus" size={20} />
+        </button>
+        <button className="rail-button" data-action="open-apps" aria-label="Connect apps" onClick={openApps}>
+          <Icon name="apps" size={18} />
+        </button>
+      </div>
       <button
         className="account"
         data-action="account-menu"
@@ -134,18 +160,21 @@ export const Sidebar = () => (
       >
         <span>{account.initials}</span>
       </button>
-      <button className="pill connect only-full" data-action="open-apps" onClick={openApps}>
-        Connect apps
-      </button>
-      <button
-        className="round update only-full"
-        data-action="open-update"
-        aria-label="Update ready"
-        data-tip="Update ready"
-        onClick={() => toast("Updates arrive with the packaged app")}
-      >
-        <Icon name="update" size={18} />
-      </button>
+      <div className="only-full">
+        <button className="pill connect" data-action="open-apps" onClick={openApps}>
+          Connect apps
+        </button>
+        <button
+          className="round update"
+          data-action="open-update"
+          aria-label="Update ready"
+          data-tip="Update ready"
+          data-tip-end=""
+          onClick={() => toast("Updates arrive with the packaged app")}
+        >
+          <Icon name="update" size={18} />
+        </button>
+      </div>
     </div>
   </>
 );
