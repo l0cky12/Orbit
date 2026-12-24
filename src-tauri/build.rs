@@ -1,8 +1,10 @@
 const COMMANDS: &[&str] = &[
+    "add_memory",
     "cancel_login",
     "create_routine",
     "decide",
     "decide_run",
+    "delete_memory",
     "delete_provider_key",
     "delete_routine",
     "desktop_status",
@@ -11,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "follow_run",
     "forget_bot",
     "hide_quick_chat",
+    "list_memories",
     "load_documents",
     "login_status",
     "looking_at",

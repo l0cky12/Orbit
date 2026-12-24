@@ -114,8 +114,16 @@
 .setting-row b, .setting-row small { display: block; }
 .setting-row b { font-weight: var(--weight-regular); }
 .setting-row small { color: var(--text-faint); font-size: var(--label-size); line-height: 17px; }
-.setting-row .select { gap: 4.5px; height: 32px; margin: 0; padding: 0 9.5px; border: 1px solid var(--panel-border); border-radius: 9px; font-size: var(--ui-size); }
+.setting-row .select, .memory-search .select { gap: 4.5px; height: 32px; margin: 0; padding: 0 9.5px; border: 1px solid var(--panel-border); border-radius: 9px; font-size: var(--ui-size); }
 .fact { color: var(--text-soft); }
+.memories p { margin: 0; padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
+.memories > * + * { margin-top: 23.6px; }
+.memories .memory-trouble { padding-block: 8px; color: var(--danger); }
+.memories .setting-row b { overflow-wrap: anywhere; }
+.memories .setting-row .round { flex: none; }
+.memory-fields { display: grid; gap: 12px; padding: 14px; border-bottom: 1px solid var(--hairline); }
+.memory-search { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.memory-search .library-search { flex: 1; }
 .switch.is-large { width: 40px; height: 24px; border-radius: 12px; }
 .switch.is-large::after { width: 20px; height: 20px; }
 .switch.is-large[aria-checked="true"]::after { transform: translateX(16px); }

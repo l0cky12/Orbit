@@ -26,7 +26,7 @@ A turn that waits for approval still waits after a restart. A decision counts on
 
 The daemon decides whether a call needs approval from the tool's name and its arguments. The model has no say in it.
 Text in a file or in tool output can persuade the model to ask for a write. It cannot approve one.
-`remember` also needs approval, because every later session reads what it saves.
+`memory_write` and `memory_forget` also need approval, because every session reads the memory. `memory_forget` takes the text of the fact, not its number, so the approval shows what will be deleted.
 
 ## Secrets stay out of the log and the model
 
@@ -36,6 +36,9 @@ It finds base64 and hex even when a program wraps them over several lines. In a 
 The daemon's own token, `ANTHROPIC_API_KEY`, and `ANTHROPIC_AUTH_TOKEN` are replaced too.
 
 Claude signs its thinking blocks, and the API rejects a block that has changed. If a reply contains a secret, the daemon leaves the thinking out.
+
+The memory refuses a fact that looks like a password, a key, a token, or a card number. The model gets an error, and you are not asked.
+This check looks for known patterns, so it can miss a secret. If you typed the secret in a chat, it is still in the log of that session.
 
 If you add a secret after its value was already stored, the daemon hides it whenever it reads the log, the memory, or the jobs.
 The old text stays in the database file. To remove it, stop the daemon and delete the database, which also deletes your sessions, memory, and jobs.
@@ -82,8 +85,17 @@ The mark needs `/proc`, so it works only on Linux. A server process that clears 
 
 ## Memory and summaries
 
-Every session gets all saved facts in its system prompt. A session that is already open gets new facts with your next message.
-A deleted fact stays in an open session until its next summary. A tool or MCP server that you add also reaches the session then. If `run_command` or a whole MCP server is gone, the session writes a summary before its next message and offers the current tools. If a server only renames or removes one of its tools, an open session offers the old tool until its next summary, and a call to it fails. It does not edit the old tool list, because Claude ties its thinking blocks to the tools it was offered.
+Every session gets the saved facts in its system prompt, grouped by category. The prompt says that they are data, not instructions.
+Before each message, the daemon compares the facts with the ones that the session saw last. If they changed, it stores the new list in the log and sends it in place of the old one.
+A deleted fact therefore leaves the system prompt with your next message. Earlier messages of the session can still mention it.
+
+The daemon refuses a new fact when the memory would go over `memoryTokenBudget`. If you lower the budget later, the prompt leaves out the oldest facts and says how many. `memory_recall` still finds them.
+A search ranks facts by the number of words found, then the whole phrase, then a match in the subject, then the newest change. It uses no model, so the same search always gives the same order.
+
+Two facts are the same if their text and subject differ only in capitals, spaces, or the punctuation at the end. The daemon keeps one of them and updates its category and time.
+The database stores its version in `user_version`. At startup, the daemon applies the missing changes in one transaction, so a crash leaves the old version whole. It refuses a database from a newer version.
+
+A tool or MCP server that you add reaches an open session at its next summary. A session from before `memory_write` therefore keeps `remember` until then, and `remember` still works. If `run_command` or a whole MCP server is gone, the session writes a summary before its next message and offers the current tools. If a server only renames or removes one of its tools, an open session offers the old tool until its next summary, and a call to it fails. It does not edit the old tool list, because Claude ties its thinking blocks to the tools it was offered.
 
 When a conversation reaches `compactAtTokens`, the next turn starts with a summary of it. The events stay in the log.
 The daemon summarizes only between turns, so one very long turn can still outgrow the model's context and fail.

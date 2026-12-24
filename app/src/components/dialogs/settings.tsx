@@ -11,11 +11,12 @@ import { Icon } from "../Icon";
 import { confirmReset } from "./bot-dialogs";
 import { Caps } from "./Caps";
 import { DesktopSections } from "./desktop-settings";
+import { Memory } from "./memory";
 import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, ToggleRow, type Choice } from "./setting-rows";
 import { openShare } from "./share";
 
-export type SettingsPage = "general" | "providers" | "account" | "usage" | "bots" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "account" | "usage" | "bots" | "memory" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -152,6 +153,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "account", label: "Account", icon: "person", Content: Account },
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
+  { id: "memory", label: "Memory", icon: "star", Content: Memory },
   { id: "permissions", label: "Permissions", icon: "shield", Content: Permissions },
   { id: "vault", label: "Vault", icon: "vault", Content: Vault },
 ];
