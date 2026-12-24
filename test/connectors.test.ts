@@ -588,6 +588,7 @@ describe.concurrent('signing in with OAuth', () => {
     await signIn(api, 'notes');
     await patch(api, 'notes', { safe: { read_note: true } });
     const [write, read] = [await Session.create(api), await Session.create(api)];
+    await read.send('hello');
     const waiting = await write.send(call('mcp__notes__write_note', {}));
     const { tools, lists } = mock;
     let answer = () => {};
