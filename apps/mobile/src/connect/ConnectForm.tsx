@@ -12,6 +12,7 @@ import { Label } from '../ui/Label';
 import { space, useTheme } from '../ui/theme';
 
 const TYPING_MS = 600;
+const DOT = '•';
 
 type Health = { state: 'waiting' } | { state: 'checking' } | Extract<Checked, { ok: false }> | Extract<Checked, { ok: true }>;
 
@@ -41,6 +42,7 @@ function HealthLine({ health }: { health: Health }) {
 export function ConnectForm({ address: firstAddress = '', submit, onConnected }: { address?: string; submit: string; onConnected?: () => void }) {
   const [address, setAddress] = useState(firstAddress);
   const [token, setToken] = useState('');
+  const [isEditingToken, setEditingToken] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [health, setHealth] = useState<Health>({ state: 'waiting' });
   const [saving, setSaving] = useState<'idle' | 'busy' | 'failed'>('idle');
@@ -91,13 +93,16 @@ export function ConnectForm({ address: firstAddress = '', submit, onConnected }:
         label="Token"
         testID="token"
         placeholder="Paste the token from the computer"
-        value={token}
-        onChangeText={setToken}
-        secureTextEntry
+        // Not `secureTextEntry`: iOS offers to save a secure field as a password, whatever its content type, and that prompt covers the chat list.
+        value={isEditingToken ? token : DOT.repeat(token.length)}
+        // A key press can arrive before the dots are replaced.
+        onChangeText={(text) => text.includes(DOT) || setToken(text)}
+        onFocus={() => setEditingToken(true)}
+        onBlur={() => setEditingToken(false)}
         autoCapitalize="none"
         autoCorrect={false}
-        // With `none`, iOS offered to save the token as a password, and the prompt covered the chat list.
-        textContentType="oneTimeCode"
+        spellCheck={false}
+        textContentType="none"
         returnKeyType="done"
       />
       <Button label="Paste token" icon="doc.on.clipboard" kind="soft" feel="tap" onPress={() => void Clipboard.getStringAsync().then((text) => text && setToken(text.trim()))} />

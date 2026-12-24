@@ -18,10 +18,11 @@ appId: dev.l0cky12.orbit
       - tapOn: { id: token }
       - eraseText: 64
       - inputText: ${TOKEN}
-      - assertVisible: { id: token, text: '•{64}' }
+      - assertVisible: { id: token, text: '${TOKEN}' }
 - extendedWaitUntil: { visible: 'Orbit answered in.*', timeout: 30000 }
-- takeScreenshot: 1-connected
 - pressKey: Enter
+- assertVisible: { id: token, text: '•{64}' }
+- takeScreenshot: 1-connected
 - scrollUntilVisible: { element: { text: 'Connect' } }
 - tapOn: 'Connect'
 # Orbit must not cause this prompt. The flow closes it to test the other screens, and fails at the end.
