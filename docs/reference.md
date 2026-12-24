@@ -13,6 +13,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `agentd.sqlite` | Events, memories, cron jobs, routines, and the runs of both. |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
+| `skills/` | Your [skills](#skills), one folder each. The daemon creates it. |
 
 ## Configuration
 
@@ -80,6 +81,10 @@ If a value comes back in tool output, the daemon replaces it with `[redacted:NAM
 | `write_file` | needs approval | `path`, `content` |
 | `run_command` | needs approval | `program`, `args`, `cwd`, `env`, `timeoutMs` |
 | `remember` | needs approval | `fact`, up to 500 characters |
+| `skill_list` | safe | |
+| `skill_load` | safe | `slug`, `file` for a helper file |
+| `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
+| `skill_delete` | needs approval | `slug` |
 | `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server |
 
 `run_command` starts one program without a shell, inside bubblewrap.
@@ -87,6 +92,32 @@ The program sees only the workspace, the system programs in `/usr`, some read-on
 A program that is installed somewhere else, such as in your home, `/opt`, or `/snap`, is missing there.
 If a signal ends the program, the exit code is 128 plus the signal number.
 The daemon does not offer `run_command` when bubblewrap cannot start.
+
+## Skills
+
+A skill is a playbook in Markdown that you save once and use in many sessions.
+Each skill is a folder in `skills/` with a `SKILL.md` file:
+
+```markdown
+---
+name: Weekly report
+description: Use to write the Friday report from the work of the week.
+---
+
+1. Read `notes/week.md`.
+2. Write three sections: done, next, and blocked.
+```
+
+The name of the folder is the slug of the skill. It has up to 64 lowercase letters and digits, with single hyphens between them.
+The `name` has up to 80 characters and the `description` up to 1,024. `SKILL.md` can have up to 24,576 bytes.
+A value in the frontmatter can be plain, quoted, or a block that starts with `>` or `|`. The daemon joins the lines of a value into one, and keeps other fields when you save the skill again.
+
+The folder can also have helper files, such as templates. You add them yourself. `skill_load` lists up to 50 of them, up to three folders deep, and reads one when the model gives its path as `file`.
+The daemon does not follow a symbolic link in `skills/`.
+
+The model sees the slug, the name, and the description of each skill at the start of a session, and reads the rest with `skill_load`.
+This catalog has up to 8,000 bytes, with up to 300 bytes for each description. After that, the model calls `skill_list` to see the others.
+A session that has already started gets a new catalog only after its next summary.
 
 ## Commands
 
@@ -105,6 +136,10 @@ The daemon does not offer `run_command` when bubblewrap cannot start.
 | `agentctl cron remove <job>` | Removes a job. |
 | `agentctl memory list` | Lists the saved facts. |
 | `agentctl memory remove <id>` | Deletes a fact. |
+| `agentctl skill list` | Lists the skills, and the folders that cannot be used. |
+| `agentctl skill show <slug>` | Prints the name, the description, and the instructions of a skill. |
+| `agentctl skill save <slug> <file>` | Saves a `SKILL.md` file as a skill, or replaces the skill. Takes only the name, the description, and the instructions from the file. |
+| `agentctl skill remove <slug>` | Deletes a skill and its helper files. |
 
 A schedule is a cron expression with five fields, or six fields when the first one is seconds.
 
@@ -138,6 +173,11 @@ Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body 
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
 | `GET /v1/memories` | | `{memories}` |
 | `DELETE /v1/memories/:id` | | `{removed}` |
+| `GET /v1/skills` | | `{skills, broken}`, without the instructions |
+| `POST /v1/skills` | `{slug, name, description, instructions}` | 201 and the skill |
+| `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files` |
+| `PUT /v1/skills/:slug` | `{name, description, instructions}` | The skill, which is created if it is missing |
+| `DELETE /v1/skills/:slug` | | `{removed}` |
 
 A session has a `status` of `idle`, `running`, or `waiting_approval`. A `decision` is `approve` or `deny`.
 
@@ -145,10 +185,10 @@ These errors have a specific meaning:
 
 | Status | Meaning |
 |---|---|
-| 400 | The body, the schedule, or the path is not valid. |
+| 400 | The body, the schedule, the skill, or the path is not valid. |
 | 401 | The token is wrong, or the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port. |
-| 404 | There is no such endpoint, session, waiting call, job, routine, or memory. |
-| 409 | The session is still busy, the last run of the routine is still active, or the call was already decided the other way. |
+| 404 | There is no such endpoint, session, waiting call, job, routine, memory, or skill. |
+| 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, or a new skill has the slug of another one. |
 | 413 | The body is too large. |
 
 Send the same `turnId` again when you retry a message. The daemon starts the turn only once.

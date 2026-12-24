@@ -187,7 +187,8 @@ Rust shell (src-tauri/)
     ├── interface data: names, settings, drafts
     │  HTTP and server-sent events on 127.0.0.1
 agentd (src/)
-    └── SQLite: sessions, messages, approvals, memories, schedules
+    ├── SQLite: sessions, messages, approvals, memories, schedules
+    └── files: secrets, skills
 ```
 
 The interface never talks to `agentd`, the file system, or the desktop directly.
@@ -197,7 +198,7 @@ The shell holds the token of `agentd`, and the page cannot read it.
 
 `app/src/native/` is the only part of the interface that calls Tauri.
 `native/core.ts` implements the `Core` interface that the components already used.
-In a browser, `core/mock.ts` still answers with simulated replies.
+In a browser, `core/mock.ts` still answers with simulated replies, and `core/skills/sample.ts` keeps the skills in memory until a reload.
 `app/src/ui/build.ts` lists where the shared components differ between the two, such as voice chat, allow rules, and wording.
 
 Tauri's documentation says that events do not suit large or fast streams, and that channels are ordered and built for streaming.

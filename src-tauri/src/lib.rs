@@ -8,6 +8,7 @@ pub mod providers;
 mod quick_chat;
 pub mod routines;
 mod shortcut;
+pub mod skills;
 mod sse;
 pub mod store;
 mod tray;

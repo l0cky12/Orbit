@@ -12,6 +12,8 @@ import { errorMessage, type Logger } from './logger.js';
 import type { MemoryStore } from './memory.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
+import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
+import type { SkillStore } from './skills/skills.js';
 
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
@@ -47,7 +49,7 @@ class HttpError extends Error {
   }
 }
 
-export type ApiDeps = { engine: Engine; providers: Providers; log: EventLog; cron: CronScheduler; routines: Routines; memory: MemoryStore; token: string; logger: Logger };
+export type ApiDeps = { engine: Engine; providers: Providers; log: EventLog; cron: CronScheduler; routines: Routines; memory: MemoryStore; skills: SkillStore; token: string; logger: Logger };
 type Reply = { status: number; body: unknown };
 type Request = { params: Record<string, string>; url: URL; body: <T extends z.ZodType>(schema: T) => Promise<z.infer<T>> };
 type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
@@ -90,7 +92,7 @@ const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
   stopping: [503, 'agentd is stopping'],
 };
 
-function routes({ engine, providers, log, cron, routines, memory }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, skills }: ApiDeps): Route[] {
   const { logins } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -241,6 +243,18 @@ function routes({ engine, providers, log, cron, routines, memory }: ApiDeps): Ro
     ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
     ['GET', '/v1/memories', () => ok({ memories: memory.list() })],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
+    ['GET', '/v1/skills', async () => ok(await skills.list())],
+    [
+      'POST',
+      '/v1/skills',
+      async (request) => {
+        const { slug, ...text } = await request.body(SkillDraft);
+        return ok(await skills.save(slug, text, { mustBeNew: true }), 201);
+      },
+    ],
+    ['GET', '/v1/skills/:slug', async (request) => ok((await skills.load(param(request, 'slug'))).skill)],
+    ['PUT', '/v1/skills/:slug', async (request) => ok(await skills.save(param(request, 'slug'), await request.body(SkillText)))],
+    ['DELETE', '/v1/skills/:slug', async (request) => removed(await skills.remove(param(request, 'slug')), 'skill')],
   ];
 }
 
@@ -288,10 +302,13 @@ function isAllowed(incoming: IncomingMessage, token: string): boolean {
   return given.length === wanted.length && timingSafeEqual(given, wanted);
 }
 
+const SKILL_STATUS: Record<SkillError['kind'], number> = { invalid: 400, missing: 404, exists: 409 };
+
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
   if (error instanceof InvalidSchedule) return new HttpError(400, error.message);
+  if (error instanceof SkillError) return new HttpError(SKILL_STATUS[error.kind], error.message);
   if (error instanceof URIError) return new HttpError(400, 'the path is not valid');
   return null;
 }

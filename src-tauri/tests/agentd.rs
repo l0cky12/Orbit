@@ -4,6 +4,7 @@ use orbit_desktop::{
     agentd::{ApiError, Client, Decision, Launch, Link, supervise},
     follow::{Update, follow, follow_run},
     routines::{Listing, Outcome, Run},
+    skills::SkillText,
     store::Sessions,
 };
 use serde_json::{Value, json};
@@ -308,6 +309,47 @@ async fn a_key_is_saved_replaced_and_deleted_without_being_shown() {
     assert!(!secrets().contains("fake-key"));
     replies += &format!("{refused:?}{deleted}");
     assert!(!replies.contains("fake-key") && !replies.contains("fake key"), "{replies}");
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_skill_is_created_changed_and_deleted_on_disk() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    let client = &shell.client;
+    let text = |instructions: &str| SkillText {
+        name: "Weekly report".into(),
+        description: "Use on Fridays.".into(),
+        instructions: instructions.into(),
+    };
+    let shown = |instructions: &str| {
+        json!({
+            "slug": "weekly-report", "name": "Weekly report", "description": "Use on Fridays.",
+            "instructions": instructions, "files": [],
+        })
+    };
+    let file = home.path().join("agentd/skills/weekly-report/SKILL.md");
+
+    let made = client.create_skill("weekly-report", &text("List the wins.")).await.unwrap();
+    assert_eq!(serde_json::to_value(made).unwrap(), shown("List the wins."));
+    let taken = client.create_skill("weekly-report", &text("Replace it.")).await.unwrap_err();
+    assert!(matches!(taken, ApiError::Busy(_)), "{taken:?}");
+    client.save_skill("weekly-report", &text("List the losses.")).await.unwrap();
+    assert_eq!(serde_json::to_value(client.skill("weekly-report").await.unwrap()).unwrap(), shown("List the losses."));
+    assert!(fs::read_to_string(&file).unwrap().contains("List the losses."));
+    assert_eq!(
+        serde_json::to_value(client.skills().await.unwrap()).unwrap(),
+        json!({
+            "skills": [{ "slug": "weekly-report", "name": "Weekly report", "description": "Use on Fridays." }], "broken": [],
+        })
+    );
+
+    let outside = client.save_skill("../weekly-report", &text("Leave the folder.")).await.unwrap_err();
+    assert!(matches!(outside, ApiError::Refused(_)), "{outside:?}");
+    client.delete_skill("weekly-report").await.unwrap();
+    client.delete_skill("weekly-report").await.unwrap();
+    assert!(!file.exists());
     shell.quit().await;
 }
 

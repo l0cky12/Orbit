@@ -10,6 +10,7 @@ import { McpServers } from '../src/mcp.js';
 import { MemoryStore } from '../src/memory.js';
 import { Routines, type Routine, type RoutineRun, type RunOutcome } from '../src/routines/routines.js';
 import { Secrets } from '../src/secrets.js';
+import { SkillStore } from '../src/skills/skills.js';
 import { builtInTools, ToolRegistry } from '../src/tools.js';
 import { Workspace } from '../src/workspace.js';
 import { call, makeHome, onFileFinished, processesNaming, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
@@ -28,12 +29,13 @@ function makeClockRig() {
   const logged: string[] = [];
   const logger = { info: (message: string) => void logged.push(message), error: (_message: string, fields?: Record<string, unknown>) => void logged.push(String(fields?.error)) };
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
+  const skills = new SkillStore(config.home, secrets);
   const provider = new FakeProvider();
   const tools = new ToolRegistry(
-    builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, canRunCommands: false }),
+    builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, skills, canRunCommands: false }),
     new McpServers({ config, secrets, log: logger }),
   );
-  const engine = new Engine({ log, tools, memory, secrets, providers: { resolve: () => provider }, limits: config, logger });
+  const engine = new Engine({ log, tools, memory, skills, secrets, providers: { resolve: () => provider }, limits: config, logger });
   onFileFinished(async () => {
     await engine.stop();
     db.close();
