@@ -1,0 +1,55 @@
+appId: dev.l0cky12.orbit
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil: { visible: 'Connect to Orbit', timeout: 60000 }
+- tapOn: { id: address }
+- inputText: ${ADDRESS}
+- tapOn: { id: token }
+- inputText: ${TOKEN}
+- extendedWaitUntil: { visible: 'Orbit answered in.*', timeout: 30000 }
+- takeScreenshot: 1-connected
+- pressKey: Enter
+- scrollUntilVisible: { element: { text: 'Connect' } }
+- tapOn: 'Connect'
+
+- extendedWaitUntil: { visible: 'No chats yet', timeout: 30000 }
+- tapOn: { text: 'New chat', index: 0 }
+- tapOn: { id: message }
+- inputText: hello
+- tapOn: 'Send'
+- extendedWaitUntil: { visible: 'ok', timeout: 30000 }
+- takeScreenshot: 2-reply
+- tapOn: 'Back'
+
+- tapOn: 'Routines'
+- tapOn: 'Run now'
+- extendedWaitUntil: { visible: 'Allow', timeout: 30000 }
+- assertVisible: 'Stop'
+- takeScreenshot: 3-approval
+- tapOn: 'Allow'
+- extendedWaitUntil: { visible: 'wrote .* bytes to plan.md', timeout: 30000 }
+- tapOn: 'Activity, 1'
+- extendedWaitUntil: { visible: 'Write plan.md, Done', timeout: 10000 }
+- takeScreenshot: 4-activity
+- tapOn: 'Close'
+- tapOn: 'Back'
+
+- tapOn: 'Run now'
+- extendedWaitUntil: { visible: 'Stop', timeout: 30000 }
+- tapOn: 'Stop'
+- extendedWaitUntil: { visible: 'Stopped', timeout: 30000 }
+- tapOn: 'Back'
+
+- tapOn: 'Memory'
+- extendedWaitUntil: { visible: 'Nothing saved yet', timeout: 10000 }
+- takeScreenshot: 5-memory
+- tapOn: 'Settings'
+- extendedWaitUntil: { visible: 'Connected', timeout: 10000 }
+- takeScreenshot: 6-settings
+
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: 'hello', timeout: 30000 }
+- takeScreenshot: 7-restored

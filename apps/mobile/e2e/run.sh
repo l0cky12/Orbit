@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Runs smoke.yaml in the booted simulator against a throwaway daemon that is behind the relay on a Tailscale address.
+# Needs macOS, Maestro, the built daemon in dist/, and a loopback alias: sudo ifconfig lo0 alias 100.100.100.100
+set -euo pipefail
+cd "$(dirname "$0")"
+root=$(cd ../../.. && pwd)
+export AGENTD_HOME
+AGENTD_HOME=$(mktemp -d)
+trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$AGENTD_HOME"' EXIT
+
+echo '{"provider":{"kind":"fake"},"port":0}' > "$AGENTD_HOME/config.json"
+node "$root/dist/main.js" &
+node ../relay/orbit-relay.mjs --host 100.100.100.100 &
+
+address=100.100.100.100:7718
+for _ in $(seq 50); do
+	[ -f "$AGENTD_HOME/token" ] && curl -fs -m 2 -H "authorization: Bearer $(cat "$AGENTD_HOME/token")" "http://$address/v1/health" > /dev/null && break
+	sleep 0.2
+done
+token=$(cat "$AGENTD_HOME/token")
+curl -fsS -H "authorization: Bearer $token" "http://$address/v1/routines" -d '{"title":"Plan the day","prompt":"call write_file {\"path\":\"plan.md\",\"content\":\"buy tea\"}","schedule":{"kind":"interval","everySeconds":86400}}' > /dev/null
+
+mkdir -p ../e2e-output
+maestro test --test-output-dir ../e2e-output -e "ADDRESS=$address" -e "TOKEN=$token" smoke.yaml
