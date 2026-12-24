@@ -1,0 +1,106 @@
+import type { AgentEvent, Selection } from '../api/schema';
+import { describeCall, visible, type CallKind } from '../lib/calls';
+
+export type CallState = 'queued' | 'needs_approval' | 'running' | 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled' | 'blocked';
+export type Call = {
+  kind: 'call';
+  id: string;
+  tool: string;
+  title: string;
+  icon: CallKind;
+  input: string;
+  reason: string;
+  output: string;
+  state: CallState;
+  at: number;
+  startedAt: number | null;
+  endedAt: number | null;
+};
+export type Entry =
+  | { kind: 'user'; id: string; turnId: string; text: string; at: number }
+  | { kind: 'assistant'; id: string; text: string; model: string; at: number }
+  | { kind: 'note'; id: string; text: string; tone: 'quiet' | 'bad' }
+  | Call;
+
+export type Transcript = { entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
+
+export const emptyTranscript: Transcript = { entries: [], turnId: null, title: '', lastSeq: 0, selection: null };
+
+export function addEvents(before: Transcript, events: readonly AgentEvent[]): Transcript {
+  const fresh = events.filter(({ seq }) => seq > before.lastSeq);
+  if (fresh.length === 0) return before;
+  const entries = [...before.entries];
+  let { turnId, title, lastSeq, selection } = before;
+
+  const edit = (callId: string, change: (call: Call) => Partial<Call>) => {
+    const index = entries.map((entry) => entry.kind === 'call' && entry.id === callId).lastIndexOf(true);
+    const call = entries[index];
+    if (call?.kind === 'call') entries[index] = { ...call, ...change(call) };
+  };
+
+  for (const event of fresh) {
+    const at = Date.parse(event.at);
+    lastSeq = event.seq;
+    switch (event.kind) {
+      case 'session_created':
+        title = event.title;
+        break;
+      case 'turn_started':
+        entries.push({ kind: 'user', id: `e${event.seq}`, turnId: event.turnId, text: event.text, at });
+        turnId = event.turnId;
+        selection = event.selection ?? null;
+        break;
+      case 'assistant_message': {
+        const text = event.content.flatMap((block) => (block.type === 'text' && block.text?.trim() ? [block.text] : [])).join('\n\n');
+        if (text) entries.push({ kind: 'assistant', id: `e${event.seq}`, text, model: event.model, at });
+        break;
+      }
+      case 'tool_call':
+        entries.push({
+          kind: 'call',
+          id: event.callId,
+          tool: event.tool,
+          ...describeCall(event.tool, event.input),
+          input: visible(JSON.stringify(event.input, null, 2) ?? ''),
+          reason: '',
+          output: '',
+          state: event.access === 'needs_approval' ? 'needs_approval' : event.access === 'rejected' ? 'blocked' : 'queued',
+          at,
+          startedAt: null,
+          endedAt: null,
+        });
+        break;
+      case 'waiting_approval':
+        edit(event.callId, () => ({ reason: event.reason }));
+        break;
+      case 'approval_decided':
+        edit(event.callId, () => ({ state: event.decision === 'approve' ? 'queued' : 'denied' }));
+        break;
+      case 'tool_started':
+        edit(event.callId, () => ({ state: 'running', startedAt: at }));
+        break;
+      case 'tool_result':
+        edit(event.callId, ({ state }) => ({ state: state === 'blocked' ? 'blocked' : event.status, output: visible(event.output.trim()), endedAt: at }));
+        break;
+      case 'turn_ended':
+        turnId = null;
+        if (event.status === 'cancelled') entries.push({ kind: 'note', id: `e${event.seq}`, text: 'Stopped', tone: 'quiet' });
+        if (event.status === 'failed') entries.push({ kind: 'note', id: `e${event.seq}`, text: `This turn failed: ${event.reason}`, tone: 'bad' });
+        break;
+      case 'other':
+        break;
+      default:
+        event satisfies never;
+    }
+  }
+  return { entries, turnId, title, lastSeq, selection };
+}
+
+export const callsOf = ({ entries }: Transcript): readonly Call[] => entries.filter((entry): entry is Call => entry.kind === 'call');
+
+export function statusOf(transcript: Transcript): string | null {
+  if (transcript.turnId === null) return null;
+  const calls = callsOf(transcript);
+  if (calls.some(({ state }) => state === 'needs_approval')) return 'Waiting for your approval';
+  return calls.filter(({ state }) => state === 'running').at(-1)?.title ?? 'Thinking';
+}

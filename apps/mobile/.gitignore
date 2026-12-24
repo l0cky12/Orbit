@@ -1,0 +1,11 @@
+node_modules/
+.expo/
+dist/
+expo-env.d.ts
+/ios
+/android
+*.ipa
+*.p8
+*.p12
+*.mobileprovision
+/e2e-output/

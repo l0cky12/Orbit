@@ -1,0 +1,47 @@
+import type { Schedule } from '../api/schema';
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const UNITS = [['day', 86_400], ['hour', 3_600], ['minute', 60], ['second', 1]] as const;
+
+const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+function daysText(field: string): string | null {
+  if (field === '*') return 'Every day';
+  if (field === '1-5') return 'Weekdays';
+  if (field === '0,6') return 'Weekends';
+  if (!/^[0-7](,[0-7])*$/.test(field)) return null;
+  const names = field.split(',').map((day) => `${DAYS[Number(day) % 7]}s`);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join();
+}
+
+function cronText(expression: string): string {
+  const [, minute, hour, field] = /^(\d{1,2}) (\d{1,2}) \* \* (\S+)$/.exec(expression) ?? [];
+  const days = field ? daysText(field) : null;
+  if (!minute || !hour || !days) return expression;
+  return `${days} at ${Number(hour) % 12 || 12}:${minute.padStart(2, '0')} ${Number(hour) < 12 ? 'AM' : 'PM'}`;
+}
+
+export function scheduleText(schedule: Schedule, zone = localZone()): string {
+  if (schedule.kind === 'interval') {
+    const [unit, size] = UNITS.find(([, seconds]) => schedule.everySeconds % seconds === 0) ?? UNITS[3];
+    const count = schedule.everySeconds / size;
+    return count === 1 ? `Every ${unit}` : `Every ${count} ${unit}s`;
+  }
+  const text = cronText(schedule.expression);
+  return schedule.timezone && schedule.timezone !== zone ? `${text} (${schedule.timezone})` : text;
+}
+
+/** "in 5 min", "3 h ago", and a date for anything more than a week away. */
+export function relativeTime(at: number, now = Date.now()): string {
+  const seconds = Math.round(Math.abs(at - now) / 1_000);
+  if (seconds < 45) return at > now ? 'in a moment' : 'just now';
+  const [count, unit] = seconds < 3_570 ? [Math.round(seconds / 60), 'min'] : seconds < 84_600 ? [Math.round(seconds / 3_600), 'h'] : [Math.round(seconds / 86_400), 'd'];
+  if (unit === 'd' && count > 7) return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return at > now ? `in ${count} ${unit}` : `${count} ${unit} ago`;
+}
+
+export function durationText(ms: number): string {
+  if (ms < 1_000) return `${Math.max(0, Math.round(ms))} ms`;
+  if (ms < 60_000) return `${(ms / 1_000).toFixed(1)} s`;
+  return `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1_000)} s`;
+}
