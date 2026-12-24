@@ -1,0 +1,123 @@
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Alert, StyleSheet, View } from 'react-native';
+import { DaemonError, problemText } from '../../api/client';
+import type { Memory } from '../../api/schema';
+import { relativeTime } from '../../lib/when';
+import { useClient } from '../../state/app';
+import { useResource } from '../../state/use-resource';
+import { Button, IconButton } from '../../ui/Button';
+import { Field } from '../../ui/Field';
+import { Card } from '../../ui/Glass';
+import { haptics } from '../../ui/haptics';
+import { Label } from '../../ui/Label';
+import { Notice, Screen, Trouble } from '../../ui/Screen';
+import { space } from '../../ui/theme';
+
+const isUnsupported = (error: unknown) => error instanceof DaemonError && error.problem === 'unsupported';
+
+function AddMemory({ onAdded }: { onAdded: () => void }) {
+  const router = useRouter();
+  const client = useClient();
+  const [text, setText] = useState('');
+  const [state, setState] = useState<'idle' | 'busy' | 'ask-in-chat' | { problem: string }>('idle');
+
+  const add = async () => {
+    setState('busy');
+    try {
+      await client.addMemory(text.trim());
+      haptics.good();
+      setText('');
+      setState('idle');
+      onAdded();
+    } catch (error) {
+      haptics.bad();
+      setState(isUnsupported(error) ? 'ask-in-chat' : { problem: problemText(error) });
+    }
+  };
+  const askInChat = () => {
+    router.push({ pathname: '/chat/[id]', params: { id: 'new', draft: `Remember this: ${text.trim()}` } });
+    setText('');
+    setState('idle');
+  };
+
+  return (
+    <Card style={styles.add}>
+      <Field label="New memory" placeholder="I prefer short answers." value={text} onChangeText={setText} multiline maxLength={2_000} />
+      {state === 'ask-in-chat' ? (
+        <>
+          <Label variant="small" color="textSoft">
+            The Orbit version on your computer cannot save a memory straight from the app. Orbit can still save it from a chat, and asks for your approval first.
+          </Label>
+          <Button label="Ask in a chat" icon="bubble.left" onPress={askInChat} />
+        </>
+      ) : (
+        <Button label="Remember" icon="plus" kind="soft" disabled={!text.trim()} isBusy={state === 'busy'} onPress={() => void add()} />
+      )}
+      {typeof state === 'object' && (
+        <Label variant="small" color="danger">
+          {state.problem}
+        </Label>
+      )}
+    </Card>
+  );
+}
+
+export default function MemoryTab() {
+  const client = useClient();
+  const resource = useResource(client.memories);
+  const { data, error, reload } = resource;
+  const [query, setQuery] = useState('');
+  const wanted = query.trim().toLowerCase();
+  const shown = data?.filter(({ text, subject }) => `${subject ?? ''} ${text}`.toLowerCase().includes(wanted)).toReversed();
+
+  const remove = async (id: number) => {
+    try {
+      await client.removeMemory(id);
+      haptics.good();
+    } catch (failure) {
+      haptics.bad();
+      Alert.alert('Could not forget it', problemText(failure));
+    }
+    await reload();
+  };
+  const confirmRemove = ({ id, text }: Memory) =>
+    Alert.alert('Forget this?', text, [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Forget', style: 'destructive', onPress: () => void remove(id) },
+    ]);
+
+  if (isUnsupported(error)) {
+    return (
+      <Screen title="Memory" resource={resource}>
+        <Notice icon="arrow.down.circle" title="Update Orbit to see its memory" text="The version on your computer does not have this yet. Chats still work." />
+      </Screen>
+    );
+  }
+  return (
+    <Screen title="Memory" resource={resource}>
+      <AddMemory onAdded={() => void reload()} />
+      {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
+      {data && data.length > 4 && <Field label="Search" value={query} onChangeText={setQuery} autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />}
+      {data?.length === 0 && <Notice icon="star" title="Nothing saved yet" text="Orbit uses these facts in every new chat." />}
+      {shown?.length === 0 && wanted !== '' && <Label color="textSoft">No memory matches your search.</Label>}
+      {shown?.map((memory) => (
+        <Card key={memory.id} style={styles.memory}>
+          <View style={styles.words}>
+            <Label selectable>{memory.subject ? `${memory.subject}: ${memory.text}` : memory.text}</Label>
+            <Label variant="small" color="textFaint">
+              {`Saved ${relativeTime(Date.parse(memory.createdAt))}`}
+            </Label>
+          </View>
+          <IconButton icon="trash" label="Forget this" onPress={() => confirmRemove(memory)} />
+        </Card>
+      ))}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  add: { gap: space.m },
+  memory: { flexDirection: 'row', alignItems: 'center', gap: space.m },
+  words: { flex: 1, gap: 4 },
+});

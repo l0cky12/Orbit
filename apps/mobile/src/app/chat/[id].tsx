@@ -1,0 +1,172 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { Overview } from '../../api/schema';
+import { ActivitySheet } from '../../chat/ActivitySheet';
+import { Composer } from '../../chat/Composer';
+import { EntryRow, OutgoingRow } from '../../chat/EntryRow';
+import { ModelSheet } from '../../chat/ModelSheet';
+import { useChat } from '../../chat/use-chat';
+import { providerGroups, selectionText } from '../../lib/models';
+import { rememberChoice, useClient } from '../../state/app';
+import { selectionOf } from '../../state/chat';
+import { callsOf, statusOf } from '../../state/transcript';
+import { Button, IconButton } from '../../ui/Button';
+import { Glass } from '../../ui/Glass';
+import { Label } from '../../ui/Label';
+import { Notice } from '../../ui/Screen';
+import { Sky } from '../../ui/Sky';
+import { space, TOUCH, useTheme } from '../../ui/theme';
+
+const NEAR_END = 120;
+
+export default function ChatScreen() {
+  const { id, draft = '' } = useLocalSearchParams<{ id: string; draft?: string }>();
+  return <ChatView key={id} sessionId={id === 'new' ? null : id} draft={draft} />;
+}
+
+function useOverview() {
+  const client = useClient();
+  const [state, setState] = useState<{ overview?: Overview; error?: unknown }>({});
+  const load = useCallback(() => {
+    setState(({ overview }) => (overview ? { overview } : {}));
+    client.overview().then(
+      (overview) => setState({ overview }),
+      (error: unknown) => setState((before) => ({ ...before, error })),
+    );
+  }, [client]);
+  return { ...state, load };
+}
+
+function ChatView({ sessionId, draft: firstDraft }: { sessionId: string | null; draft: string }) {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const theme = useTheme();
+  const { chat, state } = useChat(sessionId);
+  const { overview, error: overviewError, load: loadOverview } = useOverview();
+  const [sheet, setSheet] = useState<'activity' | 'model' | null>(null);
+  const [draft, setDraft] = useState({ text: firstDraft, version: 0 });
+  const list = useRef<FlatList>(null);
+  const isNearEnd = useRef(true);
+
+  const { transcript, outgoing, phase, deciding, stopping, problem, link } = state;
+  const selection = selectionOf(state);
+  const status = statusOf(transcript);
+  const stop = useCallback(() => void chat.stop(), [chat]);
+  const decide = useCallback((callId: string, decision: 'approve' | 'deny') => void chat.decide(callId, decision), [chat]);
+  const openActivity = useCallback(() => setSheet('activity'), []);
+  const top = insets.top + TOUCH + space.l;
+
+  return (
+    <Sky>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={space.s - insets.bottom} style={styles.fill}>
+        <FlatList
+          ref={list}
+          data={transcript.entries}
+          keyExtractor={({ id }) => id}
+          renderItem={({ item }) => <EntryRow entry={item} isDeciding={deciding.includes(item.id)} onDecide={decide} onOpenActivity={openActivity} />}
+          contentContainerStyle={[styles.list, { paddingTop: top + space.s }]}
+          scrollIndicatorInsets={{ top }}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+            isNearEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - NEAR_END;
+          }}
+          scrollEventThrottle={64}
+          onContentSizeChange={() => isNearEnd.current && list.current?.scrollToEnd({ animated: phase === 'ready' })}
+          onLayout={() => isNearEnd.current && list.current?.scrollToEnd({ animated: false })}
+          ListEmptyComponent={
+            phase === 'loading' ? (
+              <ActivityIndicator color={theme.textSoft} style={styles.loading} />
+            ) : phase === 'new' && !outgoing ? (
+              <Notice icon="sparkles" title="What can I do for you?" text="Orbit works on your computer. It asks before it changes a file or runs a command." />
+            ) : undefined
+          }
+          ListFooterComponent={
+            outgoing ? (
+              <OutgoingRow outgoing={outgoing} onRetry={() => void chat.retry()} onDiscard={() => setDraft(({ version }) => ({ text: chat.discard(), version: version + 1 }))} />
+            ) : undefined
+          }
+        />
+
+        {problem && (
+          <Pressable accessibilityRole="alert" accessibilityHint="Hides this message" onPress={chat.dismissProblem} style={[styles.problem, { backgroundColor: theme.dangerFill }]}>
+            <Label variant="small" color="danger" style={styles.problemText}>
+              {problem}
+            </Label>
+            {phase === 'failed' && (
+              <Button
+                label="Try again"
+                kind="soft"
+                style={styles.again}
+                onPress={() => {
+                  chat.pause();
+                  chat.resume();
+                }}
+              />
+            )}
+          </Pressable>
+        )}
+        <Composer
+          key={draft.version}
+          draft={draft.text}
+          model={selectionText(selection, overview && providerGroups(overview))}
+          status={status}
+          isStopping={stopping}
+          canSend={status === null && outgoing === null && (phase === 'new' || phase === 'ready')}
+          onSend={(text) => {
+            isNearEnd.current = true;
+            void chat.send(text);
+          }}
+          onStop={stop}
+          onPickModel={() => {
+            setSheet('model');
+            loadOverview();
+          }}
+        />
+        <View style={{ height: Math.max(insets.bottom, space.m) }} />
+      </KeyboardAvoidingView>
+
+      <View style={[styles.head, { top: insets.top + space.xs }]} pointerEvents="box-none">
+        <IconButton icon="chevron.left" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+        <Glass style={styles.name}>
+          <Label variant="strong" numberOfLines={1}>
+            {transcript.title || 'New chat'}
+          </Label>
+          {link === 'reconnecting' && phase !== 'failed' && (
+            <Label variant="small" color="warn">
+              Reconnecting
+            </Label>
+          )}
+        </Glass>
+        <IconButton icon="list.bullet.rectangle" label="Activity" badge={callsOf(transcript).length} onPress={openActivity} />
+      </View>
+
+      <ActivitySheet transcript={transcript} deciding={deciding} isStopping={stopping} isOpen={sheet === 'activity'} onClose={() => setSheet(null)} onDecide={decide} onStop={stop} />
+      <ModelSheet
+        overview={overview}
+        error={overviewError}
+        selection={selection}
+        isOpen={sheet === 'model'}
+        onClose={() => setSheet(null)}
+        onRetry={loadOverview}
+        onPick={(picked) => {
+          chat.choose(picked);
+          rememberChoice(picked);
+        }}
+      />
+    </Sky>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  list: { flexGrow: 1, gap: space.l, padding: space.l, width: '100%', maxWidth: 768, alignSelf: 'center' },
+  loading: { marginTop: 80 },
+  head: { position: 'absolute', left: space.m, right: space.m, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s },
+  name: { flexShrink: 1, minHeight: TOUCH, paddingHorizontal: space.l, justifyContent: 'center', alignItems: 'center' },
+  problem: { flexDirection: 'row', alignItems: 'center', gap: space.m, marginHorizontal: space.m, padding: space.m, borderRadius: 16, borderCurve: 'continuous' },
+  problemText: { flex: 1 },
+  again: { minHeight: 44 },
+});
