@@ -21,7 +21,7 @@ async function startOverWith(listing) {
       resetConversations: async () => {},
     },
     saved: { read: () => undefined, write() {} },
-    onRefused() {}, onArrived() {}, onTrouble: assert.fail, onNews() {},
+    onRefused() {}, onArrived() {}, onTrouble: assert.fail, onNews() {}, onTurnEnded() {},
   });
   core.followRoutines();
   await core.load();

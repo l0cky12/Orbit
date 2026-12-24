@@ -82,6 +82,16 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Disconnect | `DELETE /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and deletes its secrets when the user disconnects it"` |
 | Keys and tokens stay private | `secrets.json` | `npx vitest run test/connectors.test.ts -t "keeps every key and token out of responses, events and logs, and in a file that only the owner can read"` |
 
+### Workspace files
+
+| Feature | Reached through | Check |
+|---|---|---|
+| List the files in the workspace | `GET /v1/library` | `npx vitest run test/library.test.ts -t "lists the files in every folder with their type, size and time, newest first"`, `npx vitest run test/library.test.ts -t "leaves out links, hidden files and installed packages"`, `npx vitest run test/library.test.ts -t "stops at its limits and says so"` |
+| Preview text or an image | `GET /v1/library/preview` | `npx vitest run test/library.test.ts -t "previews text and images"`, `npx vitest run test/library.test.ts -t "bounds a preview and says why there is none"` |
+| Read a whole file | `GET /v1/library/content` | `npx vitest run test/library.test.ts -t "sends the whole content of a file that is too large to preview"`, `npx vitest run test/library.test.ts -t "fails the transfer of a file that is cut short, and leaves out what is added meanwhile"` |
+| Delete a file | `DELETE /v1/library` | `npx vitest run test/library.test.ts -t "deletes one file and nothing else"`, `npx vitest run test/library.test.ts -t "does not delete what is not a regular file"` |
+| No route reaches outside the workspace | `/v1/library` | `npx vitest run test/library.test.ts -t "refuses every path that leaves the workspace, goes through a link or is a folder"`, `npx vitest run test/library.test.ts -t "never lists a file from outside while a folder is swapped for a link"` |
+
 ### Memories
 
 | Feature | Reached through | Check |
@@ -227,6 +237,7 @@ Only the Connectors page does, and only when the address has the `agentd` option
 |---|---|---|
 | Open and close the pane | Header button, Ctrl Alt B | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the details pane closes and opens from the header"` |
 | Filter, search and clear the Library | Library tab | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
+| Search, preview, save and delete workspace files | Library tab in the desktop app | `node tools/visual/saving.mjs "the desktop Library lists, previews, saves and deletes workspace files" "the desktop Library shows the files that a turn left behind"` |
 | Remove and reorder Library items | Library tab | `node tools/visual/saving.mjs "an item removed from the Library stays removed" "the order of the Library survives a reload"` |
 | Add, edit and switch off routines | Routines tab | `node tools/visual/saving.mjs "routines that are added, edited and switched off survive a reload"` |
 | List, create, edit, pause and delete routines | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "deleting a routine during a run removes the run and what it saved"` |

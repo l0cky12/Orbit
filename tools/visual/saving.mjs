@@ -1663,6 +1663,116 @@ check("the Memory page shows one category at a time", async (t) => {
   await factsBecome(t, ["The beta opens in September"]);
 });
 
+/** Runs after standInShell. agentd starts out missing, and `workspace.files` is what it lists later. */
+function standInWorkspace() {
+  const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
+  const callbacks = new Map();
+  const followed = [];
+  const modifiedAt = new Date().toISOString();
+  const file = (path, type) => ({ path, type, size: 1200, modifiedAt });
+  globalThis.workspace = { files: null, saved: [], refusal: null };
+  const answers = {
+    list_library_files() {
+      if (!workspace.files) throw { kind: "unreachable", message: "agentd took too long" };
+      if (workspace.refusal) throw { kind: "refused", message: workspace.refusal };
+      return { files: workspace.files, truncated: false };
+    },
+    preview_library_file({ path }) {
+      const damagedImage = { kind: "image", data: "AAAA" };
+      const text = { kind: "text", text: `Content of ${path}`, truncated: false };
+      return { file: workspace.files.find((each) => each.path === path), preview: path.endsWith(".png") ? damagedImage : text };
+    },
+    save_library_file({ path }) {
+      workspace.saved.push(path);
+      return "/home/someone/Downloads/plan (1).md";
+    },
+    delete_library_file({ path }) {
+      workspace.files = workspace.files.filter((each) => each.path !== path);
+    },
+  };
+  let index = 1;
+  workspace.tell = (event) => {
+    const update = { index: index++, message: { kind: "events", events: [{ at: modifiedAt, ...event }] } };
+    for (const id of followed) callbacks.get(id)(update);
+  };
+  workspace.fill = () => { workspace.files = [file("notes/plan.md", "text/markdown"), file("old/plan.md", "text/markdown"), file("cost.png", "image/png")]; };
+  globalThis.__TAURI_INTERNALS__.transformCallback = (run) => {
+    const id = transformCallback(run);
+    callbacks.set(id, run);
+    return id;
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "follow") followed.push(args.updates.id);
+    return command in answers ? answers[command](args) : invoke(command, args);
+  };
+}
+async function openWorkspaceLibrary(t) {
+  await beforeLoad(t, `(${standInShell})(); (${standInWorkspace})();`);
+  await t.open(t.url);
+  await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.click('[data-tab="library"]');
+  await t.see('.library [role="alert"]', "Orbit cannot reach agentd");
+}
+const libraryRows = `[...document.querySelectorAll(".library-open")].map((row) => row.dataset.name).join()`;
+
+check("the desktop Library lists, previews, saves and deletes workspace files", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate("workspace.files = []");
+  await t.act("library-retry");
+  await t.see(".library .empty", "Nothing here yet");
+  await t.evaluate("workspace.fill()");
+  await t.act("library-refresh");
+  await t.until(`${libraryRows} === "notes/plan.md,old/plan.md,cost.png"`);
+  await t.click('.library-open[data-name="old/plan.md"]');
+  await t.see(".dialog-file .file-text", "Content of old/plan.md");
+  await t.act("save-file");
+  await t.see(".toast", "Saved plan (1).md to your Downloads folder");
+  equal(await t.evaluate("workspace.saved.join()"), "old/plan.md", "the saved file");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.click('.library-open[data-name="cost.png"]');
+  await t.see(".dialog-file .file-note", "Orbit cannot show this image");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.click('.library-more[data-name="old/plan.md"]');
+  await t.pick("Delete");
+  await t.see("dialog[open]", "old/plan.md will be deleted");
+  await t.act("close-dialog");
+  await t.gone("dialog[open]");
+  equal(await t.evaluate("workspace.files.length"), 3, "files after Cancel");
+  await t.click('.library-more[data-name="old/plan.md"]');
+  await t.pick("Delete");
+  await t.click('dialog[open] [type="submit"]');
+  await t.until(`${libraryRows} === "notes/plan.md,cost.png"`);
+});
+
+check("the desktop Library keeps a long reason inside its pane", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate(`Object.assign(workspace, { files: [], refusal: "cannot read /" + "folder".repeat(40) })`);
+  await t.act("library-retry");
+  await t.see('.library [role="alert"]', "Orbit cannot read the workspace");
+  equal(await t.evaluate(`(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)(document.querySelector(".library .empty p"))`), 0, "the text past the edge");
+  equal(await t.evaluate(`document.querySelector(".library .empty p").getBoundingClientRect().right <= document.querySelector("#details").getBoundingClientRect().right`), true, "the reason ends inside the pane");
+});
+
+check("the desktop Library shows the files that a turn left behind", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate("workspace.files = []");
+  await t.act("library-retry");
+  await t.see(".library .empty", "Nothing here yet");
+  await t.evaluate(`workspace.tell({ seq: 1, kind: "turn_started", turnId: "turn-1", text: "Write a plan" })`);
+  await t.see(".msg", "Write a plan");
+  await t.evaluate(`{ workspace.fill(); workspace.tell({ seq: 2, kind: "turn_ended", turnId: "turn-1", status: "completed", reason: "" }); }`);
+  await t.until(`${libraryRows} === "notes/plan.md,old/plan.md,cost.png"`);
+  await t.evaluate("workspace.files = workspace.files.slice(0, 1)");
+  await t.act("toggle-details");
+  await t.until(`document.querySelector("#details").inert`);
+  await t.act("toggle-details");
+  await t.until(`${libraryRows} === "notes/plan.md"`);
+});
+
 /** Runs after standInShell. It keeps the documents over a reload, and agentd uses OpenAI without a key. */
 function freshInstall() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;

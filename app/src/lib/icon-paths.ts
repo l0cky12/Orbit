@@ -51,6 +51,7 @@ export const paths = {
   mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7 8 6.5L20 7"/>',
   edit: '<path d="M4 20l1-4.5L16.5 4l3.5 3.5L8.5 19z"/>',
   star: '<path d="M12 3.5l2.6 5.5 6 .8-4.4 4.2 1.1 6L12 17.1 6.7 20l1.1-6L3.4 9.8l6-.8z" fill="currentColor"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L20 9.4M20 4.4v5h-5"/>',
   update: '<path d="M12 4v12M6.5 10.5 12 16l5.5-5.5M5 20h14" stroke-width="2"/>',
   bars: '<path d="M5.5 20v-6M12 20V4.5M18.5 20V9.5"/>',
   vault: '<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><rect x="8" y="8" width="8" height="8" rx="2"/><path d="M8.3 8.3 6.6 6.6M15.7 8.3l1.7-1.7M8.3 15.7l-1.7 1.7M15.7 15.7l1.7 1.7"/>',
