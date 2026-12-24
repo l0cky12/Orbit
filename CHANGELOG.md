@@ -36,6 +36,10 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
 
+#### iPhone app
+
+- A banner that says when the phone cannot reach the computer and what to check, and goes away when the connection returns. The app reconnects by itself, and a message that did not go out stays until you send it again or delete it ([#74])
+
 #### Packaging
 
 - `PKGBUILD` that builds an Arch package with Orbit, `agentd`, `agentctl`, and a systemd user service ([#23])
@@ -97,3 +101,4 @@ These changes are not on `main`. Some of them may move to a later version.
 [#34]: https://github.com/l0cky12/grok-bot-clone/issues/34
 [#47]: https://github.com/l0cky12/grok-bot-clone/pull/47
 [#51]: https://github.com/l0cky12/grok-bot-clone/pull/51
+[#74]: https://github.com/l0cky12/grok-bot-clone/pull/74
