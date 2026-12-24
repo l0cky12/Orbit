@@ -46,13 +46,19 @@ const THINKING: Status = { state: "thinking", label: "Thinking" };
 const GAP_MS = 30 * 60_000;
 const SHOWN_OUTPUT = 600;
 
+const UNPRINTABLE = /(?!\n)[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+
+const visible = (text: string) =>
+  text.replace(UNPRINTABLE, (character) => character.split("").map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
+const oneLine = (text: string) => visible(text).replaceAll("\n", "\\n");
+
 const fieldOf = (input: unknown, name: string): string => {
   const value = typeof input === "object" && input !== null ? Reflect.get(input, name) : undefined;
   return Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : "";
 };
 
 function describe(tool: string, input: unknown): { title: string; app: IconName } {
-  const path = fieldOf(input, "path");
+  const path = oneLine(fieldOf(input, "path"));
   switch (tool) {
     case "read_file":
       return { title: `Read ${path}`, app: "page" };
@@ -61,11 +67,11 @@ function describe(tool: string, input: unknown): { title: string; app: IconName 
     case "write_file":
       return { title: `Write ${path}`, app: "edit" };
     case "run_command":
-      return { title: `Run ${[fieldOf(input, "program"), fieldOf(input, "args")].join(" ").trim()}`, app: "terminal" };
+      return { title: `Run ${oneLine([fieldOf(input, "program"), fieldOf(input, "args")].join(" ").trim())}`, app: "terminal" };
     case "remember":
       return { title: "Remember this", app: "star" };
     default:
-      return { title: `Use ${tool}`, app: "apps" };
+      return { title: `Use ${oneLine(tool)}`, app: "apps" };
   }
 }
 
@@ -128,7 +134,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         if (event.access === "needs_approval") {
           items.push({
             id: event.callId, kind: "approval", app: "This computer", icon: about.app, state: "open", title: about.title,
-            detail: JSON.stringify(event.input, null, 2), rule: about.title,
+            detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true,
           });
         } else {
           items.push(runningTool(event.callId, about));
