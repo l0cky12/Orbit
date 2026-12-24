@@ -1,35 +1,34 @@
 # Security audit before v1
 
 This audit looked for ways that Orbit can leak a secret, accept a request that is not from its own app, run a tool the user did not allow, or escape its sandbox.
-It covers the code on `main` at `98a7417`, which includes PR #23 and PR #24. File and line numbers are from that commit, also for the two fixed findings.
+It covers the code on `main` at `98a7417`, which includes PR #23 and PR #24. File and line numbers are from that commit, also for the fixed findings.
 
 ## Summary
 
 There is no Critical finding. There are two High, two Medium and eight Low findings.
-Two of them are fixed with this report. The other ten need a design decision, or a change in a file that other open work owned during the audit.
+M2 and L4 were fixed with this report. H1 and L7 were fixed later, and L1 is fixed in part. The other findings need a design decision, or a change in a file that other open work owned during the audit.
 
 High means that an attacker gets out of the sandbox or takes control of `agentd`. Medium means the same, but only with a special setup or a further step by the user.
 Low means that a limit is missing, or that a value leaks only after an unusual choice by the user or the model.
 
-Fix these three before v1:
+Fix these two before v1:
 
-- H1: an approved command can leave the sandbox through the desktop session, because the sandbox shares the network of the computer.
 - H2: Orbit and `agentctl` send the daemon token to any program that listens on the old port of `agentd`.
 - M1: a command inside the sandbox can plant a program that later runs outside it as an MCP server.
 
 | Id | Severity | Finding | Place | Checked by | State |
 |---|---|---|---|---|---|
-| H1 | High | The sandbox shares the network of the computer | `src/sandbox.ts:19` | Reproduction | Open |
+| H1 | High | The sandbox shares the network of the computer | `src/sandbox.ts:19` | Regression test | Fixed |
 | H2 | High | The daemon token goes to any program on the old port | `src-tauri/src/agentd.rs:253`, `src/client.ts:50` | Reproduction | Open |
 | M1 | Medium | MCP servers start in a folder that commands can write to | `src/mcp.ts:156` | Reproduction | Open |
 | M2 | Medium | The approval card hid part of a call | `app/src/native/events.ts:54`, `:131` | Regression test | Fixed |
-| L1 | Low | A secret in command arguments is in the process list | `src/process.ts:87` | Reproduction | Open |
+| L1 | Low | A secret in command arguments is in the process list | `src/process.ts:87` | Reproduction | Fixed in part |
 | L2 | Low | An existing home folder keeps loose permissions | `src/config.ts:94` | Reproduction | Open |
 | L3 | Low | A provider address can use `http://` on a remote host | `src/config.ts:22`, `:39` | Reproduction | Open |
 | L4 | Low | The Anthropic client followed redirects | `src/anthropic.ts:49` | Regression test | Fixed |
 | L5 | Low | The window rules leave small gaps | `src-tauri/tauri.conf.json:16`, `src-tauri/src/windows.rs:20` | Reading | Open |
 | L6 | Low | A Codex tool call is noticed only after it ran | `src/codex-cli.ts:63` | Reading | Open |
-| L7 | Low | The sandbox has no memory or process limit | `src/sandbox.ts:19` | Reading | Open |
+| L7 | Low | The sandbox has no memory or process limit | `src/sandbox.ts:19` | Regression test | Fixed |
 | L8 | Low | The Arch package ships a Node version without security fixes | `packaging/arch/PKGBUILD:13` | Reading | Open |
 
 ## How to repeat the checks
@@ -46,26 +45,26 @@ npm --prefix app ci && npm --prefix app run build
 (cd src-tauri && cargo test --locked --test security -- --ignored)
 ```
 
-The tests for the two fixes must always pass. `npm test` runs the first one. `app/package.json` does not list the second one yet, so run it yourself.
+The tests for the fixes must always pass. `npm test` runs all of them except the last one, which belongs to the app.
 
 ```sh
-npx vitest run test/security-anthropic-redirect.test.ts
+npx vitest run test/security-anthropic-redirect.test.ts test/security-findings.test.ts test/sandbox.test.ts
 node --test app/test/security.test.mjs
 ```
 
 ## High
 
-### H1: The sandbox shares the network of the computer
+### H1: The sandbox shares the network of the computer (fixed)
 
-**Place:** `src/sandbox.ts:19`. The `bwrap` options have no `--unshare-net`.
+**Place:** `src/sandbox.ts:19`. The `bwrap` options had no `--unshare-net`.
 
-**Impact:** A command that the user approved can reach every service that listens on this computer, the local network and the internet.
+**Impact:** A command that the user approved could reach every service that listens on this computer, the local network and the internet.
 `docs/design.md` accepts that risk. It does not mention that the shared network also exposes abstract Unix sockets, and an X server listens on one.
 Debian allows every program of the same user to connect to the X server (`/etc/X11/Xsession.d/35x11-common_xhost-local`).
-On such a desktop, a sandboxed command can connect to the X server. The server offers the XTEST extension, which can type into other windows, including a terminal outside the sandbox.
+On such a desktop, a sandboxed command could connect to the X server. The server offers the XTEST extension, which can type into other windows, including a terminal outside the sandbox.
 
-**How it was checked:** Two tests named `H1` connect from inside the sandbox to an abstract socket and to a loopback port of the host.
-The commands below then set a property on a throwaway X server from inside the sandbox. The audit did not type into a window.
+**How it was checked:** Two tests named `H1` try to connect from inside the sandbox to an abstract socket and to a loopback port of the host.
+During the audit, the commands below set a property on a throwaway X server from inside the sandbox. The audit did not type into a window.
 
 ```sh
 export AGENTD_HOME="$(mktemp -d)" DISPLAY=:97 XAUTHORITY="$(mktemp)"
@@ -84,16 +83,11 @@ kill %1 %2
 
 The host then printed `ORBIT_AUDIT(STRING) = "set from the sandbox"` and `XTEST`. Without the `xhost` line, which does what Debian does at login, the X server refused the command.
 
-**Recommended fix:** Give commands no network by default:
+**Fix:** `bwrap` now gets `--unshare-net`, so a command has a network of its own with only a loopback device. Both tests fail without that option.
+This removes a feature: a command that needs the network, such as an `npm install` that downloads packages or a `git fetch` from a server, no longer works inside `run_command`.
 
-```diff
--    ...['--unshare-user', '--unshare-pid', '--unshare-ipc', '--die-with-parent', '--cap-drop', 'ALL'],
-+    ...['--unshare-user', '--unshare-pid', '--unshare-ipc', '--unshare-net', '--die-with-parent', '--cap-drop', 'ALL'],
-```
-
-With this line, both `H1` tests fail as they should, so the finding is closed.
-It is not applied here, because it removes a documented feature: `npm install` and `git fetch` stop working inside `run_command`.
-If commands need the network, add a `network` field to the tool and show it on the approval card. A command with that field still has this problem, so it also needs a network of its own, for example through `pasta`.
+The `Sandbox` type has a `network` option that shares the network again. It is off by default, and no tool sets it yet.
+Before a tool does, show it on the approval card. A command with this option has the problem described here again, so it also needs a network of its own, for example through `pasta`.
 
 ### H2: The daemon token goes to any program on the old port
 
@@ -156,15 +150,20 @@ Two limits remain, and `agentctl` has them too. Blank characters such as U+3164 
 
 ## Low
 
-### L1: A secret in command arguments is in the process list
+### L1: A secret in command arguments is in the process list (fixed in part)
 
-**Place:** `src/process.ts:87`. The arguments of a command go on the command line of `bwrap`.
+**Place:** `src/process.ts:87`. The arguments of a command went on the command line of `bwrap`.
 
-**Impact:** If the model puts `{{secret:NAME}}` in `args`, every user of the computer can read the value while the command runs. A secret in `env` is safe, because it reaches `bwrap` through a pipe. The tool description asks the model to use `env`, but nothing enforces it.
+**Impact:** If the model puts `{{secret:NAME}}` in `args`, every user of the computer can read the value while the command runs. A secret in `env` stays off every command line, because it reaches the sandbox through a pipe. The program still receives it and can print it. The tool description asks the model to use `env`, but nothing enforces it.
 
-**How it was checked:** The test named `L1` finds the fake value in `/proc/<pid>/cmdline`, which all users can read.
+**How it was checked:** One test named `L1` checks that the fake value is not on the command line of the processes that start the command. It always runs.
+The other test named `L1` is for the open part. It finds the value in `/proc/<pid>/cmdline` of the program itself, which all users can read.
 
-**Recommended fix:** In `src/tools.ts`, refuse a `run_command` call that has a secret placeholder in `program` or `args`, and tell the model to use `env`.
+**Fix so far:** The program and its arguments now reach a shell inside the sandbox through a pipe, and the shell replaces itself with the program. They are no longer on the command line of `bwrap` or `systemd-run`, so systemd does not write them to its journal when it starts the scope. The shell gets the command only after it reports that the sandbox is ready, so nothing runs if `agentd` ends before that.
+
+**Still open:** A program receives its arguments on its own command line, and Linux shows that to all users. A tool that records process command lines, such as an audit log, can also save it. No change to the sandbox can hide it.
+
+**Recommended fix for the rest:** In `src/tools.ts`, refuse a `run_command` call that has a secret placeholder in `program` or `args`, and tell the model to use `env`.
 
 ### L2: An existing home folder keeps loose permissions
 
@@ -218,15 +217,16 @@ A link in a message can also show one address and open another (`app/src/compone
 
 **Recommended fix:** Refuse Codex versions that were not tested with this list, or run Codex inside `bwrap` with only its own login folder.
 
-### L7: The sandbox has no memory or process limit
+### L7: The sandbox has no memory or process limit (fixed)
 
 **Place:** `src/sandbox.ts:19`.
 
-**Impact:** An approved command can use all memory, or start processes until the computer stops responding. It has a time limit, and `agentd` ends all its processes afterwards.
+**Impact:** An approved command could use all memory, or start processes until the computer stopped responding. It has a time limit, and `agentd` ends all its processes afterwards.
 
-**How it was checked:** By reading the code. The audit did not run such a command.
+**How it was checked:** By reading the code during the audit. The tests in `test/sandbox.test.ts` now read the limits of a running command from systemd.
 
-**Recommended fix:** Start `bwrap` through `systemd-run --user --scope` with `MemoryMax` and `TasksMax` where systemd is available.
+**Fix:** `bwrap` now starts through `systemd-run --user --scope`. A command can use half of the memory of the computer, no swap, and 1024 processes and threads.
+Without a systemd user session, for example in a container, or when systemd does not start the scope within five seconds, a command still runs in the sandbox but has no such limits. `agentd` does not report this.
 
 ### L8: The Arch package ships a Node version without security fixes
 

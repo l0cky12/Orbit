@@ -1,5 +1,6 @@
 use std::{
     env, fs, io,
+    net::Ipv4Addr,
     os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -8,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use rustix::process::{Pid, Signal, kill_process, set_parent_process_death_signal};
+use rustix::process::{Pid, Signal, geteuid, kill_process, set_parent_process_death_signal};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use tokio::{
@@ -46,6 +47,7 @@ pub fn home() -> PathBuf {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Endpoint {
     pub url: String,
+    port: u16,
     token: String,
 }
 
@@ -56,13 +58,44 @@ impl Endpoint {
             url: String,
         }
         let published: Published = serde_json::from_slice(&fs::read(home.join("endpoint.json"))?)?;
-        let is_local = url::Url::parse(&published.url).is_ok_and(|url| url.scheme() == "http" && url.host_str() == Some("127.0.0.1"));
-        if !is_local {
-            return Err(io::Error::other("endpoint.json does not name an address on this computer"));
-        }
+        let port = url::Url::parse(&published.url)
+            .ok()
+            .filter(|url| url.scheme() == "http" && url.host_str() == Some("127.0.0.1"))
+            .and_then(|url| url.port_or_known_default())
+            .ok_or_else(|| io::Error::other("endpoint.json does not name an address on this computer"))?;
         let token = fs::read_to_string(home.join("token"))?.trim().to_owned();
-        Ok(Self { url: published.url, token })
+        Ok(Self { url: published.url, port, token })
     }
+
+    /// The only place that uses the token. A stopped agentd leaves its port to any user of this computer,
+    /// so each request first checks that no other user has it.
+    fn request(&self, http: &reqwest::Client, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, String> {
+        let sockets = fs::read_to_string("/proc/net/tcp").map_err(|error| format!("cannot check who runs agentd: {error}"))?;
+        if !is_served_by(geteuid().as_raw(), self.port, &sockets) {
+            return Err(format!("no agentd of this user listens on port {}", self.port));
+        }
+        Ok(http.request(method, format!("{}{path}", self.url)).bearer_auth(&self.token))
+    }
+}
+
+/// Reads the format of `/proc/net/tcp`. Accepted connections count too, because the HTTP client may use one again
+/// after its listener is gone. The kernel gives inode 0 to a socket that no program holds.
+fn is_served_by(user: u32, port: u16, sockets: &str) -> bool {
+    const LISTENING: &str = "0A";
+    let address = format!("{:08X}:{port:04X}", u32::from_ne_bytes(Ipv4Addr::LOCALHOST.octets()));
+    let mut listens = false;
+    for socket in sockets.lines() {
+        let fields: Vec<_> = socket.split_whitespace().collect();
+        let [_, local, _, state, _, _, _, owner, _, inode, ..] = fields[..] else { continue };
+        if local != address || inode == "0" {
+            continue;
+        }
+        if owner.parse() != Ok(user) {
+            return false;
+        }
+        listens |= state == LISTENING;
+    }
+    listens
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -287,9 +320,8 @@ async fn keep_link(
 
 async fn probe(http: &reqwest::Client, home: &Path) -> Result<Endpoint, String> {
     let endpoint = Endpoint::read(home).map_err(|error| error.to_string())?;
-    let answer = http
-        .get(format!("{}/v1/health", endpoint.url))
-        .bearer_auth(&endpoint.token)
+    let answer = endpoint
+        .request(http, reqwest::Method::GET, "/v1/health")?
         .timeout(ANSWER_WITHIN)
         .send()
         .await
@@ -336,6 +368,10 @@ impl Client {
         }
     }
 
+    fn request(&self, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, ApiError> {
+        self.endpoint()?.request(&self.http, method, path).map_err(ApiError::Unreachable)
+    }
+
     pub(crate) async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, ApiError> {
         self.call_within(ANSWER_WITHIN, method, path, body).await
     }
@@ -347,8 +383,7 @@ impl Client {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, ApiError> {
-        let endpoint = self.endpoint()?;
-        let mut request = self.http.request(method, format!("{}{path}", endpoint.url)).bearer_auth(&endpoint.token).timeout(limit);
+        let mut request = self.request(method, path)?.timeout(limit);
         if let Some(body) = body {
             request = request.json(&body);
         }
@@ -361,8 +396,7 @@ impl Client {
     }
 
     pub async fn stream(&self, session: &str, after: u64) -> Result<reqwest::Response, ApiError> {
-        let endpoint = self.endpoint()?;
-        let request = self.http.get(format!("{}/v1/sessions/{session}/stream?after={after}", endpoint.url)).bearer_auth(&endpoint.token);
+        let request = self.request(reqwest::Method::GET, &format!("/v1/sessions/{session}/stream?after={after}"))?;
         accepted(request.send().await?).await
     }
 
@@ -569,6 +603,31 @@ mod tests {
         assert_eq!(waits(&mut backoff, 1), [8]);
         backoff.observe(true, at(121));
         assert_eq!(waits(&mut backoff, 2), [1, 2]);
+    }
+
+    #[test]
+    fn a_port_counts_only_when_this_user_alone_serves_it() {
+        const HEADER: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode                              \n";
+        let socket = |address: [u8; 4], port: u16, state: &str, user: u32, inode: u32| {
+            let address = u32::from_ne_bytes(address);
+            format!(
+                "   0: {address:08X}:{port:04X} 00000000:0000 {state} 00000000:00000000 00:00000000 00000000 {user:5}        0 {inode} 1\n"
+            )
+        };
+        let local = [127, 0, 0, 1];
+        let mine = socket(local, 7717, "0A", 1000, 11);
+        let served = |sockets: &[&str]| is_served_by(1000, 7717, &(HEADER.to_owned() + &sockets.concat()));
+
+        assert!(served(&[&mine]));
+        assert!(served(&[&socket(local, 7718, "0A", 1001, 12), &mine, &socket(local, 7717, "01", 1000, 13)]));
+        assert!(served(&[&mine, &socket(local, 7717, "06", 0, 0)]), "a closed connection has no owner");
+
+        assert!(!served(&[]));
+        assert!(!served(&[&socket(local, 7717, "0A", 1001, 11)]));
+        assert!(!served(&[&socket(local, 7717, "0A", 0, 11)]));
+        assert!(!served(&[&socket([0; 4], 7717, "0A", 1000, 11)]), "agentd listens on 127.0.0.1 only");
+        assert!(!served(&[&socket(local, 7717, "01", 1000, 11)]), "an old connection is not a listener");
+        assert!(!served(&[&mine, &socket(local, 7717, "01", 1001, 12)]), "a fake daemon may still hold a connection");
     }
 
     #[tokio::test]
