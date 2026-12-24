@@ -12,7 +12,9 @@ await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const page = `http://127.0.0.1:${server.address().port}/`;
 const { check, run } = suite(page);
 
-const SAVED_THEME = { query: "" };
+const SAVED_THEME = { query: "demo" };
+/* The desktop app never shows the sample. */
+const installed = `${page}?theme=dark`;
 const OPEN_DIALOG = "dialog[open]:not(.is-closing)";
 const UPDATE = "Updates arrive with the packaged app";
 const UNSAVED = "Changes are not being saved in this window";
@@ -607,7 +609,7 @@ check("a saved choice of a Bot that is gone opens another Bot", async (t) => {
 check("opening a link to a Bot that is gone saves nothing", async (t) => {
   await t.select_bot("quill");
   const before = await stored(t, "orbit");
-  await t.open(`${page}?bot=gone&theme=light&slow=300`);
+  await t.open(`${page}?demo&bot=gone&theme=light&slow=300`);
   await t.until(`document.querySelector(".msg")`);
   equal(await stored(t, "orbit"), before, "saved data");
   await rename(t, "Marla");
@@ -1052,7 +1054,7 @@ check("Settings can put the sample back, and Cancel changes nothing", async (t) 
   await isSample();
 });
 
-const SLOW = { query: "theme=dark&slow=800" };
+const SLOW = { query: "theme=dark&demo&slow=800" };
 check("opening shows a loading state, then the conversation, then its messages", async (t) => {
   await t.see('[role="status"]', "Opening Orbit");
   await t.see('#chat [role="status"]', "Loading conversation");
@@ -1747,7 +1749,7 @@ function heldSkills() {
 }
 async function openDesktop(t, ...parts) {
   await beforeLoad(t, [standInShell, ...parts].map((part) => `(${part})();`).join(" "));
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
   await t.key("Escape");
   await t.gone("dialog[open]");
@@ -2082,7 +2084,7 @@ function standInWorkspace() {
 }
 async function openWorkspaceLibrary(t) {
   await beforeLoad(t, `(${standInShell})(); (${standInWorkspace})();`);
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
   await t.key("Escape");
   await t.gone("dialog[open]");
@@ -2147,7 +2149,7 @@ check("the desktop Library shows the files that a turn left behind", async (t) =
   await t.until(`${libraryRows} === "notes/plan.md"`);
 });
 
-/** Runs after standInShell. It keeps the documents over a reload, and agentd uses OpenAI without a key. */
+/** Runs after standInShell. It keeps the documents and the memories over a reload, and agentd uses OpenAI without a key. */
 function freshInstall() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   const openai = (configured) => ({
@@ -2155,11 +2157,23 @@ function freshInstall() {
     key: { name: "OPENAI_API_KEY", configured, source: configured ? "secrets.json" : null, shadowedBy: null },
   });
   let hasKey = false;
+  const signedOut = (cli) => (localStorage.getItem("test:signed-out") ? { ...cli, signedIn: false } : cli);
+  const memories = () => JSON.parse(localStorage.getItem("test:memories") ?? "[]");
   globalThis.savedKeys = [];
   const answers = {
     load_documents: () => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("shell:")).map(([key, text]) => [key.slice(6), text])),
     save_document: ({ key, text }) => localStorage.setItem(`shell:${key}`, text),
-    provider_overview: async () => ({ ...(await invoke("provider_overview")), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey)] }),
+    provider_overview: async () => {
+      const overview = await invoke("provider_overview");
+      return { ...overview, cli: overview.cli.map(signedOut), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey)] };
+    },
+    list_memories: memories,
+    add_memory: ({ memory }) => {
+      if (globalThis.refusesMemories) throw { kind: "refused", message: "agentd is not running" };
+      const added = { ...memory, id: memories().length + 1, createdAt: new Date().toISOString() };
+      localStorage.setItem("test:memories", JSON.stringify([...memories(), added]));
+      return added;
+    },
     save_provider_key: (request) => {
       hasKey = true;
       globalThis.savedKeys.push(request);
@@ -2172,8 +2186,25 @@ const WIZARD = ".dialog-onboarding[open]";
 const FLAG = "shell:onboarding_completed";
 async function firstLaunch(t) {
   await beforeLoad(t, `(${standInShell})(); (${freshInstall})();`);
-  await t.open(t.url);
+  await t.open(installed);
 }
+async function withoutProvider(t) {
+  await beforeLoad(t, `localStorage.setItem("test:signed-out", "true")`);
+  await firstLaunch(t);
+}
+async function closeWizard(t) {
+  await t.see(WIZARD, "Welcome to Orbit");
+  await t.key("Escape");
+  await t.gone(WIZARD);
+}
+async function listedBots(t) {
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
+  return t.evaluate(`[...document.querySelectorAll("#sidebar [data-bot]")].map((el) => el.dataset.bot).sort()`);
+}
+const savedBots = async (t, key) => JSON.parse(await stored(t, key)).value.world.bots.map(({ id }) => id).sort();
+const remembered = async (t) => JSON.parse((await stored(t, "test:memories")) ?? "[]").map(({ subject, text }) => [subject, text]);
+const NOTICE = "#no-provider";
+const INTERVIEW = "#interview-bar";
 /** The page that is asked while it goes away cannot answer, so only the next one counts. */
 async function goes(t, action, selector) {
   await t.evaluate(`setTimeout(() => document.querySelector('[data-action="${action}"]').click()) && true`);
@@ -2193,12 +2224,12 @@ check("the desktop app opens the setup wizard until it is closed once", async (t
   await firstLaunch(t);
   await t.see(WIZARD, "Welcome to Orbit");
   equal(await t.evaluate(`document.activeElement.innerText`), "Welcome to Orbit", "focus");
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(WIZARD, "Welcome to Orbit");
   await t.key("Escape");
   await t.gone(WIZARD);
   await t.until(`JSON.parse(localStorage.getItem(${js(FLAG)}))?.value === true`);
-  await t.open(t.url);
+  await t.open(installed);
   await settledWithoutWizard(t, "wizard after it was closed");
 });
 check("the setup wizard stays away from an Orbit that was used before", async (t) => {
@@ -2207,6 +2238,82 @@ check("the setup wizard stays away from an Orbit that was used before", async (t
   await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
   await firstLaunch(t);
   await settledWithoutWizard(t, "wizard for a known user");
+});
+check("an Orbit from before the Chief of Staff keeps every Bot and is not interviewed", async (t) => {
+  await botMenu(t, "pip", "Mark as unread");
+  await t.until(`JSON.parse(localStorage.getItem("orbit"))?.value.world?.bots`);
+  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  const before = await savedBots(t, "orbit");
+  equal([before.length, before.includes("chief-of-staff")], [8, false], "the old Bots");
+  await firstLaunch(t);
+  await settledWithoutWizard(t, "wizard for a known user");
+  equal(await listedBots(t), before, "the Bots after the update");
+  equal(await has(t, INTERVIEW), false, "interview for a known user");
+  await botMenu(t, "tally", "Mark as unread");
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world.bots.find(({ id }) => id === "tally").unread`);
+  equal(await savedBots(t, "shell:orbit"), before, "the saved Bots");
+});
+check("a new Orbit has only the Chief of Staff, whose interview goes on after a restart and ends in the memory", async (t) => {
+  await withoutProvider(t);
+  equal(await listedBots(t), ["chief-of-staff"], "the Bots");
+  await t.see("#pinned", "Chief of Staff");
+  await closeWizard(t);
+  await t.see(".msg", "What's your name?");
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 4");
+  await t.open(installed);
+  await t.see(".msg", "What would you like to be called?");
+  await t.send("Ada");
+  await t.see(INTERVIEW, "Question 3 of 4");
+  await t.act("skip-question");
+  await t.see(INTERVIEW, "Question 4 of 4");
+  await t.evaluate(`refusesMemories = true`);
+  await t.send("I work in the mornings");
+  await seesToast(t, "agentd is not running");
+  equal(await composer(t), "I work in the mornings", "the answer that was not saved");
+  await t.evaluate(`refusesMemories = false`);
+  await t.key("Enter");
+  await t.gone(INTERVIEW);
+  const facts = [["Name", "Ada Example"], ["Wants to be called", "Ada"], ["Good to know", "I work in the mornings"]];
+  equal(await remembered(t), facts, "the memory");
+  equal(await t.evaluate("sent"), [], "messages that reached agentd");
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after the interview");
+  equal([await has(t, INTERVIEW), await listedBots(t)], [false, ["chief-of-staff"]], "interview after a restart");
+  equal(await remembered(t), facts, "the memory after a restart");
+});
+check("a skipped interview gives the composer back and does not return", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.send("Hello");
+  await t.until("sent.length === 1");
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a skipped interview");
+  equal([await has(t, INTERVIEW), await remembered(t)], [false, []], "after a restart");
+});
+check("a notice leads to Provider settings until a provider is set up", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.see(NOTICE, "No provider set up");
+  equal(await t.evaluate(`localStorage.getItem("shell:orbit")?.includes("modelChoice") ?? false`), false, "a model that nobody chose");
+  await t.act("open-providers");
+  await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+  await t.evaluate(`localStorage.removeItem("test:signed-out")`);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.evaluate(`window.dispatchEvent(new Event("focus"))`);
+  await t.gone(NOTICE);
+});
+check("a signed-in CLI is used at once, without a notice", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.send("Hello");
+  await t.until("sent.length === 1");
+  equal((await t.evaluate("sent[0].selection")).provider, "claude-cli", "the provider");
+  equal(await has(t, NOTICE), false, "notice");
 });
 check("the setup wizard connects a signed-in CLI, and the next message uses it", async (t) => {
   await firstLaunch(t);
@@ -2218,6 +2325,7 @@ check("the setup wizard connects a signed-in CLI, and the next message uses it",
   await t.act("onboarding-done");
   await t.gone(WIZARD);
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  await t.act("skip-interview");
   await t.type("Hello");
   await t.key("Enter");
   await t.until("sent.length === 1");
@@ -2236,7 +2344,7 @@ check("the setup wizard saves an API key, uses it and never keeps it", async (t)
   equal(await t.evaluate(`JSON.stringify({ ...localStorage }).includes("fake-key") || document.documentElement.innerHTML.includes("fake-key-for-tests-only")`), false, "the key is still here");
 });
 check("the setup wizard says so when no model is ready", async (t) => {
-  await firstLaunch(t);
+  await withoutProvider(t);
   await t.see(WIZARD, "Use an API key instead");
   await t.act("onboarding-next");
   await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Not ready");
@@ -2282,7 +2390,7 @@ function desktopSettings() {
 const TELEMETRY = `${OPEN_DIALOG} [data-toggle="telemetry"]`;
 const savedTelemetry = async (t) => JSON.parse((await stored(t, "shell:orbit")) ?? "null")?.value.view.prefs.telemetryId ?? null;
 async function openDesktopSettings(t) {
-  await t.open(t.url);
+  await t.open(installed);
   await t.until(`document.querySelector("#sidebar [data-bot]")`);
   await t.key(",", { ctrl: true });
   await t.until(`document.querySelector(${js(TELEMETRY)})`);
@@ -2414,7 +2522,7 @@ check("the browser preview shows the setup wizard only when the address asks for
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
 });
 
-const POINT = { query: "theme=dark&point=screen" };
+const POINT = { query: "theme=dark&demo&point=screen" };
 const askAboutScreen = async (t) => {
   await t.type("Where do I export?");
   await t.key("Enter");
