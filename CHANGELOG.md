@@ -36,6 +36,10 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
 
+#### iPhone app
+
+- Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
+
 #### Packaging
 
 - `PKGBUILD` that builds an Arch package with Orbit, `agentd`, `agentctl`, and a systemd user service ([#23])
