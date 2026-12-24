@@ -11,6 +11,7 @@ import type { AgentEvent, EventLog } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import type { MemoryStore } from './memory.js';
+import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
 
@@ -61,20 +62,20 @@ export type ApiDeps = {
   logger: Logger;
 };
 type Reply = { status: number; body: unknown };
-type Request = { params: Record<string, string>; url: URL; body: <T extends z.ZodType>(schema: T) => Promise<z.infer<T>> };
+type Request = { params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
 type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
 const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const param = (request: Request, name: string) => request.params[name] ?? '';
 
-async function readBody(incoming: IncomingMessage): Promise<unknown> {
+async function readBody(incoming: IncomingMessage, maxBytes: number): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of incoming as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'the request body is too large');
-    chunks.push(chunk);
+    if (size <= maxBytes) chunks.push(chunk);
   }
+  if (size > maxBytes) throw new HttpError(413, 'the request body is too large');
   if (size === 0) return {};
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -109,6 +110,7 @@ function routes({ engine, providers, log, cron, routines, memory, connectors }: 
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
   const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection });
+  const AskAboutScreen = ScreenQuestion.extend({ selection });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
@@ -267,6 +269,18 @@ function routes({ engine, providers, log, cron, routines, memory, connectors }: 
       },
     ],
     ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
+    [
+      'POST',
+      '/v1/point-and-chat',
+      async (request) => {
+        const { selection: chosen, ...asked } = await request.body(AskAboutScreen, MAX_QUESTION_BYTES);
+        try {
+          return ok(await askAboutScreen(providers.resolve(chosen ?? null), asked, request.signal));
+        } catch (error) {
+          throw new HttpError(502, errorMessage(error));
+        }
+      },
+    ],
     ['GET', '/v1/memories', () => ok({ memories: memory.list() })],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
   ];
@@ -359,7 +373,10 @@ export function createApi(deps: ApiDeps): Server {
     for (const [method, path, run] of table) {
       const params = method === incoming.method ? matchPath(path, url.pathname) : null;
       if (!params) continue;
-      const reply = await run({ params, url, body: async (schema) => schema.parse(await readBody(incoming)) });
+      const gone = new AbortController();
+      response.on('close', () => gone.abort());
+      const body: Request['body'] = async (schema, maxBytes = MAX_BODY_BYTES) => schema.parse(await readBody(incoming, maxBytes));
+      const reply = await run({ params, url, signal: gone.signal, body });
       return send(response, reply);
     }
     throw new HttpError(404, 'there is no such endpoint');

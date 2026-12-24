@@ -94,11 +94,11 @@ function assistantToWire(content: AssistantBlock[], replaysReasoning: boolean): 
 
 function messageToWire(message: Message, replaysReasoning: boolean): unknown[] {
   if (message.role === 'assistant') return assistantToWire(message.content, replaysReasoning);
-  return message.content.map((block) =>
-    block.type === 'text'
-      ? { role: 'user', content: block.text }
-      : { role: 'tool', tool_call_id: block.tool_use_id, content: block.is_error ? `Error: ${block.content}` : block.content },
-  );
+  return message.content.map((block) => {
+    if (block.type === 'text') return { role: 'user', content: block.text };
+    if (block.type === 'image') return { role: 'user', content: [{ type: 'image_url', image_url: { url: `data:${block.mediaType};base64,${block.data}` } }] };
+    return { role: 'tool', tool_call_id: block.tool_use_id, content: block.is_error ? `Error: ${block.content}` : block.content };
+  });
 }
 
 const toolToWire = ({ name, description, inputSchema }: ToolSpec) => ({ type: 'function', function: { name, description, parameters: inputSchema } });
