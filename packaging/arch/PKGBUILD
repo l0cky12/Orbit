@@ -7,7 +7,8 @@ url='https://github.com/l0cky12/grok-bot-clone'
 license=('LicenseRef-none')
 depends=('bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'webkit2gtk-4.1' 'xdg-utils')
 makedepends=('cargo' 'git' 'python')
-options=('!debug')
+# Rust's linker cannot read the GCC LTO objects that aws-lc-sys would build.
+options=('!debug' '!lto')
 
 # Orbit supports only Node 24, so the package has its own copy.
 _nodever=24.24.0

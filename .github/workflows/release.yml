@@ -8,9 +8,6 @@ on:
 permissions:
   contents: read
 
-env:
-  RUSTUP_TOOLCHAIN: 1.98.1
-
 jobs:
   arch:
     runs-on: ubuntu-26.04
@@ -42,6 +39,8 @@ jobs:
     # An older glibc than ubuntu-26.04, so the packages run on more distributions.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -147,13 +146,13 @@ jobs:
           deb=$(basename updater/*.deb)
           appimage=$(basename updater/*.AppImage)
           manifest=latest.unsigned.json
-          key_id() { base64 -d | sed -n 2p | base64 -d | od -An -tx1 -j2 -N8; }
+          minisign_key_id() { base64 -d | sed -n 2p | base64 -d | od -An -tx1 -j2 -N8; }
 
           if [[ $TAURI_SIGNING_PRIVATE_KEY ]]; then
             for package in "$deb" "$appimage"; do
               npm --prefix app run tauri -- signer sign --app-version "$version" "$PWD/updater/$package"
             done
-            if [[ $(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json | key_id) != "$(key_id < "updater/$deb.sig")" ]]; then
+            if [[ $(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json | minisign_key_id) != "$(minisign_key_id < "updater/$deb.sig")" ]]; then
               echo '::error::plugins.updater.pubkey in src-tauri/tauri.conf.json is not the public key of TAURI_SIGNING_PRIVATE_KEY.'
               exit 1
             fi
