@@ -146,7 +146,7 @@ describe('a screenshot on the wire', () => {
     [
       'an OpenAI-compatible server',
       (baseURL) => new OpenAICompatibleProvider({ kind: 'openai', model: 'test-model', baseURL }, key),
-      { messages: [{ role: 'system' }, { role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${PIXELS}` } }] }, { role: 'user', content: 'What is this?' }] },
+      { messages: [{ role: 'system' }, { role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${PIXELS}` } }, { type: 'text', text: 'What is this?' }] }] },
     ],
     [
       'Gemini',

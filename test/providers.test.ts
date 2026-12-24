@@ -7,7 +7,7 @@ import { describe, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { GeminiProvider } from '../src/gemini.js';
 import { OpenAICompatibleProvider } from '../src/openai-compat.js';
-import { RequestRejected, type Message, type ModelRequest, type Provider } from '../src/provider.js';
+import { RequestRejected, type Message, type ModelRequest, type Provider, type UserBlock } from '../src/provider.js';
 import { makeHome, Session, spawnDaemon, until } from './helpers.js';
 import { callPart, candidate, delta, failing, sse, startServer, type Responder } from './model-server.js';
 
@@ -36,6 +36,9 @@ const failureOf = async (reply: Promise<unknown>): Promise<Error> => {
   if (!(outcome instanceof Error)) throw new Error('the call was expected to fail with an Error');
   return outcome;
 };
+
+const IMAGE: UserBlock = { type: 'image', mediaType: 'image/png', data: 'aGk=' };
+const IMAGE_PART = { type: 'image_url', image_url: { url: 'data:image/png;base64,aGk=' } };
 
 const history: Message[] = [
   { role: 'user', content: [{ type: 'text', text: 'read both' }] },
@@ -139,6 +142,30 @@ describe.concurrent('OpenAI-compatible adapter', () => {
       { role: 'tool', tool_call_id: 'call_b', content: 'Error: bad input' },
       { role: 'user', content: 'go on' },
     ]);
+  });
+
+  it.for<[string, UserBlock[], unknown[]]>([
+    ['an image and a question', [IMAGE, { type: 'text', text: 'what is this?' }], [{ role: 'user', content: [IMAGE_PART, { type: 'text', text: 'what is this?' }] }]],
+    ['two texts', [{ type: 'text', text: 'you were stopped' }, { type: 'text', text: 'go on' }], [{ role: 'user', content: 'you were stopped\n\ngo on' }]],
+    [
+      'tool results, an image and a text',
+      [
+        { type: 'tool_result', tool_use_id: 'call_a', content: 'text of a', is_error: false },
+        { type: 'tool_result', tool_use_id: 'call_b', content: 'bad input', is_error: true },
+        IMAGE,
+        { type: 'text', text: 'go on' },
+      ],
+      [
+        { role: 'tool', tool_call_id: 'call_a', content: 'text of a' },
+        { role: 'tool', tool_call_id: 'call_b', content: 'Error: bad input' },
+        { role: 'user', content: [IMAGE_PART, { type: 'text', text: 'go on' }] },
+      ],
+    ],
+    ['only a tool result', [{ type: 'tool_result', tool_use_id: 'call_a', content: 'text of a', is_error: false }], [{ role: 'tool', tool_call_id: 'call_a', content: 'text of a' }]],
+  ])('sends at most one user message for a turn with %s', async ([, content, wire], { expect }) => {
+    const server = await startServer(sse(delta({ content: 'ok' }, 'stop')));
+    await openai(server.url).complete(ask([{ role: 'user', content }]), never);
+    expect(server.received[0]?.body.messages).toEqual([{ role: 'system', content: 'be brief' }, ...wire]);
   });
 
   it('forbids tool calls with tool_choice, or by leaving the tools out for Ollama', async ({ expect }) => {
