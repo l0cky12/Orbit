@@ -25,7 +25,7 @@ export type SessionState = {
   lastTurn: LastTurn | null;
   segmentTools: string[] | null;
   contextTokens: number;
-  memoryThrough: number;
+  memory: string | null;
 };
 
 export type Step =
@@ -39,7 +39,7 @@ export type Step =
   | { kind: 'record_interruption'; call: Call };
 
 export function fold(events: AgentEvent[]): SessionState {
-  const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, contextTokens: 0, memoryThrough: 0 };
+  const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, contextTokens: 0, memory: null };
   const call = (callId: string) => {
     const found = state.turn?.calls.find((candidate) => candidate.callId === callId);
     if (!found) throw new Error(`event log refers to unknown call ${callId}`);
@@ -56,11 +56,11 @@ export function fold(events: AgentEvent[]): SessionState {
       case 'segment_started':
         state.segmentTools = event.tools.map((tool) => tool.name);
         state.contextTokens = 0;
-        state.memoryThrough = event.memoryThrough;
+        state.memory = event.memory ?? null;
         break;
       case 'turn_started':
         state.turn = { turnId: event.turnId, calls: [], modelCalls: 0, precededBy: previousSeq, selection: event.selection ?? state.selection };
-        state.memoryThrough = event.memoryThrough;
+        state.memory = event.memory ?? state.memory;
         break;
       case 'assistant_message':
         if (state.turn) state.turn.modelCalls++;
@@ -158,7 +158,8 @@ export function buildConversation(events: AgentEvent[], through = Infinity): { s
     if (event.kind === 'tool_result') pushUser({ type: 'tool_result', tool_use_id: event.callId, content: event.output, is_error: event.status !== 'ok' });
     if (event.kind === 'turn_ended' && event.status === 'cancelled') pushUser({ type: 'text', text: TURN_STOPPED });
   }
-  return { system: segment.system, tools: segment.tools, messages };
+  const memory = events.findLast((event) => (event.kind === 'segment_started' || event.kind === 'turn_started') && event.memory !== undefined);
+  return { system: [segment.system, ...(memory && 'memory' in memory && memory.memory ? [memory.memory] : [])].join('\n\n'), tools: segment.tools, messages };
 }
 
 const USEFUL_ENTRY_BYTES = 200;

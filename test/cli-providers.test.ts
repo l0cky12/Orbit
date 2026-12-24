@@ -204,11 +204,11 @@ describe.concurrent('choosing a provider, model and effort', () => {
     const history = (second: Selection) =>
       [
         { kind: 'session_created', title: '', origin: { kind: 'chat' }, selection: { provider: 'anthropic', model: 'opus', effort: 'low' } },
-        { kind: 'segment_started', system: '', tools: [], summary: null, memoryThrough: 0 },
-        { kind: 'turn_started', turnId: 'one', text: 'one', context: '', memoryThrough: 0 },
+        { kind: 'segment_started', system: '', tools: [], summary: null },
+        { kind: 'turn_started', turnId: 'one', text: 'one', context: '' },
         { kind: 'assistant_message', turnId: 'one', content, stopReason: 'end_turn', usage: { contextTokens: 1, outputTokens: 1 }, model: 'opus' },
         { kind: 'turn_ended', turnId: 'one', status: 'completed', reason: '' },
-        { kind: 'turn_started', turnId: 'two', text: 'two', context: '', memoryThrough: 0, selection: second },
+        { kind: 'turn_started', turnId: 'two', text: 'two', context: '', selection: second },
       ].map((event, index) => ({ ...event, seq: index + 1, sessionId: 's', at: '' }) as AgentEvent);
     const replayed = (second: Selection) => buildConversation(history(second)).messages.find(({ role }) => role === 'assistant')?.content;
     expect(replayed({ provider: 'anthropic', model: 'opus', effort: 'max' })).toEqual(content);

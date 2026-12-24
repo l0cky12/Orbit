@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -8,8 +8,9 @@ import type { LoginRefusal } from './cli-login.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
+import { Category, FactText, Subject } from './facts.js';
 import { errorMessage, type Logger } from './logger.js';
-import type { MemoryStore } from './memory.js';
+import { MemoryRefused, type MemoryStore } from './memory.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
 
@@ -37,6 +38,8 @@ const CreateRoutine = z.strictObject({
 });
 const UpdateRoutine = CreateRoutine.partial().extend({ paused: z.boolean().optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
+const AddMemory = z.strictObject({ text: FactText, category: Category.optional(), subject: Subject.optional() });
+const FindMemories = z.object({ query: z.string().max(500).optional(), category: Category.optional(), subject: Subject.optional() });
 const MemoryId = z.coerce.number().int().positive();
 
 class HttpError extends Error {
@@ -239,7 +242,15 @@ function routes({ engine, providers, log, cron, routines, memory }: ApiDeps): Ro
       },
     ],
     ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
-    ['GET', '/v1/memories', () => ok({ memories: memory.list() })],
+    ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams))) })],
+    [
+      'POST',
+      '/v1/memories',
+      async (request) => {
+        const saved = memory.save(await request.body(AddMemory), { sessionId: 'api', callId: randomUUID() });
+        return ok(saved.memory, saved.isNew ? 201 : 200);
+      },
+    ],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
   ];
 }
@@ -291,7 +302,7 @@ function isAllowed(incoming: IncomingMessage, token: string): boolean {
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
-  if (error instanceof InvalidSchedule) return new HttpError(400, error.message);
+  if (error instanceof InvalidSchedule || error instanceof MemoryRefused) return new HttpError(400, error.message);
   if (error instanceof URIError) return new HttpError(400, 'the path is not valid');
   return null;
 }
