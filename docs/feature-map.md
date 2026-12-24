@@ -170,6 +170,7 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | Switch between the first four models | Model picker, Ctrl 1 to Ctrl 4 | `node tools/visual/saving.mjs "Ctrl 1 to 4 choose the first four listed models"` |
 | Choose a model in a narrow or Quick Chat window | Model pill in the composer | `node tools/visual/saving.mjs "the picker fits a narrow window" "the picker fits every Quick Chat window"` |
 | Add files and tools from the plus menu | Composer, plus button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "composer menu opens from the plus button and Escape closes it"` |
+| Choose a skill for a message | Composer, plus button, Use a skill | `node tools/visual/saving.mjs "the skill picker filters, moves with the arrows" "the skill picker says when nothing matches" "the skill picker says when skills load" "the skill picker fits a narrow window"` |
 | Watch a task run its steps, copy its code | Composer | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` |
 | Fold a task | Task title | `node tools/visual/saving.mjs "a running task can be folded, and a finished one folds by itself"` |
 | Stop a task | Stop button | `npm run verify:live -- app` |
@@ -221,6 +222,7 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | Sign in to a CLI | Settings, Providers | `node tools/visual/saving.mjs "signing in to Claude Code takes the pasted code" "signing in to Codex shows a device code" "a sign-in can be cancelled"` |
 | See how to set up an API key | Settings, Providers | `node tools/visual/saving.mjs "the API key grid shows what agentd uses"` |
 | Create, edit and delete skills | Settings, Skills | `node tools/visual/saving.mjs "Settings creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
+| See where a skill comes from, and why the list is empty | Settings, Skills | `node tools/visual/saving.mjs "Settings shows where a skill comes from" "Settings says when skills load, cannot be read or are missing"` |
 | Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |
 | Connect an app | Ctrl Shift M | `node tools/visual/saving.mjs "a connected app stays connected"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |

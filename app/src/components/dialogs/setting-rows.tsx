@@ -15,15 +15,17 @@ export const Section = ({ title, children }: { title?: string; children: ReactNo
 interface RowProps {
   label: string;
   note?: string | undefined;
+  source?: string;
   lead?: ReactNode;
   children: ReactNode;
 }
-export const Row = ({ label, note, lead, children }: RowProps) => (
+export const Row = ({ label, note, source, lead, children }: RowProps) => (
   <div className="setting-row">
     {lead}
     <span>
       <b>{label}</b>
       {note && <small>{note}</small>}
+      {source && <code>{source}</code>}
     </span>
     {children}
   </div>

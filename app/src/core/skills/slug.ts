@@ -10,3 +10,6 @@ export const slugOf = (name: string) =>
     .replace(/^-/, "")
     .slice(0, MAX_SLUG)
     .replace(/-$/, "");
+
+/** Where agentd keeps the skill, seen from its home. */
+export const sourceOf = (slug: string) => `skills/${slug}/SKILL.md`;

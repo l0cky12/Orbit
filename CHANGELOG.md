@@ -30,7 +30,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - MCP servers that run as local programs ([#1])
 - Stop for the active turn, which also ends the commands it started ([#10])
 - Routines on cron and interval schedules ([#17])
-- Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`
+- Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
 

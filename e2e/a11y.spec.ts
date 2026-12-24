@@ -101,6 +101,18 @@ test.describe("Orbit accessibility", () => {
     await expect(page.getByRole("heading", { name: "CLI subscriptions" })).toBeVisible();
     const providers = await runAxe(page, "settings-providers");
     expect(providers.filter((violation) => violation.impact === "critical")).toEqual([]);
+
+    await page.locator('.settings-nav [data-page="skills"]').click();
+    await expect(page.locator('.skills [data-skill="weekly-report"]')).toBeVisible();
+    const skills = await runAxe(page, "settings-skills");
+    expect(skills.filter((violation) => violation.impact === "critical")).toEqual([]);
+
+    await page.keyboard.press("Escape");
+    await page.locator('[data-action="composer-menu"]').click();
+    await page.getByRole("menuitem", { name: "Use a skill" }).click();
+    await expect(page.getByRole("option", { name: /Weekly report/ })).toBeVisible();
+    const skillPicker = await runAxe(page, "skill-picker");
+    expect(skillPicker.filter((violation) => violation.impact === "critical")).toEqual([]);
   });
 
   test("meets WCAG AA contrast for primary chrome text", async ({ page }) => {

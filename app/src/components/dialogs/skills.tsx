@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
-import { slugOf } from "../../core/skills/slug";
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent } from "react";
+import { slugOf, sourceOf } from "../../core/skills/slug";
 import type { Skill, SkillSummary } from "../../core/skills/types";
 import { troubleOf } from "../../native/bridge";
 import { toast } from "../../ui/overlay-state";
 import { skills, useSkills } from "../../ui/skills";
+import { Icon } from "../Icon";
 import { ask, Field, textIn } from "./form";
 import { Row, Section } from "./setting-rows";
 
@@ -30,7 +31,13 @@ const askDelete = ({ slug, name }: SkillSummary, onDeleted: () => void) =>
       ),
   });
 
-function Editor({ skill, onClose }: { skill: Skill | null; onClose: () => void }) {
+interface EditorProps {
+  readonly skill: Skill | null;
+  /** Gets the skill that the list should show next, or nothing after a delete. */
+  readonly onClose: (slug?: string) => void;
+}
+
+function Editor({ skill, onClose }: EditorProps) {
   const [name, setName] = useState(skill?.name ?? "");
   const [folder, setFolder] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,17 +52,31 @@ function Editor({ skill, onClose }: { skill: Skill | null; onClose: () => void }
     setBusy(true);
     setTrouble(null);
     try {
-      await (skill ? skills.save(skill.slug, text) : skills.create(textIn(typed, "folder"), text));
+      const { slug } = await (skill ? skills.save(skill.slug, text) : skills.create(textIn(typed, "folder"), text));
       toast(`Saved ${text.name}`);
-      onClose();
+      onClose(slug);
     } catch (error) {
       setTrouble(troubleOf(error));
       setBusy(false);
     }
   };
 
+  const cancel = () => onClose(skill?.slug);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing || busy) return;
+    /* Escape goes back to the list first. Without this, the browser closes all of Settings. */
+    event.preventDefault();
+    cancel();
+  };
+
   return (
-    <form className="skill-editor" ref={form} onSubmit={(event) => void onSubmit(event)}>
+    <form
+      className="skill-editor"
+      aria-label={skill ? `Edit ${skill.name}` : "New skill"}
+      ref={form}
+      onSubmit={(event) => void onSubmit(event)}
+      onKeyDown={onKeyDown}
+    >
       <Field label="Name" name="name" maxLength={80} required value={name} onChange={({ target }) => setName(target.value)} />
       {!skill && (
         <Field
@@ -72,15 +93,16 @@ function Editor({ skill, onClose }: { skill: Skill | null; onClose: () => void }
       )}
       <AreaField label="When to use it" name="description" rows={2} maxLength={1024} required defaultValue={skill?.description} />
       <AreaField label="Instructions, in Markdown" name="instructions" rows={12} required defaultValue={skill?.instructions} />
+      {skill && <p>Source: <code>{sourceOf(skill.slug)}</code></p>}
       {skill && skill.files.length > 0 && <p>Helper files: {skill.files.join(", ")}</p>}
       {trouble && <p className="skill-trouble" role="alert">{trouble}</p>}
       <footer>
         {skill && (
-          <button type="button" className="pill is-danger" disabled={busy} onClick={() => askDelete(skill, onClose)}>
+          <button type="button" className="pill is-danger" disabled={busy} onClick={() => askDelete(skill, () => onClose())}>
             Delete
           </button>
         )}
-        <button type="button" className="pill is-quiet" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="button" className="pill is-quiet" disabled={busy} onClick={cancel}>Cancel</button>
         <button className="pill is-solid" disabled={busy}>Save skill</button>
       </footer>
     </form>
@@ -88,10 +110,11 @@ function Editor({ skill, onClose }: { skill: Skill | null; onClose: () => void }
 }
 
 function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
-  const { list } = useSkills();
+  const { list, trouble } = useSkills();
   const [opening, setOpening] = useState(false);
-  if (!list) return null;
+  if (!list) return trouble ? null : <p role="status">Loading skills</p>;
   const open = async (slug: string) => {
+    if (opening) return;
     setOpening(true);
     try {
       onOpen(await skills.read(slug));
@@ -105,15 +128,20 @@ function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
       {list.skills.length > 0 ? (
         <Section title="Your skills">
           {list.skills.map(({ slug, name, description }) => (
-            <Row key={slug} label={name} note={description}>
-              <button className="pill is-quiet" data-skill={slug} aria-label={`Edit ${name}`} disabled={opening} onClick={() => void open(slug)}>
+            <Row key={slug} label={name} note={description} source={sourceOf(slug)}>
+              {/* A disabled button would drop the focus, so it would be lost when the skill cannot be opened. */}
+              <button className="pill is-quiet" data-skill={slug} aria-label={`Edit ${name}`} aria-disabled={opening} onClick={() => void open(slug)}>
                 Edit
               </button>
             </Row>
           ))}
         </Section>
       ) : (
-        <p>There are no skills yet.</p>
+        <div className="empty">
+          <Icon name="page" size={22} />
+          <b>No skills yet</b>
+          <p>Write one with New skill, or put a folder with a SKILL.md file in skills/ in the home of agentd.</p>
+        </div>
       )}
       {list.broken.length > 0 && (
         <Section title="Skills with a problem">
@@ -127,15 +155,42 @@ function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
 export function Skills() {
   const { loading, trouble } = useSkills();
   const [editing, setEditing] = useState<{ readonly skill: Skill | null } | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [left, setLeft] = useState<{ readonly slug: string | undefined } | null>(null);
   useEffect(() => void skills.load(), []);
-  if (editing) return <Editor skill={editing.skill} onClose={() => setEditing(null)} />;
+  useEffect(() => {
+    if (!left) return;
+    /* The question before a delete can still be open here, and nothing under an open dialog takes the focus. */
+    const timer = setTimeout(() => {
+      const row = left.slug && root.current?.querySelector<HTMLElement>(`[data-skill="${left.slug}"]`);
+      (row || root.current?.querySelector<HTMLElement>('[data-action="new-skill"]'))?.focus();
+    });
+    return () => clearTimeout(timer);
+  }, [left]);
+
+  const close = (slug?: string) => {
+    setEditing(null);
+    setLeft({ slug });
+  };
+  const retry = () => {
+    /* The button leaves with the error, so the page takes the focus first. */
+    root.current?.focus();
+    void skills.load();
+  };
+
+  if (editing) return <Editor skill={editing.skill} onClose={close} />;
   return (
-    <div className="skills" aria-busy={loading}>
+    <div className="skills" aria-busy={loading} tabIndex={-1} ref={root}>
       <header>
         <p>A skill is a Markdown playbook. Your Bots see each name and when to use it, and read the rest when a task needs it.</p>
         <button className="pill is-solid" data-action="new-skill" onClick={() => setEditing({ skill: null })}>New skill</button>
       </header>
-      {trouble && <p className="skill-trouble" role="alert">{trouble}</p>}
+      {trouble && (
+        <div className="skill-trouble">
+          <p role="alert">{trouble}</p>
+          <button className="pill is-quiet" data-action="retry-skills" onClick={retry}>Try again</button>
+        </div>
+      )}
       <SkillRows onOpen={(skill) => setEditing({ skill })} />
     </div>
   );
