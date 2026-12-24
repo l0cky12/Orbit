@@ -212,6 +212,26 @@ test("a deleted Bot takes its routines along, and Start over keeps only those wi
   assert.deepEqual(core.snapshot().runs, []);
 });
 
+test("a listing sent before agentd heard of a deleted Bot does not bring its routines back", async () => {
+  const stale = (bot) => [[routineOf({ botId: bot })], [runOf()]];
+  const { bot, other, core, list, routinesOf } = await openCore();
+  list(...stale(bot));
+  core.deleteBot(bot);
+  list(...stale(bot));
+  assert.deepEqual([routinesOf(other), core.snapshot().runs], [[], []]);
+
+  let refuse;
+  const failing = await openCore({ forgetBot: () => new Promise((_, reject) => (refuse = reject)) });
+  failing.list(...stale(failing.bot));
+  failing.core.deleteBot(failing.bot);
+  failing.list(...stale(failing.bot));
+  assert.deepEqual(failing.routinesOf(failing.other), []);
+  refuse(new Error("no answer"));
+  await settled();
+  assert.deepEqual(failing.troubles, ["no answer"]);
+  assert.equal(failing.routinesOf(failing.other).length, 1, "a routine that agentd kept can still be stopped");
+});
+
 test("the browser still plays simulated runs of its own", async () => {
   const core = createMock({ saved: { read: () => undefined, write() {} }, delay: 0 });
   await core.load();
