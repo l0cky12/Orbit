@@ -357,7 +357,7 @@ describe('the time limit of a request', () => {
     const { length: issued } = mock.issued;
     mock.expireAccessToken();
     const wait = globalThis.setTimeout;
-    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((work: () => void, ms?: number) => wait(work, ms === 60_000 ? 500 : ms)) as typeof setTimeout);
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((work: () => void, ms?: number, ...args: []) => wait(work, ms === 60_000 ? 500 : ms, ...args)) as typeof setTimeout);
     onTestFinished(() => spy.mockRestore());
     await session.approveAll();
     expect(await session.results()).toEqual([{ status: 'error', output: expect.stringContaining('timed out') }]);
