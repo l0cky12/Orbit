@@ -190,11 +190,11 @@ The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
 
 ## Orbit does not open at login
 
-**General**, **Open at login** in the settings writes the file `~/.config/autostart/io.github.l0cky12.Orbit.desktop`. Your desktop reads that file when you log in.
+**General**, **Open at login** in the settings writes the file `~/.config/autostart/io.github.l0cky12.Orbit.desktop`, or the same file under `$XDG_CONFIG_HOME` if you set it. Your desktop reads that file when you log in.
 
-- After a login, Orbit starts in the tray and opens no window. If no tray appears within 10 seconds, the window opens minimized.
+- After a login, Orbit starts in the tray and opens no window. If there is no tray after 10 to 15 seconds, the window opens minimized. A compositor that cannot minimize windows, such as Sway, shows it as a normal window.
 - On Hyprland and other compositors without a desktop environment, nothing may read the autostart folder. Start Orbit from the configuration of the compositor instead, with the command `orbit --at-login`.
-- If you move the AppImage or give it a new name, the file still has the old location, and the switch shows off. Turn it on again.
+- If you move the AppImage or replace it with a new version, start it once yourself. Orbit then writes the new location into the file.
 
 ## Quick Chat on Wayland
 

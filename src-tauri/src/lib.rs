@@ -31,7 +31,7 @@ use tauri::{App, AppHandle, Emitter, Manager, RunEvent, Window, WindowEvent, asy
 use tokio::{
     signal::unix::{SignalKind, signal},
     sync::{mpsc, watch},
-    time::timeout,
+    time::{sleep, timeout},
 };
 
 use crate::{
@@ -129,6 +129,9 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let env = app.env();
     let program = autostart::program(tauri::utils::platform::current_exe()?, env.appimage, env.appdir);
     let autostart = Autostart::new(&app.path().config_dir()?, &app_id, program);
+    if let Err(error) = autostart.follow_update() {
+        eprintln!("orbit: {error}");
+    }
     let hyprland = Hyprland::detect();
     let first = asked_for(std::env::args());
     let main_first = first.is_none();
@@ -205,8 +208,8 @@ async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut des
 
 /// At login the bar can start after Orbit. Without a tray the window has to appear, or nothing would lead to Orbit.
 async fn stay_in_tray(app: AppHandle) {
-    let mut tray = app.state::<Shell>().tray.clone();
-    if timeout(TRAY_WITHIN, tray.wait_for(|shown| *shown)).await.is_ok() {
+    sleep(TRAY_WITHIN).await;
+    if *app.state::<Shell>().tray.borrow() {
         return;
     }
     if let Err(error) = windows::show_minimized(&app) {

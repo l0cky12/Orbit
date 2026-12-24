@@ -2360,6 +2360,8 @@ check("Open at login shows the entry of the desktop, also when it changes outsid
   await press(t, LOGIN);
   await loginIs(t, false);
   equal(await t.evaluate(`localStorage.getItem("login-entry")`), "false", "the entry");
+  await t.evaluate(`localStorage.setItem("login-entry", "true"); dispatchEvent(new Event("focus"))`);
+  await loginIs(t, true);
 });
 check("Open at login keeps its position and says why when the entry cannot be changed", async (t) => {
   await desktopApp(t);

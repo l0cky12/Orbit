@@ -69,7 +69,12 @@ export function DesktopSections() {
   const tray = useView((v) => v.prefs.tray);
   const [link, address] = connection(status?.agentd ?? { state: "connecting" });
   const atLogin = status?.openAtLogin ?? false;
-  useEffect(() => void refreshStatus(), []);
+  useEffect(() => {
+    const refresh = () => void refreshStatus();
+    refresh();
+    addEventListener("focus", refresh);
+    return () => removeEventListener("focus", refresh);
+  }, []);
   const openQuickChat = () => {
     const bot = currentBot();
     if (bot) void shell.showQuickChat(bot.id);
