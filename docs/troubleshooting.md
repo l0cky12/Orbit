@@ -3,6 +3,7 @@
 Find your problem in this list:
 
 - [Bots cannot run commands on Ubuntu](#bots-cannot-run-commands-on-ubuntu)
+- [A command cannot use the network](#a-command-cannot-use-the-network)
 - [Orbit does not connect to agentd](#orbit-does-not-connect-to-agentd)
 - [Text looks soft on a scaled monitor](#text-looks-soft-on-a-scaled-monitor)
 - [The tray icon is missing](#the-tray-icon-is-missing)
@@ -111,6 +112,12 @@ Do not run Orbit or `agentd` with `sudo` to get around the restriction. An MCP s
 
 A conversation that is already open gets `run_command` only after its next summary. To use commands at once, create a new Bot. [Design](design.md#memory-and-summaries) explains why.
 
+## A command cannot use the network
+
+A command that a Bot runs fails with a message such as `Could not resolve host`. `npm install`, `git fetch`, and `curl` are examples.
+
+This is intended. The sandbox has no network, so a command cannot reach the internet, your local network, or services on your own computer. No setting turns it on. Run the command yourself in the workspace folder, and let the Bot continue with the files.
+
 ## Orbit does not connect to agentd
 
 Open the settings with **Ctrl+,** and look at **General**, **About this build**, **agentd**. The note under it is the reason.
@@ -120,6 +127,9 @@ Open the settings with **Ctrl+,** and look at **General**, **About this build**,
 | "agentd is not running and was not found on this computer" | Install a package that contains `agentd`, or set `ORBIT_AGENTD` to its full path before you start Orbit. |
 | "Unrecognized key", or a line that names `config.json` | Correct `~/.agentd/config.json`. `agentd` does not start with an unknown key or with JSON that is not valid. |
 | A line that says that `secrets.json` or `token` "is readable by other users" | Run the `chmod 600` command from the message. |
+| "another daemon is already running with home" | Another `agentd` uses the same folder. Quit the other Orbit, or stop the service with `systemctl --user stop agentd`. |
+| "address already in use" | Another program, or the `agentd` of another user, has the port. Set another `port` in `~/.agentd/config.json`, for example `{"port": 7718}`. |
+| "no agentd of this user listens on port" | Orbit did not send its token, because no `agentd` of your user has that port. If `agentd` does not start again within a minute, [read its log](#read-the-log-of-agentd). |
 | Another reason | [Read the log of agentd](#read-the-log-of-agentd). |
 
 Orbit tries again by itself. It waits longer after each failure, up to one minute.
