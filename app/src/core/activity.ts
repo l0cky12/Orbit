@@ -27,24 +27,23 @@ function callsIn(source: string, items: readonly Item[], start?: number, routine
 export const runsOfBot = ({ routines }: Bot, runs: readonly RoutineRun[]): readonly RoutineRun[] =>
   routines.flatMap(({ id }) => runsOf(runs, id)).toSorted((a, b) => b.startedAt - a.startedAt);
 
-/** The id of the note that the desktop app shows in place of a conversation it cannot read. */
 export const OFFLINE_NOTE = "offline";
 
-/** Why the entries of a conversation are not known yet, or null when they are. */
 export function gapIn(conversation: Conversation | undefined): "loading" | "offline" | null {
   if (conversation?.phase !== "ready") return "loading";
   return conversation.items[0]?.id === OFFLINE_NOTE ? "offline" : null;
 }
 
-/** The unread runs, newest first, that can hold an entry as new as `after`. Runs of one routine never overlap, so a run ends before the next starts. */
 export const runsToRead = (
   { routines }: Bot,
   { runs, conversations }: Pick<World, "runs" | "conversations">,
   after = -Infinity,
 ): readonly RoutineRun[] =>
   routines
-    .flatMap(({ id }) => runsOf(runs, id).filter((run, index, all) =>
-      gapIn(conversations[run.id]) !== null && (all[index + 1]?.startedAt ?? Infinity) >= after))
+    .flatMap(({ id }) => runsOf(runs, id).filter((run, index, all) => {
+      const latestEnd = all[index + 1]?.startedAt ?? Infinity;
+      return gapIn(conversations[run.id]) !== null && latestEnd >= after;
+    }))
     .toSorted((a, b) => b.startedAt - a.startedAt);
 
 /** What a Bot did, newest first: its routine runs, and the tool calls and approvals in its chat and in those runs. */
@@ -74,7 +73,6 @@ function isShown(entry: Entry, shown: Shown): boolean {
   return shown.outcome === null || outcomeOf(entry.item) === shown.outcome;
 }
 
-/** The entries of the chosen kind whose text holds every word of the search. */
 export function matching(entries: readonly Entry[], shown: Shown, query: string, textOf: (entry: Entry) => string): readonly Entry[] {
   const words = query.toLowerCase().split(/\s+/);
   return entries.filter((entry) => {

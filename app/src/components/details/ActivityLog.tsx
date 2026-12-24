@@ -10,10 +10,16 @@ import { describe, placeOf, textOf } from "./activity-text";
 import { Section } from "./Section";
 
 const PAGE = 6;
-const EVERYTHING: Shown = { kind: "all" };
+
+interface Look {
+  readonly shown: Shown;
+  readonly query: string;
+  readonly limit: number;
+}
+const UNFILTERED: Look = { shown: { kind: "all" }, query: "", limit: PAGE };
 
 const KINDS: readonly { readonly label: string; readonly shown: Shown }[] = [
-  { label: "All", shown: EVERYTHING },
+  { label: "All", shown: { kind: "all" } },
   { label: "Approvals", shown: { kind: "approval", outcome: null } },
   { label: "Tool calls", shown: { kind: "tool" } },
   { label: "Routine runs", shown: { kind: "run" } },
@@ -27,20 +33,22 @@ const OUTCOMES: readonly { readonly label: string; readonly outcome: ApprovalOut
 ];
 
 const GAPS = {
-  loading: { empty: "Loading activity", filtered: "Looking through older activity" },
+  loading: { empty: "Loading activity", filtered: "Looking through activity" },
   offline: {
     empty: "Orbit is not connected, so it can't show this activity yet.",
     filtered: "Orbit is not connected, so some activity is missing",
   },
 };
 
-function Row({ bot, entry }: { bot: Bot; entry: Entry }) {
+function Row({ bot, entry, onFocusLost }: { bot: Bot; entry: Entry; onFocusLost: () => void }) {
   const { icon, title, outcome } = describe(entry);
   const { at, routine } = entry;
   const when = at === undefined ? [] : [timeLabel({ label: clock(at), at })];
-  const show = () => {
+  const show = (row: HTMLElement) => {
     if (routine) {
-      openRoutines(bot.id, routine.id, entry.source);
+      openRoutines(bot.id, routine.id, entry.source, () => {
+        if (!row.isConnected) onFocusLost();
+      });
       return;
     }
     view.set({ drawer: null });
@@ -48,7 +56,7 @@ function Row({ bot, entry }: { bot: Bot; entry: Entry }) {
   };
   return (
     <li>
-      <button className="log-entry" data-action="open-activity" data-entry={entry.kind} onClick={show}>
+      <button className="log-entry" data-action="open-activity" data-entry={entry.kind} onClick={({ currentTarget }) => show(currentTarget)}>
         <Icon name={icon} size={16} />
         <span>
           <b title={title}>{title}</b>
@@ -99,9 +107,7 @@ function Chips({ shown, onShow }: { shown: Shown; onShow: (next: Shown) => void 
 
 export function ActivityLog({ bot }: { bot: Bot }) {
   const world = useWorld((current) => current);
-  const [limit, setLimit] = useState(PAGE);
-  const [shown, setShown] = useState(EVERYTHING);
-  const [query, setQuery] = useState("");
+  const [{ shown, query, limit }, setLook] = useState(UNFILTERED);
   const search = useRef<HTMLInputElement>(null);
 
   const entries = activityOf(bot, world);
@@ -112,21 +118,10 @@ export function ActivityLog({ bot }: { bot: Bot }) {
     for (const { id } of unread.slice(0, PAGE)) native?.openRun(id);
   });
 
-  const show = (next: Shown) => {
-    setShown(next);
-    setLimit(PAGE);
-  };
-  const find = (next: string) => {
-    setQuery(next);
-    setLimit(PAGE);
-  };
-  const clearSearch = () => {
-    find("");
+  const change = (next: Partial<Look>) => setLook((look) => ({ ...look, limit: PAGE, ...next }));
+  const clear = (next: Partial<Look>) => {
+    change(next);
     search.current?.focus();
-  };
-  const clearAll = () => {
-    show(EVERYTHING);
-    clearSearch();
   };
 
   const sources = shown.kind === "run" ? [] : [bot, ...unread];
@@ -148,17 +143,17 @@ export function ActivityLog({ bot }: { bot: Bot }) {
               placeholder="Search"
               aria-label="Search the activity log"
               value={query}
-              onChange={({ target }) => find(target.value)}
+              onChange={({ target }) => change({ query: target.value })}
             />
-            <button data-action="activity-clear-search" aria-label="Clear search" hidden={!query} onClick={clearSearch}>
+            <button data-action="activity-clear-search" aria-label="Clear search" hidden={!query} onClick={() => clear({ query: "" })}>
               <Icon name="close" size={16} />
             </button>
           </label>
-          <Chips shown={shown} onShow={show} />
+          <Chips shown={shown} onShow={(next) => change({ shown: next })} />
           <div className="log-summary">
             <p role="status">{isFiltered && (gap ? GAPS[gap].filtered : found)}</p>
             {isFiltered && (
-              <button data-action="activity-clear" onClick={clearAll}>
+              <button data-action="activity-clear" onClick={() => clear(UNFILTERED)}>
                 Clear filters
               </button>
             )}
@@ -167,11 +162,16 @@ export function ActivityLog({ bot }: { bot: Bot }) {
             <div className="panel-card log-card">
               <ol className="log">
                 {rows.map((entry) => (
-                  <Row key={`${entry.kind} ${entry.source} ${entry.id}`} bot={bot} entry={entry} />
+                  <Row
+                    key={`${entry.kind} ${entry.source} ${entry.id}`}
+                    bot={bot}
+                    entry={entry}
+                    onFocusLost={() => search.current?.focus()}
+                  />
                 ))}
               </ol>
               {matches.length > limit && (
-                <button className="show-more" data-action="activity-more" onClick={() => setLimit(limit + PAGE)}>
+                <button className="show-more" data-action="activity-more" onClick={() => change({ limit: limit + PAGE })}>
                   Show more
                 </button>
               )}

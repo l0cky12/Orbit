@@ -28,7 +28,6 @@ export function describe(entry: Entry): { icon: IconName; title: string; outcome
 export const placeOf = (entry: Entry) =>
   entry.kind === "run" ? "Routine run" : entry.routine ? `In ${entry.routine.title}` : "In chat";
 
-/** What a row says about an entry, apart from the time. */
 export function textOf(entry: Entry): string {
   const { title, outcome } = describe(entry);
   return [title, outcome, placeOf(entry)].join("\n");
