@@ -41,6 +41,7 @@ async function openCore({ saved, ...answers } = {}) {
     onArrived() {},
     onTrouble: (error) => troubles.push(error.message),
     onNews() {},
+    onTurnEnded() {},
   });
   core.followRoutines();
   await core.load();
@@ -126,7 +127,7 @@ test("a listing that arrives before the Bots are read is kept", async () => {
   const core = createNative({
     shell: { follow: async () => {}, followRoutines: async (onListing) => onListing(listing) },
     saved: { read: () => undefined, write() {} },
-    onRefused() {}, onArrived() {}, onTrouble: assert.fail, onNews() {},
+    onRefused() {}, onArrived() {}, onTrouble: assert.fail, onNews() {}, onTurnEnded() {},
   });
   core.followRoutines();
   await core.load();

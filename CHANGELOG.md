@@ -17,11 +17,20 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Hyprland section in the settings, with an example configuration that Orbit never applies by itself ([#13])
 - Model picker in the message field, and a **Providers** page in the settings ([#16])
 - API keys that you save, replace, and delete in the settings, without a restart ([#18], [#24])
+- Library with the files in the workspace of `agentd`, which you can search, preview, save to your Downloads folder, and delete
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
+- Schedule builder in the routine dialog, which shows the next five runs before you save
 - Search results that open the conversation at the message ([#22])
+- Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
+- **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
+
+#### iPhone app
+
+- **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
+- Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
 
 #### Daemon and command line
 
@@ -35,10 +44,6 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
-
-#### iPhone app
-
-- Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
 
 #### Packaging
 
@@ -73,7 +78,7 @@ These changes are not on `main`. Some of them may move to a later version.
 
 ### Known limitations
 
-- The Library, connected apps, and the computer view in the desktop app show examples only.
+- Connected apps and the computer view in the desktop app show examples only.
 - The desktop app has no voice chat, does not take attachments, does not open at login, and does not update itself.
 - Orbit is not tested on a real Hyprland session yet.
 
@@ -101,3 +106,4 @@ These changes are not on `main`. Some of them may move to a later version.
 [#34]: https://github.com/l0cky12/grok-bot-clone/issues/34
 [#47]: https://github.com/l0cky12/grok-bot-clone/pull/47
 [#51]: https://github.com/l0cky12/grok-bot-clone/pull/51
+[#65]: https://github.com/l0cky12/grok-bot-clone/pull/65

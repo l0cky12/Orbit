@@ -1,11 +1,10 @@
-import { DaemonError, problemText, type DaemonClient } from '../api/client';
+import { DaemonError, isUnsupported, problemText, type DaemonClient } from '../api/client';
 import type { Memory } from '../api/schema';
 
 export const CATEGORIES = ['user_profile', 'world', 'behavior', 'workstream'] as const;
 export type Category = (typeof CATEGORIES)[number];
 export const CATEGORY_NAMES: Record<Category, string> = { user_profile: 'About you', world: 'World', behavior: 'How you work', workstream: 'Ongoing work' };
 
-export const isUnsupported = (error: unknown) => error instanceof DaemonError && error.problem === 'unsupported';
 const isGone = (error: unknown) => error instanceof DaemonError && error.problem === 'rejected' && error.status === 404;
 const isFull = (error: unknown) => error instanceof DaemonError && error.message.startsWith('memory is full');
 

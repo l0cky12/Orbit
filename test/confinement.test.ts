@@ -12,14 +12,25 @@ import { isToolUse, type ModelReply, type ModelRequest } from '../src/provider.j
 import { Workspace } from '../src/workspace.js';
 import { call, makeHome, onFileFinished, processesNaming, Session, shell, startInProcess, uniqueNap, until, type Home } from './helpers.js';
 
+/* A write creates `dir` again whenever it finds neither the folder nor the link, so the swapper has to clear that folder and go on. */
 const SWAP_FOREVER = `
-  const { renameSync, symlinkSync, unlinkSync } = require('node:fs');
+  const { renameSync, rmSync, symlinkSync, unlinkSync } = require('node:fs');
   const [dir, outside] = process.argv.slice(1);
+  const inPlaceOfDir = (put) => {
+    for (;;) {
+      try {
+        return put();
+      } catch (error) {
+        if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
+        try { rmSync(dir, { recursive: true, force: true }); } catch {}
+      }
+    }
+  };
   for (;;) {
     renameSync(dir, dir + '-kept');
-    symlinkSync(outside, dir);
+    inPlaceOfDir(() => symlinkSync(outside, dir));
     unlinkSync(dir);
-    renameSync(dir + '-kept', dir);
+    inPlaceOfDir(() => renameSync(dir + '-kept', dir));
   }
 `;
 
@@ -77,14 +88,21 @@ describe.concurrent('workspace confinement', () => {
     const swapper = spawn(process.execPath, ['-e', SWAP_FOREVER, home.file('dir'), outside], { stdio: 'ignore' });
     onFileFinished(async () => swapper.kill('SIGKILL'));
     const workspace = new Workspace(home.workspace);
-    const outcomes = { done: 0, refused: 0 };
-    const count = (work: Promise<unknown>) => work.then(() => outcomes.done++, () => outcomes.refused++);
-    const deadline = Date.now() + 2_000;
-    for (let index = 0; Date.now() < deadline; index++) {
-      await count(workspace.write(`dir/${index}.txt`, 'x'));
-      await count(workspace.read('dir/secret.txt', 100).then(({ bytes }) => expect.soft(bytes.toString()).toBe('inside')));
+    const outcomes = { written: 0, read: 0, refused: 0 };
+    const count = (success: 'written' | 'read', work: Promise<unknown>) =>
+      work.then(
+        () => outcomes[success]++,
+        (error: Error) => /outside the workspace|ENOTDIR/.test(error.message) && outcomes.refused++,
+      );
+    const start = Date.now();
+    const racing = () => Date.now() < start + 2_000 || (Object.values(outcomes).includes(0) && Date.now() < start + 40_000);
+    for (let index = 0; racing(); index++) {
+      await count('written', workspace.write(`dir/${index}.txt`, 'x'));
+      await count('read', workspace.read('dir/secret.txt', 100).then(({ bytes }) => expect.soft(bytes.toString()).toBe('inside')));
     }
-    expect(outcomes.done).toBeGreaterThan(0);
+    expect([swapper.exitCode, swapper.signalCode], 'the swapper is still running').toEqual([null, null]);
+    expect(outcomes.written).toBeGreaterThan(0);
+    expect(outcomes.read).toBeGreaterThan(0);
     expect(outcomes.refused).toBeGreaterThan(0);
     expect(readdirSync(outside)).toEqual(['secret.txt']);
   });

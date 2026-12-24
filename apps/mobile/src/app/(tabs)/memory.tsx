@@ -1,10 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
-import { problemText } from '../../api/client';
+import { isUnsupported, problemText } from '../../api/client';
 import type { Memory } from '../../api/schema';
 import { relativeTime } from '../../lib/when';
-import { CATEGORY_NAMES, categoriesIn, categoryOf, editNotice, isUnsupported, shownMemories, type Category, type Edited } from '../../memory/edit';
+import { CATEGORY_NAMES, categoriesIn, categoryOf, editNotice, shownMemories, type Category, type Edited } from '../../memory/edit';
 import { CategoryPicker, MemoryEditor } from '../../memory/MemoryEditor';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';

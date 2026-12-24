@@ -83,3 +83,11 @@ export const Runs = z.object({ runs: z.array(Run) });
 export const Memory = z.object({ id: z.number(), text: z.string(), createdAt: z.string(), category: z.string().optional(), subject: optional(z.string()) });
 export type Memory = z.infer<typeof Memory>;
 export const Memories = z.object({ memories: z.array(Memory) });
+
+export const SkillSummary = z.object({ slug: z.string(), name: z.string(), description: z.string() });
+export type SkillSummary = z.infer<typeof SkillSummary>;
+export const SkillList = z.object({ skills: z.array(SkillSummary), broken: z.array(z.object({ folder: z.string(), problem: z.string() })).default([]) });
+export type SkillList = z.infer<typeof SkillList>;
+export const Skill = SkillSummary.extend({ instructions: z.string(), files: z.array(z.string()).default([]) });
+export type Skill = z.infer<typeof Skill>;
+export type SkillText = Pick<Skill, 'name' | 'description' | 'instructions'>;

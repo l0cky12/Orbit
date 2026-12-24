@@ -1,66 +1,55 @@
+import { useEffect } from "react";
 import type { Bot, LibraryItem } from "../../core/types";
-import { useView, useWorld, view } from "../../ui/session";
-import type { Filter, Sort } from "../../ui/state";
+import { useStore } from "../../lib/store";
+import { isNative } from "../../native/bridge";
+import { useDesktopStatus } from "../../native/desktop";
+import { library } from "../../ui/library";
+import { onTurnEnded, useLayout, useView, useWorld, view } from "../../ui/session";
 import { openFile } from "../dialogs/file";
+import { openWorkspaceFile } from "../dialogs/workspace-file";
 import { Icon } from "../Icon";
 import { FileThumb } from "../Picture";
 import { FILTERS } from "./filters";
-import { openLibraryItemMenu, openSortMenu } from "./menus";
+import { groupsOf, idOf, type Row } from "./groups";
+import { Empty, LibraryNotice } from "./LibraryNotice";
+import { openLibraryItemMenu, openSortMenu, openWorkspaceItemMenu } from "./menus";
 import { Section } from "./Section";
 
 const GROUP_SIZE = 6;
 const NO_ITEMS: readonly LibraryItem[] = [];
 
-interface Choice {
-  query: string;
-  filter: Filter;
-  sort: Sort;
+interface Actions<T> {
+  open: (item: T) => void;
+  openMenu: (anchor: HTMLElement, item: T) => void;
 }
 
-function choose(items: readonly LibraryItem[], { query, filter, sort }: Choice) {
-  const needle = query.trim().toLowerCase();
-  const found = items.filter((item) => (filter === "all" || item.filter === filter) && item.name.toLowerCase().includes(needle));
-  if (sort.by === "Name") found.sort((a, b) => a.name.localeCompare(b.name));
-  if (sort.order === "Ascending") found.reverse();
-  return found;
+function FileRow<T extends Row>({ item, open, openMenu }: Actions<T> & { item: T }) {
+  const id = idOf(item);
+  const folder = item.path?.slice(0, -item.name.length - 1);
+  return (
+    <div className="library-row">
+      <button className="library-open" data-action="open-library-item" data-name={id} onClick={() => open(item)}>
+        <FileThumb {...item} />
+        <span>
+          <b>{item.name}</b>
+          <small>{[item.type, item.size, folder].filter(Boolean).join(" · ")}</small>
+        </span>
+      </button>
+      <button
+        className="library-more"
+        data-action="library-item-menu"
+        data-name={id}
+        aria-label={`More for ${id}`}
+        aria-haspopup="menu"
+        onClick={(event) => openMenu(event.currentTarget, item)}
+      >
+        <Icon name="more" size={16} />
+      </button>
+    </div>
+  );
 }
 
-function groupKey(item: LibraryItem, group: Sort["group"]) {
-  switch (group) {
-    case "Time":
-      return item.group;
-    case "Type":
-      return item.type;
-    case "None":
-      return "";
-    default:
-      return group satisfies never;
-  }
-}
-
-const Row = ({ bot, item }: { bot: Bot; item: LibraryItem }) => (
-  <div className="library-row">
-    <button className="library-open" data-action="open-library-item" data-name={item.name} onClick={() => openFile(item)}>
-      <FileThumb {...item} />
-      <span>
-        <b>{item.name}</b>
-        <small>{item.size ? `${item.type} · ${item.size}` : item.type}</small>
-      </span>
-    </button>
-    <button
-      className="library-more"
-      data-action="library-item-menu"
-      data-name={item.name}
-      aria-label={`More for ${item.name}`}
-      aria-haspopup="menu"
-      onClick={(event) => openLibraryItemMenu(event.currentTarget, bot.id, item)}
-    >
-      <Icon name="more" size={16} />
-    </button>
-  </div>
-);
-
-function Group({ bot, name, items }: { bot: Bot; name: string; items: readonly LibraryItem[] }) {
+function Group<T extends Row>({ name, items, ...actions }: Actions<T> & { name: string; items: readonly T[] }) {
   const expanded = useView((v) => v.expandedGroups[name] === true);
   const shown = expanded ? items : items.slice(0, GROUP_SIZE);
   const showAll = () => view.set({ expandedGroups: { ...view.get().expandedGroups, [name]: true } });
@@ -68,7 +57,7 @@ function Group({ bot, name, items }: { bot: Bot; name: string; items: readonly L
     <Section id={`library-${name}`} title={name || "Everything"}>
       <div className="panel-card library-card">
         {shown.map((item) => (
-          <Row key={item.name} bot={bot} item={item} />
+          <FileRow key={idOf(item)} item={item} {...actions} />
         ))}
         {items.length > shown.length && (
           <button className="show-more" data-action="library-more" data-group={name} onClick={showAll}>
@@ -80,23 +69,45 @@ function Group({ bot, name, items }: { bot: Bot; name: string; items: readonly L
   );
 }
 
-function Results({ bot, query, filter }: { bot: Bot; query: string; filter: Filter }) {
-  const items = useWorld((world) => world.library[bot.id] ?? NO_ITEMS);
+function Results<T extends Row>({ items, ...actions }: Actions<T> & { items: readonly T[] }) {
+  const query = useView((v) => v.query);
+  const filter = useView((v) => v.filter);
   const sort = useView((v) => v.sort);
+  const groups = groupsOf(items, { query, filter, sort });
+  if (!groups.size) return <p className="library-none">{query ? "No matching results" : "Nothing of this type yet"}</p>;
+  return [...groups].map(([name, group]) => <Group key={name} name={name} items={group} {...actions} />);
+}
+
+function SampleFiles({ bot }: { bot: Bot }) {
+  const items = useWorld((world) => world.library[bot.id] ?? NO_ITEMS);
   if (!items.length) {
     return (
-      <div className="empty">
-        <Icon name="page" size={26} />
-        <b>Nothing here yet</b>
+      <Empty title="Nothing here yet">
         <p>{`Pages, images and files ${bot.name} makes will show up here.`}</p>
-      </div>
+      </Empty>
     );
   }
-  const found = choose(items, { query, filter, sort });
-  if (!found.length) return <p className="library-none">{query ? "No matching results" : "Nothing of this type yet"}</p>;
-  return [...Map.groupBy(found, (item) => groupKey(item, sort.group))].map(([name, group]) => (
-    <Group key={name} bot={bot} name={name} items={group} />
-  ));
+  return <Results items={items} open={openFile} openMenu={(anchor, item) => openLibraryItemMenu(anchor, bot.id, item)} />;
+}
+
+const refresh = () => void library.refresh();
+
+function WorkspaceFiles() {
+  const state = useStore(library, (value) => value);
+  const { detailsOpen } = useLayout();
+  const runs = useWorld((world) => world.runs);
+  const agentd = useDesktopStatus()?.agentd.state;
+  /* Orbit follows only the runs that it sees start, so a short one shows up in the list of runs alone. */
+  useEffect(() => {
+    if (!detailsOpen) return;
+    refresh();
+    return onTurnEnded(refresh);
+  }, [detailsOpen, runs, agentd]);
+  return (
+    <LibraryNotice {...state} onRetry={refresh}>
+      {(items) => <Results items={items} open={openWorkspaceFile} openMenu={openWorkspaceItemMenu} />}
+    </LibraryNotice>
+  );
 }
 
 export function Library({ bot }: { bot: Bot }) {
@@ -131,6 +142,11 @@ export function Library({ bot }: { bot: Bot }) {
             {label}
           </button>
         ))}
+        {isNative && (
+          <button className="filter-sort" data-action="library-refresh" aria-label="Refresh the Library" onClick={refresh}>
+            <Icon name="refresh" size={16} />
+          </button>
+        )}
         <button
           className="filter-sort"
           data-action="sort-menu"
@@ -142,7 +158,7 @@ export function Library({ bot }: { bot: Bot }) {
         </button>
       </div>
       <div id="library-list">
-        <Results bot={bot} query={query} filter={filter} />
+        {isNative ? <WorkspaceFiles /> : <SampleFiles bot={bot} />}
       </div>
     </div>
   );

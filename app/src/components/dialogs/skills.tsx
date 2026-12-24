@@ -152,25 +152,27 @@ function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
   );
 }
 
-export function Skills() {
+export function Skills({ skillSlug }: { skillSlug?: string | undefined }) {
   const { loading, trouble } = useSkills();
   const [editing, setEditing] = useState<{ readonly skill: Skill | null } | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const [left, setLeft] = useState<{ readonly slug: string | undefined } | null>(null);
+  const [target, setTarget] = useState<{ readonly slug: string | undefined } | null>(skillSlug ? { slug: skillSlug } : null);
   useEffect(() => void skills.load(), []);
   useEffect(() => {
-    if (!left) return;
-    /* The question before a delete can still be open here, and nothing under an open dialog takes the focus. */
+    if (!target) return;
+    /* Settings focuses its menu after this effect, and nothing takes the focus under the question before a delete, so this waits for both. */
     const timer = setTimeout(() => {
-      const row = left.slug && root.current?.querySelector<HTMLElement>(`[data-skill="${left.slug}"]`);
-      (row || root.current?.querySelector<HTMLElement>('[data-action="new-skill"]'))?.focus();
+      const edit = target.slug && root.current?.querySelector<HTMLElement>(`[data-skill="${target.slug}"]`);
+      const button = edit || root.current?.querySelector<HTMLElement>('[data-action="new-skill"]');
+      button?.focus({ focusVisible: true });
+      button?.closest(".setting-row")?.scrollIntoView({ block: "nearest" });
     });
     return () => clearTimeout(timer);
-  }, [left]);
+  }, [target]);
 
   const close = (slug?: string) => {
     setEditing(null);
-    setLeft({ slug });
+    setTarget({ slug });
   };
   const retry = () => {
     /* The button leaves with the error, so the page takes the focus first. */

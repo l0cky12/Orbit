@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { createRelay } from '../../relay/orbit-relay.mjs';
 import { DaemonClient } from '../../src/api/client';
+import { draftOf, findSkills, readInstructions, saveDraft } from '../../src/lib/skills';
 import { randomBytes } from '../helpers';
 import { createChat, type Chat } from '../../src/state/chat';
 import { callsOf } from '../../src/state/transcript';
-import { draftOf, editMemory } from '../../src/memory/edit';
+import { draftOf as memoryDraftOf, editMemory } from '../../src/memory/edit';
 
 const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url));
 const home = mkdtempSync(join(tmpdir(), 'orbit-mobile-live-'));
@@ -101,14 +102,33 @@ test('memories list and delete, and adding one works or says that the daemon is 
 
 test('editing a memory replaces it, and an edit the daemon counts as the same memory keeps it', async () => {
   const tea = await client.addMemory('likes tea', { category: 'user_profile' });
-  const kindOnly = await editMemory(client, tea, { ...draftOf(tea), category: 'behavior' });
+  const kindOnly = await editMemory(client, tea, { ...memoryDraftOf(tea), category: 'behavior' });
   expect(kindOnly).toMatchObject({ kind: 'same', isWordingKept: false, memory: { id: tea.id, category: 'behavior' } });
-  const recased = await editMemory(client, kindOnly.memory, { ...draftOf(kindOnly.memory), text: 'Likes tea.' });
+  const recased = await editMemory(client, kindOnly.memory, { ...memoryDraftOf(kindOnly.memory), text: 'Likes tea.' });
   expect(recased).toMatchObject({ kind: 'same', isWordingKept: true, memory: { id: tea.id, text: 'likes tea' } });
   const reworded = await editMemory(client, recased.memory, { text: 'likes green tea', subject: 'drinks', category: 'user_profile' });
   expect(reworded.kind).toBe('replaced');
   expect(await client.memories()).toEqual([expect.objectContaining({ id: reworded.memory.id, text: 'likes green tea', subject: 'drinks', category: 'user_profile' })]);
   await client.removeMemory(reworded.memory.id);
+});
+
+test('a skill is created, read, changed and deleted, and the daemon explains a bad one', async () => {
+  const draft = { name: 'Weekly report', description: 'For Friday', instructions: '# Steps\n\nList what shipped.', folder: null };
+  const made = await saveDraft(client, draft, null);
+  expect(made).toMatchObject({ slug: 'weekly-report', name: 'Weekly report', files: [] });
+  await expect(saveDraft(client, draft, null)).rejects.toMatchObject({ problem: 'rejected', message: 'there is already a skill named weekly-report' });
+  await expect(saveDraft(client, { ...draft, folder: 'Not A Folder' }, null)).rejects.toMatchObject({ problem: 'rejected', message: expect.stringContaining('lowercase letters and digits') });
+  await expect(saveDraft(client, { ...draft, instructions: 'x'.repeat(30_000) }, made)).rejects.toMatchObject({ problem: 'rejected', message: expect.stringContaining('too large') });
+
+  await saveDraft(client, { ...draftOf(made), description: 'For Monday' }, made);
+  const { skills, broken } = await client.skills();
+  expect(skills).toEqual([{ slug: 'weekly-report', name: 'Weekly report', description: 'For Monday' }]);
+  expect(broken).toEqual([]);
+  expect(findSkills(skills, 'shipped', await readInstructions(client.skill, skills))).toEqual(skills);
+
+  await client.removeSkill('weekly-report');
+  expect(await client.skills()).toEqual({ skills: [], broken: [] });
+  await expect(client.skill('weekly-report')).rejects.toMatchObject({ problem: 'rejected', message: 'there is no such skill' });
 });
 
 test('a wrong token is caught before it is sent', async () => {
