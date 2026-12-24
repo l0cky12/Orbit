@@ -215,8 +215,70 @@ check("deleting a routine during a run removes the run and what it saved", async
   await t.until(`Orbit.current().routines.length === 1`);
   await reload(t);
   const { bots, runs, conversations } = JSON.parse(await stored(t, "orbit")).value.world;
-  equal(runs, [], "runs");
-  equal(Object.keys(conversations).sort(), bots.map(({ id }) => id).sort(), "conversations");
+  equal(runs.filter(({ routineId }) => !bots.some(({ routines }) => routines.some(({ id }) => id === routineId))), [], "runs");
+  equal(Object.keys(conversations).sort(), [...bots, ...runs].map(({ id }) => id).sort(), "conversations");
+});
+check("Stop in the chat ends the turn first and the routine run after it, and the log shows both", async (t) => {
+  await openRoutine(t);
+  await t.act("run-routine");
+  await untilOutcome(t, "waiting_approval");
+  await t.select_bot("pip");
+  await t.send("run the tests");
+  await t.see(".log-entry", "Running");
+  const click = (detail) => `document.querySelector('[data-action="stop"]').dispatchEvent(new MouseEvent("click", { bubbles: true, detail: ${detail} }))`;
+  await t.evaluate(click(1));
+  await t.until(`document.querySelector('[data-action="stop"]')?.ariaLabel !== "Stop"`);
+  await t.evaluate(click(2));
+  await t.see("#status", "is waiting for your approval");
+  const press = (repeat) => `document.querySelector('[data-action="stop"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, repeat: ${repeat} }))`;
+  equal([await t.evaluate(press(false)), await t.evaluate(press(true))], [true, false], "a key press and its repeat reach Stop");
+  await t.act("stop");
+  await t.gone('[data-action="stop"]');
+  const top = await t.evaluate(`[...document.querySelectorAll(".log-entry")].slice(0, 4).map((el) => el.querySelector("small").innerText)`);
+  equal(top, ["Stopped", "Stopped", "2s", "Stopped"], "the newest entries in the log");
+});
+check("Stop in the chat still ends the turn while a message is read aloud", async (t) => {
+  await t.select_bot("pip");
+  await t.send("run the tests");
+  await t.click('.msg[data-kind="text"]', "right");
+  await t.pick("Read aloud");
+  await t.see("#status", "Reading aloud");
+  const size = `(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(document.getElementById("status"))`;
+  equal(await t.evaluate(size), true, "the status line fits");
+  await t.act("stop");
+  await t.gone('[data-action="stop"]');
+  await t.see("#status", "Reading aloud");
+  await t.act("read-stop");
+}, { width: 800 });
+check("an entry of the log in the drawer moves focus to its message", async (t) => {
+  await t.select_bot("sprocket");
+  await t.act("toggle-details");
+  await t.see(".log-entry", "Waiting for your approval");
+  await t.evaluate(`document.querySelector('.log-entry[data-entry="approval"]').focus()`);
+  await t.key("Enter");
+  await t.until(`document.getElementById("details").inert`);
+  equal(await t.evaluate(`document.activeElement.dataset.kind`), "approval", "what has focus");
+}, { width: 800 });
+check("Stop in the chat withdraws a request that waits, and the log opens the run that was clicked", async (t) => {
+  await t.select_bot("sprocket");
+  await t.see("#status", "Waiting for your approval");
+  await t.act("stop");
+  await t.see(".log-entry", "Stopped");
+  await t.gone('[data-action="stop"]');
+  await t.select_bot("pip");
+  await openRoutine(t);
+  for (let run = 0; run < 2; run++) {
+    await t.act("run-routine");
+    await untilOutcome(t, "waiting_approval");
+    await t.act("stop-run");
+    await untilOutcome(t, "stopped");
+  }
+  await t.key("Escape");
+  await dialogsGone(t);
+  await t.evaluate(`document.querySelectorAll('.log-entry[data-entry="run"]')[1].click()`);
+  await t.see(".dialog-routines", "History");
+  const open = await t.evaluate(`[...document.querySelectorAll('[data-action="toggle-run"]')].map((el) => el.ariaExpanded)`);
+  equal(open, ["false", "true"], "the runs that are open");
 });
 check("data saved before routines had runs still opens", async (t) => {
   await rename(t, "Marla");
@@ -667,7 +729,7 @@ for (const [action, outcome] of Object.entries({ allow: "Allowed", deny: "Denied
     await record(t);
     await t.send("Book a venue");
     await t.until(`Orbit.messages().at(-1).kind === "approval"`, 6000);
-    await t.gone(".status");
+    await t.see("#status", "Waiting for your approval");
     const announcements = ["Marlow: Submit the form on harborprint.example?"];
     equal(await told(t), announcements, "announcements of the request");
     await t.act(`approval-${action}`);
@@ -1395,6 +1457,125 @@ check("the Memory page shows one category at a time", async (t) => {
   await press(t, '[data-pick="memory-filter"]');
   await t.evaluate(`[...document.querySelectorAll('[role^="menuitem"]')].find((el) => el.innerText.includes("Ongoing work")).click()`);
   await factsBecome(t, ["The beta opens in September"]);
+});
+
+/** Runs after standInShell. It keeps the documents over a reload, and agentd uses OpenAI without a key. */
+function freshInstall() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const openai = (configured) => ({
+    provider: "openai", problem: configured ? null : "openai has no API key",
+    key: { name: "OPENAI_API_KEY", configured, source: configured ? "secrets.json" : null, shadowedBy: null },
+  });
+  let hasKey = false;
+  globalThis.savedKeys = [];
+  const answers = {
+    load_documents: () => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("shell:")).map(([key, text]) => [key.slice(6), text])),
+    save_document: ({ key, text }) => localStorage.setItem(`shell:${key}`, text),
+    provider_overview: async () => ({ ...(await invoke("provider_overview")), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey)] }),
+    save_provider_key: (request) => {
+      hasKey = true;
+      globalThis.savedKeys.push(request);
+      return openai(true);
+    },
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) : invoke(command, args));
+}
+const WIZARD = ".dialog-onboarding[open]";
+const FLAG = "shell:onboarding_completed";
+async function firstLaunch(t) {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})();`);
+  await t.open(t.url);
+}
+/** The page that is asked while it goes away cannot answer, so only the next one counts. */
+async function goes(t, action, selector) {
+  await t.evaluate(`setTimeout(() => document.querySelector('[data-action="${action}"]').click()) && true`);
+  for (let tries = 0; !(await has(t, selector).catch(() => false)); tries++) {
+    if (tries > 100) throw new Error(`${action} did not lead to ${selector}`);
+    await t.wait(50);
+  }
+  await t.until(`document.readyState === "complete"`);
+}
+const settledWithoutWizard = async (t, what) => {
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
+  await t.wait(400);
+  equal(await has(t, WIZARD), false, what);
+};
+
+check("the desktop app opens the setup wizard until it is closed once", async (t) => {
+  await firstLaunch(t);
+  await t.see(WIZARD, "Welcome to Orbit");
+  equal(await t.evaluate(`document.activeElement.innerText`), "Welcome to Orbit", "focus");
+  await t.open(t.url);
+  await t.see(WIZARD, "Welcome to Orbit");
+  await t.key("Escape");
+  await t.gone(WIZARD);
+  await t.until(`JSON.parse(localStorage.getItem(${js(FLAG)}))?.value === true`);
+  await t.open(t.url);
+  await settledWithoutWizard(t, "wizard after it was closed");
+});
+check("the setup wizard stays away from an Orbit that was used before", async (t) => {
+  await t.evaluate(`Orbit.set({ compact: true })`);
+  await t.until(`localStorage.getItem("orbit")`);
+  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  await firstLaunch(t);
+  await settledWithoutWizard(t, "wizard for a known user");
+});
+check("the setup wizard connects a signed-in CLI, and the next message uses it", async (t) => {
+  await firstLaunch(t);
+  await press(t, `${WIZARD} [data-use="claude-cli"] .pill`);
+  await t.see(`${WIZARD} [data-check="model"]`, "Opus");
+  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
+  await t.see(`${WIZARD} [data-check="agentd"] .provider-chip`, "Connected");
+  await t.see(`${WIZARD} [data-check="sandbox"] .provider-chip`, "Not reported");
+  await t.act("onboarding-done");
+  await t.gone(WIZARD);
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  await t.type("Hello");
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("sent[0].selection"), { provider: "claude-cli", model: "opus", effort: "medium" }, "the choice sent");
+});
+check("the setup wizard saves an API key, uses it and never keeps it", async (t) => {
+  await firstLaunch(t);
+  await press(t, `${WIZARD} .onboarding-key summary`);
+  await press(t, `${WIZARD} input[name="key"]`);
+  await t.type("fake-key-for-tests-only");
+  await t.key("Enter");
+  await press(t, `${WIZARD} [data-use="openai"] .pill`);
+  await t.see(`${WIZARD} [data-check="model"]`, "gpt-sample");
+  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
+  equal(await t.evaluate("savedKeys"), [{ provider: "openai", value: "fake-key-for-tests-only" }], "the saved key");
+  equal(await t.evaluate(`JSON.stringify({ ...localStorage }).includes("fake-key") || document.documentElement.innerHTML.includes("fake-key-for-tests-only")`), false, "the key is still here");
+});
+check("the setup wizard says so when no model is ready", async (t) => {
+  await firstLaunch(t);
+  await t.see(WIZARD, "Use an API key instead");
+  await t.act("onboarding-next");
+  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Not ready");
+  await t.see(`${WIZARD} [data-check="model"]`, "openai has no API key");
+});
+check("one click opens the offline demo, which answers without agentd and leads back to setup", async (t) => {
+  await firstLaunch(t);
+  await t.see(WIZARD, "Welcome to Orbit");
+  await goes(t, "start-demo", ".demo-bar");
+  equal(await has(t, WIZARD), false, "wizard over the demo");
+  const saved = await stored(t, "shell:orbit");
+  await t.send("Hello there");
+  await t.until(`Orbit.messages().at(-1).from === "bot" && Orbit.messages().at(-2).md === "Hello there"`, 6000);
+  equal(await t.evaluate("sent"), [], "messages that reached agentd");
+  equal(await stored(t, "shell:orbit"), saved, "the conversations outside the demo");
+  await goes(t, "leave-demo", WIZARD);
+  await t.see(WIZARD, "Welcome to Orbit");
+  equal(await has(t, ".demo-bar"), false, "demo after leaving it");
+  equal(JSON.parse(await stored(t, FLAG)).value, true, "completed");
+});
+check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {
+  await settledWithoutWizard(t, "wizard in the preview");
+  await t.open(`${page}?onboarding`);
+  await t.see(WIZARD, "Claude Code");
+  await t.act("start-demo");
+  await t.gone(WIZARD);
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
 });
 
 await run(process.argv.slice(2));

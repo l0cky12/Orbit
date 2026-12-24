@@ -1,0 +1,27 @@
+name = "orbit-oauth-broker"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# Nothing is reachable until you add a route for the PUBLIC_ORIGIN host. See README.md.
+workers_dev = false
+preview_urls = false
+
+[vars]
+PUBLIC_ORIGIN = "https://oauth.example.com"
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "7301"
+
+  [ratelimits.simple]
+  limit = 20
+  period = 60
+
+# Callback URLs carry authorization codes and /start URLs carry flow data,
+# so request URLs must stay out of the logs.
+[observability]
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false

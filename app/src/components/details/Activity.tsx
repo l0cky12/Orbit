@@ -11,6 +11,7 @@ import { outcomeLabels } from "../routines/outcome-labels";
 import { openRoutines } from "../routines/Routines";
 import { Switch } from "../Switch";
 import { openLanguageMenu, openVoiceMenu } from "./menus";
+import { ActivityLog } from "./ActivityLog";
 import { Section } from "./Section";
 
 function runningTask(items: readonly Item[]): Task | undefined {
@@ -194,6 +195,7 @@ export function Activity({ bot }: { bot: Bot }) {
           )}
         </Section>
       )}
+      {!quiet && <ActivityLog key={bot.id} bot={bot} />}
       <Suggestions bot={bot} />
       <Section id="computer" data-key="computer" title="Computer">
         <button className="panel-card computer" data-action="open-computer" onClick={() => openComputer(bot.id)}>

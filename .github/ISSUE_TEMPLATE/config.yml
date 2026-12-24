@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability in private
+    url: https://github.com/l0cky12/grok-bot-clone/security/policy
+    about: Read the security policy first. Never describe a vulnerability in a public issue.
+  - name: Troubleshooting
+    url: https://github.com/l0cky12/grok-bot-clone/blob/main/docs/troubleshooting.md
+    about: Fixes for bubblewrap on Ubuntu, Wayland, Hyprland, and the tray icon.

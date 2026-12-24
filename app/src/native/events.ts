@@ -100,8 +100,7 @@ function userMessage(seq: number, text: string): TextItem {
   return replyTo && md ? { ...message, md, replyTo } : { ...message, md: text };
 }
 
-const runningTool = (id: string, { title, app }: Pick<ToolItem, "title" | "app">): ToolItem =>
-  ({ id, kind: "tool", title, app, state: "running", steps: [{ label: "Running", active: true }] });
+const RUNNING = [{ label: "Running", active: true }];
 
 const runOf = (callId: string) => `${callId}:run`;
 
@@ -138,12 +137,13 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         const about = describe(event.tool, event.input);
         if (event.access === "needs_approval") {
           items.push({
-            id: event.callId, kind: "approval", app: "This computer", icon: about.app, state: "open", title: about.title,
+            id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
             detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true,
           });
+        } else if (event.access === "rejected") {
+          items.push({ id: event.callId, kind: "tool", at, ...about, state: "done", took: "Blocked", steps: [] });
         } else {
-          items.push(runningTool(event.callId, about));
-          status = { state: "working", label: about.title };
+          items.push({ id: event.callId, kind: "tool", at, ...about, state: "running", steps: [{ label: "Waiting" }] });
         }
         break;
       }
@@ -157,21 +157,26 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       case "tool_started": {
         const approval = approvalOf(event.callId);
         if (approval) {
-          items.push(runningTool(runOf(event.callId), { title: approval.title, app: approval.icon }));
+          items.push({ id: runOf(event.callId), kind: "tool", at, title: approval.title, app: approval.icon, state: "running", steps: RUNNING });
           status = { state: "working", label: approval.title };
         }
+        edit(event.callId, "tool", (item) => {
+          status = { state: "working", label: item.title };
+          return { ...item, steps: RUNNING };
+        });
         break;
       }
       case "tool_result": {
         const finish = (item: ToolItem): ToolItem => ({
           ...item,
           state: "done",
-          took: OUTCOME[event.status],
+          took: item.took ?? OUTCOME[event.status],
           steps: [{ label: shortened(event.output.trim()) || OUTCOME[event.status], done: event.status === "ok" }],
         });
         edit(event.callId, "tool", finish);
         edit(runOf(event.callId), "tool", finish);
-        edit(event.callId, "approval", (item) => (item.state === "open" ? { ...item, state: "denied" } : item));
+        const undecided = event.status === "cancelled" ? "stopped" : "denied";
+        edit(event.callId, "approval", (item) => (item.state === "open" ? { ...item, state: undecided } : item));
         status = THINKING;
         break;
       }
