@@ -1,6 +1,6 @@
 import type { Schedule } from "./bridge";
 
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+export const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const SETS: Readonly<Record<string, string>> = {
   "every day": "*", daily: "*", "every evening": "*",
   weekdays: "1-5", "every weekday": "1-5",
@@ -8,7 +8,7 @@ const SETS: Readonly<Record<string, string>> = {
 };
 const UNITS = [["day", 86_400], ["hour", 3_600], ["minute", 60], ["second", 1]] as const;
 
-const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function daysOf(text: string): string | null {
   const set = SETS[text];
@@ -18,7 +18,7 @@ function daysOf(text: string): string | null {
   return days.includes(-1) ? null : [...new Set(days)].sort().join(",");
 }
 
-function timeOf(text: string): { readonly hour: number; readonly minute: number } | null {
+export function timeOf(text: string): { readonly hour: number; readonly minute: number } | null {
   const [, hours, minutes, half] = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/.exec(text) ?? [];
   if (!hours || (!minutes && !half)) return null;
   const minute = Number(minutes ?? 0);

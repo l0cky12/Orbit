@@ -18,6 +18,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Model picker in the message field, and a **Providers** page in the settings ([#16])
 - API keys that you save, replace, and delete in the settings, without a restart ([#18], [#24])
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
+- Schedule builder in the routine dialog, which shows the next five runs before you save
 - Search results that open the conversation at the message ([#22])
 - Export of a conversation as Markdown or JSON ([#28])
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
