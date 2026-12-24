@@ -42,7 +42,8 @@ export class MockHttpMcp {
   refusals = 0;
   tokenPath = '/token';
   resourcePath = '/.well-known/oauth-protected-resource/mcp';
-  getRefusal: 'full' | 'bare' | 'none' = 'full';
+  getRefusal: 'full' | 'no scope' | 'bare' | 'none' = 'full';
+  postRefusal: 'full' | 'moved' | 'cut off' = 'full';
   repeatsCredentials = false;
   describesSignIn = true;
   tokenEcho = false;
@@ -185,8 +186,13 @@ export class MockHttpMcp {
         this.refusals++;
         await this.refusalGate;
       }
+      if (incoming.method === 'POST' && this.postRefusal === 'moved') return { status: 303, headers: { location: this.url } };
+      if (incoming.method === 'POST' && this.postRefusal === 'cut off') {
+        incoming.socket.destroy();
+        return null;
+      }
       const metadata = new URL(this.resourcePath, this.url).href;
-      return { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${metadata}", scope="notes"` }, body: { error: 'not signed in' } };
+      return { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${metadata}"${incoming.method === 'GET' && this.getRefusal === 'no scope' ? '' : ', scope="notes"'}` }, body: { error: 'not signed in' } };
     }
     if (incoming.method !== 'POST') return { status: 405 };
     const request = JSON.parse(text) as RpcRequest;

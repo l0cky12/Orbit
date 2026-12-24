@@ -615,6 +615,18 @@ describe.concurrent('signing in with OAuth', () => {
     expect(mock.authorizeRequests[0]?.searchParams.get('scope')).toBe('notes');
   });
 
+  it.for([
+    ['no scope', 'moved'],
+    ['no scope', 'cut off'],
+    ['none', 'moved'],
+    ['none', 'cut off'],
+  ] as const)('signs in with what it knows when the search for more fails (GET refusal: %s, POST: %s)', async ([getRefusal, postRefusal], { expect }) => {
+    const { mock, api } = await startWithOAuth();
+    Object.assign(mock, { getRefusal, postRefusal, ...(getRefusal === 'no scope' && { resourcePath: '/elsewhere' }) });
+    expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected' });
+    expect(mock.visited.includes('/elsewhere')).toBe(getRefusal === 'no scope');
+  });
+
   it.for(['before', 'after'] as const)('never sends a write that was stopped while it waited for a renewal %s the first try', async (when, { expect }) => {
     const { mock, api } = await startWithOAuth({ sessions: false, tokenLifetime: 2 });
     await signIn(api, 'notes');

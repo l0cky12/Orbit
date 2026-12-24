@@ -80,24 +80,22 @@ const FIRST_REQUEST = {
   }),
 };
 
-async function challengeOf(serverUrl: string, fetchFn: FetchLike) {
-  let resourceMetadataUrl: URL | undefined;
-  let scope: string | undefined;
-  for (const request of [{ headers: { accept: 'text/event-stream' } }, FIRST_REQUEST]) {
-    const response = await fetchFn(serverUrl, request);
-    await response.body?.cancel();
-    if (response.status !== 401) continue;
-    const named = extractWWWAuthenticateParams(response);
-    resourceMetadataUrl ??= named.resourceMetadataUrl;
-    scope ??= named.scope;
-    if (resourceMetadataUrl && scope) break;
-  }
-  return { resourceMetadataUrl, scope };
+async function challengeOf(serverUrl: string, fetchFn: FetchLike, request: RequestInit) {
+  const response = await fetchFn(serverUrl, request);
+  await response.body?.cancel();
+  return response.status === 401 ? extractWWWAuthenticateParams(response) : {};
+}
+
+async function signInHints(serverUrl: string, fetchFn: FetchLike) {
+  const first = await challengeOf(serverUrl, fetchFn, { headers: { accept: 'text/event-stream' } });
+  if (first.resourceMetadataUrl && first.scope) return first;
+  const second = await challengeOf(serverUrl, fetchFn, FIRST_REQUEST).catch(() => ({}) as typeof first);
+  return { resourceMetadataUrl: first.resourceMetadataUrl ?? second.resourceMetadataUrl, scope: first.scope ?? second.scope };
 }
 
 export async function beginLogin(serverUrl: string, saved: OAuth, redirectUrl: string, hide: Hide): Promise<PendingLogin> {
   const fetchFn = fetchFor(serverUrl);
-  const { resourceMetadataUrl, scope: askedScope } = await challengeOf(serverUrl, fetchFn);
+  const { resourceMetadataUrl, scope: askedScope } = await signInHints(serverUrl, fetchFn);
   const scope = saved.scope ?? askedScope;
   const options = { serverUrl, fetchFn, ...(resourceMetadataUrl && { resourceMetadataUrl }), ...(scope && { scope }) };
 
