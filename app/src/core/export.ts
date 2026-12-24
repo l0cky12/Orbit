@@ -117,6 +117,9 @@ export function safeName(name: string): string {
   return [...words.join("-")].slice(0, MAX_NAME).join("").replace(/-$/, "");
 }
 
+/** The desktop app replaces a download of the same name without asking. */
+export const fileTime = (now: Date): string => now.toLocaleString("sv-SE").replace(" ", "-").replaceAll(":", "");
+
 export const CONVERSATION_FORMAT = "orbit-conversation";
 export const WORKSPACE_FORMAT = "orbit-workspace";
 export const EXPORT_VERSION = 1;
@@ -129,12 +132,17 @@ export interface ExportFile {
   readonly text: string;
 }
 
+export function loadedItems({ conversations }: World, botId: string): readonly Item[] | null {
+  const conversation = conversations[botId];
+  if (conversation?.phase !== "ready" || conversation.items[0]?.id === OFFLINE_ID) return null;
+  return conversation.items;
+}
+
 export function exportConversation(world: World, botId: string, format: ExportFormat, now = new Date()): ExportFile | null {
   const bot = world.bots.find(({ id }) => id === botId);
-  const conversation = world.conversations[botId];
-  if (!bot || conversation?.phase !== "ready") return null;
+  const items = loadedItems(world, botId);
+  if (!bot || !items) return null;
   const { id, name } = bot;
-  const { items } = conversation;
   const fileName = `orbit-${safeName(name)}.${format}`;
   if (format === "json") {
     const saved = { format: CONVERSATION_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), bot: { id, name }, items };
@@ -145,22 +153,17 @@ export function exportConversation(world: World, botId: string, format: ExportFo
   return { name: fileName, type: "text/markdown", text: `${parts.join("\n\n")}\n` };
 }
 
-/** Null while the conversation loads, and while a note about agentd stands in for it. */
-export function loadedItems({ conversations }: World, botId: string): readonly Item[] | null {
-  const conversation = conversations[botId];
-  if (conversation?.phase !== "ready" || conversation.items[0]?.id === OFFLINE_ID) return null;
-  return conversation.items;
-}
-
 export function exportWorkspace(world: World, now = new Date()): ExportFile | null {
-  const conversations = world.bots.flatMap(({ id, name }) => {
+  const conversations = [];
+  for (const { id, name } of world.bots) {
     const items = loadedItems(world, id);
-    return items ? [{ bot: { id, name }, items }] : [];
-  });
+    if (!items) return null;
+    conversations.push({ bot: { id, name }, items });
+  }
   if (!conversations.length) return null;
   const saved = { format: WORKSPACE_FORMAT, version: EXPORT_VERSION, exportedAt: now.toISOString(), conversations };
   return {
-    name: `orbit-backup-${saved.exportedAt.slice(0, 10)}.json`,
+    name: `orbit-backup-${fileTime(now)}.json`,
     type: "application/json",
     text: `${JSON.stringify(saved, null, 2)}\n`,
   };

@@ -1,6 +1,5 @@
 import type { ApprovalItem, Item, TimeItem } from "./types";
 
-/** The note that stands in for a conversation when agentd cannot be reached. */
 export const OFFLINE_ID = "offline";
 
 export function plainText(item: Item): string {

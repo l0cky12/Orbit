@@ -1,5 +1,5 @@
 import {
-  approvalStatus, dateLabel, DRAFT_OUTCOMES, loadedItems, progress, QUESTION_OUTCOMES, safeName, type ExportFile,
+  approvalStatus, dateLabel, DRAFT_OUTCOMES, fileTime, loadedItems, progress, QUESTION_OUTCOMES, safeName, type ExportFile,
 } from "../core/export";
 import type { Item, Sender, Step, World } from "../core/types";
 import { escapeHtml } from "../lib/html";
@@ -85,12 +85,10 @@ function itemHtml(item: Item, botName: string, nameOf: (botId: string) => string
   }
 }
 
-/** All conversation text is escaped, so the result is safe to insert as HTML. */
 export const conversationHtml = (items: readonly Item[], botName: string, nameOf: (botId: string) => string): string =>
   items.map((item) => itemHtml(item, botName, nameOf)).join("\n");
 
-/** The page needs its own style and nothing else, so a mistake in the escaping still cannot run or load anything. */
-const POLICY = ["default-src 'none'", "style-src 'unsafe-inline'"].join("; ");
+const POLICY = ["default-src 'none'", "style-src 'unsafe-inline'", "base-uri 'none'", "form-action 'none'"].join("; ");
 
 export function exportHtml(world: World, botId: string, now = new Date()): ExportFile | null {
   const bot = world.bots.find(({ id }) => id === botId);
@@ -100,7 +98,7 @@ export function exportHtml(world: World, botId: string, now = new Date()): Expor
   const name = escapeHtml(bot.name);
   const exported = now.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   return {
-    name: `orbit-${safeName(bot.name)}.html`,
+    name: `orbit-${safeName(bot.name)}-${fileTime(now)}.html`,
     // The app window may open a blob: page with the app's own rights, so this file must not be typed as HTML.
     type: "application/octet-stream",
     text: `<!doctype html>
