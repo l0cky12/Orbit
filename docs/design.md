@@ -142,6 +142,8 @@ The daemon renews an access token one minute before it expires, or when the serv
 The daemon renews at most 20 times in two minutes for one connector. After that, a call that needs a new token returns an error until some of those two minutes have passed.
 A replaced token stays hidden for at least two minutes, which is longer than a call that used it can run.
 A new sign-in does not stop calls that are running. They finish on the old connection. If the server refuses one of them, the daemon returns an error and does not send the call again with the new sign-in.
+An older renewal that ends after a new sign-in changes nothing, even if the service gave the same tokens again.
+To find out where to sign in, the daemon first asks the MCP server with `GET`. If the server does not answer that it needs a sign-in, the daemon sends the first request of a normal connection, because some servers name their sign-in address only there.
 During a sign-in, the daemon checks each redirect before it follows it. It goes only to `https` addresses, or to this computer if the MCP server also runs here.
 When the daemon stops, it waits up to three seconds for a renewal that is running, so that it can save the new token. After that it saves nothing.
 

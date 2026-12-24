@@ -1,5 +1,4 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isDeepStrictEqual } from 'node:util';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { OAUTH_ERRORS } from '@modelcontextprotocol/sdk/server/auth/errors.js';
@@ -94,7 +93,7 @@ export class Connectors {
   readonly #hasOpenCall: (name: string) => boolean;
   readonly #live = new Map<string, Live>();
   readonly #logins = new Map<string, Login>();
-  readonly #renewals = new Map<string, { auth: OAuth; done: Promise<void> }>();
+  readonly #renewals = new Map<string, { done: Promise<void> }>();
   readonly #renewedAt = new Map<string, number[]>();
   #origin = '';
 
@@ -133,6 +132,7 @@ export class Connectors {
     const connector = { ...(preset !== undefined && { preset }), enabled: true, safeTools: [], server };
     this.#hide(name, secretsOf(connector));
     this.#store.put(name, connector);
+    this.#renewals.delete(name);
     this.#logins.delete(name);
     this.#connect(name);
     return this.view(name);
@@ -156,6 +156,7 @@ export class Connectors {
   remove(name: string): boolean {
     if (!this.#store.get(name)) return false;
     this.#store.remove(name);
+    this.#renewals.delete(name);
     this.#disconnect(name);
     return true;
   }
@@ -195,6 +196,7 @@ export class Connectors {
       const grant = await pending.finish(code);
       if (this.#logins.get(name) !== login) throw new Error(LOGIN_REPLACED);
       this.#saveGrant(name, grant);
+      this.#renewals.delete(name);
       this.#logins.delete(name);
     } catch (error) {
       login.error = this.#text(error);
@@ -356,13 +358,10 @@ export class Connectors {
 
   async #renew(name: string, auth: OAuth): Promise<void> {
     const running = this.#renewals.get(name);
-    if (running && isDeepStrictEqual(running.auth, auth)) return running.done;
+    if (running) return running.done;
     if (!this.#mayRenew(name)) throw new Error('the connector needed too many new tokens; try again in a few minutes');
     this.#renewedAt.set(name, [...this.#recentRenewals(name), performance.now()]);
-    const isSaved = () => {
-      const server = this.#store.get(name)?.server;
-      return server?.type === 'http' && isDeepStrictEqual(server.auth, auth);
-    };
+    const isWanted = () => this.#renewals.get(name) === renewal;
     const savedSecrets = () => {
       const connector = this.#store.get(name);
       return connector ? secretsOf(connector) : [];
@@ -370,17 +369,17 @@ export class Connectors {
     const done = refreshGrant(this.#oauthServer(name).url, auth, (secrets) => this.#hide(name, [...secrets, ...savedSecrets()]))
       .then(
         (grant) => {
-          if (isSaved()) this.#saveGrant(name, grant);
+          if (isWanted()) this.#saveGrant(name, grant);
         },
         (error: unknown) => {
-          if (error instanceof SignInNeeded && isSaved()) this.#saveGrant(name, { client: auth.client });
+          if (error instanceof SignInNeeded && isWanted()) this.#saveGrant(name, { client: auth.client });
           throw error;
         },
       )
       .finally(() => {
-        if (this.#renewals.get(name) === renewal) this.#renewals.delete(name);
+        if (isWanted()) this.#renewals.delete(name);
       });
-    const renewal = { auth, done };
+    const renewal = { done };
     this.#renewals.set(name, renewal);
     return done;
   }

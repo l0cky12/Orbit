@@ -535,8 +535,9 @@ describe.concurrent('signing in with OAuth', () => {
     expect(await session.results()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
   });
 
-  it('keeps a new sign-in when an older renewal is refused after it', async ({ expect }) => {
+  it.for([false, true])('keeps a new sign-in when an older renewal is refused after it (same credentials again: %s)', async (repeatsCredentials, { expect }) => {
     const { mock, api, home } = await startWithOAuth();
+    mock.repeatsCredentials = repeatsCredentials;
     await signIn(api, 'notes');
     const session = await Session.create(api);
     const waiting = await session.send(call('mcp__notes__write_note', {}));
@@ -604,6 +605,14 @@ describe.concurrent('signing in with OAuth', () => {
     await Promise.all([write.settled(), read.settled()]);
     expect(await read.results()).toEqual([{ status: 'error', output: expect.stringContaining('now needs approval') }]);
     expect((await settled(api, 'notes')).tools).toContainEqual(expect.objectContaining({ name: 'read_note', readOnly: true, safe: true }));
+  });
+
+  it('reads the sign-in address from a server that names it only when it refuses a POST', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth();
+    Object.assign(mock, { challengesGet: false, resourcePath: '/elsewhere' });
+    expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected' });
+    expect(mock.visited).toContain('/elsewhere');
+    expect(mock.authorizeRequests[0]?.searchParams.get('scope')).toBe('notes');
   });
 
   it('follows a redirect of the sign-in only to an address that it may use', async ({ expect }) => {

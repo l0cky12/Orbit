@@ -41,6 +41,9 @@ export class MockHttpMcp {
   refusalGate: Promise<void> = Promise.resolve();
   refusals = 0;
   tokenPath = '/token';
+  resourcePath = '/.well-known/oauth-protected-resource/mcp';
+  challengesGet = true;
+  repeatsCredentials = false;
   describesSignIn = true;
   tokenEcho = false;
   tokenPadding = '';
@@ -104,11 +107,11 @@ export class MockHttpMcp {
     if (url.pathname === '/mcp') return this.#mcp(incoming, text);
     if (url.pathname === '/moved') return { status: 307, headers: { location: `/mcp?key=${STRAY_TOKEN}` } };
     if (this.wanted !== 'oauth') return { status: 404 };
-    if (['/.well-known/oauth-protected-resource/mcp', '/described'].includes(url.pathname)) return { status: 200, body: { resource: this.url, authorization_servers: [url.origin] } };
+    if ([this.resourcePath, '/described'].includes(url.pathname)) return { status: 200, body: { resource: this.url, authorization_servers: [url.origin] } };
     if (url.pathname === '/.well-known/oauth-authorization-server' && this.describesSignIn) return { status: 200, body: this.#metadata(url.origin) };
     if (url.pathname === '/register' && (!this.client || this.registrations > 0)) {
       this.registrations++;
-      this.client = { id: 'mock-client', secret: secret('client') };
+      if (!this.client || !this.repeatsCredentials) this.client = { id: 'mock-client', secret: secret('client') };
       return { status: 201, body: { ...(JSON.parse(text) as object), client_id: this.client.id, client_secret: this.client.secret, token_endpoint_auth_method: 'client_secret_post' } };
     }
     if (url.pathname === '/authorize') return this.#authorize(url);
@@ -161,12 +164,11 @@ export class MockHttpMcp {
       const matches = grant?.challenge === s256(form.get('code_verifier') ?? '') && grant.redirect === form.get('redirect_uri');
       if (!matches) return { status: 400, body: { error: 'invalid_grant', error_description: `${form.get('code')} is not valid` } };
     }
-    const access = secret('access') + this.tokenPadding;
-    const refresh = secret('refresh');
+    const [access, refresh] = this.repeatsCredentials ? ['mock-access-same', 'mock-refresh-same'] : [secret('access') + this.tokenPadding, secret('refresh')];
     this.issued.push(access, refresh);
     const usesOldToken = form.get('grant_type') === 'refresh_token' && form.get('refresh_token') !== this.#refreshToken;
     if (!usesOldToken) [this.#accessToken, this.#refreshToken] = [access, refresh];
-    return { status: 200, body: { access_token: access, ...(this.givesRefreshTokens && { refresh_token: refresh }), token_type: 'Bearer', expires_in: this.tokenLifetime } };
+    return { status: 200, body: { access_token: access, ...(this.givesRefreshTokens && { refresh_token: refresh }), token_type: 'Bearer', ...(!this.repeatsCredentials && { expires_in: this.tokenLifetime }) } };
   }
 
   #isAllowed({ headers }: IncomingMessage): boolean {
@@ -177,11 +179,12 @@ export class MockHttpMcp {
 
   async #mcp(incoming: IncomingMessage, text: string): Promise<Answer | null> {
     if (!this.#isAllowed(incoming)) {
+      if (incoming.method === 'GET' && !this.challengesGet) return { status: 405 };
       if (incoming.headers.authorization !== undefined) {
         this.refusals++;
         await this.refusalGate;
       }
-      const metadata = new URL('/.well-known/oauth-protected-resource/mcp', this.url).href;
+      const metadata = new URL(this.resourcePath, this.url).href;
       return { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${metadata}", scope="notes"` }, body: { error: 'not signed in' } };
     }
     if (incoming.method !== 'POST') return { status: 405 };

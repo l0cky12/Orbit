@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { auth, extractWWWAuthenticateParams, refreshAuthorization, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import { InvalidClientError, InvalidGrantError, OAuthError, UnauthorizedClientError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js';
 import { guarded } from './fetch.js';
 import { grantSecrets, isLoopback, isPrivateUrl, type Grant, type OAuth } from './store.js';
 
@@ -68,10 +69,24 @@ export async function refreshGrant(serverUrl: string, { client, tokens, discover
   }
 }
 
+const FIRST_REQUEST = {
+  method: 'POST',
+  headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+  body: JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'agentd', version: '0.1.0' } },
+  }),
+};
+
 async function challengeOf(serverUrl: string, fetchFn: FetchLike) {
-  const response = await fetchFn(serverUrl, { headers: { accept: 'text/event-stream' } });
-  await response.body?.cancel();
-  return response.status === 401 ? extractWWWAuthenticateParams(response) : {};
+  for (const request of [{ headers: { accept: 'text/event-stream' } }, FIRST_REQUEST]) {
+    const response = await fetchFn(serverUrl, request);
+    await response.body?.cancel();
+    if (response.status === 401) return extractWWWAuthenticateParams(response);
+  }
+  return {};
 }
 
 export async function beginLogin(serverUrl: string, saved: OAuth, redirectUrl: string, hide: Hide): Promise<PendingLogin> {
