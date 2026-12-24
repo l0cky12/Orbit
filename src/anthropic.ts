@@ -46,7 +46,7 @@ export class AnthropicProvider implements Provider {
   readonly #effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
   constructor(options: { model: string; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; baseURL?: string | undefined }, key?: FoundKey) {
-    this.#client = new Anthropic({ logLevel: 'off', ...(options.baseURL !== undefined && { baseURL: options.baseURL }), ...(key?.source === 'secrets.json' && { apiKey: key.value }) });
+    this.#client = new Anthropic({ logLevel: 'off', fetchOptions: { redirect: 'manual' }, ...(options.baseURL !== undefined && { baseURL: options.baseURL }), ...(key?.source === 'secrets.json' && { apiKey: key.value }) });
     this.#keyName = key?.name;
     this.#model = options.model;
     this.#effort = options.effort;
