@@ -1169,6 +1169,54 @@ async function openProviders(t) {
   await t.until(`document.querySelector('.providers[aria-busy="false"] [data-cli]')`);
 }
 
+const skillNames = (t) => t.evaluate(`[...document.querySelectorAll(".skills [data-skill]")].map((el) => el.dataset.skill)`);
+async function openSkills(t) {
+  await t.evaluate(`void Orbit.openSettings("skills")`);
+  await t.until(`document.querySelector('.skills[aria-busy="false"] [data-skill]')`);
+}
+async function fillSkill(t, fields) {
+  for (const [name, value] of Object.entries(fields)) {
+    await t.evaluate(`document.querySelector('.skill-editor [name="${name}"]').select()`);
+    await t.type(value);
+  }
+}
+const saveSkill = (t) => t.click(".skill-editor footer .is-solid");
+
+check("Settings creates, edits and deletes a skill", async (t) => {
+  await openSkills(t);
+  await t.act("new-skill");
+  await t.until(`document.activeElement.matches('.skill-editor [name="name"]')`);
+  await fillSkill(t, { name: "Trip plan", description: "Use for travel.", instructions: "Ask for the dates." });
+  equal(await t.evaluate(`document.querySelector('.skill-editor [name="folder"]').value`), "trip-plan", "the suggested folder");
+  await saveSkill(t);
+  await t.see(".skills", "Use for travel.");
+  equal(await skillNames(t), ["meeting-notes", "trip-plan", "weekly-report"], "skills after the create");
+
+  await press(t, '[data-skill="trip-plan"]');
+  await t.until(`document.querySelector('.skill-editor [name="instructions"]')?.value === "Ask for the dates."`);
+  await fillSkill(t, { name: "Travel plan" });
+  await saveSkill(t);
+  await t.see(".skills", "Travel plan");
+  equal(await skillNames(t), ["meeting-notes", "trip-plan", "weekly-report"], "skills after the edit");
+
+  await press(t, '[data-skill="trip-plan"]');
+  await press(t, ".skill-editor .is-danger");
+  await t.see(".dialog-small", "Delete Travel plan?");
+  await t.click(".dialog-small .is-danger");
+  await t.until(`document.querySelector(".skills") && !document.querySelector('[data-skill="trip-plan"]')`);
+  equal(await skillNames(t), ["meeting-notes", "weekly-report"], "skills after the delete");
+});
+
+check("a new skill never replaces one with the same folder", async (t) => {
+  await openSkills(t);
+  await t.act("new-skill");
+  await t.until(`document.querySelector(".skill-editor")`);
+  await fillSkill(t, { name: "Weekly report", description: "Another one.", instructions: "Replace it." });
+  await saveSkill(t);
+  await t.see('.skill-editor [role="alert"]', "already exists");
+  equal(await t.evaluate(`document.querySelector('.skill-editor [name="instructions"]').value`), "Replace it.", "the typed text");
+});
+
 check("the model picker opens above the composer, takes the focus and closes with Escape", async (t) => {
   await openPicker(t);
   await t.until(`document.activeElement.matches(".picker-search input")`);
@@ -1577,6 +1625,70 @@ check("the browser preview shows the setup wizard only when the address asks for
   await t.gone(WIZARD);
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
 });
+
+const POINT = { query: "theme=dark&point=screen" };
+const askAboutScreen = async (t) => {
+  await t.type("Where do I export?");
+  await t.key("Enter");
+  await t.see(".pac-status", "Looking at your screen");
+  await t.see(".pac-answer", "Press Export");
+};
+
+check("a question about the screen is answered with drawings on it", async (t) => {
+  await askAboutScreen(t);
+  const kinds = await t.evaluate(`[...new Set([...document.querySelectorAll(".pac-annotations [data-kind]")].map((el) => el.dataset.kind))].sort()`);
+  equal(kinds, ["arrow", "box", "card", "circle", "freehand", "model3d", "pointer"], "the drawings");
+  for (const [width, height] of [[1920, 1080], [1000, 900], [1366, 768]]) {
+    await t.resize(width, height, 1.5);
+    await t.settle();
+    const [x, y] = await t.evaluate(`(() => {
+      const screen = document.querySelector(".pac-screen").getBoundingClientRect();
+      const tip = document.querySelector(".pac-pointer").getBoundingClientRect();
+      return [(tip.x - screen.x) / screen.width, (tip.y - screen.y) / screen.height].map((part) => Math.round(part * 100) / 100);
+    })()`);
+    equal([x, y], [0.84, 0.19], `where the pointer is at ${width} by ${height}`);
+  }
+}, POINT);
+check("Clear removes the drawings and keeps the screen", async (t) => {
+  await askAboutScreen(t);
+  await t.mark(`[...document.querySelectorAll(".pac-pill footer button")].find((el) => el.innerText === "Clear")`);
+  await t.until(`!document.querySelector(".pac-annotations, .pac-answer")`);
+  equal(await t.evaluate(`[document.querySelectorAll(".pac-screen canvas").length, document.activeElement.tagName]`), [1, "INPUT"], "the screen and the focus");
+}, POINT);
+check("Escape dismisses Point & Chat at once, also while it answers", async (t) => {
+  await t.type("Where do I export?");
+  await t.key("Enter");
+  await t.key("Escape");
+  await t.until(`!document.querySelector(".pac") && document.querySelector("#composer-input")`);
+}, POINT);
+check("a 3D model turns with the mouse and the arrow keys", async (t) => {
+  await askAboutScreen(t);
+  await t.wait(1500);
+  const model = `document.querySelector(".pac-model")`;
+  const seen = () => t.evaluate(`${model}.toDataURL()`);
+  const still = await seen();
+  equal((await seen()) === still, true, "the model rests");
+  const [x, y] = await t.evaluate(`(() => { const box = ${model}.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; })()`);
+  await t.mouse("mouseMoved", x, y);
+  await t.mouse("mousePressed", x, y, "left");
+  await t.mouse("mouseMoved", x + 40, y, "left");
+  await t.mouse("mouseReleased", x + 40, y, "left");
+  await t.settle();
+  const dragged = await seen();
+  equal(dragged === still, false, "the model stayed as it was after a drag");
+  await t.evaluate(`${model}.focus()`);
+  await t.key("ArrowLeft");
+  equal((await seen()) === dragged, false, "the model stayed as it was after a key");
+}, POINT);
+check("Point & Chat asks for typing when there is no voice input", async (t) => {
+  await t.call("Page.addScriptToEvaluateOnNewDocument", { source: "window.SpeechRecognition = window.webkitSpeechRecognition = undefined" });
+  await t.open(t.url);
+  await t.click('[aria-label="Hold to talk"]');
+  await t.see(".pac-status", "Voice is not available here. Type your question.");
+  await t.click('[aria-label="Question about your screen"]');
+  await askAboutScreen(t);
+  await t.gone(".pac-status");
+}, POINT);
 
 await run(process.argv.slice(2));
 server.close();

@@ -16,8 +16,9 @@ import { Memory } from "./memory";
 import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, ToggleRow, type Choice } from "./setting-rows";
 import { openShare } from "./share";
+import { Skills } from "./skills";
 
-export type SettingsPage = "general" | "providers" | "account" | "usage" | "bots" | "memory" | "connectors" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -155,6 +156,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },
+  { id: "skills", label: "Skills", icon: "page", Content: Skills },
   { id: "connectors", label: "Connectors", icon: "globe", Content: ConnectorsPage },
   { id: "permissions", label: "Permissions", icon: "shield", Content: Permissions },
   { id: "vault", label: "Vault", icon: "vault", Content: Vault },

@@ -321,7 +321,7 @@ it('stops at once while an MCP server keeps it waiting for a tool list', async (
   const { daemon, api } = await startInProcess(home);
   const session = await Session.create(api);
   await session.post('hello');
-  await until('the server to be asked for its tools', () => home.read('asked') !== null);
+  await until('the server to be asked for its tools', () => home.read('../mcp/asked') !== null);
   const started = Date.now();
   await daemon.stop();
   expect(Date.now() - started).toBeLessThan(10_000);

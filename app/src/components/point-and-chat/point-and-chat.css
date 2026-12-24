@@ -1,0 +1,72 @@
+.pac { position: fixed; inset: 0; overflow: hidden; background: #000000; font-family: var(--font-ui); font-size: var(--ui-size); }
+.pac::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; animation: pac-appear var(--time-pane) var(--ease-out); }
+.pac [data-ink] { --ink: var(--accent); }
+.pac [data-ink="red"] { --ink: var(--bot-red); }
+.pac [data-ink="orange"] { --ink: var(--bot-orange); }
+.pac [data-ink="amber"] { --ink: var(--bot-amber); }
+.pac [data-ink="green"] { --ink: var(--bot-green); }
+.pac [data-ink="teal"] { --ink: var(--bot-teal); }
+.pac [data-ink="blue"] { --ink: var(--bot-blue); }
+.pac [data-ink="purple"] { --ink: var(--bot-purple); }
+.pac [data-ink="pink"] { --ink: var(--bot-pink); }
+
+.pac-screen { position: absolute; }
+.pac-screen canvas { display: block; width: 100%; height: 100%; }
+
+.pac-pill { position: absolute; left: 50%; z-index: 3; box-sizing: border-box; width: min(580px, calc(100% - 32px)); translate: -50% 0; border: 1px solid var(--menu-border); border-radius: 28px; background: var(--menu); box-shadow: var(--shadow-menu); color: var(--text); animation: pac-drop var(--time-message) var(--ease-out); }
+.pac-pill[data-dock="top"] { top: 16px; }
+.pac-pill[data-dock="bottom"] { bottom: 16px; animation-name: pac-rise; }
+.pac-pill form { display: flex; align-items: center; gap: 2px; height: 54px; padding: 0 9px 0 18px; }
+.pac-pill form > .icon { flex: none; margin-right: 10px; color: var(--accent); }
+.pac-pill input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; font-size: 16px; }
+.pac-pill input::placeholder { color: var(--text-faint); }
+.pac-button { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--text-soft); transition: background var(--time-hover), color var(--time-hover), scale var(--time-press); }
+.pac-button:hover:not(:disabled) { background: var(--menu-hover); color: var(--text); }
+.pac-button:active:not(:disabled) { scale: 0.94; }
+.pac-button:disabled { opacity: 0.4; }
+.pac-button[aria-pressed="true"] { color: var(--accent); }
+.pac-button.is-listening, .pac-button.is-listening:hover { background: var(--record); color: #ffffff; }
+.pac-send, .pac-send:hover:not(:disabled) { background: var(--accent-fill); color: #ffffff; }
+.pac-reply { max-height: 30vh; overflow-y: auto; }
+.pac-reply p { margin: 0; padding: 0 22px 12px; line-height: 22px; }
+.pac-answer { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.pac-reply .pac-status { color: var(--text-soft); font-size: var(--label-size); }
+.pac-trouble { color: var(--danger); overflow-wrap: anywhere; user-select: text; }
+.pac-pill footer { display: flex; gap: 4px; padding: 0 12px 10px; }
+.pac-pill footer button { height: 28px; padding: 0 10px; border-radius: 14px; color: var(--text-soft); font-size: var(--label-size); font-weight: var(--weight-medium); }
+.pac-pill footer button:hover { background: var(--menu-hover); color: var(--text); }
+
+.pac-annotations > svg { position: absolute; inset: 0; pointer-events: none; }
+.pac-annotations path, .pac-annotations circle { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pac-halo, .pac-line { stroke-dasharray: 1.02 1.02; animation: pac-draw 420ms var(--ease-in-out) var(--wait) backwards; }
+.pac-annotations .pac-halo { stroke: rgba(0, 0, 0, 0.45); stroke-width: 7; }
+.pac-annotations .pac-line { stroke: var(--ink); stroke-width: 3.5; }
+.pac-head { animation-delay: calc(var(--wait) + 340ms); animation-duration: 160ms; }
+.pac-annotations .pac-wash { fill: var(--ink); opacity: 0.14; animation: pac-appear var(--time-pane) var(--wait) backwards; }
+.pac-annotations .pac-leader { stroke: var(--ink); stroke-width: 2; }
+.pac-annotations .pac-dot { fill: var(--ink); stroke: #ffffff; stroke-width: 2; }
+.pac-leader, .pac-dot { animation: pac-appear var(--time-message) var(--ease-out) var(--wait) backwards; }
+
+.pac-label, .pac-card { position: absolute; box-sizing: border-box; animation: pac-arrive var(--time-message) var(--ease-out) calc(var(--wait) + 120ms) backwards; }
+.pac-label { width: max-content; padding: 5px 12px; border-radius: 14px; background: color-mix(in srgb, var(--ink) 62%, #000000); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); color: #ffffff; font-size: var(--label-size); font-weight: var(--weight-strong); line-height: 18px; pointer-events: none; }
+.pac-card { padding: 13px 15px; border: 1px solid var(--menu-border); border-radius: var(--menu-radius); background: var(--menu); box-shadow: var(--shadow-menu); color: var(--text); }
+.pac-card:hover, .pac-card:focus-within { z-index: 1; }
+.pac-card h2 { margin: 0; font-size: var(--ui-size); font-weight: var(--weight-strong); line-height: 20px; overflow-wrap: anywhere; }
+.pac-card p { margin: 3px 0 0; color: var(--text-soft); font-size: var(--label-size); line-height: 19px; overflow-wrap: anywhere; white-space: pre-line; }
+.pac-step { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-right: 8px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 72%, #000000); color: #ffffff; font-size: var(--small-size); }
+.pac-model { display: block; margin: 0 -10px; border-radius: 10px; cursor: grab; touch-action: none; }
+.pac-model:active { cursor: grabbing; }
+
+.pac-pointer { position: absolute; width: 0; height: 0; pointer-events: none; }
+.pac-pointer svg { position: absolute; top: 0; left: 0; width: 34px; height: 34px; overflow: visible; filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45)); transform-origin: 0 0; animation: pac-point 700ms var(--ease-out) var(--wait) backwards, pac-press 1.8s var(--ease-in-out) calc(var(--wait) + 700ms) 3; }
+.pac-pointer path { fill: var(--ink); stroke: #ffffff; stroke-width: 1.6; }
+.pac-pointer i { position: absolute; top: -20px; left: -20px; box-sizing: border-box; width: 40px; height: 40px; border: 3px solid var(--ink); border-radius: 50%; opacity: 0; animation: pac-ripple 1.8s var(--ease-out) calc(var(--wait) + 700ms) 3; }
+
+@keyframes pac-appear { from { opacity: 0; } }
+@keyframes pac-drop { from { opacity: 0; transform: translateY(-14px); } }
+@keyframes pac-rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes pac-arrive { from { opacity: 0; transform: translateY(6px); } }
+@keyframes pac-draw { from { stroke-dashoffset: 1.02; opacity: 0; } 10% { opacity: 1; } to { stroke-dashoffset: 0; } }
+@keyframes pac-point { from { opacity: 0; transform: translate(90px, 70px); } }
+@keyframes pac-press { 0%, 40%, 100% { scale: 1; } 20% { scale: 0.82; } }
+@keyframes pac-ripple { 0%, 18% { opacity: 0; scale: 0.3; } 30% { opacity: 1; } 75%, 100% { opacity: 0; scale: 1.3; } }

@@ -11,7 +11,9 @@ const stay = () => setInterval(() => {}, 1_000);
 function finishTurn(reply, prompt, instructionsFile) {
   const journal = join(directory, `${program}.jsonl`);
   const earlier = prompt.split('\n').filter((line) => line.startsWith('{"role":"tool"')).length;
-  appendFileSync(journal, `${JSON.stringify({ args, env: process.env, prompt, instructions: readFileSync(instructionsFile, 'utf8') })}\n`);
+  const picture = args.find((arg) => arg.startsWith('--image='))?.slice('--image='.length);
+  const image = picture && readFileSync(picture, 'base64');
+  appendFileSync(journal, `${JSON.stringify({ args, env: process.env, prompt, image, instructions: readFileSync(instructionsFile, 'utf8') })}\n`);
   const next = reply[Math.min(earlier, reply.length - 1)];
   if (next.hang) return stay();
   if (next.crash) return process.kill(process.pid, 'SIGSEGV');

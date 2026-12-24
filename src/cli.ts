@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { ApiClient } from './client.js';
 import { defaultHome } from './config.js';
@@ -8,6 +9,8 @@ import type { DecideResult, PendingApproval, SessionView } from './engine.js';
 import type { AgentEvent } from './events.js';
 import { errorMessage } from './logger.js';
 import type { Memory } from './memory.js';
+import { composeSkill, parseSkill } from './skills/skill-file.js';
+import { renderSkills, type Skill, type SkillList } from './skills/skills.js';
 
 const USAGE = `Usage: agentctl <command>
 
@@ -23,6 +26,8 @@ const USAGE = `Usage: agentctl <command>
   memory list | memory search <text>   either takes [--category <name>] [--subject <name>]
   memory add <fact> [--category <name>] [--subject <name>]
   memory remove <id>
+  skill list | skill show <slug> | skill remove <slug>
+  skill save <slug> <file>             save a SKILL.md file as a skill, or replace the skill
 
 A memory category is user_profile, world, behavior or workstream.
 Set AGENTD_HOME to use a daemon home other than ~/.agentd.
@@ -61,6 +66,8 @@ function describe(event: AgentEvent): string | null {
   }
 }
 
+const COMMAND_GROUPS = new Set(['cron', 'memory', 'skill']);
+const skillPath = (slug: string) => `/v1/skills/${encodeURIComponent(slug)}`;
 const sessionPath = (sessionId: string) => `/v1/sessions/${encodeURIComponent(sessionId)}`;
 const getSession = (api: ApiClient, sessionId: string) => api.call<SessionView>('GET', sessionPath(sessionId));
 
@@ -99,7 +106,7 @@ async function run(api: ApiClient, positionals: string[], { timezone, category, 
     return value;
   };
   const about = { ...(category === undefined ? {} : { category }), ...(subject === undefined ? {} : { subject }) };
-  switch (command === 'cron' || command === 'memory' ? `${command} ${first ?? ''}` : command) {
+  switch (command !== undefined && COMMAND_GROUPS.has(command) ? `${command} ${first ?? ''}` : command) {
     case 'new':
       return print((await api.call<SessionView>('POST', '/v1/sessions', { title: first ?? '' })).id);
     case 'send': {
@@ -146,6 +153,23 @@ async function run(api: ApiClient, positionals: string[], { timezone, category, 
       return print(describeMemory(await api.call<Memory>('POST', '/v1/memories', { text: need(second), ...about })));
     case 'memory remove':
       await api.call('DELETE', `/v1/memories/${encodeURIComponent(need(second))}`);
+      return;
+    case 'skill list':
+      return print(renderSkills(await api.call<SkillList>('GET', '/v1/skills')));
+    case 'skill show': {
+      const { name, description, instructions, files } = await api.call<Skill>('GET', skillPath(need(second)));
+      print(composeSkill({ name, description, instructions }).trimEnd());
+      if (files.length > 0) process.stderr.write(`Helper files: ${visible(files.join(', '))}\n`);
+      return;
+    }
+    case 'skill save': {
+      const path = skillPath(need(second));
+      const { name, description, instructions } = parseSkill(readFileSync(need(third), 'utf8'));
+      await api.call('PUT', path, { name, description, instructions });
+      return;
+    }
+    case 'skill remove':
+      await api.call('DELETE', skillPath(need(second)));
       return;
     default:
       throw new Error(USAGE);

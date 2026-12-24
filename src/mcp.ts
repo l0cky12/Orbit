@@ -1,14 +1,16 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { delimiter, dirname, isAbsolute } from 'node:path';
 import type { Readable } from 'node:stream';
 import { runInNewContext } from 'node:vm';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { ListToolsResultSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { z } from 'zod';
-import type { Config, McpServerConfig } from './config.js';
+import { isInside, mcpFolder, type Config, type McpServerConfig } from './config.js';
 import { errorMessage, type Logger } from './logger.js';
 import { renderText } from './output.js';
 import { ownerEnv } from './process.js';
@@ -47,6 +49,19 @@ export type McpServer = {
   listed?(tools: ListedTool[]): void;
   failed?(error: unknown): void;
 };
+
+function leadsInto(root: string, path: string): boolean {
+  if (existsSync(path) && isInside(root, realpathSync(path))) return true;
+  const parent = dirname(path);
+  return parent !== path && leadsInto(root, parent);
+}
+
+/** An MCP server runs outside the sandbox, so its PATH must not name a folder that a sandboxed command can write to. */
+export function serverEnv(workspace: string): Record<string, string> {
+  const { PATH = '', ...inherited } = getDefaultEnvironment();
+  const folders = PATH.split(delimiter).filter((folder) => isAbsolute(folder) && !leadsInto(workspace, folder));
+  return { ...inherited, PATH: folders.join(delimiter) || '/usr/bin:/bin' };
+}
 
 type Entry = { name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection>; permits: Set<Permit> };
 
@@ -194,14 +209,13 @@ export class McpServers {
       timeoutMs: server.timeoutMs,
       connectTimeoutMs: server.timeoutMs,
       isSafe: (tool) => server.safeTools.includes(tool),
-      open: () =>
-        new StdioClientTransport({
-          command: server.command,
-          args: server.args,
-          env: { ...this.#secrets.inject(server.env), ...ownerEnv(this.#config.home, `mcp:${name}`) },
-          cwd: this.#config.workspace,
-          stderr: 'pipe',
-        }),
+      open: () => {
+        const { home, workspace } = this.#config;
+        const cwd = mcpFolder(home);
+        mkdirSync(cwd, { recursive: true, mode: 0o700 });
+        const env = { ...serverEnv(workspace), ...this.#secrets.inject(server.env), ...ownerEnv(home, `mcp:${name}`) };
+        return new StdioClientTransport({ command: server.command, args: server.args, env, cwd, stderr: 'pipe' });
+      },
     };
   }
 

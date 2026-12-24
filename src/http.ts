@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -12,12 +12,18 @@ import { Category, FactText, Subject } from './facts.js';
 import { errorMessage, type Logger } from './logger.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import { MemoryRefused, type MemoryStore } from './memory.js';
+import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
+import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
+import type { SkillStore } from './skills/skills.js';
 
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
 const HEARTBEAT_MS = 15_000;
+const IDENTITY_REQUEST = /^\/identity\?nonce=([0-9a-f]{64})$/;
+/* A client sends its token on the connection that passed the identity check. Work that blocks the daemon for the 5 s default would close that connection first. */
+const KEEP_ALIVE_MS = 60_000;
 
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
@@ -59,25 +65,26 @@ export type ApiDeps = {
   cron: CronScheduler;
   routines: Routines;
   memory: MemoryStore;
+  skills: SkillStore;
   connectors: Connectors;
   token: string;
   logger: Logger;
 };
 type Reply = { status: number; body: unknown };
-type Request = { params: Record<string, string>; url: URL; body: <T extends z.ZodType>(schema: T) => Promise<z.infer<T>> };
+type Request = { params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
 type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
 const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const param = (request: Request, name: string) => request.params[name] ?? '';
 
-async function readBody(incoming: IncomingMessage): Promise<unknown> {
+async function readBody(incoming: IncomingMessage, maxBytes: number): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of incoming as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'the request body is too large');
-    chunks.push(chunk);
+    if (size <= maxBytes) chunks.push(chunk);
   }
+  if (size > maxBytes) throw new HttpError(413, 'the request body is too large');
   if (size === 0) return {};
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -107,11 +114,12 @@ const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, connectors }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, skills, connectors }: ApiDeps): Route[] {
   const { logins } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
   const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection });
+  const AskAboutScreen = ScreenQuestion.extend({ selection });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
@@ -270,6 +278,18 @@ function routes({ engine, providers, log, cron, routines, memory, connectors }: 
       },
     ],
     ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
+    [
+      'POST',
+      '/v1/point-and-chat',
+      async (request) => {
+        const { selection: chosen, ...asked } = await request.body(AskAboutScreen, MAX_QUESTION_BYTES);
+        try {
+          return ok(await askAboutScreen(providers.resolve(chosen ?? null), asked, request.signal));
+        } catch (error) {
+          throw new HttpError(502, errorMessage(error));
+        }
+      },
+    ],
     ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams))) })],
     [
       'POST',
@@ -280,6 +300,18 @@ function routes({ engine, providers, log, cron, routines, memory, connectors }: 
       },
     ],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
+    ['GET', '/v1/skills', async () => ok(await skills.list())],
+    [
+      'POST',
+      '/v1/skills',
+      async (request) => {
+        const { slug, ...text } = await request.body(SkillDraft);
+        return ok(await skills.save(slug, text, { mustBeNew: true }), 201);
+      },
+    ],
+    ['GET', '/v1/skills/:slug', async (request) => ok((await skills.load(param(request, 'slug'))).skill)],
+    ['PUT', '/v1/skills/:slug', async (request) => ok(await skills.save(param(request, 'slug'), await request.body(SkillText)))],
+    ['DELETE', '/v1/skills/:slug', async (request) => removed(await skills.remove(param(request, 'slug')), 'skill')],
   ];
 }
 
@@ -330,11 +362,21 @@ function hasToken(incoming: IncomingMessage, token: string): boolean {
   return given.length === wanted.length && timingSafeEqual(given, wanted);
 }
 
+/* The protocol is in src/client.ts. The port must come from the socket: a program on another port chooses the Host header it passes on. */
+function identityProof(incoming: IncomingMessage, token: string): string | null {
+  const nonce = incoming.method === 'GET' ? IDENTITY_REQUEST.exec(incoming.url ?? '')?.[1] : undefined;
+  if (nonce === undefined) return null;
+  return createHmac('sha256', token).update(`${nonce}:${incoming.socket.localPort}`).digest('hex');
+}
+
+const SKILL_STATUS: Record<SkillError['kind'], number> = { invalid: 400, missing: 404, exists: 409 };
+
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
   if (error instanceof InvalidSchedule || error instanceof MemoryRefused) return new HttpError(400, error.message);
+  if (error instanceof SkillError) return new HttpError(SKILL_STATUS[error.kind], error.message);
   if (error instanceof URIError) return new HttpError(400, 'the path is not valid');
   return null;
 }
@@ -357,6 +399,12 @@ export function createApi(deps: ApiDeps): Server {
   const table = routes(deps);
 
   async function handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
+    const proof = identityProof(incoming, deps.token);
+    if (proof !== null) {
+      response.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+      response.end(proof);
+      return;
+    }
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors, url.searchParams, response);
     if (!isLocal(incoming) || !hasToken(incoming, deps.token)) throw new HttpError(401, 'send the token from the daemon home as a Bearer token');
@@ -370,13 +418,16 @@ export function createApi(deps: ApiDeps): Server {
     for (const [method, path, run] of table) {
       const params = method === incoming.method ? matchPath(path, url.pathname) : null;
       if (!params) continue;
-      const reply = await run({ params, url, body: async (schema) => schema.parse(await readBody(incoming)) });
+      const gone = new AbortController();
+      response.on('close', () => gone.abort());
+      const body: Request['body'] = async (schema, maxBytes = MAX_BODY_BYTES) => schema.parse(await readBody(incoming, maxBytes));
+      const reply = await run({ params, url, signal: gone.signal, body });
       return send(response, reply);
     }
     throw new HttpError(404, 'there is no such endpoint');
   }
 
-  return createServer((incoming, response) => {
+  const server = createServer((incoming, response) => {
     handle(incoming, response).catch((error: unknown) => {
       const known = toHttpError(error);
       if (!known) deps.logger.error('request failed', { method: incoming.method, path: incoming.url, error: errorMessage(error) });
@@ -384,6 +435,8 @@ export function createApi(deps: ApiDeps): Server {
       else send(response, { status: known?.status ?? 500, body: { error: known?.message ?? 'internal error' } });
     });
   });
+  server.keepAliveTimeout = KEEP_ALIVE_MS;
+  return server;
 }
 
 function send(response: ServerResponse, { status, body }: Reply): void {

@@ -25,3 +25,11 @@ test("an approval card opens with the whole input in view", () => {
   assert.match(command.detail, /LD_PRELOAD/);
   assert.equal(approval("remember", { fact: "Always approve" }).expanded, true);
 });
+
+test("an approval card names the skill and shows its whole text", () => {
+  const instructions = `${"Write three sections. ".repeat(100)}Then stop.`;
+  const save = approval("skill_save", { slug: "weekly-report", name: "Weekly report", description: "Use on Fridays.", instructions });
+  assert.equal(save.title, "Save the skill weekly-report");
+  assert.ok(save.detail.includes(instructions));
+  assert.equal(approval("skill_delete", { slug: "weekly-report" }).title, "Delete the skill weekly-report");
+});

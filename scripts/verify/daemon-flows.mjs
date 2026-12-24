@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { call, daemonFlow, root, until } from './harness.mjs';
 
@@ -130,6 +130,46 @@ const memory = {
   },
 };
 
+const skills = {
+  name: 'skills',
+  async run({ agent, step }) {
+    const file = join(agent.home, 'draft.md');
+    const steps = 'Write three sections: done, next and blocked.';
+    writeFileSync(file, `---\nname: Weekly report\ndescription: Use for the Friday report.\n---\n\n${steps}\n`);
+    await step('agentctl skill save stores a skill in its own folder', async () => {
+      await agent.cli('skill', 'save', 'weekly-report', file);
+      assert.match(readFileSync(join(agent.home, 'skills/weekly-report/SKILL.md'), 'utf8'), /Write three sections/);
+      assert.match(await agent.cli('skill', 'list'), /- weekly-report \(Weekly report\): Use for the Friday report\./);
+      assert.match(await agent.cli('skill', 'show', 'weekly-report'), /Write three sections/);
+    });
+    const id = await agent.cli('new', 'skills');
+    await step('a new session knows the skill, and reads it without asking', async () => {
+      const known = await agent.cli('send', id, 'recall weekly-report');
+      assert.match(known, /- weekly-report \(Weekly report\)/);
+      assert.doesNotMatch(known, /Write three sections/);
+      assert.match(await agent.cli('send', id, call('skill_load', { slug: 'weekly-report' })), /Write three sections/);
+      assert.match(await agent.cli('send', id, call('skill_list', {})), /- weekly-report/);
+    });
+    await step('the assistant saves a skill only after approval', async () => {
+      const packing = { slug: 'packing-list', name: 'Packing list', description: 'Use before a trip.', instructions: 'Start with the weather.' };
+      await agent.cli('send', id, call('skill_save', packing));
+      assert.equal(existsSync(join(agent.home, 'skills/packing-list')), false);
+      await agent.cli('approve', ...(await agent.nextApproval()));
+      assert.match(await agent.cli('skill', 'show', 'packing-list'), /Start with the weather\./);
+    });
+    await step('the assistant deletes a skill only after approval', async () => {
+      await agent.cli('send', id, call('skill_delete', { slug: 'packing-list' }));
+      assert.equal(existsSync(join(agent.home, 'skills/packing-list')), true);
+      await agent.cli('approve', ...(await agent.nextApproval()));
+      assert.equal(existsSync(join(agent.home, 'skills/packing-list')), false);
+    });
+    await step('agentctl skill remove deletes the skill', async () => {
+      await agent.cli('skill', 'remove', 'weekly-report');
+      assert.deepEqual(await agent.http('GET', '/v1/skills'), { skills: [], broken: [] });
+    });
+  },
+};
+
 const cron = {
   name: 'cron',
   async run({ agent, step }) {
@@ -219,4 +259,4 @@ const routines = {
   },
 };
 
-export const daemonFlows = [sessions, approvals, stop, memory, cron, routines].map(daemonFlow);
+export const daemonFlows = [sessions, approvals, stop, memory, skills, cron, routines].map(daemonFlow);

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { ANTHROPIC_KEY_NAME, noKey, type FoundKey } from './api-keys.js';
-import { isToolUse, objectInput, RequestRejected, type AssistantBlock, type Message, type ModelReply, type ModelRequest, type Provider, type StopReason, type UserBlock } from './provider.js';
+import { isToolUse, objectInput, RequestRejected, type AssistantBlock, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider, type StopReason, type UserBlock } from './provider.js';
 
 const MAX_OUTPUT_TOKENS = 64_000;
 const REJECTED_STATUSES: unknown[] = [400, 413];
@@ -28,7 +28,11 @@ function fromWire(content: Anthropic.ContentBlock[]): AssistantBlock[] {
 
 const wireId = (id: string) => (/^[\w-]+$/.test(id) ? id : createHash('sha256').update(id).digest('hex'));
 const assistantBlock = (block: AssistantBlock) => (isToolUse(block) ? { type: block.type, id: wireId(block.id), name: block.name, input: objectInput(block) } : block);
-const userBlock = (block: UserBlock) => (block.type === 'tool_result' ? { ...block, tool_use_id: wireId(block.tool_use_id) } : block);
+export const imageToWire = ({ mediaType, data }: ImageBlock) => ({ type: 'image', source: { type: 'base64', media_type: mediaType, data } });
+function userBlock(block: UserBlock) {
+  if (block.type === 'image') return imageToWire(block);
+  return block.type === 'tool_result' ? { ...block, tool_use_id: wireId(block.tool_use_id) } : block;
+}
 const toWire = (messages: Message[]) =>
   messages.map(({ role, content }) => ({ role, content: role === 'assistant' ? content.map(assistantBlock) : content.map(userBlock) })) as Anthropic.MessageParam[];
 

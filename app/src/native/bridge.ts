@@ -2,6 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
@@ -65,6 +66,14 @@ export interface Desktop {
   readonly tray: boolean;
   readonly shortcut: boolean;
   readonly bots: readonly BotLine[];
+}
+
+/** The part of a picture that one monitor fills, in fractions of the picture. */
+export interface Region {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface Notice {
@@ -141,6 +150,12 @@ export const shell = {
   addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
 
+  listSkills: () => invoke<SkillList>("list_skills"),
+  loadSkill: (slug: string) => invoke<Skill>("load_skill", { slug }),
+  createSkill: (slug: string, text: SkillText) => invoke<Skill>("create_skill", { slug, text }),
+  saveSkill: (slug: string, text: SkillText) => invoke<Skill>("save_skill", { slug, text }),
+  deleteSkill: (slug: string) => invoke<void>("delete_skill", { slug }),
+
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),
   notify: (notice: Notice) => invoke<void>("notify", { notice }),
@@ -148,6 +163,14 @@ export const shell = {
   hideQuickChat: () => invoke<void>("hide_quick_chat"),
   lookingAt: (botId: string) => invoke<void>("looking_at", { botId }),
   openMain: (botId: string) => invoke<void>("open_main", { botId }),
+
+  capturedRegion: () => invoke<Region | null>("captured_region"),
+  capturedPicture: () => invoke<ArrayBuffer>("captured_picture"),
+  showPointAndChat: () => invoke<void>("show_point_and_chat"),
+  askAboutScreen: (question: { question: string; image: { mediaType: string; data: string }; selection?: Selection }) =>
+    invoke<unknown>("ask_about_screen", { question }),
+  captureAgain: () => invoke<void>("capture_again"),
+  dismissPointAndChat: () => invoke<void>("dismiss_point_and_chat"),
 
   onDesktopChanged: (run: () => void) => listen("desktop-changed", run),
   onQuickChatOpened: (run: (botId: string | null) => void) => listen<string | null>("quick-chat-opened", ({ payload }) => run(payload)),

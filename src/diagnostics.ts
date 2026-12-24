@@ -1,0 +1,241 @@
+import { execFile } from 'node:child_process';
+import { closeSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { arch, homedir, platform, release } from 'node:os';
+import { join } from 'node:path';
+import { parseEnv, promisify } from 'node:util';
+import { z } from 'zod';
+import { CONNECTORS_KEY, defaultHome, readEndpoint } from './config.js';
+import { MIN_SECRET_LENGTH, Secrets } from './secrets.js';
+
+const REDACTED = '[redacted]';
+const LOG_TAIL_BYTES = 262_144;
+const BWRAP_TIMEOUT_MS = 5_000;
+
+const SECRET_NAME = String.raw`key|token|secret|passw|passphrase|_pass|_pwd|credential|authorization|cookie`;
+const LOOKS_SECRET = new RegExp(SECRET_NAME, 'i');
+const NAME = String.raw`(?=[\w.-]*(?:${SECRET_NAME}))[\w.-]+`;
+const SEPARATOR = String.raw`\\*["']?[^\S\n]*[:=]+>?\s*`;
+// A name after a slash and before a colon is a file, as in "cannot read ~/.agentd/secrets.json: it is not valid JSON".
+// Zod names a misspelled setting as 'Unrecognized key: "modle"', and a count such as "outputTokens: 512" is no secret.
+const FIELD = String.raw`(?<![\w.-])(?<!\/(?=[\w.-]+:\s))(?<!unrecognized )(?![\w.-]*tokens${SEPARATOR}\d+\b)${NAME}${SEPARATOR}`;
+const ALREADY = String.raw`\[redacted[^\]\s]*\]`;
+const QUOTED = String.raw`(?<quote>\\*["'])[\s\S]*?(?:(?<!\\)\k<quote>|$)`;
+// The end of a nested value is unknown in free text, so a list or an object under a secret name hides everything after it.
+const NESTED = String.raw`[[{][\s\S]*`;
+const START = String.raw`(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2}|\\[nrt]))`;
+
+const RULES: readonly [pattern: RegExp, replacement: string][] = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, REDACTED],
+  [/(:\/\/)[^\s/"'?#]*@/g, `$1${REDACTED}@`],
+  [new RegExp(String.raw`([?&#](?:code|state|sig|auth|jwt|[\w-]*signature|${NAME})=)[^&#\s"'<>]*`, 'gi'), `$1${REDACTED}`],
+  [new RegExp(String.raw`((?<![\w-])(?:proxy-authorization|authorization|set-cookie|cookie)${SEPARATOR})(?!\s|\\*["'])[^\r\n"']+`, 'gi'), `$1${REDACTED}`],
+  [/(\bBearer\s+)(?!\[redacted)[^\s"',]+/gi, `$1${REDACTED}`],
+  [new RegExp(String.raw`^([^\S\n]*(?:export[^\S\n]+)?${FIELD})(?!\s|\\*["']|[[{])[^\r\n]+`, 'gim'), `$1${REDACTED}`],
+  [new RegExp(String.raw`(${FIELD})(?:${ALREADY}|${QUOTED}|${NESTED}|[^\s"']+)`, 'gi'), `$1$<quote>${REDACTED}$<quote>`],
+  [new RegExp(String.raw`((?<![\w-])--${NAME}\s+)(?:${ALREADY}|${QUOTED}|[^\s"']+)`, 'gi'), `$1$<quote>${REDACTED}$<quote>`],
+  [/sk-ant-[\w-]+|gh[pousr]_\w{10,}|github_pat_\w+|glpat-[\w-]+|xox[a-z]-[\w-]+|xapp-[\w-]+|AIza[\w-]{10,}|GOCSPX-[\w-]+|ya29\.[\w-]+|eyJ[\w-]{5,}(?:\.[\w-]+)+/g, REDACTED],
+  [new RegExp(String.raw`${START}(?:(?:sk|xai)-[\w-]{8,}|[sr]k_(?:live|test)_\w+|npm_\w{20,}|hf_\w{20,}|(?:AKIA|ASIA)[A-Z0-9]{16})`, 'g'), REDACTED],
+  // The daemon token has this shape. A SHA-256 digest does too, and hiding one costs little.
+  [/(?:(?<![0-9a-f])|(?<=%[0-9a-f]{2}))[0-9a-f]{64}(?![0-9a-f])/gi, REDACTED],
+];
+
+type KnownSecret = [name: string, value: string];
+export type RedactionOptions = { env?: NodeJS.ProcessEnv; userHome?: string };
+
+function attempt<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+}
+
+const readText = (path: string) => attempt(() => readFileSync(path, 'utf8'));
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function homePattern(userHome: string): RegExp | null {
+  const paths = [attempt(() => realpathSync(userHome)), userHome].flatMap((path) => path?.replace(/\/+$/, '') || []);
+  if (paths.length === 0) return null;
+  const longestFirst = [...new Set(paths)].sort((a, b) => b.length - a.length);
+  return new RegExp(String.raw`(?:${longestFirst.map(escapeRegExp).join('|')})(?![\w-]|\.\w)`, 'g');
+}
+
+function createRedactor({ env = process.env, userHome = homedir() }: RedactionOptions, known: KnownSecret[]): (text: string) => string {
+  const secrets = new Secrets({});
+  const fromEnv = Object.entries(env).flatMap(([name, value = '']): KnownSecret[] => (LOOKS_SECRET.test(name) ? [[name, value]] : []));
+  for (const [name, value] of [...known, ...fromEnv]) {
+    if (value.trim().length >= MIN_SECRET_LENGTH) secrets.hide({ [name]: value.trim() });
+  }
+  const home = homePattern(userHome);
+  return (text) => {
+    // Known values go first, because a pattern can hide a part of one and leave a rest that no longer matches.
+    const clean = RULES.reduce((rest, [pattern, replacement]) => rest.replace(pattern, replacement), secrets.redact(text));
+    return home ? clean.replace(home, '~') : clean;
+  };
+}
+
+/** Hides credentials by their shape, by the name beside them, and by the values that `env` holds under secret names. */
+export const redactSecrets = (text: string, options: RedactionOptions = {}): string => createRedactor(options, [])(text);
+
+// The `discovery` record of a connector holds only what its server publishes, in words that log lines use too.
+function namedSecrets(node: unknown, name: string, isSecret: boolean): KnownSecret[] {
+  if (typeof node === 'string') return isSecret ? [[name, node]] : [];
+  if (Array.isArray(node)) return node.flatMap((child) => namedSecrets(child, name, isSecret));
+  if (node === null || typeof node !== 'object') return [];
+  return Object.entries(node).flatMap(([key, child]) => (key === 'discovery' ? [] : namedSecrets(child, key, isSecret || LOOKS_SECRET.test(key))));
+}
+
+function savedSecrets(home: string): KnownSecret[] {
+  const text = readText(join(home, 'secrets.json')) ?? '{}';
+  const file = z.record(z.string(), z.unknown()).safeParse(attempt(() => JSON.parse(text) as unknown)).data;
+  if (file) {
+    const { [CONNECTORS_KEY]: connectors, ...saved } = file;
+    return [...namedSecrets(saved, '', true), ...namedSecrets(connectors, '', false)];
+  }
+  // A file that does not parse still holds secrets, so every text value in it counts as one.
+  const pairs = text.matchAll(/"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"/g);
+  return [...pairs].map(([, name = '', value = '']) => [name, attempt(() => String(JSON.parse(`"${value}"`))) ?? value]);
+}
+
+const knownSecrets = (home: string): KnownSecret[] => [
+  ['DAEMON_TOKEN', readText(join(home, 'token')) ?? ''],
+  ...savedSecrets(home),
+  ...namedSecrets(attempt(() => JSON.parse(readText(join(home, 'config.json')) ?? '{}') as unknown), '', false),
+];
+
+// Zod drops every field that is not listed, so a field that some later log line adds cannot carry conversation text into a report.
+const LogEntry = z.object({
+  time: z.string().optional(),
+  level: z.string().optional(),
+  message: z.string(),
+  error: z.string().optional(),
+  reason: z.string().optional(),
+  method: z.string().optional(),
+  path: z.string().optional(),
+  url: z.string().optional(),
+  count: z.number().optional(),
+  server: z.string().optional(),
+  tool: z.string().optional(),
+  sessionId: z.string().optional(),
+  jobId: z.string().optional(),
+  routineId: z.string().optional(),
+  scheduledFor: z.string().optional(),
+});
+export type LogEntry = z.infer<typeof LogEntry>;
+
+const CRASH_LINE = /^agentd: |^\s*(?:✖|→ at|at) |^[\w.]*Error\b.*:|^Node\.js v/;
+// JSON.parse repeats a piece of its input in its error, and that input can be a message.
+const QUOTED_INPUT = /(?:\.\.\.)?"[\s\S]*"(?:\.\.\.)?(?= is not valid JSON)|(?<=Unexpected token )'?[\s\S]'?(?=,)/g;
+const withoutInput = (text: string) => text.replace(QUOTED_INPUT, '[input]');
+
+function readLogLine(line: string): LogEntry | null {
+  if (!line.startsWith('{')) return CRASH_LINE.test(line) ? { message: withoutInput(line) } : null;
+  const entry = LogEntry.safeParse(attempt(() => JSON.parse(line) as unknown)).data;
+  if (!entry) return null;
+  return { ...entry, ...(entry.error !== undefined && { error: withoutInput(entry.error) }), ...(entry.reason !== undefined && { reason: withoutInput(entry.reason) }) };
+}
+
+function readTail(path: string): string | null {
+  return attempt(() => {
+    if (!statSync(path).isFile()) return null;
+    const file = openSync(path, 'r');
+    try {
+      const { size } = fstatSync(file);
+      const start = Math.max(0, size - LOG_TAIL_BYTES);
+      const buffer = Buffer.alloc(size - start);
+      const text = buffer.subarray(0, readSync(file, buffer, 0, buffer.length, start)).toString('utf8');
+      return start === 0 ? text : text.slice(text.indexOf('\n') + 1);
+    } finally {
+      closeSync(file);
+    }
+  });
+}
+
+type LogReport = { path: string; entries: LogEntry[]; omittedLines: number };
+
+function readLog(path: string, maxLines: number): LogReport | null {
+  const text = readTail(path);
+  if (text === null) return null;
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
+  const recent = lines.slice(Math.max(0, lines.length - maxLines));
+  const entries = recent.flatMap((line) => readLogLine(line) ?? []);
+  return { path, entries, omittedLines: recent.length - entries.length };
+}
+
+type DaemonReport = {
+  home: string;
+  state: 'running' | 'stopped' | 'unknown';
+  url: string | null;
+  config: 'readable' | 'missing' | 'invalid';
+  provider: string | null;
+};
+
+const ConfigSummary = z.object({ provider: z.object({ kind: z.string().regex(/^[a-z-]{1,40}$/) }).optional() });
+
+// A running daemon holds a lock on lock.sqlite. The kernel lists it, so nothing here opens the file and gets in the way of a daemon that starts.
+function daemonState(home: string): DaemonReport['state'] {
+  const lock = attempt(() => statSync(join(home, 'lock.sqlite'), { bigint: true, throwIfNoEntry: false }) ?? 'missing');
+  if (lock === 'missing') return 'stopped';
+  const locks = readText('/proc/locks');
+  if (lock === null || locks === null) return 'unknown';
+  return locks.split('\n').some((line) => line.includes(' POSIX ') && line.includes(`:${lock.ino} `)) ? 'running' : 'stopped';
+}
+
+function describeDaemon(home: string): DaemonReport {
+  const text = readText(join(home, 'config.json'));
+  const parsed = ConfigSummary.safeParse(attempt(() => JSON.parse(text ?? '') as unknown));
+  const missing = attempt(() => statSync(join(home, 'config.json'), { throwIfNoEntry: false }) === undefined) ?? false;
+  return {
+    home,
+    state: daemonState(home),
+    url: attempt(() => readEndpoint(home)),
+    config: missing ? 'missing' : parsed.success ? 'readable' : 'invalid',
+    provider: parsed.data?.provider?.kind ?? null,
+  };
+}
+
+type BwrapReport = { available: boolean; version: string | null };
+
+async function findBwrap(path: string | undefined): Promise<BwrapReport> {
+  try {
+    const { stdout } = await promisify(execFile)('bwrap', ['--version'], { env: { PATH: path }, timeout: BWRAP_TIMEOUT_MS });
+    return { available: true, version: /\d+(?:\.\d+)+/.exec(stdout)?.[0] ?? null };
+  } catch {
+    return { available: false, version: null };
+  }
+}
+
+export type DiagnosticsReport = {
+  collectedAt: string;
+  orbitVersion: string | null;
+  nodeVersion: string;
+  os: { platform: string; name: string | null; kernel: string; arch: string };
+  bwrap: BwrapReport;
+  daemon: DaemonReport;
+  log: LogReport | null;
+};
+
+export type DiagnosticsOptions = RedactionOptions & {
+  home?: string;
+  /** The desktop app keeps the log in its own data folder, so it must pass the path. The default is `agentd.log` in the daemon home. */
+  logFile?: string;
+  maxLogLines?: number;
+};
+
+const PackageFile = z.object({ version: z.string() });
+
+/** Collects facts for a bug report. It reads local files and runs `bwrap --version`, and it writes nothing and sends nothing. */
+export async function collectDiagnostics(options: DiagnosticsOptions = {}): Promise<DiagnosticsReport> {
+  const { home = defaultHome(), env = process.env, maxLogLines = 100 } = options;
+  const report: DiagnosticsReport = {
+    collectedAt: new Date().toISOString(),
+    orbitVersion: attempt(() => PackageFile.parse(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))).version),
+    nodeVersion: process.version,
+    os: { platform: platform(), name: attempt(() => parseEnv(readFileSync('/etc/os-release', 'utf8')).PRETTY_NAME) ?? null, kernel: release(), arch: arch() },
+    bwrap: await findBwrap(env.PATH),
+    daemon: describeDaemon(home),
+    log: readLog(options.logFile ?? join(home, 'agentd.log'), maxLogLines),
+  };
+  const redact = createRedactor(options, knownSecrets(home));
+  return JSON.parse(JSON.stringify(report), (_, value: unknown) => (typeof value === 'string' ? redact(value) : value)) as DiagnosticsReport;
+}

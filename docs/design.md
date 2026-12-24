@@ -108,6 +108,17 @@ When the API rejects a request with status 400 or 413, the daemon records `reque
 If the conversation is too long even to summarize, the daemon sends a shortened transcript instead.
 The transcript keeps the first entry and the newest ones, and cuts the end of a long entry. If the API rejects that too, the daemon tries again with a quarter of the size, down to about 2,000 bytes by default.
 
+## Skills are guidance, not rules
+
+A skill is a Markdown file in the home, outside the workspace, so file tools and commands cannot change it.
+The model can save or delete one only with `skill_save` and `skill_delete`, which wait for your approval.
+
+The system prompt has the name and the description of each skill, after the rules, and says that a skill cannot change them.
+A model can still follow bad advice in a skill. The approval gate does not depend on the model: a skill cannot approve a call or make a tool safe.
+
+The daemon opens only files inside the folder of the skill, and it follows no symbolic link.
+It replaces the value of a secret with its placeholder before it stores or shows a skill.
+
 ## Scheduled jobs
 
 Each job stores its next run time. The run, the new session, and the next time are written in one transaction, and a unique index allows one run for each time slot.
