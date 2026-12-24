@@ -1,12 +1,13 @@
 import type { ApprovalItem, Item } from "../../core/types";
 import { plainText } from "../../core/text";
-import { copyText, focusComposer } from "../../ui/actions";
+import { canSendAgain, copyText, focusComposer, sendAgain } from "../../ui/actions";
 import { build } from "../../ui/build";
 import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
 import { core, itemsOf, useItems, view } from "../../ui/session";
 import { Icon } from "../Icon";
 import { openSkillPicker } from "../skills/SkillPicker";
 import { readAloud } from "./reading";
+import { markdownOf, resendOf } from "./resend";
 
 const REACTIONS = ["👍", "👎", "❤️", "😂", "🎉"];
 const EMOJI = "😀 😄 😁 😂 🤣 🙂 😉 😍 🥰 😘 😎 🤓 🤔 🫡 😴 🥳 😮 😢 😭 😤 🙃 🫠 🤯 🥶 👍 👎 👏 🙌 🙏 💪 👀 🫶 ❤️ 🧡 💛 💚 💙 💜 🔥 ✨ 🎉 🎊 🚀 ⭐ ✅ ❌ 💡 📌 🌊 🌱 ☕ 🍋".split(" ");
@@ -89,15 +90,20 @@ function openEmojiPicker(anchor: Anchor, botId: string, itemId: string) {
 export const openReactMenu = (anchor: HTMLElement, botId: string, itemId: string) =>
   openMenu(anchor, [{ body: <Reactions anchor={anchor} botId={botId} itemId={itemId} /> }], { width: 212 });
 
-export const openMessageMenu = (anchor: Anchor, botId: string, item: Item) =>
+export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
+  const markdown = markdownOf(item);
+  const again = resendOf(itemsOf(botId), item.id);
   openMenu(anchor, [
     { body: <Reactions anchor={anchor} botId={botId} itemId={item.id} /> },
     "-",
     { label: "Reply", icon: "reply", run: () => replyTo(item.id) },
     { label: "Copy", icon: "copy", run: () => void copyText(plainText(item), "Copied message") },
+    { label: "Copy as Markdown", icon: "page", disabled: markdown === null, run: () => void copyText(markdown ?? "", "Copied as Markdown") },
+    ...(again ? [{ label: again.label, icon: "again" as const, disabled: !canSendAgain(botId), run: () => sendAgain(botId, again.message) }] : []),
     { label: "Copy request ID", icon: "hash", run: () => void copyText(build.requestId(item.id), "Copied request ID") },
     { label: "Read aloud", icon: "speaker", disabled: item.kind !== "text", run: () => readAloud(item.id) },
   ], { width: 212 });
+}
 
 export function openApprovalMenu(anchor: HTMLElement, botId: string, item: ApprovalItem) {
   const choose = (always: boolean) => () => core.setAlways({ botId, itemId: item.id, always });

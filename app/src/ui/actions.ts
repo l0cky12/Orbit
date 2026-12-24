@@ -35,12 +35,35 @@ export function resetToSample() {
 
 export const writeMessage = (botId: string, text: string) => view.set(patchDrafts(botId, text));
 
+export interface OutgoingMessage {
+  readonly text: string;
+  /** The id of the quoted message. */
+  readonly replyTo?: string;
+}
+
+const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
+
+function send(botId: string, { text, replyTo }: OutgoingMessage) {
+  const { model } = view.get().prefs;
+  core.send({ botId, text, ...(replyTo && { replyTo }), ...(model && { selection: selectionOf(model) }) });
+}
+
 export function sendMessage(text: string) {
   const bot = currentBot();
-  if (!bot || !text.trim() || core.snapshot().conversations[bot.id]?.phase !== "ready") return;
-  const { replyTo, prefs: { model } } = view.get();
-  core.send({ botId: bot.id, text, ...(replyTo && { replyTo }), ...(model && { selection: selectionOf(model) }) });
+  if (!bot || !text.trim() || !isReady(bot.id)) return;
+  const { replyTo } = view.get();
+  send(bot.id, { text, ...(replyTo && { replyTo }) });
   view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
+}
+
+/** agentd refuses a message during a turn, and a refused message lands in the draft, so an old message waits for the turn to end. */
+export function canSendAgain(botId: string) {
+  const { voiceChat, recording } = view.get();
+  return isReady(botId) && !core.snapshot().status[botId] && !voiceChat && !recording;
+}
+
+export function sendAgain(botId: string, message: OutgoingMessage) {
+  if (canSendAgain(botId)) send(botId, message);
 }
 
 export const focusComposer = () => document.getElementById("composer-input")?.focus();
