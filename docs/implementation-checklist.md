@@ -162,7 +162,7 @@ It turns off the prototype's hidden live region, which the app does not have, an
 
 In a narrow window, a side pane that covers the conversation is closed after a reload.
 A task or routine run that was working is shown as stopped after a reload. A routine run that waits for approval still waits.
-**Settings**, **Account**, **Sample data** puts the sample back.
+With `?demo` in the address, **Settings**, **Account**, **Sample data** puts the sample back. Without it, **Start over** leaves only the Chief of Staff.
 
 ### Simulated
 
@@ -282,7 +282,7 @@ A stand-in is a small test program that answers in place of the real service.
 - Some versions of the desktop portal refuse the Quick Chat shortcut until Orbit is installed with a desktop file. A key that runs `orbit --quick-chat` works without the portal.
 - On Wayland an application cannot place its own window. Quick Chat needs the example window rules to appear where its layout belongs.
 - A click on a notification may not bring Orbit to the front on Wayland, because no activation token is passed on.
-- When a Bot is deleted or the sample data is put back, the old sessions stay in `agentd`.
+- When a Bot is deleted or Orbit starts over, the old sessions stay in `agentd`. Starting over also keeps the saved facts.
 - Orbit reads the whole history again at each start.
 - A reply that you read in Quick Chat still shows as unread in the main window.
 - When `agentd` is missing or stops, a chat that already shows messages says so only after you send. A restart takes a few seconds.

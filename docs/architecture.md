@@ -72,7 +72,7 @@ In a browser the Bots are simulated, and the app makes no network requests unles
 
 | Folder in `app/src/` | Contents |
 | --- | --- |
-| `core/` | The Bots and everything they own: types, sample data, reply scripts, and the simulated core |
+| `core/` | The Bots and everything they own: types, the first Bot, sample data, reply scripts, the interview, and the simulated core |
 | `native/` | The connection to the desktop app, and the Quick Chat window |
 | `ui/` | Interface state, user actions, shortcuts, and menu and dialog state |
 | `components/` | The React components |
@@ -103,7 +103,11 @@ The document has two parts.
 | `view` | Theme, panes, selected Bot, drafts, and settings |
 
 Opening Orbit saves nothing until something changes, even when the address names a Bot that is gone.
-The document has no `world` until something in that part changes, and the app then opens the sample data.
+The document has no `world` until something in that part changes.
+
+A new Orbit has no document, and it opens with one Bot, the Chief of Staff in `core/fresh.ts`.
+With `?demo` or `?frozen` in the address it opens the sample data instead, and the offline demo of the desktop app does the same.
+A document from an older Orbit opens with the Bots that it holds. If it has no `world`, the app opens the Bots which that Orbit showed.
 
 `ui/session.ts` collects the changes of one action and writes the whole document once.
 A reload never finds half of what the user did, such as an empty message field without the message that was sent from it.
@@ -114,7 +118,7 @@ The next change tries again and saves everything that is new since then.
 
 The document has a version number.
 `core/saved.ts` and `ui/state.ts` check every field when the document is read.
-If the document cannot be read, the app copies it to `orbit.unreadable`, opens the sample data, and shows a notice.
+If the document cannot be read, the app copies it to `orbit.unreadable`, starts over, and shows a notice.
 If that key is taken, the app adds a number, such as `orbit.unreadable-2`, so an earlier copy is never replaced.
 If there is no room for the copy, the app leaves the document in place and saves nothing over it.
 
@@ -194,6 +198,17 @@ agentd (src/)
 
 The interface never talks to `agentd`, the file system, or the desktop directly.
 The shell holds the token of `agentd`, and the page cannot read it.
+
+### First run
+
+The Chief of Staff of a new Orbit asks four short questions, one at a time.
+`core/interview.ts` holds the questions. They are scripted, so the interview works before a provider is set up.
+Each answer becomes a fact in the memory of `agentd`, which every later conversation can use.
+The interview keeps only its position, in a document under the key `interview`, so it goes on after a restart and does not ask an answered question again.
+The user can skip one question or the whole interview. An Orbit that already has saved data is never interviewed.
+
+`components/onboarding/SetupBars.tsx` shows "No provider set up" above the composer while no provider can answer, with a button that opens the Provider settings.
+A new desktop Orbit chooses the first model of a signed-in CLI by itself. It never chooses a provider that is not ready.
 
 ### Interface to shell
 

@@ -198,6 +198,15 @@ Only the Connectors page does, and only when the address has the `agentd` option
 The Playwright suite in `e2e/` has one spec for each area of the app it checks in the browser.
 Run it with `npm run test:e2e:install && npm run test:e2e`.
 
+### First run
+
+| Feature | Reached through | Check |
+|---|---|---|
+| A new Orbit has only the Chief of Staff, which interviews the user | First start | `node tools/visual/saving.mjs "a new Orbit has only the Chief of Staff"` |
+| Skip the interview | Skip interview, above the composer | `node tools/visual/saving.mjs "a skipped interview gives the composer back"` |
+| See that no provider is set up, and open its settings | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to Provider settings" "a signed-in CLI is used at once, without a notice"` |
+| Keep the Bots of an older Orbit | Update | `node tools/visual/saving.mjs "an Orbit from before the Chief of Staff keeps every Bot"` |
+
 ### Conversation
 
 | Feature | Reached through | Check |
@@ -300,6 +309,6 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Layout for narrow windows | Window width | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "below 1100" "below 900" "below 620" "resizing across every width"` |
 | Everything is saved on this device | Reload | `node tools/visual/saving.mjs "a sent message and its reply survive a reload"` |
 | Damaged saved data is kept, and the sample opens | Reload | `node tools/visual/saving.mjs "opens the sample and keeps the old copy"` |
-| Put the sample data back | Settings | `node tools/visual/saving.mjs "Settings can put the sample back, and Cancel changes nothing"` |
+| Put the sample data back | Settings, with `?demo` in the address | `node tools/visual/saving.mjs "Settings can put the sample back, and Cancel changes nothing"` |
 | Screen readers hear new messages | Live region | `node tools/visual/saving.mjs "each new message of a Bot is announced once, and the rest of the conversation is not"` |
 | Every button works | All Bots and tabs | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every button works for"` |
