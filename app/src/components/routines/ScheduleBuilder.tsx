@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { DAYS } from "../../native/schedule";
 import { Field } from "../dialogs/form";
-import { UNIT_SECONDS, writeDraft, type Draft, type Repeat, type Unit } from "./schedule-draft";
+import { chooseRepeat, UNIT_SECONDS, type Draft, type Repeat, type Unit } from "./schedule-draft";
 import type { Preview } from "./schedule-preview";
 
 const REPEATS: readonly (readonly [Repeat, string])[] = [
@@ -22,10 +22,6 @@ export function ScheduleBuilder({ draft, onChange }: ScheduleBuilderProps) {
   const id = useId();
   const { repeat, time, days, count, unit, text } = draft;
   const change = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
-  const choose = (next: Repeat) => {
-    const written = writeDraft(draft);
-    change({ repeat: next, ...(next === "advanced" && "when" in written && { text: written.when }) });
-  };
   return (
     <>
       <div className="field">
@@ -33,7 +29,7 @@ export function ScheduleBuilder({ draft, onChange }: ScheduleBuilderProps) {
         <div className="schedule-repeat" role="radiogroup" aria-labelledby={id}>
           {REPEATS.map(([value, label]) => (
             <label key={value}>
-              <input type="radio" name="repeat" value={value} checked={value === repeat} onChange={() => choose(value)} />
+              <input type="radio" name="repeat" value={value} checked={value === repeat} onChange={() => onChange(chooseRepeat(draft, value))} />
               {label}
             </label>
           ))}
@@ -94,6 +90,15 @@ export function SchedulePreview({ preview, kept }: SchedulePreviewProps) {
     );
   }
   const { schedule, summary, runs } = preview;
+  const counted = schedule.kind === "interval";
+  if (counted && kept) {
+    return (
+      <div className="schedule-preview">
+        <p role="status">{summary}</p>
+        <p className="fine">The planned times stay as they are. Change the schedule to see new ones.</p>
+      </div>
+    );
+  }
   return (
     <div className="schedule-preview">
       <p role="status">{summary}</p>
@@ -107,11 +112,7 @@ export function SchedulePreview({ preview, kept }: SchedulePreviewProps) {
           </li>
         ))}
       </ol>
-      {schedule.kind === "interval" && (
-        <p className="fine">
-          {kept ? "Counted from now. The routine keeps its planned times until you change the schedule." : "Counted from the moment you save."}
-        </p>
-      )}
+      {counted && <p className="fine">Counted from the moment you save.</p>}
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 process.env.TZ = "America/Chicago";
-const { draftOf, writeDraft } = await load("/src/components/routines/schedule-draft.ts");
+const { chooseRepeat, draftOf, writeDraft } = await load("/src/components/routines/schedule-draft.ts");
 const { previewOf } = await load("/src/components/routines/schedule-preview.ts");
 const { parseWhen } = await load("/src/native/schedule.ts");
 
@@ -44,7 +44,16 @@ test("a schedule the choices cannot show opens in Advanced with its own text", (
 
 test("a cron schedule that a choice can show opens as that choice", () => {
   assert.equal(draftOf("0 9 * * *").repeat, "daily");
+  assert.equal(draftOf("0 9 * * MON-FRI").repeat, "weekdays");
   assert.deepEqual(draftOf("5 7 * * 7,3").days, [0, 3]);
+  assert.deepEqual(draftOf("5 7 * * sun,wed").days, [0, 3]);
+});
+
+test("Advanced starts with the chosen schedule, and keeps a text that no choice can write", () => {
+  const visit = (when) => chooseRepeat({ ...chooseRepeat(draftOf(when), "daily"), time: "18:15" }, "advanced").text;
+  assert.equal(visit("Weekdays at 9:00 AM"), "Every day at 6:15 PM");
+  assert.equal(visit("0 9 1 * *"), "0 9 1 * *");
+  assert.equal(visit(" "), "Every day at 6:15 PM");
 });
 
 test("a choice that is not finished says what is missing", () => {

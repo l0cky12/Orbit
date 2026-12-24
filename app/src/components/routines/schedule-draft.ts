@@ -1,5 +1,5 @@
 import type { Schedule } from "../../native/bridge";
-import { localZone, parseWhen, timeOf, whenText } from "../../native/schedule";
+import { DAYS, localZone, parseWhen, timeOf, whenText } from "../../native/schedule";
 
 export type Repeat = "daily" | "weekdays" | "days" | "interval" | "advanced";
 export const UNIT_SECONDS = { minute: 60, hour: 3_600 } as const;
@@ -19,6 +19,8 @@ export interface Draft {
 
 export type Written = { readonly when: string } | { readonly problem: string };
 
+const DAY_NAMES = DAYS.map((day) => day.slice(0, 3).toLowerCase());
+
 export function draftOf(when: string): Draft {
   const advanced: Draft = { repeat: "advanced", time: "09:00", days: [1], count: "2", unit: "hour", text: when };
   const schedule = parseWhen(when);
@@ -29,13 +31,21 @@ export function draftOf(when: string): Draft {
     const unit = everySeconds % UNIT_SECONDS.hour ? "minute" : "hour";
     return { ...advanced, repeat: "interval", unit, count: String(everySeconds / UNIT_SECONDS[unit]) };
   }
-  const [, minute, hour, field] = /^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|[0-7](?:,[0-7])*)$/.exec(schedule.expression) ?? [];
+  const expression = schedule.expression.replace(/[a-z]{3}/gi, (name) => String(DAY_NAMES.indexOf(name.toLowerCase())));
+  const [, minute, hour, field] = /^(\d{1,2}) (\d{1,2}) \* \* (\*|1-5|[0-7](?:,[0-7])*)$/.exec(expression) ?? [];
   if (!minute || !hour || !field) return advanced;
   const time = `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
   if (!timeOf(time) || schedule.timezone !== localZone()) return advanced;
   if (field === "*") return { ...advanced, repeat: "daily", time };
   if (field === "1-5") return { ...advanced, repeat: "weekdays", time };
   return { ...advanced, repeat: "days", time, days: [...new Set(field.split(",").map((day) => Number(day) % 7))].sort() };
+}
+
+/** Advanced starts with the schedule that was chosen, but keeps a text that no other choice can write. */
+export function chooseRepeat(draft: Draft, repeat: Repeat): Draft {
+  const written = writeDraft(draft);
+  const replaces = repeat === "advanced" && "when" in written && (!draft.text.trim() || draftOf(draft.text).repeat !== "advanced");
+  return { ...draft, repeat, ...(replaces && { text: written.when }) };
 }
 
 export function writeDraft({ repeat, time, days, count, unit, text }: Draft): Written {
