@@ -1,12 +1,13 @@
 import { useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { choose, type Model } from "../core/providers/catalog";
-import { createSampleProviders } from "../core/providers/sample";
+import { createSampleProviders, sampleOverview, signedOutOverview } from "../core/providers/sample";
 import { createProviders } from "../core/providers/store";
 import type { Effort } from "../core/providers/types";
+import { showsSample } from "./params";
 import { useView, view } from "./session";
 
-export const sampleProviders = createSampleProviders();
+export const sampleProviders = createSampleProviders(showsSample ? sampleOverview : signedOutOverview);
 export const providers = createProviders(isNative ? shell : sampleProviders, troubleOf);
 
 export const useProviders = () => useStore(providers, (state) => state);

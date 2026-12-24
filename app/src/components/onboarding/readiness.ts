@@ -1,5 +1,5 @@
 import { modelsOf, type Model } from "../../core/providers/catalog";
-import type { CliStatus, Overview } from "../../core/providers/types";
+import type { ApiProvider, CliStatus, Overview } from "../../core/providers/types";
 
 export type Readiness =
   | { readonly state: "ready" }
@@ -24,10 +24,12 @@ export function readinessOf(provider: string, { api, cli }: Overview): Readiness
   return READY;
 }
 
-/** Whether nothing can answer a message. A CLI that did not say whether it is signed in may well be. */
+/** agentd reports no problem for a server that needs no key, such as Ollama, even if nobody set one up. */
+const isSetUp = ({ provider, key }: ApiProvider, overview: Overview): boolean =>
+  (key !== null || provider === overview.configured.provider) && readinessOf(provider, overview).state === "ready";
+
 export const lacksProvider = (overview: Overview): boolean =>
-  overview.cli.every(({ path, signedIn }) => !path || signedIn === false) &&
-  !overview.api?.some(({ provider }) => readinessOf(provider, overview).state === "ready");
+  overview.cli.every((cli) => cliReadiness(cli).state === "missing") && !overview.api?.some((entry) => isSetUp(entry, overview));
 
 /** The model that a signed-in CLI starts with. The configured one wins, because somebody chose it. */
 export function firstModelOf(cli: CliStatus, overview: Overview): Model | undefined {

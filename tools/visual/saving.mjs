@@ -13,7 +13,6 @@ const page = `http://127.0.0.1:${server.address().port}/`;
 const { check, run } = suite(page);
 
 const SAVED_THEME = { query: "demo" };
-/* The desktop app never shows the sample. */
 const installed = `${page}?theme=dark`;
 const OPEN_DIALOG = "dialog[open]:not(.is-closing)";
 const UPDATE = "Updates arrive with the packaged app";
@@ -1999,10 +1998,10 @@ check("the API key grid shows what agentd uses and how to set up a key", async (
   equal(await has(t, ".key-grid input"), false, "a field that cannot save");
 });
 
-async function openMemory(t) {
+async function openMemory(t, fact = "Prefers short answers") {
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="memory"]');
-  await t.see(OPEN_DIALOG, "Prefers short answers");
+  await t.see(OPEN_DIALOG, fact);
 }
 const savedFacts = (t) => t.evaluate(`[...document.querySelectorAll("[data-memory] b")].map((el) => el.innerText)`);
 const factsBecome = (t, wanted) => t.until(`JSON.stringify([...document.querySelectorAll("[data-memory] b")].map((el) => el.innerText)) === ${js(JSON.stringify(wanted))}`);
@@ -2149,7 +2148,6 @@ check("the desktop Library shows the files that a turn left behind", async (t) =
   await t.until(`${libraryRows} === "notes/plan.md"`);
 });
 
-/** Runs after standInShell. It keeps the documents and the memories over a reload, and agentd uses OpenAI without a key. */
 function freshInstall() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   const openai = (configured) => ({
@@ -2165,15 +2163,16 @@ function freshInstall() {
     save_document: ({ key, text }) => localStorage.setItem(`shell:${key}`, text),
     provider_overview: async () => {
       const overview = await invoke("provider_overview");
-      return { ...overview, cli: overview.cli.map(signedOut), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey)] };
+      return { ...overview, cli: overview.cli.map(signedOut), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey), { provider: "ollama", key: null, problem: null }] };
     },
     list_memories: memories,
     add_memory: ({ memory }) => {
       if (globalThis.refusesMemories) throw { kind: "refused", message: "agentd is not running" };
-      const added = { ...memory, id: memories().length + 1, createdAt: new Date().toISOString() };
+      const added = { ...memory, id: Math.max(0, ...memories().map(({ id }) => id)) + 1, createdAt: new Date().toISOString() };
       localStorage.setItem("test:memories", JSON.stringify([...memories(), added]));
       return added;
     },
+    delete_memory: ({ memoryId }) => localStorage.setItem("test:memories", JSON.stringify(memories().filter(({ id }) => id !== memoryId))),
     save_provider_key: (request) => {
       hasKey = true;
       globalThis.savedKeys.push(request);
@@ -2297,7 +2296,7 @@ check("a notice leads to Provider settings until a provider is set up", async (t
   await withoutProvider(t);
   await closeWizard(t);
   await t.see(NOTICE, "No provider set up");
-  equal(await t.evaluate(`localStorage.getItem("shell:orbit")?.includes("modelChoice") ?? false`), false, "a model that nobody chose");
+  equal(await t.evaluate(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.model ?? null`), null, "a model that nobody chose");
   await t.act("open-providers");
   await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
   await t.evaluate(`localStorage.removeItem("test:signed-out")`);
@@ -2305,6 +2304,20 @@ check("a notice leads to Provider settings until a provider is set up", async (t
   await t.gone("dialog[open]");
   await t.evaluate(`window.dispatchEvent(new Event("focus"))`);
   await t.gone(NOTICE);
+});
+check("a new Orbit in a browser keeps the interview's answers after a reload and shows the notice", async (t) => {
+  const plain = new URL("/", t.url).href;
+  await t.evaluate(`localStorage.clear()`);
+  await t.open(plain);
+  await t.see(NOTICE, "No provider set up");
+  await t.see(".msg", "What's your name?");
+  equal(await has(t, ".msg .msg-actions"), false, "controls on a line of the interview");
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 4");
+  await t.open(plain);
+  await t.see(".msg", "What would you like to be called?");
+  await openMemory(t, "Ada Example");
+  await factsBecome(t, ["Ada Example"]);
 });
 check("a signed-in CLI is used at once, without a notice", async (t) => {
   await firstLaunch(t);

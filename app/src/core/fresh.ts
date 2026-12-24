@@ -11,5 +11,4 @@ export const CHIEF_OF_STAFF: Bot = {
 
 export const appsOff = () => apps.map((app) => ({ ...app, on: false }));
 
-/** What a new Orbit starts with. */
 export const freshWorld = (): SavedWorld => ({ bots: [CHIEF_OF_STAFF], conversations: {}, library: {}, apps: appsOff() });

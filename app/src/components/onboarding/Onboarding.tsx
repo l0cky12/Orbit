@@ -35,7 +35,7 @@ export function openOnboarding() {
   });
 }
 
-/** The browser preview is a demo already, so only the desktop app opens the wizard by itself. */
+/** Only the desktop app opens the wizard by itself, because the browser preview has nothing to set up. */
 export function Onboarding() {
   useEffect(() => {
     const isFirstRun = isNative && firstRun.begin();

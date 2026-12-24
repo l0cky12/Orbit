@@ -75,7 +75,6 @@ export const withNewBot = ([first, ...rest]: readonly Bot[], bot: Bot): readonly
 export function createMock({ saved, delay, first = sampleWithRuns }: {
   saved: SavedCopy;
   delay: number;
-  /** What `reset` goes back to. */
   first?: () => SavedWorld;
 }): Mock {
   let world = EMPTY;

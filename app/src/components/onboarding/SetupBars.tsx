@@ -21,7 +21,6 @@ function useNoProvider(): boolean {
     if (reachable) void providers.load();
   }, [reachable]);
 
-  /* Somebody can sign in or start a provider outside Orbit. */
   useEffect(() => {
     if (!none) return;
     const check = () => void providers.load();
@@ -29,7 +28,6 @@ function useNoProvider(): boolean {
     return () => window.removeEventListener("focus", check);
   }, [none]);
 
-  /* A new Orbit uses a signed-in CLI, because the provider that agentd starts with has no key yet. */
   useEffect(() => {
     if (!isNative || !overview || choice || !hasChief()) return;
     const current = currentOf(choice, overview);

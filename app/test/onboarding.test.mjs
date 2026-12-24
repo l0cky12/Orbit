@@ -78,6 +78,13 @@ test("no provider is set up until a CLI is signed in or an API provider has its 
   assert.equal(lacksProvider(overviewOf({ ...none, cli: [{ ...claude, signedIn: true }] })), false);
 });
 
+test("a server that needs no key counts only when agentd is set to use it", () => {
+  const ollama = { provider: "ollama", key: null, problem: null };
+  const stock = overviewOf({ cli: [], api: [ollama] });
+  assert.equal(lacksProvider(stock), true);
+  assert.equal(lacksProvider({ ...stock, configured: { provider: "ollama", model: "llama", effort: null } }), false);
+});
+
 test("a CLI that does not say whether it is signed in raises no notice", () => {
   assert.equal(lacksProvider(overviewOf({ cli: [{ ...claude, signedIn: null }], api: undefined })), false);
 });

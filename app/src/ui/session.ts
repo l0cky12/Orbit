@@ -48,7 +48,6 @@ const orbit = params.frozen
 const saved = orbit.read();
 export const hadSavedData = saved !== null;
 
-/* An older Orbit could save a view without a world. The core still opens the Bots which that Orbit showed. */
 let world = saved || showsSample ? saved?.world : freshWorld();
 const savedCopy: SavedCopy = {
   read: () => world,

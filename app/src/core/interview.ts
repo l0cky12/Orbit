@@ -1,7 +1,7 @@
-import { flag, number, object } from "../lib/parse";
+import { flag, list, number, object } from "../lib/parse";
 import { openDocument, type DocumentStorage } from "../lib/storage";
 import { createStore } from "../lib/store";
-import type { NewMemory } from "./memories/types";
+import type { MemoryService, NewMemory } from "./memories/types";
 import type { Item } from "./types";
 
 interface Question {
@@ -24,10 +24,11 @@ const RETURNING = "Welcome back. Let's go on where we stopped.";
 const THANKS = "Thank you. Your answers are in Memory, where you can delete any of them. What can I help you with?";
 const SKIPPED = "No problem. You can tell me about yourself at any time, or add facts in Memory. What can I help you with?";
 
-/** `settled` counts the questions that were answered or skipped, in order. */
 interface Progress {
   readonly settled: number;
   readonly remembers: boolean;
+  /** While an answer is being saved: the facts about the same subject from before it. Any other one is from a save that was cut off. */
+  readonly before?: readonly number[];
 }
 
 interface Interview {
@@ -36,42 +37,55 @@ interface Interview {
   readonly saving: boolean;
 }
 
+const LINE = "interview-";
+/** A line of the interview is not a message in the core, so nobody can react or reply to it. */
+export const isInterviewLine = ({ id }: Item) => id.startsWith(LINE);
+
 const IDLE: Interview = { question: null, items: [], saving: false };
 
 export interface InterviewOptions {
   readonly storage: () => DocumentStorage;
-  readonly remember: (memory: NewMemory) => Promise<void>;
+  readonly memory: MemoryService;
   readonly onSaid: (text: string) => void;
 }
 
-export function createInterview({ storage, remember, onSaid }: InterviewOptions) {
+export function createInterview({ storage, memory, onSaid }: InterviewOptions) {
   const progress = openDocument<Progress>({
-    storage, key: "interview", version: 1, parse: object<Progress>({ settled: number, remembers: flag }, {}), onTrouble() {},
+    storage, key: "interview", version: 1, parse: object<Progress>({ settled: number, remembers: flag }, { before: list(number) }), onTrouble() {},
   });
   const store = createStore<Interview>(IDLE);
   let remembers = false;
   let said = 0;
 
-  const line = (from: "bot" | "user", md: string): Item => ({ id: `interview-${said++}`, kind: "text", from, md });
+  const line = (from: "bot" | "user", md: string): Item => ({ id: `${LINE}${said++}`, kind: "text", from, md });
 
   function goTo(settled: number, lines: readonly Item[]) {
     const next = QUESTIONS[settled];
     const text = next?.ask ?? (remembers ? THANKS : SKIPPED);
-    progress.write({ settled, remembers });
+    const known = progress.read();
+    progress.write({ settled, remembers, ...(known?.settled === settled && known.before && { before: known.before }) });
     store.set({ question: next ? settled : null, items: [...store.get().items, ...lines, line("bot", text)], saving: false });
     onSaid(text);
   }
 
+  async function remember(settled: number, fact: NewMemory) {
+    const saved = (await memory.listMemories(""))
+      .filter(({ category, subject }) => category === fact.category && subject === fact.subject)
+      .map(({ id }) => id);
+    const before = progress.read()?.before;
+    if (before) for (const id of saved.filter((each) => !before.includes(each))) await memory.deleteMemory(id);
+    else progress.write({ settled, remembers, before: saved });
+    await memory.addMemory(fact);
+  }
+
   return {
     ...store,
-    /** Starts the interview, or goes on with one that a closed window interrupted. Only a new Orbit starts one. */
     begin(isNew: boolean) {
       const known = progress.read();
       if (store.get().question !== null || (known ? !QUESTIONS[known.settled] : !isNew)) return;
       remembers = known?.remembers ?? false;
       goTo(known?.settled ?? 0, [line("bot", known?.settled ? RETURNING : GREETING)]);
     },
-    /* The next question comes only after the fact is saved, so an answer that agentd refuses is asked for again. */
     async answer(text: string): Promise<boolean> {
       const { question, saving } = store.get();
       const asked = question === null ? undefined : QUESTIONS[question];
@@ -79,7 +93,7 @@ export function createInterview({ storage, remember, onSaid }: InterviewOptions)
       if (question === null || !asked || saving || !answer) return false;
       store.set({ saving: true });
       try {
-        await remember({ ...asked.fact, text: answer });
+        await remember(question, { ...asked.fact, text: answer });
       } catch (error) {
         store.set({ saving: false });
         throw error;
@@ -96,7 +110,6 @@ export function createInterview({ storage, remember, onSaid }: InterviewOptions)
       const { question, saving } = store.get();
       if (question !== null && !saving) goTo(QUESTIONS.length, []);
     },
-    /** Empties the conversation with it. An open question is asked again. */
     clear() {
       const { question, saving } = store.get();
       if (saving) return;

@@ -94,8 +94,8 @@ React then leaves every other component alone, which keeps the avatars moving wh
 
 ### Saved data
 
-In a browser, the app keeps one document in the local storage, under the key `orbit`.
-The document has two parts.
+In a browser, the app keeps the `orbit` document in the local storage, next to one for the interview and one for the memory.
+The `orbit` document has two parts.
 
 | Part | Contents |
 | --- | --- |
@@ -205,9 +205,11 @@ The Chief of Staff of a new Orbit asks four short questions, one at a time.
 `core/interview.ts` holds the questions. They are scripted, so the interview works before a provider is set up.
 Each answer becomes a fact in the memory of `agentd`, which every later conversation can use.
 The interview keeps only its position, in a document under the key `interview`, so it goes on after a restart and does not ask an answered question again.
+Before it saves an answer, it notes which facts about the same subject exist. If Orbit closes during the save, the next answer replaces the one that was cut off.
 The user can skip one question or the whole interview. An Orbit that already has saved data is never interviewed.
 
 `components/onboarding/SetupBars.tsx` shows "No provider set up" above the composer while no provider can answer, with a button that opens the Provider settings.
+`agentd` always lists Ollama, which needs no key, so a provider without a key counts only when `agentd` is set to use it.
 A new desktop Orbit chooses the first model of a signed-in CLI by itself. It never chooses a provider that is not ready.
 
 ### Interface to shell

@@ -62,7 +62,6 @@ const RUN_NEWS: { readonly [outcome in AgentRun["outcome"]]?: News["kind"] } = {
   failed: "failure",
 };
 
-/** The Bots of an older Orbit, which saved its view alone until somebody changed a Bot. */
 export function roster(): SavedWorld {
   return {
     bots: sample().bots.map(({ unread: _unread, resting: _resting, shared: _shared, ...bot }) => ({
