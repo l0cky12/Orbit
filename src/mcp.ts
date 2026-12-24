@@ -103,6 +103,15 @@ export class McpServers {
     if (entry) void this.#close(entry);
   }
 
+  replace(name: string, server: McpServer): void {
+    const old = this.#entries.get(name);
+    if (!old) return this.put(name, server);
+    const { connecting } = old;
+    old.connecting = null;
+    this.#entries.set(name, { ...old, server });
+    connecting?.then((connection) => this.#retire(old, connection)).catch(() => {});
+  }
+
   async list(name: string): Promise<ToolSpec[]> {
     const entry = this.#entries.get(name);
     if (!entry) return [];
@@ -199,13 +208,18 @@ export class McpServers {
       const sessionLost = error instanceof StreamableHTTPError && error.code === 404 && connection.client.transport?.sessionId !== undefined;
       if (!sessionLost || !mayRepeat()) throw error;
       if (entry.connecting === connecting) entry.connecting = null;
-      delete connection.client.onclose;
-      entry.replaced.add(connection);
+      await this.#retire(entry, connection);
     } finally {
       connection.users--;
       if (connection.users === 0 && entry.replaced.delete(connection)) await connection.client.close();
     }
     return this.#withConnection(entry, work, () => false);
+  }
+
+  async #retire(entry: Entry, connection: Connection): Promise<void> {
+    delete connection.client.onclose;
+    if (connection.users === 0) await connection.client.close();
+    else entry.replaced.add(connection);
   }
 
   #mismatch(server: string, tool: string, schema: OutputSchema, result: unknown): string | null {
@@ -284,6 +298,7 @@ export class McpServers {
 
   async #open({ name, server, closing }: Entry, onClose: () => void): Promise<Connection> {
     closing.signal.throwIfAborted();
+    if (this.#entries.get(name)?.server !== server) throw new Error(`the MCP server ${name} has a new sign-in; try again`);
     const transport = server.open();
     if (transport instanceof StdioClientTransport && transport.stderr) this.#logStderr(name, transport.stderr as Readable);
     const client = new Client({ name: 'agentd', version: '0.1.0' });

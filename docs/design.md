@@ -139,6 +139,10 @@ Disconnecting deletes the values from the file. It does not revoke them at the s
 
 The browser returns from a sign-in to `/oauth/callback`, which cannot send the daemon's token. The daemon accepts the call only with the random `state` of a sign-in that is waiting, and only once. A sign-in expires after 15 minutes.
 The daemon renews an access token one minute before it expires, or when the server refuses it. It sends the renewal only to the address where you signed in, so a service that moves that address needs a new sign-in. If the service refuses to renew it, the connector needs a new sign-in. If the service only fails for a while, the daemon keeps the sign-in.
+The daemon renews at most 20 times in two minutes for one connector. A server that refuses each new token gets an error after that, until some of those two minutes have passed.
+A replaced token stays hidden for at least two minutes, which is longer than a call that used it can run.
+A new sign-in does not stop calls that are running. They finish on the old connection.
+When the daemon stops, it waits up to three seconds for a renewal that is running, so that it can save the new token. After that it saves nothing.
 
 Google's address ends in `v1self`. Google offers it for clients that cannot show Google's own confirmation prompts, so the approvals of the daemon are the only check before a write.
 

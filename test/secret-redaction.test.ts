@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, onTestFinished, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
@@ -295,6 +295,22 @@ it('keeps hiding a replaced key while the tokens of a connector change many time
   secrets.hide({ API_KEY: 'second-api-key' });
   for (let turn = 0; turn < 50; turn++) secrets.hideRotating('connector notes', [`notes-token-${turn}`]);
   expect(secrets.redact('first-api-key second-api-key notes-token-48. notes-token-49.')).toBe('[redacted:API_KEY] [redacted:API_KEY] [redacted:connector notes]. [redacted:connector notes].');
+});
+
+it('hides a replaced token for as long as a call that used it can run', ({ expect }) => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const secrets = new Secrets({});
+  const rotate = (turn: number) => secrets.hideRotating('connector notes', [`notes-token-${turn}`]);
+  rotate(0);
+  vi.advanceTimersByTime(3_600_000);
+  for (let turn = 1; turn <= 50; turn++) rotate(turn);
+  vi.advanceTimersByTime(60_000);
+  rotate(51);
+  expect(secrets.redact('notes-token-0.')).toBe('[redacted:connector notes].');
+  vi.advanceTimersByTime(3_600_000);
+  rotate(52);
+  expect(secrets.redact('notes-token-0. notes-token-51.')).toBe('notes-token-0. [redacted:connector notes].');
 });
 
 it('refuses secrets that are too short to redact safely', ({ expect }) => {

@@ -116,6 +116,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       server.close();
       server.closeAllConnections();
       await Promise.all([engine.stop(), providers.logins.close(), mcp.close()]);
+      await connectors.close();
       killOwned(config.home);
       release(releases);
       logger.info('daemon stopped');

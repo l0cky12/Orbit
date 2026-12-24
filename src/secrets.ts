@@ -3,6 +3,7 @@ export const MIN_SECRET_LENGTH = 8;
 const HEAD_LENGTH = 32;
 const FORMS_PER_PATTERN = 16;
 const MAX_OLD_HIDDEN = 10;
+export const OLD_HIDDEN_MS = 2 * 60_000;
 const BREAK = String.raw`(?:\s|\\+[nr])*`;
 const BREAK_AT = /\s|\\+(?:[nr]|$)/y;
 
@@ -97,7 +98,7 @@ function replaceSpans(text: string, spans: Span[]): string {
 export class Secrets {
   readonly #values: ReadonlyMap<string, string>;
   readonly #permanent = new Map<string, string>();
-  readonly #rotating = new Map<string, string[]>();
+  readonly #rotating = new Map<string, { value: string; until: number }[]>();
   #forms: Form[] = [];
   #groups: FormGroup[] = [];
 
@@ -118,13 +119,16 @@ export class Secrets {
   hideRotating(name: string, values: string[]): void {
     for (const value of values) assertLongEnough(name, value);
     const known = this.#rotating.get(name) ?? [];
-    this.#rotating.set(name, [...new Set([...values, ...known])].slice(0, values.length + MAX_OLD_HIDDEN));
-    if (values.some((value) => !known.includes(value))) this.#compile();
+    const now = performance.now();
+    const old = known.filter(({ value }) => !values.includes(value)).map(({ value, until }) => ({ value, until: Math.min(until, now + OLD_HIDDEN_MS) }));
+    const current = [...new Set(values)].map((value) => ({ value, until: Infinity }));
+    this.#rotating.set(name, [...current, ...old.filter(({ until }, index) => index < MAX_OLD_HIDDEN || until > now)]);
+    if (values.some((value) => !known.some((other) => other.value === value))) this.#compile();
   }
 
   #compile(): void {
     const permanent = [...this.#permanent].flatMap(([value, name]) => formsOf(name, value));
-    const rotating = [...this.#rotating].flatMap(([name, values]) => values.flatMap((value) => formsOf(name, value)));
+    const rotating = [...this.#rotating].flatMap(([name, values]) => values.flatMap(({ value }) => formsOf(name, value)));
     const byText = new Map<string, Form>();
     for (const form of [...permanent, ...rotating]) {
       if (!byText.has(form.text)) byText.set(form.text, form);

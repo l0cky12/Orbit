@@ -183,7 +183,7 @@ Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body 
 | `DELETE /v1/memories/:id` | | `{removed}` |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
-| `PATCH /v1/connectors/:name` | `{enabled?, safe?}`. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. | `{connector}` |
+| `PATCH /v1/connectors/:name` | `{enabled?, safe?}`. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. `enabled: true` changes nothing on a connector that is already on. | `{connector}` |
 | `DELETE /v1/connectors/:name` | | `{removed}` |
 | `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |

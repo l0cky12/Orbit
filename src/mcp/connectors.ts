@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -8,17 +9,19 @@ import type { Config } from '../config.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { ListedTool, McpServers } from '../mcp.js';
 import { ownerEnv } from '../process.js';
-import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
+import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
 import { guarded } from './fetch.js';
 import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
 import { valuesSchema, type Preset } from './presets.js';
-import { ConnectorName, secretsOf, ServerInput, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TokenAuth } from './store.js';
+import { ConnectorName, grantSecrets, secretsOf, ServerInput, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TokenAuth } from './store.js';
 
 const CALL_TIMEOUT_MS = 60_000;
 const STDIO_CONNECT_TIMEOUT_MS = 30_000;
 const HTTP_CONNECT_TIMEOUT_MS = 15_000;
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
 const RENEW_BEFORE_MS = 60_000;
+const MAX_RECENT_RENEWALS = 20;
+const MAX_SAVE_WAIT_MS = 3_000;
 const MAX_ERROR_LENGTH = 500;
 const LOGIN_EXPIRED = 'the sign-in took too long; start it again';
 const LOGIN_REPLACED = 'this sign-in was replaced or cancelled';
@@ -86,6 +89,7 @@ export class Connectors {
   readonly #live = new Map<string, Live>();
   readonly #logins = new Map<string, Login>();
   readonly #renewals = new Map<string, { auth: OAuth; done: Promise<void> }>();
+  readonly #renewedAt = new Map<string, number[]>();
   #origin = '';
 
   constructor(deps: { config: Config; store: ConnectorStore; mcp: McpServers; secrets: Secrets; log: Logger; presets: Preset[]; hasOpenCall(name: string): boolean }) {
@@ -138,7 +142,7 @@ export class Connectors {
       else if (!safeTools.has(tool)) throw new ConnectorProblem('invalid', 'only a tool that its server lists as read-only can run without asking');
     }
     this.#store.put(name, { ...connector, enabled: enabled ?? connector.enabled, safeTools: [...safeTools] });
-    if (enabled === true) this.#connect(name);
+    if (enabled === true && !connector.enabled) this.#connect(name);
     if (enabled === false) this.#disconnect(name);
     return this.view(name);
   }
@@ -190,8 +194,15 @@ export class Connectors {
       login.error = this.#text(error);
       throw new ConnectorProblem('invalid', login.error);
     }
-    if (this.#find(name).enabled) this.#connect(name);
+    if (this.#find(name).enabled) this.#connect(name, true);
     return name;
+  }
+
+  async close(): Promise<void> {
+    this.#logins.clear();
+    const saving = Promise.allSettled([...this.#renewals.values()].map(({ done }) => done));
+    await Promise.race([saving, sleep(MAX_SAVE_WAIT_MS, undefined, { ref: false })]);
+    this.#store.close();
   }
 
   #view(name: string, { preset, enabled, server, safeTools }: Connector) {
@@ -242,12 +253,12 @@ export class Connectors {
   #hide = (name: string, values: string[]) => this.#secrets.hideRotating(`connector ${name}`, values);
   #text = (error: unknown) => this.#secrets.redact(describe(error)).slice(0, MAX_ERROR_LENGTH);
 
-  #connect(name: string): void {
+  #connect(name: string, keepsCalls = false): void {
     const { server } = this.#find(name);
     const live: Live = { status: 'connecting', error: null, tools: [] };
     this.#live.set(name, live);
     if (this.#isReserved(name)) return this.#fail(live, new Error(`mcpServers in the config file already has a server named ${name}`));
-    this.#mcp.put(name, {
+    this.#mcp[keepsCalls ? 'replace' : 'put'](name, {
       timeoutMs: CALL_TIMEOUT_MS,
       connectTimeoutMs: server.type === 'stdio' ? STDIO_CONNECT_TIMEOUT_MS : HTTP_CONNECT_TIMEOUT_MS,
       isSafe: (tool) => this.#store.get(name)?.safeTools.includes(tool) ?? false,
@@ -306,7 +317,7 @@ export class Connectors {
 
   async #sendSignedIn(name: string, input: string | URL, init?: RequestInit): Promise<Response> {
     const { auth } = this.#oauthServer(name);
-    if (auth.tokens?.refresh_token !== undefined && auth.expiresAt !== undefined && auth.expiresAt - Date.now() < RENEW_BEFORE_MS) await this.#renew(name, auth);
+    if (auth.tokens?.refresh_token !== undefined && auth.expiresAt !== undefined && auth.expiresAt - Date.now() < RENEW_BEFORE_MS && this.#mayRenew(name)) await this.#renew(name, auth);
     const token = this.#accessToken(name);
     const response = guarded(await fetch(input, withHeader(init, 'Authorization', `Bearer ${token}`)));
     if (response.status !== 401) return response;
@@ -324,14 +335,19 @@ export class Connectors {
     return tokens.access_token;
   }
 
-  #renew(name: string, auth: OAuth): Promise<void> {
+  #recentRenewals = (name: string) => (this.#renewedAt.get(name) ?? []).filter((time) => performance.now() - time < OLD_HIDDEN_MS);
+  #mayRenew = (name: string) => this.#recentRenewals(name).length < MAX_RECENT_RENEWALS;
+
+  async #renew(name: string, auth: OAuth): Promise<void> {
     const running = this.#renewals.get(name);
     if (running && isDeepStrictEqual(running.auth, auth)) return running.done;
+    if (!this.#mayRenew(name)) throw new Error('the server refuses each new token; try again in a few minutes');
+    this.#renewedAt.set(name, [...this.#recentRenewals(name), performance.now()]);
     const isCurrent = () => {
       const server = this.#store.get(name)?.server;
       return server?.type === 'http' && isDeepStrictEqual(server.auth, auth);
     };
-    const done = refreshGrant(this.#oauthServer(name).url, auth, (secrets) => this.#hide(name, secrets))
+    const done = refreshGrant(this.#oauthServer(name).url, auth, (secrets) => this.#hide(name, [...secrets, ...grantSecrets(auth)]))
       .then(
         (grant) => {
           if (isCurrent()) this.#saveGrant(name, grant);

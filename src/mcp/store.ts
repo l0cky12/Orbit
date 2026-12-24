@@ -106,6 +106,7 @@ export function grantSecrets({ client, tokens }: Grant): string[] {
 export class ConnectorStore {
   readonly #home: string;
   #connectors: ReadonlyMap<string, Connector>;
+  #closed = false;
 
   constructor(home: string) {
     this.#home = home;
@@ -123,7 +124,12 @@ export class ConnectorStore {
     this.#save(new Map([...this.#connectors].filter(([other]) => other !== name)));
   }
 
+  close(): void {
+    this.#closed = true;
+  }
+
   #save(next: Map<string, Connector>): void {
+    if (this.#closed) throw new Error('the daemon is stopping, so it saves no more connectors');
     writeSecretsFile(this.#home, { ...readSecretsFile(this.#home), [CONNECTORS_KEY]: Object.fromEntries(next) });
     this.#connectors = next;
   }

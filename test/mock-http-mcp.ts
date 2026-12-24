@@ -29,6 +29,9 @@ export class MockHttpMcp {
   tokenLifetime = 3_600;
   refresh: 'works' | 'refused' | 'broken' | 'garbled' | 'garbled error' | 'described error' | 'unknown error' = 'works';
   refreshGate: Promise<void> = Promise.resolve();
+  codeGate: Promise<void> = Promise.resolve();
+  codesReceived = 0;
+  acceptsTokens = true;
   givesRefreshTokens = true;
   tokenPath = '/token';
   describesSignIn = true;
@@ -141,6 +144,8 @@ export class MockHttpMcp {
         return { status: 400, body: { error: 'invalid_grant', error_description: `${form.get('refresh_token')} is not valid` } };
       }
     } else {
+      this.codesReceived++;
+      await this.codeGate;
       const grant = this.#grants.get(form.get('code') ?? '');
       this.#grants.delete(form.get('code') ?? '');
       const matches = grant?.challenge === s256(form.get('code_verifier') ?? '') && grant.redirect === form.get('redirect_uri');
@@ -154,7 +159,7 @@ export class MockHttpMcp {
 
   #isAllowed({ headers }: IncomingMessage): boolean {
     if (this.wanted === null) return true;
-    if (this.wanted === 'oauth') return headers.authorization === `Bearer ${this.#accessToken}`;
+    if (this.wanted === 'oauth') return this.acceptsTokens && headers.authorization === `Bearer ${this.#accessToken}`;
     return headers[this.wanted.header.toLowerCase()] === this.wanted.value;
   }
 

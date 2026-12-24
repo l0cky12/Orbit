@@ -65,6 +65,20 @@ async function startWithOAuth(setup: Parameters<typeof MockHttpMcp.start>[0] = {
   return { mock, home, api, daemon };
 }
 
+async function startCall(api: ApiClient, mock: MockHttpMcp) {
+  let answer = () => {};
+  mock.callGate = new Promise((resolve) => (answer = resolve));
+  const session = await Session.create(api);
+  await session.send(call('mcp__notes__write_note', {}));
+  const running = session.approveAll();
+  await until('the call to arrive', () => mock.calls.length === 1);
+  return async () => {
+    answer();
+    await running;
+    return session.results();
+  };
+}
+
 describe.concurrent('connecting', () => {
   it('starts a local server, lists its tools and runs one from chat', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
@@ -178,6 +192,16 @@ describe.concurrent('connecting', () => {
     await running;
     expect(mock.calls).toEqual(['write_note', 'write_note']);
     for (const session of [first, second]) expect(await session.results()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
+  });
+
+  it('keeps a running call when the connector is turned on again', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    const { api } = await startInProcess(makeHome());
+    await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    const finish = await startCall(api, mock);
+    expect(await patch(api, 'notes', { enabled: true })).toMatchObject({ status: 'connected', toolCount: 3 });
+    expect(await finish()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
+    expect(mock.calls).toEqual(['write_note']);
   });
 
   it('shows an error while the network is down, and connects again with the next call', async ({ expect }) => {
@@ -414,6 +438,19 @@ describe.concurrent('signing in with OAuth', () => {
     expect(mock.refreshes).toBeGreaterThan(0);
   });
 
+  it('stops renewing for a while when the server refuses each new token', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth();
+    await signIn(api, 'notes');
+    mock.acceptsTokens = false;
+    for (let turn = 0; turn < 25; turn++) {
+      await patch(api, 'notes', { enabled: false });
+      await patch(api, 'notes', { enabled: true });
+      await settled(api, 'notes');
+    }
+    expect(mock.refreshes).toBe(20);
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'error', error: expect.stringContaining('refuses each new token') });
+  });
+
   it('uses a short access token as it is when the server gives no refresh token', async ({ expect }) => {
     const { mock, api } = await startWithOAuth({ tokenLifetime: 30, givesRefreshTokens: false });
     expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected', toolCount: 3 });
@@ -462,6 +499,48 @@ describe.concurrent('signing in with OAuth', () => {
     await session.settled();
     expect(saved(home)).toContain(mock.issued[2]);
     expect(await settled(api, 'notes')).toMatchObject({ status: 'connected', server: { auth: { signedIn: true } } });
+  });
+
+  it('keeps a running call during a new sign-in', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth();
+    await signIn(api, 'notes');
+    const finish = await startCall(api, mock);
+    expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected', toolCount: 3 });
+    expect(await finish()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
+    expect(mock.calls).toEqual(['write_note']);
+  });
+
+  it('saves nothing after the daemon stops', async ({ expect }) => {
+    const { mock, home, api, daemon } = await startWithOAuth();
+    let release = () => {};
+    mock.codeGate = new Promise((resolve) => (release = resolve));
+    const finish = fetch(await callbackOf(await login(api, 'notes'))).catch(() => null);
+    await until('the sign-in to arrive', () => mock.codesReceived === 1);
+    await daemon.stop();
+    const next = await startInProcess(home);
+    await add(next.api, { name: 'later', server: stdio() });
+    release();
+    await finish;
+    await sleep(500);
+    expect(Object.keys(JSON.parse(saved(home))['mcp-connectors'])).toEqual(['notes', 'later']);
+    expect(saved(home)).not.toContain(mock.issued[0]);
+  });
+
+  it('saves a renewal that is running when the daemon stops', async ({ expect }) => {
+    const { mock, home, api, daemon } = await startWithOAuth();
+    await signIn(api, 'notes');
+    const session = await Session.create(api);
+    const waiting = await session.send(call('mcp__notes__write_note', {}));
+    let release = () => {};
+    mock.refreshGate = new Promise((resolve) => (release = resolve));
+    mock.expireAccessToken();
+    await session.decide(waiting.approvals[0]?.callId ?? '', 'approve');
+    await until('the renewal to start', () => mock.refreshes === 1);
+    const stopped = daemon.stop();
+    await sleep(200);
+    release();
+    await stopped;
+    expect(saved(home)).toContain(mock.issued[3]);
   });
 
   it('asks for a new sign-in when the server refuses to renew the old one', async ({ expect }) => {
