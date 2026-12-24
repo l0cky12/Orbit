@@ -67,7 +67,7 @@ test("the time of a routine is read, and written back the same way", () => {
     assert.equal(whenText(schedule), shown ?? typed);
     assert.deepEqual(parseWhen(whenText(schedule)), schedule);
   }
-  for (const [typed, everySeconds] of [["Every 2 hours", 7200], ["every minute", 60], ["Every 90 seconds", 90], ["Every 3 days", 259_200]]) {
+  for (const [typed, everySeconds] of [["Every 2 hours", 7200], ["every minute", 60], ["Every 90 seconds", 90], ["Every 3 days", 259_200], ["Every 10 minutes", 600]]) {
     assert.deepEqual(parseWhen(typed), { kind: "interval", everySeconds });
     assert.deepEqual(parseWhen(whenText({ kind: "interval", everySeconds })), { kind: "interval", everySeconds });
   }
@@ -77,9 +77,22 @@ test("the time of a routine is read, and written back the same way", () => {
 });
 
 test("a time that cannot be read is not guessed", () => {
-  for (const typed of ["", "soon", "Weekdays", "Every morning", "Weekdays at 25:00", "Weekdays at 13 PM", "Weekdays at 9", "Blursdays at 9 AM", "Every 0.5 hours"]) {
+  for (const typed of ["", "soon", "Weekdays", "Every morning", "Weekdays at 25:00", "Weekdays at 13 PM", "Weekdays at 9", "Blursdays at 9 AM", "Every 0.5 hours",
+    "Every 0 days", "Every 0 hours", "Every 0 minutes", "every 0 seconds", "Every 00 hours"]) {
     assert.equal(parseWhen(typed), null, typed);
   }
+});
+
+test("an interval of zero is refused before it reaches agentd", async () => {
+  const { bot, core, calls, list, troubles } = await openCore();
+  list([routineOf({ botId: bot })]);
+  const routine = { title: "Read the news", when: "Every 0 hours", on: true };
+  core.saveRoutine({ botId: bot, routine });
+  core.saveRoutine({ botId: bot, routine: { id: "r1", ...routine } });
+  await settled();
+  assert.deepEqual(calls, []);
+  assert.equal(troubles.length, 2);
+  for (const trouble of troubles) assert.match(trouble, /^Orbit can't read "Every 0 hours"\. Write it like .+ or "Every 2 hours"\.$/);
 });
 
 test("each routine shows under its Bot, and one without a Bot shows under the first", async () => {

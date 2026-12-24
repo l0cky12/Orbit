@@ -10,6 +10,13 @@ To let the agent run commands, you also need [bubblewrap](https://github.com/con
 Ubuntu 24.04 blocks bubblewrap until an administrator adds an AppArmor profile that allows it.
 Without bubblewrap the daemon still works, but it does not offer `run_command`. macOS is untested.
 
+## Install Orbit
+
+Orbit is the desktop app for the daemon. On Arch Linux, one package installs Orbit, `agentd`, and `agentctl`.
+To build and install it, follow [Install Orbit on Arch Linux](docs/install.md).
+The package includes Node and installs bubblewrap, so you do not need to install them first.
+To run the daemon from source instead, start with [Try it without an API key](#try-it-without-an-api-key).
+
 ## Try it without an API key
 
 The fake provider follows a script in your message, so you can try every feature offline.
