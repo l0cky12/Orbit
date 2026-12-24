@@ -13,6 +13,16 @@ export async function openOnboarding(page: Page) {
   await expect(page.getByRole("dialog", { name: "Set up Orbit" })).toBeVisible();
 }
 
+export async function openSettingsPage(page: Page, name: string) {
+  await page.keyboard.press("Control+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings).toBeVisible();
+  const tab = settings.locator(`.settings-nav [data-page="${name}"]`);
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-current", "page");
+  return settings;
+}
+
 export async function sendChat(page: Page, text: string) {
   const input = page.locator("#composer-input");
   await input.fill(text);
@@ -54,10 +64,12 @@ export async function tabUntil(page: Page, predicate: () => Promise<boolean>, li
 export async function focusedDescriptor(page: Page) {
   return page.evaluate(() => {
     const el = document.activeElement;
-    if (!(el instanceof HTMLElement)) return { tag: "", label: "", outline: "" };
+    if (!(el instanceof HTMLElement)) return { tag: "", position: -1, focusVisible: false, label: "", outline: "" };
     const style = getComputedStyle(el);
     return {
       tag: el.tagName,
+      position: [...document.querySelectorAll("*")].indexOf(el),
+      focusVisible: el.matches(":focus-visible"),
       id: el.id,
       action: el.getAttribute("data-action"),
       label: el.getAttribute("aria-label") || el.textContent?.trim().slice(0, 80) || "",
