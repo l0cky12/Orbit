@@ -33,7 +33,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
   let { turnId, title, lastSeq, selection } = before;
 
   const edit = (callId: string, change: (call: Call) => Partial<Call>) => {
-    const index = entries.findLastIndex((entry) => entry.kind === 'call' && entry.id === callId);
+    const index = entries.map((entry) => entry.kind === 'call' && entry.id === callId).lastIndexOf(true);
     const call = entries[index];
     if (call?.kind === 'call') entries[index] = { ...call, ...change(call) };
   };
@@ -102,5 +102,5 @@ export function statusOf(transcript: Transcript): string | null {
   if (transcript.turnId === null) return null;
   const calls = callsOf(transcript);
   if (calls.some(({ state }) => state === 'needs_approval')) return 'Waiting for your approval';
-  return calls.findLast(({ state }) => state === 'running')?.title ?? 'Thinking';
+  return calls.filter(({ state }) => state === 'running').at(-1)?.title ?? 'Thinking';
 }

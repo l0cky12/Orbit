@@ -1,6 +1,8 @@
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
+    // Hermes, the engine on the iPhone, has only a part of ES2023. For example, `toSorted` is missing and crashes the app.
+    "lib": ["DOM", "ES2022"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noFallthroughCasesInSwitch": true,

@@ -69,7 +69,7 @@ export default function MemoryTab() {
   const { data, error, reload } = resource;
   const [query, setQuery] = useState('');
   const wanted = query.trim().toLowerCase();
-  const shown = data?.filter(({ text, subject }) => `${subject ?? ''} ${text}`.toLowerCase().includes(wanted)).toReversed();
+  const shown = data?.filter(({ text, subject }) => `${subject ?? ''} ${text}`.toLowerCase().includes(wanted)).reverse();
 
   const remove = async (id: number) => {
     try {

@@ -19,7 +19,7 @@ export default function Chats() {
   const client = useClient();
   const resource = useResource(client.sessions, REFRESH_MS);
   const { data, error, reload } = resource;
-  const sessions = data?.toSorted((one, other) => other.lastSeq - one.lastSeq);
+  const sessions = data && [...data].sort((one, other) => other.lastSeq - one.lastSeq);
   const open = (id: string) => router.push({ pathname: '/chat/[id]', params: { id } });
 
   return (

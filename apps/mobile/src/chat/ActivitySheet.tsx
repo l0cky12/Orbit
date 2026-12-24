@@ -8,7 +8,7 @@ import { ApprovalCard, CallDetails, type Decide } from './CallCard';
 type Props = { transcript: Transcript; deciding: readonly string[]; isStopping: boolean; isOpen: boolean; onClose: () => void; onDecide: Decide; onStop: () => void };
 
 export function ActivitySheet({ transcript, deciding, isStopping, isOpen, onClose, onDecide, onStop }: Props) {
-  const calls = callsOf(transcript).toReversed();
+  const calls = [...callsOf(transcript)].reverse();
   const status = statusOf(transcript);
   return (
     <Sheet title="Activity" isOpen={isOpen} onClose={onClose}>
