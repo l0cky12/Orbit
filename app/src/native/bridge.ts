@@ -1,5 +1,6 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
@@ -144,6 +145,10 @@ export const shell = {
   cancelLogin: (provider: Cli) => invoke<Login | null>("cancel_login", { provider }),
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
+
+  listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
+  addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
+  deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
 
   listSkills: () => invoke<SkillList>("list_skills"),
   loadSkill: (slug: string) => invoke<Skill>("load_skill", { slug }),

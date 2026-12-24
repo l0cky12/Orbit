@@ -1,4 +1,5 @@
 const COMMANDS: &[&str] = &[
+    "add_memory",
     "ask_about_screen",
     "cancel_login",
     "capture_again",
@@ -8,6 +9,7 @@ const COMMANDS: &[&str] = &[
     "create_skill",
     "decide",
     "decide_run",
+    "delete_memory",
     "delete_provider_key",
     "delete_routine",
     "delete_skill",
@@ -18,6 +20,7 @@ const COMMANDS: &[&str] = &[
     "follow_run",
     "forget_bot",
     "hide_quick_chat",
+    "list_memories",
     "list_skills",
     "load_documents",
     "load_skill",

@@ -109,18 +109,22 @@ const memory = {
   async run({ agent, step }) {
     const id = await agent.cli('new', 'memory');
     await step('a fact is saved after approval', async () => {
-      await agent.cli('send', id, call('remember', { fact: 'the shopping list is in notes/list.txt' }));
+      await agent.cli('send', id, call('memory_write', { fact: 'the shopping list is in notes/list.txt', category: 'workstream' }));
       assert.equal(await agent.cli('memory', 'list'), '');
       await agent.cli('approve', ...(await agent.nextApproval()));
-      assert.match(await agent.cli('memory', 'list'), /the shopping list is in notes\/list\.txt/);
+      assert.match(await agent.cli('memory', 'list'), /\[workstream\] the shopping list is in notes\/list\.txt/);
     });
     await step('another session recalls the fact', async () => {
       const other = await agent.cli('new');
       assert.match(await agent.cli('send', other, 'recall shopping'), /- the shopping list is in notes\/list\.txt/);
     });
-    await step('agentctl memory remove deletes the fact', async () => {
-      const [{ id: fact }] = (await agent.http('GET', '/v1/memories')).memories;
-      await agent.cli('memory', 'remove', String(fact));
+    await step('agentctl adds a fact once and finds it', async () => {
+      await agent.cli('memory', 'add', 'the beta opens in May', '--subject', 'Sample app');
+      await agent.cli('memory', 'add', 'The beta opens  in May.', '--subject', 'Sample app');
+      assert.match(await agent.cli('memory', 'search', 'beta'), /^\d+  \[world\] Sample app: [^\n]+$/);
+    });
+    await step('agentctl memory remove deletes the facts', async () => {
+      for (const { id: fact } of (await agent.http('GET', '/v1/memories')).memories) await agent.cli('memory', 'remove', String(fact));
       assert.equal(await agent.cli('memory', 'list'), '');
     });
   },

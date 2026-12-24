@@ -3,6 +3,7 @@ mod commands;
 mod desktop;
 pub mod follow;
 mod hyprland;
+pub mod memories;
 mod notify;
 mod point_and_chat;
 pub mod providers;

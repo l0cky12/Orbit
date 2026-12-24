@@ -23,10 +23,13 @@ const USAGE = `Usage: agentctl <command>
   deny <session> <call> [note]         deny a call and follow the turn
   cron add <schedule> <prompt> [--timezone <name>]
   cron list | cron runs <job> | cron remove <job>
-  memory list | memory remove <id>
+  memory list | memory search <text>   either takes [--category <name>] [--subject <name>]
+  memory add <fact> [--category <name>] [--subject <name>]
+  memory remove <id>
   skill list | skill show <slug> | skill remove <slug>
   skill save <slug> <file>             save a SKILL.md file as a skill, or replace the skill
 
+A memory category is user_profile, world, behavior or workstream.
 Set AGENTD_HOME to use a daemon home other than ~/.agentd.
 `;
 
@@ -92,12 +95,17 @@ async function decide(api: ApiClient, sessionId: string, callId: string, decisio
   await follow(api, sessionId, lastSeq);
 }
 
-async function run(api: ApiClient, positionals: string[], timezone: string | undefined): Promise<void> {
+const describeMemory = ({ id, category, subject, text }: Memory) => `${id}  [${category}] ${subject ? `${subject}: ` : ''}${text}`;
+
+type Options = { timezone?: string | undefined; category?: string | undefined; subject?: string | undefined };
+
+async function run(api: ApiClient, positionals: string[], { timezone, category, subject }: Options): Promise<void> {
   const [command, first, second, third] = positionals;
   const need = (value: string | undefined): string => {
     if (value === undefined) throw new Error(`missing argument\n\n${USAGE}`);
     return value;
   };
+  const about = { ...(category === undefined ? {} : { category }), ...(subject === undefined ? {} : { subject }) };
   switch (command !== undefined && COMMAND_GROUPS.has(command) ? `${command} ${first ?? ''}` : command) {
     case 'new':
       return print((await api.call<SessionView>('POST', '/v1/sessions', { title: first ?? '' })).id);
@@ -136,8 +144,13 @@ async function run(api: ApiClient, positionals: string[], timezone: string | und
       await api.call('DELETE', `/v1/cron/${encodeURIComponent(need(second))}`);
       return;
     case 'memory list':
-      for (const memory of (await api.call<{ memories: Memory[] }>('GET', '/v1/memories')).memories) print(`${memory.id}  ${memory.text}`);
+    case 'memory search': {
+      const filter = new URLSearchParams({ ...about, ...(first === 'search' ? { query: need(second) } : {}) });
+      for (const memory of (await api.call<{ memories: Memory[] }>('GET', `/v1/memories?${filter}`)).memories) print(describeMemory(memory));
       return;
+    }
+    case 'memory add':
+      return print(describeMemory(await api.call<Memory>('POST', '/v1/memories', { text: need(second), ...about })));
     case 'memory remove':
       await api.call('DELETE', `/v1/memories/${encodeURIComponent(need(second))}`);
       return;
@@ -164,9 +177,9 @@ async function run(api: ApiClient, positionals: string[], timezone: string | und
 }
 
 try {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { timezone: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { timezone: { type: 'string' }, category: { type: 'string' }, subject: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
   if (values.help) process.stdout.write(USAGE);
-  else await run(ApiClient.fromHome(defaultHome()), positionals, values.timezone);
+  else await run(ApiClient.fromHome(defaultHome()), positionals, values);
 } catch (error) {
   process.stderr.write(`agentctl: ${visible(errorMessage(error))}\n`);
   process.exitCode = 1;

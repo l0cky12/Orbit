@@ -301,7 +301,7 @@ Findings: M2 and L6.
 
 Sound, by reading the code and the existing tests:
 
-- `write_file`, `run_command`, `remember` and every MCP tool that is not in `safeTools` ask first. A call that uses a secret always asks.
+- `write_file`, `run_command`, `memory_write`, `memory_forget` and every MCP tool that is not in `safeTools` ask first. A call that uses a secret always asks.
 - A routine run uses the same approval path as a chat. It cannot approve its own calls.
 - A decision counts once. A second, different decision gets an error.
 - After a crash, an approved call does not run again.

@@ -1467,6 +1467,46 @@ check("the API key grid shows what agentd uses and how to set up a key", async (
   equal(await has(t, ".key-grid input"), false, "a field that cannot save");
 });
 
+async function openMemory(t) {
+  await t.key(",", { ctrl: true });
+  await t.click('.settings-nav [data-page="memory"]');
+  await t.see(OPEN_DIALOG, "Prefers short answers");
+}
+const savedFacts = (t) => t.evaluate(`[...document.querySelectorAll("[data-memory] b")].map((el) => el.innerText)`);
+const factsBecome = (t, wanted) => t.until(`JSON.stringify([...document.querySelectorAll("[data-memory] b")].map((el) => el.innerText)) === ${js(JSON.stringify(wanted))}`);
+
+check("the Memory page adds, finds and deletes a fact", async (t) => {
+  await openMemory(t);
+  const before = await savedFacts(t);
+  await press(t, '.memory-add [name="fact"]');
+  await t.type("Standup is at ten");
+  await press(t, '.memory-add [name="subject"]');
+  await t.type("Sample team");
+  await t.key("Enter");
+  await seesToast(t, "Saved to memory");
+  await factsBecome(t, ["Standup is at ten", ...before]);
+  await t.see("[data-memory] small", "Sample team · About you");
+  equal(await t.evaluate(`document.querySelector('.memory-add [name="fact"]').value`), "", "the field after saving");
+
+  await press(t, ".memory-search input");
+  await t.type("team standup");
+  await factsBecome(t, ["Standup is at ten"]);
+  await press(t, "[data-memory] .round");
+  await t.see(OPEN_DIALOG, "Delete this fact?");
+  await press(t, `${OPEN_DIALOG} [type="submit"]`);
+  await t.see(".memories", "No fact matches.");
+  await t.evaluate(`document.querySelector(".memory-search input").select()`);
+  await t.key("Backspace");
+  await factsBecome(t, before);
+});
+
+check("the Memory page shows one category at a time", async (t) => {
+  await openMemory(t);
+  await press(t, '[data-pick="memory-filter"]');
+  await t.evaluate(`[...document.querySelectorAll('[role^="menuitem"]')].find((el) => el.innerText.includes("Ongoing work")).click()`);
+  await factsBecome(t, ["The beta opens in September"]);
+});
+
 /** Runs after standInShell. It keeps the documents over a reload, and agentd uses OpenAI without a key. */
 function freshInstall() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;

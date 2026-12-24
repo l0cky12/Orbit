@@ -26,7 +26,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `provider` | Claude | See the two forms below. |
 | `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
-| `memoryTokenBudget` | `8000` | The most memory the daemon stores, estimated as four characters for each token. |
+| `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
@@ -122,12 +122,17 @@ It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a ke
 | `list_files` | safe | `path` |
 | `write_file` | needs approval | `path`, `content` |
 | `run_command` | needs approval | `program`, `args`, `cwd`, `env`, `timeoutMs` |
-| `remember` | needs approval | `fact`, up to 500 characters |
+| `memory_write` | needs approval | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
+| `memory_forget` | needs approval | `fact`, the exact text, and its `subject` if it has one |
+| `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
 | `skill_list` | safe | |
 | `skill_load` | safe | `slug`, `file` for a helper file |
 | `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
 | `skill_delete` | needs approval | `slug` |
 | `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server or connector |
+
+A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
+`remember` is the old name of `memory_write`. It takes only `fact`. The daemon still runs it for a session that was offered it, but does not offer it to new sessions.
 
 `run_command` starts one program without a shell, inside bubblewrap.
 The program sees only the workspace, the system programs in `/usr`, some read-only settings from `/etc`, and an empty `/tmp`. A program that keeps its settings elsewhere in `/etc`, such as Java on Debian, can fail.
@@ -176,7 +181,9 @@ A session that has already started gets a new catalog only after its next summar
 | `agentctl cron list` | Lists the jobs. |
 | `agentctl cron runs <job>` | Lists the 100 newest runs of a job. |
 | `agentctl cron remove <job>` | Removes a job. |
-| `agentctl memory list` | Lists the saved facts. |
+| `agentctl memory list [--category <name>] [--subject <name>]` | Lists the saved facts. |
+| `agentctl memory search <text> [--category <name>] [--subject <name>]` | Lists the facts that match, best match first. |
+| `agentctl memory add <fact> [--category <name>] [--subject <name>]` | Saves a fact. |
 | `agentctl memory remove <id>` | Deletes a fact. |
 | `agentctl skill list` | Lists the skills, and the folders that cannot be used. |
 | `agentctl skill show <slug>` | Prints the name, the description, and the instructions of a skill. |
@@ -215,7 +222,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/routines/:id/run` | | 202 and the run |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
-| `GET /v1/memories` | | `{memories}` |
+| `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
+| `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
 | `DELETE /v1/memories/:id` | | `{removed}` |
 | `GET /v1/skills` | | `{skills, broken}`, without the instructions |
 | `POST /v1/skills` | `{slug, name, description, instructions}` | 201 and the skill |
@@ -237,7 +245,7 @@ These errors have a specific meaning:
 
 | Status | Meaning |
 |---|---|
-| 400 | The body, the schedule, the skill, or the path is not valid. |
+| 400 | The body, the schedule, the skill, or the path is not valid, or the memory is full or looks like a secret. |
 | 401 | The token is wrong, the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port, or the nonce of an identity check is not valid. |
 | 404 | There is no such endpoint, session, waiting call, job, routine, memory, skill, connector, or preset. |
 | 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, or a new skill has the slug of another one. |

@@ -86,9 +86,14 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
-| Save a fact after approval | `remember` | `npm run verify:live -- memory` |
+| Save a fact after approval | `memory_write`, `remember` | `npm run verify:live -- memory` |
+| Delete a fact after approval | `memory_forget` | `npx vitest run test/memory.test.ts -t "writes and forgets only after approval"` |
+| Search memory from a chat | `memory_recall` | `npx vitest run test/memory.test.ts -t "writes and forgets only after approval"` |
+| Refuse a secret as a fact | `memory_write`, `POST /v1/memories` | `npx vitest run test/memory.test.ts -t "refuses a secret or an unknown fact"` |
 | Another session recalls the fact | `agentctl send` | `npm run verify:live -- memory` |
 | List memories | `agentctl memory list`, `GET /v1/memories` | `npm run verify:live -- memory` |
+| Add a memory | `agentctl memory add`, `POST /v1/memories` | `npm run verify:live -- memory` |
+| Search memories | `agentctl memory search`, `GET /v1/memories` | `npm run verify:live -- memory` |
 | Remove a memory | `agentctl memory remove`, `DELETE /v1/memories/:id` | `npm run verify:live -- memory` |
 
 ### Skills
@@ -238,6 +243,8 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | See the state of the Claude Code and Codex CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
 | Sign in to a CLI | Settings, Providers | `node tools/visual/saving.mjs "signing in to Claude Code takes the pasted code" "signing in to Codex shows a device code" "a sign-in can be cancelled"` |
 | See how to set up an API key | Settings, Providers | `node tools/visual/saving.mjs "the API key grid shows what agentd uses"` |
+| Add, search and delete saved facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page adds, finds and deletes a fact"` |
+| Show one category of facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page shows one category at a time"` |
 | Create, edit and delete skills | Settings, Skills | `node tools/visual/saving.mjs "Settings creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
 | Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |
 | Connect an app | Ctrl Shift M | `node tools/visual/saving.mjs "a connected app stays connected"` |

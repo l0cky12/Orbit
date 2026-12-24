@@ -13,6 +13,7 @@ use crate::{
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     hyprland::Report,
+    memories::{Memory, NewMemory},
     notify::Notice,
     point_and_chat::{self, Question, Region},
     providers::{ApiProvider, Cli, Login, LoginMethod, Overview, Selection},
@@ -26,6 +27,7 @@ type Answer<T = ()> = Result<T, ApiError>;
 
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        add_memory,
         ask_about_screen,
         cancel_login,
         capture_again,
@@ -35,6 +37,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         create_skill,
         decide,
         decide_run,
+        delete_memory,
         delete_provider_key,
         delete_routine,
         delete_skill,
@@ -45,6 +48,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_run,
         forget_bot,
         hide_quick_chat,
+        list_memories,
         list_skills,
         load_documents,
         load_skill,
@@ -142,6 +146,21 @@ async fn delete_routine(shell: State<'_, Shell>, routine_id: String) -> Answer {
 #[tauri::command]
 async fn run_routine(shell: State<'_, Shell>, routine_id: String) -> Answer<Run> {
     shell.client.run_routine(&routine_id).await
+}
+
+#[tauri::command]
+async fn list_memories(shell: State<'_, Shell>, query: String) -> Answer<Vec<Memory>> {
+    shell.client.memories(&query).await
+}
+
+#[tauri::command]
+async fn add_memory(shell: State<'_, Shell>, memory: NewMemory) -> Answer<Memory> {
+    shell.client.add_memory(&memory).await
+}
+
+#[tauri::command]
+async fn delete_memory(shell: State<'_, Shell>, memory_id: u64) -> Answer {
+    shell.client.delete_memory(memory_id).await
 }
 
 #[tauri::command]
