@@ -2259,13 +2259,13 @@ check("crash and health reports are off until the user turns them on, and the ch
 });
 
 const COMPUTER = ".dialog-computer[open]";
-const RUNNING_REPORT = {
+const runningReport = () => ({
   orbitVersion: "0.2.0", nodeVersion: "v24.24.0",
   os: { platform: "linux", name: "Debian GNU/Linux 13 (trixie)", kernel: "6.6.87.2-microsoft-standard-WSL2", arch: "x64" },
   bwrap: { available: true, version: "0.11.0" },
   daemon: { home: "~/.agentd", state: "running", url: "http://127.0.0.1:7717", workspace: "~/.agentd/workspace", config: "readable", provider: "claude-cli" },
   log: { entries: [{ time: new Date(Date.now() - 3_900_000).toISOString(), level: "info", message: "daemon started" }] },
-};
+});
 /** Runs after standInShell. It answers desktop_status with the link in `agentd`, collect_diagnostics with `report` or `trouble`, and desktopChanged() tells the page that the link changed. */
 function computerShell(report, agentd) {
   const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
@@ -2295,7 +2295,7 @@ async function openComputerView(t, report, agentd) {
   await t.act("open-computer");
 }
 check("the computer view shows this computer and a running agentd, and Refresh checks again", async (t) => {
-  await openComputerView(t, RUNNING_REPORT, CONNECTED);
+  await openComputerView(t, runningReport(), CONNECTED);
   await t.see(COMPUTER, "agentd is running");
   for (const fact of ["Debian GNU/Linux 13 (trixie)", "x64", "v24.24.0", "1 h 5 min", "~/.agentd/workspace", "claude-cli", "bubblewrap 0.11.0", "Checked at"]) await t.see(COMPUTER, fact);
   equal(await has(t, `${COMPUTER} [data-wake], ${COMPUTER} [data-control]`), false, "simulated controls");
@@ -2308,7 +2308,7 @@ check("the computer view shows this computer and a running agentd, and Refresh c
   equal(await t.evaluate("clipboard"), [await t.evaluate("JSON.stringify(report)")], "the clipboard");
 });
 check("the computer view checks again when agentd stops while it is open", async (t) => {
-  await openComputerView(t, RUNNING_REPORT, CONNECTED);
+  await openComputerView(t, runningReport(), CONNECTED);
   await t.see(COMPUTER, "1 h 5 min");
   await t.evaluate(`report.daemon.state = "stopped"; agentd = ${js(UNAVAILABLE)}; desktopChanged()`);
   await t.see(`${COMPUTER} [role=status]`, "agentd is stopped");
@@ -2316,7 +2316,8 @@ check("the computer view checks again when agentd stops while it is open", async
   equal((await textOf(t, COMPUTER)).includes("Uptime"), false, "uptime of a stopped agentd");
 });
 check("the computer view says when agentd is stopped, and when diagnostics fail", async (t) => {
-  const stopped = { ...RUNNING_REPORT, daemon: { ...RUNNING_REPORT.daemon, state: "stopped" }, log: { entries: [{ level: "error", message: "provider failed" }] } };
+  const running = runningReport();
+  const stopped = { ...running, daemon: { ...running.daemon, state: "stopped" }, log: { entries: [{ level: "error", message: "provider failed" }] } };
   await openComputerView(t, stopped, UNAVAILABLE);
   await t.see(`${COMPUTER} [role=status]`, "agentd is stopped");
   await t.see(COMPUTER, "provider failed");
