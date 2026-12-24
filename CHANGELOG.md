@@ -23,6 +23,10 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
 
+#### iPhone app
+
+- **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
+
 #### Daemon and command line
 
 - `agentd`, a local daemon that keeps conversations in SQLite and continues open turns after a crash ([#1])
