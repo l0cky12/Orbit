@@ -1917,5 +1917,124 @@ check("Point & Chat asks for typing when there is no voice input", async (t) => 
   await t.gone(".pac-status");
 }, POINT);
 
+const IMPORTS = "orbit-imports";
+/** Keeps the text of each file the page offers for download in `window.saved`. */
+const keepFiles = (t) => t.evaluate(`{
+  const createObjectURL = URL.createObjectURL;
+  URL.createObjectURL = (blob) => { window.saved = blob.text(); return createObjectURL.call(URL, blob); };
+}`);
+const currentWorld = async (t) => JSON.parse(await stored(t, "orbit")).value.world.conversations;
+const savedFile = (t) => t.evaluate(`window.saved`);
+async function openBackup(t) {
+  await t.key(",", { ctrl: true });
+  await t.act("backup");
+  await t.see(".dialog-backup", "Backup and import");
+}
+async function chooseFile(t, name, content) {
+  await t.evaluate(`{
+    const files = new DataTransfer();
+    files.items.add(new File([${js(typeof content === "string" ? content : js(content))}], ${js(name)}));
+    const input = document.querySelector("[data-import-file]");
+    input.files = files.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }`);
+}
+const previewStates = (t) => t.evaluate(`[...document.querySelectorAll(".import-preview .setting-row")].map((el) => el.innerText.split("\\n").at(-1).trim())`);
+const conversationFile = (name, ...texts) => ({
+  format: "orbit-conversation", version: 1, exportedAt: "2026-12-01T09:00:00.000Z", bot: { id: "from-elsewhere", name },
+  items: texts.map((md, i) => ({ id: `m${i}`, kind: "text", from: "bot", md })),
+});
+
+check("a backup of this Orbit is all duplicates, and importing a changed one replaces nothing", async (t) => {
+  await t.send("Hello there");
+  await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
+  await keepFiles(t);
+  await openBackup(t);
+  await t.act("save-workspace");
+  await seesToast(t, "Downloading orbit-backup-");
+  const backup = JSON.parse(await savedFile(t));
+  await chooseFile(t, "backup.json", backup);
+  await t.see(".import-preview", "There is nothing new to add.");
+  const states = await previewStates(t);
+  equal([states.length, states.filter((state) => !["Already in Orbit", "No messages"].includes(state))], [backup.conversations.length, []], "states");
+  equal(await has(t, '[data-action="confirm-import"]:disabled'), true, "import is disabled");
+
+  const world = await currentWorld(t);
+  const { bot, items } = backup.conversations.find(({ items }) => items.some(({ kind }) => kind === "text"));
+  items.find(({ kind }) => kind === "text").md = "Changed on another computer";
+  await chooseFile(t, "backup.json", backup);
+  await t.see(".import-preview", "1 will be added.");
+  await t.act("confirm-import");
+  await seesToast(t, "Imported 1 conversation");
+  equal(await currentWorld(t), world, "the current conversations");
+
+  await reload(t);
+  equal(await currentWorld(t), world, "the current conversations after a reload");
+  await openBackup(t);
+  await t.see('.dialog-backup [data-action="view-copy"]', "View");
+  await chooseFile(t, "backup.json", backup);
+  await t.see(".import-preview", "Already imported");
+  equal(await has(t, '[data-action="confirm-import"]:disabled'), true, "import is disabled");
+  await t.act("view-copy");
+  await t.see(".dialog-file", `${bot.name}`);
+  await t.see(".imported-transcript", "Changed on another computer");
+}, SAVED_THEME);
+check("a conversation is saved as a web page, as Markdown and as JSON", async (t) => {
+  await keepFiles(t);
+  await openBackup(t);
+  const starts = { HTML: "<!doctype html>", Markdown: "# ", JSON: `{\n  "format": "orbit-conversation"` };
+  for (const [format, start] of Object.entries(starts)) {
+    await t.click('[data-pick="backup-format"]');
+    await t.pick(format);
+    await t.act("save-conversation");
+    equal((await savedFile(t)).slice(0, start.length), start, format);
+  }
+}, SAVED_THEME);
+check("an imported copy cannot run what it holds, and is removed on its own", async (t) => {
+  await openBackup(t);
+  await chooseFile(t, "pip.json", conversationFile("Pip", `<img src=x onerror="window.ran = true"><script>window.ran = true</script>`));
+  await t.act("confirm-import");
+  await t.act("view-copy");
+  await t.see(".imported-transcript", "<img src=x");
+  equal(await t.evaluate(`[window.ran ?? false, document.querySelectorAll(".imported-transcript :is(img, script)").length]`), [false, 0], "what ran");
+  await t.key("Escape");
+  await t.gone(".dialog-file");
+  await t.act("remove-copy");
+  await t.click(`${OPEN_DIALOG}:not(.dialog-backup, .dialog-settings) [type="submit"]`);
+  await t.gone('[data-action="view-copy"]');
+  equal(JSON.parse(await stored(t, IMPORTS)).value, [], "copies");
+}, SAVED_THEME);
+check("a file can be imported over plain HTTP from another computer", async (t) => {
+  await t.open(t.url.replace("127.0.0.1", "orbit.test"));
+  equal(await t.evaluate("isSecureContext"), false, "secure page");
+  await openBackup(t);
+  await chooseFile(t, "pip.json", conversationFile("Pip", "Hi"));
+  await t.act("confirm-import");
+  await t.see('.dialog-backup [data-action="view-copy"]', "View");
+}, SAVED_THEME);
+check("a file that is not a good export is refused and says why", async (t) => {
+  await openBackup(t);
+  for (const [content, reason] of [
+    ["{", "not complete JSON"],
+    [{ hello: 1 }, "not an Orbit conversation or backup"],
+    [{ ...conversationFile("Pip", "Hi"), version: 9 }, "version 9"],
+    [conversationFile("Pip", 4), "file.items[0].md is not"],
+  ]) {
+    await chooseFile(t, "wrong.json", content);
+    await t.see('.backup-note[role="alert"]', reason);
+    equal(await has(t, ".import-preview"), false, "a preview");
+  }
+  equal(await stored(t, IMPORTS), null, "copies");
+}, SAVED_THEME);
+check("an import that cannot be saved adds nothing and says so", async (t) => {
+  await openBackup(t);
+  await chooseFile(t, "pip.json", conversationFile("Pip", "Hi"));
+  await t.see(".import-preview", "1 will be added.");
+  await t.evaluate(`Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }`);
+  await t.act("confirm-import");
+  await t.see('.backup-note[role="alert"]', "nothing was imported");
+  equal(await has(t, '[data-action="view-copy"]'), false, "a copy");
+}, SAVED_THEME);
+
 await run(process.argv.slice(2));
 server.close();
