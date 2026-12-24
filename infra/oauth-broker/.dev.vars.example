@@ -1,0 +1,5 @@
+# Copy to .dev.vars for `npm run dev`. Every value here is a placeholder.
+PUBLIC_ORIGIN="http://localhost:8787"
+STATE_SIGNING_KEY="placeholder-placeholder-placeholder-placeholder"
+GITHUB_CLIENT_ID="placeholder"
+GITHUB_CLIENT_SECRET="placeholder"
