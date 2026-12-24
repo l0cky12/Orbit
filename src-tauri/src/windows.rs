@@ -85,8 +85,7 @@ pub fn open_main<R: Runtime>(app: &AppHandle<R>, bot: Option<&str>) -> tauri::Re
     window.set_focus()
 }
 
-/// Shows the main window without taking the focus, unless it is already there. X11 reads the state before the window appears,
-/// and Wayland only accepts it afterwards.
+/// X11 reads the minimized state before the window appears, and Wayland only accepts it afterwards.
 pub fn show_minimized<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window(MAIN) else { return Ok(()) };
     if window.is_visible()? {

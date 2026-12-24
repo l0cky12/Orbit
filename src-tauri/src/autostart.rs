@@ -10,7 +10,6 @@ use crate::store::replace_file;
 
 pub const AT_LOGIN: &str = "--at-login";
 
-/// The entry in the user's own autostart folder that makes the desktop start Orbit at login.
 pub struct Autostart {
     entry: PathBuf,
     app_id: String,
