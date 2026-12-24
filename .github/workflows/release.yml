@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  RUSTUP_TOOLCHAIN: 1.98.1
+
 jobs:
   arch:
     runs-on: ubuntu-26.04
@@ -33,4 +36,151 @@ jobs:
         with:
           name: orbit-desktop
           path: packaging/arch/*.pkg.tar.zst
+          if-no-files-found: error
+
+  linux:
+    # An older glibc than ubuntu-26.04, so the packages run on more distributions.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the tag matches the app and Arch package versions
+        if: github.ref_type == 'tag'
+        run: |
+          grep -x "version = \"${GITHUB_REF_NAME#v}\"" src-tauri/Cargo.toml
+          grep -x "pkgver=${GITHUB_REF_NAME#v}" packaging/arch/PKGBUILD
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends imagemagick libgtk-3-dev librsvg2-dev libwebkit2gtk-4.1-dev patchelf xauth xvfb
+      - run: npm ci && npm run build && npm prune --omit=dev --ignore-scripts
+      - run: npm ci
+        working-directory: app
+      - name: Collect agentd and Node
+        run: |
+          mkdir -p artifacts/orbit artifacts/node
+          cp -r dist node_modules package.json "$(command -v node)" artifacts/orbit
+          cp "$(dirname "$(command -v node)")/../LICENSE" artifacts/node/LICENSE
+          sqlite=artifacts/orbit/node_modules/better-sqlite3
+          rm -r "$sqlite"/{build,deps,src}
+          install -D node_modules/better-sqlite3/build/Release/better_sqlite3.node -t "$sqlite/build/Release"
+          cat > artifacts/agentd <<'EOF'
+          #!/bin/sh
+          lib=$(dirname "$(readlink -f "$0")")/../lib/orbit
+          exec "$lib/node" "$lib/dist/main.js" "$@"
+          EOF
+          chmod +x artifacts/agentd
+      - name: Build the .deb and the AppImage
+        working-directory: app
+        env:
+          PACKAGE_FILES: |
+            {"bundle": {"linux": {
+              "deb": {
+                "depends": ["bubblewrap", "ca-certificates"],
+                "files": {
+                  "/usr/bin/agentctl": "../packaging/bin/agentctl",
+                  "/usr/bin/agentd": "../packaging/bin/agentd",
+                  "/usr/lib/orbit": "../artifacts/orbit",
+                  "/usr/lib/systemd/user/agentd.service": "../packaging/agentd.service",
+                  "/usr/share/doc/orbit/node-license": "../artifacts/node/LICENSE"
+                }
+              },
+              "appimage": {
+                "files": {
+                  "/usr/bin/agentd": "../artifacts/agentd",
+                  "/usr/lib/orbit": "../artifacts/orbit",
+                  "/usr/share/doc/orbit/node-license": "../artifacts/node/LICENSE"
+                }
+              }
+            }}}
+        run: |
+          npm run tauri -- build --no-sign --bundles deb,appimage --config "$PACKAGE_FILES" -- --locked
+          mkdir ../artifacts/packages
+          mv ../src-tauri/target/release/bundle/{deb/*.deb,appimage/*.AppImage} ../artifacts/packages
+      - name: Install the .deb, check Orbit and agentd, and remove it
+        run: |
+          sudo apt-get install --yes ./artifacts/packages/*.deb
+          src-tauri/tests/launch.sh /usr/bin/orbit deb.png
+          sudo apt-get remove --yes orbit
+      - name: Check Orbit and agentd in the AppImage
+        run: |
+          (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/artifacts/packages/*.AppImage --appimage-extract > /dev/null)
+          src-tauri/tests/launch.sh "$RUNNER_TEMP/squashfs-root/AppRun" appimage.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: orbit-linux
+          path: artifacts/packages/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: launch
+          path: '*.png'
+          if-no-files-found: ignore
+
+  updater:
+    needs: linux
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - run: npm ci --ignore-scripts
+        working-directory: app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: orbit-linux
+          path: updater
+      - name: Sign the packages and write the update manifest
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml)
+          deb=$(basename updater/*.deb)
+          appimage=$(basename updater/*.AppImage)
+          manifest=latest.unsigned.json
+          key_id() { base64 -d | sed -n 2p | base64 -d | od -An -tx1 -j2 -N8; }
+
+          if [[ $TAURI_SIGNING_PRIVATE_KEY ]]; then
+            for package in "$deb" "$appimage"; do
+              npm --prefix app run tauri -- signer sign --app-version "$version" "$PWD/updater/$package"
+            done
+            if [[ $(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json | key_id) != "$(key_id < "updater/$deb.sig")" ]]; then
+              echo '::error::plugins.updater.pubkey in src-tauri/tauri.conf.json is not the public key of TAURI_SIGNING_PRIVATE_KEY.'
+              exit 1
+            fi
+            manifest=latest.json
+          else
+            echo '::warning::Signing was skipped, because the secret TAURI_SIGNING_PRIVATE_KEY is not set. Orbit cannot update to these packages.'
+          fi
+
+          signature() { if [[ -f updater/$1.sig ]]; then cat "updater/$1.sig"; fi; }
+          jq -n \
+            --arg version "$version" \
+            --arg date "$(date -u +%FT%TZ)" \
+            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$version" \
+            --arg deb "$deb" --arg deb_signature "$(signature "$deb")" \
+            --arg appimage "$appimage" --arg appimage_signature "$(signature "$appimage")" \
+            '{
+              version: $version,
+              pub_date: $date,
+              platforms: {
+                "linux-x86_64-deb": {url: "\($url)/\($deb)", signature: $deb_signature},
+                "linux-x86_64-appimage": {url: "\($url)/\($appimage)", signature: $appimage_signature}
+              }
+            }' | tee "updater/$manifest"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: updater
+          path: |
+            updater/*.sig
+            updater/latest*.json
           if-no-files-found: error
