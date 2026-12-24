@@ -117,7 +117,7 @@ export async function runCommand(command: Command): Promise<CommandResult> {
   const limited = await launch([...LIMITED_SCOPE, ...sandbox], AbortSignal.any([command.signal, setup.signal])).catch(() => null);
   clearTimeout(setupTimeout);
   if (limited && (started || command.signal.aborted || limited.outcome.kind === 'timed_out')) return limited;
-  if (remaining() <= 0) return { outcome: { kind: 'timed_out' }, stdout: NO_OUTPUT, stderr: NO_OUTPUT };
+  if (remaining() <= 0) return { stdout: NO_OUTPUT, stderr: NO_OUTPUT, ...limited, outcome: { kind: 'timed_out' } };
   return launch(sandbox, command.signal);
 }
 

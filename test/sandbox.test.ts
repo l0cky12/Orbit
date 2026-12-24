@@ -171,7 +171,7 @@ describe('a command that stops before its sandbox is ready', () => {
 describe('a launcher that fails but leaves a process behind', () => {
   function failLeavingOpen(home: Home, closed: string): () => boolean {
     const pidFile = join(home.path, 'left-behind');
-    stubSystemdRun(home, `PATH=${PATH}\nsetsid sh -c 'echo $$ > "${pidFile}"; exec sleep 30' ${closed} &\nwhile [ ! -s '${pidFile}' ]; do sleep 0.02; done\nexit 1`);
+    stubSystemdRun(home, `PATH=${PATH}\nsetsid sh -c 'echo $$ > "${pidFile}"; exec sleep 30' ${closed} &\nwhile [ ! -s '${pidFile}' ]; do sleep 0.02; done\necho 'setup failed' >&2\nexit 1`);
     const signal = (name: NodeJS.Signals | 0) => {
       try {
         return process.kill(Number(readFileSync(pidFile, 'utf8')), name);
@@ -195,7 +195,7 @@ describe('a launcher that fails but leaves a process behind', () => {
     failLeavingOpen(home, '<&- 2>&- 3<&- 4>&-');
     const withoutBubblewrap = join(home.path, 'stubs');
     vi.stubEnv('PATH', withoutBubblewrap);
-    expect((await run(home, 'true', [], { timeoutMs: 500 })).outcome).toEqual({ kind: 'timed_out' });
+    expect(await run(home, 'true', [], { timeoutMs: 500 })).toEqual({ outcome: { kind: 'timed_out' }, stdout: '', stderr: 'setup failed\n' });
   });
 });
 
