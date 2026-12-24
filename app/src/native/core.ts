@@ -111,6 +111,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
   const made = new Map<string, string>();
   const deleted = new Set<string>();
   let listing: Listing | null = null;
+  let listingFollower: ((next: Listing) => void) | null = null;
   let viewing = "";
   let offline: Conversation | null = null;
 
@@ -215,6 +216,16 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     followAll();
   }
 
+  function followRoutines() {
+    const onListing = (next: Listing) => {
+      if (listingFollower !== onListing) return;
+      listing = next;
+      showListing();
+    };
+    listingFollower = onListing;
+    shell.followRoutines(onListing).catch(onTrouble);
+  }
+
   const runOf = (id: string) => listing?.runs.find(({ sessionId }) => sessionId === id);
 
   return {
@@ -244,6 +255,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         mock.replace({ ...roster(), runs: [] });
         followAll();
         showListing();
+        if (listingFollower) followRoutines();
       }).catch(onTrouble);
     },
 
@@ -306,13 +318,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     },
     deleteRoutine: ({ routineId }) => void shell.deleteRoutine(routineId).catch(onTrouble),
     runRoutine: ({ routineId }) => void shell.runRoutine(routineId).catch(onTrouble),
-    followRoutines() {
-      const onListing = (next: Listing) => {
-        listing = next;
-        showListing();
-      };
-      shell.followRoutines(onListing).catch(onTrouble);
-    },
+    followRoutines,
     openRun(runId) {
       if (runOf(runId)) follow(runId, shell.followRun);
     },
