@@ -6,6 +6,7 @@ import { guarded } from './fetch.js';
 import { grantSecrets, isLoopback, isPrivateUrl, type Grant, type OAuth } from './store.js';
 
 const FETCH_TIMEOUT_MS = 15_000;
+const MAX_REDIRECTS = 5;
 const REFUSALS = [InvalidGrantError, InvalidClientError, UnauthorizedClientError];
 
 export class SignInNeeded extends Error {}
@@ -16,10 +17,17 @@ export type PendingLogin = { url: string; state: string; finish(code: string): P
 function fetchFor(serverUrl: string): FetchLike {
   const mayUse = (url: string | URL) => isPrivateUrl(url) && (!isLoopback(url) || isLoopback(serverUrl));
   return async (url, init) => {
-    if (!mayUse(url)) throw new Error('the server points its sign-in at an address that is not https');
-    const response = await fetch(url, { ...init, redirect: init?.method === 'POST' ? 'error' : 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    if (!mayUse(response.url)) throw new Error('the server sends its sign-in to an address that is not https');
-    return guarded(response);
+    const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    let target = new URL(url);
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (!mayUse(target)) throw new Error('the server points its sign-in at an address that is not https');
+      const response = await fetch(target, { ...init, redirect: init?.method === 'POST' ? 'error' : 'manual', signal });
+      const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+      if (location === null) return guarded(response);
+      await response.body?.cancel();
+      target = new URL(location, target);
+    }
+    throw new Error('the server redirects its sign-in too many times');
   };
 }
 

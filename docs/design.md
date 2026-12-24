@@ -138,10 +138,11 @@ The model cannot name these values with `{{secret:NAME}}`. If one appears in tex
 Disconnecting deletes the values from the file. It does not revoke them at the service, so revoke a token there if it may have leaked.
 
 The browser returns from a sign-in to `/oauth/callback`, which cannot send the daemon's token. The daemon accepts the call only with the random `state` of a sign-in that is waiting, and only once. A sign-in expires after 15 minutes.
-The daemon renews an access token one minute before it expires, or when the server refuses it. It sends the renewal only to the address where you signed in, so a service that moves that address needs a new sign-in. If the service refuses to renew it, the connector needs a new sign-in. If the service only fails for a while, the daemon keeps the sign-in.
-The daemon renews at most 20 times in two minutes for one connector. A server that refuses each new token gets an error after that, until some of those two minutes have passed.
+The daemon renews an access token one minute before it expires, or when the server refuses it. A token that lives for less than two minutes is renewed when half of its time is left. The daemon sends the renewal only to the address where you signed in, so a service that moves that address needs a new sign-in. If the service refuses to renew it, the connector needs a new sign-in. If the service only fails for a while, the daemon keeps the sign-in.
+The daemon renews at most 20 times in two minutes for one connector. After that, a call that needs a new token returns an error until some of those two minutes have passed.
 A replaced token stays hidden for at least two minutes, which is longer than a call that used it can run.
-A new sign-in does not stop calls that are running. They finish on the old connection.
+A new sign-in does not stop calls that are running. They finish on the old connection. If the server refuses one of them, the daemon returns an error and does not send the call again with the new sign-in.
+During a sign-in, the daemon checks each redirect before it follows it. It goes only to `https` addresses, or to this computer if the MCP server also runs here.
 When the daemon stops, it waits up to three seconds for a renewal that is running, so that it can save the new token. After that it saves nothing.
 
 Google's address ends in `v1self`. Google offers it for clients that cannot show Google's own confirmation prompts, so the approvals of the daemon are the only check before a write.

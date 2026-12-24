@@ -348,6 +348,43 @@ describe('the time limit of a request', () => {
   });
 });
 
+describe('a renewal that ends after a newer sign-in', () => {
+  it('does not shorten the time that the newer tokens stay hidden', async ({ expect }) => {
+    const { mock, home, api } = await startWithOAuth();
+    mock.acceptsOldRefreshTokens = true;
+    await signIn(api, 'notes');
+    const session = await Session.create(api);
+    const write = async () => {
+      mock.expireAccessToken();
+      await session.send(call('mcp__notes__write_note', {}));
+      await session.approveAll();
+    };
+    let release = () => {};
+    mock.refreshGate = new Promise((resolve) => (release = resolve));
+    const writing = write();
+    await until('the renewal to start', () => mock.refreshes === 1);
+    await signIn(api, 'notes');
+    mock.refreshGate = Promise.resolve();
+    mock.expireAccessToken();
+    const other = await Session.create(api);
+    await other.send(call('mcp__notes__write_note', {}));
+    await other.approveAll();
+    const [token = ''] = mock.issued.slice(-2);
+    release();
+    await writing;
+
+    const now = performance.now.bind(performance);
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => now() + 180_000);
+    onTestFinished(() => spy.mockRestore());
+    for (let turn = 0; turn < 8; turn++) await signIn(api, 'notes');
+    writeFileSync(join(home.workspace, 'token.txt'), token);
+    await session.send(call('read_file', { path: 'token.txt' }));
+    const last = (await session.results()).at(-1);
+    expect(last?.output).toContain('[redacted:connector notes]');
+    expect(last?.output).not.toContain(token);
+  });
+});
+
 describe.concurrent('signing in with OAuth', () => {
   it('registers, signs in through the browser callback and connects', async ({ expect }) => {
     const { mock, home, api } = await startWithOAuth();
@@ -433,9 +470,26 @@ describe.concurrent('signing in with OAuth', () => {
   });
 
   it('renews an access token before it expires', async ({ expect }) => {
-    const { mock, api } = await startWithOAuth({ tokenLifetime: 30 });
+    const { mock, api } = await startWithOAuth({ tokenLifetime: 4 });
     expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected' });
+    await sleep(2_200);
+    const session = await Session.create(api);
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
     expect(mock.refreshes).toBeGreaterThan(0);
+    expect(mock.refusals).toBe(0);
+  });
+
+  it('runs many calls with a short access token', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth({ tokenLifetime: 30 });
+    await signIn(api, 'notes');
+    const session = await Session.create(api);
+    for (let turn = 0; turn < 15; turn++) {
+      await session.send(call('mcp__notes__write_note', {}));
+      await session.approveAll();
+    }
+    expect(mock.calls).toHaveLength(15);
+    expect(mock.refreshes).toBeLessThan(5);
   });
 
   it('stops renewing for a while when the server refuses each new token', async ({ expect }) => {
@@ -448,7 +502,7 @@ describe.concurrent('signing in with OAuth', () => {
       await settled(api, 'notes');
     }
     expect(mock.refreshes).toBe(20);
-    expect(await settled(api, 'notes')).toMatchObject({ status: 'error', error: expect.stringContaining('refuses each new token') });
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'error', error: expect.stringContaining('too many new tokens') });
   });
 
   it('uses a short access token as it is when the server gives no refresh token', async ({ expect }) => {
@@ -508,6 +562,61 @@ describe.concurrent('signing in with OAuth', () => {
     expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected', toolCount: 3 });
     expect(await finish()).toEqual([{ status: 'ok', output: 'write_note ran' }]);
     expect(mock.calls).toEqual(['write_note']);
+  });
+
+  it('does not send a refused call again with the token of a newer sign-in', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth({ sessions: false });
+    await signIn(api, 'notes');
+    const session = await Session.create(api);
+    const waiting = await session.send(call('mcp__notes__write_note', {}));
+    let refuse = () => {};
+    mock.refusalGate = new Promise((resolve) => (refuse = resolve));
+    mock.expireAccessToken();
+    await session.decide(waiting.approvals[0]?.callId ?? '', 'approve');
+    await until('the call to arrive', () => mock.refusals === 1);
+    await signIn(api, 'notes');
+    refuse();
+    await session.settled();
+    expect(mock.calls).toEqual([]);
+    expect(mock.refreshes).toBe(0);
+    expect(await session.results()).toEqual([{ status: 'error', output: expect.stringContaining('changed') }]);
+    expect(await settled(api, 'notes')).toMatchObject({ status: 'connected' });
+  });
+
+  it('uses the tool list of an older connection only for calls on that connection', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth();
+    await signIn(api, 'notes');
+    await patch(api, 'notes', { safe: { read_note: true } });
+    const [write, read] = [await Session.create(api), await Session.create(api)];
+    const waiting = await write.send(call('mcp__notes__write_note', {}));
+    const { tools, lists } = mock;
+    let answer = () => {};
+    mock.listGate = new Promise((resolve) => (answer = resolve));
+    mock.tools = tools.map((tool) => ({ ...tool, annotations: { readOnlyHint: false } }));
+    await write.decide(waiting.approvals[0]?.callId ?? '', 'approve');
+    await until('the old list to be asked for', () => mock.lists === lists + 1);
+    await read.post(call('mcp__notes__read_note', {}));
+    await until('the safe call to start', async () => (await read.events()).some(({ kind }) => kind === 'tool_started'));
+    Object.assign(mock, { tools, listGate: Promise.resolve() });
+    await signIn(api, 'notes');
+    answer();
+    await Promise.all([write.settled(), read.settled()]);
+    expect(await read.results()).toEqual([{ status: 'error', output: expect.stringContaining('now needs approval') }]);
+    expect((await settled(api, 'notes')).tools).toContainEqual(expect.objectContaining({ name: 'read_note', readOnly: true, safe: true }));
+  });
+
+  it('follows a redirect of the sign-in only to an address that it may use', async ({ expect }) => {
+    const { mock, api } = await startWithOAuth();
+    const described = '/.well-known/oauth-authorization-server';
+    const { port } = new URL(mock.url);
+    mock.redirects = { [described]: `http://0.0.0.0:${port}/stray` };
+    await expect(login(api, 'notes')).rejects.toThrow('not https');
+    expect(mock.visited).not.toContain('/stray');
+    mock.redirects = { [described]: described };
+    await expect(login(api, 'notes')).rejects.toThrow('too many times');
+    mock.redirects = { '/.well-known/oauth-protected-resource/mcp': '/described' };
+    expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected' });
+    expect(mock.visited).toContain('/described');
   });
 
   it('saves nothing after the daemon stops', async ({ expect }) => {

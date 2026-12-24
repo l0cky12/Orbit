@@ -13,7 +13,7 @@ import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
 import { guarded } from './fetch.js';
 import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
 import { valuesSchema, type Preset } from './presets.js';
-import { ConnectorName, grantSecrets, secretsOf, ServerInput, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TokenAuth } from './store.js';
+import { ConnectorName, secretsOf, ServerInput, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TokenAuth } from './store.js';
 
 const CALL_TIMEOUT_MS = 60_000;
 const STDIO_CONNECT_TIMEOUT_MS = 30_000;
@@ -25,6 +25,7 @@ const MAX_SAVE_WAIT_MS = 3_000;
 const MAX_ERROR_LENGTH = 500;
 const LOGIN_EXPIRED = 'the sign-in took too long; start it again';
 const LOGIN_REPLACED = 'this sign-in was replaced or cancelled';
+const CHANGED = 'the connector changed during this request; try again';
 
 export const AddConnector = z.union([
   z.strictObject({ preset: z.string(), values: z.record(z.string(), z.string()) }),
@@ -40,8 +41,13 @@ export class ConnectorProblem extends Error {
   }
 }
 
-type Live = { status: 'connecting' | 'connected' | 'needs_sign_in' | 'error'; error: string | null; tools: ListedTool[] };
+type Live = { status: 'connecting' | 'connected' | 'needs_sign_in' | 'error'; error: string | null; tools: ListedTool[]; token?: string };
 type Login = { expiresAt: number; error: string | null; pending: PendingLogin | null };
+
+function shouldRenew({ tokens, expiresAt }: OAuth): boolean {
+  if (tokens?.refresh_token === undefined || tokens.expires_in === undefined || expiresAt === undefined) return false;
+  return expiresAt - Date.now() < Math.min(RENEW_BEFORE_MS, tokens.expires_in * 500);
+}
 
 function describe(error: unknown): string {
   const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : '';
@@ -253,6 +259,8 @@ export class Connectors {
   #hide = (name: string, values: string[]) => this.#secrets.hideRotating(`connector ${name}`, values);
   #text = (error: unknown) => this.#secrets.redact(describe(error)).slice(0, MAX_ERROR_LENGTH);
 
+  #isCurrent = (name: string, live: Live) => this.#live.get(name) === live;
+
   #connect(name: string, keepsCalls = false): void {
     const { server } = this.#find(name);
     const live: Live = { status: 'connecting', error: null, tools: [] };
@@ -261,11 +269,11 @@ export class Connectors {
     this.#mcp[keepsCalls ? 'replace' : 'put'](name, {
       timeoutMs: CALL_TIMEOUT_MS,
       connectTimeoutMs: server.type === 'stdio' ? STDIO_CONNECT_TIMEOUT_MS : HTTP_CONNECT_TIMEOUT_MS,
-      isSafe: (tool) => this.#store.get(name)?.safeTools.includes(tool) ?? false,
+      isSafe: (tool) => live.tools.every(({ name: listed, readOnly }) => listed !== tool || readOnly) && (this.#store.get(name)?.safeTools.includes(tool) ?? false),
       open: () => (server.type === 'stdio' ? this.#openStdio(name, server) : this.#openHttp(name, server, live)),
       listed: (tools) => {
         Object.assign(live, { status: 'connected', error: null, tools });
-        this.#dropUnsafe(name, tools);
+        if (this.#isCurrent(name, live)) this.#dropUnsafe(name, tools);
       },
       failed: (error) => this.#fail(live, error),
     });
@@ -299,7 +307,7 @@ export class Connectors {
 
   #openHttp(name: string, { url, auth }: HttpServer, live: Live): Transport {
     const send: FetchLike = async (input, init) => {
-      if (auth.type === 'oauth') return this.#sendSignedIn(name, input, init);
+      if (auth.type === 'oauth') return this.#sendSignedIn(name, live, input, init);
       const response = guarded(await fetch(input, auth.type === 'token' ? withHeader(init, auth.header, headerValue(auth)) : init));
       if (response.status !== 401) return response;
       if (auth.type === 'none') throw new Error('the server needs a sign-in, so add it again with a token or OAuth');
@@ -315,24 +323,32 @@ export class Connectors {
     return transport as Transport;
   }
 
-  async #sendSignedIn(name: string, input: string | URL, init?: RequestInit): Promise<Response> {
-    const { auth } = this.#oauthServer(name);
-    if (auth.tokens?.refresh_token !== undefined && auth.expiresAt !== undefined && auth.expiresAt - Date.now() < RENEW_BEFORE_MS && this.#mayRenew(name)) await this.#renew(name, auth);
-    const token = this.#accessToken(name);
+  async #sendSignedIn(name: string, live: Live, input: string | URL, init?: RequestInit): Promise<Response> {
+    if (this.#isCurrent(name, live)) {
+      const { auth } = this.#oauthServer(name);
+      if (shouldRenew(auth) && this.#mayRenew(name)) await this.#renew(name, auth);
+    }
+    const token = this.#accessToken(name, live);
     const response = guarded(await fetch(input, withHeader(init, 'Authorization', `Bearer ${token}`)));
     if (response.status !== 401) return response;
     await response.body?.cancel();
-    const { auth: used } = this.#oauthServer(name);
-    if (used.tokens?.access_token === token) await this.#renew(name, used);
-    const retried = guarded(await fetch(input, withHeader(init, 'Authorization', `Bearer ${this.#accessToken(name)}`)));
+    if (!this.#isCurrent(name, live)) throw new Error(CHANGED);
+    const { auth } = this.#oauthServer(name);
+    if (auth.tokens?.access_token === token) await this.#renew(name, auth);
+    if (!this.#isCurrent(name, live)) throw new Error(CHANGED);
+    const retried = guarded(await fetch(input, withHeader(init, 'Authorization', `Bearer ${this.#accessToken(name, live)}`)));
     if (retried.status === 401) throw new SignInNeeded('the server no longer accepts this sign-in; sign in again');
     return retried;
   }
 
-  #accessToken(name: string): string {
-    const { tokens } = this.#oauthServer(name).auth;
-    if (!tokens) throw new SignInNeeded('sign in to use this connector');
-    return tokens.access_token;
+  #accessToken(name: string, live: Live): string {
+    if (this.#isCurrent(name, live)) {
+      const { tokens } = this.#oauthServer(name).auth;
+      if (!tokens) throw new SignInNeeded('sign in to use this connector');
+      live.token = tokens.access_token;
+    }
+    if (live.token === undefined) throw new Error(CHANGED);
+    return live.token;
   }
 
   #recentRenewals = (name: string) => (this.#renewedAt.get(name) ?? []).filter((time) => performance.now() - time < OLD_HIDDEN_MS);
@@ -341,19 +357,23 @@ export class Connectors {
   async #renew(name: string, auth: OAuth): Promise<void> {
     const running = this.#renewals.get(name);
     if (running && isDeepStrictEqual(running.auth, auth)) return running.done;
-    if (!this.#mayRenew(name)) throw new Error('the server refuses each new token; try again in a few minutes');
+    if (!this.#mayRenew(name)) throw new Error('the connector needed too many new tokens; try again in a few minutes');
     this.#renewedAt.set(name, [...this.#recentRenewals(name), performance.now()]);
-    const isCurrent = () => {
+    const isSaved = () => {
       const server = this.#store.get(name)?.server;
       return server?.type === 'http' && isDeepStrictEqual(server.auth, auth);
     };
-    const done = refreshGrant(this.#oauthServer(name).url, auth, (secrets) => this.#hide(name, [...secrets, ...grantSecrets(auth)]))
+    const savedSecrets = () => {
+      const connector = this.#store.get(name);
+      return connector ? secretsOf(connector) : [];
+    };
+    const done = refreshGrant(this.#oauthServer(name).url, auth, (secrets) => this.#hide(name, [...secrets, ...savedSecrets()]))
       .then(
         (grant) => {
-          if (isCurrent()) this.#saveGrant(name, grant);
+          if (isSaved()) this.#saveGrant(name, grant);
         },
         (error: unknown) => {
-          if (error instanceof SignInNeeded && isCurrent()) this.#saveGrant(name, { client: auth.client });
+          if (error instanceof SignInNeeded && isSaved()) this.#saveGrant(name, { client: auth.client });
           throw error;
         },
       )
