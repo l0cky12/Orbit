@@ -13,7 +13,7 @@ const POLL_MS = 1000;
 
 type Tone = "good" | "wait" | "quiet";
 
-const Chip = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
+export const Chip = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
   <span className="provider-chip" data-tone={tone}>{children}</span>
 );
 
@@ -94,7 +94,7 @@ function LoginState({ cli }: { cli: CliStatus }) {
   return <p className="login-panel" role="status" data-state={login.state}>{login.error ?? ENDINGS[login.state]}</p>;
 }
 
-function CliRow({ cli }: { cli: CliStatus }) {
+export function CliRow({ cli }: { cli: CliStatus }) {
   const [busy, run] = useRequest();
   const { provider, name, path, version, signedIn, models, login } = cli;
   const pending = login?.state === "pending";
@@ -192,7 +192,7 @@ interface KeyFormProps {
   used: boolean;
 }
 
-function KeyForm({ brand: { id, name }, status, problem, used }: KeyFormProps) {
+export function KeyForm({ brand: { id, name }, status, problem, used }: KeyFormProps) {
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
   const saved = status.source === "secrets.json" || status.shadowedBy !== null;
@@ -261,8 +261,10 @@ function KeyCard({ brand, configured, api }: KeyCardProps) {
   );
 }
 
-export function Providers() {
-  const { overview, checking, trouble } = useProviders();
+/** Asks agentd about the providers, and about a sign-in that waits, for as long as the caller is shown. */
+export function useLiveProviders() {
+  const state = useProviders();
+  const { overview } = state;
   const polling = waitingLogins(overview).length > 0;
   useEffect(() => void providers.load(), []);
   useEffect(() => {
@@ -278,7 +280,11 @@ export function Providers() {
       clearTimeout(timer);
     };
   }, [polling]);
+  return state;
+}
 
+export function Providers() {
+  const { overview, checking, trouble } = useLiveProviders();
   return (
     <div className="providers" aria-busy={checking}>
       {trouble && <p className="providers-trouble" role="alert">{trouble}</p>}

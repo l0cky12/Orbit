@@ -1357,5 +1357,124 @@ check("the API key grid shows what agentd uses and how to set up a key", async (
   equal(await has(t, ".key-grid input"), false, "a field that cannot save");
 });
 
+/** Runs after standInShell. It keeps the documents over a reload, and agentd uses OpenAI without a key. */
+function freshInstall() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const openai = (configured) => ({
+    provider: "openai", problem: configured ? null : "openai has no API key",
+    key: { name: "OPENAI_API_KEY", configured, source: configured ? "secrets.json" : null, shadowedBy: null },
+  });
+  let hasKey = false;
+  globalThis.savedKeys = [];
+  const answers = {
+    load_documents: () => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("shell:")).map(([key, text]) => [key.slice(6), text])),
+    save_document: ({ key, text }) => localStorage.setItem(`shell:${key}`, text),
+    provider_overview: async () => ({ ...(await invoke("provider_overview")), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey)] }),
+    save_provider_key: (request) => {
+      hasKey = true;
+      globalThis.savedKeys.push(request);
+      return openai(true);
+    },
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) : invoke(command, args));
+}
+const WIZARD = ".dialog-onboarding[open]";
+const FLAG = "shell:onboarding_completed";
+async function firstLaunch(t) {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})();`);
+  await t.open(t.url);
+}
+/** The page that is asked while it goes away cannot answer, so only the next one counts. */
+async function goes(t, action, selector) {
+  await t.evaluate(`setTimeout(() => document.querySelector('[data-action="${action}"]').click()) && true`);
+  for (let tries = 0; !(await has(t, selector).catch(() => false)); tries++) {
+    if (tries > 100) throw new Error(`${action} did not lead to ${selector}`);
+    await t.wait(50);
+  }
+  await t.until(`document.readyState === "complete"`);
+}
+const settledWithoutWizard = async (t, what) => {
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
+  await t.wait(400);
+  equal(await has(t, WIZARD), false, what);
+};
+
+check("the desktop app opens the setup wizard until it is closed once", async (t) => {
+  await firstLaunch(t);
+  await t.see(WIZARD, "Welcome to Orbit");
+  equal(await t.evaluate(`document.activeElement.innerText`), "Welcome to Orbit", "focus");
+  await t.open(t.url);
+  await t.see(WIZARD, "Welcome to Orbit");
+  await t.key("Escape");
+  await t.gone(WIZARD);
+  await t.until(`JSON.parse(localStorage.getItem(${js(FLAG)}))?.value === true`);
+  await t.open(t.url);
+  await settledWithoutWizard(t, "wizard after it was closed");
+});
+check("the setup wizard stays away from an Orbit that was used before", async (t) => {
+  await t.evaluate(`Orbit.set({ compact: true })`);
+  await t.until(`localStorage.getItem("orbit")`);
+  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  await firstLaunch(t);
+  await settledWithoutWizard(t, "wizard for a known user");
+});
+check("the setup wizard connects a signed-in CLI, and the next message uses it", async (t) => {
+  await firstLaunch(t);
+  await press(t, `${WIZARD} [data-use="claude-cli"] .pill`);
+  await t.see(`${WIZARD} [data-check="model"]`, "Opus");
+  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
+  await t.see(`${WIZARD} [data-check="agentd"] .provider-chip`, "Connected");
+  await t.see(`${WIZARD} [data-check="sandbox"] .provider-chip`, "Not reported");
+  await t.act("onboarding-done");
+  await t.gone(WIZARD);
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  await t.type("Hello");
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("sent[0].selection"), { provider: "claude-cli", model: "opus", effort: "medium" }, "the choice sent");
+});
+check("the setup wizard saves an API key, uses it and never keeps it", async (t) => {
+  await firstLaunch(t);
+  await press(t, `${WIZARD} .onboarding-key summary`);
+  await press(t, `${WIZARD} input[name="key"]`);
+  await t.type("fake-key-for-tests-only");
+  await t.key("Enter");
+  await press(t, `${WIZARD} [data-use="openai"] .pill`);
+  await t.see(`${WIZARD} [data-check="model"]`, "gpt-sample");
+  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
+  equal(await t.evaluate("savedKeys"), [{ provider: "openai", value: "fake-key-for-tests-only" }], "the saved key");
+  equal(await t.evaluate(`JSON.stringify({ ...localStorage }).includes("fake-key") || document.documentElement.innerHTML.includes("fake-key-for-tests-only")`), false, "the key is still here");
+});
+check("the setup wizard says so when no model is ready", async (t) => {
+  await firstLaunch(t);
+  await t.see(WIZARD, "Use an API key instead");
+  await t.act("onboarding-next");
+  await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Not ready");
+  await t.see(`${WIZARD} [data-check="model"]`, "openai has no API key");
+});
+check("one click opens the offline demo, which answers without agentd and leads back to setup", async (t) => {
+  await firstLaunch(t);
+  await t.see(WIZARD, "Welcome to Orbit");
+  await goes(t, "start-demo", ".demo-bar");
+  equal(await has(t, WIZARD), false, "wizard over the demo");
+  const saved = await stored(t, "shell:orbit");
+  await t.send("Hello there");
+  await t.until(`Orbit.messages().at(-1).from === "bot" && Orbit.messages().at(-2).md === "Hello there"`, 6000);
+  equal(await t.evaluate("sent"), [], "messages that reached agentd");
+  equal(await stored(t, "shell:orbit"), saved, "the conversations outside the demo");
+  await goes(t, "leave-demo", WIZARD);
+  await t.see(WIZARD, "Welcome to Orbit");
+  equal(await has(t, ".demo-bar"), false, "demo after leaving it");
+  equal(JSON.parse(await stored(t, FLAG)).value, true, "completed");
+});
+check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {
+  await settledWithoutWizard(t, "wizard in the preview");
+  await t.open(`${page}?onboarding`);
+  await t.see(WIZARD, "Claude Code");
+  await t.act("start-demo");
+  await t.gone(WIZARD);
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+});
+
 await run(process.argv.slice(2));
 server.close();

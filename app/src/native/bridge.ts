@@ -2,9 +2,12 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { RoutineRun } from "../core/types";
+import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 
-export const isNative = isTauri();
+/** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
+export const isDemo = isTauri() && params.demo;
+export const isNative = isTauri() && !isDemo;
 
 export const QUICK_LAYOUTS = ["palette", "panel", "card", "strip"] as const;
 export type QuickLayout = (typeof QUICK_LAYOUTS)[number];
