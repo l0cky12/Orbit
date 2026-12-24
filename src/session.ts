@@ -140,9 +140,13 @@ function withoutForeignThinking(events: AgentEvent[]): AgentEvent[] {
 
 const TURN_STOPPED = 'The user stopped this turn before it finished. Do not continue it unless they ask.';
 
+const LEGACY_FACTS = /\n+Facts (?:you saved in earlier sessions|saved since this conversation started):\n[\s\S]*$/;
+
 export function buildConversation(events: AgentEvent[], through = Infinity): { system: string; tools: ToolSpec[]; messages: Message[] } {
   const segment = events.findLast((event) => event.kind === 'segment_started');
   if (!segment) throw new Error('session has no segment');
+  const memory = events.findLast((event) => (event.kind === 'segment_started' || event.kind === 'turn_started') && event.memory !== undefined);
+  const withoutLegacyFacts = (text: string) => (memory ? text.replace(LEGACY_FACTS, '') : text);
   const messages: Message[] = [];
   const pushUser = (block: UserBlock) => {
     const last = messages.at(-1);
@@ -153,13 +157,12 @@ export function buildConversation(events: AgentEvent[], through = Infinity): { s
   if (summary) pushUser({ type: 'text', text: `Summary of the conversation so far:\n${summary.text}` });
   for (const event of withoutForeignThinking(events)) {
     if (event.seq <= (summary?.through ?? 0) || event.seq > through) continue;
-    if (event.kind === 'turn_started') pushUser({ type: 'text', text: `<context>\n${event.context}\n</context>\n\n${event.text}` });
+    if (event.kind === 'turn_started') pushUser({ type: 'text', text: `<context>\n${withoutLegacyFacts(event.context)}\n</context>\n\n${event.text}` });
     if (event.kind === 'assistant_message' && event.content.length > 0) messages.push({ role: 'assistant', content: event.content });
     if (event.kind === 'tool_result') pushUser({ type: 'tool_result', tool_use_id: event.callId, content: event.output, is_error: event.status !== 'ok' });
     if (event.kind === 'turn_ended' && event.status === 'cancelled') pushUser({ type: 'text', text: TURN_STOPPED });
   }
-  const memory = events.findLast((event) => (event.kind === 'segment_started' || event.kind === 'turn_started') && event.memory !== undefined);
-  return { system: [segment.system, ...(memory && 'memory' in memory && memory.memory ? [memory.memory] : [])].join('\n\n'), tools: segment.tools, messages };
+  return { system: [withoutLegacyFacts(segment.system), ...(memory && 'memory' in memory && memory.memory ? [memory.memory] : [])].join('\n\n'), tools: segment.tools, messages };
 }
 
 const USEFUL_ENTRY_BYTES = 200;
