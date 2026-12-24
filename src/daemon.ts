@@ -8,6 +8,9 @@ import { Engine } from './engine.js';
 import { EventLog } from './events.js';
 import { createApi, listen } from './http.js';
 import { createLogger, errorMessage } from './logger.js';
+import { Connectors } from './mcp/connectors.js';
+import { presets, type Preset } from './mcp/presets.js';
+import { ConnectorStore } from './mcp/store.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
 import { killOwned, sandboxProblem } from './process.js';
@@ -15,6 +18,7 @@ import type { Provider } from './provider.js';
 import { Providers } from './providers.js';
 import { Routines } from './routines/routines.js';
 import { Secrets } from './secrets.js';
+import { fold } from './session.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { Workspace } from './workspace.js';
 
@@ -22,7 +26,9 @@ const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
 
-export async function startDaemon(home: string, override: { provider?: Provider } = {}): Promise<Daemon> {
+type Override = { provider?: Provider; presets?: Preset[] };
+
+export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
   const config = loadConfig(home);
   const lock = lockHome(config.home);
   const releases = [() => void lock.close()];
@@ -38,7 +44,7 @@ function release(releases: (() => void)[]): void {
   for (const step of releases.reverse()) step();
 }
 
-async function start(config: Config, override: { provider?: Provider }, releases: (() => void)[]): Promise<Daemon> {
+async function start(config: Config, override: Override, releases: (() => void)[]): Promise<Daemon> {
   const token = loadOrCreateToken(config.home);
   const stored = loadSecrets(config.home);
   const configs = providerConfigs(config);
@@ -54,7 +60,22 @@ async function start(config: Config, override: { provider?: Provider }, releases
   releases.push(() => void db.close());
   const log = new EventLog(db, secrets);
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
-  const mcp = new McpServers({ config, secrets, log: logger });
+  const callsOf = (id: string) => fold(log.read(id)).turn?.calls ?? [];
+  const mcp = new McpServers({
+    config,
+    secrets,
+    log: logger,
+    wasApproved: ({ sessionId, callId }) => callsOf(sessionId).some((call) => call.callId === callId && call.access === 'needs_approval'),
+  });
+  const connectors = new Connectors({
+    config,
+    store: new ConnectorStore(config.home),
+    mcp,
+    secrets,
+    log: logger,
+    presets: override.presets ?? presets,
+    hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
+  });
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, canRunCommands: problem === null }), mcp);
@@ -72,10 +93,11 @@ async function start(config: Config, override: { provider?: Provider }, releases
   });
   const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, routines, memory, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, connectors, token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
+  connectors.start(url);
   engine.resume();
   const tick = () => {
     for (const [name, scheduler] of Object.entries({ cron, routines })) {
@@ -99,6 +121,7 @@ async function start(config: Config, override: { provider?: Provider }, releases
       server.close();
       server.closeAllConnections();
       await Promise.all([engine.stop(), providers.logins.close(), mcp.close()]);
+      await connectors.close();
       killOwned(config.home);
       release(releases);
       logger.info('daemon stopped');

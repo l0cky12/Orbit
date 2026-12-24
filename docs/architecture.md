@@ -68,7 +68,7 @@ The simulation in `scripts/simulate.js` produces the same items that a real agen
 The app in `app/` is the approved prototype as React components in TypeScript.
 It keeps the prototype's style sheets, class names, and `data-` attributes, so the same checks run against both.
 Vite builds it into one file, `app/dist/index.html`, which opens from disk like the prototype.
-In a browser the Bots are simulated, and the app makes no network requests.
+In a browser the Bots are simulated, and the app makes no network requests unless the address has the `agentd` option.
 
 | Folder in `app/src/` | Contents |
 | --- | --- |
@@ -141,6 +141,7 @@ The checks use these options in the page address.
 | `bot=quill` | Opens a Bot |
 | `layout=wide` | Uses the wider right pane and messages of some captures |
 | `freeze` | Stops all motion, and neither reads nor writes saved data |
+| `agentd` | Connects the Connectors page to an `agentd` behind the same address |
 | `slow=1500` | Delays the first load and each conversation by 1500 ms, which shows the loading states |
 
 The page also has a global object, `Orbit`, that the checks use to set up a scene.
@@ -291,6 +292,27 @@ Without a known model, `agentd` sends the effort only if every listed model supp
 `agentd` starts the sign-in of the program and reports its state, its link and its device code.
 Only `https` links to the domains of the service are reported, and other output is dropped.
 One sign-in runs for each program at a time. It ends after 15 minutes, on cancel, and when `agentd` stops.
+
+## MCP connectors
+
+`agentd` owns the connectors, and the Connectors page in Settings only shows and changes them.
+[Design](design.md#connectors) explains the approval rule and the sign-in, and [Reference](reference.md#connectors) lists the routes.
+
+| File | Contents |
+| --- | --- |
+| `src/mcp.ts` | One client for each MCP server, from the configuration or a connector |
+| `src/mcp/connectors.ts` | Adding, changing, and signing in to connectors, and their status |
+| `src/mcp/store.ts` | The stored form of a connector, and its place in `secrets.json` |
+| `src/mcp/oauth.ts` | The sign-in and its renewal, with the OAuth functions of the MCP SDK |
+| `src/mcp/fetch.ts` | The size limit for an answer from a remote server |
+| `src/mcp/presets.ts` | GitHub and Google Workspace |
+
+The page in `app/src/components/connectors/` uses the `ConnectorsClient` interface, which has two implementations.
+`sample.ts` simulates connectors in a browser. It connects to nothing and keeps no key.
+`agentd.ts` calls the HTTP API, and the page uses it when the address has the `agentd` option.
+It sends no token, so a server on the same address has to add the token and pass the request on. `scripts/verify/connectors-flow.mjs` has one.
+
+The desktop app cannot manage connectors yet. The page may not call `agentd` directly, and the shell has no commands for connectors.
 
 ## Planned application
 
