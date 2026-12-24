@@ -2,34 +2,37 @@
 
 This audit looked for ways that Orbit can leak a secret, accept a request that is not from its own app, run a tool the user did not allow, or escape its sandbox.
 It covers the code on `main` at `98a7417`, which includes PR #23 and PR #24. File and line numbers are from that commit, also for the fixed findings.
+The states were checked again on `main` at `95c658f`, which includes PR #47. [Changes since the audit](#changes-since-the-audit) lists new code that this audit does not cover.
 
 ## Summary
 
 There is no Critical finding. There are two High, two Medium and eight Low findings.
-M2 and L4 were fixed with this report. H1 and L7 were fixed later, and L1 is fixed in part. The other findings need a design decision, or a change in a file that other open work owned during the audit.
+M2 and L4 were fixed with this report in PR #29. PR #44 fixed H1 and L7 later, and L1 in part. PR #46 fixed H2 in part. Open pull requests address the rest of H2, L5, L6 and L8. M1, L2 and L3 are open.
 
 High means that an attacker gets out of the sandbox or takes control of `agentd`. Medium means the same, but only with a special setup or a further step by the user.
 Low means that a limit is missing, or that a value leaks only after an unusual choice by the user or the model.
 
 Fix these two before v1:
 
-- H2: Orbit and `agentctl` send the daemon token to any program that listens on the old port of `agentd`.
+- H2: `agentctl` sends the daemon token to any program that listens on the old port of `agentd`. Orbit no longer does.
 - M1: a command inside the sandbox can plant a program that later runs outside it as an MCP server.
+
+"Fixed" means that the fix is on `main`. "In review" means that it is in an open pull request, so `main` still has the problem.
 
 | Id | Severity | Finding | Place | Checked by | State |
 |---|---|---|---|---|---|
-| H1 | High | The sandbox shares the network of the computer | `src/sandbox.ts:19` | Regression test | Fixed |
-| H2 | High | The daemon token goes to any program on the old port | `src-tauri/src/agentd.rs:253`, `src/client.ts:50` | Reproduction | Open |
+| H1 | High | The sandbox shares the network of the computer | `src/sandbox.ts:19` | Regression test | Fixed (PR #44) |
+| H2 | High | The daemon token goes to any program on the old port | `src-tauri/src/agentd.rs:253`, `src/client.ts:50` | Regression test for Orbit, reproduction for `agentctl` | Orbit: fixed (PR #46). `agentctl`: in review (PR #49) |
 | M1 | Medium | MCP servers start in a folder that commands can write to | `src/mcp.ts:156` | Reproduction | Open |
-| M2 | Medium | The approval card hid part of a call | `app/src/native/events.ts:54`, `:131` | Regression test | Fixed |
-| L1 | Low | A secret in command arguments is in the process list | `src/process.ts:87` | Reproduction | Fixed in part |
+| M2 | Medium | The approval card hid part of a call | `app/src/native/events.ts:54`, `:131` | Regression test | Fixed (PR #29) |
+| L1 | Low | A secret in command arguments is in the process list | `src/process.ts:87` | Reproduction | Fixed in part (PR #44) |
 | L2 | Low | An existing home folder keeps loose permissions | `src/config.ts:94` | Reproduction | Open |
 | L3 | Low | A provider address can use `http://` on a remote host | `src/config.ts:22`, `:39` | Reproduction | Open |
-| L4 | Low | The Anthropic client followed redirects | `src/anthropic.ts:49` | Regression test | Fixed |
-| L5 | Low | The window rules leave small gaps | `src-tauri/tauri.conf.json:16`, `src-tauri/src/windows.rs:20` | Reading | Open |
-| L6 | Low | A Codex tool call is noticed only after it ran | `src/codex-cli.ts:63` | Reading | Open |
-| L7 | Low | The sandbox has no memory or process limit | `src/sandbox.ts:19` | Regression test | Fixed |
-| L8 | Low | The Arch package ships a Node version without security fixes | `packaging/arch/PKGBUILD:13` | Reading | Open |
+| L4 | Low | The Anthropic client followed redirects | `src/anthropic.ts:49` | Regression test | Fixed (PR #29) |
+| L5 | Low | The window rules leave small gaps | `src-tauri/tauri.conf.json:16`, `src-tauri/src/windows.rs:20` | Reading | In review, in part (PR #53) |
+| L6 | Low | A Codex tool call is noticed only after it ran | `src/codex-cli.ts:63` | Reading | In review (PR #53) |
+| L7 | Low | The sandbox has no memory or process limit | `src/sandbox.ts:19` | Regression test | Fixed (PR #44) |
+| L8 | Low | The Arch package ships a Node version without security fixes | `packaging/arch/PKGBUILD:13` | Reading | In review (PR #38) |
 
 ## How to repeat the checks
 
@@ -45,11 +48,15 @@ npm --prefix app ci && npm --prefix app run build
 (cd src-tauri && cargo test --locked --test security -- --ignored)
 ```
 
-The tests for the fixes must always pass. `npm test` runs all of them except the last one, which belongs to the app.
+The last command still passes after PR #46, although Orbit is fixed. Its fake daemon runs as your own user, and the fix refuses only other users.
+
+The tests for the fixes must always pass. `npm test` runs the first line. The second line belongs to the app.
+The third line checks the Orbit part of H2. It runs the fake daemon as the user `nobody` through `sudo -n`, and skips the check when that is not possible. CI never skips it.
 
 ```sh
 npx vitest run test/security-anthropic-redirect.test.ts test/security-findings.test.ts test/sandbox.test.ts
 node --test app/test/security.test.mjs
+(cd src-tauri && cargo test --locked --test agentd a_fake_daemon)
 ```
 
 ## High
@@ -83,17 +90,17 @@ kill %1 %2
 
 The host then printed `ORBIT_AUDIT(STRING) = "set from the sandbox"` and `XTEST`. Without the `xhost` line, which does what Debian does at login, the X server refused the command.
 
-**Fix:** `bwrap` now gets `--unshare-net`, so a command has a network of its own with only a loopback device. Both tests fail without that option.
+**Fix (PR #44):** `bwrap` now gets `--unshare-net`, so a command has a network of its own with only a loopback device. Both tests fail without that option.
 This removes a feature: a command that needs the network, such as an `npm install` that downloads packages or a `git fetch` from a server, no longer works inside `run_command`.
 
 The `Sandbox` type has a `network` option that shares the network again. It is off by default, and no tool sets it yet.
 Before a tool does, show it on the approval card. A command with this option has the problem described here again, so it also needs a network of its own, for example through `pasta`.
 
-### H2: The daemon token goes to any program on the old port
+### H2: The daemon token goes to any program on the old port (fixed in Orbit)
 
 **Place:** `probe` in `src-tauri/src/agentd.rs:253`, `ApiClient` in `src/client.ts:50`, and `writeEndpoint` in `src/config.ts:142`.
 
-**Impact:** `endpoint.json` stays on disk after `agentd` stops, and the default port is always 7717.
+**Impact at the audited commit:** `endpoint.json` stays on disk after `agentd` stops, and the default port is always 7717.
 Another user of the same computer can listen on that port while `agentd` is not running. When Orbit starts, it sends the token there before it starts its own daemon.
 The token never changes, so that user can keep it and use it when the real daemon runs again. The token gives access to every conversation and can approve any call.
 Orbit also shows the fake daemon as connected. An API key that the user saves then goes to the fake daemon.
@@ -101,7 +108,12 @@ An attacker needs an account on the same computer, so a computer with one user i
 
 **How it was checked:** The test named `H2` in `test/security-findings.test.ts` covers `agentctl`. The test in `src-tauri/tests/security.rs` covers Orbit, and shows that both the token and a new API key arrive at the fake daemon.
 
-**Recommended fix:** Listen on a Unix socket inside the daemon home with mode 0600 instead of a TCP port. Another user can then neither open the socket nor take its place.
+**Fix so far (PR #46):** Before each request, Orbit reads the owners of the port from `/proc/net/tcp`. It sends the token only if the same user listens there and no other user holds a socket on that address. Two tests in `src-tauri/tests/agentd.rs` run a fake daemon as another user. It gets neither the token nor a new API key.
+
+**Still open:** `agentctl` sends the token without a check. The test named `H2` still passes, which shows the problem.
+PR #49 is in review. It makes `agentctl` ask for a proof like the one below before it sends the token. The proof needs a new route, `GET /identity`, that `agentd` on `main` does not have. PR #49 does not add it, so the route must land first. Otherwise `agentctl` refuses to talk to `agentd`.
+
+**Recommended fix for the rest:** Listen on a Unix socket inside the daemon home with mode 0600 instead of a TCP port. Another user can then neither open the socket nor take its place.
 If the TCP port must stay, make the daemon prove itself before the client sends the token:
 
 1. The client sends a random number to a new route that needs no token.
@@ -121,6 +133,8 @@ Also delete `endpoint.json` when the daemon stops. That alone is not enough, bec
 The example in `docs/reference.md:54` uses `npx`, so this affects a user who follows the documentation.
 The user has to approve the command that writes the file, but nothing on the card says that the file will later run outside the sandbox.
 `docs/design.md:70` mentions that a file can change how a server starts. It does not say that this is a way out of the sandbox.
+
+The connectors that PR #42 added start in the daemon home instead, where commands cannot write (`#openStdio` in `src/mcp/connectors.ts`). The finding stays open for servers in `mcpServers`.
 
 **How it was checked:** The test named `M1` plants a program from inside the sandbox, restarts the daemon, and finds a file that the program wrote outside the workspace.
 The documented form `npx -y <package>@<version> .` also ran a planted package, with npm offline and an empty cache.
@@ -145,7 +159,7 @@ The card also printed invisible and right-to-left characters as they are, so a c
 
 **How it was checked:** Both tests in `app/test/security.test.mjs` fail on `main` and pass with the fix.
 
-**Fix:** The card now opens with the whole input in view, and prints such characters as codes such as `\u202e`. The user can still close the details.
+**Fix (PR #29):** The card now opens with the whole input in view, and prints such characters as codes such as `\u202e`. The user can still close the details.
 Two limits remain, and `agentctl` has them too. Blank characters such as U+3164 are not printed as codes. Joined emoji and some Arabic, Persian and Hebrew text show codes between the letters.
 
 ## Low
@@ -159,7 +173,7 @@ Two limits remain, and `agentctl` has them too. Blank characters such as U+3164 
 **How it was checked:** One test named `L1` checks that the fake value is not on the command line of the processes that start the command. It always runs.
 The other test named `L1` is for the open part. It finds the value in `/proc/<pid>/cmdline` of the program itself, which all users can read.
 
-**Fix so far:** The program and its arguments now reach a shell inside the sandbox through a pipe, and the shell replaces itself with the program. They are no longer on the command line of `bwrap` or `systemd-run`, so systemd does not write them to its journal when it starts the scope. The shell gets the command only after it reports that the sandbox is ready, so nothing runs if `agentd` ends before that.
+**Fix so far (PR #44):** The program and its arguments now reach a shell inside the sandbox through a pipe, and the shell replaces itself with the program. They are no longer on the command line of `bwrap` or `systemd-run`, so systemd does not write them to its journal when it starts the scope. The shell gets the command only after it reports that the sandbox is ready, so nothing runs if `agentd` ends before that.
 
 **Still open:** A program receives its arguments on its own command line, and Linux shows that to all users. A tool that records process command lines, such as an audit log, can also save it. No change to the sandbox can hide it.
 
@@ -193,7 +207,7 @@ The other test named `L1` is for the open part. It finds the value in `/proc/<pi
 
 **How it was checked:** `test/security-anthropic-redirect.test.ts` fails on `main`, where the second server receives the message. It passes with the fix.
 
-**Fix:** The client now uses `redirect: 'manual'`, and the turn fails with the status 307.
+**Fix (PR #29):** The client now uses `redirect: 'manual'`, and the turn fails with the status 307.
 
 ### L5: The window rules leave small gaps
 
@@ -207,6 +221,8 @@ A link in a message can also show one address and open another (`app/src/compone
 
 **Recommended fix:** Add `"form-action": "'none'"` and `"base-uri": "'none'"` to the policy. Show the real address of a link when its label is different.
 
+**In review (PR #53):** The window opens the browser only for a new window, which WebKit allows only after a user action, and only for plain web links. The pull request does not change the policy or the way a link is shown, so those parts stay open after it merges.
+
 ### L6: A Codex tool call is noticed only after it ran
 
 **Place:** `src/codex-cli.ts:63`.
@@ -217,6 +233,8 @@ A link in a message can also show one address and open another (`app/src/compone
 
 **Recommended fix:** Refuse Codex versions that were not tested with this list, or run Codex inside `bwrap` with only its own login folder.
 
+**In review (PR #53):** `agentd` asks for the version before each turn, and refuses every version that is not on a list of tested ones.
+
 ### L7: The sandbox has no memory or process limit (fixed)
 
 **Place:** `src/sandbox.ts:19`.
@@ -225,7 +243,7 @@ A link in a message can also show one address and open another (`app/src/compone
 
 **How it was checked:** By reading the code during the audit. The tests in `test/sandbox.test.ts` now read the limits of a running command from systemd.
 
-**Fix:** `bwrap` now starts through `systemd-run --user --scope`. A command can use half of the memory of the computer, no swap, and 1024 processes and threads.
+**Fix (PR #44):** `bwrap` now starts through `systemd-run --user --scope`. A command can use half of the memory of the computer, no swap, and 1024 processes and threads.
 Without a systemd user session, for example in a container, or when systemd does not start the scope within five seconds, a command still runs in the sandbox but has no such limits. `agentd` does not report this.
 
 ### L8: The Arch package ships a Node version without security fixes
@@ -237,6 +255,8 @@ Without a systemd user session, for example in a container, or when systemd does
 **How it was checked:** By reading the code and `docs/install.md`. The audit did not look for a specific flaw.
 
 **Recommended fix:** Move to a supported Node version before v1.
+
+**In review (PR #38):** The pull request moves the packages, `engines` and CI to Node 24.
 
 ## Results by area
 
@@ -313,12 +333,25 @@ Sound, by reading the code and the existing tests:
 
 Finding: M1.
 
-OAuth: no finding. `main` starts MCP servers as local programs only. It has no HTTP transport, no OAuth tokens, no redirect handler, and no state or PKCE code.
-Audit issue #15 again when that code exists, because this report does not cover it.
+OAuth: not covered. At the audited commit, `main` started MCP servers as local programs only, and had no OAuth code.
+PR #42 has since added servers over HTTP, OAuth sign-in and a redirect handler. This report does not cover them, so audit them before v1.
 
 Sound: an MCP server gets only the environment that the config gives it. Secrets in that environment come from `secrets.json` and are removed from its output.
 
+## Changes since the audit
+
+These changes landed on `main` after the audited commit. Only the states above were checked again. The new code was not audited.
+
+| PR | Change | What to know |
+|---|---|---|
+| #28 | Conversation export | The window can open `blob:` pages now. The check that [the next section](#branches-that-were-compared) asks for is not recorded here. |
+| #36, #40, #47 | Three Cloudflare Workers for updates, OAuth sign-in and telemetry | The repository does not deploy them, and Orbit does not use them yet. Audit each one before its first deploy. |
+| #42 | MCP connectors | Adds servers over HTTP, OAuth and routes in `agentd`. Audit it before v1. |
+| #45 | Keychain adapter | `src/keychain.ts` exists, but nothing uses it. Keys stay unencrypted in `secrets.json`. |
+
 ## Branches that were compared
+
+This section describes the branches at the time of the audit.
 
 - PR #23 and PR #24 are part of `main` now, and are covered above.
 - `feat/conversation-export` (PR #28) also lets the window open `blob:` pages. Such a page has the same origin as the app. Check that no text from a conversation can become an HTML page of this kind. A download link does not need this if the window handles downloads.
