@@ -232,6 +232,7 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | Filter, search and clear the Library | Library tab | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
 | Remove and reorder Library items | Library tab | `node tools/visual/saving.mjs "an item removed from the Library stays removed" "the order of the Library survives a reload"` |
 | Add, edit and switch off routines | Routines tab | `node tools/visual/saving.mjs "routines that are added, edited and switched off survive a reload"` |
+| Choose when a routine runs, and see its next runs | New or edit routine | `node tools/visual/saving.mjs "the schedule builder shows the next runs, and a routine opens on its own schedule"` |
 | List, create, edit, pause and delete routines | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "deleting a routine during a run removes the run and what it saved"` |
 | Run a routine now, and allow or deny what it asks | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a routine run that waits for approval still waits after a reload, and can be allowed"` |
 | Stop a routine run | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a reload in the middle of a routine run stops it"` |
