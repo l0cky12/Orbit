@@ -96,8 +96,8 @@ export function ConnectForm({ address: firstAddress = '', submit, onConnected }:
         secureTextEntry
         autoCapitalize="none"
         autoCorrect={false}
-        autoComplete="off"
-        textContentType="none"
+        // With `none`, iOS offered to save the token as a password, and the prompt covered the chat list.
+        textContentType="oneTimeCode"
         returnKeyType="done"
       />
       <Button label="Paste token" icon="doc.on.clipboard" kind="soft" feel="tap" onPress={() => void Clipboard.getStringAsync().then((text) => text && setToken(text.trim()))} />

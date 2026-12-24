@@ -24,6 +24,14 @@ appId: dev.l0cky12.orbit
 - pressKey: Enter
 - scrollUntilVisible: { element: { text: 'Connect' } }
 - tapOn: 'Connect'
+# Orbit must not cause this prompt. The flow closes it to test the other screens, and fails at the end.
+- evalScript: ${output.askedToSave = false}
+- runFlow:
+    when: { visible: 'Save Password\?' }
+    commands:
+      - takeScreenshot: save-password
+      - evalScript: ${output.askedToSave = true}
+      - tapOn: 'Not Now'
 
 - extendedWaitUntil: { visible: 'No chats yet', timeout: 30000 }
 - tapOn: { text: 'New chat', index: 0 }
@@ -64,3 +72,4 @@ appId: dev.l0cky12.orbit
 - launchApp
 - extendedWaitUntil: { visible: 'hello', timeout: 30000 }
 - takeScreenshot: 7-restored
+- assertTrue: ${!output.askedToSave}
