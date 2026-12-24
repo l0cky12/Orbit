@@ -40,7 +40,7 @@ export function listen({ onText, onDone, onUnavailable }: Listener): Listening |
     over = true;
     report();
   };
-  recognition.lang = navigator.language;
+  recognition.lang = globalThis.navigator?.language ?? "";
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.onresult = ({ results }) => {
