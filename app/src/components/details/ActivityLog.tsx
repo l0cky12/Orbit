@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { activityOf, runsOfBot, type Entry } from "../../core/activity";
+import { activityOf, runsToRead, type Entry } from "../../core/activity";
 import { clock, timeLabel } from "../../core/text";
 import type { ApprovalItem, Bot, ToolItem } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
@@ -43,7 +43,7 @@ function Row({ bot, entry }: { bot: Bot; entry: Entry }) {
   const when = at === undefined ? [] : [timeLabel({ label: clock(at), at })];
   const show = () => {
     if (routine) {
-      openRoutines(bot.id, routine.id);
+      openRoutines(bot.id, routine.id, entry.source);
       return;
     }
     view.set({ drawer: null });
@@ -68,7 +68,7 @@ export function ActivityLog({ bot }: { bot: Bot }) {
   const [limit, setLimit] = useState(PAGE);
   const entries = activityOf(bot, world);
   useEffect(() => {
-    for (const { id } of runsOfBot(bot, world.runs).slice(0, limit)) native?.openRun(id);
+    for (const { id } of runsToRead(bot, world.runs, limit)) native?.openRun(id);
   });
   return (
     <Section id="activity-log" data-key="activity-log" title="Activity log">

@@ -27,6 +27,10 @@ function callsIn(source: string, items: readonly Item[], start?: number, routine
 export const runsOfBot = ({ routines }: Bot, runs: readonly RoutineRun[]): readonly RoutineRun[] =>
   routines.flatMap(({ id }) => runsOf(runs, id)).toSorted((a, b) => b.startedAt - a.startedAt);
 
+/** The runs that can hold any of the `limit` newest entries. Runs of one routine never overlap, so older ones cannot. */
+export const runsToRead = ({ routines }: Bot, runs: readonly RoutineRun[], limit: number): readonly RoutineRun[] =>
+  routines.flatMap(({ id }) => runsOf(runs, id).slice(-limit));
+
 /** What a Bot did, newest first: its routine runs, and the tool calls and approvals in its chat and in those runs. */
 export function activityOf(bot: Bot, { runs, conversations }: Pick<World, "runs" | "conversations">): readonly Entry[] {
   const itemsOf = (id: string) => {

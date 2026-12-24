@@ -230,10 +230,33 @@ check("Stop in the chat ends the turn first and the routine run after it, and th
   await t.until(`document.querySelector('[data-action="stop"]')?.ariaLabel !== "Stop"`);
   await t.evaluate(click(2));
   await t.see("#status", "is waiting for your approval");
+  const press = (repeat) => `document.querySelector('[data-action="stop"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, repeat: ${repeat} }))`;
+  equal([await t.evaluate(press(false)), await t.evaluate(press(true))], [true, false], "a key press and its repeat reach Stop");
   await t.act("stop");
   await t.gone('[data-action="stop"]');
   const top = await t.evaluate(`[...document.querySelectorAll(".log-entry")].slice(0, 4).map((el) => el.querySelector("small").innerText)`);
   equal(top, ["Stopped", "Stopped", "2s", "Stopped"], "the newest entries in the log");
+});
+check("Stop in the chat withdraws a request that waits, and the log opens the run that was clicked", async (t) => {
+  await t.select_bot("sprocket");
+  await t.see("#status", "Waiting for your approval");
+  await t.act("stop");
+  await t.see(".log-entry", "Stopped");
+  await t.gone('[data-action="stop"]');
+  await t.select_bot("pip");
+  await openRoutine(t);
+  for (let run = 0; run < 2; run++) {
+    await t.act("run-routine");
+    await untilOutcome(t, "waiting_approval");
+    await t.act("stop-run");
+    await untilOutcome(t, "stopped");
+  }
+  await t.key("Escape");
+  await dialogsGone(t);
+  await t.evaluate(`document.querySelectorAll('.log-entry[data-entry="run"]')[1].click()`);
+  await t.see(".dialog-routines", "History");
+  const open = await t.evaluate(`[...document.querySelectorAll('[data-action="toggle-run"]')].map((el) => el.ariaExpanded)`);
+  equal(open, ["false", "true"], "the runs that are open");
 });
 check("data saved before routines had runs still opens", async (t) => {
   await rename(t, "Marla");
@@ -684,7 +707,7 @@ for (const [action, outcome] of Object.entries({ allow: "Allowed", deny: "Denied
     await record(t);
     await t.send("Book a venue");
     await t.until(`Orbit.messages().at(-1).kind === "approval"`, 6000);
-    await t.gone(".status");
+    await t.see("#status", "Waiting for your approval");
     const announcements = ["Marlow: Submit the form on harborprint.example?"];
     equal(await told(t), announcements, "announcements of the request");
     await t.act(`approval-${action}`);

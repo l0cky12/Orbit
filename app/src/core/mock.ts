@@ -218,9 +218,9 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
 
   function stop(id: string) {
     const run = runOf(id);
-    if (!turns.has(id) && !(run && isActive(run))) return;
+    if (!turns.has(id) && !isWaiting(itemsOf(id))) return;
     const inTool = itemsOf(id).some((item) => item.kind === "tool" && item.state === "running");
-    const isPending = ({ state }: Of<"approval">) => state === "processing" || (run !== undefined && state === "open");
+    const isPending = ({ state }: Of<"approval">) => state === "processing" || state === "open";
     editItems(id, (items) =>
       items.map((item) => (item.kind === "approval" && isPending(item) ? { ...item, state: "stopped" } : item)));
     interrupt(id);

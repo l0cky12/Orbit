@@ -85,7 +85,7 @@ describe.concurrent.for(PLACES)('permission levels in $place', ({ start, stopped
     const { home, session, stop, outcome } = await open([shell(`sleep ${nap} & sleep ${nap}; true`), shell('echo later > later.txt')].join('\n'));
     const [pending] = (await session.settled()).approvals;
     await session.decide(pending?.callId ?? '', 'approve');
-    await until('the shell and both sleeps', () => processesNaming(nap).length >= 3);
+    await until('both sleeps', () => processesNaming(`sleep\0${nap}`).length === 2);
 
     expect(await stop()).toBe('stopped');
     await until('every process to be gone', () => processesNaming(nap).length === 0, 2_000);

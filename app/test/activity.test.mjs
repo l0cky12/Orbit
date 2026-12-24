@@ -4,7 +4,7 @@ import { load } from "./vite.mjs";
 
 const { createNative } = await load("/src/native/core.ts");
 const { createMock } = await load("/src/core/mock.ts");
-const { activityOf } = await load("/src/core/activity.ts");
+const { activityOf, runsToRead } = await load("/src/core/activity.ts");
 
 const time = (minute) => `2026-12-01T09:${String(minute).padStart(2, "0")}:00.000Z`;
 const routine = { id: "r1", title: "Read the news", prompt: "Read the news", schedule: { kind: "interval", everySeconds: 3600 }, paused: false };
@@ -145,6 +145,20 @@ test("a call id used in two conversations stays two entries", () => {
   assert.deepEqual(log.filter(({ kind }) => kind === "tool").map(({ source }) => source), ["s2", "s1", "b1"]);
 });
 
+test("the runs that are read hold every one of the newest entries", () => {
+  const routines = ["old", "busy"].map((id) => ({ ...routine, id }));
+  const runs = [
+    { id: "long", routineId: "old", startedAt: 0, outcome: "running" },
+    ...[1, 2, 3, 4].map((at) => ({ id: `b${at}`, routineId: "busy", startedAt: at, outcome: "completed" })),
+  ];
+  const late = { id: "call-1", kind: "tool", title: "Read a.md", app: "page", state: "done", took: "Done", steps: [], at: 9 };
+  const conversations = { long: { phase: "ready", items: [late] } };
+  const newest = activityOf({ id: "b", routines }, { runs, conversations }).slice(0, 3);
+  assert.deepEqual(newest.map(({ source }) => source), ["long", "b4", "b3"]);
+  const read = runsToRead({ id: "b", routines }, runs, 3).map(({ id }) => id);
+  assert.deepEqual(read, ["long", "b2", "b3", "b4"]);
+});
+
 test("a log holds only what its own Bot did", async () => {
   const core = await openBrowser();
   const { bots } = core.snapshot();
@@ -187,4 +201,19 @@ test("Stop in a browser chat ends the turn and says so, whether or not a tool is
     assert.ok(shown(core.snapshot().conversations[id].items.at(-1)), moment);
     assert.equal(core.snapshot().status[id], undefined);
   }
+});
+
+test("Stop in a browser chat withdraws a request that waits for an answer", async () => {
+  const core = await openBrowser();
+  const { id } = core.snapshot().bots[0];
+  core.send({ botId: id, text: "Book a venue" });
+  await until("the request to wait", () => linesOf(core, id)[0] === "approval open" && !core.snapshot().status[id]);
+  const { id: itemId } = logOf(core, id)[0];
+  core.stop(id);
+  assert.equal(linesOf(core, id)[0], "approval stopped");
+  const { items } = core.snapshot().conversations[id];
+  assert.equal(items.at(-1).label, "Stopped");
+  core.resolveApproval({ botId: id, itemId, allow: true });
+  core.stop(id);
+  assert.equal(core.snapshot().conversations[id].items, items, "a later answer or Stop changes nothing");
 });

@@ -109,6 +109,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
   const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
   const listeners = new Set<() => void>();
   const made = new Map<string, string>();
+  const deleted = new Set<string>();
   let listing: Listing | null = null;
   let viewing = "";
   let offline: Conversation | null = null;
@@ -244,6 +245,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         undelivered.clear();
         refused.clear();
         links.clear();
+        deleted.clear();
         keepRoutines((routine) => routine.botId === null);
         mock.replace({ ...roster(), runs: [] });
         followAll();
@@ -313,6 +315,8 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     followRoutines() {
       const onListing = (next: Listing) => {
         listing = next;
+        /* agentd may have sent it before it heard of the deletion. */
+        keepRoutines(({ botId }) => botId === null || !deleted.has(botId));
         showListing();
       };
       shell.followRoutines(onListing).catch(onTrouble);
@@ -331,10 +335,14 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     },
     deleteBot(botId) {
       links.delete(botId);
+      deleted.add(botId);
       mock.deleteBot(botId);
       keepRoutines((routine) => routine.botId !== botId);
       showListing();
-      shell.forgetBot(botId).catch(onTrouble);
+      shell.forgetBot(botId).catch((error: unknown) => {
+        deleted.delete(botId);
+        onTrouble(error);
+      });
     },
 
     isWaiting: (botId) => links.get(botId)?.chat.waiting ?? false,
