@@ -16,6 +16,8 @@ export type CliTool = {
   kind: CliKind;
   name: string;
   program: string;
+  /** Rejects when a turn must not start. */
+  checkBeforeTurn?(run: (args: string[]) => Promise<CommandResult>): Promise<void>;
   statusArgs: string[];
   isSignedIn(result: CommandResult): boolean | null;
   login: { args: Partial<Record<LoginMethod, string[]>>; domains: string[]; acceptsCode: boolean };
@@ -104,6 +106,7 @@ export class CliProvider implements Provider {
   }
 
   async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+    await this.#tool.checkBeforeTurn?.(query(this.#tool, this.#runner, signal));
     const instructions = renderInstructions(request);
     const transcript = request.messages.flatMap(renderMessage).map((line) => `${JSON.stringify(line)}\n`).join('');
     const effort = await this.#supportedEffort(signal);
