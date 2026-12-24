@@ -31,16 +31,19 @@ interface Saved {
 
 const shellStorage = isNative ? await openShellStorage(() => onTrouble("unsaved")) : null;
 
+export const uiStorage = () => shellStorage ?? localStorage;
+
 const orbit = params.frozen
   ? nowhere
   : openDocument<Saved>({
-      storage: () => shellStorage ?? localStorage,
+      storage: uiStorage,
       key: "orbit",
       version: 1,
       parse: object<Saved>({ view: parseView }, { world: parseWorld }),
       onTrouble,
     });
 const saved = orbit.read();
+export const hadSavedData = saved !== null;
 
 let world = saved?.world;
 const savedCopy: SavedCopy = {
