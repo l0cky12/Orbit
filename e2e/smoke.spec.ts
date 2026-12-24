@@ -1,0 +1,77 @@
+import { expect, test } from "@playwright/test";
+import { openApp, openOnboarding, SAMPLE_BOT, sendChat, waitForBotReply } from "./helpers";
+
+test.describe("Orbit smoke", () => {
+  test("loads the sample conversation and composer", async ({ page }) => {
+    await openApp(page);
+    await expect(page).toHaveTitle("Orbit");
+    await expect(page.locator("#identity")).toContainText(SAMPLE_BOT);
+    await expect(page.locator("#composer-input")).toHaveAttribute("placeholder", `Message ${SAMPLE_BOT}`);
+    await expect(page.locator(".msg-note")).toHaveText("Simulated conversation. No model is connected.");
+    await expect(page.locator("#sidebar [data-bot]")).toHaveCount(8);
+    await expect(page.locator('[data-action="model-picker"]')).toBeVisible();
+  });
+
+  test("walks through onboarding and starts chatting", async ({ page }) => {
+    await openOnboarding(page);
+    const wizard = page.getByRole("dialog", { name: "Set up Orbit" });
+    await expect(wizard.getByRole("heading", { name: "Welcome to Orbit" })).toBeVisible();
+    await expect(wizard.getByRole("button", { name: "Try the offline demo" })).toBeVisible();
+    await wizard.getByRole("button", { name: "Continue" }).click();
+    await expect(wizard.getByRole("heading", { name: "Check your setup" })).toBeVisible();
+    await expect(wizard.locator('[data-check="model"]')).toBeVisible();
+    await expect(wizard.locator('[data-check="agentd"]')).toContainText("Simulated");
+    await wizard.getByRole("button", { name: "Start chatting" }).click();
+    await expect(wizard).toHaveCount(0);
+    await expect(page.locator("#composer-input")).toBeVisible();
+    await expect(page.locator("#composer-input")).toBeFocused();
+  });
+
+  test("sends a chat message and renders the mock reply", async ({ page }) => {
+    await openApp(page);
+    const message = "Hello from Playwright";
+    await sendChat(page, message);
+    await expect(page.locator(".msg.from-user .bubble", { hasText: message })).toBeVisible();
+    await expect(page.locator("#status .status-label")).toHaveText("Thinking");
+    await waitForBotReply(page, message);
+    const reply = page.locator(".msg.from-bot .bubble").last();
+    await expect(reply).toBeVisible();
+    await expect(reply).not.toHaveText("");
+    await expect(page.locator("#composer-input")).toHaveValue("");
+  });
+
+  test("switches models from the chat bar picker", async ({ page }) => {
+    await openApp(page);
+    const trigger = page.locator('[data-action="model-picker"]');
+    await expect(trigger).toHaveAttribute("aria-label", "Model: Default model");
+    await trigger.click();
+    const picker = page.getByRole("dialog", { name: "Choose a model" });
+    await expect(picker).toBeVisible();
+    await expect(picker.getByRole("textbox", { name: "Search models" })).toBeVisible();
+    await picker.locator('.picker-model[data-model="claude-cli:sonnet"]').click();
+    await expect(trigger).toContainText("Sonnet");
+    await expect(trigger).toHaveAttribute("aria-label", /Model: Sonnet/);
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(trigger).toContainText("Sonnet");
+  });
+
+  test("opens Settings and shows provider controls", async ({ page }) => {
+    await openApp(page);
+    await page.keyboard.press("Control+,");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await expect(settings).toBeVisible();
+    await expect(settings.getByRole("heading", { name: "General" })).toBeVisible();
+    await expect(settings.locator('[data-pick="theme"]')).toBeVisible();
+    await settings.locator('.settings-nav [data-page="providers"]').click();
+    await expect(settings.getByRole("heading", { name: "Providers & Subscriptions" })).toBeVisible();
+    await expect(settings.getByRole("heading", { name: "CLI subscriptions" })).toBeVisible();
+    await expect(settings.locator('[data-cli="claude-cli"]')).toContainText("Claude Code");
+    await expect(settings.locator('[data-cli="codex-cli"]')).toContainText("Codex");
+    await expect(settings.getByRole("heading", { name: "API key providers" })).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Set up Anthropic" })).toBeVisible();
+    await settings.getByRole("button", { name: "Set up Anthropic" }).click();
+    await expect(settings.locator("#setup-anthropic")).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Check again" })).toBeVisible();
+  });
+});

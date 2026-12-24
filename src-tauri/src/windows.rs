@@ -4,6 +4,49 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindow
 
 pub const MAIN: &str = "main";
 pub const QUICK_CHAT: &str = "quick-chat";
+pub const POINT_AND_CHAT: &str = "point-and-chat";
+
+const LONGEST_LINK: usize = 4096;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// The page itself wants to go somewhere. A script can cause this without a click.
+    Navigation,
+    /// The page wants a new window, as every external link in Orbit does. WebKit asks only after a click or a key press.
+    NewWindow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    Page,
+    Browser,
+    Nowhere,
+}
+
+pub fn route(request: Request, url: &Url) -> Route {
+    match request {
+        Request::Navigation if matches!(url.scheme(), "tauri" | "blob") => Route::Page,
+        Request::NewWindow if is_plain_web_link(url) => Route::Browser,
+        _ => Route::Nowhere,
+    }
+}
+
+fn is_plain_web_link(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.as_str().len() <= LONGEST_LINK
+        && !hides_control_characters(url.as_str())
+}
+
+/// The parser already escapes raw control characters. Escaped tabs and line breaks are normal in a query, so they may pass.
+fn hides_control_characters(address: &str) -> bool {
+    address.as_bytes().windows(3).any(|code| match code {
+        [b'%', b'0', b'9' | b'A' | b'a' | b'D' | b'd'] => false,
+        [b'%', b'0' | b'1', _] | [b'%', b'7', b'F' | b'f'] => true,
+        _ => false,
+    })
+}
 
 pub fn builder<'a, R: Runtime>(
     app: &'a AppHandle<R>,
@@ -17,15 +60,13 @@ pub fn builder<'a, R: Runtime>(
         }
     }
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()))
-        .on_navigation(|url| {
-            let own = matches!(url.scheme(), "tauri" | "blob");
-            if !own {
-                open_in_browser(url);
-            }
-            own
-        })
+        .on_navigation(|url| route(Request::Navigation, url) == Route::Page)
         .on_new_window(|url, _| {
-            open_in_browser(&url);
+            if route(Request::NewWindow, &url) == Route::Browser {
+                open_in_browser(&url);
+            } else {
+                eprintln!("orbit: did not open a link that is not a plain web address");
+            }
             NewWindowResponse::Deny
         })
 }
@@ -45,9 +86,6 @@ pub fn open_main<R: Runtime>(app: &AppHandle<R>, bot: Option<&str>) -> tauri::Re
 }
 
 fn open_in_browser(url: &Url) {
-    if !matches!(url.scheme(), "http" | "https") {
-        return;
-    }
     let opened = Command::new("xdg-open").arg(url.as_str()).stdin(Stdio::null()).stdout(Stdio::null()).spawn();
     match opened {
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),

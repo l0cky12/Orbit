@@ -1169,6 +1169,145 @@ async function openProviders(t) {
   await t.until(`document.querySelector('.providers[aria-busy="false"] [data-cli]')`);
 }
 
+const skillNames = (t) => t.evaluate(`[...document.querySelectorAll(".skills [data-skill]")].map((el) => el.dataset.skill)`);
+async function openSkills(t) {
+  await t.evaluate(`void Orbit.openSettings("skills")`);
+  await t.until(`document.querySelector('.skills[aria-busy="false"] [data-skill]')`);
+}
+async function fillSkill(t, fields) {
+  for (const [name, value] of Object.entries(fields)) {
+    await t.evaluate(`document.querySelector('.skill-editor [name="${name}"]').select()`);
+    await t.type(value);
+  }
+}
+const saveSkill = (t) => t.click(".skill-editor footer .is-solid");
+
+check("Settings creates, edits and deletes a skill", async (t) => {
+  await openSkills(t);
+  await t.act("new-skill");
+  await t.until(`document.activeElement.matches('.skill-editor [name="name"]')`);
+  await fillSkill(t, { name: "Trip plan", description: "Use for travel.", instructions: "Ask for the dates." });
+  equal(await t.evaluate(`document.querySelector('.skill-editor [name="folder"]').value`), "trip-plan", "the suggested folder");
+  await saveSkill(t);
+  await t.see(".skills", "Use for travel.");
+  equal(await skillNames(t), ["meeting-notes", "trip-plan", "weekly-report"], "skills after the create");
+
+  await press(t, '[data-skill="trip-plan"]');
+  await t.until(`document.querySelector('.skill-editor [name="instructions"]')?.value === "Ask for the dates."`);
+  await fillSkill(t, { name: "Travel plan" });
+  await saveSkill(t);
+  await t.see(".skills", "Travel plan");
+  equal(await skillNames(t), ["meeting-notes", "trip-plan", "weekly-report"], "skills after the edit");
+
+  await press(t, '[data-skill="trip-plan"]');
+  await press(t, ".skill-editor .is-danger");
+  await t.see(".dialog-small", "Delete Travel plan?");
+  await t.click(".dialog-small .is-danger");
+  await t.until(`document.querySelector(".skills") && !document.querySelector('[data-skill="trip-plan"]')`);
+  equal(await skillNames(t), ["meeting-notes", "weekly-report"], "skills after the delete");
+});
+
+check("a new skill never replaces one with the same folder", async (t) => {
+  await openSkills(t);
+  await t.act("new-skill");
+  await t.until(`document.querySelector(".skill-editor")`);
+  await fillSkill(t, { name: "Weekly report", description: "Another one.", instructions: "Replace it." });
+  await saveSkill(t);
+  await t.see('.skill-editor [role="alert"]', "already exists");
+  equal(await t.evaluate(`document.querySelector('.skill-editor [name="instructions"]').value`), "Replace it.", "the typed text");
+});
+
+const optionNames = (t) => t.evaluate(`[...document.querySelectorAll(".skill-picker [data-skill]")].map((el) => el.dataset.skill)`);
+const isMarked = (t, slug) => t.until(`(() => {
+  const marked = document.querySelectorAll('.skill-picker [aria-selected="true"]');
+  return marked.length === 1 && marked[0].dataset.skill === ${js(slug)} && document.querySelector(".skill-picker input").getAttribute("aria-activedescendant") === marked[0].id;
+})()`);
+async function openSkillPicker(t) {
+  await t.act("composer-menu");
+  await t.pick("Use a skill");
+  await t.until(`document.activeElement.matches(".skill-picker input")`);
+}
+const writes = (t) => t.until(`document.activeElement.id === "composer-input" && !document.querySelector(".menu")`);
+
+check("the skill picker filters, moves with the arrows and names the skill in the message", async (t) => {
+  await t.click("#composer-input");
+  await t.type("what shipped?");
+  await openSkillPicker(t);
+  await t.until(`document.querySelector(".skill-picker [data-skill]")`);
+  equal(await optionNames(t), ["meeting-notes", "weekly-report"], "every skill");
+  await isMarked(t, "meeting-notes");
+  await t.key("ArrowDown");
+  await isMarked(t, "weekly-report");
+  await t.key("ArrowDown");
+  await isMarked(t, "meeting-notes");
+  await t.key("ArrowUp");
+  await isMarked(t, "weekly-report");
+  await t.type("transcript");
+  await isMarked(t, "meeting-notes");
+  equal(await optionNames(t), ["meeting-notes"], "skills for transcript");
+  await t.key("Enter");
+  await writes(t);
+  equal(await composer(t), "Use the meeting-notes skill: what shipped?", "the message");
+
+  await openSkillPicker(t);
+  await isMarked(t, "meeting-notes");
+  await t.click('.skill-picker [data-skill="weekly-report"]');
+  await writes(t);
+  equal(await composer(t), "Use the weekly-report skill: what shipped?", "the message after another choice");
+});
+
+check("the skill picker says when nothing matches, keeps Tab inside and closes with Escape", async (t) => {
+  await openSkillPicker(t);
+  await t.type("invoices");
+  await t.see('.skill-picker [role="status"]', "No skills match \u201cinvoices\u201d.");
+  equal(await t.evaluate(`document.querySelector(".skill-picker input").ariaExpanded`), "false", "the list");
+  await t.key("Enter");
+  await t.key("ArrowDown");
+  equal(await has(t, ".skill-picker"), true, "the picker after Enter");
+  equal(await composer(t), "", "the message");
+  await t.key("Tab");
+  await t.until(`document.activeElement.matches('[data-action="manage-skills"]')`);
+  await t.key("Tab");
+  await t.until(`document.activeElement.matches(".skill-picker input")`);
+  await t.key("Escape");
+  await t.gone(".skill-picker");
+  await t.until(`document.activeElement.matches('[data-action="composer-menu"]')`);
+  await openSkillPicker(t);
+  await t.act("manage-skills");
+  await t.see(".dialog-settings .skills", "Weekly report");
+});
+
+const skillPickerFits = (t) => t.evaluate(`(() => {
+  const box = document.querySelector(".skill-menu").getBoundingClientRect();
+  return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= document.querySelector(".composer").getBoundingClientRect().top;
+})()`);
+check("the skill picker fits a narrow window", async (t) => {
+  await openSkillPicker(t);
+  await t.until(`document.querySelector(".skill-picker [data-skill]")`);
+  equal(await skillPickerFits(t), true, "the picker above the composer");
+}, { width: 380, height: 420 });
+
+check("Settings shows where a skill comes from, and Escape goes back to it", async (t) => {
+  await openSkills(t);
+  await t.see(".skills .setting-row", "skills/weekly-report/SKILL.md");
+  await press(t, '[data-skill="weekly-report"]');
+  await t.until(`document.activeElement.matches('.skill-editor [name="name"]')`);
+  await t.see(".skill-editor", "skills/weekly-report/SKILL.md");
+  await t.key("Escape");
+  await t.until(`document.activeElement.dataset.skill === "weekly-report"`);
+  await t.act("new-skill");
+  await t.until(`document.querySelector(".skill-editor")`);
+  await t.key("Escape");
+  await t.until(`document.activeElement.dataset.action === "new-skill"`);
+  await press(t, '[data-skill="weekly-report"]');
+  await press(t, ".skill-editor .is-danger");
+  await t.click(".dialog-small .is-danger");
+  await t.gone(".dialog-small");
+  await t.until(`document.activeElement.dataset.action === "new-skill"`);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+});
+
 check("the model picker opens above the composer, takes the focus and closes with Escape", async (t) => {
   await openPicker(t);
   await t.until(`document.activeElement.matches(".picker-search input")`);
@@ -1327,6 +1466,71 @@ function standInShell() {
   };
 }
 
+/** Runs after standInShell. Each list of skills waits until the check answers it. */
+function heldSkills() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.skillLists = [];
+  globalThis.__TAURI_INTERNALS__.invoke = (command, args) =>
+    command === "list_skills" ? new Promise((resolve, reject) => globalThis.skillLists.push({ resolve, reject })) : invoke(command, args);
+}
+async function openHeldSkills(t) {
+  await beforeLoad(t, `(${standInShell})(); (${heldSkills})();`);
+  await t.open(t.url);
+  await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+}
+async function answerSkills(t, how, value) {
+  await t.until("skillLists.length > 0");
+  await t.evaluate(`skillLists.splice(0).forEach((list) => list.${how}(${js(value)}))`);
+}
+const NO_ANSWER = { message: "agentd did not answer" };
+const BROKEN = { folder: "Bad Name", problem: "the folder has no SKILL.md" };
+
+check("Settings says when skills load, cannot be read or are missing", async (t) => {
+  await openHeldSkills(t);
+  await t.key(",", { ctrl: true });
+  await press(t, '[data-page="skills"]');
+  await t.see('.skills [role="status"]', "Loading skills");
+  await answerSkills(t, "reject", NO_ANSWER);
+  await t.see('.skills [role="alert"]', "agentd did not answer");
+  equal(await has(t, ".skills .empty"), false, "the empty state after an error");
+  await t.act("retry-skills");
+  await answerSkills(t, "resolve", { skills: [], broken: [BROKEN] });
+  await t.see(".skills .empty", "No skills yet");
+  await t.see(".skills .setting-row", BROKEN.problem);
+  equal(await has(t, ".skills [role=alert]"), false, "the error after a retry");
+  await t.until(`document.activeElement.matches(".skills")`);
+});
+
+check("the skill picker says when skills load, cannot be read or are missing", async (t) => {
+  await openHeldSkills(t);
+  await openSkillPicker(t);
+  await t.see('.skill-picker [role="status"]', "Loading skills");
+  await answerSkills(t, "reject", NO_ANSWER);
+  await t.see('.skill-picker [role="alert"]', "agentd did not answer");
+  await t.act("retry-skills");
+  await t.until(`document.activeElement.matches(".skill-picker input")`);
+  await answerSkills(t, "resolve", { skills: [], broken: [] });
+  await t.see('.skill-picker [role="status"]', "There are no skills yet.");
+  await t.key("Escape");
+  await openSkillPicker(t);
+  await answerSkills(t, "resolve", { skills: [], broken: [BROKEN] });
+  await t.see('.skill-picker [role="status"]', "None of your skills can be used.");
+  await t.key("Escape");
+  await openSkillPicker(t);
+  const many = Array.from({ length: 40 }, (_, i) => ({ slug: `skill-${i}`, name: `Skill ${i}`, description: "Use it often. ".repeat(40) }));
+  await answerSkills(t, "resolve", { skills: many, broken: [] });
+  await t.until(`document.querySelectorAll(".skill-picker [data-skill]").length === 40`);
+  equal(await skillPickerFits(t), true, "a long list above the composer");
+  await t.key("ArrowUp");
+  await isMarked(t, "skill-39");
+  equal(await t.evaluate(`(() => {
+    const row = document.querySelector('[data-skill="skill-39"]').getBoundingClientRect();
+    return row.bottom <= document.querySelector(".skill-options").getBoundingClientRect().bottom;
+  })()`), true, "the marked row in view");
+});
+
 check("the picker fits every Quick Chat window and its choice goes with the message", async (t) => {
   await beforeLoad(t, `(${standInShell})()`);
   const windows = { palette: [680, 420], panel: [400, 680], card: [380, 460], strip: [920, 220] };
@@ -1417,6 +1621,46 @@ check("the API key grid shows what agentd uses and how to set up a key", async (
   await press(t, '[aria-label="Set up Anthropic"]');
   equal(await t.evaluate(`document.getElementById("setup-anthropic").innerText.includes("secrets.json")`), false, "a file agentd does not read for Anthropic");
   equal(await has(t, ".key-grid input"), false, "a field that cannot save");
+});
+
+async function openMemory(t) {
+  await t.key(",", { ctrl: true });
+  await t.click('.settings-nav [data-page="memory"]');
+  await t.see(OPEN_DIALOG, "Prefers short answers");
+}
+const savedFacts = (t) => t.evaluate(`[...document.querySelectorAll("[data-memory] b")].map((el) => el.innerText)`);
+const factsBecome = (t, wanted) => t.until(`JSON.stringify([...document.querySelectorAll("[data-memory] b")].map((el) => el.innerText)) === ${js(JSON.stringify(wanted))}`);
+
+check("the Memory page adds, finds and deletes a fact", async (t) => {
+  await openMemory(t);
+  const before = await savedFacts(t);
+  await press(t, '.memory-add [name="fact"]');
+  await t.type("Standup is at ten");
+  await press(t, '.memory-add [name="subject"]');
+  await t.type("Sample team");
+  await t.key("Enter");
+  await seesToast(t, "Saved to memory");
+  await factsBecome(t, ["Standup is at ten", ...before]);
+  await t.see("[data-memory] small", "Sample team · About you");
+  equal(await t.evaluate(`document.querySelector('.memory-add [name="fact"]').value`), "", "the field after saving");
+
+  await press(t, ".memory-search input");
+  await t.type("team standup");
+  await factsBecome(t, ["Standup is at ten"]);
+  await press(t, "[data-memory] .round");
+  await t.see(OPEN_DIALOG, "Delete this fact?");
+  await press(t, `${OPEN_DIALOG} [type="submit"]`);
+  await t.see(".memories", "No fact matches.");
+  await t.evaluate(`document.querySelector(".memory-search input").select()`);
+  await t.key("Backspace");
+  await factsBecome(t, before);
+});
+
+check("the Memory page shows one category at a time", async (t) => {
+  await openMemory(t);
+  await press(t, '[data-pick="memory-filter"]');
+  await t.evaluate(`[...document.querySelectorAll('[role^="menuitem"]')].find((el) => el.innerText.includes("Ongoing work")).click()`);
+  await factsBecome(t, ["The beta opens in September"]);
 });
 
 /** Runs after standInShell. It keeps the documents over a reload, and agentd uses OpenAI without a key. */
@@ -1608,6 +1852,70 @@ check("the browser preview shows the setup wizard only when the address asks for
   await t.gone(WIZARD);
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
 });
+
+const POINT = { query: "theme=dark&point=screen" };
+const askAboutScreen = async (t) => {
+  await t.type("Where do I export?");
+  await t.key("Enter");
+  await t.see(".pac-status", "Looking at your screen");
+  await t.see(".pac-answer", "Press Export");
+};
+
+check("a question about the screen is answered with drawings on it", async (t) => {
+  await askAboutScreen(t);
+  const kinds = await t.evaluate(`[...new Set([...document.querySelectorAll(".pac-annotations [data-kind]")].map((el) => el.dataset.kind))].sort()`);
+  equal(kinds, ["arrow", "box", "card", "circle", "freehand", "model3d", "pointer"], "the drawings");
+  for (const [width, height] of [[1920, 1080], [1000, 900], [1366, 768]]) {
+    await t.resize(width, height, 1.5);
+    await t.settle();
+    const [x, y] = await t.evaluate(`(() => {
+      const screen = document.querySelector(".pac-screen").getBoundingClientRect();
+      const tip = document.querySelector(".pac-pointer").getBoundingClientRect();
+      return [(tip.x - screen.x) / screen.width, (tip.y - screen.y) / screen.height].map((part) => Math.round(part * 100) / 100);
+    })()`);
+    equal([x, y], [0.84, 0.19], `where the pointer is at ${width} by ${height}`);
+  }
+}, POINT);
+check("Clear removes the drawings and keeps the screen", async (t) => {
+  await askAboutScreen(t);
+  await t.mark(`[...document.querySelectorAll(".pac-pill footer button")].find((el) => el.innerText === "Clear")`);
+  await t.until(`!document.querySelector(".pac-annotations, .pac-answer")`);
+  equal(await t.evaluate(`[document.querySelectorAll(".pac-screen canvas").length, document.activeElement.tagName]`), [1, "INPUT"], "the screen and the focus");
+}, POINT);
+check("Escape dismisses Point & Chat at once, also while it answers", async (t) => {
+  await t.type("Where do I export?");
+  await t.key("Enter");
+  await t.key("Escape");
+  await t.until(`!document.querySelector(".pac") && document.querySelector("#composer-input")`);
+}, POINT);
+check("a 3D model turns with the mouse and the arrow keys", async (t) => {
+  await askAboutScreen(t);
+  await t.wait(1500);
+  const model = `document.querySelector(".pac-model")`;
+  const seen = () => t.evaluate(`${model}.toDataURL()`);
+  const still = await seen();
+  equal((await seen()) === still, true, "the model rests");
+  const [x, y] = await t.evaluate(`(() => { const box = ${model}.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; })()`);
+  await t.mouse("mouseMoved", x, y);
+  await t.mouse("mousePressed", x, y, "left");
+  await t.mouse("mouseMoved", x + 40, y, "left");
+  await t.mouse("mouseReleased", x + 40, y, "left");
+  await t.settle();
+  const dragged = await seen();
+  equal(dragged === still, false, "the model stayed as it was after a drag");
+  await t.evaluate(`${model}.focus()`);
+  await t.key("ArrowLeft");
+  equal((await seen()) === dragged, false, "the model stayed as it was after a key");
+}, POINT);
+check("Point & Chat asks for typing when there is no voice input", async (t) => {
+  await t.call("Page.addScriptToEvaluateOnNewDocument", { source: "window.SpeechRecognition = window.webkitSpeechRecognition = undefined" });
+  await t.open(t.url);
+  await t.click('[aria-label="Hold to talk"]');
+  await t.see(".pac-status", "Voice is not available here. Type your question.");
+  await t.click('[aria-label="Question about your screen"]');
+  await askAboutScreen(t);
+  await t.gone(".pac-status");
+}, POINT);
 
 await run(process.argv.slice(2));
 server.close();

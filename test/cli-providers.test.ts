@@ -23,7 +23,7 @@ import { makeHome, processesNaming, root, Session, spawnDaemon, until, type Home
 type Program = 'claude' | 'codex';
 type Reply = { answer?: { text: string; tool_calls: { name: string; input: string }[] }; error?: string; stderr?: string; ownTool?: string; reconnects?: boolean; refused?: boolean; crash?: boolean; hang?: boolean };
 type Script = { signedIn?: boolean; catalogue?: boolean; replies?: Reply[]; login?: 'completes' | 'fails' };
-type RecordedCall = { args: string[]; env: Record<string, string>; prompt: string; instructions: string };
+type RecordedCall = { args: string[]; env: Record<string, string>; prompt: string; image?: string; instructions: string };
 type Overview = { configured: Selection; cli: (CliStatus & { login: LoginView | null })[] };
 
 const TOKEN = 'sk-stub-token-1234567890';
@@ -152,6 +152,25 @@ describe.concurrent('a turn on a CLI subscription', () => {
     expect((await session.settled()).lastTurn).toMatchObject({ status: 'cancelled' });
   });
 
+  it('shows a screenshot to Claude Code on its input, and to Codex in a file that is gone afterwards', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { claude: { replies: [says('a cat')] }, codex: { replies: [says('a cat')] } });
+    const runner = new CliRunner(home.path, [stubs.directory, ...(process.env.PATH ?? '').split(':')]);
+    const data = Buffer.from('pixels').toString('base64');
+    const asked: ModelRequest = { ...request, allowTools: false, messages: [{ role: 'user', content: [{ type: 'image', mediaType: 'image/png', data }, { type: 'text', text: 'What is this?' }] }] };
+    for (const tool of [claudeCli, codexCli]) {
+      expect((await new CliProvider(tool, runner, {}).complete(asked, new AbortController().signal)).content).toEqual([{ type: 'text', text: 'a cat' }]);
+    }
+    const [claude, codex] = [stubs.recorded('claude')[0], stubs.recorded('codex')[0]];
+    expect(claude?.args).toEqual(expect.arrayContaining(['--input-format', 'stream-json', '--verbose']));
+    expect(JSON.parse(claude?.prompt ?? '')).toEqual({
+      type: 'user',
+      message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data } }, { type: 'text', text: '{"role":"user","text":"What is this?"}\n' }] },
+    });
+    expect(codex).toMatchObject({ image: data, prompt: '{"role":"user","text":"What is this?"}\n' });
+    expect(readdirSync(join(home.path, 'cli'))).toEqual([]);
+  });
+
   it('says how to fix a missing program', async ({ expect }) => {
     const runner = new CliRunner(makeHome().path, []);
     await expect(new CliProvider(claudeCli, runner, {}).complete(request, new AbortController().signal)).rejects.toThrow('cannot find claude: install it, or add its folder to the PATH of the daemon');
@@ -204,11 +223,11 @@ describe.concurrent('choosing a provider, model and effort', () => {
     const history = (second: Selection) =>
       [
         { kind: 'session_created', title: '', origin: { kind: 'chat' }, selection: { provider: 'anthropic', model: 'opus', effort: 'low' } },
-        { kind: 'segment_started', system: '', tools: [], summary: null, memoryThrough: 0 },
-        { kind: 'turn_started', turnId: 'one', text: 'one', context: '', memoryThrough: 0 },
+        { kind: 'segment_started', system: '', tools: [], summary: null },
+        { kind: 'turn_started', turnId: 'one', text: 'one', context: '' },
         { kind: 'assistant_message', turnId: 'one', content, stopReason: 'end_turn', usage: { contextTokens: 1, outputTokens: 1 }, model: 'opus' },
         { kind: 'turn_ended', turnId: 'one', status: 'completed', reason: '' },
-        { kind: 'turn_started', turnId: 'two', text: 'two', context: '', memoryThrough: 0, selection: second },
+        { kind: 'turn_started', turnId: 'two', text: 'two', context: '', selection: second },
       ].map((event, index) => ({ ...event, seq: index + 1, sessionId: 's', at: '' }) as AgentEvent);
     const replayed = (second: Selection) => buildConversation(history(second)).messages.find(({ role }) => role === 'assistant')?.content;
     expect(replayed({ provider: 'anthropic', model: 'opus', effort: 'max' })).toEqual(content);

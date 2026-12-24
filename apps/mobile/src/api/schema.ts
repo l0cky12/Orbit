@@ -1,0 +1,85 @@
+import { z } from 'zod';
+
+const EFFORTS = ['low', 'medium', 'high', 'extra_high', 'max'] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+
+const optional = <T extends z.ZodType>(schema: T) => schema.nullish().transform((value) => value ?? undefined);
+const isEffort = (text: unknown): text is Effort => EFFORTS.some((effort) => effort === text);
+const KnownEffort = z.unknown().transform((text) => (isEffort(text) ? text : undefined));
+const Choice = z.object({ provider: z.string(), model: optional(z.string()), effort: KnownEffort.optional() });
+export const Selection = Choice;
+export type Selection = z.infer<typeof Choice>;
+const Block = z.object({ type: z.string(), text: z.string().optional() });
+
+const stamp = { seq: z.number().int(), at: z.string() };
+const turn = { ...stamp, turnId: z.string() };
+const call = { ...turn, callId: z.string() };
+
+const KnownEvent = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('session_created'), ...stamp, title: z.string() }),
+  z.object({ kind: z.literal('turn_started'), ...turn, text: z.string(), selection: optional(Choice) }),
+  z.object({ kind: z.literal('assistant_message'), ...turn, content: z.array(Block), model: z.string() }),
+  z.object({ kind: z.literal('tool_call'), ...call, tool: z.string(), input: z.unknown(), access: z.enum(['safe', 'needs_approval', 'rejected']) }),
+  z.object({ kind: z.literal('waiting_approval'), ...call, reason: z.string() }),
+  z.object({ kind: z.literal('approval_decided'), ...call, decision: z.enum(['approve', 'deny']) }),
+  z.object({ kind: z.literal('tool_started'), ...call }),
+  z.object({ kind: z.literal('tool_result'), ...call, status: z.enum(['ok', 'error', 'denied', 'interrupted', 'cancelled']), output: z.string() }),
+  z.object({ kind: z.literal('turn_ended'), ...turn, status: z.enum(['completed', 'failed', 'cancelled']), reason: z.string() }),
+]);
+const OtherEvent = z.object({ kind: z.string(), ...stamp }).transform(({ seq, at }) => ({ kind: 'other' as const, seq, at }));
+
+/** A newer daemon can send kinds this app does not know. They still move the cursor. */
+export const AgentEvent = z.union([KnownEvent, OtherEvent]);
+export type AgentEvent = z.infer<typeof AgentEvent>;
+
+export const Health = z.object({ status: z.literal('ok'), version: z.string().optional() });
+export type Health = z.infer<typeof Health>;
+
+export const Session = z.object({
+  id: z.string(),
+  title: z.string(),
+  origin: z.object({ kind: z.string() }),
+  status: z.enum(['idle', 'running', 'waiting_approval']),
+  lastSeq: z.number().int(),
+});
+export type Session = z.infer<typeof Session>;
+export const Sessions = z.object({ sessions: z.array(Session) });
+
+const CliModel = z.object({ id: z.string(), name: z.string(), efforts: z.array(z.string()).transform((all) => all.filter(isEffort)), defaultEffort: KnownEffort.optional() });
+const CliProvider = z.object({ provider: z.string(), name: z.string(), path: z.string().nullable(), signedIn: z.boolean().nullable(), models: z.array(CliModel) });
+const ApiProvider = z.object({ ...Choice.shape, key: z.object({ configured: z.boolean() }).nullable(), problem: z.string().nullable() });
+export const Overview = z.object({ configured: Choice, api: z.array(ApiProvider).default([]), cli: z.array(CliProvider).default([]) });
+export type Overview = z.infer<typeof Overview>;
+
+const Schedule = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('cron'), expression: z.string(), timezone: z.string().optional() }),
+  z.object({ kind: z.literal('interval'), everySeconds: z.number() }),
+]);
+export type Schedule = z.infer<typeof Schedule>;
+
+export const Routine = z.object({
+  id: z.string(),
+  title: z.string(),
+  prompt: z.string(),
+  schedule: Schedule,
+  paused: z.boolean(),
+  nextRunAt: z.string().nullable(),
+});
+export type Routine = z.infer<typeof Routine>;
+export const Routines = z.object({ routines: z.array(Routine) });
+
+export const Run = z.object({
+  id: z.string(),
+  sessionId: z.string(),
+  trigger: z.enum(['schedule', 'manual']),
+  startedAt: z.string(),
+  outcome: z.enum(['running', 'waiting_approval', 'completed', 'stopped', 'failed']),
+  reason: z.string(),
+});
+export type Run = z.infer<typeof Run>;
+export const Runs = z.object({ runs: z.array(Run) });
+
+export const Memory = z.object({ id: z.number(), text: z.string(), createdAt: z.string(), category: z.string().optional(), subject: optional(z.string()) });
+export type Memory = z.infer<typeof Memory>;
+export const Memories = z.object({ memories: z.array(Memory) });

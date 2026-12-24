@@ -13,6 +13,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `agentd.sqlite` | Events, memories, cron jobs, routines, and the runs of both. |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
+| `skills/` | Your [skills](#skills), one folder each. The daemon creates it. |
 
 ## Configuration
 
@@ -25,7 +26,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `provider` | Claude | See the two forms below. |
 | `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
-| `memoryTokenBudget` | `8000` | The most memory the daemon stores, estimated as four characters for each token. |
+| `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
@@ -121,14 +122,49 @@ It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a ke
 | `list_files` | safe | `path` |
 | `write_file` | needs approval | `path`, `content` |
 | `run_command` | needs approval | `program`, `args`, `cwd`, `env`, `timeoutMs` |
-| `remember` | needs approval | `fact`, up to 500 characters |
+| `memory_write` | needs approval | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
+| `memory_forget` | needs approval | `fact`, the exact text, and its `subject` if it has one |
+| `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
+| `skill_list` | safe | |
+| `skill_load` | safe | `slug`, `file` for a helper file |
+| `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
+| `skill_delete` | needs approval | `slug` |
 | `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server or connector |
+
+A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
+`remember` is the old name of `memory_write`. It takes only `fact`. The daemon still runs it for a session that was offered it, but does not offer it to new sessions.
 
 `run_command` starts one program without a shell, inside bubblewrap.
 The program sees only the workspace, the system programs in `/usr`, some read-only settings from `/etc`, and an empty `/tmp`. A program that keeps its settings elsewhere in `/etc`, such as Java on Debian, can fail.
 A program that is installed somewhere else, such as in your home, `/opt`, or `/snap`, is missing there.
 If a signal ends the program, the exit code is 128 plus the signal number.
 The daemon does not offer `run_command` when bubblewrap cannot start.
+
+## Skills
+
+A skill is a playbook in Markdown that you save once and use in many sessions.
+Each skill is a folder in `skills/` with a `SKILL.md` file:
+
+```markdown
+---
+name: Weekly report
+description: Use to write the Friday report from the work of the week.
+---
+
+1. Read `notes/week.md`.
+2. Write three sections: done, next, and blocked.
+```
+
+The name of the folder is the slug of the skill. It has up to 64 lowercase letters and digits, with single hyphens between them.
+The `name` has up to 80 characters and the `description` up to 1,024. `SKILL.md` can have up to 24,576 bytes.
+A value in the frontmatter can be plain, quoted, or a block that starts with `>` or `|`. The daemon joins the lines of a value into one, and keeps other fields when you save the skill again.
+
+The folder can also have helper files, such as templates. You add them yourself. `skill_load` lists up to 50 of them, up to three folders deep, and reads one when the model gives its path as `file`.
+The daemon does not follow a symbolic link in `skills/`.
+
+The model sees the slug, the name, and the description of each skill at the start of a session, and reads the rest with `skill_load`.
+This catalog has up to 8,000 bytes, with up to 300 bytes for each description. After that, the model calls `skill_list` to see the others.
+A session that has already started gets a new catalog only after its next summary.
 
 ## Commands
 
@@ -145,19 +181,26 @@ The daemon does not offer `run_command` when bubblewrap cannot start.
 | `agentctl cron list` | Lists the jobs. |
 | `agentctl cron runs <job>` | Lists the 100 newest runs of a job. |
 | `agentctl cron remove <job>` | Removes a job. |
-| `agentctl memory list` | Lists the saved facts. |
+| `agentctl memory list [--category <name>] [--subject <name>]` | Lists the saved facts. |
+| `agentctl memory search <text> [--category <name>] [--subject <name>]` | Lists the facts that match, best match first. |
+| `agentctl memory add <fact> [--category <name>] [--subject <name>]` | Saves a fact. |
 | `agentctl memory remove <id>` | Deletes a fact. |
+| `agentctl skill list` | Lists the skills, and the folders that cannot be used. |
+| `agentctl skill show <slug>` | Prints the name, the description, and the instructions of a skill. |
+| `agentctl skill save <slug> <file>` | Saves a `SKILL.md` file as a skill, or replaces the skill. Takes only the name, the description, and the instructions from the file. |
+| `agentctl skill remove <slug>` | Deletes a skill and its helper files. |
 | `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. The default log is `agentd.log` in the daemon home. |
 
 A schedule is a cron expression with five fields, or six fields when the first one is seconds.
 
 ## HTTP API
 
-The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /oauth/callback`.
-Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB.
+The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity` and `GET /oauth/callback`.
+Bodies and replies are JSON, except where the table says otherwise. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB, and one with a screenshot about 5 MB.
 
 | Request | Body | Reply |
 |---|---|---|
+| `GET /identity?nonce=<nonce>` | | The proof that this is your daemon, as plain text. See [Identity check](#identity-check). |
 | `GET /v1/health` | | `{status}` |
 | `GET /v1/sessions` | | `{sessions}` |
 | `POST /v1/sessions` | `{title?}` | 201 and the session |
@@ -179,8 +222,15 @@ Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body 
 | `DELETE /v1/routines/:id` | | `{removed}` |
 | `POST /v1/routines/:id/run` | | 202 and the run |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
-| `GET /v1/memories` | | `{memories}` |
+| `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
+| `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
+| `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
 | `DELETE /v1/memories/:id` | | `{removed}` |
+| `GET /v1/skills` | | `{skills, broken}`, without the instructions |
+| `POST /v1/skills` | `{slug, name, description, instructions}` | 201 and the skill |
+| `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files` |
+| `PUT /v1/skills/:slug` | `{name, description, instructions}` | The skill, which is created if it is missing |
+| `DELETE /v1/skills/:slug` | | `{removed}` |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
 | `PATCH /v1/connectors/:name` | `{enabled?, safe?}`. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. `enabled: true` changes nothing on a connector that is already on. | `{connector}` |
@@ -196,14 +246,46 @@ These errors have a specific meaning:
 
 | Status | Meaning |
 |---|---|
-| 400 | The body, the schedule, or the path is not valid. |
-| 401 | The token is wrong, or the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port. |
-| 404 | There is no such endpoint, session, waiting call, job, routine, memory, connector, or preset. |
-| 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, or no sign-in is waiting. |
+| 400 | The body, the schedule, the skill, or the path is not valid, or the memory is full or looks like a secret. |
+| 401 | The token is wrong, the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port, or the nonce of an identity check is not valid. |
+| 404 | There is no such endpoint, session, waiting call, job, routine, memory, skill, connector, or preset. |
+| 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, or a new skill has the slug of another one. |
 | 413 | The body is too large. |
-| 502 | The sign-in of a connector could not start. |
+| 502 | The sign-in of a connector could not start, or the model gave no answer about the screenshot. |
 
 Send the same `turnId` again when you retry a message. The daemon starts the turn only once.
+
+### Identity check
+
+`endpoint.json` stays on disk after the daemon stops, so another program can listen on the port it names. Check the daemon before you send the token:
+
+1. Send `GET /identity?nonce=<nonce>` without the token. The nonce is 32 new random bytes, as 64 lowercase hex digits. The request can have no other parameter.
+2. Calculate the HMAC-SHA256 of `<nonce>:<port>`. The key is the text of the `token` file, without surrounding whitespace. The port is the one you connected to.
+3. Compare the result with the reply, which is 64 lowercase hex digits and nothing else. If they differ, do not send the token.
+4. Send the token on the same connection. The daemon keeps it open for 60 seconds after the reply.
+
+`agentctl` does this for each connection.
+
+### Point & Chat
+
+`image` is `{"mediaType": "image/jpeg", "data": "<base64>"}`. The daemon passes the image to the model provider and does not store it, the question, or the answer.
+The provider must accept images. `selection` is `{"provider", "model?", "effort?"}`, and the daemon uses its configured provider without it.
+
+`annotations` has up to 12 drawings. The daemon checks each one, leaves out those that are not valid, and counts them in `dropped`.
+Positions are fractions of the image, from 0 to 1, so they fit at every display scale.
+
+| `kind` | Fields |
+|---|---|
+| `pointer` | `x`, `y`, `label`, `color` |
+| `circle` | `x`, `y`, `radius` (a fraction of the width), `label?`, `color` |
+| `box` | `x`, `y`, `width`, `height`, `label?`, `color` |
+| `arrow` | `from`, `to`, `label?`, `color` |
+| `freehand` | `points`, `color` |
+| `card` | `x`, `y`, `step?`, `title`, `body`, `color` |
+| `model3d` | `x`, `y`, `title`, `caption?`, `parts` |
+
+A `color` is `accent`, `red`, `orange`, `amber`, `green`, `teal`, `blue`, `purple`, or `pink`.
+A part of a model is a `box`, `sphere`, `cylinder`, `cone`, `pyramid`, or `torus` with a `size` and a `position`, or a `mesh` with `vertices`, `edges`, and `faces`.
 
 ### Routines
 

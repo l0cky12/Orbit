@@ -1,0 +1,150 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import {
+  contrastRatio,
+  focusedDescriptor,
+  openApp,
+  openOnboarding,
+  parseRgb,
+  tabUntil,
+} from "./helpers";
+
+const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21aa"];
+
+async function runAxe(page: Parameters<typeof openApp>[0], name: string) {
+  const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+  await test.info().attach(`axe-${name}.json`, {
+    body: JSON.stringify(
+      results.violations.map((violation) => ({
+        id: violation.id,
+        impact: violation.impact,
+        help: violation.help,
+        nodes: violation.nodes.map((node) => ({ target: node.target, summary: node.failureSummary })),
+      })),
+      null,
+      2,
+    ),
+    contentType: "application/json",
+  });
+  return results.violations;
+}
+
+test.describe("Orbit accessibility", () => {
+  test("tabs through the main chrome with visible focus rings", async ({ page }) => {
+    await openApp(page);
+    await page.locator("body").click({ position: { x: 4, y: 4 } });
+
+    await tabUntil(page, async () => (await focusedDescriptor(page)).action === "open-palette");
+    const search = await focusedDescriptor(page);
+    expect(search.outlineStyle).toBe("solid");
+    expect(search.outlineWidth).toBe("2px");
+
+    await tabUntil(page, async () => (await page.evaluate(() => document.activeElement?.id === "composer-input")));
+    const composer = await focusedDescriptor(page);
+    expect(composer.id).toBe("composer-input");
+  });
+
+  test("keeps Settings in a modal tab cycle and closes it with Escape", async ({ page }) => {
+    await openApp(page);
+    await page.keyboard.press("Control+,");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await expect(settings).toBeVisible();
+    await expect(settings.locator('[data-page="general"]')).toBeFocused();
+
+    for (let step = 0; step < 12; step++) {
+      await page.keyboard.press("Tab");
+      const inside = await page.evaluate(() => Boolean(document.activeElement?.closest("dialog[open]")));
+      expect(inside).toBe(true);
+    }
+
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+    await expect(page.locator("#composer-input")).toBeVisible();
+  });
+
+  test("closes the model picker and onboarding wizard with Escape", async ({ page }) => {
+    await openApp(page);
+    const trigger = page.locator('[data-action="model-picker"]');
+    await trigger.click();
+    const picker = page.getByRole("dialog", { name: "Choose a model" });
+    await expect(picker).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+
+    await openOnboarding(page);
+    const wizard = page.getByRole("dialog", { name: "Set up Orbit" });
+    await expect(wizard.getByRole("heading", { name: "Welcome to Orbit" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(wizard).toHaveCount(0);
+  });
+
+  test("records axe findings for the main views without blocking the suite", async ({ page }) => {
+    await openApp(page);
+    const main = await runAxe(page, "main");
+    expect(main.every((violation) => violation.id === "color-contrast" || violation.impact !== "critical")).toBe(true);
+
+    await openOnboarding(page);
+    const onboarding = await runAxe(page, "onboarding");
+    expect(onboarding.filter((violation) => violation.impact === "critical")).toEqual([]);
+
+    await openApp(page);
+    await page.locator('[data-action="model-picker"]').click();
+    await expect(page.getByRole("dialog", { name: "Choose a model" })).toBeVisible();
+    const picker = await runAxe(page, "model-picker");
+    expect(picker.every((violation) => violation.id === "color-contrast" || violation.impact !== "critical")).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+,");
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await page.locator('.settings-nav [data-page="providers"]').click();
+    await expect(page.getByRole("heading", { name: "CLI subscriptions" })).toBeVisible();
+    const providers = await runAxe(page, "settings-providers");
+    expect(providers.filter((violation) => violation.impact === "critical")).toEqual([]);
+
+    await page.locator('.settings-nav [data-page="skills"]').click();
+    await expect(page.locator('.skills [data-skill="weekly-report"]')).toBeVisible();
+    const skills = await runAxe(page, "settings-skills");
+    expect(skills.filter((violation) => violation.impact === "critical")).toEqual([]);
+
+    await page.keyboard.press("Escape");
+    await page.locator('[data-action="composer-menu"]').click();
+    await page.getByRole("menuitem", { name: "Use a skill" }).click();
+    await expect(page.getByRole("option", { name: /Weekly report/ })).toBeVisible();
+    const skillPicker = await runAxe(page, "skill-picker");
+    expect(skillPicker.filter((violation) => violation.impact === "critical")).toEqual([]);
+  });
+
+  test("meets WCAG AA contrast for primary chrome text", async ({ page }) => {
+    await openApp(page);
+    const samples = await page.evaluate(() => {
+      const read = (selector: string) => {
+        const el = document.querySelector(selector);
+        if (!(el instanceof HTMLElement)) throw new Error(`Missing ${selector}`);
+        const style = getComputedStyle(el);
+        let background = style.backgroundColor;
+        let parent: HTMLElement | null = el;
+        while (parent && (background === "rgba(0, 0, 0, 0)" || background === "transparent")) {
+          parent = parent.parentElement;
+          background = parent ? getComputedStyle(parent).backgroundColor : "rgb(18, 18, 18)";
+        }
+        return { color: style.color, background, fontSize: style.fontSize };
+      };
+      return {
+        body: read("body"),
+        identity: read(".identity-name"),
+        share: read(".share"),
+        botBubble: read(".msg.from-bot .bubble"),
+      };
+    });
+
+    for (const [name, sample] of Object.entries(samples)) {
+      const foreground = parseRgb(sample.color);
+      const background = parseRgb(sample.background);
+      expect(foreground, `${name} foreground`).not.toBeNull();
+      expect(background, `${name} background`).not.toBeNull();
+      const ratio = contrastRatio(foreground!, background!);
+      expect(ratio, `${name} contrast ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

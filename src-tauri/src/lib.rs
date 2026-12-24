@@ -3,11 +3,14 @@ mod commands;
 mod desktop;
 pub mod follow;
 mod hyprland;
+pub mod memories;
 mod notify;
+mod point_and_chat;
 pub mod providers;
 mod quick_chat;
 pub mod routines;
 mod shortcut;
+pub mod skills;
 mod sse;
 pub mod store;
 mod tray;
@@ -33,12 +36,12 @@ use crate::{
     desktop::{Action, Desktop},
     hyprland::Hyprland,
     notify::Notifier,
+    point_and_chat::PointAndChat,
     shortcut::Shortcut,
     store::{Documents, Sessions},
-    windows::{MAIN, QUICK_CHAT},
+    windows::{MAIN, POINT_AND_CHAT, QUICK_CHAT},
 };
 
-const QUICK_CHAT_FLAG: &str = "--quick-chat";
 const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
 
 #[derive(PartialEq, Eq, Hash)]
@@ -61,6 +64,7 @@ struct Shell {
     shortcut: watch::Receiver<Shortcut>,
     notifier: Notifier,
     hyprland: Option<Hyprland>,
+    point_and_chat: PointAndChat,
     follows: Mutex<Follows>,
     in_quick_chat: Mutex<Option<String>>,
 }
@@ -82,11 +86,12 @@ impl Supervisor {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
-            let action = if wants_quick_chat(arguments) { Action::ToggleQuickChat } else { Action::Main(None) };
+            let action = asked_for(arguments).unwrap_or(Action::Main(None));
             if let Some(shell) = app.try_state::<Shell>() {
                 let _ = shell.actions.send(action);
             }
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(commands::handler())
         .setup(setup)
         .on_window_event(on_window_event)
@@ -101,8 +106,12 @@ pub fn run() {
         });
 }
 
-fn wants_quick_chat(arguments: impl IntoIterator<Item = String>) -> bool {
-    arguments.into_iter().any(|argument| argument == QUICK_CHAT_FLAG)
+fn asked_for(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
+    arguments.into_iter().find_map(|argument| match argument.as_str() {
+        "--quick-chat" => Some(Action::ToggleQuickChat),
+        "--point-and-chat" => Some(Action::TogglePointAndChat),
+        _ => None,
+    })
 }
 
 fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
@@ -111,7 +120,8 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let sessions = Sessions::open(data.join("sessions.json"))?;
     let app_id = app.config().identifier.clone();
     let hyprland = Hyprland::detect();
-    let quick_chat_first = wants_quick_chat(std::env::args());
+    let first = asked_for(std::env::args());
+    let main_first = first.is_none();
 
     let (link, linked) = watch::channel(Link::Connecting);
     let (quit, quitting) = watch::channel(false);
@@ -128,8 +138,8 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     async_runtime::spawn(report_changes(app.handle().clone(), linked.clone(), tray.clone(), shortcut.clone()));
     async_runtime::spawn(quit_on_signal(app.handle().clone()));
 
-    if quick_chat_first {
-        actions.send(Action::ToggleQuickChat)?;
+    if let Some(action) = first {
+        actions.send(action)?;
     }
     let client = Arc::new(Client::new(linked, sessions));
     let cleaning = client.clone();
@@ -147,10 +157,11 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         tray,
         shortcut,
         hyprland,
+        point_and_chat: PointAndChat::default(),
         follows: Mutex::default(),
         in_quick_chat: Mutex::default(),
     });
-    windows::create_main(app.handle(), decorated, !quick_chat_first)?;
+    windows::create_main(app.handle(), decorated, main_first)?;
     Ok(())
 }
 
@@ -161,6 +172,10 @@ async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut des
         let done = match action {
             Action::ToggleQuickChat => quick_chat::toggle(&app, layout),
             Action::QuickChat(bot) => quick_chat::open(&app, layout, Some(&bot)),
+            Action::TogglePointAndChat => {
+                async_runtime::spawn(point_and_chat::toggle(app.clone()));
+                Ok(())
+            }
             Action::Main(bot) => windows::open_main(&app, bot.as_deref()),
             Action::Quit => {
                 app.exit(0);
@@ -220,6 +235,9 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
             let _ = window.hide();
         }
         (label, WindowEvent::Destroyed) => {
+            if label == POINT_AND_CHAT {
+                shell.point_and_chat.clear();
+            }
             shell.follows.lock().unwrap().retain(|(follower, _), task| {
                 let stays = follower != label;
                 if !stays {

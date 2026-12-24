@@ -3,14 +3,27 @@ import type { CliTool } from './cli-provider.js';
 import { parseJson } from './provider.js';
 import { publicEffort } from './selection.js';
 
+/** Another version can have a tool that FEATURES_OFF does not name. Before you add one, compare the tools it offers the model with these settings. */
+const TESTED_VERSIONS = ['0.179.0', '0.180.0'];
 const FEATURES_OFF = [
-  'apps', 'browser_use', 'browser_use_external', 'code_mode_host', 'computer_use', 'goals', 'hooks', 'image_generation', 'in_app_browser',
+  'apps', 'browser_use', 'browser_use_external', 'code_mode_host', 'computer_use', 'goals', 'image_generation', 'in_app_browser',
   'multi_agent', 'plugins', 'remote_plugin', 'shell_tool', 'sleep_tool', 'tool_suggest', 'unified_exec', 'view_image',
+];
+/**
+ * Codex runs this hook before each tool of its own, also one that FEATURES_OFF does not name, and the hook refuses it.
+ * Codex skips a hook that is not trusted. The hash trusts only this one, so hooks of the user do not start to run.
+ * After a change to the hook, take the new `currentHash` from the `hooks/list` method of `codex app-server`.
+ */
+const REFUSE_TOOLS = [
+  'features.hooks=true',
+  'hooks.PreToolUse=[{matcher="*",hooks=[{type="command",command="echo agentd runs the tools >&2; exit 2"}]}]',
+  'hooks.state={"/<session-flags>/config.toml:pre_tool_use:0:0"={trusted_hash="sha256:99aaac22d06ae3e7b93a9b9276f273bd9018fe23709ffe8fb4cd1f59077be17c"}}',
 ];
 const SETTINGS = [
   'approval_policy="never"', 'web_search="disabled"', 'default_permissions="agentd"', 'permissions.agentd.filesystem={":minimal"="read"}',
   'project_doc_max_bytes=0', 'include_environment_context=false', 'include_permissions_instructions=false', 'include_apps_instructions=false', 'skills.include_instructions=false',
   ...FEATURES_OFF.map((feature) => `features.${feature}=false`),
+  ...REFUSE_TOOLS,
 ];
 const PLAIN_ITEMS = ['agent_message', 'reasoning', 'todo_list', 'error'];
 
@@ -38,6 +51,13 @@ export const codexCli: CliTool = {
   kind: 'codex-cli',
   name: 'Codex',
   program: 'codex',
+  async checkBeforeTurn(run) {
+    const { outcome, stdout } = await run(['--version']);
+    const version = /^codex-cli (\d+\.\d+\.\d+\S*)$/.exec(stdout.bytes.toString().trim())?.[1];
+    const tested = `agentd works only with the versions it was tested with (${TESTED_VERSIONS.join(', ')})`;
+    if (outcome.kind !== 'exited' || outcome.code !== 0 || version === undefined) throw new Error(`Codex was not started: it did not report its version, and ${tested}`);
+    if (!TESTED_VERSIONS.includes(version)) throw new Error(`Codex was not started: this is version ${version.slice(0, 40)}, and ${tested}. Install one of these versions, or update Orbit`);
+  },
   statusArgs: ['login', 'status'],
   isSignedIn: ({ outcome }) => (outcome.kind === 'exited' ? outcome.code === 0 : null),
   login: { args: { browser: ['login'], device: ['login', '--device-auth'] }, domains: ['openai.com', 'chatgpt.com'], acceptsCode: false },
@@ -51,11 +71,12 @@ export const codexCli: CliTool = {
       defaultEffort: publicEffort(model.default_reasoning_level) ?? null,
     }));
   },
-  turnArgs: ({ instructionsFile, schemaFile, model, effort }) => [
+  turnArgs: ({ instructionsFile, schemaFile, imageFile, model, effort }) => [
     ...['exec', '--json', '--output-schema', schemaFile, '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--color', 'never'],
     ...[...SETTINGS, `model_instructions_file=${JSON.stringify(instructionsFile)}`].flatMap((setting) => ['-c', setting]),
     ...(model === undefined ? [] : ['-m', model]),
     ...(effort === undefined ? [] : ['-c', `model_reasoning_effort="${effort}"`]),
+    ...(imageFile === undefined ? [] : [`--image=${imageFile}`]),
     '-',
   ],
   readTurn(stdout) {

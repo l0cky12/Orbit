@@ -98,6 +98,7 @@ impl Tray for OrbitTray {
             }
             Layout::Strip => menu.push(SubMenu { label: "Ask".into(), submenu: self.chats().collect(), ..Default::default() }.into()),
         }
+        menu.push(Self::item("Point & Chat", Action::TogglePointAndChat));
         menu.push(Self::item("Open Orbit", Action::Main(None)));
         menu.push(MenuItem::Separator);
         menu.push(Self::item("Quit Orbit", Action::Quit));
@@ -185,10 +186,10 @@ mod tests {
     #[test]
     fn each_layout_has_its_own_menu() {
         let menu = |layout| labels(&tray(layout, true).0.menu());
-        assert_eq!(menu(Layout::Palette), ["Quick Chat", "Open Orbit", "Quit Orbit"]);
-        assert_eq!(menu(Layout::Panel), ["Pip", "Quill__2", "Open Orbit", "Quit Orbit"]);
-        assert_eq!(menu(Layout::Card), ["Pip needs your approval", "Answer Pip", "Quick Chat", "Open Orbit", "Quit Orbit"]);
-        assert_eq!(menu(Layout::Strip), ["Ask > Pip", "Ask > Quill__2", "Open Orbit", "Quit Orbit"]);
+        assert_eq!(menu(Layout::Palette), ["Quick Chat", "Point & Chat", "Open Orbit", "Quit Orbit"]);
+        assert_eq!(menu(Layout::Panel), ["Pip", "Quill__2", "Point & Chat", "Open Orbit", "Quit Orbit"]);
+        assert_eq!(menu(Layout::Card), ["Pip needs your approval", "Answer Pip", "Quick Chat", "Point & Chat", "Open Orbit", "Quit Orbit"]);
+        assert_eq!(menu(Layout::Strip), ["Ask > Pip", "Ask > Quill__2", "Point & Chat", "Open Orbit", "Quit Orbit"]);
     }
 
     #[test]

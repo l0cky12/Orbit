@@ -6,6 +6,7 @@ import { chooseModel, providers, toggleFavorite, useChoice, useFavorites, usePro
 import { openMenu } from "../../ui/overlay-state";
 import { openSettings } from "../dialogs/settings";
 import { Icon } from "../Icon";
+import { keepTabInside } from "../overlays/keep-tab-inside";
 import { BrandLogo } from "./BrandLogo";
 
 const SHORTCUTS = 4;
@@ -23,7 +24,7 @@ const focusIn = (el: Element | null | undefined, selector: string) => el?.queryS
 
 /** Arrows stay in a pane and Tab stays in the picker. */
 function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
-  const { key, shiftKey, currentTarget } = event;
+  const { key, currentTarget } = event;
   const active = document.activeElement;
   if (key === "ArrowDown" || key === "ArrowUp") {
     const pane = active?.closest("[data-pane]") ?? currentTarget.querySelector('[data-pane="models"]');
@@ -34,12 +35,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
     else stops.at(next % stops.length)?.focus();
     return true;
   }
-  if (key !== "Tab") return false;
-  const stops = [...currentTarget.querySelectorAll<HTMLElement>("input, button:not(:disabled)")];
-  const [edge, other] = shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]];
-  if (active !== edge) return false;
-  other?.focus();
-  return true;
+  return keepTabInside(event);
 }
 
 interface RowProps {

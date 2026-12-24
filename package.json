@@ -5,7 +5,7 @@
   "description": "Native always-on personal agent daemon with a local HTTP and SSE API",
   "type": "module",
   "engines": {
-    "node": ">=20.19 <21"
+    "node": ">=24 <25"
   },
   "bin": {
     "agentd": "dist/main.js",
@@ -17,7 +17,9 @@
     "test": "vitest run",
     "lint": "eslint . --max-warnings 0 --suppressions-location scripts/lint/suppressions.json && knip --treat-config-hints-as-errors",
     "lint:rules": "node --test scripts/lint/*.test.mjs",
-    "verify:live": "node scripts/verify-live.mjs"
+    "verify:live": "node scripts/verify-live.mjs",
+    "test:e2e": "npm --prefix e2e test",
+    "test:e2e:install": "npm --prefix e2e ci && npm --prefix e2e exec playwright install chromium"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
@@ -30,7 +32,7 @@
   "devDependencies": {
     "@modelcontextprotocol/server-everything": "1.0.0",
     "@types/better-sqlite3": "7.6.13",
-    "@types/node": "20.19.43",
+    "@types/node": "24.19.5",
     "@typescript/native": "npm:typescript@7.1.2",
     "eslint": "10.17.0",
     "knip": "6.57.0",

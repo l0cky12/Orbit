@@ -15,15 +15,17 @@ export const Section = ({ title, children }: { title?: string; children: ReactNo
 interface RowProps {
   label: string;
   note?: string | undefined;
+  source?: string;
   lead?: ReactNode;
   children: ReactNode;
 }
-export const Row = ({ label, note, lead, children }: RowProps) => (
+export const Row = ({ label, note, source, lead, children }: RowProps) => (
   <div className="setting-row">
     {lead}
     <span>
       <b>{label}</b>
       {note && <small>{note}</small>}
+      {source && <code>{source}</code>}
     </span>
     {children}
   </div>
@@ -50,27 +52,32 @@ export interface Choice<T> {
   readonly value: T;
   readonly label: string;
 }
-interface PickRowProps<T> {
+interface PickProps<T> {
   label: string;
   name: string;
-  note?: string;
   choices: readonly Choice<T>[];
   value: T;
   onPick: (value: T) => void;
 }
-export function PickRow<T>({ label, name, note, choices, value, onPick }: PickRowProps<T>) {
+export function PickButton<T>({ label, name, choices, value, onPick }: PickProps<T>) {
   const entries = choices.map((choice) => ({ label: choice.label, checked: choice.value === value, run: () => onPick(choice.value) }));
+  const chosen = choices.find((choice) => choice.value === value)?.label;
   return (
-    <Row label={label} note={note}>
-      <button
-        className="select"
-        data-pick={name}
-        aria-haspopup="menu"
-        onClick={(event) => openMenu(event.currentTarget, entries, { side: "end", width: 170 })}
-      >
-        {choices.find((choice) => choice.value === value)?.label}
-        <Icon name="chevronDown" size={13} />
-      </button>
-    </Row>
+    <button
+      className="select"
+      data-pick={name}
+      aria-haspopup="menu"
+      aria-label={`${label}: ${chosen}`}
+      onClick={(event) => openMenu(event.currentTarget, entries, { side: "end", width: 170 })}
+    >
+      {chosen}
+      <Icon name="chevronDown" size={13} />
+    </button>
   );
 }
+
+export const PickRow = <T,>({ note, ...pick }: PickProps<T> & { note?: string }) => (
+  <Row label={pick.label} note={note}>
+    <PickButton {...pick} />
+  </Row>
+);

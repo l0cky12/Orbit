@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{
     AppHandle, Manager, State, WebviewWindow, Wry, async_runtime,
-    ipc::{Channel, Invoke},
+    ipc::{Channel, Invoke, Response},
 };
 
 use crate::{
@@ -12,10 +13,13 @@ use crate::{
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     hyprland::Report,
+    memories::{Memory, NewMemory},
     notify::Notice,
+    point_and_chat::{self, Question, Region},
     providers::{ApiProvider, Cli, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
     shortcut::Shortcut,
+    skills::{Skill, SkillList, SkillText},
     windows::QUICK_CHAT,
 };
 
@@ -23,20 +27,32 @@ type Answer<T = ()> = Result<T, ApiError>;
 
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        add_memory,
+        ask_about_screen,
         cancel_login,
+        capture_again,
+        captured_picture,
+        captured_region,
         collect_diagnostics,
         create_routine,
+        create_skill,
         decide,
         decide_run,
+        delete_memory,
         delete_provider_key,
         delete_routine,
+        delete_skill,
         desktop_status,
+        dismiss_point_and_chat,
         follow,
         follow_routines,
         follow_run,
         forget_bot,
         hide_quick_chat,
+        list_memories,
+        list_skills,
         load_documents,
+        load_skill,
         login_status,
         looking_at,
         notify,
@@ -47,7 +63,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         run_routine,
         save_document,
         save_provider_key,
+        save_skill,
         send_message,
+        show_point_and_chat,
         show_quick_chat,
         start_login,
         stop_run,
@@ -132,6 +150,21 @@ async fn run_routine(shell: State<'_, Shell>, routine_id: String) -> Answer<Run>
 }
 
 #[tauri::command]
+async fn list_memories(shell: State<'_, Shell>, query: String) -> Answer<Vec<Memory>> {
+    shell.client.memories(&query).await
+}
+
+#[tauri::command]
+async fn add_memory(shell: State<'_, Shell>, memory: NewMemory) -> Answer<Memory> {
+    shell.client.add_memory(&memory).await
+}
+
+#[tauri::command]
+async fn delete_memory(shell: State<'_, Shell>, memory_id: u64) -> Answer {
+    shell.client.delete_memory(memory_id).await
+}
+
+#[tauri::command]
 async fn stop_run(shell: State<'_, Shell>, session_id: String, turn_id: String) -> Answer {
     shell.client.stop_run(&session_id, &turn_id).await
 }
@@ -166,6 +199,31 @@ async fn save_provider_key(shell: State<'_, Shell>, provider: String, value: Str
 #[tauri::command]
 async fn delete_provider_key(shell: State<'_, Shell>, provider: String) -> Answer<ApiProvider> {
     shell.client.delete_key(&provider).await
+}
+
+#[tauri::command]
+async fn list_skills(shell: State<'_, Shell>) -> Answer<SkillList> {
+    shell.client.skills().await
+}
+
+#[tauri::command]
+async fn load_skill(shell: State<'_, Shell>, slug: String) -> Answer<Skill> {
+    shell.client.skill(&slug).await
+}
+
+#[tauri::command]
+async fn create_skill(shell: State<'_, Shell>, slug: String, text: SkillText) -> Answer<Skill> {
+    shell.client.create_skill(&slug, &text).await
+}
+
+#[tauri::command]
+async fn save_skill(shell: State<'_, Shell>, slug: String, text: SkillText) -> Answer<Skill> {
+    shell.client.save_skill(&slug, &text).await
+}
+
+#[tauri::command]
+async fn delete_skill(shell: State<'_, Shell>, slug: String) -> Answer {
+    shell.client.delete_skill(&slug).await
 }
 
 #[tauri::command]
@@ -249,6 +307,40 @@ async fn show_quick_chat(shell: State<'_, Shell>, bot_id: String) -> Answer {
 #[tauri::command]
 async fn hide_quick_chat(window: WebviewWindow) -> Answer {
     let _ = window.hide();
+    Ok(())
+}
+
+#[tauri::command]
+async fn captured_region(shell: State<'_, Shell>) -> Answer<Option<Region>> {
+    shell.point_and_chat.region()
+}
+
+#[tauri::command]
+async fn captured_picture(shell: State<'_, Shell>) -> Answer<Response> {
+    shell.point_and_chat.take_picture().map(Response::new)
+}
+
+#[tauri::command]
+async fn ask_about_screen(shell: State<'_, Shell>, question: Question) -> Answer<Value> {
+    shell.point_and_chat.ask(&shell.client, &question).await
+}
+
+/// The window opens hidden and calls this when its picture is ready.
+#[tauri::command]
+async fn show_point_and_chat(window: WebviewWindow) -> Answer {
+    let _ = window.show().and_then(|()| window.set_focus());
+    Ok(())
+}
+
+#[tauri::command]
+async fn capture_again(app: AppHandle) -> Answer {
+    async_runtime::spawn(point_and_chat::capture_again(app));
+    Ok(())
+}
+
+#[tauri::command]
+async fn dismiss_point_and_chat(window: WebviewWindow) -> Answer {
+    let _ = window.destroy();
     Ok(())
 }
 

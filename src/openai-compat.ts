@@ -15,6 +15,7 @@ import {
   type Provider,
   type StopReason,
   type ToolSpec,
+  type UserBlock,
 } from './provider.js';
 
 type Options = { kind: 'openai' | 'xai' | 'openrouter' | 'ollama' | 'openai-compatible'; model: string; baseURL: string; effort?: string | undefined };
@@ -92,14 +93,24 @@ function assistantToWire(content: AssistantBlock[], replaysReasoning: boolean): 
   ];
 }
 
-function messageToWire(message: Message, replaysReasoning: boolean): unknown[] {
-  if (message.role === 'assistant') return assistantToWire(message.content, replaysReasoning);
-  return message.content.map((block) =>
-    block.type === 'text'
-      ? { role: 'user', content: block.text }
-      : { role: 'tool', tool_call_id: block.tool_use_id, content: block.is_error ? `Error: ${block.content}` : block.content },
-  );
+const partToWire = (block: Exclude<UserBlock, { type: 'tool_result' }>) =>
+  block.type === 'text' ? { type: 'text', text: block.text } : { type: 'image_url', image_url: { url: `data:${block.mediaType};base64,${block.data}` } };
+
+/** Tool results go first, because they must follow the calls that they answer. */
+function userToWire(blocks: UserBlock[]): unknown[] {
+  const results = blocks.filter((block) => block.type === 'tool_result');
+  const said = blocks.filter((block) => block.type !== 'tool_result');
+  const texts = said.filter((block) => block.type === 'text');
+  // Some compatible servers accept only a string, so a turn without an image is sent as one.
+  const content = texts.length === said.length ? texts.map(({ text }) => text).join('\n\n') : said.map(partToWire);
+  return [
+    ...results.map((block) => ({ role: 'tool', tool_call_id: block.tool_use_id, content: block.is_error ? `Error: ${block.content}` : block.content })),
+    ...(said.length > 0 ? [{ role: 'user', content }] : []),
+  ];
 }
+
+const messageToWire = (message: Message, replaysReasoning: boolean): unknown[] =>
+  message.role === 'assistant' ? assistantToWire(message.content, replaysReasoning) : userToWire(message.content);
 
 const toolToWire = ({ name, description, inputSchema }: ToolSpec) => ({ type: 'function', function: { name, description, parameters: inputSchema } });
 

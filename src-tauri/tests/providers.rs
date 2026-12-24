@@ -6,6 +6,7 @@ use std::{
 
 use orbit_desktop::{
     agentd::{ApiError, Client, Link, supervise},
+    memories::{Category, NewMemory},
     providers::{Cli, LoginMethod, Selection},
     store::Sessions,
 };
@@ -239,4 +240,34 @@ async fn a_refused_sign_in_step_says_why() {
     let daemon = Daemon::answering(|_| (409, json!({ "error": "no sign-in waits for a code" }))).await;
     let refusal = daemon.client.submit_login_code(Cli::ClaudeCli, "a#b").await;
     assert!(matches!(refusal, Err(ApiError::Busy(reason)) if reason == "no sign-in waits for a code"));
+}
+
+#[tokio::test]
+async fn searches_adds_and_deletes_memories() {
+    let saved =
+        json!({ "id": 7, "text": "ships in May", "category": "workstream", "subject": null, "createdAt": "", "updatedAt": "2026-01-01" });
+    let answer = saved.clone();
+    let daemon = Daemon::answering(move |line| match line {
+        "GET /v1/memories?query=May+%26+x%3Dy" => (200, json!({ "memories": [answer.clone()] })),
+        "POST /v1/memories" => (201, answer.clone()),
+        "DELETE /v1/memories/7" => (200, json!({ "removed": true })),
+        _ => (404, json!({ "error": "there is no such memory" })),
+    })
+    .await;
+
+    let found = daemon.client.memories("May & x=y").await.unwrap();
+    assert_eq!((found.len(), found[0].id, found[0].category), (1, 7, Category::Workstream));
+    let new = NewMemory { text: "ships in May".into(), category: Category::Workstream, subject: None };
+    assert_eq!(daemon.client.add_memory(&new).await.unwrap(), found[0]);
+    daemon.client.delete_memory(7).await.unwrap();
+    daemon.client.delete_memory(8).await.unwrap();
+    assert_eq!(daemon.asked()[1], ("POST /v1/memories".into(), json!({ "text": "ships in May", "category": "workstream" })));
+}
+
+#[tokio::test]
+async fn tells_why_a_memory_was_refused() {
+    let daemon = Daemon::answering(|_| (400, json!({ "error": "this looks like it contains a password" }))).await;
+    let new = NewMemory { text: "x".into(), category: Category::World, subject: None };
+    let error = daemon.client.add_memory(&new).await.unwrap_err();
+    assert!(matches!(error, ApiError::Refused(why) if why.contains("a password")));
 }

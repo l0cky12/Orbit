@@ -1,6 +1,7 @@
 import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { factKey } from './facts.js';
 
 export type Db = Database.Database;
 
@@ -65,12 +66,43 @@ CREATE TABLE IF NOT EXISTS routine_runs (
 CREATE INDEX IF NOT EXISTS runs_by_routine ON routine_runs(routine_id);
 `;
 
+function describeMemories(db: Db): void {
+  db.exec(`
+    ALTER TABLE memories ADD COLUMN category TEXT NOT NULL DEFAULT 'world' CHECK (category IN ('user_profile', 'world', 'behavior', 'workstream'));
+    ALTER TABLE memories ADD COLUMN subject TEXT;
+    ALTER TABLE memories ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
+    ALTER TABLE memories ADD COLUMN fact_key TEXT NOT NULL DEFAULT '';
+  `);
+  const kept = new Map<string, number>();
+  for (const { id, text, created_at: createdAt } of db.prepare<[], { id: number; text: string; created_at: string }>('SELECT id, text, created_at FROM memories ORDER BY id').all()) {
+    const key = factKey(text, null);
+    const original = kept.get(key);
+    if (original === undefined) kept.set(key, id);
+    else db.prepare('DELETE FROM memories WHERE id = ?').run(id);
+    db.prepare('UPDATE memories SET fact_key = ?, updated_at = ? WHERE id = ?').run(key, createdAt, original ?? id);
+  }
+  db.exec('CREATE UNIQUE INDEX one_memory_per_fact ON memories (fact_key)');
+}
+
+// SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
+const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [describeMemories];
+
+function migrate(db: Db): void {
+  db.transaction(() => {
+    const version = Number(db.pragma('user_version', { simple: true }));
+    if (version > MIGRATIONS.length) throw new Error(`the database has version ${version}, but this agentd knows only version ${MIGRATIONS.length}. Install a newer agentd.`);
+    for (const change of MIGRATIONS.slice(version)) change(db);
+    db.pragma(`user_version = ${MIGRATIONS.length}`);
+  }).immediate();
+}
+
 export function openDatabase(path: string): Db {
   const db = new Database(path);
   chmodSync(path, 0o600);
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = FULL');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
 }
 

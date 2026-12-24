@@ -7,7 +7,7 @@ import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import { errorMessage, type Logger } from '../logger.js';
-import { checkBeforeSend, type ListedTool, type McpServers } from '../mcp.js';
+import { checkBeforeSend, serverEnv, type ListedTool, type McpServers } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
 import { guarded } from './fetch.js';
@@ -65,9 +65,13 @@ function withHeader(init: RequestInit | undefined, name: string, value: string):
   return { ...init, headers };
 }
 
-async function post(send: FetchLike, url: string | URL, init: RequestInit): Promise<Response> {
+function withTimeLimit(init: RequestInit): RequestInit {
   const limit = AbortSignal.timeout(CALL_TIMEOUT_MS);
-  const response = await send(url, { ...init, redirect: 'manual', signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit });
+  return { ...init, signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit };
+}
+
+async function sendWithoutRedirect(send: FetchLike, url: string | URL, init?: RequestInit): Promise<Response> {
+  const response = await send(url, { ...init, redirect: 'manual' });
   const target = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
   if (target === null) return response;
   await response.body?.cancel();
@@ -316,8 +320,8 @@ export class Connectors {
   }
 
   #openStdio(name: string, { command, args, env, secretEnv }: StdioServer): Transport {
-    const { home } = this.#config;
-    return new StdioClientTransport({ command, args, env: { ...env, ...secretEnv, ...ownerEnv(home, `mcp:${name}`) }, cwd: home, stderr: 'pipe' });
+    const { home, workspace } = this.#config;
+    return new StdioClientTransport({ command, args, env: { ...serverEnv(workspace), ...env, ...secretEnv, ...ownerEnv(home, `mcp:${name}`) }, cwd: home, stderr: 'pipe' });
   }
 
   #openHttp(name: string, { url, auth }: HttpServer, live: Live): Transport {
@@ -330,7 +334,7 @@ export class Connectors {
     };
     return new StreamableHTTPClientTransport(new URL(url), {
       fetch: (input, init) =>
-        (init?.method === 'POST' ? post(send, input, init) : send(input, init)).catch((error: unknown) => {
+        sendWithoutRedirect(send, input, init?.method === 'POST' ? withTimeLimit(init) : init).catch((error: unknown) => {
           if (error instanceof SignInNeeded) this.#fail(live, error);
           throw error;
         }),

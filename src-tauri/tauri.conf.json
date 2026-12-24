@@ -23,6 +23,7 @@
       },
       "capabilities": [
         "main",
+        "point-and-chat",
         "quick-chat"
       ],
       "dangerousDisableAssetCspModification": [
@@ -36,8 +37,18 @@
       "deb"
     ],
     "category": "Utility",
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/icon.png"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/l0cky12/grok-bot-clone/releases/latest/download/latest.json"
+      ],
+      "pubkey": "REPLACE_WITH_THE_UPDATER_PUBLIC_KEY",
+      "requireSignedVersion": true
+    }
   }
 }

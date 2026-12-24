@@ -62,6 +62,12 @@ impl Hyprland {
         timeout(ANSWER_WITHIN, exchange).await?
     }
 
+    pub async fn focused_output(&self) -> Option<String> {
+        let monitors = self.ask("monitors").await.ok()?;
+        let focused = monitors.as_array()?.iter().find(|monitor| monitor["focused"] == true)?;
+        focused["name"].as_str().map(str::to_owned)
+    }
+
     pub async fn report(&self, layout: Layout) -> Report {
         let (version, monitors, shortcuts) = tokio::join!(self.ask("version"), self.ask("monitors"), self.ask("globalshortcuts"));
         let list = |answer: io::Result<Value>| answer.ok().and_then(|value| value.as_array().cloned()).unwrap_or_default();
@@ -123,7 +129,7 @@ mod tests {
                 let request = String::from_utf8_lossy(&request[..size]).into_owned();
                 let answer = match request.as_str() {
                     "j/version" => "{\"tag\":\"v0.52.1\"}",
-                    "j/monitors" => "[{\"name\":\"eDP-1\",\"scale\":1.25},{\"name\":\"DP-1\",\"scale\":1.0}]",
+                    "j/monitors" => "[{\"name\":\"eDP-1\",\"scale\":1.25},{\"name\":\"DP-1\",\"scale\":1.0,\"focused\":true}]",
                     _ => shortcuts,
                 };
                 seen.lock().unwrap().push(request);
@@ -147,6 +153,14 @@ mod tests {
         let mut asked = asked.lock().unwrap().clone();
         asked.sort();
         assert_eq!(asked, ["j/globalshortcuts", "j/monitors", "j/version"]);
+    }
+
+    #[tokio::test]
+    async fn names_the_output_in_use() {
+        let home = tempfile::tempdir().unwrap();
+        pretend(home.path(), "[]");
+        let hyprland = Hyprland::at(home.path(), home.path()).unwrap();
+        assert_eq!(hyprland.focused_output().await.as_deref(), Some("DP-1"));
     }
 
     #[tokio::test]

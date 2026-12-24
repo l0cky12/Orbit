@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
-import { estimateTokens, newCallId, parseJson, RequestRejected, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
+import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
 import { nativeEffort, type CliKind, type Effort, type NativeEffort } from './selection.js';
 
 export type LoginMethod = 'browser' | 'device';
 export type CliModel = { id: string; name: string; efforts: Effort[]; defaultEffort: Effort | null };
 type Choice = { model?: string | undefined; effort?: Effort | undefined };
-type TurnArgs = { instructionsFile: string; schemaFile: string; schema: string; model: string | undefined; effort: NativeEffort | undefined };
+type TurnArgs = { instructionsFile: string; schemaFile: string; imageFile: string | undefined; schema: string; model: string | undefined; effort: NativeEffort | undefined };
 
 const Answer = z.object({ text: z.string(), tool_calls: z.array(z.object({ name: z.string(), input: z.string() })) });
 type CliReply = { answer: unknown; failure?: string | undefined; refused?: boolean; outputTokens: number; model?: string | undefined };
@@ -16,11 +16,14 @@ export type CliTool = {
   kind: CliKind;
   name: string;
   program: string;
+  /** Rejects when a turn must not start. */
+  checkBeforeTurn?(run: (args: string[]) => Promise<CommandResult>): Promise<void>;
   statusArgs: string[];
   isSignedIn(result: CommandResult): boolean | null;
   login: { args: Partial<Record<LoginMethod, string[]>>; domains: string[]; acceptsCode: boolean };
   models(run: (args: string[]) => Promise<CommandResult>): Promise<CliModel[]>;
   turnArgs(turn: TurnArgs): string[];
+  inputWithImage?(transcript: string, image: ImageBlock): string;
   readTurn(stdout: string): CliReply;
 };
 export type CliStatus = { provider: CliKind; name: string; path: string | null; version: string | null; signedIn: boolean | null; models: CliModel[] };
@@ -104,12 +107,20 @@ export class CliProvider implements Provider {
   }
 
   async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+    await this.#tool.checkBeforeTurn?.(query(this.#tool, this.#runner, signal));
     const instructions = renderInstructions(request);
     const transcript = request.messages.flatMap(renderMessage).map((line) => `${JSON.stringify(line)}\n`).join('');
+    const image = request.messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
+    const imageName = image && `screen.${image.mediaType.slice('image/'.length)}`;
+    const files = { 'instructions.md': instructions, 'schema.json': SCHEMA, ...(image && imageName && { [imageName]: Buffer.from(image.data, 'base64') }) };
+    const input = (image && this.#tool.inputWithImage?.(transcript, image)) ?? transcript;
     const effort = await this.#supportedEffort(signal);
-    const result = await this.#runner.withFiles({ 'instructions.md': instructions, 'schema.json': SCHEMA }, (path) => {
-      const args = this.#tool.turnArgs({ instructionsFile: path('instructions.md'), schemaFile: path('schema.json'), schema: SCHEMA, model: this.#choice.model, effort });
-      return this.#runner.run(this.#tool.program, args, { feed: (input) => void input.end(transcript), timeoutMs: TURN_TIMEOUT_MS, signal });
+    const result = await this.#runner.withFiles(files, (path) => {
+      const args = this.#tool.turnArgs({
+        ...{ instructionsFile: path('instructions.md'), schemaFile: path('schema.json'), imageFile: imageName && path(imageName) },
+        ...{ schema: SCHEMA, model: this.#choice.model, effort },
+      });
+      return this.#runner.run(this.#tool.program, args, { feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
     });
     signal.throwIfAborted();
     const turn = this.#tool.readTurn(result.stdout.bytes.toString());

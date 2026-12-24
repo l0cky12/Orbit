@@ -69,7 +69,20 @@ function describe(tool: string, input: unknown): { title: string; app: IconName 
     case "run_command":
       return { title: `Run ${oneLine([fieldOf(input, "program"), fieldOf(input, "args")].join(" ").trim())}`, app: "terminal" };
     case "remember":
+    case "memory_write":
       return { title: "Remember this", app: "star" };
+    case "memory_forget":
+      return { title: "Forget a saved fact", app: "star" };
+    case "memory_recall":
+      return { title: "Search memory", app: "star" };
+    case "skill_list":
+      return { title: "List skills", app: "page" };
+    case "skill_load":
+      return { title: `Read the skill ${oneLine(fieldOf(input, "slug"))}`, app: "page" };
+    case "skill_save":
+      return { title: `Save the skill ${oneLine(fieldOf(input, "slug"))}`, app: "edit" };
+    case "skill_delete":
+      return { title: `Delete the skill ${oneLine(fieldOf(input, "slug"))}`, app: "page" };
     default:
       return { title: `Use ${oneLine(tool)}`, app: "apps" };
   }

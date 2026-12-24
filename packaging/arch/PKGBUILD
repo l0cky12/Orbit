@@ -5,18 +5,19 @@ pkgdesc='Desktop app for personal AI Bots, with the agentd daemon'
 arch=('x86_64')
 url='https://github.com/l0cky12/grok-bot-clone'
 license=('LicenseRef-none')
-depends=('bubblewrap' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'webkit2gtk-4.1' 'xdg-utils')
+depends=('bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'webkit2gtk-4.1' 'xdg-utils')
 makedepends=('cargo' 'git' 'python')
-options=('!debug')
+# Rust's linker cannot read the GCC LTO objects that aws-lc-sys would build.
+options=('!debug' '!lto')
 
-# Orbit supports only Node 20, which Arch does not package.
-_nodever=20.20.2
+# Orbit supports only Node 24, so the package has its own copy.
+_nodever=24.24.0
 _node=node-v$_nodever-linux-x64
 _repo=${startdir%/packaging/arch}
 source=("orbit::git+file://$_repo#commit=$(git -C "$_repo" rev-parse HEAD)"
         "https://nodejs.org/dist/v$_nodever/$_node.tar.xz")
 sha256sums=('SKIP'
-            'df770b2a6f130ed8627c9782c988fda9669fa23898329a61a871e32f965e007d')
+            'e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17')
 
 prepare() {
   export PATH="$srcdir/$_node/bin:$PATH"

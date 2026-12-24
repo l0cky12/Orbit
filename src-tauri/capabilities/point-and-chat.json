@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/linux-schema.json",
+  "identifier": "point-and-chat",
+  "description": "What the Point & Chat window may ask the shell to do.",
+  "local": true,
+  "windows": [
+    "point-and-chat"
+  ],
+  "permissions": [
+    "allow-ask-about-screen",
+    "allow-capture-again",
+    "allow-captured-picture",
+    "allow-captured-region",
+    "allow-dismiss-point-and-chat",
+    "allow-load-documents",
+    "allow-show-point-and-chat"
+  ]
+}

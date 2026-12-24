@@ -1,0 +1,70 @@
+import { memo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import type { Outgoing } from '../state/chat';
+import type { Entry } from '../state/transcript';
+import { Button } from '../ui/Button';
+import { Label } from '../ui/Label';
+import { Markdown } from '../ui/Markdown';
+import { radius, space, useTheme } from '../ui/theme';
+import { ApprovalCard, CallPill, type Decide } from './CallCard';
+
+function UserBubble({ text, isPending = false }: { text: string; isPending?: boolean }) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.user, { backgroundColor: theme.accentFill, opacity: isPending ? 0.6 : 1 }]}>
+      <Label selectable style={styles.userText}>
+        {text}
+      </Label>
+    </View>
+  );
+}
+
+type Props = { entry: Entry; isDeciding: boolean; onDecide: Decide; onOpenActivity: () => void };
+
+export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, onOpenActivity }: Props) {
+  switch (entry.kind) {
+    case 'user':
+      return <UserBubble text={entry.text} />;
+    case 'assistant':
+      return <Markdown text={entry.text} />;
+    case 'call':
+      return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={isDeciding} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
+    case 'note':
+      return (
+        <Label variant="small" color={entry.tone === 'bad' ? 'danger' : 'textFaint'} selectable style={styles.note}>
+          {entry.text}
+        </Label>
+      );
+    default:
+      return entry satisfies never;
+  }
+});
+
+export function OutgoingRow({ outgoing: { text, problem }, onRetry, onDiscard }: { outgoing: Outgoing; onRetry: () => void; onDiscard: () => void }) {
+  return (
+    <View style={styles.outgoing}>
+      <UserBubble text={text} isPending />
+      {problem && (
+        <>
+          <Label variant="small" color="danger" style={styles.problem}>
+            {`Not sent. ${problem}`}
+          </Label>
+          <View style={styles.actions}>
+            <Button label="Delete" kind="soft" feel="tap" onPress={onDiscard} style={styles.action} />
+            <Button label="Send again" onPress={onRetry} style={styles.action} />
+          </View>
+        </>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  user: { alignSelf: 'flex-end', maxWidth: '85%', borderRadius: radius.bubble, borderCurve: 'continuous', borderBottomRightRadius: 6, paddingHorizontal: space.l, paddingVertical: 10 },
+  userText: { color: '#ffffff' },
+  note: { textAlign: 'center' },
+  outgoing: { gap: space.s },
+  problem: { textAlign: 'right' },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.s },
+  action: { minHeight: 44, paddingHorizontal: 18 },
+});

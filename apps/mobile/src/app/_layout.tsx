@@ -1,0 +1,36 @@
+import { DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { useConnection } from '../state/app';
+import { useTheme } from '../ui/theme';
+
+SplashScreen.preventAutoHideAsync();
+
+export default function RootLayout() {
+  const { status } = useConnection();
+  const { isDark, sky } = useTheme();
+  const isLoading = status === 'loading';
+
+  useEffect(() => {
+    if (!isLoading) SplashScreen.hide();
+  }, [isLoading]);
+  if (isLoading) return null;
+
+  const base = isDark ? DarkTheme : DefaultTheme;
+  return (
+    <ThemeProvider value={{ ...base, colors: { ...base.colors, background: sky } }}>
+      <StatusBar style="auto" />
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Protected guard={status === 'connected'}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="chat/[id]" />
+          <Stack.Screen name="routine/[id]" />
+          <Stack.Screen name="connection" options={{ presentation: 'modal' }} />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'none'}>
+          <Stack.Screen name="connect" />
+        </Stack.Protected>
+      </Stack>
+    </ThemeProvider>
+  );
+}
