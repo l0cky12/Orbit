@@ -1,9 +1,14 @@
-import { chmodSync } from 'node:fs';
+import { chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { backUpDatabase, newBackupPath, removeOldBackups } from './db-backup.js';
 import { factKey } from './facts.js';
+import { errorMessage } from './logger.js';
 
 export type Db = Database.Database;
+
+// Waiting for a lock blocks the whole daemon, so this stays below the 10 seconds that Orbit gives a request.
+export const BUSY_TIMEOUT_MS = 5_000;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
@@ -87,23 +92,38 @@ function describeMemories(db: Db): void {
 // SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
 const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [describeMemories];
 
-function migrate(db: Db): void {
-  db.transaction(() => {
-    const version = Number(db.pragma('user_version', { simple: true }));
-    if (version > MIGRATIONS.length) throw new Error(`the database has version ${version}, but this agentd knows only version ${MIGRATIONS.length}. Install a newer agentd.`);
-    for (const change of MIGRATIONS.slice(version)) change(db);
-    db.pragma(`user_version = ${MIGRATIONS.length}`);
-  }).immediate();
+function migrate(db: Db, path: string): void {
+  const version = Number(db.pragma('user_version', { simple: true }));
+  if (version > MIGRATIONS.length) throw new Error(`the database has version ${version}, but this agentd knows only version ${MIGRATIONS.length}. Install a newer agentd.`);
+  if (version === MIGRATIONS.length) return;
+  const isNew = db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get() === undefined;
+  const backup = isNew ? null : newBackupPath(path, version);
+  try {
+    db.transaction(() => {
+      if (backup !== null) backUpDatabase(path, backup);
+      db.exec(SCHEMA);
+      for (const change of MIGRATIONS.slice(version)) change(db);
+      db.pragma(`user_version = ${MIGRATIONS.length}`);
+    }).immediate();
+  } catch (error) {
+    if (backup !== null) rmSync(backup, { force: true });
+    throw new Error(`could not upgrade the database from version ${version} to version ${MIGRATIONS.length}, so it was left unchanged: ${errorMessage(error)}`, { cause: error });
+  }
+  if (backup !== null) removeOldBackups(path, backup);
 }
 
 export function openDatabase(path: string): Db {
-  const db = new Database(path);
-  chmodSync(path, 0o600);
-  db.pragma('journal_mode = WAL');
-  db.pragma('synchronous = FULL');
-  db.exec(SCHEMA);
-  migrate(db);
-  return db;
+  const db = new Database(path, { timeout: BUSY_TIMEOUT_MS });
+  try {
+    chmodSync(path, 0o600);
+    db.pragma('synchronous = FULL');
+    migrate(db, path);
+    db.pragma('journal_mode = WAL');
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 export function lockHome(home: string): Db {

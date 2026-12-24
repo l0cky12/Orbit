@@ -57,6 +57,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 ### Fixed
 
 - A routine with an interval of zero is refused in the app ([#30])
+- `agentd` writes a backup of its database before an upgrade changes it, and a failed upgrade leaves the database as it was
+- `agentd` no longer writes to the database of a newer version before it refuses it
 
 ### Security
 
