@@ -253,6 +253,26 @@ The tray icon uses the StatusNotifier interface through the `ksni` library, so i
 Closing the main window keeps Orbit in the tray, and quits when no bar shows the tray.
 Notifications use the Freedesktop interface, with one notification for each Bot.
 
+### Point & Chat
+
+Point & Chat answers a question about the screen, and draws the answer on it.
+The shortcut Super Shift Space, the tray menu, and `orbit --point-and-chat` all open it. A second press closes it.
+On Hyprland, a line such as `bind = SUPER SHIFT, space, exec, orbit --point-and-chat` works without the portal.
+
+1. The shell captures the screen, and only then opens a window over it. The window shows the captured picture, because Wayland does not promise a full-screen window that you can see through.
+2. The question and the picture go to `POST /v1/point-and-chat`. `agentd` asks the chosen model, and checks each drawing in the answer.
+3. The window checks the drawings again and shows them. Text from the model is shown as text, never as HTML.
+
+Orbit captures only when the user opens Point & Chat or presses **Capture again**.
+On Wayland it tries `grim`, then the desktop portal, then `gnome-screenshot`. On X11 it tries the portal, then `gnome-screenshot`, then `scrot`.
+Orbit keeps the picture in memory only, and it is gone when the window closes.
+`gnome-screenshot` and `scrot` can only write a file. They write it to a private folder in the runtime directory, and Orbit deletes it at once.
+The portal picks a place for its own file, which can be on the disk. Orbit deletes that file as soon as it has read it.
+The picture does go to the model provider of the user, like an attached image would.
+With `ORBIT_SCREEN_CAPTURE=mock`, the shell uses a fixed picture and leaves the screen alone.
+
+The microphone button uses the speech recognition of the web view. WebKitGTK has none, so the desktop app asks the user to type.
+
 ### Quick Chat layouts
 
 Quick Chat has four layouts with matching tray menus: palette, side panel, corner card, and bottom strip.

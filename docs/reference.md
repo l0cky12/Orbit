@@ -153,7 +153,7 @@ A schedule is a cron expression with five fields, or six fields when the first o
 ## HTTP API
 
 The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /oauth/callback`.
-Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB.
+Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB, and one with a screenshot about 5 MB.
 
 | Request | Body | Reply |
 |---|---|---|
@@ -178,6 +178,7 @@ Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body 
 | `DELETE /v1/routines/:id` | | `{removed}` |
 | `POST /v1/routines/:id/run` | | 202 and the run |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
+| `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
 | `GET /v1/memories` | | `{memories}` |
 | `DELETE /v1/memories/:id` | | `{removed}` |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
@@ -200,9 +201,30 @@ These errors have a specific meaning:
 | 404 | There is no such endpoint, session, waiting call, job, routine, memory, connector, or preset. |
 | 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, or no sign-in is waiting. |
 | 413 | The body is too large. |
-| 502 | The sign-in of a connector could not start. |
+| 502 | The sign-in of a connector could not start, or the model gave no answer about the screenshot. |
 
 Send the same `turnId` again when you retry a message. The daemon starts the turn only once.
+
+### Point & Chat
+
+`image` is `{"mediaType": "image/jpeg", "data": "<base64>"}`. The daemon passes the image to the model provider and does not store it, the question, or the answer.
+The provider must accept images. `selection` is `{"provider", "model?", "effort?"}`, and the daemon uses its configured provider without it.
+
+`annotations` has up to 12 drawings. The daemon checks each one, leaves out those that are not valid, and counts them in `dropped`.
+Positions are fractions of the image, from 0 to 1, so they fit at every display scale.
+
+| `kind` | Fields |
+|---|---|
+| `pointer` | `x`, `y`, `label`, `color` |
+| `circle` | `x`, `y`, `radius` (a fraction of the width), `label?`, `color` |
+| `box` | `x`, `y`, `width`, `height`, `label?`, `color` |
+| `arrow` | `from`, `to`, `label?`, `color` |
+| `freehand` | `points`, `color` |
+| `card` | `x`, `y`, `step?`, `title`, `body`, `color` |
+| `model3d` | `x`, `y`, `title`, `caption?`, `parts` |
+
+A `color` is `accent`, `red`, `orange`, `amber`, `green`, `teal`, `blue`, `purple`, or `pink`.
+A part of a model is a `box`, `sphere`, `cylinder`, `cone`, `pyramid`, or `torus` with a `size` and a `position`, or a `mesh` with `vertices`, `edges`, and `faces`.
 
 ### Routines
 

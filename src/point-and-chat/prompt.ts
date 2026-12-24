@@ -24,6 +24,6 @@ export const SCREEN_PROMPT = [
   [
     `A model3d has 1 to ${LIMITS.parts} parts. A part is one of ${SHAPES.join(', ')} with position (its center) and size (width, height, depth), or a mesh.`,
     `{"kind":"mesh","vertices":[[0,0,0],[1,0,0],[0,1,0]],"edges":[[0,1]],"faces":[[0,1,2]]} is a mesh. It has at most ${LIMITS.vertices} vertices, and its edges and faces are indexes into them.`,
-    'In 3D, x points right, y points up and z points to the viewer. Every number is from -10 to 10. A part may have a color and a label.',
+    'In 3D, x points right, y points up and z points to the viewer. Every number is from -10 to 10. A cylinder, cone and pyramid stand upright, and a torus lies flat. A part may have a color and a label.',
   ].join('\n'),
 ].join('\n\n');

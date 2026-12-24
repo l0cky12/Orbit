@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { followPointer } from "./components/Avatar";
+import { openPointAndChat, PointAndChatWindow } from "./components/point-and-chat/window";
 import { attachInspector } from "./inspect";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -17,6 +18,7 @@ import "./styles/responsive.css";
 import "./styles/app.css";
 import "./styles/quick.css";
 import "./styles/models.css";
+import "./components/point-and-chat/point-and-chat.css";
 import { isNative } from "./native/bridge";
 import { runMainWindow } from "./native/desktop";
 import { QuickChat } from "./native/QuickChat";
@@ -31,13 +33,23 @@ if (params.layout) page.dataset.layout = params.layout;
 
 const isQuickChat = isNative && quickLayout !== undefined;
 
-document.addEventListener("keydown", isQuickChat ? onQuickKeyDown : onKeyDown);
-document.addEventListener("pointermove", followPointer);
+const isPointAndChat = params.point !== null;
+
 if (!isNative) attachInspector();
-const started = start();
-if (isQuickChat) void runQuickChat(started);
-else if (isNative) void runMainWindow();
+if (isPointAndChat) void openPointAndChat();
+else {
+  document.addEventListener("keydown", isQuickChat ? onQuickKeyDown : onKeyDown);
+  document.addEventListener("pointermove", followPointer);
+  const started = start();
+  if (isQuickChat) void runQuickChat(started);
+  else if (isNative) void runMainWindow();
+}
+
+function Root() {
+  if (isPointAndChat) return <PointAndChatWindow />;
+  return isQuickChat ? <App Content={QuickChat} /> : <App />;
+}
 
 const root = document.getElementById("root");
 if (!root) throw new Error("index.html has no #root element");
-flushSync(() => createRoot(root).render(<StrictMode>{isQuickChat ? <App Content={QuickChat} /> : <App />}</StrictMode>));
+flushSync(() => createRoot(root).render(<StrictMode><Root /></StrictMode>));
