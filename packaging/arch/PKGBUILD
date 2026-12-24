@@ -5,7 +5,7 @@ pkgdesc='Desktop app for personal AI Bots, with the agentd daemon'
 arch=('x86_64')
 url='https://github.com/l0cky12/grok-bot-clone'
 license=('LicenseRef-none')
-depends=('bubblewrap' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'webkit2gtk-4.1' 'xdg-utils')
+depends=('bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'webkit2gtk-4.1' 'xdg-utils')
 makedepends=('cargo' 'git' 'python')
 options=('!debug')
 
