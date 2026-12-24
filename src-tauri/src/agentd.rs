@@ -28,7 +28,9 @@ use crate::{
 const STARTING: Duration = Duration::from_millis(100);
 const STARTED_BY: Duration = Duration::from_secs(20);
 const CHECK: Duration = Duration::from_secs(3);
+const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
+const STABLE_AFTER: Duration = Duration::from_secs(60);
 const STOP_WITHIN: Duration = Duration::from_secs(5);
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 /// agentd asks each command line tool for up to 10 seconds before it answers.
@@ -170,6 +172,31 @@ impl Daemon {
     }
 }
 
+struct Backoff {
+    wait: Duration,
+    healthy_since: Option<Instant>,
+}
+
+impl Backoff {
+    fn new() -> Self {
+        Self { wait: FIRST_WAIT, healthy_since: None }
+    }
+
+    fn observe(&mut self, healthy: bool, now: Instant) {
+        if !healthy {
+            self.healthy_since = None;
+        } else if now.duration_since(*self.healthy_since.get_or_insert(now)) >= STABLE_AFTER {
+            self.wait = FIRST_WAIT;
+        }
+    }
+
+    fn next_wait(&mut self) -> Duration {
+        let wait = self.wait;
+        self.wait = (wait * 2).min(LONGEST_WAIT);
+        wait
+    }
+}
+
 fn last_words(log: &Path) -> Option<String> {
     let text = fs::read(log).ok()?;
     let text = String::from_utf8_lossy(&text);
@@ -189,8 +216,9 @@ fn is_error(line: &str) -> bool {
 pub async fn supervise(home: PathBuf, launch: Option<Launch>, log: PathBuf, link: watch::Sender<Link>, mut quit: watch::Receiver<bool>) {
     let mut daemon = None;
     tokio::select! {
-        () = keep_link(&home, launch, &log, &link, &mut daemon) => {}
+        biased;
         _ = quit.wait_for(|quit| *quit) => {}
+        () = keep_link(&home, launch, &log, &link, &mut daemon) => {}
     }
     if let Some(daemon) = daemon {
         daemon.stop().await;
@@ -199,7 +227,7 @@ pub async fn supervise(home: PathBuf, launch: Option<Launch>, log: PathBuf, link
 
 async fn keep_link(home: &Path, launch: Option<Launch>, log: &Path, link: &watch::Sender<Link>, daemon: &mut Option<Daemon>) {
     let http = http_client();
-    let mut retry = Duration::from_secs(1);
+    let mut backoff = Backoff::new();
     let publish = |next: Link| {
         link.send_if_modified(|now| {
             let changed = *now != next;
@@ -208,10 +236,11 @@ async fn keep_link(home: &Path, launch: Option<Launch>, log: &Path, link: &watch
         })
     };
     loop {
-        let wait = match probe(&http, home).await {
+        let probed = probe(&http, home).await;
+        backoff.observe(probed.is_ok(), Instant::now());
+        let wait = match probed {
             Ok(endpoint) => {
                 publish(Link::Connected(endpoint));
-                retry = Duration::from_secs(1);
                 CHECK
             }
             Err(problem) => match daemon.as_mut().map(|daemon| (daemon.is_running(), daemon.started.elapsed())) {
@@ -226,8 +255,7 @@ async fn keep_link(home: &Path, launch: Option<Launch>, log: &Path, link: &watch
                 Some((false, _)) => {
                     *daemon = None;
                     publish(Link::Unavailable(last_words(log).unwrap_or_else(|| "agentd stopped".to_owned())));
-                    retry = (retry * 2).min(LONGEST_WAIT);
-                    retry
+                    backoff.next_wait()
                 }
                 None => match launch.as_ref().map(|launch| launch.start(home, log)) {
                     Some(Ok(started)) => {
@@ -236,8 +264,7 @@ async fn keep_link(home: &Path, launch: Option<Launch>, log: &Path, link: &watch
                     }
                     Some(Err(error)) => {
                         publish(Link::Unavailable(error.to_string()));
-                        retry = (retry * 2).min(LONGEST_WAIT);
-                        retry
+                        backoff.next_wait()
                     }
                     None => {
                         publish(Link::Unavailable("agentd is not running and was not found on this computer".to_owned()));
@@ -494,4 +521,34 @@ async fn accepted(answer: reqwest::Response) -> Result<reqwest::Response, ApiErr
         409 => ApiError::Busy(message),
         _ => ApiError::Refused(message),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn waits(backoff: &mut Backoff, count: usize) -> Vec<u64> {
+        (0..count).map(|_| backoff.next_wait().as_secs()).collect()
+    }
+
+    #[test]
+    fn restart_waits_double_up_to_one_minute() {
+        assert_eq!(waits(&mut Backoff::new(), 9), [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+    }
+
+    #[test]
+    fn only_a_stable_minute_without_a_failed_check_resets_the_wait() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut backoff = Backoff::new();
+        waits(&mut backoff, 3);
+        backoff.observe(true, at(0));
+        backoff.observe(true, at(59));
+        backoff.observe(false, at(60));
+        backoff.observe(true, at(61));
+        backoff.observe(true, at(120));
+        assert_eq!(waits(&mut backoff, 1), [8]);
+        backoff.observe(true, at(121));
+        assert_eq!(waits(&mut backoff, 2), [1, 2]);
+    }
 }
