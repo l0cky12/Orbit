@@ -18,8 +18,13 @@ const KeyName = z
   .string()
   .regex(/^[A-Z][A-Z0-9_]*$/, 'must be the name of an environment variable or secret in capitals, not the key itself')
   .refine((name) => name !== 'DAEMON_TOKEN', 'must not be DAEMON_TOKEN, which names the token of the daemon');
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const ApiBase = z
-  .url({ protocol: /^https?$/ })
+  .url({ protocol: /^https?$/, abort: true })
+  .refine((text) => {
+    const { protocol, hostname } = new URL(text);
+    return protocol === 'https:' || LOOPBACK_HOSTS.includes(hostname);
+  }, 'must use https, because http is only for a server on this computer (localhost, 127.0.0.1 or [::1])')
   .refine((text) => {
     const { username, password } = new URL(text);
     return username === '' && password === '' && !/[?#]/.test(text);
@@ -36,7 +41,7 @@ function realProviders<Model extends z.ZodType, Address extends z.ZodType>(model
       kind: z.literal('anthropic'),
       model: z.string().default('claude-opus-5-6'),
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
-      baseURL: z.url().optional(),
+      baseURL: ApiBase.optional(),
     }),
     hosted('openai', 'https://api.openai.com/v1', 'OPENAI_API_KEY'),
     hosted('xai', 'https://api.x.ai/v1', 'XAI_API_KEY'),
@@ -75,6 +80,9 @@ const ConfigFile = z.strictObject({
 export type Config = Omit<z.infer<typeof ConfigFile>, 'workspace'> & { home: string; workspace: string };
 export type ProviderConfig = z.infer<typeof SelectableProvider> | Config['provider'];
 
+/** `mcpServers` start here. It is not the home itself, so a server that serves its start folder does not serve the token and the secrets. */
+export const mcpFolder = (home: string) => join(home, 'mcp');
+
 export const defaultHome = () => resolve(process.env.AGENTD_HOME ?? join(homedir(), '.agentd'));
 
 function readJson(path: string): unknown {
@@ -92,6 +100,7 @@ export function isInside(root: string, path: string): boolean {
 
 export function loadConfig(home: string): Config {
   mkdirSync(home, { recursive: true, mode: 0o700 });
+  chmodSync(home, 0o700);
   const path = join(home, 'config.json');
   const { workspace, ...file } = ConfigFile.parse(existsSync(path) ? readJson(path) : {});
   const kinds = [file.provider, ...file.providers].map(({ kind }) => kind);
@@ -102,6 +111,7 @@ export function loadConfig(home: string): Config {
   const config = { ...file, home: realpathSync(home), workspace: realpathSync(directory) };
   if (isInside(config.workspace, config.home)) throw new Error(`the workspace ${config.workspace} must not contain the daemon home ${config.home}`);
   if (isInside(join(config.home, 'cli'), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${join(config.home, 'cli')}, which agentd empties when it starts`);
+  if (isInside(mcpFolder(config.home), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${mcpFolder(config.home)}, where MCP servers start`);
   return config;
 }
 
