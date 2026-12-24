@@ -57,7 +57,7 @@ The interface labels these as simulated or fictional.
 - Bot replies, which follow seven fixed scripts
 - Tasks and their progress
 - Results of approvals and drafts, because nothing is sent or bought
-- Dictation, voice chat, and read aloud, because there is no sound and no microphone access
+- Voice chat, read aloud, and dictation with the built-in engine. Dictation with Local AI is real in the desktop app
 - The Bot's computer, which is a drawn screen
 - Files, images, and app connections
 - Sharing, because no invitation is sent

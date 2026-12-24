@@ -226,6 +226,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | React to a message | Message menu | `node tools/visual/saving.mjs "a reaction survives a reload, and so does taking it back"` |
 | Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
+| Dictate with a speech model on the computer | Ctrl D, with Local AI chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back"` |
 | Voice chat | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
 | Read a message aloud | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"` |
 
@@ -283,6 +284,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Get a notification for a reply, an approval, a failure or a routine run, and click it to open that chat or run | Settings, Notifications | `npm run verify:live -- routines-app` for the runs, and app/test/notifications.test.mjs for the notifications |
 | See the state of the Claude Code and Codex CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
 | Sign in to a CLI | Settings, Providers | `node tools/visual/saving.mjs "signing in to Claude Code takes the pasted code" "signing in to Codex shows a device code" "a sign-in can be cancelled"` |
+| Choose the voice-to-text engine, model and paths | Settings, Voice | `node tools/visual/saving.mjs "the Voice page keeps the engine, the model and the paths after a reload" "the browser says that Local AI needs the desktop app and keeps its simulated dictation"` |
+| See what voice-to-text is missing, and test the microphone | Settings, Voice | `node tools/visual/saving.mjs "the Voice page says what is missing, and checks again" "the microphone test shows the words or the reason"` |
 | See how to set up an API key | Settings, Providers | `node tools/visual/saving.mjs "the API key grid shows what agentd uses"` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Orbit is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |

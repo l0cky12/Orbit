@@ -274,6 +274,22 @@ With `ORBIT_SCREEN_CAPTURE=mock`, the shell uses a fixed picture and leaves the 
 
 The microphone button uses the speech recognition of the web view. WebKitGTK has none, so the desktop app asks the user to type.
 
+### Local voice-to-text
+
+With **Local AI** chosen in Settings, Voice, the composer dictates with a speech model on the same computer.
+The shell does the work in `src-tauri/src/voice.rs`, because WebKitGTK has no speech recognition and the page may not connect to a server.
+
+1. `start_dictation` starts a recorder that is already installed: `parec`, then `pw-record`, then `arecord`. The sound is 16 kHz mono and stays in memory.
+2. `finish_dictation` stops the recorder and gives the sound to `whisper-cli` from whisper.cpp, or to a speech server.
+3. The page puts the text in the draft. `cancel_dictation` stops the recorder or the transcription at any point.
+
+`whisper-cli` gives no text when it reads from a pipe. The shell therefore passes the sound as a temporary file without a name, which is gone when the program ends.
+A speech server must be on this computer. The shell refuses any other address, so the sound cannot leave the machine.
+The page can name another whisper program and another model file. The shell starts that program without a command line shell, and always with the same options.
+The microphone also closes when the page reloads, when the main window goes to the tray, and after a time limit.
+Orbit does not install whisper.cpp or download a model. The Voice page shows what is missing and copies the download command.
+Quick Chat has no permission for these commands.
+
 ### Quick Chat layouts
 
 Quick Chat has four layouts with matching tray menus: palette, side panel, corner card, and bottom strip.
@@ -366,7 +382,7 @@ There is no unrestricted computer access at any level.
 
 ### Point and Chat, and voice
 
-Point and Chat uses the screenshot portal, and voice input uses PipeWire.
+Point and Chat uses the screenshot portal, and local voice-to-text uses a recorder for PulseAudio, PipeWire, or ALSA.
 
 ### Packaging
 
