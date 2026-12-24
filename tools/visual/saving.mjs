@@ -1308,6 +1308,51 @@ check("Settings shows where a skill comes from, and Escape goes back to it", asy
   await t.gone("dialog[open]");
 });
 
+async function openPalette(t, text) {
+  await t.key("k", { ctrl: true });
+  await t.until(`document.activeElement.matches(".palette-field input")`);
+  await t.type(text);
+}
+
+check("the palette finds a skill and shows it in Settings", async (t) => {
+  await openPalette(t, "weekly rep");
+  await t.see(".palette-row[aria-selected=true]", "Weekly report");
+  await t.key("Enter");
+  await t.until(`document.querySelector('.dialog-settings [data-page="skills"]')?.getAttribute("aria-current") === "page"`);
+  await t.until(`document.activeElement.dataset.skill === "weekly-report"`);
+});
+
+check("the palette finds a routine with its Bot and opens it", async (t) => {
+  await openPalette(t, "friday wrap");
+  await t.see(".palette-row[aria-selected=true]", "Friday wrap-up");
+  await t.see(".palette-row[aria-selected=true]", "Pip · Paused");
+  await t.key("Enter");
+  await t.see('.dialog-wide[open] .settings-nav [aria-current="page"]', "Friday wrap-up");
+  await t.until(`document.activeElement.matches('.settings-nav [aria-current="page"]')`);
+});
+
+check("skills that load late join the palette and leave the marked row alone", async (t) => {
+  await openHeldSkills(t);
+  await openPalette(t, "vault");
+  const marked = `document.querySelector('.palette-row[aria-selected="true"]').innerText`;
+  await t.see(".palette-row[aria-selected=true]", "Vault");
+  const before = await t.evaluate(marked);
+  const many = Array.from({ length: 40 }, (_, i) => ({ slug: `skill-${i}`, name: `Vault skill ${i}`, description: "Use it often." }));
+  await answerSkills(t, "resolve", { skills: [...many, { slug: "keys", name: "Keys", description: "Use for vault skill 37." }], broken: [] });
+  await t.until(`[...document.querySelectorAll(".palette-row")].filter((row) => row.innerText.includes("Vault skill")).length === 5`);
+  equal(await t.evaluate(marked), before, "the marked row");
+  await t.type(" skill 37");
+  await t.see(".palette-list", "Skills · by description");
+  await t.see(".palette-row[aria-selected=true]", "Vault skill 37");
+  await t.key("Enter");
+  await t.until(`document.activeElement.dataset.skill === "skill-37"`);
+  await t.until(`(() => {
+    const row = document.activeElement.closest(".setting-row").getBoundingClientRect();
+    const pane = document.activeElement.closest(".scrolls").getBoundingClientRect();
+    return row.top >= pane.top && row.bottom <= pane.bottom;
+  })()`);
+});
+
 check("the model picker opens above the composer, takes the focus and closes with Escape", async (t) => {
   await openPicker(t);
   await t.until(`document.activeElement.matches(".picker-search input")`);
