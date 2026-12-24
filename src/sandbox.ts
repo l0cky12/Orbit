@@ -6,6 +6,8 @@ const SYSTEM_SETTINGS = [
   'nsswitch.conf', 'passwd', 'pki/tls/certs', 'pki/ca-trust', 'protocols', 'resolv.conf', 'services', 'ssl/cert.pem', 'ssl/certs', 'ssl/openssl.cnf',
 ].map((name) => `/etc/${name}`);
 
+const NULL_IN_OPTIONS = 'a path or an environment variable contains a null character';
+
 export type Sandbox = { home: string; workspace: string; cwd: string; env: Record<string, string>; network?: boolean };
 
 export const LIMITED_SCOPE = [
@@ -30,14 +32,22 @@ export function sandboxOptions({ home, workspace, cwd, env, network = false }: S
     ...['--tmpfs', home, '--bind', workspace, workspace, '--remount-ro', home, '--remount-ro', '/'],
     ...['--chdir', cwd, '--clearenv', ...Object.entries(env).flatMap(([name, value]) => ['--setenv', name, value])],
   ];
-  if (options.some((option) => option.includes('\0'))) throw new Error('a path or an environment variable contains a null character');
+  if (options.some((option) => option.includes('\0'))) throw new Error(NULL_IN_OPTIONS);
   return options.map((option) => `${option}\0`).join('');
 }
 
 const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
 
-export function programScript(program: string, args: string[]): string {
+export const READY_FD = 4;
+export const REPORT_READY = `echo >&${READY_FD}; exec ${READY_FD}>&-\n`;
+
+export function programScript(program: string, args: string[], env: Record<string, string>): string {
   const words = [program, ...args];
   if (words.some((word) => word.includes('\0'))) throw new Error('the program or an argument contains a null character');
-  return `exec ${words.map(quote).join(' ')} </dev/null\n`;
+  const variables = Object.entries(env).map(([name, value]) => {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`a shell cannot set the environment variable ${JSON.stringify(name)}`);
+    if (value.includes('\0')) throw new Error(NULL_IN_OPTIONS);
+    return `export ${name}=${quote(value)}\n`;
+  });
+  return `${variables.join('')}exec ${words.map(quote).join(' ')} </dev/null\n`;
 }

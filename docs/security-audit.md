@@ -84,7 +84,7 @@ kill %1 %2
 The host then printed `ORBIT_AUDIT(STRING) = "set from the sandbox"` and `XTEST`. Without the `xhost` line, which does what Debian does at login, the X server refused the command.
 
 **Fix:** `bwrap` now gets `--unshare-net`, so a command has a network of its own with only a loopback device. Both tests fail without that option.
-This removes a feature: `npm install` and `git fetch` no longer work inside `run_command`.
+This removes a feature: a command that needs the network, such as an `npm install` that downloads packages or a `git fetch` from a server, no longer works inside `run_command`.
 
 The `Sandbox` type has a `network` option that shares the network again. It is off by default, and no tool sets it yet.
 Before a tool does, show it on the approval card. A command with this option has the problem described here again, so it also needs a network of its own, for example through `pasta`.
@@ -159,9 +159,9 @@ Two limits remain, and `agentctl` has them too. Blank characters such as U+3164 
 **How it was checked:** One test named `L1` checks that the fake value is not on the command line of the processes that start the command. It always runs.
 The other test named `L1` is for the open part. It finds the value in `/proc/<pid>/cmdline` of the program itself, which all users can read.
 
-**Fix so far:** The program and its arguments now reach a shell inside the sandbox through a pipe, and the shell replaces itself with the program. They are no longer on the command line of `bwrap` or `systemd-run`, so systemd does not write them to its journal.
+**Fix so far:** The program and its arguments now reach a shell inside the sandbox through a pipe, and the shell replaces itself with the program. They are no longer on the command line of `bwrap` or `systemd-run`, so systemd does not write them to its journal. The shell gets the command only after it reports that the sandbox is ready, so nothing runs if `agentd` ends before that.
 
-**Still open:** A program receives its arguments on its own command line, and Linux shows that to all users. No change to the sandbox can hide it.
+**Still open:** A program receives its arguments on its own command line, and Linux shows that to all users. A tool that records process command lines, such as an audit log, can also save it. No change to the sandbox can hide it.
 
 **Recommended fix for the rest:** In `src/tools.ts`, refuse a `run_command` call that has a secret placeholder in `program` or `args`, and tell the model to use `env`.
 
@@ -226,7 +226,7 @@ A link in a message can also show one address and open another (`app/src/compone
 **How it was checked:** By reading the code during the audit. The tests in `test/sandbox.test.ts` now read the limits of a running command from systemd.
 
 **Fix:** `bwrap` now starts through `systemd-run --user --scope`. A command can use half of the memory of the computer, no swap, and 1024 processes and threads.
-Without a systemd user session, for example in a container, a command still runs in the sandbox but has no such limits. `agentd` does not report this.
+Without a systemd user session, for example in a container, or when systemd does not start the scope within five seconds, a command still runs in the sandbox but has no such limits. `agentd` does not report this.
 
 ### L8: The Arch package ships a Node version without security fixes
 

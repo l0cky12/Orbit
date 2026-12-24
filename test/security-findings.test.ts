@@ -1,16 +1,19 @@
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createSocketServer, type AddressInfo, type Server } from 'node:net';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
-import { call, makeHome, onFileFinished, processesNaming, runCli, Session, shell, startInProcess, until, type Home } from './helpers.js';
+import { commandProcesses } from './command-processes.js';
+import { call, makeHome, onFileFinished, processesNaming, runCli, Session, shell, startInProcess, until } from './helpers.js';
 
 const FAKE_TOKEN = 'fake-daemon-token-0123456789';
 const FAKE_SECRET = 'fake-secret-value-0123456789';
+/* Node 20 pads a shorter abstract socket name with null characters. */
+const ABSTRACT_NAME_LENGTH = 107;
 
 async function listening<T extends Server>(server: T, path?: string): Promise<T> {
   if (path === undefined) server.listen(0, '127.0.0.1');
@@ -20,16 +23,6 @@ async function listening<T extends Server>(server: T, path?: string): Promise<T>
   return server;
 }
 const portOf = (server: Server) => (server.address() as AddressInfo).port;
-
-function commandProcesses(home: Home): string[] {
-  return readdirSync('/proc').filter((entry) => {
-    try {
-      return /^\d+$/.test(entry) && readFileSync(`/proc/${entry}/environ`, 'utf8').includes(`AGENTD_OWNER=${home.path}:command`);
-    } catch {
-      return false;
-    }
-  });
-}
 
 async function approved(message: string, home = makeHome()) {
   const { api } = await startInProcess(home);
@@ -41,7 +34,7 @@ async function approved(message: string, home = makeHome()) {
 
 describe('closed findings', () => {
   it('H1: a sandboxed command cannot reach an abstract socket of the desktop session', async ({ expect }) => {
-    const name = `orbit-audit-${process.pid}-`.padEnd(107, 'x');
+    const name = `orbit-audit-${process.pid}-`.padEnd(ABSTRACT_NAME_LENGTH, 'x');
     await listening(createSocketServer((socket) => socket.end('reached the host')), `\0${name}`);
     const script = `import socket; s = socket.socket(socket.AF_UNIX); s.connect("\\0${name}"); print(s.recv(99).decode())`;
     expect((await promisify(execFile)('python3', ['-c', script])).stdout).toBe('reached the host\n');
@@ -64,8 +57,8 @@ describe('closed findings', () => {
     const finished = session.approveAll();
     await until('the command to start', () => home.read('started') !== null);
     const launchers = commandProcesses(home);
-    expect(launchers.length).toBeGreaterThan(0);
-    for (const pid of launchers) expect(readFileSync(`/proc/${pid}/cmdline`, 'utf8')).not.toContain(FAKE_SECRET);
+    expect(launchers.map(({ argv }) => basename(argv[0] ?? ''))).toContain('bwrap');
+    expect(JSON.stringify(launchers)).not.toContain(FAKE_SECRET);
     writeFileSync(home.file('go'), '');
     await finished;
     expect(await session.results()).toEqual([{ status: 'ok', output: 'exit code 0\nstdout:\n[redacted:FAKE]\n\nstderr:\n' }]);

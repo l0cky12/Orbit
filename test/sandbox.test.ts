@@ -1,11 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { afterEach, describe, it, vi } from 'vitest';
 import { runCommand, sandboxProblem, type Command } from '../src/process.js';
 import { LIMITED_SCOPE, sandboxOptions } from '../src/sandbox.js';
+import { commandProcesses } from './command-processes.js';
 import { makeHome, onFileFinished, type Home } from './helpers.js';
 
 const PATH = '/usr/bin:/bin';
@@ -107,6 +108,58 @@ describe('the arguments of a command', () => {
   });
 });
 
+describe('the environment of a command', () => {
+  it('arrives unchanged', async ({ expect }) => {
+    const env = { PATH, PWD: '/elsewhere', EMPTY: '', QUOTED: `it's "$HOME" \`id\`\n#;` };
+    const { stdout } = await run(makeHome(), 'env', ['-0'], { env });
+    expect(stdout.split('\0')).toEqual(expect.arrayContaining(Object.entries(env).map(([name, value]) => `${name}=${value}`)));
+  });
+
+  it('cannot have a name that a shell does not accept', async ({ expect }) => {
+    await expect(run(makeHome(), 'true', [], { env: { PATH, 'a.b': '1' } })).rejects.toThrow('a shell cannot set the environment variable "a.b"');
+  });
+});
+
+describe('a command that stops before its sandbox is ready', () => {
+  const untilStarted = (home: Home) => vi.waitUntil(() => existsSync(join(home.path, 'launching')), { timeout: 10_000 });
+  const slowLaunch = (home: Home) =>
+    stubSystemdRun(home, `touch '${join(home.path, 'launching')}'\nwhile [ ! -e '${join(home.path, 'go')}' ]; do sleep 0.05; done\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"`);
+
+  it('does not run after its deadline', async ({ expect }) => {
+    const home = makeHome();
+    slowLaunch(home);
+    expect((await run(home, 'touch', ['ran'], { timeoutMs: 300 })).outcome).toEqual({ kind: 'timed_out' });
+    expect(existsSync(home.file('ran'))).toBe(false);
+  });
+
+  it('does not run after the caller stops it', async ({ expect }) => {
+    const home = makeHome();
+    slowLaunch(home);
+    const stop = new AbortController();
+    const running = run(home, 'touch', ['ran'], { signal: stop.signal });
+    await untilStarted(home);
+    stop.abort();
+    expect((await running).outcome).toEqual({ kind: 'killed', signal: 'SIGKILL' });
+    expect(existsSync(home.file('ran'))).toBe(false);
+  });
+
+  it('does not run after agentd dies', async ({ expect }) => {
+    const home = makeHome();
+    mkdirSync(home.workspace, { recursive: true });
+    slowLaunch(home);
+    const command = { program: 'touch', args: ['ran'], home: home.path, workspace: home.workspace, cwd: home.workspace, env: { PATH }, timeoutMs: 20_000, captureBytes: 1_000 };
+    const script = `import { runCommand } from ${JSON.stringify(resolve('dist/process.js'))}; await runCommand({ ...${JSON.stringify(command)}, signal: new AbortController().signal });`;
+    const agentd = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'ignore' });
+    await untilStarted(home);
+    expect(commandProcesses(home)).not.toEqual([]);
+    agentd.kill('SIGKILL');
+    await once(agentd, 'exit');
+    writeFileSync(join(home.path, 'go'), '');
+    await vi.waitUntil(() => commandProcesses(home).length === 0, { timeout: 10_000 });
+    expect(existsSync(home.file('ran'))).toBe(false);
+  });
+});
+
 describe('the limits of a command', () => {
   it.runIf(hasUserSession())('come from a systemd scope', async ({ expect }) => {
     const home = makeHome();
@@ -128,7 +181,7 @@ describe('the limits of a command', () => {
     stubSystemdRun(home, `echo "$*" >> '${log}'\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"`);
     expect(await run(home, 'echo', ['an-argument'])).toEqual({ outcome: succeeded, stdout: 'an-argument\n', stderr: '' });
     const limits = '--user --scope --quiet --collect --property MemoryMax=50% --property MemorySwapMax=0 --property TasksMax=1024 --';
-    expect(readFileSync(log, 'utf8')).toBe(`${limits} true\n${limits} bwrap --args 3 -- /bin/sh\n`);
+    expect(readFileSync(log, 'utf8')).toBe(`${limits} bwrap --args 3 -- /bin/sh\n`);
   });
 
   it.for([
@@ -139,6 +192,12 @@ describe('the limits of a command', () => {
     breakSystemd(home);
     expect(await run(home, 'sh', ['-c', 'ls -A ..; cat /proc/net/dev | grep -c :'])).toEqual({ outcome: succeeded, stdout: 'workspace\n1\n', stderr: '' });
     expect(await sandboxProblem(home.path, home.workspace)).toBeNull();
+  });
+
+  it('are left out when systemd-run hangs', async ({ expect }) => {
+    const home = makeHome();
+    stubSystemdRun(home, 'exec sleep 60');
+    expect(await run(home, 'echo', ['done'])).toEqual({ outcome: succeeded, stdout: 'done\n', stderr: '' });
   });
 
   it('do not hide that bubblewrap is missing', async ({ expect }) => {
