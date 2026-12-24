@@ -5,7 +5,7 @@
   "description": "Native always-on personal agent daemon with a local HTTP and SSE API",
   "type": "module",
   "engines": {
-    "node": ">=20.19 <21"
+    "node": ">=24 <25"
   },
   "bin": {
     "agentd": "dist/main.js",
@@ -32,7 +32,7 @@
   "devDependencies": {
     "@modelcontextprotocol/server-everything": "1.0.0",
     "@types/better-sqlite3": "7.6.13",
-    "@types/node": "20.19.43",
+    "@types/node": "24.19.5",
     "@typescript/native": "npm:typescript@7.1.2",
     "eslint": "10.17.0",
     "knip": "6.57.0",

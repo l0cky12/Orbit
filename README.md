@@ -14,13 +14,13 @@ Three programs make up Orbit:
 
 ## Install
 
-Orbit runs on 64-bit x86 Linux. These are the packages for v1.0:
+Orbit runs on 64-bit x86 Linux. These are the packages for v1.0. Each one includes the daemon and its own copy of Node 24.
 
 | Package | For | State |
 |---|---|---|
 | Arch package | Arch Linux and its derivatives | [Build it from this repository](docs/install.md#arch-linux) today. An AUR package is planned for v1.0. |
-| `.deb` | Debian and Ubuntu | [Planned for v1.0](docs/install.md#debian-and-ubuntu) |
-| Signed `AppImage` | Other distributions | [Planned for v1.0](docs/install.md#appimage) |
+| `.deb` | Debian 13, Ubuntu 24.04, and later versions | [Install it](docs/install.md#debian-and-ubuntu) when v1.0 is on the release page |
+| Signed `AppImage` | Other distributions with glibc 2.39 or later | [Download it](docs/install.md#appimage) when v1.0 is on the release page |
 
 Every v1.0 download will be listed in a signed `SHA256SUMS` file. [Check your download](docs/install.md#check-your-download) before you install it.
 
@@ -71,7 +71,7 @@ If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 
 ## Run the daemon from source
 
-You need Linux, and Node 20.19 or a later Node 20 release.
+You need Linux and Node 24.
 To let the agent run commands, you also need [bubblewrap](https://github.com/containers/bubblewrap). Most distributions have it as the package `bubblewrap`.
 Without bubblewrap the daemon still works, but it does not offer `run_command`.
 
@@ -140,7 +140,7 @@ The fake provider follows a script in your message, so you can try every feature
 ### Keep it running
 
 If the daemon crashes, it continues open turns when it starts again. It does not start itself again.
-On Linux, a systemd user service can do that. The Arch package already contains one, so these steps are only for a daemon that you run from source.
+On Linux, a systemd user service can do that. The Arch package and the `.deb` already contain one, so these steps are only for a daemon that you run from source.
 
 1. Save this unit as `~/.config/systemd/user/agentd.service`. Change the two paths to match your computer.
 
@@ -173,7 +173,7 @@ The tests use the fake provider and local MCP servers. They need bubblewrap, and
 
 ## Read more
 
-- [Install Orbit on Linux](docs/install.md) covers each package, updates, and removal.
+- [Install Orbit on Linux](docs/install.md) covers each package, updates, removal, and how to publish a release.
 - [Troubleshooting](docs/troubleshooting.md) covers Ubuntu, Wayland, and Hyprland.
 - [Security policy](SECURITY.md) explains how to report a vulnerability, and what the sandbox protects.
 - [Changelog](CHANGELOG.md) lists what is in v1.0.

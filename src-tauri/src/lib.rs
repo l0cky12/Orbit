@@ -85,6 +85,7 @@ pub fn run() {
                 let _ = shell.actions.send(action);
             }
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(commands::handler())
         .setup(setup)
         .on_window_event(on_window_event)
