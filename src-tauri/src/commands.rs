@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -13,6 +13,7 @@ use crate::{
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     hyprland::Report,
+    library::{FilePreview, LibraryFiles, downloads_folder},
     memories::{Memory, NewMemory},
     notify::Notice,
     point_and_chat::{self, Question, Region},
@@ -38,6 +39,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         create_skill,
         decide,
         decide_run,
+        delete_library_file,
         delete_memory,
         delete_provider_key,
         delete_routine,
@@ -49,6 +51,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_run,
         forget_bot,
         hide_quick_chat,
+        list_library_files,
         list_memories,
         list_skills,
         load_documents,
@@ -57,11 +60,13 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         looking_at,
         notify,
         open_main,
+        preview_library_file,
         provider_overview,
         remove_document,
         reset_conversations,
         run_routine,
         save_document,
+        save_library_file,
         save_provider_key,
         save_skill,
         send_message,
@@ -162,6 +167,27 @@ async fn add_memory(shell: State<'_, Shell>, memory: NewMemory) -> Answer<Memory
 #[tauri::command]
 async fn delete_memory(shell: State<'_, Shell>, memory_id: u64) -> Answer {
     shell.client.delete_memory(memory_id).await
+}
+
+#[tauri::command]
+async fn list_library_files(shell: State<'_, Shell>) -> Answer<LibraryFiles> {
+    shell.client.library_files().await
+}
+
+#[tauri::command]
+async fn preview_library_file(shell: State<'_, Shell>, path: String) -> Answer<FilePreview> {
+    shell.client.preview_library_file(&path).await
+}
+
+#[tauri::command]
+async fn save_library_file(app: AppHandle, shell: State<'_, Shell>, path: String) -> Answer<PathBuf> {
+    let downloads = downloads_folder(app.path().download_dir().ok(), app.path().home_dir().ok())?;
+    shell.client.save_library_file(&path, &downloads).await
+}
+
+#[tauri::command]
+async fn delete_library_file(shell: State<'_, Shell>, path: String) -> Answer {
+    shell.client.delete_library_file(&path).await
 }
 
 #[tauri::command]

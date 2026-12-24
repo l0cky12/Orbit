@@ -17,6 +17,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Hyprland section in the settings, with an example configuration that Orbit never applies by itself ([#13])
 - Model picker in the message field, and a **Providers** page in the settings ([#16])
 - API keys that you save, replace, and delete in the settings, without a restart ([#18], [#24])
+- Library with the files in the workspace of `agentd`, which you can search, preview, save to your Downloads folder, and delete
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Schedule builder in the routine dialog, which shows the next five runs before you save
 - Search results that open the conversation at the message ([#22])
@@ -76,7 +77,7 @@ These changes are not on `main`. Some of them may move to a later version.
 
 ### Known limitations
 
-- The Library, connected apps, and the computer view in the desktop app show examples only.
+- Connected apps and the computer view in the desktop app show examples only.
 - The desktop app has no voice chat, does not take attachments, does not open at login, and does not update itself.
 - Orbit is not tested on a real Hyprland session yet.
 

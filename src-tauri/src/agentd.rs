@@ -412,8 +412,11 @@ impl Client {
     }
 
     pub async fn stream(&self, session: &str, after: u64) -> Result<reqwest::Response, ApiError> {
-        let request = self.request(reqwest::Method::GET, &format!("/v1/sessions/{session}/stream?after={after}"))?;
-        accepted(request.send().await?).await
+        self.open(&format!("/v1/sessions/{session}/stream?after={after}")).await
+    }
+
+    pub(crate) async fn open(&self, path: &str) -> Result<reqwest::Response, ApiError> {
+        accepted(self.request(reqwest::Method::GET, path)?.send().await?).await
     }
 
     async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {

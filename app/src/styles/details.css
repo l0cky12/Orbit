@@ -112,6 +112,7 @@ button.panel-card:active { transform: scale(0.985); }
 .filter:hover { background: var(--control-hover); }
 .filter[aria-pressed="true"] { background: var(--filter-selected); color: var(--filter-selected-text); }
 .filter-sort { display: grid; place-items: center; width: 28px; height: 28px; margin: 0 6px 0 auto; border-radius: 8px; color: var(--text-soft); }
+.filter-sort + .filter-sort { margin-left: -6px; }
 .filter-sort:hover { background: var(--control-hover); color: var(--text); }
 .library-card { overflow: hidden; }
 .library-row { position: relative; display: flex; align-items: center; height: var(--library-row); }
@@ -125,6 +126,6 @@ button.panel-card:active { transform: scale(0.985); }
 .show-more { display: block; width: 100%; height: 40px; padding-bottom: 2.5px; border-top: 1px solid var(--card-border); color: var(--text-soft); text-align: center; }
 .show-more:hover { background: var(--option-hover); color: var(--text); }
 .library-none { padding-top: 15px; color: var(--text-faint); font-size: var(--label-size); text-align: center; }
-.empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 56px 18px; color: var(--text-soft); font-size: var(--label-size); line-height: 19px; text-align: center; }
+.empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 56px 18px; color: var(--text-soft); font-size: var(--label-size); line-height: 19px; text-align: center; overflow-wrap: anywhere; }
 .empty b { margin-top: 8px; color: var(--text); font-size: var(--ui-size); font-weight: var(--weight-medium); }
 .empty .mini { margin-top: 10px; }

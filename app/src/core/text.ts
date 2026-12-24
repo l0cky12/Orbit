@@ -50,13 +50,14 @@ export const withQuote = (md: string, quoted: string) => `> ${quoted}\n\n${md}`;
 
 const DAY_MS = 86_400_000;
 const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+export const daysAgo = (at: number, now: number): number => Math.round((midnight(now) - midnight(at)) / DAY_MS);
 
 export const clock = (at: number): string =>
   new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 export function timeLabel({ label, at }: Pick<TimeItem, "label" | "at">, now = Date.now()): string {
   if (at === undefined) return label;
-  const days = Math.round((midnight(now) - midnight(at)) / DAY_MS);
+  const days = daysAgo(at, now);
   const day =
     days <= 0 ? "Today"
     : days === 1 ? "Yesterday"

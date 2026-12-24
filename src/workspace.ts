@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { constants, lstatSync, realpathSync } from 'node:fs';
-import { lstat, mkdir, open, readdir, rename, rm, type FileHandle } from 'node:fs/promises';
+import { constants, lstatSync, realpathSync, type Stats } from 'node:fs';
+import { lstat, mkdir, open, opendir, readdir, rename, rm, unlink, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { isInside } from './config.js';
 import { errorMessage } from './logger.js';
@@ -9,6 +9,15 @@ const DIRECTORY = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOL
 
 export const hasCode = (error: unknown, code: string) => error instanceof Error && 'code' in error && error.code === code;
 
+const UNREADABLE = ['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES'];
+const isUnreadable = (error: unknown) => UNREADABLE.some((code) => hasCode(error, code));
+
+export type WorkspaceFile = { path: string; size: number; modifiedAt: Date };
+export type WalkLimits = { entries: number; depth: number };
+
+/* A file system can hold times that a Date cannot. */
+const modifiedAt = ({ mtime }: Stats) => (Number.isNaN(mtime.getTime()) ? new Date(0) : mtime);
+
 function exists(path: string): boolean {
   try {
     return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
@@ -16,6 +25,17 @@ function exists(path: string): boolean {
     if (hasCode(error, 'ENAMETOOLONG')) return false;
     throw error;
   }
+}
+
+export async function readUpTo(file: FileHandle, limit: number): Promise<{ bytes: Buffer; truncated: boolean }> {
+  const buffer = Buffer.alloc(limit + 1);
+  let length = 0;
+  while (length < buffer.length) {
+    const { bytesRead } = await file.read(buffer, length, buffer.length - length);
+    if (bytesRead === 0) break;
+    length += bytesRead;
+  }
+  return { bytes: buffer.subarray(0, Math.min(length, limit)), truncated: length > limit };
 }
 
 export class Workspace {
@@ -39,23 +59,27 @@ export class Workspace {
     return canonical;
   }
 
-  async read(path: string, limit: number): Promise<{ bytes: Buffer; truncated: boolean }> {
+  async open(path: string): Promise<{ file: FileHandle; size: number; modifiedAt: Date }> {
     return this.#inParent(path, false, async (target) => {
       const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       try {
-        if (!(await file.stat()).isFile()) throw new Error(`${path} is not a regular file`);
-        const buffer = Buffer.alloc(limit + 1);
-        let length = 0;
-        while (length < buffer.length) {
-          const { bytesRead } = await file.read(buffer, length, buffer.length - length);
-          if (bytesRead === 0) break;
-          length += bytesRead;
-        }
-        return { bytes: buffer.subarray(0, Math.min(length, limit)), truncated: length > limit };
-      } finally {
+        const stats = await file.stat();
+        if (!stats.isFile()) throw new Error(`${path} is not a regular file`);
+        return { file, size: stats.size, modifiedAt: modifiedAt(stats) };
+      } catch (error) {
         await file.close();
+        throw error;
       }
     });
+  }
+
+  async read(path: string, limit: number): Promise<{ bytes: Buffer; truncated: boolean }> {
+    const { file } = await this.open(path);
+    try {
+      return await readUpTo(file, limit);
+    } finally {
+      await file.close();
+    }
   }
 
   async list(path: string): Promise<string[]> {
@@ -63,6 +87,37 @@ export class Workspace {
       const entries = await readdir(at('.'), { withFileTypes: true });
       return entries.map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name)).sort();
     });
+  }
+
+  /* Links are left out. What a link points to is listed under its own path, or is outside the workspace. */
+  async files(limits: WalkLimits, isHidden: (name: string) => boolean): Promise<{ files: WorkspaceFile[]; truncated: boolean }> {
+    const files: WorkspaceFile[] = [];
+    const folders = [''];
+    let seen = 0;
+    let truncated = false;
+    for (const folder of folders) {
+      try {
+        await this.#inDirectory(join(this.root, folder), false, async (at) => {
+          for await (const entry of await opendir(at('.'))) {
+            if (++seen > limits.entries) return;
+            if (isHidden(entry.name)) continue;
+            const path = join(folder, entry.name);
+            if (entry.isDirectory()) {
+              if (path.split('/').length < limits.depth) folders.push(path);
+              else truncated = true;
+            }
+            if (!entry.isFile()) continue;
+            const stats = await lstat(at(entry.name)).catch(() => null);
+            if (stats?.isFile()) files.push({ path, size: stats.size, modifiedAt: modifiedAt(stats) });
+          }
+        });
+      } catch (error) {
+        const cause = error instanceof Error ? error.cause : null;
+        if (folder === '' || !isUnreadable(cause)) throw error;
+      }
+      if (seen > limits.entries) return { files, truncated: true };
+    }
+    return { files, truncated };
   }
 
   async write(path: string, content: string): Promise<void> {
@@ -93,6 +148,14 @@ export class Workspace {
       await rename(target, doomed);
       await directory.sync();
       await rm(doomed, { recursive: true, force: true });
+    });
+  }
+
+  async removeFile(path: string): Promise<void> {
+    await this.#inParent(path, false, async (target, _at, directory) => {
+      if (!(await lstat(target)).isFile()) throw new Error(`${path} is not a regular file`);
+      await unlink(target);
+      await directory.sync();
     });
   }
 

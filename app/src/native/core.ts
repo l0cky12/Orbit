@@ -31,6 +31,8 @@ export interface NativeOptions {
   onArrived(message: Outgoing): void;
   onTrouble(error: unknown): void;
   onNews(news: News): void;
+  /** Also for a turn that was stopped, one of a routine, and one that ended before Orbit connected. */
+  onTurnEnded(): void;
 }
 
 export interface NativeCore extends Mock {
@@ -103,7 +105,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 export const withoutMessage = (draft: string, text: string): string =>
   draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
 
-export function createNative({ shell, saved, onRefused, onArrived, onTrouble, onNews }: NativeOptions): NativeCore {
+export function createNative({ shell, saved, onRefused, onArrived, onTrouble, onNews, onTurnEnded }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const undelivered = new Set<string>();
   const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
@@ -178,6 +180,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       case "events": {
         for (const event of update.events) if (event.kind === "turn_started") arrived(event.turnId);
         link.chat = addEvents(link.chat, update.events);
+        if (update.events.some(({ kind }) => kind === "turn_ended")) onTurnEnded();
         const { history } = link;
         if (history) {
           if (history.lastSeq !== null && (update.events.at(-1)?.seq ?? 0) >= history.lastSeq) link.history = null;
