@@ -60,7 +60,13 @@ async function start(config: Config, override: Override, releases: (() => void)[
   releases.push(() => void db.close());
   const log = new EventLog(db, secrets);
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
-  const mcp = new McpServers({ config, secrets, log: logger });
+  const callsOf = (id: string) => fold(log.read(id)).turn?.calls ?? [];
+  const mcp = new McpServers({
+    config,
+    secrets,
+    log: logger,
+    wasApproved: ({ sessionId, callId }) => callsOf(sessionId).some((call) => call.callId === callId && call.access === 'needs_approval'),
+  });
   const connectors = new Connectors({
     config,
     store: new ConnectorStore(config.home),
@@ -68,8 +74,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     secrets,
     log: logger,
     presets: override.presets ?? presets,
-    hasOpenCall: (name) =>
-      log.sessionsWithOpenTurn().some((id) => fold(log.read(id)).turn?.calls.some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
+    hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
   });
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });

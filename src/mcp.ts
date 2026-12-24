@@ -14,7 +14,7 @@ import { renderText } from './output.js';
 import { ownerEnv } from './process.js';
 import type { ToolSpec } from './provider.js';
 import type { Secrets } from './secrets.js';
-import type { Tool, ToolOutput } from './tools.js';
+import type { Tool, ToolContext, ToolOutput } from './tools.js';
 
 const TOOL_NAME = /^mcp__([A-Za-z0-9-]+)__([A-Za-z0-9_-]+)$/;
 const MAX_TOOL_NAME = 128;
@@ -89,12 +89,14 @@ export class McpServers {
   readonly #config: Config;
   readonly #secrets: Secrets;
   readonly #log: Logger;
+  readonly #wasApproved: (call: ToolContext) => boolean;
   readonly #entries = new Map<string, Entry>();
 
-  constructor(deps: { config: Config; secrets: Secrets; log: Logger }) {
+  constructor(deps: { config: Config; secrets: Secrets; log: Logger; wasApproved(call: ToolContext): boolean }) {
     this.#config = deps.config;
     this.#secrets = deps.secrets;
     this.#log = deps.log;
+    this.#wasApproved = deps.wasApproved;
     for (const [name, server] of Object.entries(deps.config.mcpServers)) this.put(name, this.#fromConfig(name, server));
   }
 
@@ -141,26 +143,27 @@ export class McpServers {
     const [, serverName = '', toolName = ''] = TOOL_NAME.exec(name) ?? [];
     const entry = this.#entries.get(serverName);
     if (!entry) return null;
-    const isSafe = entry.server.isSafe(toolName);
     return {
-      access: isSafe ? 'safe' : 'needs_approval',
+      access: entry.server.isSafe(toolName) ? 'safe' : 'needs_approval',
       approvalReason: `calls ${toolName} on the MCP server ${serverName}`,
       check: (input) => void Arguments.parse(input),
-      run: (input, { signal }) => {
+      run: (input, context) => {
+        const wasApproved = this.#wasApproved(context);
         let sent = false;
         const work = async (connection: Connection): Promise<ToolOutput> => {
-          if (!isSafe && connection.client.transport?.sessionId !== undefined) connection.listing = null;
+          if (wasApproved && connection.client.transport?.sessionId !== undefined) connection.listing = null;
           const { outputSchemas } = await beforeDeadline(entry.server.connectTimeoutMs, entry.closing.signal, (ready) => this.#currentListing(entry, connection, ready));
           const { toolChanges } = connection;
           const check = () => {
-            if (isSafe && !entry.server.isSafe(toolName)) throw new Error(NO_LONGER_SAFE);
-            if (isSafe && connection.toolChanges !== toolChanges) throw new Error(TOOLS_CHANGED);
+            if (wasApproved) return;
+            if (!entry.server.isSafe(toolName)) throw new Error(NO_LONGER_SAFE);
+            if (connection.toolChanges !== toolChanges) throw new Error(TOOLS_CHANGED);
           };
           check();
           sent = true;
-          return this.#call(entry, connection.client, toolName, outputSchemas.get(toolName), Arguments.parse(input), signal, check);
+          return this.#call(entry, connection.client, toolName, outputSchemas.get(toolName), Arguments.parse(input), context.signal, check);
         };
-        return this.#withConnection(entry, work, () => isSafe || !sent);
+        return this.#withConnection(entry, work, () => !wasApproved || !sent);
       },
     };
   }

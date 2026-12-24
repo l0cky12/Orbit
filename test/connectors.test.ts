@@ -57,9 +57,9 @@ async function signIn(api: ApiClient, name: string): Promise<View> {
 
 const saved = (home: Home) => readFileSync(join(home.path, 'secrets.json'), 'utf8');
 
-async function startWithOAuth(setup: Parameters<typeof MockHttpMcp.start>[0] = {}) {
+async function startWithOAuth(setup: Parameters<typeof MockHttpMcp.start>[0] = {}, secrets: Record<string, string> = {}) {
   const mock = await MockHttpMcp.start({ wanted: 'oauth', ...setup });
-  const home = makeHome();
+  const home = makeHome({}, secrets);
   const { api, daemon } = await startInProcess(home);
   await add(api, { name: 'notes', server: { type: 'http', url: mock.url, auth: { type: 'oauth' } } });
   return { mock, home, api, daemon };
@@ -164,6 +164,19 @@ describe.concurrent('connecting', () => {
     await session.send(call('mcp__notes__write_note', {}));
     await session.approveAll();
     expect(mock.calls).toEqual(['write_note']);
+    expect((await session.results())[0]?.status).toBe('error');
+  });
+
+  it('does not repeat a call that the user approved for its secret, even if the tool runs without asking', async ({ expect }) => {
+    const mock = await MockHttpMcp.start();
+    const { api } = await startInProcess(makeHome({}, { DEMO: 'Secret/Zone' }));
+    await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    await patch(api, 'notes', { safe: { read_note: true } });
+    mock.callStatus = 404;
+    const session = await Session.create(api);
+    await session.send(call('mcp__notes__read_note', { query: '{{secret:DEMO}}' }));
+    await session.approveAll();
+    expect(mock.calls).toEqual(['read_note']);
     expect((await session.results())[0]?.status).toBe('error');
   });
 
@@ -283,7 +296,7 @@ describe.concurrent('connecting', () => {
     near.start = () => sleep(600).then(start);
 
     const reports: string[] = [];
-    const servers = new McpServers({ config: { mcpServers: {} } as Config, secrets: new Secrets({}), log: { info() {}, error() {} } });
+    const servers = new McpServers({ config: { mcpServers: {} } as Config, secrets: new Secrets({}), log: { info() {}, error() {} }, wasApproved: () => false });
     servers.put('late', { timeoutMs: 1_000, connectTimeoutMs: 1_000, isSafe: () => false, open: () => near, listed: () => reports.push('listed'), failed: () => reports.push('failed') });
     expect(await servers.list('late')).toEqual([]);
     answer();
@@ -361,10 +374,12 @@ describe('the time limit of a request', () => {
     onTestFinished(() => spy.mockRestore());
     await session.approveAll();
     expect(await session.results()).toEqual([{ status: 'error', output: expect.stringContaining('timed out') }]);
+    spy.mockRestore();
     release();
     await until('the new token', () => mock.issued.length > issued);
-    await sleep(300);
-    expect(mock.calls).toEqual([]);
+    await session.send(call('mcp__notes__show_headers', {}));
+    await session.approveAll();
+    expect(mock.calls).toEqual(['show_headers']);
   });
 });
 
@@ -680,7 +695,7 @@ describe.concurrent('signing in with OAuth', () => {
       ['the server reports other tools', 'changed its tools'],
       ['nothing changes', null],
     ] as const)('sends the call only if nothing changed (%s)', async ([change, refusal], { expect }) => {
-      const { mock, api } = await startWithOAuth({ sessions: false, streams: true, tokenLifetime: 2 });
+      const { mock, api } = await startWithOAuth({ sessions: false, streams: true, ...(when === 'before' && { tokenLifetime: 2 }) });
       await signIn(api, 'notes');
       await until('the stream to open', () => mock.isStreaming);
       await patch(api, 'notes', { safe: { read_note: true } });
@@ -693,6 +708,7 @@ describe.concurrent('signing in with OAuth', () => {
       else await sleep(1_100);
       await session.post(call('mcp__notes__read_note', {}));
       await until('the renewal to start', () => mock.refreshes > refreshes);
+      expect(mock.refusals).toBe(when === 'after' ? 1 : 0);
       if (change === 'the user makes the tool ask again') await patch(api, 'notes', { safe: { read_note: false } });
       if (change === 'the user turns the connector off') await patch(api, 'notes', { enabled: false });
       if (change === 'the user disconnects it') await api.call('DELETE', '/v1/connectors/notes');
@@ -704,6 +720,28 @@ describe.concurrent('signing in with OAuth', () => {
       expect(await session.results()).toEqual([refusal === null ? { status: 'ok', output: 'read_note ran' } : { status: 'error', output: expect.stringContaining(refusal) }]);
       expect(mock.calls).toEqual(refusal === null ? ['read_note'] : []);
     });
+  });
+
+  it.for(['asks again', 'is changed by the server'] as const)('sends a call that the user approved for its secret, even if the tool %s during a renewal', async (change, { expect }) => {
+    const { mock, api } = await startWithOAuth({ sessions: false, streams: true }, { DEMO: 'Secret/Zone' });
+    await signIn(api, 'notes');
+    await until('the stream to open', () => mock.isStreaming);
+    await patch(api, 'notes', { safe: { read_note: true } });
+    const session = await Session.create(api);
+    const waiting = await session.send(call('mcp__notes__read_note', { query: '{{secret:DEMO}}' }));
+    expect(waiting.approvals).toMatchObject([{ reason: 'uses the secret DEMO' }]);
+    let release = () => {};
+    mock.refreshGate = new Promise((resolve) => (release = resolve));
+    mock.expireAccessToken();
+    const running = session.approveAll();
+    await until('the renewal to start', () => mock.refreshes === 1);
+    if (change === 'asks again') await patch(api, 'notes', { safe: { read_note: false } });
+    else mock.reportChangedTools();
+    await sleep(100);
+    release();
+    await running;
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'read_note ran' }]);
+    expect(mock.calls).toEqual(['read_note']);
   });
 
   it('follows a redirect of the sign-in only to an address that it may use', async ({ expect }) => {
