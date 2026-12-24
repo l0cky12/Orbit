@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { exportConversation, exportWorkspace, loadedItems, type ExportFormat } from "../../core/export";
 import {
-  countMessages, previewImport, readImport, type ImportedConversation, type ImportedCopy, type ImportEntry, type ImportState,
+  countMessages, previewImport, readImport, type ImportedConversation, type ImportedCopy, type ImportState,
 } from "../../core/import";
+import type { World } from "../../core/types";
 import { saveFile } from "../../ui/actions";
-import { addCopies, readCopies, removeCopy, useCopies } from "../../ui/imports";
+import { addCopies, currentCopies, MAX_COPIES_MB, refreshCopies, removeCopy, useCopies } from "../../ui/imports";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { core, currentBot, useWorld } from "../../ui/session";
 import { conversationHtml, exportHtml } from "../conversation-html";
@@ -21,17 +22,19 @@ const FORMATS: readonly Choice<ExportFormat | "html">[] = [
 
 const STATES = {
   new: "New", current: "Already in Orbit", imported: "Already imported", repeated: "Twice in this file", empty: "No messages",
+  unloaded: "Not compared yet",
 } satisfies Record<ImportState, string>;
 
 const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 const day = (date: string) => new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
+const isLoaded = (world: World) => ({ id }: { readonly id: string }) => loadedItems(world, id) !== null;
+
 function SaveSection() {
   const world = useWorld((value) => value);
   const [chosen, setChosen] = useState(() => currentBot()?.id);
   const [format, setFormat] = useState<ExportFormat | "html">("html");
-  const missing = world.bots.filter(({ id }) => !loadedItems(world, id));
-  const ready = world.bots.length - missing.length;
+  const missing = world.bots.filter((bot) => !isLoaded(world)(bot));
   const bot = world.bots.find(({ id }) => id === chosen) ?? world.bots[0];
 
   const saveWorkspace = () => {
@@ -46,14 +49,14 @@ function SaveSection() {
 
   return (
     <Section title="Save">
-      <Row label="Every conversation" note={`${counted(ready, "conversation")} in one JSON file, without routine runs and shared files`}>
-        <button className="pill is-quiet" data-action="save-workspace" disabled={!ready} onClick={saveWorkspace}>
+      <Row label="Every conversation" note={`${counted(world.bots.length, "conversation")} in one JSON file, without routine runs and shared files`}>
+        <button className="pill is-quiet" data-action="save-workspace" disabled={missing.length > 0 || !bot} onClick={saveWorkspace}>
           Save backup
         </button>
       </Row>
       {missing.length > 0 && (
         <p className="backup-note" role="status">
-          Not in the backup, because it has not loaded: {missing.map(({ name }) => name).join(", ")}
+          A backup needs every conversation. Not loaded yet: {missing.map(({ name }) => name).join(", ")}
         </p>
       )}
       {bot && (
@@ -72,26 +75,35 @@ function SaveSection() {
   );
 }
 
-function Preview({ fileName, entries, onCancel, onImport }: {
+function Preview({ fileName, conversations, saving, onCancel, onImport }: {
   fileName: string;
-  entries: readonly ImportEntry[];
+  conversations: readonly ImportedConversation[];
+  saving: boolean;
   onCancel: () => void;
   onImport: () => void;
 }) {
+  const copies = useCopies();
+  const loaded = useWorld((world) => world.bots.filter(isLoaded(world)).length);
+  const entries = useMemo(() => previewImport(conversations, core.snapshot(), copies), [conversations, copies, loaded]);
+  const waiting = entries.filter(({ state }) => state === "unloaded").length;
   const fresh = entries.filter(({ state }) => state === "new").length;
+  const outcome = [
+    fresh > 0 && `${fresh} will be added.`,
+    waiting > 0 && `${waiting} cannot be compared until the current conversation has loaded.`,
+  ].filter(Boolean).join(" ") || "There is nothing new to add.";
   return (
     <div className="import-preview" role="group" aria-label={`Preview of ${fileName}`}>
       <p className="backup-note" role="status">
-        {fileName} has {counted(entries.length, "conversation")}. {fresh ? `${fresh} will be added.` : "There is nothing new to add."}
+        {fileName} has {counted(entries.length, "conversation")}. {outcome}
       </p>
       {entries.map(({ conversation: { bot, exportedAt }, messages, state }, i) => (
         <Fact key={i} label={bot.name} note={`${counted(messages, "message")}, exported ${day(exportedAt)}`} value={STATES[state]} />
       ))}
       <footer className="dialog-actions">
-        <button className="pill is-quiet" data-action="cancel-import" onClick={onCancel}>
+        <button className="pill is-quiet" data-action="cancel-import" disabled={saving} onClick={onCancel}>
           Cancel
         </button>
-        <button className="pill is-solid" data-action="confirm-import" disabled={!fresh} onClick={onImport}>
+        <button className="pill is-solid" data-action="confirm-import" disabled={saving || !fresh} onClick={onImport}>
           {fresh ? `Import ${counted(fresh, "conversation")}` : "Nothing to import"}
         </button>
       </footer>
@@ -99,25 +111,36 @@ function Preview({ fileName, entries, onCancel, onImport }: {
   );
 }
 
-type Chosen =
-  | { readonly fileName: string; readonly refused: string }
-  | { readonly fileName: string; readonly conversations: readonly ImportedConversation[]; readonly entries: readonly ImportEntry[] };
+const UNSAVED = {
+  full: `Imported copies can take up to ${MAX_COPIES_MB} MB together. Remove a copy to make room.`,
+  unsaved: "The copies could not be saved, so nothing was imported.",
+};
+
+interface Chosen {
+  readonly fileName: string;
+  readonly trouble?: string;
+  readonly conversations?: readonly ImportedConversation[];
+}
 
 function ImportSection() {
   const input = useRef<HTMLInputElement>(null);
+  const reading = useRef(0);
   const [chosen, setChosen] = useState<Chosen | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const choose = async (file: File) => {
-    const result = await readImport(file);
-    setChosen(
-      result.ok
-        ? { fileName: file.name, conversations: result.conversations, entries: previewImport(result.conversations, core.snapshot(), readCopies()) }
-        : { fileName: file.name, refused: result.reason },
-    );
+    const turn = ++reading.current;
+    setChosen(null);
+    const result = await readImport(file, MAX_COPIES_MB);
+    if (turn !== reading.current) return;
+    setChosen({ fileName: file.name, ...(result.ok ? { conversations: result.conversations } : { trouble: result.reason }) });
   };
-  const add = (fileName: string, conversations: readonly ImportedConversation[]) => {
-    const added = addCopies(conversations);
-    if (added === null) return setChosen({ fileName, refused: "The copies could not be saved, so nothing was imported." });
+  const add = async (file: Chosen, conversations: readonly ImportedConversation[]) => {
+    setSaving(true);
+    const result = await addCopies(conversations);
+    setSaving(false);
+    if (typeof result === "string") return setChosen({ ...file, trouble: UNSAVED[result] });
+    const { added } = result;
     setChosen(null);
     toast(added ? `Imported ${counted(added, "conversation")}` : "There was nothing new to import");
   };
@@ -126,7 +149,7 @@ function ImportSection() {
     <Section title="Import">
       <Row
         label="A JSON file from Orbit"
-        note="A backup or one conversation, up to 50 MB. It is kept as a read-only copy, and your current conversations do not change."
+        note={`A backup or one conversation, up to ${MAX_COPIES_MB} MB. It is kept as a read-only copy, and your current conversations do not change.`}
       >
         <input
           ref={input} type="file" accept=".json,application/json" hidden data-import-file
@@ -136,19 +159,19 @@ function ImportSection() {
             if (file) void choose(file);
           }}
         />
-        <button className="pill is-quiet" data-action="choose-import" onClick={() => input.current?.click()}>
+        <button className="pill is-quiet" data-action="choose-import" disabled={saving} onClick={() => input.current?.click()}>
           Choose file
         </button>
       </Row>
-      {chosen && "refused" in chosen && (
+      {chosen?.trouble && (
         <p className="backup-note is-trouble" role="alert">
-          {chosen.fileName} was not imported. {chosen.refused}
+          {chosen.fileName} was not imported. {chosen.trouble}
         </p>
       )}
-      {chosen && "entries" in chosen && (
+      {chosen?.conversations && (
         <Preview
-          fileName={chosen.fileName} entries={chosen.entries}
-          onCancel={() => setChosen(null)} onImport={() => add(chosen.fileName, chosen.conversations)}
+          fileName={chosen.fileName} conversations={chosen.conversations} saving={saving}
+          onCancel={() => setChosen(null)} onImport={() => void add(chosen, chosen.conversations ?? [])}
         />
       )}
     </Section>
@@ -156,7 +179,7 @@ function ImportSection() {
 }
 
 function viewCopy({ bot, items, exportedAt, importedAt }: ImportedCopy) {
-  const known = [...core.snapshot().bots, ...readCopies().map((copy) => copy.bot)];
+  const known = [...core.snapshot().bots, ...currentCopies().map((copy) => copy.bot)];
   const html = conversationHtml(items, bot.name, (id) => known.find((other) => other.id === id)?.name ?? "Another Bot");
   openDialog({
     className: "dialog-file",
@@ -181,7 +204,9 @@ const confirmRemove = ({ id, bot }: ImportedCopy) =>
     text: "Only this imported copy is removed. The Bot and its current conversation stay as they are.",
     confirm: "Remove",
     danger: true,
-    onSubmit: () => removeCopy(id),
+    onSubmit: async () => {
+      if (!(await removeCopy(id))) toast(`The copy of ${bot.name} could not be removed`);
+    },
   });
 
 function Copies() {
@@ -219,5 +244,5 @@ export function openBackup() {
       </div>
     ),
   });
-  readCopies();
+  void refreshCopies();
 }
