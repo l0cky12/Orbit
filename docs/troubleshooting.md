@@ -1,0 +1,171 @@
+# Troubleshooting Orbit on Linux
+
+Find your problem in this list:
+
+- [Bots cannot run commands on Ubuntu](#bots-cannot-run-commands-on-ubuntu)
+- [Orbit does not connect to agentd](#orbit-does-not-connect-to-agentd)
+- [Text looks soft on a scaled monitor](#text-looks-soft-on-a-scaled-monitor)
+- [The tray icon is missing](#the-tray-icon-is-missing)
+- [Quick Chat on Wayland](#quick-chat-on-wayland)
+- [The window is blank or flickers](#the-window-is-blank-or-flickers)
+
+## Read the log of agentd
+
+Most problems leave a line in the log of `agentd`. Where the log is depends on what started `agentd`:
+
+| Started by | Log |
+|---|---|
+| Orbit | `~/.local/share/io.github.l0cky12.Orbit/agentd.log`. Each start of `agentd` empties it. |
+| The systemd user service | `journalctl --user -u agentd` |
+| You, in a terminal | The output in that terminal |
+
+`agentd` removes the secrets that it knows from the log. Read the lines before you share them, because they can still contain private text, such as folder names.
+
+## Bots cannot run commands on Ubuntu
+
+### The symptom
+
+A Bot chats, reads files, and writes files, but says that it has no way to run a command. The log has a line like this:
+
+```json
+{"level":"error","message":"run_command is off, because bubblewrap (bwrap) cannot start","reason":"bwrap: setting up uid map: Permission denied"}
+```
+
+The reason can also be `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`.
+If the reason is `spawn bwrap ENOENT`, bubblewrap is not installed. Run `sudo apt install bubblewrap` and [restart agentd](#restart-agentd).
+
+### The cause
+
+`agentd` runs each command inside [bubblewrap](https://github.com/containers/bubblewrap), a program that is called `bwrap`. Bubblewrap builds its sandbox with an unprivileged user namespace, which is a Linux feature that needs no root access.
+
+Since version 24.04, Ubuntu restricts that feature with AppArmor. A program without an AppArmor profile can create the namespace, but it cannot use any capability inside it. The [Ubuntu 24.04 release notes](https://documentation.ubuntu.com/release-notes/24.04/) describe the change.
+`bwrap` then cannot set up the sandbox. `agentd` does not run commands without a sandbox, so it turns `run_command` off. Everything else still works.
+
+To check that this is the cause, run these commands:
+
+```sh
+cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+bwrap --unshare-user --ro-bind / / true
+```
+
+If the first command prints `1` and the second one prints an error, AppArmor blocks bubblewrap. If the first file does not exist or contains `0`, the cause is something else.
+
+### Fix it with the AppArmor profile for bubblewrap
+
+This is the better fix, because the restriction stays on for every other program. Ubuntu has a profile with the name `bwrap-userns-restrict`. It lets `bwrap` set up a sandbox, and gives no capabilities to the programs inside it.
+
+The profile applies to every program that uses `/usr/bin/bwrap`, which includes Flatpak. Ubuntu [advises](https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007) that only administrators who know AppArmor add it by hand, because a later update can bring its own copy.
+
+On Ubuntu 24.04, the profile is in the package `apparmor-profiles`, and it is not active:
+
+1. Install the package.
+
+	```sh
+	sudo apt install apparmor-profiles
+	```
+
+2. Copy the profile to the folder that AppArmor loads at startup.
+
+	```sh
+	sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+	```
+
+3. Load it now.
+
+	```sh
+	sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+	```
+
+4. Run the `bwrap` command from the check again. It prints nothing when it works.
+
+5. [Restart agentd](#restart-agentd).
+
+On Ubuntu 25.04 and 25.10, the package `apparmor` already contains the profile in `/etc/apparmor.d/`. If `bwrap` still fails there, load the profile again with step 3.
+
+To undo the fix on Ubuntu 24.04, run `sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict`, and delete that file.
+
+### Turn the restriction off instead
+
+Use this only if the profile does not work for you. It removes the protection for every program on the computer, and Ubuntu added that protection because kernel exploits often use this feature.
+
+To turn it off until the next restart of the computer, run this command:
+
+```sh
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+```
+
+To keep it off, put this line in `/etc/sysctl.d/60-apparmor-namespace.conf`, and restart the computer:
+
+```ini
+kernel.apparmor_restrict_unprivileged_userns=0
+```
+
+Do not run Orbit or `agentd` with `sudo` to get around the restriction. An MCP server would then run as root too.
+
+### Restart agentd
+
+`agentd` checks bubblewrap only when it starts.
+
+- If Orbit started `agentd`, choose **Quit Orbit** in the tray menu, and open Orbit again.
+- If the service started it, run `systemctl --user restart agentd`.
+
+A conversation that is already open gets `run_command` only after its next summary. To use commands at once, create a new Bot. [Design](design.md#memory-and-summaries) explains why.
+
+## Orbit does not connect to agentd
+
+Open the settings with **Ctrl+,** and look at **General**, **About this build**, **agentd**. The note under it is the reason.
+
+| Reason | What to do |
+|---|---|
+| "agentd is not running and was not found on this computer" | Install a package that contains `agentd`, or set `ORBIT_AGENTD` to its full path before you start Orbit. |
+| "Unrecognized key", or a line that names `config.json` | Correct `~/.agentd/config.json`. `agentd` does not start with an unknown key or with JSON that is not valid. |
+| A line that says that `secrets.json` or `token` "is readable by other users" | Run the `chmod 600` command from the message. |
+| Another reason | [Read the log of agentd](#read-the-log-of-agentd). |
+
+Orbit tries again by itself. It waits longer after each failure, up to one minute.
+
+## Text looks soft on a scaled monitor
+
+Orbit draws its window with GTK 3, which does not support the Wayland protocol for fractional scaling. At a scale such as 1.25 or 1.5, the compositor scales the finished picture, so text can look soft.
+
+Use a whole number as the scale of that monitor, such as 1 or 2. On Hyprland, **General** in the settings shows the scale of each monitor.
+
+Tiled windows and fractional scaling are not tested on a real Hyprland session yet.
+
+## The tray icon is missing
+
+Orbit shows its icon through the StatusNotifier interface, so your bar or desktop must support that interface. Orbit needs no appindicator library.
+
+- On Hyprland and other compositors without a panel, run a bar with a tray. In Waybar, add the `tray` module.
+- On GNOME, install an extension that adds AppIndicator support. GNOME has no tray of its own.
+- In the settings, check that **General**, **Show in system tray** is on. The note "No bar with a tray was found" means that nothing on the desktop shows tray icons.
+
+The tray changes what the close button does. With a tray, Orbit hides the window and keeps running. Without a tray, Orbit quits, and it stops the `agentd` that it started. Routines then stop too, unless [agentd runs as a service](install.md#choose-how-agentd-runs).
+
+The icon is tested in the Xfce panel. It is not tested in a Hyprland bar yet.
+
+## Quick Chat on Wayland
+
+**The shortcut does nothing.** Orbit asks the desktop portal for a global shortcut. Some desktops have no portal for shortcuts, and some refuse a program without an installed desktop file. The note under **General**, **Keyboard shortcut** has the reason. Bind a key to this command in the settings of your desktop instead:
+
+```sh
+orbit --quick-chat
+```
+
+**The window opens in the wrong place.** A Wayland program cannot choose the position of its window. On Hyprland, **General** in the settings has an example that you can copy. Orbit never changes your Hyprland configuration. With a `hyprland.lua` file, the example has the key and a window rule. With the older `hyprland.conf` syntax, it has only the key, so write a rule yourself that makes the window with the title `Orbit Quick Chat` floating and pinned.
+
+**A click on a notification does not bring Orbit to the front.** This is a known limit on Wayland. Open Orbit from the tray menu.
+
+On Hyprland, the main window has no title bar. That is intended.
+
+## The window is blank or flickers
+
+Some NVIDIA drivers have problems with the way that WebKitGTK shares graphics memory. Start Orbit with that turned off:
+
+```sh
+WEBKIT_DISABLE_DMABUF_RENDERER=1 orbit
+```
+
+## Report a problem
+
+If this page does not help, [open a bug report](https://github.com/l0cky12/grok-bot-clone/issues/new?template=bug_report.yml). Remove secrets, tokens, and API keys from everything that you attach. For a security problem, follow the [security policy](../SECURITY.md) instead.
