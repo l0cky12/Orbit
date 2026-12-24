@@ -397,7 +397,8 @@ async fn a_key_is_saved_replaced_and_deleted_without_being_shown() {
 #[tokio::test(flavor = "multi_thread")]
 async fn diagnostics_are_redacted_and_work_with_and_without_a_running_daemon() {
     let home = home();
-    let (agentd, log) = (home.path().join("agentd"), home.path().join("agentd.log"));
+    // The daemon keeps its place in agentd.log, so its next line could land inside one that is planted there.
+    let (agentd, log) = (home.path().join("agentd"), home.path().join("planted.log"));
     let mut shell = Shell::start(home.path(), Some(daemon()));
     shell.connected().await;
     shell.client.save_key("xai", FAKE_KEY).await.unwrap();
