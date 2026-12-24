@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { plainText } from "../../core/text";
+import { flushSync } from "react-dom";
 import type { Bot, World } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
-import { openFind, selectBot, toggleCompact } from "../../ui/actions";
+import { selectBot, toggleCompact } from "../../ui/actions";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { useWorld, view } from "../../ui/session";
 import { Avatar } from "../Avatar";
@@ -10,13 +10,16 @@ import { Icon } from "../Icon";
 import { openApps } from "./apps";
 import { openCreateBot } from "./bot-dialogs";
 import { openFile } from "./file";
+import { findMessages, jumpToMessage, snippet } from "./palette-jump";
 import { openSettings, settingsPages } from "./settings";
 import { openShortcuts } from "./shortcuts";
 
 interface Result {
   readonly key: string;
   readonly group: "Bots" | "Messages" | "Library" | "Commands" | "Settings";
+  readonly heading?: string;
   readonly label: string;
+  readonly parts?: readonly string[];
   readonly face: Bot | IconName;
   readonly note?: string;
   readonly trail?: string;
@@ -41,15 +44,6 @@ const COMMANDS: readonly Result[] = [
   })),
 ];
 
-const LEAD = 24;
-const SNIPPET = 90;
-
-function snippet(text: string, needle: string) {
-  const line = text.replace(/\s+/g, " ");
-  const at = Math.max(0, line.toLowerCase().indexOf(needle) - LEAD);
-  return (at ? "…" : "") + line.slice(at, at + SNIPPET);
-}
-
 function search(query: string, { bots, conversations, library }: Pick<World, "bots" | "conversations" | "library">): readonly Result[] {
   const typed = query.trim();
   const needle = typed.toLowerCase();
@@ -59,23 +53,21 @@ function search(query: string, { bots, conversations, library }: Pick<World, "bo
     .map((bot): Result => ({ key: `bot ${bot.id}`, group: "Bots", label: bot.name, note: bot.preview, face: bot, run: () => selectBot(bot.id) }));
   if (!needle) return [...people.slice(0, 6), ...COMMANDS.slice(0, 4)];
 
-  const messages = bots.flatMap((bot) => {
-    const conversation = conversations[bot.id];
-    if (conversation?.phase !== "ready") return [];
-    return conversation.items
-      .filter((item) => item.kind === "text" && hit(plainText(item)))
-      .map((item): Result => ({
-        key: `message ${bot.id} ${item.id}`,
-        group: "Messages",
-        label: snippet(plainText(item), needle),
-        note: bot.name,
-        face: bot,
-        run: () => {
-          selectBot(bot.id);
-          openFind(typed);
-        },
-      }));
-  });
+  const { shown, total } = findMessages(typed, { bots, conversations });
+  const messages = shown.map(({ bot, item, text }): Result => ({
+    key: `message ${bot.id} ${item.id}`,
+    group: "Messages",
+    ...(total > shown.length && { heading: `Messages · first ${shown.length} of ${total}` }),
+    label: text,
+    parts: snippet(text, typed),
+    note: bot.name,
+    face: bot,
+    run: () => {
+      /* The new chat scrolls to its end as it renders, so it must render before the jump. */
+      flushSync(() => selectBot(bot.id));
+      jumpToMessage(item.id);
+    },
+  }));
   const files = bots.flatMap((bot) =>
     (library[bot.id] ?? [])
       .filter((file) => hit(file.name))
@@ -84,10 +76,13 @@ function search(query: string, { bots, conversations, library }: Pick<World, "bo
       })),
   );
   const commands = COMMANDS.filter(({ trail = "", label }) => hit(`${trail} ${label}`));
-  return [...people, ...messages.slice(0, 5), ...files.slice(0, 5), ...commands];
+  return [...people, ...messages, ...files.slice(0, 5), ...commands];
 }
 
 const rowId = (index: number) => `palette-${index}`;
+
+const MATCH = { background: "rgba(250, 176, 48, 0.36)", color: "inherit" };
+const Marked = ({ parts }: { parts: readonly string[] }) => parts.map((part, i) => (i % 2 ? <mark style={MATCH} key={i}>{part}</mark> : part));
 
 interface PaletteRowProps {
   result: Result;
@@ -122,7 +117,7 @@ const PaletteRow = ({ result, index, marked, onMark, onRun }: PaletteRowProps) =
             <Icon name="chevronRight" size={13} />
           </em>
         )}
-        {result.label}
+        {result.parts ? <Marked parts={result.parts} /> : result.label}
       </b>
       {result.note && <small>{result.note}</small>}
     </span>
@@ -184,7 +179,7 @@ function Palette() {
       <div className="palette-list scrolls" id="palette-list" role="listbox">
         {results.map((result, index) => (
           <Fragment key={result.key}>
-            {result.group !== results[index - 1]?.group && <h3>{result.group}</h3>}
+            {result.group !== results[index - 1]?.group && <h3>{result.heading ?? result.group}</h3>}
             <PaletteRow result={result} index={index} marked={index === at} onMark={setMarked} onRun={run} />
           </Fragment>
         ))}
