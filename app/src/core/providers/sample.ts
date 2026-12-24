@@ -25,6 +25,8 @@ interface SampleProviders extends ProviderService {
   replace(overview: Overview): void;
 }
 
+const savesNoKey = () => Promise.reject(new Error("The browser preview saves no keys"));
+
 export function createSampleProviders(): SampleProviders {
   let overview = sampleOverview;
   const checks = new Map<Cli, number>();
@@ -77,5 +79,7 @@ export function createSampleProviders(): SampleProviders {
       if (login?.state !== "pending") throw new Error("There is no sign-in to cancel");
       return end(provider, login, { state: "cancelled", error: null });
     },
+    saveProviderKey: savesNoKey,
+    deleteProviderKey: savesNoKey,
   };
 }

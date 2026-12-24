@@ -14,7 +14,6 @@ const browser = {
     newWindow: "Separate windows arrive with the desktop build",
   },
   routines: {
-    canRun: true,
     note: "Nothing runs on a schedule in this demo. Run now plays a simulated run.",
   },
   usage: { title: "This month", messages: "Counted from the demo conversations", modelCalls: true },
@@ -30,7 +29,7 @@ const browser = {
 
 const desktop: typeof browser = {
   name: "Desktop build, milestone 3",
-  about: "Conversations run on agentd. Files, apps, routines and computers are still examples.",
+  about: "Conversations and routines run on agentd. Files, apps and computers are still examples.",
   simulated: false,
   voice: false,
   allowRules: false,
@@ -42,15 +41,14 @@ const desktop: typeof browser = {
     newWindow: "Separate windows are not available yet",
   },
   routines: {
-    canRun: false,
-    note: "Routines are saved in this window only. The desktop app can't run them yet.",
+    note: "agentd runs routines on their schedule while it is running. Write the time like \"Weekdays at 9:00 AM\" or \"Every 2 hours\".",
   },
   usage: { title: "All conversations", messages: "Counted from the conversations in this window", modelCalls: false },
   reset: {
     label: "Start over",
     note: "Empty every conversation and restore the first Bots",
     title: "Start over?",
-    text: "Every conversation is emptied, and your Bots and settings go back to how they first were. You can't undo this.",
+    text: "Every conversation is emptied, every routine you made here is deleted, and your Bots and settings go back to how they first were. You can't undo this.",
   },
   conversationId: (botId) => botId,
   requestId: (itemId) => itemId,

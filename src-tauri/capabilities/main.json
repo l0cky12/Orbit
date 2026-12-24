@@ -10,9 +10,15 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-cancel-login",
+    "allow-create-routine",
     "allow-decide",
+    "allow-decide-run",
+    "allow-delete-provider-key",
+    "allow-delete-routine",
     "allow-desktop-status",
     "allow-follow",
+    "allow-follow-routines",
+    "allow-follow-run",
     "allow-forget-bot",
     "allow-load-documents",
     "allow-login-status",
@@ -20,12 +26,16 @@
     "allow-provider-overview",
     "allow-remove-document",
     "allow-reset-conversations",
+    "allow-run-routine",
     "allow-save-document",
+    "allow-save-provider-key",
     "allow-send-message",
     "allow-show-quick-chat",
     "allow-start-login",
+    "allow-stop-run",
     "allow-stop-turn",
     "allow-submit-login-code",
-    "allow-sync-desktop"
+    "allow-sync-desktop",
+    "allow-update-routine"
   ]
 }

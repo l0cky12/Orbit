@@ -47,7 +47,25 @@ pub enum LoginMethod {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Overview {
     configured: Configured,
+    #[serde(default)]
+    api: Vec<ApiProvider>,
     cli: Vec<CliStatus>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ApiProvider {
+    provider: String,
+    key: Option<KeyStatus>,
+    problem: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KeyStatus {
+    name: String,
+    configured: bool,
+    source: Option<String>,
+    shadowed_by: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

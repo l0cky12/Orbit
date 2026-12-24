@@ -7,13 +7,14 @@ use tauri::{
 };
 
 use crate::{
-    Shell,
+    Followed, Shell,
     agentd::{ApiError, Decision, Link},
     desktop::{Action, Desktop},
-    follow::{Update, follow as follow_bot},
+    follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     hyprland::Report,
     notify::Notice,
-    providers::{Cli, Login, LoginMethod, Overview, Selection},
+    providers::{ApiProvider, Cli, Login, LoginMethod, Overview, Selection},
+    routines::{Listing, RoutineChange, Run},
     shortcut::Shortcut,
     windows::QUICK_CHAT,
 };
@@ -23,9 +24,15 @@ type Answer<T = ()> = Result<T, ApiError>;
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         cancel_login,
+        create_routine,
         decide,
+        decide_run,
+        delete_provider_key,
+        delete_routine,
         desktop_status,
         follow,
+        follow_routines,
+        follow_run,
         forget_bot,
         hide_quick_chat,
         load_documents,
@@ -36,13 +43,17 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         provider_overview,
         remove_document,
         reset_conversations,
+        run_routine,
         save_document,
+        save_provider_key,
         send_message,
         show_quick_chat,
         start_login,
+        stop_run,
         stop_turn,
         submit_login_code,
         sync_desktop,
+        update_routine,
     ]
 }
 
@@ -61,17 +72,72 @@ async fn remove_document(shell: State<'_, Shell>, key: String) -> Answer {
     Ok(shell.documents.remove(&key)?)
 }
 
+fn begin(window: &WebviewWindow, shell: &Shell, followed: Followed, work: impl Future<Output = ()> + Send + 'static) {
+    let task = async_runtime::spawn(work);
+    if let Some(earlier) = shell.follows.lock().unwrap().insert((window.label().to_owned(), followed), task) {
+        earlier.abort();
+    }
+}
+
+fn decision(allow: bool) -> Decision {
+    if allow { Decision::Approve } else { Decision::Deny }
+}
+
 #[tauri::command]
 async fn follow(window: WebviewWindow, shell: State<'_, Shell>, bot_id: String, updates: Channel<Update>) -> Answer {
     let client = shell.client.clone();
-    let bot = bot_id.clone();
-    let task = async_runtime::spawn(async move {
-        follow_bot(&client, &bot, |update| drop(updates.send(update))).await;
+    begin(&window, &shell, Followed::Bot(bot_id.clone()), async move {
+        follow_bot(&client, &bot_id, |update| drop(updates.send(update))).await;
     });
-    if let Some(earlier) = shell.follows.lock().unwrap().insert((window.label().to_owned(), bot_id), task) {
-        earlier.abort();
-    }
     Ok(())
+}
+
+#[tauri::command]
+async fn follow_routines(window: WebviewWindow, shell: State<'_, Shell>, updates: Channel<Listing>) -> Answer {
+    let client = shell.client.clone();
+    begin(&window, &shell, Followed::Routines, async move {
+        client.follow_routines(|listing| drop(updates.send(listing))).await;
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn follow_run(window: WebviewWindow, shell: State<'_, Shell>, session_id: String, updates: Channel<Update>) -> Answer {
+    let client = shell.client.clone();
+    begin(&window, &shell, Followed::Run(session_id.clone()), async move {
+        follow_one_run(&client, &session_id, |update| drop(updates.send(update))).await;
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn create_routine(shell: State<'_, Shell>, bot_id: String, routine: RoutineChange) -> Answer<String> {
+    shell.client.create_routine(&bot_id, &routine).await
+}
+
+#[tauri::command]
+async fn update_routine(shell: State<'_, Shell>, routine_id: String, change: RoutineChange) -> Answer {
+    shell.client.update_routine(&routine_id, &change).await
+}
+
+#[tauri::command]
+async fn delete_routine(shell: State<'_, Shell>, routine_id: String) -> Answer {
+    shell.client.delete_routine(&routine_id).await
+}
+
+#[tauri::command]
+async fn run_routine(shell: State<'_, Shell>, routine_id: String) -> Answer<Run> {
+    shell.client.run_routine(&routine_id).await
+}
+
+#[tauri::command]
+async fn stop_run(shell: State<'_, Shell>, session_id: String, turn_id: String) -> Answer {
+    shell.client.stop_run(&session_id, &turn_id).await
+}
+
+#[tauri::command]
+async fn decide_run(shell: State<'_, Shell>, session_id: String, call_id: String, allow: bool) -> Answer {
+    shell.client.decide_run(&session_id, &call_id, decision(allow)).await
 }
 
 #[tauri::command]
@@ -89,6 +155,16 @@ async fn send_message(
 #[tauri::command]
 async fn provider_overview(shell: State<'_, Shell>) -> Answer<Overview> {
     shell.client.providers().await
+}
+
+#[tauri::command]
+async fn save_provider_key(shell: State<'_, Shell>, provider: String, value: String) -> Answer<ApiProvider> {
+    shell.client.save_key(&provider, &value).await
+}
+
+#[tauri::command]
+async fn delete_provider_key(shell: State<'_, Shell>, provider: String) -> Answer<ApiProvider> {
+    shell.client.delete_key(&provider).await
 }
 
 #[tauri::command]
@@ -118,8 +194,7 @@ async fn stop_turn(shell: State<'_, Shell>, bot_id: String, turn_id: String) -> 
 
 #[tauri::command]
 async fn decide(shell: State<'_, Shell>, bot_id: String, call_id: String, allow: bool) -> Answer {
-    let decision = if allow { Decision::Approve } else { Decision::Deny };
-    shell.client.decide(&bot_id, &call_id, decision).await
+    shell.client.decide(&bot_id, &call_id, decision(allow)).await
 }
 
 #[tauri::command]

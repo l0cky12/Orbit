@@ -2,10 +2,11 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { troubleOf } from "../../native/bridge";
 import { brands, EFFORT_NAMES, type Brand, type BrandId } from "../../core/providers/catalog";
 import { waitingLogins } from "../../core/providers/store";
-import type { CliStatus, Login, Overview } from "../../core/providers/types";
+import type { ApiProvider, CliStatus, KeyStatus, Login, Overview } from "../../core/providers/types";
 import { copyText } from "../../ui/actions";
 import { providers, useProviders } from "../../ui/models";
 import { toast } from "../../ui/overlay-state";
+import { textIn } from "./form";
 import { BrandLogo } from "../models/BrandLogo";
 
 const POLL_MS = 1000;
@@ -151,11 +152,11 @@ const SETUPS: Readonly<Record<BrandId, KeySetup>> = {
   xai: { variable: "XAI_API_KEY", inSecretsFile: true },
 };
 
-function SetupSteps({ brand: { id, name } }: { brand: Brand }) {
+function SetupSteps({ brand: { id, name }, api }: Pick<KeyCardProps, "brand" | "api">) {
   const { variable, inSecretsFile, command, hasDefaultModel } = SETUPS[id];
   return (
     <div className="key-steps" id={`setup-${id}`}>
-      <p>Orbit can't save keys yet. On the computer that runs agentd:</p>
+      <p>{!api && "Orbit can't save keys yet. "}On the computer that runs agentd:</p>
       <ol>
         {variable ? (
           <li>
@@ -176,12 +177,74 @@ function SetupSteps({ brand: { id, name } }: { brand: Brand }) {
   );
 }
 
-function KeyCard({ brand, configured }: { brand: Brand; configured: Overview["configured"] }) {
+function sourceOf({ configured, source, shadowedBy }: KeyStatus) {
+  if (shadowedBy) return `${shadowedBy} in the environment of agentd wins over the key you saved. Remove the variable to use the saved key.`;
+  if (source === "environment") return "The key comes from the environment of agentd. It wins over a key you save here.";
+  return configured ? "The key is saved in secrets.json on the computer that runs agentd." : "No key is set.";
+}
+
+const keyTroubleOf = (error: unknown) => troubleOf(error).replace(/✖ (.+)\n\s*→ at value/g, "The key $1.");
+
+interface KeyFormProps {
+  brand: Brand;
+  status: KeyStatus;
+  problem: string | null;
+  used: boolean;
+}
+
+function KeyForm({ brand: { id, name }, status, problem, used }: KeyFormProps) {
+  const [busy, setBusy] = useState(false);
+  const [trouble, setTrouble] = useState<string | null>(null);
+  const saved = status.source === "secrets.json" || status.shadowedBy !== null;
+  const change = async (request: Promise<void>, done: string) => {
+    setBusy(true);
+    setTrouble(null);
+    await request.then(
+      () => toast(done),
+      (error: unknown) => setTrouble(keyTroubleOf(error)),
+    );
+    setBusy(false);
+  };
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = textIn(new FormData(event.currentTarget), "key").trim();
+    event.currentTarget.reset();
+    if (value) void change(providers.saveKey(id, value), `Saved the ${name} key`);
+  };
+  return (
+    <div className="key-steps" id={`setup-${id}`}>
+      <p>{sourceOf(status)}</p>
+      {status.configured && problem && <p>{problem}</p>}
+      <form className="login-code" onSubmit={onSubmit}>
+        <input type="password" name="key" aria-label={`${name} API key`} placeholder={saved ? "Paste a new key" : "Paste the key"} autoComplete="off" spellCheck={false} required />
+        <button className="pill is-solid" disabled={busy}>{saved ? "Replace key" : "Save key"}</button>
+        {saved && (
+          <button type="button" className="pill is-quiet" disabled={busy} onClick={() => void change(providers.deleteKey(id), `Deleted the ${name} key`)}>
+            Delete key
+          </button>
+        )}
+      </form>
+      {trouble && <p className="key-trouble" role="alert">{trouble}</p>}
+      {!used && <p>To make agentd use {name}, set <code>provider.kind</code> to <code>{id}</code> in <code>config.json</code> and restart it.</p>}
+    </div>
+  );
+}
+
+interface KeyCardProps {
+  brand: Brand;
+  configured: Overview["configured"];
+  api: ApiProvider | undefined;
+}
+
+function KeyCard({ brand, configured, api }: KeyCardProps) {
   const [open, setOpen] = useState(false);
   const { id, name } = brand;
   const used = configured.provider === id;
   const { model, effort } = configured;
   const usedModel = [model, effort && EFFORT_NAMES[effort]].filter(Boolean).join(" · ");
+  const key = api?.key;
+  const tone = used || key?.configured ? "good" : "quiet";
+  const status = used ? "In use" : !key ? "Not in use" : key.configured ? "Key set" : "No key";
   return (
     <li className="key-card" data-provider={id}>
       <BrandLogo provider={id} />
@@ -189,11 +252,11 @@ function KeyCard({ brand, configured }: { brand: Brand; configured: Overview["co
         <b>{name}</b>
         <small>{used ? usedModel : SETUPS[id].variable ? "API key" : "Local"}</small>
       </span>
-      <Chip tone={used ? "good" : "quiet"}>{used ? "In use" : "Not in use"}</Chip>
+      <Chip tone={tone}>{status}</Chip>
       <button className="pill is-quiet" aria-expanded={open} aria-controls={`setup-${id}`} aria-label={`Set up ${name}`} onClick={() => setOpen(!open)}>
         Set up
       </button>
-      {open && <SetupSteps brand={brand} />}
+      {open && (key ? <KeyForm brand={brand} status={key} problem={api.problem} used={used} /> : <SetupSteps brand={brand} api={api} />)}
     </li>
   );
 }
@@ -232,9 +295,15 @@ export function Providers() {
       {overview && (
         <section>
           <h3>API key providers</h3>
-          <p>agentd uses one of these at a time and doesn't report which keys are set.</p>
+          <p>
+            {overview.api?.length
+              ? "agentd uses one of these at a time. It keeps the keys you save here and never shows them again."
+              : "agentd uses one of these at a time and doesn't report which keys are set."}
+          </p>
           <ul className="key-grid">
-            {brands.map((brand) => <KeyCard brand={brand} configured={overview.configured} key={brand.id} />)}
+            {brands.map((brand) => (
+              <KeyCard brand={brand} configured={overview.configured} api={overview.api?.find(({ provider }) => provider === brand.id)} key={brand.id} />
+            ))}
           </ul>
         </section>
       )}

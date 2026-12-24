@@ -33,8 +33,23 @@ export interface CliStatus {
   readonly login: Login | null;
 }
 
+export interface KeyStatus {
+  readonly name: string;
+  readonly configured: boolean;
+  readonly source: "environment" | "secrets.json" | null;
+  readonly shadowedBy: string | null;
+}
+
+export interface ApiProvider {
+  readonly provider: string;
+  /** Null when agentd has no place to save a key for this provider. */
+  readonly key: KeyStatus | null;
+  readonly problem: string | null;
+}
+
 export interface Overview {
   readonly configured: { readonly provider: string; readonly model: string | null; readonly effort: Effort | null };
+  readonly api?: readonly ApiProvider[];
   readonly cli: readonly CliStatus[];
 }
 
@@ -55,4 +70,6 @@ export interface ProviderService {
   startLogin(provider: Cli, method: LoginMethod): Promise<Login | null>;
   submitLoginCode(provider: Cli, code: string): Promise<Login | null>;
   cancelLogin(provider: Cli): Promise<Login | null>;
+  saveProviderKey(provider: string, value: string): Promise<ApiProvider>;
+  deleteProviderKey(provider: string): Promise<ApiProvider>;
 }
