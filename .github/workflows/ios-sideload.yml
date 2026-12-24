@@ -90,6 +90,7 @@ jobs:
         working-directory: apps/mobile
     env:
       MAESTRO_CLI_NO_ANALYTICS: 1
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
       MAESTRO_VERSION: 2.14.0
       MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
     steps:
@@ -121,10 +122,11 @@ jobs:
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
       - name: Start a simulator with the app
         run: |
-          device=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key | [scan("[0-9]+") | tonumber])[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" ios/build/Build/Products/Release-iphonesimulator/Orbit.app
           sudo ifconfig lo0 alias 100.100.100.100
+          xcrun simctl launch "$device" dev.l0cky12.orbit
       - run: e2e/run.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

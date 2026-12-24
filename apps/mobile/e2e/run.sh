@@ -6,7 +6,17 @@ cd "$(dirname "$0")"
 root=$(cd ../../.. && pwd)
 export AGENTD_HOME
 AGENTD_HOME=$(mktemp -d)
-trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$AGENTD_HOME"' EXIT
+mkdir -p ../e2e-output
+finish() {
+	if [ $? -ne 0 ]; then
+		uptime
+		xcrun simctl io booted screenshot ../e2e-output/at-failure.png || true
+		cp ~/Library/Logs/DiagnosticReports/Orbit* ../e2e-output/ 2>/dev/null || true
+	fi
+	kill $(jobs -p) 2>/dev/null || true
+	rm -rf "$AGENTD_HOME"
+}
+trap finish EXIT
 
 echo '{"provider":{"kind":"fake"},"port":0}' > "$AGENTD_HOME/config.json"
 node "$root/dist/main.js" &
@@ -20,5 +30,4 @@ done
 token=$(cat "$AGENTD_HOME/token")
 curl -fsS -H "authorization: Bearer $token" "http://$address/v1/routines" -d '{"title":"Plan the day","prompt":"call write_file {\"path\":\"plan.md\",\"content\":\"buy tea\"}","schedule":{"kind":"interval","everySeconds":86400}}' > /dev/null
 
-mkdir -p ../e2e-output
 maestro test --test-output-dir ../e2e-output -e "ADDRESS=$address" -e "TOKEN=$token" smoke.yaml
