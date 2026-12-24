@@ -9,6 +9,7 @@ import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
+import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import type { MemoryStore } from './memory.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
@@ -21,6 +22,7 @@ const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() 
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
+const FinishLogin = z.strictObject({ callbackUrl: z.url({ protocol: /^https?$/ }).max(8_000) });
 const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
 const cronPattern = {
   expression: z.string().min(1),
@@ -47,7 +49,17 @@ class HttpError extends Error {
   }
 }
 
-export type ApiDeps = { engine: Engine; providers: Providers; log: EventLog; cron: CronScheduler; routines: Routines; memory: MemoryStore; token: string; logger: Logger };
+export type ApiDeps = {
+  engine: Engine;
+  providers: Providers;
+  log: EventLog;
+  cron: CronScheduler;
+  routines: Routines;
+  memory: MemoryStore;
+  connectors: Connectors;
+  token: string;
+  logger: Logger;
+};
 type Reply = { status: number; body: unknown };
 type Request = { params: Record<string, string>; url: URL; body: <T extends z.ZodType>(schema: T) => Promise<z.infer<T>> };
 type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
@@ -90,7 +102,9 @@ const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
   stopping: [503, 'agentd is stopping'],
 };
 
-function routes({ engine, providers, log, cron, routines, memory }: ApiDeps): Route[] {
+const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
+
+function routes({ engine, providers, log, cron, routines, memory, connectors }: ApiDeps): Route[] {
   const { logins } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -209,6 +223,20 @@ function routes({ engine, providers, log, cron, routines, memory }: ApiDeps): Ro
         return ok({ login });
       },
     ],
+    ['GET', '/v1/connectors', () => ok(connectors.overview())],
+    ['POST', '/v1/connectors', async (request) => ok({ connector: connectors.add(await request.body(AddConnector)) }, 201)],
+    ['PATCH', '/v1/connectors/:name', async (request) => ok({ connector: connectors.update(param(request, 'name'), await request.body(UpdateConnector)) })],
+    ['DELETE', '/v1/connectors/:name', (request) => removed(connectors.remove(param(request, 'name')), 'connector')],
+    ['POST', '/v1/connectors/:name/login', async (request) => ok({ connector: await connectors.startLogin(param(request, 'name')) }, 202)],
+    [
+      'POST',
+      '/v1/connectors/:name/login/code',
+      async (request) => {
+        const { callbackUrl } = await request.body(FinishLogin);
+        return ok({ connector: connectors.view(await connectors.finishLogin(new URL(callbackUrl).searchParams, param(request, 'name'))) });
+      },
+    ],
+    ['POST', '/v1/connectors/:name/login/cancel', (request) => ok({ connector: connectors.cancelLogin(param(request, 'name')) })],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
     [
       'POST',
@@ -280,9 +308,12 @@ async function streamEvents(log: EventLog, sessionId: string | null, after: numb
 
 const formatEvent = (event: AgentEvent) => `id: ${event.seq}\nevent: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`;
 
-function isAllowed(incoming: IncomingMessage, token: string): boolean {
+function isLocal(incoming: IncomingMessage): boolean {
   const port = incoming.socket.localPort;
-  if (incoming.headers.host !== `127.0.0.1:${port}` && incoming.headers.host !== `localhost:${port}`) return false;
+  return incoming.headers.host === `127.0.0.1:${port}` || incoming.headers.host === `localhost:${port}`;
+}
+
+function hasToken(incoming: IncomingMessage, token: string): boolean {
   const given = Buffer.from(incoming.headers.authorization ?? '');
   const wanted = Buffer.from(`Bearer ${token}`);
   return given.length === wanted.length && timingSafeEqual(given, wanted);
@@ -290,18 +321,34 @@ function isAllowed(incoming: IncomingMessage, token: string): boolean {
 
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
+  if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
   if (error instanceof InvalidSchedule) return new HttpError(400, error.message);
   if (error instanceof URIError) return new HttpError(400, 'the path is not valid');
   return null;
 }
 
+async function finishSignIn(connectors: Connectors, answer: URLSearchParams, response: ServerResponse): Promise<void> {
+  const [status, text] = await connectors.finishLogin(answer).then(
+    () => [200, 'You are signed in. You can close this page and go back to Orbit.'] as const,
+    () => [400, 'The sign-in did not work. Go back to Orbit to see why, then try again.'] as const,
+  );
+  response.writeHead(status, {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-security-policy': "default-src 'none'",
+    'referrer-policy': 'no-referrer',
+  });
+  response.end(`<!doctype html><title>Orbit</title><p>${text}</p>`);
+}
+
 export function createApi(deps: ApiDeps): Server {
   const table = routes(deps);
 
   async function handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
-    if (!isAllowed(incoming, deps.token)) throw new HttpError(401, 'send the token from the daemon home as a Bearer token');
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors, url.searchParams, response);
+    if (!isLocal(incoming) || !hasToken(incoming, deps.token)) throw new HttpError(401, 'send the token from the daemon home as a Bearer token');
     const streamed = url.pathname === '/v1/stream' ? {} : matchPath('/v1/sessions/:id/stream', url.pathname);
     if (streamed && incoming.method === 'GET') {
       const sessionId = streamed.id ?? null;
