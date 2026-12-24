@@ -31,7 +31,7 @@ function makeClockRig() {
   const provider = new FakeProvider();
   const tools = new ToolRegistry(
     builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, canRunCommands: false }),
-    new McpServers({ config, secrets, log: logger }),
+    new McpServers({ config, secrets, log: logger, wasApproved: () => false }),
   );
   const engine = new Engine({ log, tools, memory, secrets, providers: { resolve: () => provider }, limits: config, logger });
   onFileFinished(async () => {

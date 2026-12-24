@@ -7,7 +7,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | File | Contents |
 |---|---|
 | `config.json` | Your configuration. Optional. |
-| `secrets.json` | Your secrets, as an object of names and values. Optional. Must have mode `0600`. |
+| `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, cron jobs, routines, and the runs of both. |
@@ -71,6 +71,48 @@ The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, a
 A call that uses a secret always needs approval.
 If a value comes back in tool output, the daemon replaces it with `[redacted:NAME]`.
 
+## Connectors
+
+A connector is an MCP server that you add while the daemon runs. The servers in `mcpServers` keep working, and do not appear in the list of connectors.
+The daemon keeps connectors in `secrets.json`, under the key `mcp-connectors`. It writes the file itself, so stop the daemon before you edit it.
+A daemon from before this feature refuses a `secrets.json` that has this key.
+
+The body of `POST /v1/connectors` has one of two forms:
+
+- `{preset, values}`, with the ID of a preset and a value for each of its fields.
+- `{name, server}`, with a name of up to 40 letters, digits, and hyphens.
+
+A `server` has one of two types:
+
+| Type | Keys |
+|---|---|
+| `stdio` | `command`, `args`, `env`, `secretEnv` |
+| `http` | `url`, `auth` |
+
+Put keys in `secretEnv`, never in `args`. A reply shows `command` and `args` in full, and only the names in `env` and `secretEnv`. It never shows a value in either one.
+The `auth` of a remote server has one of three types:
+
+| Type | Keys | Use |
+|---|---|---|
+| `none` | | The server is open. |
+| `token` | `token`, `header` | The daemon sends the token in `Authorization` as a Bearer token. In any other `header`, it sends the token alone. |
+| `oauth` | `clientId`, `clientSecret`, `scope` | You sign in with the browser. Without a client ID, the daemon registers itself with the service. |
+
+A server with a token or a sign-in must use `https`, unless it runs on this computer. The daemon supports Streamable HTTP, not the older SSE transport.
+
+| Preset | Fields | Server |
+|---|---|---|
+| `github` | `token`, a personal access token | The server that GitHub hosts |
+| `google-workspace` | `service`, `clientId`, `clientSecret` | The server that Google hosts for `gmail`, `drive`, or `calendar` |
+
+Google needs an OAuth client that you make in the Google Cloud console. Add the `redirectUrl` from `GET /v1/connectors` to that client.
+Each Google app is its own connector, with its own sign-in.
+The redirect URL contains the port of the daemon, so keep `port` fixed if you use a client of your own.
+
+A connector has a `status` of `disabled`, `connecting`, `connected`, `needs_sign_in`, or `error`. Its `toolCount` is `null` unless it is connected.
+The daemon gives up on a remote server that does not connect and list its tools within 15 seconds. A local program has 30 seconds.
+It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a key or token of more than 8,000 characters.
+
 ## Tools
 
 | Tool | Access | Input |
@@ -80,7 +122,7 @@ If a value comes back in tool output, the daemon replaces it with `[redacted:NAM
 | `write_file` | needs approval | `path`, `content` |
 | `run_command` | needs approval | `program`, `args`, `cwd`, `env`, `timeoutMs` |
 | `remember` | needs approval | `fact`, up to 500 characters |
-| `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server |
+| `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server or connector |
 
 `run_command` starts one program without a shell, inside bubblewrap.
 The program sees only the workspace, the system programs in `/usr`, some read-only settings from `/etc`, and an empty `/tmp`. A program that keeps its settings elsewhere in `/etc`, such as Java on Debian, can fail.
@@ -110,7 +152,7 @@ A schedule is a cron expression with five fields, or six fields when the first o
 
 ## HTTP API
 
-The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`.
+The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /oauth/callback`.
 Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB.
 
 | Request | Body | Reply |
@@ -138,6 +180,14 @@ Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body 
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
 | `GET /v1/memories` | | `{memories}` |
 | `DELETE /v1/memories/:id` | | `{removed}` |
+| `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
+| `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
+| `PATCH /v1/connectors/:name` | `{enabled?, safe?}`. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. `enabled: true` changes nothing on a connector that is already on. | `{connector}` |
+| `DELETE /v1/connectors/:name` | | `{removed}` |
+| `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
+| `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |
+| `POST /v1/connectors/:name/login/cancel` | | `{connector}` |
+| `GET /oauth/callback` | | A page that says whether the sign-in worked |
 
 A session has a `status` of `idle`, `running`, or `waiting_approval`. A `decision` is `approve` or `deny`.
 
@@ -147,9 +197,10 @@ These errors have a specific meaning:
 |---|---|
 | 400 | The body, the schedule, or the path is not valid. |
 | 401 | The token is wrong, or the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port. |
-| 404 | There is no such endpoint, session, waiting call, job, routine, or memory. |
-| 409 | The session is still busy, the last run of the routine is still active, or the call was already decided the other way. |
+| 404 | There is no such endpoint, session, waiting call, job, routine, memory, connector, or preset. |
+| 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, or no sign-in is waiting. |
 | 413 | The body is too large. |
+| 502 | The sign-in of a connector could not start. |
 
 Send the same `turnId` again when you retry a message. The daemon starts the turn only once.
 

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { testConnectors } from "./connectors.mjs";
 import { load } from "./vite.mjs";
 
 const { addEvents, emptyChat } = await load("/src/native/events.ts");
 const { createNative, roster, withoutMessage } = await load("/src/native/core.ts");
+await testConnectors(load);
 
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
 const started = (seq, text, minute = 0) => ({ seq, at: at(minute), kind: "turn_started", turnId: `turn-${seq}`, text });

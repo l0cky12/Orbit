@@ -1,6 +1,8 @@
 use std::{
-    fs,
+    env, fs,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    process::Stdio,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -14,6 +16,8 @@ use orbit_desktop::{
 use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 use serde_json::{Value, json};
 use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
+    process::{Child, ChildStdout, Command},
     sync::{mpsc, watch},
     task::JoinHandle,
     time::{sleep, timeout},
@@ -151,6 +155,58 @@ fn home() -> tempfile::TempDir {
     fs::create_dir(home.path().join("agentd")).unwrap();
     fs::write(home.path().join("agentd/config.json"), r#"{"port":0,"provider":{"kind":"fake"}}"#).unwrap();
     home
+}
+
+const FAKE_TOKEN: &str = "fake-daemon-token-0123456789";
+const FAKE_KEY: &str = "fake-provider-key-0123456789";
+
+/// Answers every request like a healthy daemon and prints what it got, until its input closes.
+const SQUATTER: &str = r#"
+    use IO::Socket::INET; use IO::Select; $| = 1;
+    my $server = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => $ARGV[0], Listen => 9, ReuseAddr => 1) or die $@;
+    print $server->sockport, "\n";
+    my $ready = IO::Select->new($server, \*STDIN);
+    while (!grep { $_ == \*STDIN } (my @ready = $ready->can_read)) {
+        my $client = $server->accept; sysread $client, my $request, 65536; print $request;
+        print $client "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 2\r\n\r\n{}";
+    }
+"#;
+
+/// A fake daemon that another user of this computer runs.
+struct Squatter {
+    process: Child,
+    output: BufReader<ChildStdout>,
+    url: String,
+}
+
+impl Squatter {
+    /// `ORBIT_TEST_OTHER_USER` is the start of a command that runs a program as another user, with the network of this one.
+    async fn listen(port: u16) -> Option<Self> {
+        let as_other_user = env::var("ORBIT_TEST_OTHER_USER").unwrap_or_else(|_| "sudo -n -u nobody".to_owned());
+        let mut words = as_other_user.split_whitespace();
+        let mut command = Command::new(words.next().unwrap());
+        command.args(words).args(["perl", "-e", SQUATTER, &port.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut process = command.spawn().ok()?;
+        let mut output = BufReader::new(process.stdout.take().unwrap());
+        let mut port = String::new();
+        timeout(SOON, output.read_line(&mut port)).await.unwrap().unwrap();
+        if port.is_empty() {
+            assert!(env::var_os("CI").is_none(), "CI must be able to run a program as another user");
+            eprintln!("skipped: `{as_other_user}` cannot run a program as another user");
+            return None;
+        }
+        Some(Self { process, output, url: format!("http://127.0.0.1:{}", port.trim()) })
+    }
+
+    async fn requests(mut self) -> String {
+        assert!(answers(&self.url).await, "the fake daemon must still answer");
+        drop(self.process.stdin.take());
+        let mut requests = String::new();
+        timeout(SOON, self.output.read_to_string(&mut requests)).await.unwrap().unwrap();
+        self.process.wait().await.unwrap();
+        assert!(requests.contains("GET /v1/health"), "the fake daemon must record what it gets");
+        requests
+    }
 }
 
 async fn answers(url: &str) -> bool {
@@ -500,4 +556,41 @@ async fn a_supervisor_that_was_told_to_quit_starts_nothing() {
         supervise(home.path().join("agentd"), Some(missing), home.path().join("agentd.log"), link, quitting).await;
         assert!(matches!(*linked.borrow(), Link::Connecting));
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fake_daemon_on_the_old_port_never_gets_the_token() {
+    let Some(squatter) = Squatter::listen(0).await else { return };
+    let home = home();
+    let token = home.path().join("agentd/token");
+    fs::write(&token, FAKE_TOKEN).unwrap();
+    fs::set_permissions(&token, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(home.path().join("agentd/endpoint.json"), json!({ "url": squatter.url }).to_string()).unwrap();
+
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    assert_ne!(shell.connected().await, squatter.url);
+    shell.client.save_key("xai", FAKE_KEY).await.unwrap();
+    shell.quit().await;
+    let requests = squatter.requests().await;
+    assert!(!requests.contains(FAKE_TOKEN) && !requests.contains(FAKE_KEY), "{requests}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fake_daemon_that_takes_the_port_of_a_connected_one_gets_nothing() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    let url = shell.connected().await;
+    let (_link, not_yet_checked_again) = watch::channel(shell.link.borrow().clone());
+    let client = Client::new(not_yet_checked_again, Sessions::open(home.path().join("sessions.json")).unwrap());
+    client.providers().await.unwrap();
+    let token = fs::read_to_string(home.path().join("agentd/token")).unwrap();
+    shell.quit().await;
+    let Some(squatter) = Squatter::listen(url.rsplit(':').next().unwrap().parse().unwrap()).await else { return };
+
+    let key = client.save_key("xai", FAKE_KEY).await;
+    let stream = client.stream("session", 0).await;
+    let requests = squatter.requests().await;
+    assert!(!requests.contains(token.trim()) && !requests.contains(FAKE_KEY), "{requests}");
+    assert!(matches!(key, Err(ApiError::Unreachable(_))), "{key:?}");
+    assert!(matches!(stream, Err(ApiError::Unreachable(_))), "{stream:?}");
 }
