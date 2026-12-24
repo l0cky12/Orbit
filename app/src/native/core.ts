@@ -4,9 +4,9 @@ import { sample } from "../core/sample";
 import type { SavedWorld } from "../core/saved";
 import { firstLine } from "../core/text";
 import type { Bot, Conversation, Item, World } from "../core/types";
-import type { AgentRoutine, AgentdState, FollowUpdate, Listing, Shell } from "./bridge";
+import type { AgentdState, FollowUpdate, Listing, Shell } from "./bridge";
 import { addEvents, emptyChat, withQuote, type AgentEvent, type Chat } from "./events";
-import { changeOf, newRoutine, placeListing } from "./routines";
+import { changeOf, newRoutine, placeListing, withRoutines } from "./routines";
 
 export interface News {
   readonly kind: "reply" | "approval" | "failure";
@@ -210,15 +210,9 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
 
   function showListing() {
     if (!listing || mock.snapshot().phase !== "ready") return;
-    mock.replace(placeListing(mock.inspect(), listing));
+    const present = withRoutines(listing, ({ botId }) => botId === null || !deleted.has(botId));
+    mock.replace(placeListing(mock.inspect(), present));
     followAll();
-  }
-
-  function keepRoutines(keep: (routine: AgentRoutine) => boolean) {
-    if (!listing) return;
-    const routines = listing.routines.filter(keep);
-    const kept = new Set(routines.map(({ id }) => id));
-    listing = { routines, runs: listing.runs.filter(({ routineId }) => kept.has(routineId)) };
   }
 
   const runOf = (id: string) => listing?.runs.find(({ sessionId }) => sessionId === id);
@@ -246,7 +240,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         refused.clear();
         links.clear();
         deleted.clear();
-        keepRoutines((routine) => routine.botId === null);
+        listing = listing && withRoutines(listing, ({ botId }) => botId === null);
         mock.replace({ ...roster(), runs: [] });
         followAll();
         showListing();
@@ -315,8 +309,6 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     followRoutines() {
       const onListing = (next: Listing) => {
         listing = next;
-        /* agentd may have sent it before it heard of the deletion. */
-        keepRoutines(({ botId }) => botId === null || !deleted.has(botId));
         showListing();
       };
       shell.followRoutines(onListing).catch(onTrouble);
@@ -337,10 +329,10 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       links.delete(botId);
       deleted.add(botId);
       mock.deleteBot(botId);
-      keepRoutines((routine) => routine.botId !== botId);
       showListing();
       shell.forgetBot(botId).catch((error: unknown) => {
         deleted.delete(botId);
+        showListing();
         onTrouble(error);
       });
     },

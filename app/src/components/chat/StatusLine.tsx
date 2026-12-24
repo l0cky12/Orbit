@@ -33,13 +33,7 @@ export function StatusLine({ bot }: { bot: Bot }) {
           <Avatar bot={bot} size="22px" state={face} key={bot.id} />
         </span>
       )}
-      {reading ? (
-        <>
-          <span className="status-label">Reading aloud, simulated without sound</span>
-          <button className="mini" data-action="read-pause" onClick={toggleReading}>{reading.paused ? "Resume" : "Pause"}</button>
-          <button className="mini" data-action="read-stop" onClick={stopReading}>Stop</button>
-        </>
-      ) : shown && (
+      {shown && (
         <>
           <span className="status-label shimmer">{shown.status.label}</span>
           <button
@@ -51,6 +45,13 @@ export function StatusLine({ bot }: { bot: Bot }) {
           >
             <Icon name="stop" size={12} />
           </button>
+        </>
+      )}
+      {reading && (
+        <>
+          <span className="status-label">Reading aloud, simulated without sound</span>
+          <button className="mini" data-action="read-pause" onClick={toggleReading}>{reading.paused ? "Resume" : "Pause"}</button>
+          <button className="mini" data-action="read-stop" aria-label="Stop reading" onClick={stopReading}>Stop</button>
         </>
       )}
     </div>

@@ -47,7 +47,7 @@ function Row({ bot, entry }: { bot: Bot; entry: Entry }) {
       return;
     }
     view.set({ drawer: null });
-    jumpToMessage(entry.id);
+    jumpToMessage(entry.id)?.focus({ preventScroll: true });
   };
   return (
     <li>

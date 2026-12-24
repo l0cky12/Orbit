@@ -237,6 +237,28 @@ check("Stop in the chat ends the turn first and the routine run after it, and th
   const top = await t.evaluate(`[...document.querySelectorAll(".log-entry")].slice(0, 4).map((el) => el.querySelector("small").innerText)`);
   equal(top, ["Stopped", "Stopped", "2s", "Stopped"], "the newest entries in the log");
 });
+check("Stop in the chat still ends the turn while a message is read aloud", async (t) => {
+  await t.select_bot("pip");
+  await t.send("run the tests");
+  await t.click('.msg[data-kind="text"]', "right");
+  await t.pick("Read aloud");
+  await t.see("#status", "Reading aloud");
+  const size = `(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(document.getElementById("status"))`;
+  equal(await t.evaluate(size), true, "the status line fits");
+  await t.act("stop");
+  await t.gone('[data-action="stop"]');
+  await t.see("#status", "Reading aloud");
+  await t.act("read-stop");
+}, { width: 800 });
+check("an entry of the log in the drawer moves focus to its message", async (t) => {
+  await t.select_bot("sprocket");
+  await t.act("toggle-details");
+  await t.see(".log-entry", "Waiting for your approval");
+  await t.evaluate(`document.querySelector('.log-entry[data-entry="approval"]').focus()`);
+  await t.key("Enter");
+  await t.until(`document.getElementById("details").inert`);
+  equal(await t.evaluate(`document.activeElement.dataset.kind`), "approval", "what has focus");
+}, { width: 800 });
 check("Stop in the chat withdraws a request that waits, and the log opens the run that was clicked", async (t) => {
   await t.select_bot("sprocket");
   await t.see("#status", "Waiting for your approval");
