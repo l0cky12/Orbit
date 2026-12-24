@@ -81,6 +81,16 @@ button.panel-card:active { transform: scale(0.985); }
 .routine + .routine { border-top: 1px solid var(--card-border); }
 .routine > .icon { color: var(--text-soft); }
 .routine-text { flex: 1; min-width: 0; line-height: 18px; }
+.log-entry { display: flex; gap: 11px; width: 100%; padding: 10px var(--details-card-pad) 10px 14px; text-align: start; }
+.log-entry:hover { background: var(--option-hover); }
+.log-card { overflow: clip; }
+.log-card button:focus-visible { outline-offset: -2px; }
+.log-entry > .icon { margin-top: 1px; color: var(--text-soft); }
+.log-entry > span { flex: 1; min-width: 0; }
+.log-entry small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log { list-style: none; }
+.log > li + li { border-top: 1px solid var(--card-border); }
+.log-none { margin: 0 12px; color: var(--text-faint); font-size: var(--label-size); line-height: 17px; }
 .task { padding: 11px var(--details-card-pad) 12px; }
 .task + .task { border-top: 1px solid var(--card-border); }
 .task > div:first-child { display: flex; gap: 10px; justify-content: space-between; }

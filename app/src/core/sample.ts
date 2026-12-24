@@ -1,5 +1,5 @@
 import type {
-  App, Bot, Color, EventItem, Item, LibraryItem, NewItem, Scene, Sender, Suggestion, TextItem, TimeItem,
+  App, Bot, Color, EventItem, Item, LibraryItem, NewItem, RoutineRun, Scene, Sender, Suggestion, TextItem, TimeItem,
 } from "./types";
 
 const text = (from: Sender, md: string, extra?: Pick<TextItem, "author" | "reaction" | "replyTo">): Omit<TextItem, "id"> =>
@@ -245,13 +245,99 @@ const apps: readonly App[] = [
 ];
 export const account = { name: "Sam Okafor", initials: "SO", plan: "Local profile" } as const;
 
+const WEEKDAYS = [1, 2, 3, 4, 5];
+const EVERY_DAY = [0, ...WEEKDAYS, 6];
+
+function lastTime(before: number, hour: number, days: readonly number[] = EVERY_DAY): number {
+  const time = new Date(before);
+  do time.setDate(time.getDate() - 1);
+  while (!days.includes(time.getDay()));
+  return time.setHours(hour, 0, 0, 0);
+}
+
+interface PastRun extends RoutineRun {
+  readonly items: readonly NewItem[];
+}
+
+function pastRuns(now: number): readonly PastRun[] {
+  const friday = lastTime(now, 16, [5]);
+  const night = lastTime(now, 2);
+  const wrapUp = { app: "Mail", icon: "mail", kind: "approval", title: "Send the wrap-up to the team?", rule: "Send mail" } as const;
+  return [
+    {
+      id: "run-wrap-up-1", routineId: "r2", startedAt: lastTime(friday, 16, [5]), outcome: "completed",
+      items: [
+        { kind: "tool", title: "Read the week's notes", app: "page", state: "done", took: "9s", steps: [{ label: "Opened 7 pages", done: true }] },
+        { ...wrapUp, state: "denied" },
+        text("bot", "Understood. I kept the wrap-up as a page and sent nothing."),
+      ],
+    },
+    {
+      id: "run-wrap-up-2", routineId: "r2", startedAt: friday, outcome: "completed",
+      items: [
+        { kind: "tool", title: "Read the week's notes", app: "page", state: "done", took: "7s", steps: [{ label: "Opened 5 pages", done: true }] },
+        { ...wrapUp, state: "allowed" },
+        { kind: "tool", title: "Sent the wrap-up", app: "mail", state: "done", took: "2s", steps: [{ label: "Sent to 6 people", done: true }] },
+        text("bot", "The wrap-up went out to the team."),
+      ],
+    },
+    {
+      id: "run-digest", routineId: "r3", startedAt: lastTime(now, 8, WEEKDAYS), outcome: "completed",
+      items: [
+        { kind: "tool", title: "Read 12 news pages", app: "globe", state: "done", took: "31s", steps: [{ label: "Kept 2 stories about home batteries", done: true }] },
+        text("bot", "Two stories today. Both are about cheaper cells, and neither changes the comparison."),
+      ],
+    },
+    {
+      id: "run-dependencies-1", routineId: "r4", startedAt: lastTime(night, 2), outcome: "completed",
+      items: [
+        { kind: "tool", title: "Checked 48 packages", app: "terminal", state: "done", took: "22s", steps: [{ label: "Found 1 update", done: true }] },
+        { kind: "approval", app: "Repo", icon: "terminal", state: "denied", title: "Allow Sprocket to update a package?", rule: "Package updates in tidepool" },
+        text("bot", "Understood. The package stays on its current version."),
+      ],
+    },
+    {
+      id: "run-dependencies-2", routineId: "r4", startedAt: night, outcome: "stopped",
+      items: [
+        { kind: "tool", title: "Checking 48 packages", app: "terminal", state: "done", took: "Stopped", steps: [{ label: "Read the lockfile", done: true }, { label: "Look for updates" }] },
+        { kind: "note", label: "Stopped" },
+      ],
+    },
+    {
+      id: "run-frost", routineId: "r5", startedAt: lastTime(now, 18), outcome: "completed",
+      items: [
+        { kind: "tool", title: "Read the forecast", app: "globe", state: "done", took: "3s", steps: [{ label: "Frost on Thursday", done: true }] },
+        text("bot", "Frost on Thursday. Bring the basil inside."),
+      ],
+    },
+  ];
+}
+
+const timed = (items: readonly NewItem[], at: number | undefined): readonly NewItem[] =>
+  items.map((item) => ((item.kind === "tool" || item.kind === "approval") && at !== undefined ? { ...item, at } : item));
+
 export const sample = () => {
+  const now = Date.now();
+  const today = Math.min(now, new Date(now).setHours(9, 12, 0, 0));
+  const chatTimes: Readonly<Record<string, number>> = { sprocket: today, quill: lastTime(now, 17) };
   let serial = 0;
   const numbered = (items: readonly NewItem[]): readonly Item[] => items.map((item) => ({ ...item, id: `m${serial++}` }));
   return {
     bots,
-    conversations: Object.fromEntries(Object.entries(conversations).map(([id, items]) => [id, numbered(items)])),
+    conversations: Object.fromEntries(Object.entries(conversations).map(([id, items]) => [id, numbered(timed(items, chatTimes[id]))])),
     library,
     apps,
   };
 };
+
+export function sampleWithRuns() {
+  const chats = sample();
+  const runs = pastRuns(Date.now());
+  const inRuns = runs.map(({ id, startedAt, items }) =>
+    [id, timed(items, startedAt).map((item, index): Item => ({ ...item, id: `${id}-${index}` }))] as const);
+  return {
+    ...chats,
+    conversations: { ...chats.conversations, ...Object.fromEntries(inRuns) },
+    runs: runs.map(({ items: _, ...run }) => run),
+  };
+}

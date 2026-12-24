@@ -215,8 +215,25 @@ check("deleting a routine during a run removes the run and what it saved", async
   await t.until(`Orbit.current().routines.length === 1`);
   await reload(t);
   const { bots, runs, conversations } = JSON.parse(await stored(t, "orbit")).value.world;
-  equal(runs, [], "runs");
-  equal(Object.keys(conversations).sort(), bots.map(({ id }) => id).sort(), "conversations");
+  equal(runs.filter(({ routineId }) => !bots.some(({ routines }) => routines.some(({ id }) => id === routineId))), [], "runs");
+  equal(Object.keys(conversations).sort(), [...bots, ...runs].map(({ id }) => id).sort(), "conversations");
+});
+check("Stop in the chat ends the turn first and the routine run after it, and the log shows both", async (t) => {
+  await openRoutine(t);
+  await t.act("run-routine");
+  await untilOutcome(t, "waiting_approval");
+  await t.select_bot("pip");
+  await t.send("run the tests");
+  await t.see(".log-entry", "Running");
+  const click = (detail) => `document.querySelector('[data-action="stop"]').dispatchEvent(new MouseEvent("click", { bubbles: true, detail: ${detail} }))`;
+  await t.evaluate(click(1));
+  await t.until(`document.querySelector('[data-action="stop"]')?.ariaLabel !== "Stop"`);
+  await t.evaluate(click(2));
+  await t.see("#status", "is waiting for your approval");
+  await t.act("stop");
+  await t.gone('[data-action="stop"]');
+  const top = await t.evaluate(`[...document.querySelectorAll(".log-entry")].slice(0, 4).map((el) => el.querySelector("small").innerText)`);
+  equal(top, ["Stopped", "Stopped", "2s", "Stopped"], "the newest entries in the log");
 });
 check("data saved before routines had runs still opens", async (t) => {
   await rename(t, "Marla");
