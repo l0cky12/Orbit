@@ -1,0 +1,19 @@
+{
+  "name": "orbit-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Isolated Playwright smoke tests and accessibility audit for the Orbit browser preview",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "test:smoke": "playwright test smoke.spec.ts",
+    "test:a11y": "playwright test a11y.spec.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@playwright/test": "^1.57.0"
+  }
+}

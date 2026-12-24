@@ -17,7 +17,9 @@
     "test": "vitest run",
     "lint": "eslint . --max-warnings 0 --suppressions-location scripts/lint/suppressions.json && knip --treat-config-hints-as-errors",
     "lint:rules": "node --test scripts/lint/*.test.mjs",
-    "verify:live": "node scripts/verify-live.mjs"
+    "verify:live": "node scripts/verify-live.mjs",
+    "test:e2e": "npm --prefix e2e test",
+    "test:e2e:install": "npm --prefix e2e ci && npm --prefix e2e exec playwright install chromium"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
