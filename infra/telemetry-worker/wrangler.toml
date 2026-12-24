@@ -1,0 +1,28 @@
+name = "orbit-telemetry-worker"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+send_metrics = false
+
+# Nothing is reachable until you add a route. See README.md.
+workers_dev = false
+preview_urls = false
+
+[[analytics_engine_datasets]]
+binding = "REPORTS"
+dataset = "orbit_telemetry"
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "7302"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+# Invocation logs record details of each request, so they must stay off.
+[observability]
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
