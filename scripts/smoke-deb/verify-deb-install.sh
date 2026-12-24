@@ -76,7 +76,8 @@ check_metadata() {
   fi
 
   # Each line is: mode, owner, size, date, time, path, and for links the target.
-  paths=$(dpkg-deb --contents "$deb" | sed -E -e '/^l/s/ -> .*//' -e '/^h/s/ link to .*//' -e 's/^([^ ]+ +){5}//' -e 's/^\.?\/?/\//')
+  # The checks below know a folder by its last slash, which packages built by Tauri leave out.
+  paths=$(dpkg-deb --contents "$deb" | sed -E -e '/^d/s/\/*$/\//' -e '/^l/s/ -> .*//' -e '/^h/s/ link to .*//' -e 's/^([^ ]+ +){5}//' -e 's/^\.?\/?/\//')
   note "files: $(grep -vc '/$' <<<"$paths" || true)"
   for file in /usr/bin/orbit /usr/bin/agentd; do
     if ships "$file"; then pass "contains $file"; else fail "does not contain $file"; fi
