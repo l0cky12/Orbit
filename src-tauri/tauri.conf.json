@@ -23,6 +23,7 @@
       },
       "capabilities": [
         "main",
+        "point-and-chat",
         "quick-chat"
       ],
       "dangerousDisableAssetCspModification": [

@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{
     AppHandle, Manager, State, WebviewWindow, Wry, async_runtime,
-    ipc::{Channel, Invoke},
+    ipc::{Channel, Invoke, Response},
 };
 
 use crate::{
@@ -13,6 +14,7 @@ use crate::{
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     hyprland::Report,
     notify::Notice,
+    point_and_chat::{self, Question, Region},
     providers::{ApiProvider, Cli, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
     shortcut::Shortcut,
@@ -23,13 +25,18 @@ type Answer<T = ()> = Result<T, ApiError>;
 
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        ask_about_screen,
         cancel_login,
+        capture_again,
+        captured_picture,
+        captured_region,
         create_routine,
         decide,
         decide_run,
         delete_provider_key,
         delete_routine,
         desktop_status,
+        dismiss_point_and_chat,
         follow,
         follow_routines,
         follow_run,
@@ -47,6 +54,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_document,
         save_provider_key,
         send_message,
+        show_point_and_chat,
         show_quick_chat,
         start_login,
         stop_run,
@@ -242,6 +250,40 @@ async fn show_quick_chat(shell: State<'_, Shell>, bot_id: String) -> Answer {
 #[tauri::command]
 async fn hide_quick_chat(window: WebviewWindow) -> Answer {
     let _ = window.hide();
+    Ok(())
+}
+
+#[tauri::command]
+async fn captured_region(shell: State<'_, Shell>) -> Answer<Option<Region>> {
+    shell.point_and_chat.region()
+}
+
+#[tauri::command]
+async fn captured_picture(shell: State<'_, Shell>) -> Answer<Response> {
+    shell.point_and_chat.take_picture().map(Response::new)
+}
+
+#[tauri::command]
+async fn ask_about_screen(shell: State<'_, Shell>, question: Question) -> Answer<Value> {
+    shell.point_and_chat.ask(&shell.client, &question).await
+}
+
+/// The window opens hidden and calls this when its picture is ready.
+#[tauri::command]
+async fn show_point_and_chat(window: WebviewWindow) -> Answer {
+    let _ = window.show().and_then(|()| window.set_focus());
+    Ok(())
+}
+
+#[tauri::command]
+async fn capture_again(app: AppHandle) -> Answer {
+    async_runtime::spawn(point_and_chat::capture_again(app));
+    Ok(())
+}
+
+#[tauri::command]
+async fn dismiss_point_and_chat(window: WebviewWindow) -> Answer {
+    let _ = window.destroy();
     Ok(())
 }
 

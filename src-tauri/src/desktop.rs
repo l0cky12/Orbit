@@ -30,6 +30,7 @@ pub struct Desktop {
 pub enum Action {
     ToggleQuickChat,
     QuickChat(String),
+    TogglePointAndChat,
     Main(Option<String>),
     Quit,
 }
