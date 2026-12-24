@@ -65,12 +65,90 @@ appId: dev.l0cky12.orbit
 - tapOn: 'Memory'
 - extendedWaitUntil: { visible: 'Nothing saved yet', timeout: 10000 }
 - takeScreenshot: 5-memory
+
+- tapOn: 'Skills'
+- extendedWaitUntil: { visible: 'Weekly report.*', timeout: 10000 }
+- assertVisible: 'Meeting notes.*'
+- takeScreenshot: 6-skills
+# Only the instructions of one skill have this word.
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: skill-search }
+      - eraseText
+      - inputText: lunch
+      - assertVisible: { id: skill-search, text: 'lunch' }
+- pressKey: Enter
+- extendedWaitUntil: { visible: 'Weekly report.*', timeout: 10000 }
+- assertNotVisible: 'Meeting notes.*'
+- takeScreenshot: 7-skill-search
+- tapOn: 'Weekly report.*'
+- extendedWaitUntil: { visible: 'List what shipped.', timeout: 10000 }
+- takeScreenshot: 8-skill
+- scrollUntilVisible: { element: { text: 'Show raw text' }, centerElement: true }
+- tapOn: 'Show raw text'
+- extendedWaitUntil: { visible: '(?s).*## Steps.*', timeout: 10000 }
+- takeScreenshot: 9-skill-raw
+- scrollUntilVisible: { element: { text: 'Edit skill' }, direction: UP }
+- tapOn: 'Edit skill'
+- extendedWaitUntil: { visible: { id: skill-instructions }, timeout: 10000 }
+- takeScreenshot: 10-skill-editor
+- tapOn: 'Close'
+- tapOn: 'Back'
+- tapOn: { id: skill-search }
+- eraseText
+- pressKey: Enter
+
+- tapOn: 'New skill'
+- tapOn: { id: skill-instructions }
+- inputText: Boil water
+- scrollUntilVisible: { element: { id: skill-description }, direction: UP }
+- tapOn: { id: skill-description }
+- inputText: For guests
+# The name comes last, because Enter closes the keyboard only in a field with one line.
+- scrollUntilVisible: { element: { id: skill-name }, direction: UP }
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: skill-name }
+      - eraseText
+      - inputText: Make tea
+      - assertVisible: { id: skill-folder, text: 'make-tea' }
+- pressKey: Enter
+- scrollUntilVisible: { element: { text: 'Save skill' } }
+- tapOn: 'Save skill'
+- extendedWaitUntil: { visible: 'skills/make-tea/SKILL.md', timeout: 10000 }
+- assertVisible: 'For guests'
+- assertVisible: 'Boil water'
+- tapOn: 'Edit skill'
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: skill-name }
+      - eraseText
+      - inputText: Make coffee
+      - assertVisible: { id: skill-name, text: 'Make coffee' }
+- pressKey: Enter
+- scrollUntilVisible: { element: { text: 'Save skill' } }
+- tapOn: 'Save skill'
+- extendedWaitUntil: { notVisible: 'Save skill', timeout: 10000 }
+- assertVisible: 'Make coffee'
+- tapOn: 'Back'
+- tapOn: 'Make coffee.*'
+- scrollUntilVisible: { element: { text: 'Delete skill' } }
+- tapOn: 'Delete skill'
+- extendedWaitUntil: { visible: 'Delete Make coffee\?', timeout: 10000 }
+- takeScreenshot: 11-skill-delete
+- tapOn: 'Delete'
+- extendedWaitUntil: { visible: 'Release check.*', timeout: 10000 }
+- extendedWaitUntil: { notVisible: 'Make coffee.*', timeout: 10000 }
+
 - tapOn: 'Settings'
 - extendedWaitUntil: { visible: 'Connected', timeout: 10000 }
-- takeScreenshot: 6-settings
+- takeScreenshot: 12-settings
 
 - stopApp
 - launchApp
 - extendedWaitUntil: { visible: 'hello', timeout: 30000 }
-- takeScreenshot: 7-restored
+- takeScreenshot: 13-restored
 - assertTrue: ${!output.askedToSave}

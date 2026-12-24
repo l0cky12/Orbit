@@ -57,6 +57,12 @@ const savedCopy: SavedCopy = {
 const newsListeners = new Set<(news: News) => void>();
 export const onNews = (listener: (news: News) => void) => newsListeners.add(listener);
 
+const turnListeners = new Set<() => void>();
+export function onTurnEnded(listener: () => void) {
+  turnListeners.add(listener);
+  return () => void turnListeners.delete(listener);
+}
+
 export const native = isNative
   ? createNative({
       shell,
@@ -82,6 +88,7 @@ export const native = isNative
       },
       onTrouble: (error) => toast(troubleOf(error)),
       onNews: (news) => newsListeners.forEach((listener) => listener(news)),
+      onTurnEnded: () => turnListeners.forEach((listener) => listener()),
     })
   : null;
 

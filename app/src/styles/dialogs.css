@@ -70,6 +70,13 @@
 .file-head { padding: 13px 60px 12px 22px; border-bottom: 1px solid var(--dialog-border); }
 .file-head b { display: block; overflow: hidden; font-weight: var(--weight-medium); text-overflow: ellipsis; white-space: nowrap; }
 .file-head small { color: var(--text-faint); font-size: var(--small-size); }
+.file-head.has-action { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.file-head.has-action > div { min-width: 0; }
+.file-head.has-action small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-head .pill { flex: none; gap: 7px; }
+.file-text { width: 100%; max-height: calc(100vh - 220px); overflow: auto; font-family: var(--font-mono); font-size: var(--small-size); line-height: var(--small-line); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.file-image { max-width: 100%; max-height: calc(100vh - 170px); border-radius: 12px; }
+.file-note { color: var(--text-soft); text-align: center; }
 .file-view { display: grid; place-items: center; padding: 24px; }
 .file-view > svg { display: block; width: 100%; height: auto; max-height: calc(100vh - 170px); border-radius: 12px; }
 .paper { width: min(420px, 100%); padding: 40px 38px 30px; border-radius: 6px; background: #fdfdfc; box-shadow: var(--shadow-menu); color: #6b6b6b; }

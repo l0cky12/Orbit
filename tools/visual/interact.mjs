@@ -42,6 +42,94 @@ check("right-click on a message opens reply, copy and read aloud", async (t) => 
   await t.key("Escape");
   await t.until(`Orbit.state.replyTo === null`);
 });
+const said = (from) => `Orbit.messages().filter((m) => m.kind === "text" && m.from === "${from}")`;
+const IDLE = `Orbit.messages().at(-1).from === "bot" && !Orbit.statusOf(Orbit.state.selected)`;
+const menuItem = (label) => `[...document.querySelectorAll('.menu [role="menuitem"]')].find((el) => el.innerText.trim() === "${label}")`;
+async function askAndWait(t, text) {
+  await t.send(text);
+  await t.until(`${said("user")}.at(-1)?.md === ${JSON.stringify(text)}`);
+  await t.until(IDLE, 6000);
+}
+async function menuOf(t, id) {
+  await t.click(`.msg[data-id="${id}"] .bubble`, "right");
+  await t.see(".menu", "Copy as Markdown");
+}
+const sentAgain = (id, text) => `${said("user")}.at(-1).id !== "${id}" && ${said("user")}.at(-1).md === ${JSON.stringify(text)}`;
+const lastId = (t, from) => t.evaluate(`${said(from)}.at(-1).id`);
+check("Copy as Markdown copies the source of a message, and Copy its plain text", async (t) => {
+  await t.evaluate(`globalThis.copied = []; navigator.clipboard.writeText = async (text) => { copied.push(text); }`);
+  await askAndWait(t, "Plan **two** `stops`");
+  for (const [label, toast] of [["Copy as Markdown", "Copied as Markdown"], ["Copy", "Copied message"]]) {
+    await menuOf(t, await lastId(t, "user"));
+    await t.mark(menuItem(label));
+    await t.see(".toast", toast);
+  }
+  await t.until(`copied.join() === "Plan **two** \`stops\`,Plan two stops"`);
+});
+check("Send again adds the same message at the end and keeps the draft and the pending reply", async (t) => {
+  await askAndWait(t, "Plan **two** stops");
+  await t.click("#composer-input");
+  await t.type("Not sent yet");
+  await t.evaluate(`Orbit.set({ replyTo: Orbit.messages().at(-1).id })`);
+  await t.evaluate(`globalThis.before = { replyTo: Orbit.state.replyTo, items: Orbit.messages() }`);
+  const id = await lastId(t, "user");
+  await menuOf(t, id);
+  await t.pick("Send again");
+  await t.until(sentAgain(id, "Plan **two** stops"));
+  await t.until(`before.items.every((item, i) => JSON.stringify(item) === JSON.stringify(Orbit.messages()[i]))`);
+  await t.until(`document.getElementById("composer-input").value === "Not sent yet" && Orbit.state.replyTo === before.replyTo`);
+});
+check("Ask again sends the last question as a new message, and only the last reply offers it", async (t) => {
+  await askAndWait(t, "Which train?");
+  const earlier = await lastId(t, "bot");
+  await askAndWait(t, "Which hotel?");
+  const question = await lastId(t, "user");
+  await menuOf(t, earlier);
+  await t.until(`!${menuItem("Ask again")} && !${menuItem("Send again")}`);
+  await t.key("Escape");
+  await t.gone(".menu");
+  await menuOf(t, await lastId(t, "bot"));
+  await t.pick("Ask again");
+  await t.until(sentAgain(question, "Which hotel?"));
+  await t.until(IDLE, 6000);
+});
+check("Send again waits for the turn to end", async (t) => {
+  await t.send("Hello there");
+  await t.see(".status", "Thinking");
+  await menuOf(t, await lastId(t, "user"));
+  await t.until(`${menuItem("Send again")}.disabled`);
+});
+check("Send again waits for an approval", async (t) => {
+  await t.send("Order the supplies");
+  await t.until(`Orbit.messages().at(-1).kind === "approval" && !Orbit.statusOf(Orbit.state.selected)`, 6000);
+  await menuOf(t, await lastId(t, "user"));
+  await t.until(`${menuItem("Send again")}.disabled`);
+});
+check("an open menu does not ask an old question again after a newer reply", async (t) => {
+  await askAndWait(t, "Which train?");
+  await menuOf(t, await lastId(t, "bot"));
+  await t.until(`!${menuItem("Ask again")}.disabled`);
+  await t.evaluate(`Orbit.data.conversations = { ...Orbit.data.conversations, [Orbit.state.selected]: [
+    ...Orbit.messages(),
+    { id: "newer-question", kind: "text", from: "user", md: "Which hotel?" },
+    { id: "newer-reply", kind: "text", from: "bot", md: "Near the harbour." },
+  ] }`);
+  await t.pick("Ask again");
+  await t.gone(".menu");
+  await t.until(`Orbit.messages().at(-1).id === "newer-reply"`);
+});
+check("the keyboard reaches Send again in the message menu", async (t) => {
+  await askAndWait(t, "Hello there");
+  const id = await lastId(t, "user");
+  await menuOf(t, id);
+  await t.key("s");
+  await t.until(`document.activeElement === ${menuItem("Send again")}`);
+  await t.key("ArrowUp");
+  await t.until(`document.activeElement === ${menuItem("Copy as Markdown")}`);
+  await t.key("ArrowDown");
+  await t.key("Enter");
+  await t.until(sentAgain(id, "Hello there"));
+});
 check("a reaction is added to a message", async (t) => {
   await t.click('.msg[data-kind="text"]', "right");
   const id = await t.evaluate(`document.querySelector('.msg[data-kind="text"]').dataset.id`);

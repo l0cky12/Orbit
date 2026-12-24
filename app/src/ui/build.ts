@@ -41,7 +41,7 @@ const desktop: typeof browser = {
     newWindow: "Separate windows are not available yet",
   },
   routines: {
-    note: "agentd runs routines on their schedule while it is running. Write the time like \"Weekdays at 9:00 AM\" or \"Every 2 hours\".",
+    note: "agentd runs routines on their schedule while it is running.",
   },
   usage: { title: "All conversations", messages: "Counted from the conversations in this window", modelCalls: false },
   reset: {

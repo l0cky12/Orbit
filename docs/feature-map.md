@@ -82,6 +82,16 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Disconnect | `DELETE /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and deletes its secrets when the user disconnects it"` |
 | Keys and tokens stay private | `secrets.json` | `npx vitest run test/connectors.test.ts -t "keeps every key and token out of responses, events and logs, and in a file that only the owner can read"` |
 
+### Workspace files
+
+| Feature | Reached through | Check |
+|---|---|---|
+| List the files in the workspace | `GET /v1/library` | `npx vitest run test/library.test.ts -t "lists the files in every folder with their type, size and time, newest first"`, `npx vitest run test/library.test.ts -t "leaves out links, hidden files and installed packages"`, `npx vitest run test/library.test.ts -t "stops at its limits and says so"` |
+| Preview text or an image | `GET /v1/library/preview` | `npx vitest run test/library.test.ts -t "previews text and images"`, `npx vitest run test/library.test.ts -t "bounds a preview and says why there is none"` |
+| Read a whole file | `GET /v1/library/content` | `npx vitest run test/library.test.ts -t "sends the whole content of a file that is too large to preview"`, `npx vitest run test/library.test.ts -t "fails the transfer of a file that is cut short, and leaves out what is added meanwhile"` |
+| Delete a file | `DELETE /v1/library` | `npx vitest run test/library.test.ts -t "deletes one file and nothing else"`, `npx vitest run test/library.test.ts -t "does not delete what is not a regular file"` |
+| No route reaches outside the workspace | `/v1/library` | `npx vitest run test/library.test.ts -t "refuses every path that leaves the workspace, goes through a link or is a folder"`, `npx vitest run test/library.test.ts -t "never lists a file from outside while a folder is swapped for a link"` |
+
 ### Memories
 
 | Feature | Reached through | Check |
@@ -169,6 +179,9 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 In a browser the app shows simulated replies and does not talk to the daemon.
 Only the Connectors page does, and only when the address has the `agentd` option. The approved prototype is not listed, because the app replaced it.
 
+The Playwright suite in `e2e/` has one spec for each area of the app it checks in the browser.
+Run it with `npm run test:e2e:install && npm run test:e2e`.
+
 ### Conversation
 
 | Feature | Reached through | Check |
@@ -192,6 +205,8 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | Edit and send a mail draft | Draft card | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a draft can be edited and sent"` |
 | Images in a reply | Conversation | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "images arrive after their placeholders"` |
 | Reply to or copy a message | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "right-click on a message opens reply, copy and read aloud"` |
+| Copy a message as Markdown | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Copy as Markdown copies the source of a message"` |
+| Send a message again, or ask for a new reply | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Send again" "Ask again"` |
 | React to a message | Message menu | `node tools/visual/saving.mjs "a reaction survives a reload, and so does taking it back"` |
 | Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
@@ -221,6 +236,7 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | Group Bots in sections | Sidebar | `node tools/visual/saving.mjs "a new section and its Bots survive a reload"` |
 | Collapse and expand the sidebar | Sidebar button, Ctrl B, Cmd B | `node tools/visual/saving.mjs "collapses and expands the sidebar" "a collapsed sidebar stays collapsed after a reload, and an expanded one expanded" "the rail of a small window opens over the chat and leaves the saved choice alone" "the drawer of a narrow window opens and closes with every toggle and gives focus back" "focus moves to the toggle when the control that has it leaves the sidebar" "the sidebar toggle works beside open Bot details"` |
 | Find a Bot or a settings page | Ctrl K | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the palette filters, moves with arrows and opens a Bot" "the palette opens a settings page"` |
+| Find a skill or a routine | Ctrl K | `node tools/visual/saving.mjs "the palette finds a skill and shows it in Settings" "the palette finds a routine with its Bot and opens it" "skills that load late join the palette and leave the marked row alone"` |
 
 ### Details pane
 
@@ -228,8 +244,10 @@ Only the Connectors page does, and only when the address has the `agentd` option
 |---|---|---|
 | Open and close the pane | Header button, Ctrl Alt B | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the details pane closes and opens from the header"` |
 | Filter, search and clear the Library | Library tab | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the library filters by type, searches and clears"` |
+| Search, preview, save and delete workspace files | Library tab in the desktop app | `node tools/visual/saving.mjs "the desktop Library lists, previews, saves and deletes workspace files" "the desktop Library shows the files that a turn left behind"` |
 | Remove and reorder Library items | Library tab | `node tools/visual/saving.mjs "an item removed from the Library stays removed" "the order of the Library survives a reload"` |
 | Add, edit and switch off routines | Routines tab | `node tools/visual/saving.mjs "routines that are added, edited and switched off survive a reload"` |
+| Choose when a routine runs, and see its next runs | New or edit routine | `node tools/visual/saving.mjs "the schedule builder shows the next runs, and a routine opens on its own schedule"` |
 | List, create, edit, pause and delete routines | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "deleting a routine during a run removes the run and what it saved"` |
 | Run a routine now, and allow or deny what it asks | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a routine run that waits for approval still waits after a reload, and can be allowed"` |
 | Stop a routine run | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a reload in the middle of a routine run stops it"` |

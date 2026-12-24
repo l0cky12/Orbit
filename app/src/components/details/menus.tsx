@@ -1,3 +1,4 @@
+import type { WorkspaceItem } from "../../core/library/types";
 import { languages, voices } from "../../core/sample";
 import type { Bot, LibraryItem, Voice } from "../../core/types";
 import { copyText } from "../../ui/actions";
@@ -6,6 +7,7 @@ import { core, useWorld, view } from "../../ui/session";
 import { SORT, type Sort } from "../../ui/state";
 import { Avatar, cssVars } from "../Avatar";
 import { openFile } from "../dialogs/file";
+import { askDelete, openWorkspaceFile, saveToDownloads } from "../dialogs/workspace-file";
 import { FILTERS } from "./filters";
 
 export function openSortMenu(anchor: Anchor) {
@@ -41,6 +43,20 @@ export function openLibraryItemMenu(anchor: Anchor, botId: string, item: Library
       { label: "Remove", icon: "trash", danger: true, run: () => core.removeLibraryItem({ botId, name: item.name }) },
     ],
     { side: "end", width: 170 },
+  );
+}
+
+export function openWorkspaceItemMenu(anchor: Anchor, item: WorkspaceItem) {
+  openMenu(
+    anchor,
+    [
+      { label: "Open", icon: "expand", run: () => openWorkspaceFile(item) },
+      { label: "Save to Downloads", icon: "download", run: () => void saveToDownloads(item) },
+      { label: "Copy path", icon: "copy", run: () => copyText(item.path, "Copied path") },
+      "-",
+      { label: "Delete", icon: "trash", danger: true, run: () => askDelete(item) },
+    ],
+    { side: "end", width: 200 },
   );
 }
 
