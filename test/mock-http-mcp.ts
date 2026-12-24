@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer, type IncomingMessage } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { onFileFinished } from './helpers.js';
 
@@ -56,6 +56,7 @@ export class MockHttpMcp {
   callStatus = 200;
   callGate: Promise<void> = Promise.resolve();
   unanswered = 0;
+  streams = false;
   readonly calls: string[] = [];
   readonly issued: string[] = [];
   readonly authorizeRequests: URL[] = [];
@@ -63,11 +64,12 @@ export class MockHttpMcp {
   registrations = 0;
   url = '';
   #session = secret('session');
+  #stream: ServerResponse | null = null;
   #accessToken = '';
   #refreshToken = '';
   readonly #grants = new Map<string, { challenge: string; redirect: string }>();
 
-  static async start(setup: Partial<Pick<MockHttpMcp, 'wanted' | 'client' | 'tokenLifetime' | 'tools' | 'givesRefreshTokens' | 'describesSignIn' | 'tokenEcho' | 'tokenPadding' | 'endless' | 'structuredContent' | 'sessions' | 'silentOn'>> = {}): Promise<MockHttpMcp> {
+  static async start(setup: Partial<Pick<MockHttpMcp, 'wanted' | 'client' | 'tokenLifetime' | 'tools' | 'givesRefreshTokens' | 'describesSignIn' | 'tokenEcho' | 'tokenPadding' | 'endless' | 'structuredContent' | 'sessions' | 'silentOn' | 'streams'>> = {}): Promise<MockHttpMcp> {
     const mock = Object.assign(new MockHttpMcp(), setup);
     const server = createServer((incoming, response) => {
       if (mock.down) return void incoming.socket.destroy();
@@ -78,6 +80,10 @@ export class MockHttpMcp {
         }
         const { status, headers = {}, body, text = body === undefined ? undefined : JSON.stringify(body) } = answer;
         response.writeHead(status, { 'content-type': 'application/json', ...headers });
+        if (headers['content-type'] === 'text/event-stream') {
+          mock.#stream = response;
+          return response.flushHeaders();
+        }
         response.end(text);
       });
     });
@@ -97,6 +103,14 @@ export class MockHttpMcp {
 
   expireAccessToken(): void {
     this.#accessToken = secret('access');
+  }
+
+  get isStreaming(): boolean {
+    return this.#stream !== null;
+  }
+
+  reportChangedTools(): void {
+    this.#stream?.write(`data: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })}\n\n`);
   }
 
   async #answer(incoming: IncomingMessage): Promise<Answer | null> {
@@ -194,11 +208,12 @@ export class MockHttpMcp {
       const metadata = new URL(this.resourcePath, this.url).href;
       return { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${metadata}"${incoming.method === 'GET' && this.getRefusal === 'no scope' ? '' : ', scope="notes"'}` }, body: { error: 'not signed in' } };
     }
+    if (incoming.method === 'GET' && this.streams) return { status: 200, headers: { 'content-type': 'text/event-stream' } };
     if (incoming.method !== 'POST') return { status: 405 };
     const request = JSON.parse(text) as RpcRequest;
     if (request.method === this.silentOn) return null;
     const reply = (result: unknown): Answer => ({ status: 200, headers: this.sessions ? { 'mcp-session-id': this.#session } : {}, body: { jsonrpc: '2.0', id: request.id, result } });
-    if (request.method === 'initialize') return reply({ protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'mock-http', version: '1.0.0' } });
+    if (request.method === 'initialize') return reply({ protocolVersion: '2025-06-18', capabilities: { tools: { listChanged: true } }, serverInfo: { name: 'mock-http', version: '1.0.0' } });
     if (this.sessions && incoming.headers['mcp-session-id'] !== this.#session) return { status: 404, body: { error: 'there is no such session' } };
     if (request.id === undefined) return { status: 202 };
     if (request.method === 'tools/list') {

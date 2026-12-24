@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Readable } from 'node:stream';
 import { runInNewContext } from 'node:vm';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -22,6 +23,8 @@ const MAX_TOOL_LIST_BYTES = 4 * 1024 * 1024;
 const RESULT_CHECK_MS = 5_000;
 const STDERR_QUIET_MS = 200;
 const NO_LONGER_SAFE = 'Not run: this tool now needs approval. Call it again to ask for it.';
+const TOOLS_CHANGED = 'Not run: the server changed its tools before this call was sent. Call it again.';
+const CALL_ENDED = 'the call ended before it was sent';
 const Arguments = z.record(z.string(), z.unknown());
 const CallResult = z.object({
   content: z.array(z.looseObject({ type: z.string(), text: z.string().optional() })).default([]),
@@ -31,7 +34,7 @@ const CallResult = z.object({
 
 type OutputSchema = Record<string, unknown>;
 type Listing = { specs: ToolSpec[]; listed: ListedTool[]; outputSchemas: Map<string, OutputSchema> };
-type Connection = { client: Client; listing: Promise<Listing> | null; users: number };
+type Connection = { client: Client; listing: Promise<Listing> | null; toolChanges: number; users: number };
 
 export type ListedTool = { name: string; description: string; readOnly: boolean };
 
@@ -45,6 +48,9 @@ export type McpServer = {
 };
 
 type Entry = { name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection> };
+
+const lastCheck = new AsyncLocalStorage<() => void>();
+export const checkBeforeSend = (): void => lastCheck.getStore()?.();
 
 function mismatchOf(result: unknown, { $async: _, ...schema }: OutputSchema): string | null {
   const ajv = new Ajv2020({ strict: false, validateSchema: false, allErrors: true, logger: false });
@@ -145,9 +151,14 @@ export class McpServers {
         const work = async (connection: Connection): Promise<ToolOutput> => {
           if (!isSafe && connection.client.transport?.sessionId !== undefined) connection.listing = null;
           const { outputSchemas } = await beforeDeadline(entry.server.connectTimeoutMs, entry.closing.signal, (ready) => this.#currentListing(entry, connection, ready));
-          if (isSafe && !entry.server.isSafe(toolName)) return { status: 'error', output: NO_LONGER_SAFE };
+          const { toolChanges } = connection;
+          const check = () => {
+            if (isSafe && !entry.server.isSafe(toolName)) throw new Error(NO_LONGER_SAFE);
+            if (isSafe && connection.toolChanges !== toolChanges) throw new Error(TOOLS_CHANGED);
+          };
+          check();
           sent = true;
-          return this.#call(entry, connection.client, toolName, outputSchemas.get(toolName), Arguments.parse(input), signal);
+          return this.#call(entry, connection.client, toolName, outputSchemas.get(toolName), Arguments.parse(input), signal, check);
         };
         return this.#withConnection(entry, work, () => isSafe || !sent);
       },
@@ -184,12 +195,16 @@ export class McpServers {
     };
   }
 
-  async #call(entry: Entry, client: Client, tool: string, outputSchema: OutputSchema | undefined, input: z.infer<typeof Arguments>, signal: AbortSignal): Promise<ToolOutput> {
-    const reply = CallResult.parse(
-      await withOwnSignal(signal, (own) =>
-        client.callTool({ name: tool, arguments: input }, undefined, { signal: own, timeout: entry.server.timeoutMs }),
-      ),
+  async #call(entry: Entry, client: Client, tool: string, outputSchema: OutputSchema | undefined, input: z.infer<typeof Arguments>, signal: AbortSignal, check: () => void): Promise<ToolOutput> {
+    let ended = false;
+    const checkCall = () => {
+      if (ended || signal.aborted) throw new Error(CALL_ENDED);
+      check();
+    };
+    const answer = lastCheck.run(checkCall, () =>
+      withOwnSignal(signal, (own) => client.callTool({ name: tool, arguments: input }, undefined, { signal: own, timeout: entry.server.timeoutMs })),
     );
+    const reply = CallResult.parse(await answer.finally(() => (ended = true)));
     if (reply.isError) return { status: 'error', output: this.#render(reply) };
     const mismatch = outputSchema ? this.#mismatch(entry.name, tool, outputSchema, reply.structuredContent) : null;
     if (mismatch !== null) return { status: 'error', output: this.#render(reply, `The tool ran, but its result does not match its output schema: ${mismatch}\n`) };
@@ -302,9 +317,10 @@ export class McpServers {
     const transport = server.open();
     if (transport instanceof StdioClientTransport && transport.stderr) this.#logStderr(name, transport.stderr as Readable);
     const client = new Client({ name: 'agentd', version: '0.1.0' });
-    const connection: Connection = { client, listing: null, users: 0 };
+    const connection: Connection = { client, listing: null, toolChanges: 0, users: 0 };
     client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
       connection.listing = null;
+      connection.toolChanges++;
     });
     try {
       await beforeDeadline(server.connectTimeoutMs, closing.signal, () => client.connect(transport, { timeout: server.connectTimeoutMs }));

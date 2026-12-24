@@ -3,11 +3,11 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { OAUTH_ERRORS } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { isJSONRPCRequest, type JSONRPCMessage, type RequestId } from '@modelcontextprotocol/sdk/types.js';
+import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import { errorMessage, type Logger } from '../logger.js';
-import type { ListedTool, McpServers } from '../mcp.js';
+import { checkBeforeSend, type ListedTool, type McpServers } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
 import { guarded } from './fetch.js';
@@ -25,7 +25,6 @@ const MAX_SAVE_WAIT_MS = 3_000;
 const MAX_ERROR_LENGTH = 500;
 const LOGIN_EXPIRED = 'the sign-in took too long; start it again';
 const LOGIN_REPLACED = 'this sign-in was replaced or cancelled';
-const CANCELLED = 'the request was cancelled before it was sent';
 const CHANGED = 'the connector changed during this request; try again';
 
 export const AddConnector = z.union([
@@ -71,9 +70,9 @@ async function post(send: FetchLike, url: string | URL, init: RequestInit): Prom
   throw new Error(`the server moved to ${origin}${pathname}; add it again with that address`);
 }
 
-function requestIdOf(init?: RequestInit): RequestId | null {
-  const message = typeof init?.body === 'string' ? (JSON.parse(init.body) as JSONRPCMessage) : null;
-  return message && isJSONRPCRequest(message) ? message.id : null;
+async function request(input: string | URL, init?: RequestInit): Promise<Response> {
+  if (typeof init?.body === 'string' && isJSONRPCRequest(JSON.parse(init.body))) checkBeforeSend();
+  return guarded(await fetch(input, init));
 }
 
 const signInOf = (name: string) => `${name} sign-in`;
@@ -315,34 +314,23 @@ export class Connectors {
   }
 
   #openHttp(name: string, { url, auth }: HttpServer, live: Live): Transport {
-    const cancelled = new Set<unknown>();
-    const request: FetchLike = async (input, init) => {
-      if (cancelled.has(requestIdOf(init))) throw new Error(CANCELLED);
-      return guarded(await fetch(input, init));
-    };
     const send: FetchLike = async (input, init) => {
-      if (auth.type === 'oauth') return this.#sendSignedIn(name, live, request, input, init);
+      if (auth.type === 'oauth') return this.#sendSignedIn(name, live, input, init);
       const response = await request(input, auth.type === 'token' ? withHeader(init, auth.header, headerValue(auth)) : init);
       if (response.status !== 401) return response;
       if (auth.type === 'none') throw new Error('the server needs a sign-in, so add it again with a token or OAuth');
       throw new SignInNeeded('the server refused the token; replace it');
     };
-    const transport = new StreamableHTTPClientTransport(new URL(url), {
+    return new StreamableHTTPClientTransport(new URL(url), {
       fetch: (input, init) =>
         (init?.method === 'POST' ? post(send, input, init) : send(input, init)).catch((error: unknown) => {
           if (error instanceof SignInNeeded) this.#fail(live, error);
           throw error;
         }),
-    });
-    const sendMessage = transport.send.bind(transport);
-    transport.send = (message, options) => {
-      if ('method' in message && message.method === 'notifications/cancelled') cancelled.add(message.params?.requestId);
-      return sendMessage(message, options);
-    };
-    return transport as Transport;
+    }) as Transport;
   }
 
-  async #sendSignedIn(name: string, live: Live, request: FetchLike, input: string | URL, init?: RequestInit): Promise<Response> {
+  async #sendSignedIn(name: string, live: Live, input: string | URL, init?: RequestInit): Promise<Response> {
     if (this.#isCurrent(name, live)) {
       const { auth } = this.#oauthServer(name);
       if (shouldRenew(auth) && this.#mayRenew(name)) await this.#renew(name, auth);
