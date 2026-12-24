@@ -15,10 +15,15 @@ The daemon writes `tool_started` to disk before a tool runs, and `tool_result` a
 A crash can leave a call that started and has no result. What happens next depends on the tool:
 
 - A tool that needs approval is not run again. The daemon records the call as `interrupted`, and tells the model to check the current state.
-- A safe tool is run again, because it only reads. This includes the MCP tools you list in `safeTools`, so list only tools that are safe to repeat.
+- A safe tool is run again, because it only reads. This includes the MCP tools you list in `safeTools` or let run without asking, so choose only tools that are safe to repeat.
   If you take a tool off that list, a call that has not run yet returns an error, and the model has to ask again.
 
 The daemon cannot know whether an interrupted call took effect. It reports that instead of guessing.
+
+A remote MCP server can end its session at any time. The daemon reads the tool list again just before an approved call, so it finds a lost session before it sends the call.
+If the server answers the approved call itself with a 404, the daemon returns the error and does not send the call again.
+A call can also wait for a new access token before the daemon sends it. If you stop the turn or the call times out during that wait, the daemon never sends the call.
+The daemon also does not follow a redirect from a remote server when it sends a request. It shows the new address, so that you can add the server again with it.
 
 A turn that waits for approval still waits after a restart. A decision counts once, and a second, different decision gets an error.
 
@@ -70,7 +75,7 @@ Some things stay open:
 
 - A command can use the network, and that includes services on your own computer.
 - An MCP server runs as your user, with access to all your files. Bubblewrap does not cover it.
-- An MCP server starts in the workspace. A file that a command leaves there, such as `.npmrc`, can change how that server starts next time.
+- An MCP server from `mcpServers` starts in the workspace. A file that a command leaves there, such as `.npmrc`, can change how that server starts next time. A connector starts in the home of the daemon instead, where commands cannot write.
 - A bug in the Linux kernel could let a program out.
 
 Read a command before you approve it. `agentctl` prints control characters as codes, so they cannot hide part of a command.
@@ -111,9 +116,51 @@ If the daemon was off for several slots, it runs only the latest one.
 ## MCP servers
 
 The daemon starts each server when it first needs it.
-If a server dies during a call, the call returns an error and the next call starts a new server. The daemon does not retry, because the tool may already have run.
+If a server dies during a call, the call returns an error and the next call starts a new server. The daemon does not retry, because the tool may already have run. It repeats a call only when a remote server refuses it because the session is gone, which means that the tool did not run.
 
-If a tool declares an output schema, the daemon checks each result against it. A result that does not match becomes an error that says the tool ran and includes its text output, or the structured result if there is no text. The check uses JSON Schema 2020-12 and ignores `format`. If a schema cannot be used, the daemon logs that and does not check the result.
+If a tool declares an output schema, the daemon checks each result against it. A result that does not match becomes an error that says the tool ran and includes its text output, or the structured result if there is no text. The check uses JSON Schema 2020-12 and ignores `format`. If a schema cannot be used, or takes more than five seconds to check, the daemon logs that and does not check the result.
+
+## Connectors
+
+A connector is an MCP server that you add through the API instead of the configuration. Both kinds share one client and one set of tool names.
+
+### Which tools ask first
+
+Every tool of a connector asks first, until you let that one tool run without asking.
+You can do that only for a tool that its server lists with `readOnlyHint`. The hint alone changes nothing, because a server could call a write read-only.
+So a server cannot turn off an approval by itself. It can still lie to you, so allow tools only on servers that you trust.
+If a server later lists such a tool without the hint, or stops listing it, the tool asks again. The daemon forgets your choice and logs that. It reads the list again after each new connection and when the server reports a change. If a call started without asking but is not sent yet, the daemon does not send it. The same is true if you make the tool ask again, or if the server reports a change to a list that the daemon already read. This stays true for that call even if you allow the tool again. A call that you approved yourself is still sent.
+If you replace a connector, all of its tools ask again. You cannot replace one while a chat has an open call to it, so your approval does not reach the new server.
+The daemon does not check this for `mcpServers`. An approval names a tool, not a server. If you give a name in the config file to another server while an approval waits, the approval counts for the new server.
+
+`safeTools` in the configuration works as before. You wrote it by hand, so the daemon does not compare it with the hint.
+
+### When a change takes effect
+
+A change applies to the connector at once, and new sessions see it at once.
+An open session follows the rules in [Memory and summaries](#memory-and-summaries), because its tool list is fixed between two summaries:
+
+- New tools reach it at its next summary.
+- If you turn a connector off or disconnect it, the session writes a summary before its next message and then offers the current tools.
+- A connector that needs a new sign-in, or that the daemon cannot reach, keeps its tools. A call to one returns an error that says why. If the session writes a summary during that time, it loses those tools until a later summary.
+
+### Keys and sign-ins
+
+The daemon stores the keys and tokens of connectors in `secrets.json`, next to your other secrets. It writes a temporary file with mode `0600` and renames it, so a crash cannot leave half a file.
+The model cannot name these values with `{{secret:NAME}}`. If one appears in text, the daemon replaces it with `[redacted:connector <name>]`.
+Disconnecting deletes the values from the file. It does not revoke them at the service, so revoke a token there if it may have leaked.
+
+The browser returns from a sign-in to `/oauth/callback`, which cannot send the daemon's token. The daemon accepts the call only with the random `state` of a sign-in that is waiting, and only once. A sign-in expires after 15 minutes.
+The daemon renews an access token one minute before it expires, or when the server refuses it. A token that lives for less than two minutes is renewed when half of its time is left. The daemon sends the renewal only to the address where you signed in, so a service that moves that address needs a new sign-in. If the service refuses to renew it, the connector needs a new sign-in. If the service only fails for a while, the daemon keeps the sign-in.
+The daemon renews at most 20 times in two minutes for one connector. After that, a call that needs a new token returns an error until some of those two minutes have passed.
+A replaced token stays hidden for at least two minutes, which is longer than a call that used it can run.
+A new sign-in does not stop calls that are running. They finish on the old connection. If the server refuses one of them, the daemon returns an error and does not send the call again with the new sign-in.
+An older renewal that ends after a new sign-in changes nothing, even if the service gave the same tokens again.
+To find out where to sign in, the daemon first asks the MCP server with `GET`. If the answer does not name both the sign-in address and the permissions to ask for, the daemon also sends the first request of a normal connection, because some servers name them only there. If that second request fails, the sign-in goes on with what the first answer gave.
+During a sign-in, the daemon checks each redirect before it follows it. It goes only to `https` addresses, or to this computer if the MCP server also runs here.
+When the daemon stops, it waits up to three seconds for a renewal that is running, so that it can save the new token. After that it saves nothing.
+
+Google's address ends in `v1self`. Google offers it for clients that cannot show Google's own confirmation prompts, so the approvals of the daemon are the only check before a write.
 
 ## When the database is locked
 

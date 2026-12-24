@@ -28,7 +28,9 @@ use crate::{
 const STARTING: Duration = Duration::from_millis(100);
 const STARTED_BY: Duration = Duration::from_secs(20);
 const CHECK: Duration = Duration::from_secs(3);
+const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
+const STABLE_AFTER: Duration = Duration::from_secs(60);
 const STOP_WITHIN: Duration = Duration::from_secs(5);
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 /// agentd asks each command line tool for up to 10 seconds before it answers.
@@ -170,6 +172,32 @@ impl Daemon {
     }
 }
 
+struct Backoff {
+    wait: Duration,
+    stable_after: Duration,
+    healthy_since: Option<Instant>,
+}
+
+impl Backoff {
+    fn new() -> Self {
+        Self { wait: FIRST_WAIT, stable_after: STABLE_AFTER, healthy_since: None }
+    }
+
+    fn observe(&mut self, healthy: bool, now: Instant) {
+        if !healthy {
+            self.healthy_since = None;
+        } else if now.duration_since(*self.healthy_since.get_or_insert(now)) >= self.stable_after {
+            self.wait = FIRST_WAIT;
+        }
+    }
+
+    fn next_wait(&mut self) -> Duration {
+        let wait = self.wait;
+        self.wait = (wait * 2).min(LONGEST_WAIT);
+        wait
+    }
+}
+
 fn last_words(log: &Path) -> Option<String> {
     let text = fs::read(log).ok()?;
     let text = String::from_utf8_lossy(&text);
@@ -188,18 +216,26 @@ fn is_error(line: &str) -> bool {
 
 pub async fn supervise(home: PathBuf, launch: Option<Launch>, log: PathBuf, link: watch::Sender<Link>, mut quit: watch::Receiver<bool>) {
     let mut daemon = None;
+    let mut backoff = Backoff::new();
     tokio::select! {
-        () = keep_link(&home, launch, &log, &link, &mut daemon) => {}
+        biased;
         _ = quit.wait_for(|quit| *quit) => {}
+        () = keep_link(&home, launch, &log, &link, &mut daemon, &mut backoff) => {}
     }
     if let Some(daemon) = daemon {
         daemon.stop().await;
     }
 }
 
-async fn keep_link(home: &Path, launch: Option<Launch>, log: &Path, link: &watch::Sender<Link>, daemon: &mut Option<Daemon>) {
+async fn keep_link(
+    home: &Path,
+    launch: Option<Launch>,
+    log: &Path,
+    link: &watch::Sender<Link>,
+    daemon: &mut Option<Daemon>,
+    backoff: &mut Backoff,
+) {
     let http = http_client();
-    let mut retry = Duration::from_secs(1);
     let publish = |next: Link| {
         link.send_if_modified(|now| {
             let changed = *now != next;
@@ -208,10 +244,11 @@ async fn keep_link(home: &Path, launch: Option<Launch>, log: &Path, link: &watch
         })
     };
     loop {
-        let wait = match probe(&http, home).await {
+        let probed = probe(&http, home).await;
+        backoff.observe(probed.is_ok(), Instant::now());
+        let wait = match probed {
             Ok(endpoint) => {
                 publish(Link::Connected(endpoint));
-                retry = Duration::from_secs(1);
                 CHECK
             }
             Err(problem) => match daemon.as_mut().map(|daemon| (daemon.is_running(), daemon.started.elapsed())) {
@@ -226,8 +263,7 @@ async fn keep_link(home: &Path, launch: Option<Launch>, log: &Path, link: &watch
                 Some((false, _)) => {
                     *daemon = None;
                     publish(Link::Unavailable(last_words(log).unwrap_or_else(|| "agentd stopped".to_owned())));
-                    retry = (retry * 2).min(LONGEST_WAIT);
-                    retry
+                    backoff.next_wait()
                 }
                 None => match launch.as_ref().map(|launch| launch.start(home, log)) {
                     Some(Ok(started)) => {
@@ -236,8 +272,7 @@ async fn keep_link(home: &Path, launch: Option<Launch>, log: &Path, link: &watch
                     }
                     Some(Err(error)) => {
                         publish(Link::Unavailable(error.to_string()));
-                        retry = (retry * 2).min(LONGEST_WAIT);
-                        retry
+                        backoff.next_wait()
                     }
                     None => {
                         publish(Link::Unavailable("agentd is not running and was not found on this computer".to_owned()));
@@ -494,4 +529,63 @@ async fn accepted(answer: reqwest::Response) -> Result<reqwest::Response, ApiErr
         409 => ApiError::Busy(message),
         _ => ApiError::Refused(message),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    use super::*;
+
+    fn waits(backoff: &mut Backoff, count: usize) -> Vec<u64> {
+        (0..count).map(|_| backoff.next_wait().as_secs()).collect()
+    }
+
+    #[test]
+    fn restart_waits_double_up_to_one_minute() {
+        assert_eq!(waits(&mut Backoff::new(), 9), [1, 2, 4, 8, 16, 32, 60, 60, 60]);
+    }
+
+    #[test]
+    fn only_a_stable_minute_without_a_failed_check_resets_the_wait() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut backoff = Backoff::new();
+        waits(&mut backoff, 3);
+        backoff.observe(true, at(0));
+        backoff.observe(true, at(59));
+        backoff.observe(false, at(60));
+        backoff.observe(true, at(61));
+        backoff.observe(true, at(120));
+        assert_eq!(waits(&mut backoff, 1), [8]);
+        backoff.observe(true, at(121));
+        assert_eq!(waits(&mut backoff, 2), [1, 2]);
+    }
+
+    #[tokio::test]
+    async fn a_healthy_daemon_resets_the_wait_of_the_supervisor() {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let home = tempfile::tempdir().unwrap();
+        fs::write(home.path().join("endpoint.json"), json!({ "url": format!("http://{}", server.local_addr().unwrap()) }).to_string())
+            .unwrap();
+        fs::write(home.path().join("token"), "token").unwrap();
+        let answer = async {
+            let (mut connection, _) = server.accept().await.unwrap();
+            assert!(connection.read(&mut [0; 4096]).await.unwrap() > 0);
+            connection.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n").await.unwrap();
+            connection
+        };
+        let (link, mut linked) = watch::channel(Link::Connecting);
+        let mut daemon = None;
+        let mut backoff = Backoff { wait: LONGEST_WAIT, stable_after: Duration::ZERO, healthy_since: None };
+        let connected = async { tokio::join!(answer, linked.wait_for(|link| matches!(link, Link::Connected(_)))).1.is_ok() };
+        tokio::select! {
+            () = keep_link(home.path(), None, home.path(), &link, &mut daemon, &mut backoff) => {}
+            connected = timeout(STARTED_BY, connected) => assert!(connected.unwrap()),
+        }
+        assert_eq!(waits(&mut backoff, 1), [1]);
+    }
 }

@@ -170,7 +170,7 @@ export const daemonFlow = ({ name, config = {}, run }) => ({
     const agent = new Agent({ entry, folder, config });
     try {
       await step('agentd starts with the fake provider', () => agent.boot());
-      await run({ agent, step });
+      await run({ agent, step, folder });
       await step('agentd shuts down and logged no error', async () => {
         await agent.close();
         const errors = readFileSync(join(folder, 'daemon.log'), 'utf8').split('\n').filter((line) => line.includes('"level":"error"'));

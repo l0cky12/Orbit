@@ -114,20 +114,32 @@ function assertPrivate(path: string) {
   if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${path} is readable by other users; run: chmod 600 ${path}`);
 }
 
-export function loadSecrets(home: string): Record<string, string> {
+export const CONNECTORS_KEY = 'mcp-connectors';
+
+export function readSecretsFile(home: string): Record<string, unknown> {
   const path = join(home, 'secrets.json');
   if (!existsSync(path)) return {};
   assertPrivate(path);
-  return z.record(z.string().regex(/^[A-Za-z0-9_]+$/), z.string()).parse(readJson(path));
+  return z.record(z.string(), z.unknown()).parse(readJson(path));
+}
+
+export function writeSecretsFile(home: string, content: Record<string, unknown>) {
+  const path = join(home, 'secrets.json');
+  const target = existsSync(path) ? realpathSync(path) : path;
+  const draft = `${target}.new`;
+  rmSync(draft, { force: true });
+  writeFileSync(draft, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
+  renameSync(draft, target);
+}
+
+export function loadSecrets(home: string): Record<string, string> {
+  const { [CONNECTORS_KEY]: _, ...named } = readSecretsFile(home);
+  return z.record(z.string().regex(/^[A-Za-z0-9_]+$/), z.string()).parse(named);
 }
 
 export function saveSecrets(home: string, secrets: Record<string, string>) {
-  const named = join(home, 'secrets.json');
-  const path = existsSync(named) ? realpathSync(named) : named;
-  const draft = `${path}.new`;
-  rmSync(draft, { force: true });
-  writeFileSync(draft, `${JSON.stringify(secrets, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
-  renameSync(draft, path);
+  const { [CONNECTORS_KEY]: connectors } = readSecretsFile(home);
+  writeSecretsFile(home, { ...secrets, ...(connectors !== undefined && { [CONNECTORS_KEY]: connectors }) });
 }
 
 export function loadOrCreateToken(home: string): string {

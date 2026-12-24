@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, onTestFinished, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
@@ -226,11 +226,11 @@ describe.concurrent('secret redaction', () => {
     const home = makeHome({ outputLimitBytes: 1_000, mcpServers: { noisy: { command: process.execPath, args: ['-e', script], timeoutMs: 1_000 } } }, { DEMO: SECRET });
     const { api, log } = await spawnDaemon(home);
     await (await Session.create(api)).send('hello');
-    const records = await until('all the error output to be logged', () => {
-      const lines = log.filter((line) => line.includes('wrote to stderr'));
-      return lines.join('').includes('END') && lines;
+    const written = await until('all the error output to be logged', () => {
+      const text = log.filter((line) => line.includes('wrote to stderr')).map((line) => String(JSON.parse(line).text)).join('');
+      return text.includes('END') && text;
     });
-    expect(records.map((line) => String(JSON.parse(line).text))).toEqual(['x'.repeat(2_000), '[redacted:DEMO]END']);
+    expect(written).toBe(`${'x'.repeat(2_000)}[redacted:DEMO]END`);
   });
 
   it('keeps the daemon credentials out of the environment of a command', async ({ expect }) => {
@@ -258,6 +258,59 @@ it('redacts every one of many secrets, including one that contains another', ({ 
   for (const [name, value] of Object.entries(values)) {
     for (const form of forms(value)) expect(secrets.redact(form)).toMatch(new RegExp(`^\\[redacted:${name}\\].?$`));
   }
+});
+
+it('leaves no part of secrets that overlap each other or themselves', ({ expect }) => {
+  const secrets = new Secrets({ LEFT: 'left-shared-key', RIGHT: 'shared-key-right', TWICE: 'abcabcabc' });
+  expect(secrets.redact('(left-shared-key-right)')).toBe('([redacted:LEFT])');
+  expect(secrets.redact('(abcabcabcabcabc)')).toBe('([redacted:TWICE])');
+  const { clean, unfinished } = secrets.redactCut('(left-shared-key');
+  expect(clean).toBe('(');
+  expect(secrets.redact(`${unfinished}-right)`)).toBe('[redacted:LEFT])');
+});
+
+it('redacts a secret of thousands of characters in every form, also over lines', ({ expect }) => {
+  const long = Array.from({ length: 999 }, (_, index) => `${String(index).padStart(5, '0')}/"+`).join('');
+  const secrets = new Secrets({ LONG: long });
+  const escaped = JSON.stringify(long).slice(1, -1);
+  for (const form of [long, escaped, encodeURIComponent(long), Buffer.from(long).toString('hex'), Buffer.from(long).toString('base64')]) expect(secrets.redact(`start ${form} end`)).toMatch(/^start \[redacted:LONG\] end$/);
+  const lines = Buffer.from(long).toString('base64').replace(/.{76}/g, '$&\n');
+  expect(secrets.redact(lines)).toMatch(/^\[redacted:LONG\]$/);
+  expect(secrets.redact(long.slice(0, 200))).toBe(long.slice(0, 200));
+});
+
+it('redacts long text quickly when the text and the secret repeat themselves', ({ expect }) => {
+  const secret = `${'a'.repeat(7_999)}b`;
+  const secrets = new Secrets({ LONG: secret });
+  const text = 'a'.repeat(500_000);
+  const started = Date.now();
+  expect(secrets.redact(`${text}b`)).toBe(`${'a'.repeat(492_001)}[redacted:LONG]`);
+  expect(secrets.redactCut(`${text}c`)).toEqual({ clean: `${text}c`, unfinished: '' });
+  expect(Date.now() - started).toBeLessThan(5_000);
+});
+
+it('keeps hiding a replaced key while the tokens of a connector change many times', ({ expect }) => {
+  const secrets = new Secrets({});
+  secrets.hide({ API_KEY: 'first-api-key' });
+  secrets.hide({ API_KEY: 'second-api-key' });
+  for (let turn = 0; turn < 50; turn++) secrets.hideRotating('connector notes', [`notes-token-${turn}`]);
+  expect(secrets.redact('first-api-key second-api-key notes-token-48. notes-token-49.')).toBe('[redacted:API_KEY] [redacted:API_KEY] [redacted:connector notes]. [redacted:connector notes].');
+});
+
+it('hides a replaced token for as long as a call that used it can run', ({ expect }) => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const secrets = new Secrets({});
+  const rotate = (turn: number) => secrets.hideRotating('connector notes', [`notes-token-${turn}`]);
+  rotate(0);
+  vi.advanceTimersByTime(3_600_000);
+  for (let turn = 1; turn <= 50; turn++) rotate(turn);
+  vi.advanceTimersByTime(60_000);
+  rotate(51);
+  expect(secrets.redact('notes-token-0.')).toBe('[redacted:connector notes].');
+  vi.advanceTimersByTime(3_600_000);
+  rotate(52);
+  expect(secrets.redact('notes-token-0. notes-token-51.')).toBe('notes-token-0. [redacted:connector notes].');
 });
 
 it('refuses secrets that are too short to redact safely', ({ expect }) => {
