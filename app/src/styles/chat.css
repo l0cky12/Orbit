@@ -159,6 +159,7 @@
 .bubble th, .bubble td { padding: 6px 14px 6px 2px; text-align: left; white-space: nowrap; }
 .bubble th { color: var(--text-soft); font-size: var(--label-size); font-weight: var(--weight-regular); }
 .bubble td { border-top: 1px solid var(--bubble-rule); }
+.msg[data-jumped] .bubble { outline: 2px solid #f8b13c; outline-offset: 2px; }
 ::highlight(find) { background: rgba(250, 176, 48, 0.36); }
 ::highlight(find-current) { background: #f8b13c; color: #141414; }
 ::highlight(reading) { background: color-mix(in srgb, var(--accent) 38%, transparent); }
