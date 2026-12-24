@@ -1,4 +1,9 @@
-use std::{fs, path::Path, sync::Arc, time::Duration};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use orbit_desktop::{
     agentd::{ApiError, Client, Decision, Launch, Link, supervise},
@@ -7,6 +12,7 @@ use orbit_desktop::{
     skills::SkillText,
     store::Sessions,
 };
+use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 use serde_json::{Value, json};
 use tokio::{
     sync::{mpsc, watch},
@@ -15,6 +21,7 @@ use tokio::{
 };
 
 const SOON: Duration = Duration::from_secs(20);
+const LONGER_THAN_THE_FIRST_WAIT: Duration = Duration::from_secs(3);
 
 struct Shell {
     client: Arc<Client>,
@@ -43,6 +50,12 @@ impl Shell {
         let link = timeout(SOON, self.link.wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
         let Link::Connected(endpoint) = &*link else { unreachable!() };
         endpoint.url.clone()
+    }
+
+    async fn unavailable(&mut self) -> String {
+        let link = timeout(SOON, self.link.wait_for(|link| matches!(link, Link::Unavailable(_)))).await.unwrap().unwrap();
+        let Link::Unavailable(reason) = &*link else { unreachable!() };
+        reason.clone()
     }
 
     async fn quit(self) {
@@ -112,10 +125,26 @@ impl Conversation {
     }
 }
 
-fn daemon() -> Launch {
+fn built() -> PathBuf {
     let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
     assert!(built.is_file(), "build agentd first: npm run build");
-    Launch::at(built)
+    built
+}
+
+fn daemon() -> Launch {
+    Launch::at(built())
+}
+
+fn recorded_daemon(home: &Path) -> Launch {
+    let script = home.join("recorded.js");
+    let (starts, main) = (json!(home.join("starts")), json!(built()));
+    fs::write(&script, format!("require('fs').appendFileSync({starts}, `${{process.pid}}\\n`);\nimport({main});\n")).unwrap();
+    Launch::at(script)
+}
+
+fn starts(home: &Path) -> Vec<Pid> {
+    let recorded = fs::read_to_string(home.join("starts")).unwrap_or_default();
+    recorded.lines().map(|pid| Pid::from_raw(pid.parse().unwrap()).unwrap()).collect()
 }
 
 fn home() -> tempfile::TempDir {
@@ -189,7 +218,7 @@ async fn a_daemon_that_was_already_running_stays_up() {
 async fn a_missing_daemon_is_reported() {
     let home = home();
     let mut shell = Shell::start(home.path(), None);
-    timeout(SOON, shell.link.wait_for(|link| matches!(link, Link::Unavailable(_)))).await.unwrap().unwrap();
+    shell.unavailable().await;
     assert!(matches!(shell.client.send("pip", "Pip", "turn-1", "hello", None).await, Err(ApiError::Unreachable(_))));
     shell.quit().await;
 }
@@ -257,8 +286,7 @@ async fn work_that_was_forgotten_while_agentd_was_down_stops_later() {
 async fn a_daemon_script_that_is_missing_is_named() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(Launch::at(home.path().join("missing.js"))));
-    let link = timeout(SOON, shell.link.wait_for(|link| matches!(link, Link::Unavailable(_)))).await.unwrap().unwrap().clone();
-    let Link::Unavailable(reason) = link else { unreachable!() };
+    let reason = shell.unavailable().await;
     assert!(reason.contains("Cannot find module") && reason.contains("missing.js"), "{reason}");
     shell.quit().await;
 }
@@ -280,8 +308,7 @@ async fn a_daemon_that_cannot_start_says_why() {
     let home = home();
     fs::write(home.path().join("agentd/config.json"), r#"{ "port": "high" }"#).unwrap();
     let mut shell = Shell::start(home.path(), Some(daemon()));
-    let link = timeout(SOON, shell.link.wait_for(|link| matches!(link, Link::Unavailable(_)))).await.unwrap().unwrap().clone();
-    let Link::Unavailable(reason) = link else { unreachable!() };
+    let reason = shell.unavailable().await;
     assert!(reason.contains("expected number") && reason.ends_with("at port"), "{reason}");
     shell.quit().await;
 }
@@ -439,4 +466,80 @@ async fn the_routines_of_a_deleted_bot_are_deleted_even_when_agentd_was_down() {
     .await
     .unwrap();
     second.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_killed_daemon_comes_back_after_a_longer_wait_each_time() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(recorded_daemon(home.path())));
+    shell.connected().await;
+    for (kills, wait) in [(1, 1), (2, 2), (3, 4)] {
+        kill_process(*starts(home.path()).last().unwrap(), Signal::KILL).unwrap();
+        shell.unavailable().await;
+        let down = Instant::now();
+        let url = shell.connected().await;
+        assert!(down.elapsed() >= Duration::from_secs(wait), "restart {kills} came after {:?}", down.elapsed());
+        assert!(answers(&url).await);
+        assert_eq!(starts(home.path()).len(), kills + 1);
+    }
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_that_finds_its_port_taken_is_not_restarted_in_a_tight_loop() {
+    let home = home();
+    let squatter = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = json!({ "port": squatter.local_addr().unwrap().port(), "provider": { "kind": "fake" } });
+    fs::write(home.path().join("agentd/config.json"), config.to_string()).unwrap();
+    let mut shell = Shell::start(home.path(), Some(recorded_daemon(home.path())));
+    let reason = shell.unavailable().await;
+    assert!(reason.contains("EADDRINUSE"), "{reason}");
+    let failed = Instant::now();
+    for (restarts, waited) in [(1, 1), (2, 1 + 2), (3, 1 + 2 + 4)] {
+        let restarted = async {
+            while starts(home.path()).len() <= restarts {
+                sleep(Duration::from_millis(50)).await;
+            }
+        };
+        timeout(SOON, restarted).await.unwrap();
+        assert!(failed.elapsed() >= Duration::from_secs(waited), "restart {restarts} came after {:?}", failed.elapsed());
+    }
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quitting_stops_the_daemon_and_does_not_restart_it() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(recorded_daemon(home.path())));
+    let url = shell.connected().await;
+    let pid = starts(home.path())[0];
+    shell.quit().await;
+    assert!(test_kill_process(pid).is_err());
+    sleep(LONGER_THAN_THE_FIRST_WAIT).await;
+    assert!(!answers(&url).await);
+    assert_eq!(starts(home.path()).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quitting_while_a_restart_waits_cancels_the_restart() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(recorded_daemon(home.path())));
+    shell.connected().await;
+    kill_process(starts(home.path())[0], Signal::KILL).unwrap();
+    shell.unavailable().await;
+    shell.quit().await;
+    sleep(LONGER_THAN_THE_FIRST_WAIT).await;
+    assert_eq!(starts(home.path()).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_supervisor_that_was_told_to_quit_starts_nothing() {
+    let home = home();
+    for _ in 0..20 {
+        let (link, linked) = watch::channel(Link::Connecting);
+        let (_quit, quitting) = watch::channel(true);
+        let missing = Launch::at(home.path().join("missing"));
+        supervise(home.path().join("agentd"), Some(missing), home.path().join("agentd.log"), link, quitting).await;
+        assert!(matches!(*linked.borrow(), Link::Connecting));
+    }
 }

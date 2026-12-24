@@ -1,0 +1,136 @@
+import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
+import { z } from 'zod';
+import { CONNECTORS_KEY, readSecretsFile, writeSecretsFile } from '../config.js';
+import { MIN_SECRET_LENGTH } from '../secrets.js';
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+const MAX_SECRET_LENGTH = 8_000;
+
+export const isLoopback = (address: string | URL) => LOOPBACK.has(new URL(address).hostname);
+export const isPrivateUrl = (address: string | URL) => new URL(address).protocol === 'https:' || (new URL(address).protocol === 'http:' && isLoopback(address));
+
+export const ConnectorName = z.string().regex(/^[A-Za-z0-9-]{1,40}$/, 'must be 1 to 40 letters, digits or hyphens');
+export const SecretText = z.string().regex(/^[\x21-\x7e]+$/, 'must be one line without spaces').min(MIN_SECRET_LENGTH).max(MAX_SECRET_LENGTH);
+const EnvName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'must be the name of an environment variable');
+const HeaderName = z.string().regex(/^[A-Za-z0-9-]{1,100}$/, 'must be the name of a header');
+
+const StdioServer = z.strictObject({
+  type: z.literal('stdio'),
+  command: z.string().min(1),
+  args: z.array(z.string()).default([]),
+  env: z.record(EnvName, z.string()).default({}),
+  secretEnv: z.record(EnvName, z.string().min(MIN_SECRET_LENGTH).max(MAX_SECRET_LENGTH)).default({}),
+});
+export type StdioServer = z.infer<typeof StdioServer>;
+
+const NoAuth = z.strictObject({ type: z.literal('none') });
+const TokenAuth = z.strictObject({ type: z.literal('token'), header: HeaderName.default('Authorization'), token: SecretText });
+
+const Client = z.looseObject({ client_id: z.string(), client_secret: z.string().optional() });
+const Tokens = z.looseObject({ access_token: z.string(), token_type: z.string(), expires_in: z.number().optional(), refresh_token: z.string().optional() });
+const Discovery = z.custom<OAuthDiscoveryState>((value) => z.looseObject({ authorizationServerUrl: z.string() }).safeParse(value).success);
+const OAuth = z.strictObject({
+  type: z.literal('oauth'),
+  scope: z.string().optional(),
+  authorizeParams: z.record(z.string(), z.string()).default({}),
+  ownClient: z.boolean(),
+  client: Client.optional(),
+  tokens: Tokens.optional(),
+  expiresAt: z.number().optional(),
+  discovery: Discovery.optional(),
+});
+export type OAuth = z.infer<typeof OAuth>;
+export type Grant = Pick<OAuth, 'client' | 'tokens' | 'expiresAt' | 'discovery'>;
+export type TokenAuth = z.infer<typeof TokenAuth>;
+
+const ServerUrl = z.url({ protocol: /^https?$/ }).refine((text) => {
+  const { username, password } = new URL(text);
+  return username === '' && password === '' && !/[?#]/.test(text);
+}, 'must not contain credentials, a query or a fragment');
+const HttpServer = z
+  .strictObject({ type: z.literal('http'), url: ServerUrl, auth: z.discriminatedUnion('type', [NoAuth, TokenAuth, OAuth]) })
+  .refine(({ url, auth }) => auth.type === 'none' || isPrivateUrl(url), 'a server that needs a sign-in must use https');
+export type HttpServer = z.infer<typeof HttpServer>;
+
+const Server = z.union([StdioServer, HttpServer]);
+export type ConnectorServer = z.infer<typeof Server>;
+
+const Connector = z.strictObject({
+  preset: z.string().optional(),
+  enabled: z.boolean(),
+  safeTools: z.array(z.string()),
+  server: Server,
+});
+export type Connector = z.infer<typeof Connector>;
+
+const OAuthInput = z
+  .strictObject({ type: z.literal('oauth'), clientId: z.string().min(1).max(500).optional(), clientSecret: SecretText.optional(), scope: z.string().max(4_000).optional() })
+  .refine(({ clientId, clientSecret }) => clientSecret === undefined || clientId !== undefined, 'a client secret needs a client ID')
+  .transform(({ clientId, clientSecret, scope }) => oauth({ clientId, clientSecret, scope }));
+
+export const ServerInput = z.discriminatedUnion('type', [
+  StdioServer,
+  z.strictObject({ type: z.literal('http'), url: ServerUrl, auth: z.discriminatedUnion('type', [NoAuth, TokenAuth, OAuthInput]).default({ type: 'none' }) }),
+]);
+
+export function oauth(input: {
+  clientId?: string | undefined;
+  clientSecret?: string | undefined;
+  scope?: string | undefined;
+  authorizeParams?: Record<string, string>;
+}): OAuth {
+  const { clientId, clientSecret, scope, authorizeParams = {} } = input;
+  return {
+    type: 'oauth',
+    authorizeParams,
+    ownClient: clientId !== undefined,
+    ...(scope && { scope }),
+    ...(clientId !== undefined && { client: { client_id: clientId, ...(clientSecret && { client_secret: clientSecret }) } }),
+  };
+}
+
+export function secretsOf({ server }: Pick<Connector, 'server'>): string[] {
+  if (server.type === 'stdio') return Object.values(server.secretEnv);
+  if (server.auth.type === 'token') return [server.auth.token];
+  return server.auth.type === 'oauth' ? grantSecrets(server.auth) : [];
+}
+
+export function grantSecrets({ client, tokens }: Grant): string[] {
+  const values = [client?.client_secret, client?.['registration_access_token'], tokens?.access_token, tokens?.refresh_token, tokens?.['id_token']];
+  const secrets = values.filter((value) => typeof value === 'string');
+  if (secrets.some((secret) => secret.length > MAX_SECRET_LENGTH)) throw new Error(`the server gave a token of more than ${MAX_SECRET_LENGTH} characters`);
+  return secrets;
+}
+
+export class ConnectorStore {
+  readonly #home: string;
+  #connectors: ReadonlyMap<string, Connector>;
+  #closed = false;
+
+  constructor(home: string) {
+    this.#home = home;
+    this.#connectors = new Map(Object.entries(z.record(ConnectorName, Connector).parse(readSecretsFile(home)[CONNECTORS_KEY] ?? {})));
+  }
+
+  entries = (): [string, Connector][] => [...this.#connectors];
+  get = (name: string): Connector | undefined => this.#connectors.get(name);
+
+  put(name: string, connector: Connector): void {
+    this.#save(new Map(this.#connectors).set(name, Connector.parse(connector)));
+  }
+
+  remove(name: string): void {
+    this.#save(new Map([...this.#connectors].filter(([other]) => other !== name)));
+  }
+
+  close(): void {
+    this.#closed = true;
+  }
+
+  #save(next: Map<string, Connector>): void {
+    if (this.#closed) throw new Error('the daemon is stopping, so it saves no more connectors');
+    writeSecretsFile(this.#home, { ...readSecretsFile(this.#home), [CONNECTORS_KEY]: Object.fromEntries(next) });
+    this.#connectors = next;
+  }
+}

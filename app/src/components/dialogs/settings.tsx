@@ -7,6 +7,7 @@ import { build } from "../../ui/build";
 import { useView, useWorld, view } from "../../ui/session";
 import { ACCENTS, LANGUAGES, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
+import { ConnectorsPage } from "../connectors/ConnectorsPage";
 import { Icon } from "../Icon";
 import { confirmReset } from "./bot-dialogs";
 import { Caps } from "./Caps";
@@ -16,7 +17,7 @@ import { Fact, PickRow, Row, Section, setPref, ToggleRow, type Choice } from "./
 import { openShare } from "./share";
 import { Skills } from "./skills";
 
-export type SettingsPage = "general" | "providers" | "account" | "usage" | "bots" | "skills" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "account" | "usage" | "bots" | "skills" | "connectors" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -154,6 +155,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "skills", label: "Skills", icon: "page", Content: Skills },
+  { id: "connectors", label: "Connectors", icon: "globe", Content: ConnectorsPage },
   { id: "permissions", label: "Permissions", icon: "shield", Content: Permissions },
   { id: "vault", label: "Vault", icon: "vault", Content: Vault },
 ];
