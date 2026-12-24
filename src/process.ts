@@ -2,10 +2,11 @@ import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Readable, Writable } from 'node:stream';
 import { errorMessage } from './logger.js';
-import { sandboxOptions, type Sandbox } from './sandbox.js';
+import { LIMITED_SCOPE, programScript, READY_FD, REPORT_READY, sandboxOptions, type Sandbox } from './sandbox.js';
 
 const MARKER = 'AGENTD_OWNER';
 const PIPE_GRACE_MS = 1_000;
+const SCOPE_SETUP_MS = 5_000;
 
 export const ownerEnv = (home: string, owner: string) => ({ [MARKER]: `${home}:${owner}` });
 
@@ -50,6 +51,7 @@ export function killOwned(home: string): number {
 }
 
 export type Captured = { bytes: Buffer; truncated: boolean };
+const NO_OUTPUT: Captured = { bytes: Buffer.alloc(0), truncated: false };
 export type CommandResult = {
   outcome: { kind: 'exited'; code: number } | { kind: 'killed'; signal: string } | { kind: 'timed_out' };
   stdout: Captured;
@@ -64,6 +66,7 @@ type ProcessSpec = Limits & {
   env: Record<string, string | undefined>;
   inputFd: 0 | 3;
   feed(input: Writable): void;
+  onReady?: (stdin: Writable) => void;
   onOutput?: (chunk: Buffer) => void;
 };
 
@@ -81,18 +84,41 @@ function capture(stream: Readable, limit: number): () => Captured {
 }
 
 export async function runCommand(command: Command): Promise<CommandResult> {
-  const options = sandboxOptions(command);
-  return runProcess({
-    file: 'bwrap',
-    args: ['--args', '3', '--', command.program, ...command.args],
-    cwd: '/',
-    env: { PATH: process.env.PATH, ...ownerEnv(command.home, 'command') },
-    inputFd: 3,
-    feed: (input) => void input.end(options),
-    timeoutMs: command.timeoutMs,
-    captureBytes: command.captureBytes,
-    signal: command.signal,
-  });
+  const deadline = performance.now() + command.timeoutMs;
+  const remaining = () => deadline - performance.now();
+  const options = sandboxOptions({ ...command, env: {} });
+  const script = programScript(command.program, command.args, command.env);
+  const { PATH, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS } = process.env;
+  const env = { PATH, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS, ...ownerEnv(command.home, 'command') };
+  const setup = new AbortController();
+  const setupTimeout = setTimeout(() => setup.abort(), SCOPE_SETUP_MS);
+  let started = false;
+
+  const launch = ([file = '', ...args]: string[], signal: AbortSignal) =>
+    runProcess({
+      file,
+      args,
+      cwd: '/',
+      env,
+      inputFd: 3,
+      feed: (input) => void input.end(options),
+      onReady: (stdin) => {
+        if (signal.aborted || remaining() <= 0) return;
+        started = true;
+        clearTimeout(setupTimeout);
+        stdin.end(script);
+      },
+      timeoutMs: remaining(),
+      captureBytes: command.captureBytes,
+      signal,
+    });
+
+  const sandbox = ['bwrap', '--args', '3', '--', '/bin/sh'];
+  const limited = await launch([...LIMITED_SCOPE, ...sandbox], AbortSignal.any([command.signal, setup.signal])).catch(() => null);
+  clearTimeout(setupTimeout);
+  if (limited && (started || command.signal.aborted || limited.outcome.kind === 'timed_out')) return limited;
+  if (remaining() <= 0) return { stdout: NO_OUTPUT, stderr: NO_OUTPUT, ...limited, outcome: { kind: 'timed_out' } };
+  return launch(sandbox, command.signal);
 }
 
 export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
@@ -101,11 +127,21 @@ export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
       cwd: spec.cwd,
       env: spec.env,
       detached: true,
-      stdio: spec.inputFd === 0 ? ['pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe', 'pipe'],
+      stdio: spec.inputFd === 0 ? ['pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'],
     });
     const [outputPipe, errorPipe, inputPipe] = [child.stdio[1], child.stdio[2], child.stdio[spec.inputFd]] as [Readable, Readable, Writable];
     inputPipe.on('error', () => {});
     spec.feed(inputPipe);
+    const readyPipe = child.stdio[READY_FD] as Readable | undefined;
+    if (spec.onReady && child.stdin && readyPipe) {
+      const { stdin } = child;
+      stdin.on('error', () => {});
+      stdin.write(REPORT_READY);
+      readyPipe.once('data', () => {
+        readyPipe.destroy();
+        spec.onReady?.(stdin);
+      });
+    }
     const stdout = capture(outputPipe, spec.captureBytes);
     const stderr = capture(errorPipe, spec.captureBytes);
     if (spec.onOutput) for (const pipe of [outputPipe, errorPipe]) pipe.on('data', spec.onOutput);
@@ -132,9 +168,11 @@ export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
     child.on('exit', () => {
       settle();
       killAll();
+      inputPipe.destroy();
       pipeGrace = setTimeout(() => {
         outputPipe.destroy();
         errorPipe.destroy();
+        readyPipe?.destroy();
       }, PIPE_GRACE_MS);
     });
     child.on('close', (code, signal) => {

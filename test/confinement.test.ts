@@ -268,6 +268,6 @@ describe.concurrent('commands', () => {
     const session = await Session.create(api);
     await session.post(call('run_command', { program: 'no-such-program' }));
     expect(await session.approveAll()).toMatchObject({ status: 'idle' });
-    expect((await session.results())[0]).toMatchObject({ status: 'error', output: expect.stringContaining('no-such-program: No such file or directory') });
+    expect((await session.results())[0]).toMatchObject({ status: 'error', output: expect.stringContaining('no-such-program: not found') });
   });
 });

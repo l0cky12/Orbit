@@ -6,7 +6,15 @@ const SYSTEM_SETTINGS = [
   'nsswitch.conf', 'passwd', 'pki/tls/certs', 'pki/ca-trust', 'protocols', 'resolv.conf', 'services', 'ssl/cert.pem', 'ssl/certs', 'ssl/openssl.cnf',
 ].map((name) => `/etc/${name}`);
 
-export type Sandbox = { home: string; workspace: string; cwd: string; env: Record<string, string> };
+const NULL_IN_OPTIONS = 'a path or an environment variable contains a null character';
+
+export type Sandbox = { home: string; workspace: string; cwd: string; env: Record<string, string>; network?: boolean };
+
+export const LIMITED_SCOPE = [
+  ...['systemd-run', '--user', '--scope', '--quiet', '--collect'],
+  ...['MemoryMax=50%', 'MemorySwapMax=0', 'TasksMax=1024'].flatMap((limit) => ['--property', limit]),
+  '--',
+];
 
 function topLevelFolder(path: string): string[] {
   const stats = lstatSync(path, { throwIfNoEntry: false });
@@ -14,15 +22,33 @@ function topLevelFolder(path: string): string[] {
   return stats.isSymbolicLink() ? ['--symlink', readlinkSync(path), path] : ['--ro-bind', path, path];
 }
 
-export function sandboxOptions({ home, workspace, cwd, env }: Sandbox): string {
+export function sandboxOptions({ home, workspace, cwd, env, network = false }: Sandbox): string {
   const options = [
     ...['--unshare-user', '--unshare-pid', '--unshare-ipc', '--die-with-parent', '--cap-drop', 'ALL'],
+    ...(network ? [] : ['--unshare-net']),
     ...['--ro-bind', '/usr', '/usr', ...TOP_LEVEL_FOLDERS.flatMap(topLevelFolder)],
     ...SYSTEM_SETTINGS.flatMap((path) => ['--ro-bind-try', path, path]),
     ...['--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp'],
     ...['--tmpfs', home, '--bind', workspace, workspace, '--remount-ro', home, '--remount-ro', '/'],
     ...['--chdir', cwd, '--clearenv', ...Object.entries(env).flatMap(([name, value]) => ['--setenv', name, value])],
   ];
-  if (options.some((option) => option.includes('\0'))) throw new Error('a path or an environment variable contains a null character');
+  if (options.some((option) => option.includes('\0'))) throw new Error(NULL_IN_OPTIONS);
   return options.map((option) => `${option}\0`).join('');
+}
+
+const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
+
+export const READY_FD = 4;
+export const REPORT_READY = `echo >&${READY_FD}; exec ${READY_FD}>&-\n`;
+
+export function programScript(program: string, args: string[], env: Record<string, string>): string {
+  const words = [program, ...args];
+  if (words.some((word) => word.includes('\0'))) throw new Error('the program or an argument contains a null character');
+  if (program.startsWith('-')) throw new Error('the name of a program cannot start with "-": write its path instead');
+  const variables = Object.entries(env).map(([name, value]) => {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`a shell cannot set the environment variable ${JSON.stringify(name)}`);
+    if (value.includes('\0')) throw new Error(NULL_IN_OPTIONS);
+    return `export ${name}=${quote(value)}\n`;
+  });
+  return `${variables.join('')}exec ${words.map(quote).join(' ')} </dev/null\n`;
 }
