@@ -177,6 +177,6 @@ The tests use the fake provider and local MCP servers. They need bubblewrap, and
 - [Troubleshooting](docs/troubleshooting.md) covers Ubuntu, Wayland, and Hyprland.
 - [Security policy](SECURITY.md) explains how to report a vulnerability, and what the sandbox protects.
 - [Changelog](CHANGELOG.md) lists what is in v1.0.
-- [Reference](docs/reference.md) lists the configuration, tools, commands, and HTTP API.
+- [Reference](docs/reference.md) lists the configuration, tools, skills, commands, and HTTP API.
 - [Design](docs/design.md) explains crash recovery, approvals, secrets, and what the workspace does not protect.
 - [Prototype results](docs/prototypes.md) has the measurements behind three design choices.

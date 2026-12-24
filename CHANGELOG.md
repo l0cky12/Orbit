@@ -30,6 +30,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - MCP servers that run as local programs ([#1])
 - Stop for the active turn, which also ends the commands it started ([#10])
 - Routines on cron and interval schedules ([#17])
+- Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
 
@@ -60,7 +61,7 @@ These changes are not on `main`. Some of them may move to a later version.
 - **Restart of agentd.** Tests and limits for how Orbit restarts a daemon that crashed ([#34])
 - **Activity log.** A list of what a Bot did, and one Stop for chats and routines ([#26], [#31])
 - **Connectors.** MCP servers over HTTP, sign-in with OAuth, and presets for some services ([#15])
-- **Memory and skills.** Durable memory and reusable skills for Bots
+- **Memory.** Durable memory for Bots
 - **Diagnostics.** An export of redacted diagnostics for bug reports
 
 ### Known limitations

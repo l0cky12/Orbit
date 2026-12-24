@@ -19,6 +19,7 @@ import { Providers } from './providers.js';
 import { Routines } from './routines/routines.js';
 import { Secrets } from './secrets.js';
 import { fold } from './session.js';
+import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { Workspace } from './workspace.js';
 
@@ -60,6 +61,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   releases.push(() => void db.close());
   const log = new EventLog(db, secrets);
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
+  const skills = new SkillStore(config.home, secrets);
   const callsOf = (id: string) => fold(log.read(id)).turn?.calls ?? [];
   const mcp = new McpServers({
     config,
@@ -78,9 +80,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
-  const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, canRunCommands: problem === null }), mcp);
+  const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, skills, canRunCommands: problem === null }), mcp);
   const providers = new Providers(config.provider, configs, keys, new CliRunner(config.home), override.provider);
-  const engine = new Engine({ log, tools, memory, secrets, providers, limits: config, logger });
+  const engine = new Engine({ log, tools, memory, skills, secrets, providers, limits: config, logger });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -93,7 +95,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, routines, memory, connectors, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, skills, connectors, token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);

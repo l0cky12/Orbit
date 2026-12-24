@@ -7,7 +7,7 @@ import { errorMessage } from './logger.js';
 
 const DIRECTORY = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
-const hasCode = (error: unknown, code: string) => error instanceof Error && 'code' in error && error.code === code;
+export const hasCode = (error: unknown, code: string) => error instanceof Error && 'code' in error && error.code === code;
 
 function exists(path: string): boolean {
   try {
@@ -84,6 +84,15 @@ export class Workspace {
         throw error;
       }
       await directory.sync();
+    });
+  }
+
+  async remove(path: string): Promise<void> {
+    await this.#inParent(path, false, async (target, at, directory) => {
+      const doomed = at(`.agentd-${randomUUID()}.tmp`);
+      await rename(target, doomed);
+      await directory.sync();
+      await rm(doomed, { recursive: true, force: true });
     });
   }
 
