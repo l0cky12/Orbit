@@ -22,10 +22,10 @@ const RunItem = ({ item, runId }: { item: Item; runId: string }) =>
     </div>
   );
 
-function Run({ run, newest }: { run: RoutineRun; newest: boolean }) {
+function Run({ run, wanted }: { run: RoutineRun; wanted: boolean }) {
   const items = useItems(run.id);
   const [chosen, setChosen] = useState<boolean>();
-  const open = chosen ?? newest;
+  const open = chosen ?? wanted;
   useEffect(() => {
     if (open) native?.openRun(run.id);
   }, [open, run.id]);
@@ -64,9 +64,10 @@ const confirmDeleteRoutine = (botId: string, { id, title }: Routine) =>
     onSubmit: () => core.deleteRoutine({ botId, routineId: id }),
   });
 
-function RoutinePage({ botId, routine }: { botId: string; routine: Routine }) {
+function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routine; runId: string | undefined }) {
   const runs = useWorld((world) => world.runs);
   const history = runsOf(runs, routine.id).toReversed();
+  const wanted = history.find(({ id }) => id === runId) ?? history[0];
   return (
     <>
       <h2>{routine.title}</h2>
@@ -98,8 +99,8 @@ function RoutinePage({ botId, routine }: { botId: string; routine: Routine }) {
       <h3>History</h3>
       {history.length > 0 ? (
         <ol className="runs">
-          {history.map((run, at) => (
-            <Run key={run.id} run={run} newest={at === 0} />
+          {history.map((run) => (
+            <Run key={run.id} run={run} wanted={run === wanted} />
           ))}
         </ol>
       ) : (
@@ -109,7 +110,7 @@ function RoutinePage({ botId, routine }: { botId: string; routine: Routine }) {
   );
 }
 
-function Routines({ botId, first }: { botId: string; first: string | undefined }) {
+function Routines({ botId, first, runId }: { botId: string; first: string | undefined; runId: string | undefined }) {
   const routines = useWorld((world) => world.bots.find(({ id }) => id === botId)?.routines) ?? [];
   const runs = useWorld((world) => world.runs);
   const [chosen, setChosen] = useState(first);
@@ -141,15 +142,15 @@ function Routines({ botId, first }: { botId: string; first: string | undefined }
         </button>
       </nav>
       <div className="settings-page scrolls" tabIndex={-1}>
-        {shown ? <RoutinePage key={shown.id} botId={botId} routine={shown} /> : <p className="routines-none">No routines yet</p>}
+        {shown ? <RoutinePage key={shown.id} botId={botId} routine={shown} runId={runId} /> : <p className="routines-none">No routines yet</p>}
       </div>
     </>
   );
 }
 
-export const openRoutines = (botId: string, routineId?: string) =>
+export const openRoutines = (botId: string, routineId?: string, runId?: string) =>
   openDialog({
     className: "dialog-wide dialog-settings dialog-routines",
     label: "Routines",
-    body: <Routines botId={botId} first={routineId} />,
+    body: <Routines botId={botId} first={routineId} runId={runId} />,
   });
