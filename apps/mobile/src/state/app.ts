@@ -1,9 +1,12 @@
 import { fetch } from 'expo/fetch';
 import { getRandomBytes } from 'expo-crypto';
+import { addNetworkStateListener } from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 import type { DaemonClient } from '../api/client';
 import { Selection } from '../api/schema';
+import { createChats } from './chat';
 import { createConnection, type Vault } from './connection';
 import { createStore } from './store';
 import { useStore } from './use-store';
@@ -17,6 +20,7 @@ const vault: Vault = {
 };
 
 export const connection = createConnection({ vault, fetch: (url, init) => fetch(url, init), randomBytes: getRandomBytes });
+export const chats = createChats(connection.unsent);
 
 /** The model that new chats start with. */
 const CHOICE = 'orbit.choice';
@@ -36,7 +40,18 @@ async function restoreChoice() {
 }
 
 export function useConnection() {
-  useEffect(() => void Promise.all([connection.restore(), restoreChoice()]), []);
+  useEffect(() => {
+    void Promise.all([connection.restore(), restoreChoice()]);
+    const front = AppState.addEventListener('change', (next) => {
+      if (next === 'active') connection.resume();
+      if (next === 'background') connection.pause();
+    });
+    const network = addNetworkStateListener(({ isConnected }) => isConnected !== false && connection.reconnect());
+    return () => {
+      front.remove();
+      network.remove();
+    };
+  }, []);
   return useStore(connection.store).current;
 }
 

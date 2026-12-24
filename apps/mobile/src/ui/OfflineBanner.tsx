@@ -1,0 +1,46 @@
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import type { Offline } from '../state/connection';
+import { Button } from './Button';
+import { Glass } from './Glass';
+import { Icon } from './Icon';
+import { Label } from './Label';
+import { radius, space, useTheme } from './theme';
+
+const SAYS = {
+  unreachable: {
+    title: 'Cannot reach your computer',
+    text: 'Check that Tailscale is on, on this iPhone and on the computer, that the computer is awake, and that the Orbit relay runs on it.',
+  },
+  stopped: {
+    title: 'Orbit is not running',
+    text: 'The relay on your computer answered, but Orbit did not. Start Orbit on the computer.',
+  },
+} satisfies Record<Offline['cause'], { title: string; text: string }>;
+
+export function OfflineBanner({ reach, onRetry, style }: { reach: Offline; onRetry: () => void; style?: StyleProp<ViewStyle> }) {
+  const theme = useTheme();
+  const { title, text } = SAYS[reach.cause];
+  return (
+    <Glass style={style}>
+      <View accessibilityRole="alert" style={[styles.banner, { backgroundColor: theme.warnFill }]}>
+        <View style={styles.head}>
+          <Icon name="wifi.exclamationmark" size={20} color={theme.warn} />
+          <Label variant="strong" style={styles.title}>
+            {title}
+          </Label>
+        </View>
+        <Label variant="small" color="textSoft">
+          {`${text} The app keeps trying by itself.`}
+        </Label>
+        <Button label={reach.isChecking ? 'Checking' : 'Retry'} kind="soft" isBusy={reach.isChecking} onPress={onRetry} style={styles.retry} />
+      </View>
+    </Glass>
+  );
+}
+
+const styles = StyleSheet.create({
+  banner: { gap: space.s, padding: space.l, borderRadius: radius.card, borderCurve: 'continuous' },
+  head: { flexDirection: 'row', alignItems: 'center', gap: space.s },
+  title: { flex: 1 },
+  retry: { alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 18 },
+});

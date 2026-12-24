@@ -22,6 +22,7 @@ trap finish EXIT
 echo '{"provider":{"kind":"fake"},"port":0}' > "$AGENTD_HOME/config.json"
 node "$root/dist/main.js" &
 node ../relay/orbit-relay.mjs --host 100.100.100.100 &
+relay=$!
 
 address=100.100.100.100:7718
 for _ in $(seq 50); do
@@ -32,3 +33,9 @@ token=$(cat "$AGENTD_HOME/token")
 curl -fsS -H "authorization: Bearer $token" "http://$address/v1/routines" -d '{"title":"Plan the day","prompt":"call write_file {\"path\":\"plan.md\",\"content\":\"buy tea\"}","schedule":{"kind":"interval","everySeconds":86400}}' > /dev/null
 
 maestro test --test-output-dir ../e2e-output -e "ADDRESS=$address" -e "TOKEN=$token" smoke.yaml
+
+kill "$relay"
+wait "$relay" 2> /dev/null || true
+maestro test --test-output-dir ../e2e-output offline.yaml
+node ../relay/orbit-relay.mjs --host 100.100.100.100 &
+maestro test --test-output-dir ../e2e-output online.yaml
