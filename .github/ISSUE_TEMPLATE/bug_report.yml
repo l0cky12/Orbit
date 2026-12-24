@@ -1,0 +1,91 @@
+name: Bug report
+description: Something in Orbit, agentd, or agentctl does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. For a security problem, stop here and follow the [security policy](https://github.com/l0cky12/grok-bot-clone/security/policy) instead.
+
+        [Troubleshooting](https://github.com/l0cky12/grok-bot-clone/blob/main/docs/troubleshooting.md) covers Ubuntu, Wayland, Hyprland, and the tray icon.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Say what you expected, and what Orbit did instead. Copy the exact text of an error message.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to repeat it
+      placeholder: |
+        1. Open Orbit
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Orbit version or commit
+      description: On Arch, run `pacman -Q orbit-desktop`. For a build from source, run `git rev-parse --short HEAD` in your clone.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed Orbit
+      options:
+        - Arch package, built from the repository
+        - Arch package from the AUR
+        - .deb package
+        - AppImage
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: distribution
+    attributes:
+      label: Distribution and version
+      placeholder: Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop or compositor
+      description: Add whether the session is Wayland or X11. `echo $XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE` prints both.
+      placeholder: Hyprland, Wayland, monitor scale 1.25
+  - type: input
+    id: provider
+    attributes:
+      label: Model service
+      description: Leave this empty if the problem has nothing to do with replies. Never write your API key.
+      placeholder: Anthropic, Claude Code, Ollama
+  - type: markdown
+    attributes:
+      value: |
+        ## Diagnostics
+
+        **Remove all secrets, tokens, and API keys before you post.** Everyone can read this issue, and GitHub keeps earlier versions of an edited text.
+
+        - If your version of Orbit can export redacted diagnostics, attach that export. Read it first.
+        - If it cannot, paste the last lines of the `agentd` log. The log is in `~/.local/share/io.github.l0cky12.Orbit/agentd.log`. If `agentd` runs as a service, run `journalctl --user -u agentd -n 50`.
+        - Replace private text, such as names, folder names, and messages, with `[removed]`.
+        - Never attach `secrets.json`, `token`, `config.json`, or `agentd.sqlite` from `~/.agentd`.
+
+        If you posted a key by mistake, revoke it at the service that issued it. Deleting the text is not enough.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostics or log lines
+      description: Drag a file into this field to attach it.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you post
+      options:
+        - label: I removed secrets, tokens, API keys, and private text from this report and its attachments.
+          required: true
+        - label: This is not a security problem.
+          required: true

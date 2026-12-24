@@ -3,6 +3,7 @@ import { AvatarSheen } from "./components/Avatar";
 import { Chat } from "./components/chat/Chat";
 import { Details } from "./components/details/Details";
 import { Loading } from "./components/Loading";
+import { Onboarding } from "./components/onboarding/Onboarding";
 import { Overlays } from "./components/overlays/Overlays";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import type { Bot } from "./core/types";
@@ -40,6 +41,7 @@ function Panes({ bot }: { bot: Bot }) {
   );
   return (
     <div className={frame} id="app">
+      <Onboarding />
       <aside className="sidebar" id="sidebar" aria-label="Bots" inert={single && !sidebarOpen}>
         <Sidebar />
       </aside>
