@@ -4,7 +4,7 @@ import { iconMarkup } from "./Icon";
 const KEYWORDS =
   "async await break case class const def do else enum export false fn for from function if impl import in let match mod mut new None null pub return self struct true type use var while with yield";
 const TOKEN = new RegExp(
-  `(//[^\\n]*|#[^\\n\\[!][^\\n]*)|("(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*'|\`[^\`]*\`)|\\b(${KEYWORDS.split(" ").join("|")})\\b|\\b(\\d[\\d_.]*)\\b|\\b([A-Za-z_]\\w*)(?=\\()`,
+  `(//[^\\n]*|#[^\\n\\[!][^\\n]*)|("(?:[^"\\\\\\n]|\\\\.){0,1000}"|'(?:[^'\\\\\\n]|\\\\.){0,1000}'|\`[^\`]*\`)|\\b(${KEYWORDS.split(" ").join("|")})\\b|\\b(\\d[\\d_.]*)\\b|\\b([A-Za-z_]\\w*)(?=\\()`,
   "g",
 );
 const CLASSES = ["comment", "string", "keyword", "number", "call"];
@@ -25,7 +25,7 @@ function inline(text: string) {
   const release = (html: string) => html.replace(/\uE000(\d+)\uE000/g, (_, i: string) => held[Number(i)] ?? "");
   const hold = (html: string) => `\uE000${held.push(release(html)) - 1}\uE000`;
   let s = text.replace(/\uE000/g, hold).replace(/`([^`]+)`/g, (_, c: string) => hold(`<code>${escape(c)}</code>`));
-  s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_, label: string, url: string) =>
+  s = s.replace(/\[([^[\]]+)\]\((https?:[^)\s]{1,4000})\)/g, (_, label: string, url: string) =>
     hold(`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${escape(label)}</a>`));
   s = escape(s)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
