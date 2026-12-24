@@ -84,6 +84,7 @@ export type ProviderConfig = z.infer<typeof SelectableProvider> | Config['provid
 export const mcpFolder = (home: string) => join(home, 'mcp');
 
 export const defaultHome = () => resolve(process.env.AGENTD_HOME ?? join(homedir(), '.agentd'));
+export const workspaceDirectory = (home: string, workspace: string | undefined) => resolve(home, workspace ?? 'workspace');
 
 function readJson(path: string): unknown {
   try {
@@ -106,7 +107,7 @@ export function loadConfig(home: string): Config {
   const kinds = [file.provider, ...file.providers].map(({ kind }) => kind);
   const repeated = kinds.find((kind, index) => kinds.indexOf(kind) !== index);
   if (repeated) throw new Error(`${path} has more than one entry for the provider ${repeated}`);
-  const directory = resolve(home, workspace ?? 'workspace');
+  const directory = workspaceDirectory(home, workspace);
   mkdirSync(directory, { recursive: true });
   const config = { ...file, home: realpathSync(home), workspace: realpathSync(directory) };
   if (isInside(config.workspace, config.home)) throw new Error(`the workspace ${config.workspace} must not contain the daemon home ${config.home}`);

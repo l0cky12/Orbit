@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { closeSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { arch, homedir, platform, release } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { parseEnv, promisify } from 'node:util';
 import { z } from 'zod';
-import { CONNECTORS_KEY, defaultHome, readEndpoint } from './config.js';
+import { CONNECTORS_KEY, defaultHome, readEndpoint, workspaceDirectory } from './config.js';
 import { MIN_SECRET_LENGTH, Secrets } from './secrets.js';
 
 const REDACTED = '[redacted]';
@@ -187,7 +187,7 @@ function describeDaemon(home: string): DaemonReport {
   const parsed = ConfigSummary.safeParse(attempt(() => JSON.parse(text ?? '') as unknown));
   const missing = attempt(() => statSync(join(home, 'config.json'), { throwIfNoEntry: false }) === undefined) ?? false;
   const config = missing ? 'missing' : parsed.success ? 'readable' : 'invalid';
-  const workspace = resolve(home, parsed.data?.workspace ?? 'workspace');
+  const workspace = workspaceDirectory(home, parsed.data?.workspace);
   return {
     home,
     state: daemonState(home),

@@ -90,15 +90,33 @@ test("before the desktop reports, the state comes from the report", async () => 
   assert.equal(describeComputer({ state: "connecting" }, await collected(report()), NOW).headline, "agentd is starting");
 });
 
-test("diagnostics that fail keep the agentd state, show no facts and say why", async () => {
+test("diagnostics that fail show no facts, say why, and claim no state the desktop cannot see", async () => {
   const failed = await readDiagnostics(async () => {
     throw { kind: "unreachable", message: "agentd was not found on this computer" };
   });
   const view = describeComputer(UNAVAILABLE, failed, NOW);
-  assert.equal(view.health, "stopped");
+  assert.equal(view.health, "unknown");
   assert.deepEqual(view.groups, []);
   assert.equal(view.problem, "Diagnostics could not be collected: agentd was not found on this computer");
+  assert.equal(describeComputer(CONNECTED, failed, NOW).health, "running");
   assert.equal(describeComputer(null, failed, NOW).health, "unknown");
+});
+
+test("after a crash the trouble is the error, not its stack or the Node.js version", async () => {
+  const crashed = report({
+    daemon: { ...report().daemon, state: "stopped" },
+    log: {
+      entries: [
+        { time: "2026-12-24T12:15:00.000Z", level: "info", message: "daemon started" },
+        { message: "Error: boom" },
+        { message: "    at file:///opt/orbit/dist/daemon.js:12:3" },
+        { message: "Node.js v24.24.0" },
+      ],
+    },
+  });
+  assert.equal(describeComputer(UNAVAILABLE, await collected(crashed), NOW).detail, "Error: boom");
+  const refused = report({ daemon: { ...report().daemon, state: "stopped" }, log: { entries: [{ message: "agentd: the workspace must not contain the daemon home" }] } });
+  assert.equal(describeComputer(UNAVAILABLE, await collected(refused), NOW).detail, "agentd: the workspace must not contain the daemon home");
 });
 
 test("a report that is not JSON or lacks the machine and daemon is unreadable", async () => {
@@ -124,7 +142,9 @@ test("an older agentd, missing settings and no sandbox still read plainly", asyn
   });
   assert.match(note(view, "Sandbox"), /cannot run commands/);
   assert.equal(view.detail, null);
-  const invalid = describeComputer(CONNECTED, await collected(report({ daemon: { ...report().daemon, config: "invalid", provider: null } })), NOW);
-  assert.equal(facts(invalid).Provider, "Unknown");
-  assert.equal(note(invalid, "Provider"), "config.json cannot be read");
+  const invalid = describeComputer(CONNECTED, await collected(report({ daemon: { ...report().daemon, config: "invalid", workspace: null, provider: null } })), NOW);
+  for (const label of ["Workspace", "Provider"]) {
+    assert.equal(facts(invalid)[label], "Unknown");
+    assert.equal(note(invalid, label), "config.json cannot be read");
+  }
 });

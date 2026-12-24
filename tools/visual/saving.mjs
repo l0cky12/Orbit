@@ -2266,25 +2266,36 @@ const RUNNING_REPORT = {
   daemon: { home: "~/.agentd", state: "running", url: "http://127.0.0.1:7717", workspace: "~/.agentd/workspace", config: "readable", provider: "claude-cli" },
   log: { entries: [{ time: new Date(Date.now() - 3_900_000).toISOString(), level: "info", message: "daemon started" }] },
 };
-/** Runs after standInShell. It answers desktop_status with the given link to agentd, and collect_diagnostics with the report or the trouble. */
+/** Runs after standInShell. It answers desktop_status with the link in `agentd`, collect_diagnostics with `report` or `trouble`, and desktopChanged() tells the page that the link changed. */
 function computerShell(report, agentd) {
-  const { invoke } = globalThis.__TAURI_INTERNALS__;
-  Object.assign(globalThis, { report, trouble: null, collected: 0 });
+  const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
+  const handlers = new Map();
+  Object.assign(globalThis, { report, agentd, trouble: null, collected: 0, clipboard: [], desktopChanged: () => {} });
+  globalThis.__TAURI_INTERNALS__.transformCallback = (run) => {
+    const id = transformCallback(run);
+    handlers.set(id, run);
+    return id;
+  };
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
-    if (command === "desktop_status") return { ...(await invoke(command, args)), agentd };
+    if (command === "plugin:event|listen" && args.event === "desktop-changed") globalThis.desktopChanged = () => handlers.get(args.handler)({ event: args.event, id: 0, payload: null });
+    if (command === "desktop_status") return { ...(await invoke(command, args)), agentd: globalThis.agentd };
     if (command !== "collect_diagnostics") return invoke(command, args);
     globalThis.collected += 1;
     if (globalThis.trouble) throw { kind: "refused", message: globalThis.trouble };
     return JSON.stringify(globalThis.report);
   };
+  navigator.clipboard.write = async ([item]) => globalThis.clipboard.push(await (await item.getType("text/plain")).text());
 }
+const CONNECTED = { state: "connected", url: "http://127.0.0.1:7717" };
+const UNAVAILABLE = { state: "unavailable", reason: "agentd stopped" };
+const textOf = (t, selector) => t.evaluate(`document.querySelector(${js(selector)}).innerText`);
 async function openComputerView(t, report, agentd) {
   await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(agentd)});`);
   await reload(t);
   await t.act("open-computer");
 }
 check("the computer view shows this computer and a running agentd, and Refresh checks again", async (t) => {
-  await openComputerView(t, RUNNING_REPORT, { state: "connected", url: "http://127.0.0.1:7717" });
+  await openComputerView(t, RUNNING_REPORT, CONNECTED);
   await t.see(COMPUTER, "agentd is running");
   for (const fact of ["Debian GNU/Linux 13 (trixie)", "x64", "v24.24.0", "1 h 5 min", "~/.agentd/workspace", "claude-cli", "bubblewrap 0.11.0", "Checked at"]) await t.see(COMPUTER, fact);
   equal(await has(t, `${COMPUTER} [data-wake], ${COMPUTER} [data-control]`), false, "simulated controls");
@@ -2292,18 +2303,35 @@ check("the computer view shows this computer and a running agentd, and Refresh c
   await t.act("refresh-computer");
   await t.see(COMPUTER, "6.12.0");
   equal(await t.evaluate("collected"), 2, "reports collected");
+  await t.act("copy-diagnostics");
+  await seesToast(t, "Copied redacted diagnostics");
+  equal(await t.evaluate("clipboard"), [await t.evaluate("JSON.stringify(report)")], "the clipboard");
+});
+check("the computer view checks again when agentd stops while it is open", async (t) => {
+  await openComputerView(t, RUNNING_REPORT, CONNECTED);
+  await t.see(COMPUTER, "1 h 5 min");
+  await t.evaluate(`report.daemon.state = "stopped"; agentd = ${js(UNAVAILABLE)}; desktopChanged()`);
+  await t.see(`${COMPUTER} [role=status]`, "agentd is stopped");
+  equal(await t.evaluate("collected"), 2, "reports collected");
+  equal((await textOf(t, COMPUTER)).includes("Uptime"), false, "uptime of a stopped agentd");
 });
 check("the computer view says when agentd is stopped, and when diagnostics fail", async (t) => {
   const stopped = { ...RUNNING_REPORT, daemon: { ...RUNNING_REPORT.daemon, state: "stopped" }, log: { entries: [{ level: "error", message: "provider failed" }] } };
-  await openComputerView(t, stopped, { state: "unavailable", reason: "agentd stopped" });
+  await openComputerView(t, stopped, UNAVAILABLE);
   await t.see(`${COMPUTER} [role=status]`, "agentd is stopped");
   await t.see(COMPUTER, "provider failed");
-  equal(await t.evaluate(`document.querySelector(${js(COMPUTER)}).innerText.includes("Uptime")`), false, "uptime of a stopped agentd");
+  equal((await textOf(t, COMPUTER)).includes("Uptime"), false, "uptime of a stopped agentd");
   await t.evaluate(`trouble = "agentd was not found on this computer"`);
   await t.act("refresh-computer");
   await t.see(`${COMPUTER} [role=alert]`, "Diagnostics could not be collected: agentd was not found on this computer");
-  await t.see(`${COMPUTER} [role=status]`, "agentd is stopped");
-  equal(await has(t, `${COMPUTER} .setting-card`), false, "facts without a report");
+  await t.see(`${COMPUTER} [role=status]`, "Orbit cannot tell whether agentd is running");
+  equal(await has(t, `${COMPUTER} h3`), false, "facts without a report");
+});
+check("the computer view in the browser preview says that live status needs the desktop app", async (t) => {
+  await reload(t);
+  await t.act("open-computer");
+  await t.see(COMPUTER, "Live status needs the desktop app");
+  equal(await has(t, `${COMPUTER} [data-action="refresh-computer"], ${COMPUTER} [data-action="copy-diagnostics"]`), false, "live actions in the preview");
 });
 
 check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {

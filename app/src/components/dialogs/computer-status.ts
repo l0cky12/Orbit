@@ -44,35 +44,35 @@ interface ComputerView {
 
 const UNREADABLE = "agentd gave a report that Orbit cannot read";
 
-const record = (value: unknown): Json | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : null);
-const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
-const oneOf = <T extends string>(value: unknown, options: readonly T[], fallback: T): T => options.find((option) => option === value) ?? fallback;
+const asObject = (value: unknown): Json | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : null);
+const asText = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+const pick = <T extends string>(value: unknown, options: readonly T[], fallback: T): T => options.find((option) => option === value) ?? fallback;
 
 function parseReport(raw: string): Report {
-  const report = record(JSON.parse(raw));
-  const os = record(report?.os);
-  const daemon = record(report?.daemon);
-  const kernel = text(os?.kernel);
-  const home = text(daemon?.home);
+  const report = asObject(JSON.parse(raw));
+  const os = asObject(report?.os);
+  const daemon = asObject(report?.daemon);
+  const kernel = asText(os?.kernel);
+  const home = asText(daemon?.home);
   if (!report || !os || !daemon || !kernel || !home) throw new Error(UNREADABLE);
-  const bwrap = record(report.bwrap);
-  const entries: unknown = record(report.log)?.entries;
+  const bwrap = asObject(report.bwrap);
+  const entries: unknown = asObject(report.log)?.entries;
   return {
-    os: { name: text(os.name) ?? text(os.platform) ?? "Unknown", kernel, arch: text(os.arch) ?? "Unknown" },
-    orbitVersion: text(report.orbitVersion),
-    nodeVersion: text(report.nodeVersion) ?? "Unknown",
-    bwrap: { available: bwrap?.available === true, version: text(bwrap?.version) },
+    os: { name: asText(os.name) ?? asText(os.platform) ?? "Unknown", kernel, arch: asText(os.arch) ?? "Unknown" },
+    orbitVersion: asText(report.orbitVersion),
+    nodeVersion: asText(report.nodeVersion) ?? "Unknown",
+    bwrap: { available: bwrap?.available === true, version: asText(bwrap?.version) },
     daemon: {
-      state: oneOf(daemon.state, ["running", "stopped"], "unknown"),
+      state: pick(daemon.state, ["running", "stopped"], "unknown"),
       home,
-      workspace: text(daemon.workspace),
-      config: oneOf(daemon.config, ["readable", "missing"], "invalid"),
-      provider: text(daemon.provider),
+      workspace: asText(daemon.workspace),
+      config: pick(daemon.config, ["readable", "missing"], "invalid"),
+      provider: asText(daemon.provider),
     },
     log: (Array.isArray(entries) ? entries : []).flatMap((entry: unknown) => {
-      const line = record(entry);
-      const message = text(line?.message);
-      return message ? [{ time: text(line?.time), level: text(line?.level), message, error: text(line?.error) ?? text(line?.reason) }] : [];
+      const line = asObject(entry);
+      const message = asText(line?.message);
+      return message ? [{ time: asText(line?.time), level: asText(line?.level), message, error: asText(line?.error) ?? asText(line?.reason) }] : [];
     }),
   };
 }
@@ -86,6 +86,9 @@ export async function readDiagnostics(collect: () => Promise<string>): Promise<D
   }
 }
 
+/** The desktop cannot reach agentd. Whether agentd still holds its lock tells a hung daemon from a stopped one. */
+const UNAVAILABLE: Readonly<Record<Report["daemon"]["state"], Health>> = { running: "unreachable", stopped: "stopped", unknown: "unknown" };
+
 function healthOf(agentd: AgentdState | null, daemon: Report["daemon"]["state"] | null): Health {
   switch (agentd?.state) {
     case "connected":
@@ -93,18 +96,18 @@ function healthOf(agentd: AgentdState | null, daemon: Report["daemon"]["state"] 
     case "connecting":
       return "starting";
     case "unavailable":
-      return daemon === "running" ? "unreachable" : "stopped";
+      return UNAVAILABLE[daemon ?? "unknown"];
     case undefined:
       return daemon ?? "unknown";
   }
 }
 
-const HEADLINE: Readonly<Record<Health, string>> = {
-  running: "agentd is running",
-  starting: "agentd is starting",
-  unreachable: "agentd is running, but Orbit cannot reach it",
-  stopped: "agentd is stopped",
-  unknown: "Orbit cannot tell whether agentd is running",
+const HEALTH: Readonly<Record<Health, { readonly headline: string; readonly uptime: boolean; readonly trouble: boolean }>> = {
+  running: { headline: "agentd is running", uptime: true, trouble: false },
+  starting: { headline: "agentd is starting", uptime: false, trouble: false },
+  unreachable: { headline: "agentd is running, but Orbit cannot reach it", uptime: true, trouble: true },
+  stopped: { headline: "agentd is stopped", uptime: false, trouble: true },
+  unknown: { headline: "Orbit cannot tell whether agentd is running", uptime: false, trouble: false },
 };
 
 /** The desktop app starts its log afresh each time it starts agentd, and agentd writes this line first. */
@@ -123,8 +126,11 @@ function formatUptime(ms: number): string {
   return minutes > 0 ? `${rest} min` : "Less than a minute";
 }
 
+/** A crash leaves lines without a level: the error, its stack, and the Node.js version. Only the error says what went wrong. */
+const isTrouble = ({ level, message }: LogEntry) => level === "error" || (level === null && /^(?:agentd: |[\w.]*Error\b[^:]*:)/.test(message));
+
 function lastProblem(log: readonly LogEntry[]): string | null {
-  const entry = log.findLast(({ level }) => level !== "info");
+  const entry = log.findLast(isTrouble);
   return entry ? [entry.message, entry.error].filter(Boolean).join(": ") : null;
 }
 
@@ -135,15 +141,19 @@ function uptime(report: Report, now: Date): Fact {
     : { label: "Uptime", value: "Unknown", note: "The start of agentd is not in its recent log" };
 }
 
-function provider({ config, provider }: Report["daemon"]): Fact {
-  if (config === "invalid") return { label: "Provider", value: "Unknown", note: "config.json cannot be read" };
-  if (provider) return { label: "Provider", value: provider };
-  return { label: "Provider", value: "Not set", note: "agentd uses its built-in default" };
+function settings({ config, workspace, provider }: Report["daemon"]): Fact[] {
+  if (config === "invalid") {
+    const unreadable = { value: "Unknown", note: "config.json cannot be read" };
+    return [{ label: "Workspace", ...unreadable }, { label: "Provider", ...unreadable }];
+  }
+  return [
+    workspace ? { label: "Workspace", value: workspace } : { label: "Workspace", value: "Unknown", note: "This agentd does not report it" },
+    provider ? { label: "Provider", value: provider } : { label: "Provider", value: "Not set", note: "agentd uses its built-in default" },
+  ];
 }
 
 function groupsOf(report: Report, health: Health, now: Date): ComputerView["groups"] {
   const { os, bwrap, daemon } = report;
-  const running = health === "running" || health === "unreachable";
   return [
     {
       title: "This computer",
@@ -163,10 +173,9 @@ function groupsOf(report: Report, health: Health, now: Date): ComputerView["grou
     {
       title: "agentd",
       facts: [
-        ...(running ? [uptime(report, now)] : []),
+        ...(HEALTH[health].uptime ? [uptime(report, now)] : []),
         { label: "Home", value: daemon.home },
-        daemon.workspace ? { label: "Workspace", value: daemon.workspace } : { label: "Workspace", value: "Unknown", note: "This agentd does not report it" },
-        provider(daemon),
+        ...settings(daemon),
         bwrap.available
           ? { label: "Sandbox", value: `bubblewrap ${bwrap.version ?? ""}`.trim() }
           : { label: "Sandbox", value: "Not found", note: "agentd cannot run commands without bubblewrap" },
@@ -178,11 +187,10 @@ function groupsOf(report: Report, health: Health, now: Date): ComputerView["grou
 export function describeComputer(agentd: AgentdState | null, diagnostics: Diagnostics, now: Date): ComputerView {
   const report = diagnostics.ok ? diagnostics.report : null;
   const health = healthOf(agentd, report?.daemon.state ?? null);
-  const stopped = health === "stopped" || health === "unreachable";
   return {
     health,
-    headline: HEADLINE[health],
-    detail: report && stopped ? lastProblem(report.log) : null,
+    headline: HEALTH[health].headline,
+    detail: report && HEALTH[health].trouble ? lastProblem(report.log) : null,
     groups: report ? groupsOf(report, health, now) : [],
     problem: diagnostics.ok ? null : `Diagnostics could not be collected: ${diagnostics.problem}`,
   };

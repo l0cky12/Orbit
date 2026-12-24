@@ -85,20 +85,15 @@
 
 .dialog-computer { width: min(560px, calc(100vw - 48px)); }
 .computer-view { max-height: calc(100vh - 120px); padding: 0 17px 14px; overflow-y: auto; scrollbar-width: none; }
-.computer-view h3 { padding: 0 15px 7px; color: var(--text-soft); font-size: var(--label-size); line-height: var(--label-line); }
-.computer-view section, .computer-trouble { margin-top: 18px; }
+.computer-view > * + * { margin-top: 18px; }
 .computer-view .setting-row { min-height: 44px; }
 .computer-view .setting-row .fact { max-width: 60%; overflow-wrap: anywhere; text-align: right; }
 .computer-note { padding: 4px 6px 8px; color: var(--text-soft); }
-.computer-health { display: flex; align-items: center; gap: 12px; padding: 12px 15px; border: 1px solid var(--panel-border); border-radius: 16px; background: var(--surface); }
-.computer-health > i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text-faint); }
-.computer-health[data-health="running"] > i { background: var(--bot-green); }
-.computer-health[data-health="stopped"] > i, .computer-health[data-health="unreachable"] > i { background: var(--danger); }
-.computer-health b, .computer-health small { display: block; }
-.computer-health b { font-weight: var(--weight-medium); }
-.computer-health small { color: var(--text-faint); font-size: var(--label-size); line-height: 17px; overflow-wrap: anywhere; }
+.computer-health i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text-faint); }
+.computer-health[data-health="running"] i { background: var(--bot-green); }
+.computer-health[data-health="stopped"] i, .computer-health[data-health="unreachable"] i { background: var(--danger); }
 .computer-trouble { padding: 0 15px; color: var(--danger); }
-.computer-bar { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+.computer-bar { display: flex; align-items: center; gap: 8px; }
 .computer-bar small { flex: 1; padding-left: 15px; color: var(--text-faint); font-size: var(--label-size); }
 .computer-bar .pill { height: 32px; }
 
@@ -111,7 +106,7 @@
 .settings-invite { gap: 7px; height: 32px; margin-top: auto; }
 .settings-page { flex: 1; min-width: 0; padding: 0 30px 32px 32.6px; outline: none; }
 .settings-page h2 { padding: 31px 15px 28px; font-size: 23px; font-weight: var(--weight-medium); line-height: 28px; letter-spacing: -0.02em; }
-.settings-page h3, .dialog-keys h3 { padding: 0 15px 7px; color: var(--text-soft); font-size: var(--label-size); line-height: var(--label-line); }
+.settings-page h3, .dialog-keys h3, .computer-view h3 { padding: 0 15px 7px; color: var(--text-soft); font-size: var(--label-size); line-height: var(--label-line); }
 .settings-page section + section { margin-top: 23.6px; }
 .dialog-settings .dialog-close { top: 9.5px; right: 9px; }
 .setting-card { border: 1px solid var(--panel-border); border-radius: 16px; background: var(--surface); }
