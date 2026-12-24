@@ -55,10 +55,12 @@ export class SecretServiceKeychain implements Keychain {
   readonly kind = 'secret-service';
   readonly #scope: string[];
   readonly #run: SecretToolRunner;
+  readonly #beforeSet: () => void;
 
-  constructor(home: string, run = secretToolRunner(home)) {
+  constructor(home: string, run = secretToolRunner(home), beforeSet = () => {}) {
     this.#scope = ['application', 'agentd', 'home', home];
     this.#run = run;
+    this.#beforeSet = beforeSet;
   }
 
   async problem(): Promise<string | null> {
@@ -82,6 +84,7 @@ export class SecretServiceKeychain implements Keychain {
   async set(name: string, value: string): Promise<void> {
     assertName(name);
     if (Buffer.byteLength(value) > SECRET_TOOL_MAX_BYTES) throw new Error(`secret ${name} is longer than ${SECRET_TOOL_MAX_BYTES} bytes, the most secret-tool can store`);
+    this.#beforeSet();
     await this.#store(`agentd ${name}`, [...this.#scope, 'name', name], value);
   }
 
@@ -140,6 +143,10 @@ export class EncryptedFileKeychain implements Keychain {
     this.#directory = join(home, 'keychain');
     this.#keyPath = join(this.#directory, 'key');
     this.#storePath = join(this.#directory, 'secrets.enc');
+  }
+
+  get inUse(): boolean {
+    return existsSync(this.#storePath);
   }
 
   async get(name: string): Promise<string | null> {
@@ -225,14 +232,26 @@ export class EncryptedFileKeychain implements Keychain {
 }
 
 function assertPrivate(path: string, mode: '600' | '700') {
-  if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${path} is open to other users; run: chmod ${mode} ${path}`);
+  if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${path} is open to other users; run: chmod ${mode} ${shellQuote(path)}`);
 }
+
+const shellQuote = (text: string) => `'${text.replaceAll("'", String.raw`'\''`)}'`;
 
 export type KeychainOptions = { home: string; backend?: KeychainKind; run?: SecretToolRunner };
 
 export async function openKeychain({ home, backend, run }: KeychainOptions): Promise<Keychain> {
-  if (backend === 'encrypted-file') return new EncryptedFileKeychain(home);
-  const secretService = new SecretServiceKeychain(home, run);
-  if (backend === 'secret-service' || (await secretService.problem()) === null) return secretService;
-  return new EncryptedFileKeychain(home);
+  const encryptedFile = new EncryptedFileKeychain(home);
+  // Secrets in one backend are invisible in the other, so a home stays with the backend that has its secrets.
+  if (backend === 'encrypted-file' || (backend === undefined && encryptedFile.inUse)) return encryptedFile;
+  const directory = join(home, 'keychain');
+  const marker = join(directory, 'uses-secret-service');
+  const secretService = new SecretServiceKeychain(home, run, () => {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    writeFileSync(marker, '', { mode: 0o600, flush: true });
+  });
+  if (backend === 'secret-service') return secretService;
+  const problem = await secretService.problem();
+  if (problem === null) return secretService;
+  if (existsSync(marker)) throw new Error(`the saved secrets are in the Secret Service, which is not available: ${problem}`);
+  return encryptedFile;
 }
