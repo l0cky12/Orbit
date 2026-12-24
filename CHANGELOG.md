@@ -19,7 +19,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - API keys that you save, replace, and delete in the settings, without a restart ([#18], [#24])
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Search results that open the conversation at the message ([#22])
-- Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window
+- Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
@@ -98,3 +98,4 @@ These changes are not on `main`. Some of them may move to a later version.
 [#34]: https://github.com/l0cky12/grok-bot-clone/issues/34
 [#47]: https://github.com/l0cky12/grok-bot-clone/pull/47
 [#51]: https://github.com/l0cky12/grok-bot-clone/pull/51
+[#65]: https://github.com/l0cky12/grok-bot-clone/pull/65
