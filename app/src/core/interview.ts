@@ -1,0 +1,107 @@
+import { flag, number, object } from "../lib/parse";
+import { openDocument, type DocumentStorage } from "../lib/storage";
+import { createStore } from "../lib/store";
+import type { NewMemory } from "./memories/types";
+import type { Item } from "./types";
+
+interface Question {
+  readonly ask: string;
+  readonly fact: Omit<NewMemory, "text">;
+}
+
+export const QUESTIONS: readonly Question[] = [
+  { ask: "What's your name?", fact: { category: "user_profile", subject: "Name" } },
+  { ask: "What would you like to be called?", fact: { category: "user_profile", subject: "Wants to be called" } },
+  {
+    ask: "How would you like Orbit to work with you? For example: keep answers short, or ask before a big step.",
+    fact: { category: "behavior", subject: "Working with the user" },
+  },
+  { ask: "Is there anything else I should know about you?", fact: { category: "user_profile", subject: "Good to know" } },
+];
+
+const GREETING = "Hi, I'm your Chief of Staff. I have four short questions, so that every Bot knows who it works for. Skip any you like.";
+const RETURNING = "Welcome back. Let's go on where we stopped.";
+const THANKS = "Thank you. Your answers are in Memory, where you can delete any of them. What can I help you with?";
+const SKIPPED = "No problem. You can tell me about yourself at any time, or add facts in Memory. What can I help you with?";
+
+/** `settled` counts the questions that were answered or skipped, in order. */
+interface Progress {
+  readonly settled: number;
+  readonly remembers: boolean;
+}
+
+interface Interview {
+  readonly question: number | null;
+  readonly items: readonly Item[];
+  readonly saving: boolean;
+}
+
+const IDLE: Interview = { question: null, items: [], saving: false };
+
+export interface InterviewOptions {
+  readonly storage: () => DocumentStorage;
+  readonly remember: (memory: NewMemory) => Promise<void>;
+  readonly onSaid: (text: string) => void;
+}
+
+export function createInterview({ storage, remember, onSaid }: InterviewOptions) {
+  const progress = openDocument<Progress>({
+    storage, key: "interview", version: 1, parse: object<Progress>({ settled: number, remembers: flag }, {}), onTrouble() {},
+  });
+  const store = createStore<Interview>(IDLE);
+  let remembers = false;
+  let said = 0;
+
+  const line = (from: "bot" | "user", md: string): Item => ({ id: `interview-${said++}`, kind: "text", from, md });
+
+  function goTo(settled: number, lines: readonly Item[]) {
+    const next = QUESTIONS[settled];
+    const text = next?.ask ?? (remembers ? THANKS : SKIPPED);
+    progress.write({ settled, remembers });
+    store.set({ question: next ? settled : null, items: [...store.get().items, ...lines, line("bot", text)], saving: false });
+    onSaid(text);
+  }
+
+  return {
+    ...store,
+    /** Starts the interview, or goes on with one that a closed window interrupted. Only a new Orbit starts one. */
+    begin(isNew: boolean) {
+      const known = progress.read();
+      if (store.get().question !== null || (known ? !QUESTIONS[known.settled] : !isNew)) return;
+      remembers = known?.remembers ?? false;
+      goTo(known?.settled ?? 0, [line("bot", known?.settled ? RETURNING : GREETING)]);
+    },
+    /* The next question comes only after the fact is saved, so an answer that agentd refuses is asked for again. */
+    async answer(text: string): Promise<boolean> {
+      const { question, saving } = store.get();
+      const asked = question === null ? undefined : QUESTIONS[question];
+      const answer = text.trim();
+      if (question === null || !asked || saving || !answer) return false;
+      store.set({ saving: true });
+      try {
+        await remember({ ...asked.fact, text: answer });
+      } catch (error) {
+        store.set({ saving: false });
+        throw error;
+      }
+      remembers = true;
+      goTo(question + 1, [line("user", answer)]);
+      return true;
+    },
+    skipQuestion() {
+      const { question, saving } = store.get();
+      if (question !== null && !saving) goTo(question + 1, []);
+    },
+    skipAll() {
+      const { question, saving } = store.get();
+      if (question !== null && !saving) goTo(QUESTIONS.length, []);
+    },
+    /** Empties the conversation with it. An open question is asked again. */
+    clear() {
+      const { question, saving } = store.get();
+      if (saving) return;
+      store.set({ items: [] });
+      if (question !== null) goTo(question, []);
+    },
+  };
+}
