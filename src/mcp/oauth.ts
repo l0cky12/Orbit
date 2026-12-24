@@ -81,12 +81,18 @@ const FIRST_REQUEST = {
 };
 
 async function challengeOf(serverUrl: string, fetchFn: FetchLike) {
+  let resourceMetadataUrl: URL | undefined;
+  let scope: string | undefined;
   for (const request of [{ headers: { accept: 'text/event-stream' } }, FIRST_REQUEST]) {
     const response = await fetchFn(serverUrl, request);
     await response.body?.cancel();
-    if (response.status === 401) return extractWWWAuthenticateParams(response);
+    if (response.status !== 401) continue;
+    const named = extractWWWAuthenticateParams(response);
+    resourceMetadataUrl ??= named.resourceMetadataUrl;
+    scope ??= named.scope;
+    if (resourceMetadataUrl && scope) break;
   }
-  return {};
+  return { resourceMetadataUrl, scope };
 }
 
 export async function beginLogin(serverUrl: string, saved: OAuth, redirectUrl: string, hide: Hide): Promise<PendingLogin> {

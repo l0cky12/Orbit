@@ -3,6 +3,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { OAUTH_ERRORS } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { isJSONRPCRequest, type JSONRPCMessage, type RequestId } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Config } from '../config.js';
 import { errorMessage, type Logger } from '../logger.js';
@@ -24,6 +25,7 @@ const MAX_SAVE_WAIT_MS = 3_000;
 const MAX_ERROR_LENGTH = 500;
 const LOGIN_EXPIRED = 'the sign-in took too long; start it again';
 const LOGIN_REPLACED = 'this sign-in was replaced or cancelled';
+const CANCELLED = 'the request was cancelled before it was sent';
 const CHANGED = 'the connector changed during this request; try again';
 
 export const AddConnector = z.union([
@@ -67,6 +69,11 @@ async function post(send: FetchLike, url: string | URL, init: RequestInit): Prom
   await response.body?.cancel();
   const { origin, pathname } = new URL(target, url);
   throw new Error(`the server moved to ${origin}${pathname}; add it again with that address`);
+}
+
+function requestIdOf(init?: RequestInit): RequestId | null {
+  const message = typeof init?.body === 'string' ? (JSON.parse(init.body) as JSONRPCMessage) : null;
+  return message && isJSONRPCRequest(message) ? message.id : null;
 }
 
 const signInOf = (name: string) => `${name} sign-in`;
@@ -308,9 +315,14 @@ export class Connectors {
   }
 
   #openHttp(name: string, { url, auth }: HttpServer, live: Live): Transport {
+    const cancelled = new Set<unknown>();
+    const request: FetchLike = async (input, init) => {
+      if (cancelled.has(requestIdOf(init))) throw new Error(CANCELLED);
+      return guarded(await fetch(input, init));
+    };
     const send: FetchLike = async (input, init) => {
-      if (auth.type === 'oauth') return this.#sendSignedIn(name, live, input, init);
-      const response = guarded(await fetch(input, auth.type === 'token' ? withHeader(init, auth.header, headerValue(auth)) : init));
+      if (auth.type === 'oauth') return this.#sendSignedIn(name, live, request, input, init);
+      const response = await request(input, auth.type === 'token' ? withHeader(init, auth.header, headerValue(auth)) : init);
       if (response.status !== 401) return response;
       if (auth.type === 'none') throw new Error('the server needs a sign-in, so add it again with a token or OAuth');
       throw new SignInNeeded('the server refused the token; replace it');
@@ -322,23 +334,28 @@ export class Connectors {
           throw error;
         }),
     });
+    const sendMessage = transport.send.bind(transport);
+    transport.send = (message, options) => {
+      if ('method' in message && message.method === 'notifications/cancelled') cancelled.add(message.params?.requestId);
+      return sendMessage(message, options);
+    };
     return transport as Transport;
   }
 
-  async #sendSignedIn(name: string, live: Live, input: string | URL, init?: RequestInit): Promise<Response> {
+  async #sendSignedIn(name: string, live: Live, request: FetchLike, input: string | URL, init?: RequestInit): Promise<Response> {
     if (this.#isCurrent(name, live)) {
       const { auth } = this.#oauthServer(name);
       if (shouldRenew(auth) && this.#mayRenew(name)) await this.#renew(name, auth);
     }
     const token = this.#accessToken(name, live);
-    const response = guarded(await fetch(input, withHeader(init, 'Authorization', `Bearer ${token}`)));
+    const response = await request(input, withHeader(init, 'Authorization', `Bearer ${token}`));
     if (response.status !== 401) return response;
     await response.body?.cancel();
     if (!this.#isCurrent(name, live)) throw new Error(CHANGED);
     const { auth } = this.#oauthServer(name);
     if (auth.tokens?.access_token === token) await this.#renew(name, auth);
     if (!this.#isCurrent(name, live)) throw new Error(CHANGED);
-    const retried = guarded(await fetch(input, withHeader(init, 'Authorization', `Bearer ${this.#accessToken(name, live)}`)));
+    const retried = await request(input, withHeader(init, 'Authorization', `Bearer ${this.#accessToken(name, live)}`));
     if (retried.status === 401) throw new SignInNeeded('the server no longer accepts this sign-in; sign in again');
     return retried;
   }

@@ -42,7 +42,7 @@ export class MockHttpMcp {
   refusals = 0;
   tokenPath = '/token';
   resourcePath = '/.well-known/oauth-protected-resource/mcp';
-  challengesGet = true;
+  getRefusal: 'full' | 'bare' | 'none' = 'full';
   repeatsCredentials = false;
   describesSignIn = true;
   tokenEcho = false;
@@ -179,7 +179,8 @@ export class MockHttpMcp {
 
   async #mcp(incoming: IncomingMessage, text: string): Promise<Answer | null> {
     if (!this.#isAllowed(incoming)) {
-      if (incoming.method === 'GET' && !this.challengesGet) return { status: 405 };
+      if (incoming.method === 'GET' && this.getRefusal === 'none') return { status: 405 };
+      if (incoming.method === 'GET' && this.getRefusal === 'bare') return { status: 401, headers: { 'www-authenticate': 'Bearer' } };
       if (incoming.headers.authorization !== undefined) {
         this.refusals++;
         await this.refusalGate;

@@ -22,6 +22,7 @@ The daemon cannot know whether an interrupted call took effect. It reports that 
 
 A remote MCP server can end its session at any time. The daemon reads the tool list again just before an approved call, so it finds a lost session before it sends the call.
 If the server answers the approved call itself with a 404, the daemon returns the error and does not send the call again.
+A call can also wait for a new access token before the daemon sends it. If you stop the turn or the call times out during that wait, the daemon never sends the call.
 The daemon also does not follow a redirect from a remote server when it sends a request. It shows the new address, so that you can add the server again with it.
 
 A turn that waits for approval still waits after a restart. A decision counts once, and a second, different decision gets an error.
@@ -143,7 +144,7 @@ The daemon renews at most 20 times in two minutes for one connector. After that,
 A replaced token stays hidden for at least two minutes, which is longer than a call that used it can run.
 A new sign-in does not stop calls that are running. They finish on the old connection. If the server refuses one of them, the daemon returns an error and does not send the call again with the new sign-in.
 An older renewal that ends after a new sign-in changes nothing, even if the service gave the same tokens again.
-To find out where to sign in, the daemon first asks the MCP server with `GET`. If the server does not answer that it needs a sign-in, the daemon sends the first request of a normal connection, because some servers name their sign-in address only there.
+To find out where to sign in, the daemon first asks the MCP server with `GET`. If the answer does not name both the sign-in address and the permissions to ask for, the daemon also sends the first request of a normal connection, because some servers name them only there.
 During a sign-in, the daemon checks each redirect before it follows it. It goes only to `https` addresses, or to this computer if the MCP server also runs here.
 When the daemon stops, it waits up to three seconds for a renewal that is running, so that it can save the new token. After that it saves nothing.
 

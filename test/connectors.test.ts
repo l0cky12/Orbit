@@ -607,12 +607,37 @@ describe.concurrent('signing in with OAuth', () => {
     expect((await settled(api, 'notes')).tools).toContainEqual(expect.objectContaining({ name: 'read_note', readOnly: true, safe: true }));
   });
 
-  it('reads the sign-in address from a server that names it only when it refuses a POST', async ({ expect }) => {
+  it.for(['none', 'bare'] as const)('reads the sign-in address from a server that names it only when it refuses a POST (GET refusal: %s)', async (getRefusal, { expect }) => {
     const { mock, api } = await startWithOAuth();
-    Object.assign(mock, { challengesGet: false, resourcePath: '/elsewhere' });
+    Object.assign(mock, { getRefusal, resourcePath: '/elsewhere' });
     expect(await signIn(api, 'notes')).toMatchObject({ status: 'connected' });
     expect(mock.visited).toContain('/elsewhere');
     expect(mock.authorizeRequests[0]?.searchParams.get('scope')).toBe('notes');
+  });
+
+  it.for(['before', 'after'] as const)('never sends a write that was stopped while it waited for a renewal %s the first try', async (when, { expect }) => {
+    const { mock, api } = await startWithOAuth({ sessions: false, tokenLifetime: 2 });
+    await signIn(api, 'notes');
+    const session = await Session.create(api);
+    await session.send(call('mcp__notes__write_note', {}));
+    let release = () => {};
+    mock.refreshGate = new Promise((resolve) => (release = resolve));
+    const { refreshes, issued: { length: issued } } = mock;
+    if (when === 'after') mock.expireAccessToken();
+    else await sleep(1_100);
+    const running = session.approveAll();
+    await until('the renewal to start', () => mock.refreshes > refreshes);
+    expect(mock.refusals).toBe(when === 'after' ? 1 : 0);
+    expect(await api.call('POST', `/v1/sessions/${session.id}/stop`)).toEqual({ result: 'stopped' });
+    await running;
+    release();
+    await until('the new token', () => mock.issued.length > issued);
+    await sleep(300);
+    expect(mock.calls).toEqual([]);
+    mock.refreshGate = Promise.resolve();
+    await session.send(call('mcp__notes__write_note', {}));
+    await session.approveAll();
+    expect(mock.calls).toEqual(['write_note']);
   });
 
   it('follows a redirect of the sign-in only to an address that it may use', async ({ expect }) => {
