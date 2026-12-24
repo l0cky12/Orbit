@@ -1,7 +1,7 @@
-import { chmodSync, existsSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { backUpDatabase, removeOldBackups } from './db-backup.js';
+import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js';
 import { factKey } from './facts.js';
 import { errorMessage } from './logger.js';
 
@@ -125,7 +125,7 @@ function migrate(db: Db, path: string, version: number): void {
     const isLocked = error instanceof Database.SqliteError && error.code === 'SQLITE_BUSY';
     if (upgrade.backup !== null && upgrade.isCommitting && !isLocked)
       throw new Error(`could not confirm the upgrade of ${versions}. The old version is in ${upgrade.backup}: ${errorMessage(error)}`, { cause: error });
-    if (upgrade.backup !== null) rmSync(upgrade.backup, { force: true });
+    if (upgrade.backup !== null) removeBackups([upgrade.backup]);
     throw new Error(`could not upgrade ${versions}, so it was left unchanged: ${errorMessage(error)}`, { cause: error });
   }
   if (upgrade.backup !== null) removeOldBackups(path, upgrade.backup);

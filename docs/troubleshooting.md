@@ -133,7 +133,7 @@ Open the settings with **Ctrl+,** and look at **General**, **About this build**,
 | "no agentd of this user listens on port" | Orbit did not send its token, because no `agentd` of your user has that port. If `agentd` does not start again within a minute, [read its log](#read-the-log-of-agentd). |
 | "database is locked" | Another program has kept `~/.agentd/agentd.sqlite` locked for more than five seconds. Close programs that have the file open, such as a database browser or a backup tool. |
 | "could not upgrade the database" | The database is as it was before. The end of the message is the cause, for example a full disk. Correct it, and `agentd` tries again at its next start. |
-| "could not confirm the upgrade" | The disk failed while `agentd` saved the upgrade, so the database can be at the old or the new version. Check the disk and its free space, and start `agentd` again. If data is missing, [restore the backup](#restore-the-database-from-a-backup) that the message names. |
+| "could not confirm the upgrade" | Saving the upgrade failed, so the database can be at the old or the new version. The end of the message is the cause. For a disk error, check the disk and its free space. Then start `agentd` again. If data is missing, [restore the backup](#restore-the-database-from-a-backup) that the message names. |
 | "but this agentd knows only version" | A newer `agentd` has used the database. Install that version or a later one. |
 | Another reason | [Read the log of agentd](#read-the-log-of-agentd). |
 
@@ -150,9 +150,10 @@ A restore removes everything that happened after the copy was made. The version 
 2. Move the current database and all its backups to a new folder, together with the `-wal` and `-shm` files. SQLite could otherwise mix the old files with the restored database.
 
 	```sh
-	replaced=~/.agentd/replaced-$(date +%Y%m%dT%H%M%S)
-	mkdir "$replaced" && mv ~/.agentd/agentd.sqlite* "$replaced"/
+	replaced=$(mktemp -d ~/.agentd/replaced-XXXXXX) && mv ~/.agentd/agentd.sqlite* "$replaced"/
 	```
+
+	If this command shows an error, do not continue. The next step would overwrite the current database.
 
 3. In the same terminal, copy the backup to the name of the database. Use the name of your backup.
 

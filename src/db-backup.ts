@@ -38,6 +38,16 @@ export function backUpDatabase(path: string, version: number): string {
   }
 }
 
+export function removeBackups(backups: string[]): void {
+  for (const backup of backups) {
+    try {
+      rmSync(backup, { force: true });
+    } catch {
+      continue;
+    }
+  }
+}
+
 export function removeOldBackups(path: string, newest?: string): void {
   const directory = dirname(path);
   const older = readdirSync(directory)
@@ -47,11 +57,5 @@ export function removeOldBackups(path: string, newest?: string): void {
       return takenAt === undefined ? [] : [{ name, takenAt }];
     })
     .sort((a, b) => b.takenAt.localeCompare(a.takenAt));
-  for (const { name } of older.slice(newest === undefined ? BACKUPS_KEPT : BACKUPS_KEPT - 1)) {
-    try {
-      rmSync(join(directory, name));
-    } catch {
-      continue;
-    }
-  }
+  removeBackups(older.slice(newest === undefined ? BACKUPS_KEPT : BACKUPS_KEPT - 1).map(({ name }) => join(directory, name)));
 }
