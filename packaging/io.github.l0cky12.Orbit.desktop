@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Orbit
+Comment=Chat with your Bots
+Exec=orbit
+Icon=io.github.l0cky12.Orbit
+Terminal=false
+Categories=Utility;
