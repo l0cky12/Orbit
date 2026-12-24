@@ -222,14 +222,24 @@ test("the app saves reactions, and leaves messages to agentd", async () => {
   assert.equal(reopened.conversation().items.at(-1).reaction, "🎉");
 });
 
-test("starting over opens every conversation empty", async () => {
-  const { core, update, events, conversation } = await openCore();
+test("starting over leaves one empty Chief of Staff", async () => {
+  const { core, bot, update, events } = await openCore();
   update({ kind: "opening", lastSeq: 0 });
   events(started(2, "Hello"), said(3, "Hi"), ended(4));
   core.reset();
   await settled();
-  update({ kind: "opening", lastSeq: 0 });
-  assert.deepEqual(conversation(), { phase: "ready", items: [] });
+  const { bots, conversations } = core.snapshot();
+  assert.deepEqual(bots.map(({ name }) => name), ["Chief of Staff"]);
+  update({ kind: "opening", lastSeq: 0 }, bots[0].id);
+  assert.deepEqual(core.snapshot().conversations[bots[0].id], { phase: "ready", items: [] });
+  assert.equal(conversations[bot], undefined);
+});
+
+test("a saved world opens with every Bot it had", async () => {
+  const { bots, apps } = roster();
+  const saved = { bots, conversations: {}, library: {}, apps };
+  const { core } = await openCore({ saved });
+  assert.deepEqual(core.snapshot().bots.map(({ id, name }) => [id, name]), bots.map(({ id, name }) => [id, name]));
 });
 
 test("a message whose turn began is not given back, and the same words can be sent again", async () => {

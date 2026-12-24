@@ -3,10 +3,10 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 const { createMemories } = await load("/src/core/memories/store.ts");
-const { createSampleMemories } = await load("/src/core/memories/sample.ts");
+const { createSampleMemories, sampleMemories } = await load("/src/core/memories/sample.ts");
 
 const troubleOf = (error) => error.message;
-const sample = () => createMemories(createSampleMemories(), troubleOf);
+const sample = () => createMemories(createSampleMemories(sampleMemories), troubleOf);
 const factsOf = (memories) => memories.get().found.map(({ text }) => text);
 
 test("a search finds facts by their text and by what they are about", async () => {

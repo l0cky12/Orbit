@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { SHAPES, type Bot, type Look, type Routine } from "../../core/types";
-import { createBot, deleteBot, resetToSample } from "../../ui/actions";
+import { createBot, deleteBot, startOver } from "../../ui/actions";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
 import { core, useWorld } from "../../ui/session";
@@ -120,7 +120,7 @@ export const confirmReset = () =>
     text: build.reset.text,
     confirm: "Reset",
     danger: true,
-    onSubmit: resetToSample,
+    onSubmit: startOver,
   });
 
 export const askNewSection = (botId: string) =>

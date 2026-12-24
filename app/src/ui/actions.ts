@@ -6,8 +6,8 @@ import { isWaiting } from "../core/routines";
 import { shell, troubleOf } from "../native/bridge";
 import { build } from "./build";
 import { toast } from "./overlay-state";
-import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, view } from "./session";
-import { firstView, freshChat, type View } from "./state";
+import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, startView, view } from "./session";
+import { freshChat, type View } from "./state";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
 
@@ -29,10 +29,10 @@ export function deleteBot(botId: string) {
   view.set({ drafts, hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
 }
 
-export function resetToSample() {
-  view.set({ ...firstView, ...freshChat });
+export function startOver() {
+  view.set({ ...startView, ...freshChat });
   core.reset();
-  core.open(firstView.selected);
+  core.open(startView.selected);
 }
 
 export const writeMessage = (botId: string, text: string) => view.set(patchDrafts(botId, text));

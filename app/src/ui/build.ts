@@ -1,4 +1,12 @@
 import { isNative, shell } from "../native/bridge";
+import { showsSample } from "./params";
+
+const SAMPLE_RESET = {
+  label: "Sample data",
+  note: "Replace everything saved on this computer",
+  title: "Go back to the sample data?",
+  text: "Your Bots, messages and settings on this computer are replaced. Imported copies stay. You can't undo this.",
+};
 
 const browser = {
   name: "Interactive build, milestone 2",
@@ -17,11 +25,11 @@ const browser = {
     note: "Nothing runs on a schedule in this demo. Run now plays a simulated run.",
   },
   usage: { title: "This month", messages: "Counted from the demo conversations", modelCalls: true },
-  reset: {
-    label: "Sample data",
+  reset: showsSample ? SAMPLE_RESET : {
+    label: "Start over",
     note: "Replace everything saved on this computer",
-    title: "Go back to the sample data?",
-    text: "Your Bots, messages and settings on this computer are replaced. Imported copies stay. You can't undo this.",
+    title: "Start over?",
+    text: "Your Bots, messages and settings on this computer are replaced, and only the Chief of Staff and imported copies stay. You can't undo this.",
   },
   conversationId: (botId: string) => `orbit-demo-${botId}`,
   requestId: (itemId: string) => `demo-${itemId}`,
@@ -46,9 +54,9 @@ const desktop: typeof browser = {
   usage: { title: "All conversations", messages: "Counted from the conversations in this window", modelCalls: false },
   reset: {
     label: "Start over",
-    note: "Empty every conversation and restore the first Bots",
+    note: "Empty every conversation and keep only the Chief of Staff",
     title: "Start over?",
-    text: "Every conversation is emptied, every routine you made here is deleted, and your Bots and settings go back to how they first were. Imported copies stay. You can't undo this.",
+    text: "Every conversation is emptied, every routine you made here is deleted, only the Chief of Staff and imported copies stay, and your settings go back to how they first were. You can't undo this.",
   },
   conversationId: (botId) => botId,
   requestId: (itemId) => itemId,

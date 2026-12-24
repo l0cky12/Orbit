@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { CHIEF_OF_STAFF, freshWorld } from "../core/fresh";
 import { createMock, type Mock, type SavedCopy } from "../core/mock";
 import { parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
@@ -10,11 +11,11 @@ import { isNative, shell, troubleOf } from "../native/bridge";
 import { createNative, type News, withoutMessage } from "../native/core";
 import { openShellStorage } from "../native/documents";
 import { announce, toast } from "./overlay-state";
-import { params } from "./params";
+import { params, showsSample } from "./params";
 import { firstView, freshChat, parseView, savedPart, THEMES, type SavedView, type View } from "./state";
 
 const TROUBLE = {
-  unreadable: "Saved data could not be read. Orbit opened the sample and kept the old copy.",
+  unreadable: "Saved data could not be read. Orbit started over and kept the old copy.",
   unsaved: "Changes are not being saved in this window",
 } satisfies Record<StorageTrouble, string>;
 
@@ -47,7 +48,8 @@ const orbit = params.frozen
 const saved = orbit.read();
 export const hadSavedData = saved !== null;
 
-let world = saved?.world;
+/* An older Orbit could save a view without a world. The core still opens the Bots which that Orbit showed. */
+let world = saved || showsSample ? saved?.world : freshWorld();
 const savedCopy: SavedCopy = {
   read: () => world,
   write(next) {
@@ -94,9 +96,10 @@ export const native = isNative
     })
   : null;
 
-export const core: Mock = native ?? createMock({ saved: savedCopy, delay: params.slow });
+export const core: Mock = native ?? createMock({ saved: savedCopy, delay: params.slow, ...(!showsSample && { first: freshWorld }) });
 
-const savedView = saved?.view ?? firstView;
+export const startView: SavedView = showsSample ? firstView : { ...firstView, selected: CHIEF_OF_STAFF.id };
+const savedView = saved?.view ?? startView;
 export const view = createStore<View>({
   ...savedView,
   ...freshChat,
@@ -186,6 +189,8 @@ export const useWorld = <S>(select: (world: World) => S): S => useStore({ get: c
 export const useView = <S>(select: (value: View) => S): S => useStore(view, select);
 
 const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? bots[0];
+
+export const hasChief = () => core.snapshot().bots.some(({ id }) => id === CHIEF_OF_STAFF.id);
 
 export const currentBot = () => pick(core.snapshot().bots, view.get().selected);
 
