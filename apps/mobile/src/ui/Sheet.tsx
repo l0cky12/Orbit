@@ -6,9 +6,11 @@ import { Label } from './Label';
 import { Sky } from './Sky';
 import { space } from './theme';
 
-export function Sheet({ title, isOpen, onClose, children }: { title: string; isOpen: boolean; onClose: () => void; children: ReactNode }) {
+type SheetProps = { title: string; isOpen: boolean; onClose: () => void; canSwipeAway?: boolean; children: ReactNode };
+
+export function Sheet({ title, isOpen, onClose, canSwipeAway = true, children }: SheetProps) {
   return (
-    <Modal visible={isOpen} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={onClose}>
+    <Modal visible={isOpen} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal={canSwipeAway} onRequestClose={onClose}>
       <SafeAreaProvider>
         <Sky>
           <View style={styles.head}>
