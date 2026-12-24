@@ -103,6 +103,10 @@ describe('the arguments of a command', () => {
     await expect(run(makeHome(), 'echo', ['a\0b'])).rejects.toThrow('the program or an argument contains a null character');
   });
 
+  it('do not turn the name of the program into an option of the shell', async ({ expect }) => {
+    await expect(run(makeHome(), '-c', ['true'])).rejects.toThrow('the name of a program cannot start with "-"');
+  });
+
   it('leave the input of the program empty', async ({ expect }) => {
     expect(await run(makeHome(), 'cat', [])).toEqual({ outcome: succeeded, stdout: '', stderr: '' });
   });
@@ -150,13 +154,48 @@ describe('a command that stops before its sandbox is ready', () => {
     const command = { program: 'touch', args: ['ran'], home: home.path, workspace: home.workspace, cwd: home.workspace, env: { PATH }, timeoutMs: 20_000, captureBytes: 1_000 };
     const script = `import { runCommand } from ${JSON.stringify(resolve('dist/process.js'))}; await runCommand({ ...${JSON.stringify(command)}, signal: new AbortController().signal });`;
     const agentd = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'ignore' });
-    await untilStarted(home);
-    expect(commandProcesses(home)).not.toEqual([]);
-    agentd.kill('SIGKILL');
-    await once(agentd, 'exit');
-    writeFileSync(join(home.path, 'go'), '');
+    try {
+      await untilStarted(home);
+      expect(commandProcesses(home)).not.toEqual([]);
+      agentd.kill('SIGKILL');
+      await once(agentd, 'exit');
+    } finally {
+      agentd.kill('SIGKILL');
+      writeFileSync(join(home.path, 'go'), '');
+    }
     await vi.waitUntil(() => commandProcesses(home).length === 0, { timeout: 10_000 });
     expect(existsSync(home.file('ran'))).toBe(false);
+  });
+});
+
+describe('a launcher that fails but leaves a process behind', () => {
+  function failLeavingOpen(home: Home, closed: string): () => boolean {
+    const pidFile = join(home.path, 'left-behind');
+    stubSystemdRun(home, `PATH=${PATH}\nsetsid sh -c 'echo $$ > "${pidFile}"; exec sleep 30' ${closed} &\nwhile [ ! -s '${pidFile}' ]; do sleep 0.02; done\nexit 1`);
+    const signal = (name: NodeJS.Signals | 0) => {
+      try {
+        return process.kill(Number(readFileSync(pidFile, 'utf8')), name);
+      } catch {
+        return false;
+      }
+    };
+    onFileFinished(async () => void signal('SIGKILL'));
+    return () => signal(0);
+  }
+
+  it('does not delay the command by keeping the options open', async ({ expect }) => {
+    const home = makeHome();
+    const isRunning = failLeavingOpen(home, '<&- >&- 2>&- 4>&-');
+    expect(await run(home, 'echo', ['done'])).toEqual({ outcome: succeeded, stdout: 'done\n', stderr: '' });
+    expect(isRunning()).toBe(true);
+  });
+
+  it('does not make the fallback start after the deadline', async ({ expect }) => {
+    const home = makeHome();
+    failLeavingOpen(home, '<&- 2>&- 3<&- 4>&-');
+    const withoutBubblewrap = join(home.path, 'stubs');
+    vi.stubEnv('PATH', withoutBubblewrap);
+    expect((await run(home, 'true', [], { timeoutMs: 500 })).outcome).toEqual({ kind: 'timed_out' });
   });
 });
 

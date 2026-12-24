@@ -44,6 +44,7 @@ export const REPORT_READY = `echo >&${READY_FD}; exec ${READY_FD}>&-\n`;
 export function programScript(program: string, args: string[], env: Record<string, string>): string {
   const words = [program, ...args];
   if (words.some((word) => word.includes('\0'))) throw new Error('the program or an argument contains a null character');
+  if (program.startsWith('-')) throw new Error('the name of a program cannot start with "-": write its path instead');
   const variables = Object.entries(env).map(([name, value]) => {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`a shell cannot set the environment variable ${JSON.stringify(name)}`);
     if (value.includes('\0')) throw new Error(NULL_IN_OPTIONS);

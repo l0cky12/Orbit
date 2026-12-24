@@ -154,12 +154,12 @@ Two limits remain, and `agentctl` has them too. Blank characters such as U+3164 
 
 **Place:** `src/process.ts:87`. The arguments of a command went on the command line of `bwrap`.
 
-**Impact:** If the model puts `{{secret:NAME}}` in `args`, every user of the computer can read the value while the command runs. A secret in `env` is safe, because it reaches `bwrap` through a pipe. The tool description asks the model to use `env`, but nothing enforces it.
+**Impact:** If the model puts `{{secret:NAME}}` in `args`, every user of the computer can read the value while the command runs. A secret in `env` stays off every command line, because it reaches the sandbox through a pipe. The program still receives it and can print it. The tool description asks the model to use `env`, but nothing enforces it.
 
 **How it was checked:** One test named `L1` checks that the fake value is not on the command line of the processes that start the command. It always runs.
 The other test named `L1` is for the open part. It finds the value in `/proc/<pid>/cmdline` of the program itself, which all users can read.
 
-**Fix so far:** The program and its arguments now reach a shell inside the sandbox through a pipe, and the shell replaces itself with the program. They are no longer on the command line of `bwrap` or `systemd-run`, so systemd does not write them to its journal. The shell gets the command only after it reports that the sandbox is ready, so nothing runs if `agentd` ends before that.
+**Fix so far:** The program and its arguments now reach a shell inside the sandbox through a pipe, and the shell replaces itself with the program. They are no longer on the command line of `bwrap` or `systemd-run`, so systemd does not write them to its journal when it starts the scope. The shell gets the command only after it reports that the sandbox is ready, so nothing runs if `agentd` ends before that.
 
 **Still open:** A program receives its arguments on its own command line, and Linux shows that to all users. A tool that records process command lines, such as an audit log, can also save it. No change to the sandbox can hide it.
 

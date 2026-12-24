@@ -51,6 +51,7 @@ export function killOwned(home: string): number {
 }
 
 export type Captured = { bytes: Buffer; truncated: boolean };
+const NO_OUTPUT: Captured = { bytes: Buffer.alloc(0), truncated: false };
 export type CommandResult = {
   outcome: { kind: 'exited'; code: number } | { kind: 'killed'; signal: string } | { kind: 'timed_out' };
   stdout: Captured;
@@ -84,6 +85,7 @@ function capture(stream: Readable, limit: number): () => Captured {
 
 export async function runCommand(command: Command): Promise<CommandResult> {
   const deadline = performance.now() + command.timeoutMs;
+  const remaining = () => deadline - performance.now();
   const options = sandboxOptions({ ...command, env: {} });
   const script = programScript(command.program, command.args, command.env);
   const { PATH, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS } = process.env;
@@ -101,12 +103,12 @@ export async function runCommand(command: Command): Promise<CommandResult> {
       inputFd: 3,
       feed: (input) => void input.end(options),
       onReady: (stdin) => {
-        if (signal.aborted) return;
+        if (signal.aborted || remaining() <= 0) return;
         started = true;
         clearTimeout(setupTimeout);
         stdin.end(script);
       },
-      timeoutMs: Math.max(1, deadline - performance.now()),
+      timeoutMs: remaining(),
       captureBytes: command.captureBytes,
       signal,
     });
@@ -115,6 +117,7 @@ export async function runCommand(command: Command): Promise<CommandResult> {
   const limited = await launch([...LIMITED_SCOPE, ...sandbox], AbortSignal.any([command.signal, setup.signal])).catch(() => null);
   clearTimeout(setupTimeout);
   if (limited && (started || command.signal.aborted || limited.outcome.kind === 'timed_out')) return limited;
+  if (remaining() <= 0) return { outcome: { kind: 'timed_out' }, stdout: NO_OUTPUT, stderr: NO_OUTPUT };
   return launch(sandbox, command.signal);
 }
 
@@ -165,6 +168,7 @@ export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
     child.on('exit', () => {
       settle();
       killAll();
+      inputPipe.destroy();
       pipeGrace = setTimeout(() => {
         outputPipe.destroy();
         errorPipe.destroy();
