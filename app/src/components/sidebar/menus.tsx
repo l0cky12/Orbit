@@ -1,3 +1,4 @@
+import { exportConversation, type ExportFormat } from "../../core/export";
 import type { Bot, BotPatch } from "../../core/types";
 import { copyText } from "../../ui/actions";
 import { build } from "../../ui/build";
@@ -28,8 +29,21 @@ function sectionEntry(bot: Bot): MenuEntry {
   };
 }
 
+function download(botId: string, format: ExportFormat) {
+  const file = exportConversation(core.snapshot(), botId, format);
+  if (!file) return toast("This conversation is still loading");
+  const url = URL.createObjectURL(new Blob([file.text], { type: file.type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  toast(`Downloading ${file.name}`);
+}
+
 export function openBotMenu(anchor: Anchor, bot: Bot) {
   const primary = bot.primary === true;
+  const loading = core.snapshot().conversations[bot.id]?.phase !== "ready";
   const update = (patch: BotPatch) => () => core.updateBot({ botId: bot.id, patch });
   openMenu(
     anchor,
@@ -40,6 +54,8 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
       { label: "New window", icon: "window", run: () => toast(build.notes.newWindow) },
       "-",
       { label: "Copy conversation ID", icon: "copy", run: () => copyText(build.conversationId(bot.id), "Copied conversation ID") },
+      { label: "Export as Markdown", icon: "download", disabled: loading, run: () => download(bot.id, "md") },
+      { label: "Export as JSON", icon: "download", disabled: loading, run: () => download(bot.id, "json") },
       "-",
       { label: "Hide from sidebar", icon: "eyeOff", disabled: primary, run: update({ hidden: true }) },
       { label: "Delete", icon: "trash", danger: true, disabled: primary, run: () => confirmDelete(bot.id) },

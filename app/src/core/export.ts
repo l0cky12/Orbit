@@ -1,0 +1,137 @@
+import { approvalOutcome } from "./text";
+import type { ApprovalItem, DraftItem, Item, QuestionItem, Sender, Step, TimeItem, ToolItem, World } from "./types";
+
+const MAX_NAME = 60;
+
+const escaped = (text: string) =>
+  text.replace(/\s+/g, " ").trim()
+    .replace(/[\\`*_~<[\]]|&(?=#?\w+;)/g, "\\$&")
+    .replace(/^(?=[-+#>])|^\d+(?=[.)](?: |$))/, "$&\\");
+
+function fenced(text: string): string {
+  const longest = (text.match(/`+/g) ?? []).reduce((most, run) => Math.max(most, run.length), 2);
+  const fence = "`".repeat(longest + 1);
+  return `${fence}\n${text}\n${fence}`;
+}
+
+const OPENING = /^(\s*(?:(?:[-*+]|\d+[.)])\s+)*)(`{3,}(?!.*`)|~{3,}|<!--(?!.*-->))/;
+
+function isClosedBy(line: string, mark: string): boolean {
+  if (mark === "<!--") return line.includes("-->");
+  return /^\s*(`+|~+)\s*$/.exec(line)?.[1]?.startsWith(mark) ?? false;
+}
+
+function withClosing(md: string): string {
+  let mark = "";
+  let indent = "";
+  for (const line of md.split("\n")) {
+    if (!mark) [, indent = "", mark = ""] = OPENING.exec(line) ?? [];
+    else if (isClosedBy(line, mark)) mark = "";
+  }
+  const endsWithItsList = indent.trim() !== "";
+  return mark && !endsWithItsList ? `${md}\n${indent}${mark === "<!--" ? "-->" : mark}` : md;
+}
+
+const blocks = (...parts: readonly (string | false | undefined)[]) => parts.filter(Boolean).join("\n\n");
+
+const checkbox = (checked: boolean, text: string) => `- [${checked ? "x" : " "}] ${text}`;
+
+function dateLabel({ label, at }: TimeItem): string {
+  if (at === undefined) return label;
+  return `${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}, ${label}`;
+}
+
+function questionBody({ subtitle, options, state, answer = [], otherText }: QuestionItem): string {
+  const list = options.map((option, i) => checkbox(answer.includes(i), escaped(option)));
+  if (otherText?.trim()) list.push(checkbox(true, `Something else: ${escaped(otherText)}`));
+  const outcome = { open: "Not answered yet", answered: "Answered", skipped: "Skipped" }[state];
+  return blocks(subtitle && escaped(subtitle), list.join("\n"), outcome);
+}
+
+function stepLine({ label, detail, done = false }: Step): string {
+  if (!label.includes("\n")) return checkbox(done, detail ? `${escaped(label)}: ${escaped(detail)}` : escaped(label));
+  return blocks(checkbox(done, detail ? escaped(detail) : "Output"), fenced(label).replace(/^(?=.)/gm, "  "));
+}
+
+const progress = ({ state, took }: ToolItem) => (state === "running" ? "running" : took ?? "done");
+
+function approvalBody(item: ApprovalItem): string {
+  const pending = item.state === "processing" ? "Being processed" : "Waiting for an answer";
+  return blocks(item.body && escaped(item.body), item.detail && fenced(item.detail), escaped(approvalOutcome(item) ?? pending));
+}
+
+function draftBody({ lead, leadValue, body, state }: DraftItem): string {
+  const outcome = { open: "Not sent", editing: "Not sent", sent: "Sent", discarded: "Discarded" }[state];
+  return blocks(leadValue && escaped(lead ? `${lead}: ${leadValue}` : leadValue), fenced(body), outcome);
+}
+
+function itemMarkdown(item: Item, botName: string, nameOf: (botId: string) => string | undefined): string {
+  const bot = escaped(botName);
+  const by = (from: Sender) => (from === "user" ? "You" : bot);
+  switch (item.kind) {
+    case "time":
+      return `---\n\n*${escaped(dateLabel(item))}*`;
+    case "note":
+      return `*${escaped(item.label)}*`;
+    case "event":
+      return `*${escaped([item.lead, item.detail].filter(Boolean).join(": "))}*`;
+    case "text": {
+      const author = item.author && (nameOf(item.author) ?? "Deleted Bot");
+      return blocks(
+        `**${author ? escaped(author) : by(item.from)}:**`,
+        item.replyTo && `> ${escaped(item.replyTo)}`,
+        withClosing(item.md),
+        item.reaction && `*Reaction: ${escaped(item.reaction)}*`,
+      );
+    }
+    case "question":
+      return blocks(`**${bot} asked:** ${escaped(item.title)}`, questionBody(item));
+    case "tool":
+      return blocks(`**${bot} used a tool:** ${escaped(item.title)} (${escaped(progress(item))})`, item.steps.map(stepLine).join("\n"));
+    case "approval":
+      return blocks(`**${bot} asked for approval:** ${escaped(item.title)} (${escaped(item.app)})`, approvalBody(item));
+    case "draft":
+      return blocks(`**${bot} wrote a draft:** ${escaped(item.title)} (${escaped(item.app)})`, draftBody(item));
+    case "files":
+      return blocks(
+        `**${by(item.from)} shared files:**`,
+        item.items.map(({ name, type, size }) => `- ${escaped(name)} (${escaped(size ? `${type}, ${size}` : type)})`).join("\n"),
+      );
+    case "images":
+      return blocks(
+        `**${by(item.from)} shared images:**`,
+        item.items.map(({ name, pending }) => `- ${escaped(name)}${pending ? " (not ready yet)" : ""}`).join("\n"),
+      );
+    default:
+      return item satisfies never;
+  }
+}
+
+function safeName(name: string): string {
+  const words = name.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) ?? ["conversation"];
+  return [...words.join("-")].slice(0, MAX_NAME).join("").replace(/-$/, "");
+}
+
+export type ExportFormat = "md" | "json";
+
+export interface ExportFile {
+  readonly name: string;
+  readonly type: string;
+  readonly text: string;
+}
+
+export function exportConversation(world: World, botId: string, format: ExportFormat, now = new Date()): ExportFile | null {
+  const bot = world.bots.find(({ id }) => id === botId);
+  const conversation = world.conversations[botId];
+  if (!bot || conversation?.phase !== "ready") return null;
+  const { id, name } = bot;
+  const { items } = conversation;
+  const fileName = `orbit-${safeName(name)}.${format}`;
+  if (format === "json") {
+    const saved = { format: "orbit-conversation", version: 1, exportedAt: now.toISOString(), bot: { id, name }, items };
+    return { name: fileName, type: "application/json", text: `${JSON.stringify(saved, null, 2)}\n` };
+  }
+  const nameOf = (author: string) => world.bots.find((other) => other.id === author)?.name;
+  const parts = [`# ${escaped(name)}`, ...items.map((item) => itemMarkdown(item, name, nameOf))];
+  return { name: fileName, type: "text/markdown", text: `${parts.join("\n\n")}\n` };
+}
