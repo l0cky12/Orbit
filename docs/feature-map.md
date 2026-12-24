@@ -64,7 +64,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Connect a local server or a remote one | `POST /v1/connectors` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "reaches a remote server, lists its tools and runs one from chat"` |
-| Presets for GitHub, Tailscale and Google Workspace | `GET /v1/connectors`, `POST /v1/connectors` | `npx vitest run test/connectors.test.ts -t "build the server of each provider"`, `npx vitest run test/connectors.test.ts -t "connect with the values that the user gives"` |
+| Presets for GitHub and Google Workspace | `GET /v1/connectors`, `POST /v1/connectors` | `npx vitest run test/connectors.test.ts -t "build the server of each provider"`, `npx vitest run test/connectors.test.ts -t "connect with the values that the user gives"` |
 | See the status and the number of tools | `GET /v1/connectors` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "reports a server that it cannot reach or start, and keeps running"` |
 | Sign in with OAuth | `POST /v1/connectors/:name/login`, `GET /oauth/callback` | `npx vitest run test/connectors.test.ts -t "registers, signs in through the browser callback and connects"` |
 | Paste the address of a sign-in | `POST /v1/connectors/:name/login/code` | `npx vitest run test/connectors.test.ts -t "finishes from a pasted address when the browser cannot reach the daemon"` |

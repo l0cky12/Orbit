@@ -69,7 +69,7 @@ async function useTab(tab, { agent, step, folder, remote }) {
 
   await step('Settings lists the built-in connectors', async () => {
     await tab.evaluate('Orbit.openSettings("connectors")');
-    for (const preset of ['github', 'tailscale', 'google-workspace', 'custom']) await shows(`[data-preset="${preset}"]`);
+    for (const preset of ['github', 'google-workspace', 'custom']) await shows(`[data-preset="${preset}"]`);
     await shoot('1-presets');
   });
   await step('a program on this computer connects and shows its tools', async () => {

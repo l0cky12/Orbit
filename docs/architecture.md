@@ -305,7 +305,7 @@ One sign-in runs for each program at a time. It ends after 15 minutes, on cancel
 | `src/mcp/store.ts` | The stored form of a connector, and its place in `secrets.json` |
 | `src/mcp/oauth.ts` | The sign-in and its renewal, with the OAuth functions of the MCP SDK |
 | `src/mcp/fetch.ts` | The size limit for an answer from a remote server |
-| `src/mcp/presets.ts` | GitHub, Tailscale, and Google Workspace |
+| `src/mcp/presets.ts` | GitHub and Google Workspace |
 
 The page in `app/src/components/connectors/` uses the `ConnectorsClient` interface, which has two implementations.
 `sample.ts` simulates connectors in a browser. It connects to nothing and keeps no key.

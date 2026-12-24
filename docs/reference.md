@@ -103,7 +103,6 @@ A server with a token or a sign-in must use `https`, unless it runs on this comp
 | Preset | Fields | Server |
 |---|---|---|
 | `github` | `token`, a personal access token | The server that GitHub hosts |
-| `tailscale` | `apiKey`, an API access token | `@yawlabs/tailscale-mcp`, a community package that runs with `npx` |
 | `google-workspace` | `service`, `clientId`, `clientSecret` | The server that Google hosts for `gmail`, `drive`, or `calendar` |
 
 Google needs an OAuth client that you make in the Google Cloud console. Add the `redirectUrl` from `GET /v1/connectors` to that client.

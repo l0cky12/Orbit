@@ -1284,12 +1284,11 @@ describe.concurrent('the connector routes', () => {
 describe.concurrent('presets', () => {
   const builtIn = (id: string, values: Record<string, string>) => presets.find((preset) => preset.id === id)?.build(values);
 
-  it('offer GitHub, Tailscale and Google Workspace, and say which fields are secret', async ({ expect }) => {
+  it('offer GitHub and Google Workspace, and say which fields are secret', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const listed = (await overview(api)).presets;
     expect(listed.map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([
       ['github', ['token']],
-      ['tailscale', ['apiKey']],
       ['google-workspace', ['clientSecret']],
     ]);
   });
@@ -1298,10 +1297,6 @@ describe.concurrent('presets', () => {
     expect(builtIn('github', { token: TOKEN })).toEqual({
       name: 'github',
       server: { type: 'http', url: 'https://api.githubcopilot.com/mcp/', auth: { type: 'token', header: 'Authorization', token: TOKEN } },
-    });
-    expect(builtIn('tailscale', { apiKey: TOKEN })).toMatchObject({
-      name: 'tailscale',
-      server: { type: 'stdio', command: 'npx', args: ['-y', expect.stringMatching(/@\d+\.\d+\.\d+$/)], secretEnv: { TAILSCALE_API_KEY: TOKEN } },
     });
     expect(builtIn('google-workspace', { service: 'drive', clientId: 'mine', clientSecret: TOKEN })).toMatchObject({
       name: 'google-drive',
@@ -1323,5 +1318,19 @@ describe.concurrent('presets', () => {
     await expect(add(api, { preset: 'github', values: {} })).rejects.toThrow('400');
     await expect(add(api, { preset: 'google-workspace', values: { service: 'maps', clientId: 'mine', clientSecret: TOKEN } })).rejects.toThrow('400');
     await expect(add(api, { preset: 'nothing', values: {} })).rejects.toThrow('404');
+  });
+
+  it('can go away without breaking a connector that was saved from one', async ({ expect }) => {
+    const home = makeHome();
+    const retired: Preset = { id: 'retired', label: 'Retired', description: '', setup: '', setupUrl: '', fields: [], build: () => ({ name: 'notes', server: { ...stdio(), type: 'stdio' } }) };
+    const first = await startInProcess(home, undefined, [retired]);
+    await add(first.api, { preset: 'retired', values: {} });
+    await first.daemon.stop();
+    const { api } = await startInProcess(home);
+    expect(await settled(api, 'notes')).toMatchObject({ preset: 'retired', status: 'connected', toolCount: 4 });
+    await expect(add(api, { preset: 'retired', values: {} })).rejects.toThrow('404');
+    await api.call('DELETE', '/v1/connectors/notes');
+    expect((await overview(api)).connectors).toEqual([]);
+    expect(saved(home)).not.toContain(KEY);
   });
 });

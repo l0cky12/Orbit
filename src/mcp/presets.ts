@@ -13,8 +13,6 @@ export type Preset = {
   build(values: Record<string, string>): { name: string; server: ConnectorServer };
 };
 
-const TAILSCALE_PACKAGE = '@yawlabs/tailscale-mcp@0.25.1';
-
 const googleServices = [
   { value: 'gmail', label: 'Gmail', host: 'gmailmcp', scopes: ['gmail.readonly', 'gmail.compose', 'gmail.modify'] },
   { value: 'drive', label: 'Drive', host: 'drivemcp', scopes: ['drive.readonly', 'drive.file'] },
@@ -37,18 +35,6 @@ export const presets: Preset[] = [
     build: ({ token = '' }) => ({
       name: 'github',
       server: { type: 'http', url: 'https://api.githubcopilot.com/mcp/', auth: { type: 'token', header: 'Authorization', token } },
-    }),
-  },
-  {
-    id: 'tailscale',
-    label: 'Tailscale',
-    description: 'Devices, users and access rules of your tailnet.',
-    setup: `Create an API access token in the Tailscale admin console. This runs ${TAILSCALE_PACKAGE} with npx. It is a community package that Tailscale does not make.`,
-    setupUrl: 'https://login.tailscale.com/admin/settings/keys',
-    fields: [{ name: 'apiKey', label: 'API access token', secret: true }],
-    build: ({ apiKey = '' }) => ({
-      name: 'tailscale',
-      server: { type: 'stdio', command: 'npx', args: ['-y', TAILSCALE_PACKAGE], env: { TAILSCALE_PROFILE: 'core' }, secretEnv: { TAILSCALE_API_KEY: apiKey } },
     }),
   },
   {

@@ -61,9 +61,9 @@ export async function testConnectors(load) {
 
   test("a simulated connector that is turned off lends no tools", async () => {
     const client = quick();
-    await client.add({ preset: "tailscale", values: { apiKey: "sample-key" } });
+    await client.add({ preset: "github", values: { token: "sample-token" } });
     await settled();
-    await client.update("tailscale", { enabled: false });
+    await client.update("github", { enabled: false });
     const { tools, ...connector } = await only(client);
     assert.deepEqual(tools, []);
     assert.equal(statusOf(connector), "Turned off");
@@ -74,6 +74,7 @@ export async function testConnectors(load) {
     assert.equal(titleOf({ name: "github", preset: "github" }, presets), "GitHub");
     assert.equal(titleOf({ name: "google-calendar", preset: "google-workspace" }, presets), "Calendar");
     assert.equal(titleOf({ name: "tickets", preset: null }, presets), "tickets");
+    assert.equal(titleOf({ name: "wiki", preset: "retired" }, presets), "wiki");
   });
 
   test("arguments and environment values are read one on each line", () => {

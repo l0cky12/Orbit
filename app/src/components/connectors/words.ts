@@ -1,7 +1,7 @@
 import type { IconName } from "../../lib/icon-paths";
 import type { Connector, Preset, ServerView } from "./client";
 
-const PRESET_ICONS: Readonly<Record<string, IconName>> = { github: "folderPlus", tailscale: "globe", "google-workspace": "mail" };
+const PRESET_ICONS: Readonly<Record<string, IconName>> = { github: "folderPlus", "google-workspace": "mail" };
 
 export const iconOf = (preset: string | null): IconName => (preset && PRESET_ICONS[preset]) || "terminal";
 

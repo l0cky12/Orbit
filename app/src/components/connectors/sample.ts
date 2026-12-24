@@ -9,12 +9,6 @@ const presets: readonly Preset[] = [
     fields: [{ name: "token", label: "Personal access token", secret: true }],
   },
   {
-    id: "tailscale", label: "Tailscale", description: "Devices, users and access rules of your tailnet.",
-    setup: "Create an API access token in the Tailscale admin console.",
-    setupUrl: "https://login.tailscale.com/admin/settings/keys",
-    fields: [{ name: "apiKey", label: "API access token", secret: true }],
-  },
-  {
     id: "google-workspace", label: "Google Workspace", description: "Gmail, Drive or Calendar, through the servers that Google hosts. Each app signs in on its own.",
     setup: "Create an OAuth client for a web application in the Google Cloud console and add the redirect address below to it.",
     setupUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
@@ -49,7 +43,6 @@ const viewOf = (server: ServerInput): ServerView => {
 const placeOf = (input: NewConnector): Pick<Connector, "name" | "preset" | "server"> => {
   if ("name" in input) return { name: input.name, preset: null, server: viewOf(input.server) };
   const { preset, values } = input;
-  if (preset === "tailscale") return { name: preset, preset, server: { type: "stdio", command: "npx", args: ["-y", "tailscale-mcp"], env: [], secretEnv: ["TAILSCALE_API_KEY"] } };
   if (preset === "github") return { name: preset, preset, server: { type: "http", url: "https://github.example/mcp", auth: { type: "token", header: "Authorization", hasToken: true } } };
   return { name: `google-${values.service}`, preset, server: { type: "http", url: "https://google.example/mcp", auth: { type: "oauth", hasClient: true, signedIn: false } } };
 };
