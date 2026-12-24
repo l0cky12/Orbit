@@ -722,7 +722,7 @@ describe.concurrent('signing in with OAuth', () => {
   });
 
   it.for(['before', 'after'] as const)('never sends a write that was stopped while it waited for a renewal %s the first try', async (when, { expect }) => {
-    const { mock, api } = await startWithOAuth({ sessions: false, tokenLifetime: 2 });
+    const { mock, api } = await startWithOAuth({ sessions: false, ...(when === 'before' && { tokenLifetime: 2 }) });
     await signIn(api, 'notes');
     const session = await Session.create(api);
     await session.send(call('mcp__notes__write_note', {}));
