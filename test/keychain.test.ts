@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EncryptedFileKeychain, openKeychain, SecretServiceKeychain, secretToolRunner, type SecretToolResult, type SecretToolRunner } from '../src/keychain.js';
+import { Secrets, SecretStore } from '../src/secrets.js';
 import { makeHome } from './helpers.js';
 
 const VALUE = 'dummy-keychain-value-0123456789';
@@ -153,6 +155,16 @@ describe('the encrypted file', () => {
     chmodSync(paths(path)[which], which === 'directory' ? 0o755 : 0o644);
     await expect(keychain.get('A_KEY')).rejects.toThrow('is open to other users');
   });
+
+  it.each(['directory', 'key', 'store'] as const)('gives a command that makes the %s private again, whatever the path has in it', async (which) => {
+    const home = join(makeHome().path, "it's $HOME; two words");
+    const keychain = new EncryptedFileKeychain(home);
+    await keychain.set('A_KEY', VALUE);
+    chmodSync(paths(home)[which], which === 'directory' ? 0o755 : 0o644);
+    const message = await keychain.get('A_KEY').then(String, (error: Error) => error.message);
+    execFileSync('sh', ['-c', message.split('run: ')[1] ?? 'false']);
+    expect(await keychain.get('A_KEY')).toBe(VALUE);
+  });
 });
 
 describe('secret-tool', () => {
@@ -247,5 +259,155 @@ describe('openKeychain', () => {
     expect((await openKeychain({ home: path, backend: 'encrypted-file', run })).kind).toBe('encrypted-file');
     expect((await openKeychain({ home: path, backend: 'secret-service', run: fails('no bus') })).kind).toBe('secret-service');
     expect(calls).toEqual([]);
+  });
+
+  it('stays with the encrypted file when the Secret Service comes back', async () => {
+    const { path } = makeHome();
+    await (await openKeychain({ home: path, run: fails('no bus') })).set('A_KEY', VALUE);
+    const later = await openKeychain({ home: path, run: fakeSecretTool().run });
+    expect(await later.get('A_KEY')).toBe(VALUE);
+  });
+
+  it('reports that the Secret Service is gone when it has the secrets, and finds them when it is back', async () => {
+    const { path } = makeHome();
+    const { run } = fakeSecretTool();
+    await (await openKeychain({ home: path, run })).set('A_KEY', VALUE);
+    await expect(openKeychain({ home: path, run: fails('no bus') })).rejects.toThrow('the saved secrets are in the Secret Service, which is not available: no bus');
+    expect(await (await openKeychain({ home: path, run })).get('A_KEY')).toBe(VALUE);
+  });
+});
+
+const filePath = (home: string) => join(home, 'secrets.json');
+const inFile = (home: string) => JSON.parse(readFileSync(filePath(home), 'utf8')) as Record<string, unknown>;
+const writeFile = (home: string, content: unknown) => writeFileSync(filePath(home), JSON.stringify(content), { mode: 0o600 });
+
+describe.each([
+  { kind: 'secret-service', makeRun: () => fakeSecretTool().run },
+  { kind: 'encrypted-file', makeRun: () => fails('no bus') },
+])('the secret store on the $kind keychain', ({ kind, makeRun }) => {
+  it('saves, replaces and deletes secrets for the next start', async () => {
+    const options = { home: makeHome().path, run: makeRun() };
+    const store = await SecretStore.open(options);
+    await store.set('A_KEY', VALUE);
+    await store.set('A_KEY', OTHER);
+    await store.set('B_KEY', VALUE);
+    await store.delete('B_KEY');
+    expect(store.values).toEqual({ A_KEY: OTHER });
+    expect((await SecretStore.open(options)).values).toEqual({ A_KEY: OTHER });
+    expect(inFile(options.home)).toEqual({});
+    expect((await openKeychain(options)).kind).toBe(kind);
+  });
+
+  it('moves the secrets of an existing install out of secrets.json and leaves its connectors', async () => {
+    const connectors = { notes: { enabled: true } };
+    const options = { home: makeHome().path, run: makeRun() };
+    writeFile(options.home, { A_KEY: VALUE, B_KEY: OTHER, 'mcp-connectors': connectors });
+    const store = await SecretStore.open(options);
+    expect(store.problems).toEqual([]);
+    expect(store.values).toEqual({ A_KEY: VALUE, B_KEY: OTHER });
+    expect(inFile(options.home)).toEqual({ 'mcp-connectors': connectors });
+    expect(modeOf(filePath(options.home))).toBe(0o600);
+    expect((await SecretStore.open(options)).values).toEqual({ A_KEY: VALUE, B_KEY: OTHER });
+  });
+
+  it('takes a value that the user adds to secrets.json later', async () => {
+    const options = { home: makeHome({}, { A_KEY: VALUE }).path, run: makeRun() };
+    await SecretStore.open(options);
+    writeFile(options.home, { A_KEY: OTHER });
+    const store = await SecretStore.open(options);
+    expect(store.values).toEqual({ A_KEY: OTHER });
+    expect(store.problems).toEqual([]);
+    expect(inFile(options.home)).toEqual({});
+    expect((await SecretStore.open(options)).values).toEqual({ A_KEY: OTHER });
+  });
+
+  it('keeps a value that is too short to redact in the file, where the user can fix it', async () => {
+    const options = { home: makeHome({}, { PIN: '1234', A_KEY: VALUE }).path, run: makeRun() };
+    const store = await SecretStore.open(options);
+    expect(inFile(options.home)).toEqual({ PIN: '1234' });
+    expect(store.problems).toEqual([expect.stringContaining('secret PIN stays in secrets.json: ')]);
+    expect(() => new Secrets(store.values)).toThrow('secret PIN is shorter than 8');
+    await expect(store.set('PIN', '1234')).rejects.toThrow('cannot save secret PIN');
+  });
+
+  it('finishes a move that stopped before the file was cleaned', async () => {
+    const options = { home: makeHome({}, { A_KEY: VALUE }).path, run: makeRun() };
+    const draft = `${filePath(options.home)}.new`;
+    mkdirSync(draft);
+    const store = await SecretStore.open(options);
+    expect(store.values).toEqual({ A_KEY: VALUE });
+    expect(store.problems).toEqual([expect.stringContaining('cannot remove the moved secrets from secrets.json')]);
+    expect(inFile(options.home)).toEqual({ A_KEY: VALUE });
+    rmSync(draft, { recursive: true });
+    expect((await SecretStore.open(options)).values).toEqual({ A_KEY: VALUE });
+    expect(inFile(options.home)).toEqual({});
+  });
+});
+
+describe('the secret store', () => {
+  it('keeps a secret in the file when the Secret Service cannot hold it, until a shorter one replaces it', async () => {
+    const long = 'x'.repeat(8_192);
+    const options = { home: makeHome({}, { LONG: long, A_KEY: VALUE }).path, run: fakeSecretTool().run };
+    const store = await SecretStore.open(options);
+    expect(store.values).toEqual({ LONG: long, A_KEY: VALUE });
+    expect(inFile(options.home)).toEqual({ LONG: long });
+    expect(store.problems).toEqual([expect.stringContaining('secret LONG stays in secrets.json: ')]);
+    await store.set('LONG', VALUE);
+    expect(inFile(options.home)).toEqual({});
+    expect((await SecretStore.open(options)).values).toEqual({ LONG: VALUE, A_KEY: VALUE });
+  });
+
+  it('removes a secret from the file only if the keychain returns the same value', async () => {
+    const { run } = fakeSecretTool();
+    const shortens: SecretToolRunner = async (args, options) => run(args, { ...options, input: options.input.slice(0, 10) });
+    const { path } = makeHome({}, { A_KEY: VALUE });
+    const store = await SecretStore.open({ home: path, run: shortens });
+    expect(store.values).toEqual({ A_KEY: VALUE });
+    expect(inFile(path)).toEqual({ A_KEY: VALUE });
+  });
+
+  it('keeps reading secrets.json when no keychain works, and says why it cannot save', async () => {
+    const { path } = makeHome({}, { A_KEY: VALUE });
+    writeFileSync(paths(path).directory, 'not a directory');
+    const store = await SecretStore.open({ home: path, run: fails('no bus') });
+    expect(store.values).toEqual({ A_KEY: VALUE });
+    expect(store.problems).toEqual([expect.stringContaining('secret A_KEY stays in secrets.json: ')]);
+    await expect(store.set('B_KEY', OTHER)).rejects.toThrow('cannot save secret B_KEY (encrypted-file keychain): ');
+    expect(store.values).toEqual({ A_KEY: VALUE });
+    expect(inFile(path)).toEqual({ A_KEY: VALUE });
+  });
+
+  it('does not open, or touch the file, when the keychain that has the secrets cannot be read', async () => {
+    const { path } = makeHome({}, { A_KEY: VALUE });
+    const options = { home: path, run: fails('no bus') };
+    await SecretStore.open(options);
+    writeFile(path, { B_KEY: OTHER });
+    const encrypted = readFileSync(paths(path).store, 'utf8');
+    rmSync(paths(path).key);
+    await expect(SecretStore.open(options)).rejects.toThrow('is missing');
+    expect(inFile(path)).toEqual({ B_KEY: OTHER });
+    expect(readFileSync(paths(path).store, 'utf8')).toBe(encrypted);
+  });
+
+  it('applies changes in the order they were made', async () => {
+    const { run } = fakeSecretTool();
+    const slowFirst: SecretToolRunner = async (args, options) => {
+      if (options.input === VALUE) await new Promise((resolve) => setTimeout(resolve, 20));
+      return run(args, options);
+    };
+    const options = { home: makeHome().path, run: slowFirst };
+    const store = await SecretStore.open(options);
+    await Promise.all([store.set('A_KEY', VALUE), store.set('A_KEY', OTHER)]);
+    expect((await SecretStore.open(options)).values).toEqual(store.values);
+    expect(store.values).toEqual({ A_KEY: OTHER });
+  });
+
+  it('never puts a value in a problem or an error', async () => {
+    const { path } = makeHome({}, { A_KEY: VALUE });
+    const store = await SecretStore.open({ home: path, backend: 'secret-service', run: async ([action]) => ({ code: action === 'search' ? 0 : 1, stdout: VALUE, stderr: 'the bus is gone' }) });
+    const error = await store.set('B_KEY', OTHER).then(String, String);
+    expect(error).toContain('the bus is gone');
+    expect(store.problems).toHaveLength(1);
+    expect(JSON.stringify([store.problems, error])).not.toMatch(/dummy-/);
   });
 });

@@ -1,3 +1,7 @@
+import { loadSecrets, saveSecrets } from './config.js';
+import { openKeychain, type Keychain, type KeychainOptions } from './keychain.js';
+import { errorMessage } from './logger.js';
+
 const PLACEHOLDER = /\{\{secret:([A-Za-z0-9_]+)\}\}/g;
 export const MIN_SECRET_LENGTH = 8;
 const HEAD_LENGTH = 32;
@@ -183,6 +187,95 @@ export class Secrets {
     const spans: Span[] = [];
     for (const span of found.sort((a, b) => a.start - b.start || b.end - a.end)) addSpan(spans, span);
     return spans;
+  }
+}
+
+export class SecretStore {
+  readonly #home: string;
+  readonly #keychain: Keychain;
+  readonly #values = new Map<string, string>();
+  readonly #problems: string[] = [];
+  #lastChange: Promise<void> = Promise.resolve();
+
+  private constructor(home: string, keychain: Keychain) {
+    this.#home = home;
+    this.#keychain = keychain;
+  }
+
+  static async open(options: KeychainOptions): Promise<SecretStore> {
+    const inFile = loadSecrets(options.home);
+    const store = new SecretStore(options.home, await openKeychain(options));
+    await store.#load();
+    await store.#migrate(inFile);
+    return store;
+  }
+
+  get values(): Record<string, string> {
+    return Object.fromEntries(this.#values);
+  }
+
+  get problems(): readonly string[] {
+    return this.#problems;
+  }
+
+  set(name: string, value: string): Promise<void> {
+    return this.#change(`cannot save secret ${name}`, async () => {
+      assertLongEnough(name, value);
+      await this.#keychain.set(name, value);
+      this.#dropFromFile((other) => other === name);
+      this.#values.set(name, value);
+    });
+  }
+
+  delete(name: string): Promise<void> {
+    return this.#change(`cannot delete secret ${name}`, async () => {
+      await this.#keychain.delete(name);
+      this.#dropFromFile((other) => other === name);
+      this.#values.delete(name);
+    });
+  }
+
+  #change(failure: string, change: () => Promise<void>): Promise<void> {
+    const done = this.#lastChange.then(change).catch((error: unknown) => {
+      throw new Error(`${failure} (${this.#keychain.kind} keychain): ${errorMessage(error)}`);
+    });
+    this.#lastChange = done.catch(() => {});
+    return done;
+  }
+
+  async #load(): Promise<void> {
+    for (const name of await this.#keychain.list()) {
+      const value = await this.#keychain.get(name);
+      if (value === null) throw new Error(`the ${this.#keychain.kind} keychain lists secret ${name} but does not return it`);
+      this.#values.set(name, value);
+    }
+  }
+
+  // The file wins over the keychain: it has a value only if a move did not finish or the user edited the file later.
+  async #migrate(inFile: Record<string, string>): Promise<void> {
+    const moved = new Map<string, string>();
+    for (const [name, value] of Object.entries(inFile)) {
+      try {
+        assertLongEnough(name, value);
+        if (this.#values.get(name) !== value) await this.#keychain.set(name, value);
+        if ((await this.#keychain.get(name)) !== value) throw new Error('the keychain did not return the same value');
+        moved.set(name, value);
+      } catch (error) {
+        this.#problems.push(`secret ${name} stays in secrets.json: ${errorMessage(error)}`);
+      }
+      this.#values.set(name, value);
+    }
+    try {
+      this.#dropFromFile((name, value) => moved.get(name) === value);
+    } catch (error) {
+      this.#problems.push(`cannot remove the moved secrets from secrets.json: ${errorMessage(error)}`);
+    }
+  }
+
+  #dropFromFile(isObsolete: (name: string, value: string) => boolean): void {
+    const inFile = Object.entries(loadSecrets(this.#home));
+    const kept = inFile.filter(([name, value]) => !isObsolete(name, value));
+    if (kept.length < inFile.length) saveSecrets(this.#home, Object.fromEntries(kept));
   }
 }
 
