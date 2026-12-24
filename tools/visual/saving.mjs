@@ -1918,8 +1918,8 @@ check("Point & Chat asks for typing when there is no voice input", async (t) => 
 }, POINT);
 
 const IMPORTS = "orbit-imports";
-/** Keeps the text of each file the page offers for download in `window.saved`. */
-const keepFiles = (t) => t.evaluate(`{
+/** Keeps the text of the last file the page offers for download in `window.saved`. */
+const keepLastFile = (t) => t.evaluate(`{
   const createObjectURL = URL.createObjectURL;
   URL.createObjectURL = (blob) => { window.saved = blob.text(); return createObjectURL.call(URL, blob); };
 }`);
@@ -1948,7 +1948,7 @@ const conversationFile = (name, ...texts) => ({
 check("a backup of this Orbit is all duplicates, and importing a changed one replaces nothing", async (t) => {
   await t.send("Hello there");
   await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
-  await keepFiles(t);
+  await keepLastFile(t);
   await openBackup(t);
   await t.act("save-workspace");
   await seesToast(t, "Downloading orbit-backup-");
@@ -1980,7 +1980,7 @@ check("a backup of this Orbit is all duplicates, and importing a changed one rep
   await t.see(".imported-transcript", "Changed on another computer");
 }, SAVED_THEME);
 check("a conversation is saved as a web page, as Markdown and as JSON", async (t) => {
-  await keepFiles(t);
+  await keepLastFile(t);
   await openBackup(t);
   const starts = { HTML: "<!doctype html>", Markdown: "# ", JSON: `{\n  "format": "orbit-conversation"` };
   for (const [format, start] of Object.entries(starts)) {
@@ -1993,15 +1993,19 @@ check("a conversation is saved as a web page, as Markdown and as JSON", async (t
 check("an imported copy cannot run what it holds, and is removed on its own", async (t) => {
   await openBackup(t);
   await chooseFile(t, "pip.json", conversationFile("Pip", `<img src=x onerror="window.ran = true"><script>window.ran = true</script>`));
+  await t.see(".import-preview", "1 will be added.");
   await t.act("confirm-import");
   await t.act("view-copy");
   await t.see(".imported-transcript", "<img src=x");
   equal(await t.evaluate(`[window.ran ?? false, document.querySelectorAll(".imported-transcript :is(img, script)").length]`), [false, 0], "what ran");
   await t.key("Escape");
   await t.gone(".dialog-file");
+  await chooseFile(t, "again.json", { ...conversationFile("Pip", "Hi"), items: JSON.parse(await stored(t, IMPORTS)).value[0].items });
+  await t.see(".import-preview", "Already imported");
   await t.act("remove-copy");
   await t.click(`${OPEN_DIALOG}:not(.dialog-backup, .dialog-settings) [type="submit"]`);
   await t.gone('[data-action="view-copy"]');
+  await t.see(".import-preview", "1 will be added.");
   equal(JSON.parse(await stored(t, IMPORTS)).value, [], "copies");
 }, SAVED_THEME);
 check("a file can be imported over plain HTTP from another computer", async (t) => {
@@ -2009,6 +2013,7 @@ check("a file can be imported over plain HTTP from another computer", async (t) 
   equal(await t.evaluate("isSecureContext"), false, "secure page");
   await openBackup(t);
   await chooseFile(t, "pip.json", conversationFile("Pip", "Hi"));
+  await t.see(".import-preview", "1 will be added.");
   await t.act("confirm-import");
   await t.see('.dialog-backup [data-action="view-copy"]', "View");
 }, SAVED_THEME);
@@ -2019,6 +2024,7 @@ check("a file that is not a good export is refused and says why", async (t) => {
     [{ hello: 1 }, "not an Orbit conversation or backup"],
     [{ ...conversationFile("Pip", "Hi"), version: 9 }, "version 9"],
     [conversationFile("Pip", 4), "file.items[0].md is not"],
+    ["x".repeat(2 * 1024 * 1024 + 1), "larger than 2 MB"],
   ]) {
     await chooseFile(t, "wrong.json", content);
     await t.see('.backup-note[role="alert"]', reason);
@@ -2035,6 +2041,92 @@ check("an import that cannot be saved adds nothing and says so", async (t) => {
   await t.see('.backup-note[role="alert"]', "nothing was imported");
   equal(await has(t, '[data-action="view-copy"]'), false, "a copy");
 }, SAVED_THEME);
+check("imported copies cannot fill the storage the conversations use", async (t) => {
+  await openBackup(t);
+  for (const name of ["One", "Two"]) {
+    await chooseFile(t, `${name}.json`, conversationFile(name, name.repeat(400_000)));
+    await t.see(".import-preview", "1 will be added.");
+    await t.act("confirm-import");
+    if (name === "One") await t.see('.dialog-backup [data-action="view-copy"]', "View");
+  }
+  await t.see('.backup-note[role="alert"]', "up to 2 MB together");
+  equal(JSON.parse(await stored(t, IMPORTS)).value.map(({ bot }) => bot.name), ["One"], "copies");
+}, SAVED_THEME);
+check("a file that is read slowly does not replace the one chosen after it", async (t) => {
+  await openBackup(t);
+  await t.evaluate(`{
+    const { arrayBuffer } = Blob.prototype;
+    Blob.prototype.arrayBuffer = async function () {
+      if (this.name === "slow.json") await new Promise((resolve) => { window.finishSlow = resolve; });
+      return arrayBuffer.call(this);
+    };
+  }`);
+  await chooseFile(t, "slow.json", conversationFile("Slow", "Hi"));
+  await chooseFile(t, "fast.json", conversationFile("Fast", "Hi"));
+  await t.see(".import-preview", "fast.json has 1 conversation.");
+  await t.evaluate("finishSlow()");
+  await t.wait(200);
+  await t.see(".import-preview", "fast.json has 1 conversation.");
+}, SAVED_THEME);
+
+/** Runs after freshInstall. Each write of the copies waits until the check answers it. */
+function heldCopies() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.copyWrites = [];
+  globalThis.__TAURI_INTERNALS__.invoke = (command, args) =>
+    command === "save_document" && args.key === "orbit-imports"
+      ? new Promise((resolve, reject) => globalThis.copyWrites.push({ resolve, reject }))
+      : invoke(command, args);
+}
+/** Runs after freshInstall. No conversation loads until the check calls `window.loadConversations`. */
+function heldConversations() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const held = (globalThis.heldFollows = []);
+  globalThis.loadConversations = () => held.splice(0).forEach((args) => invoke("follow", args));
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command === "follow" ? held.push(args) && null : invoke(command, args));
+}
+async function openDesktopBackup(t, shell) {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${shell})();`);
+  await t.open(t.url);
+  await t.see(WIZARD, "Welcome to Orbit");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await openBackup(t);
+}
+const answerCopyWrite = async (t, how) => {
+  await t.until("copyWrites.length > 0");
+  await t.evaluate(`copyWrites.shift().${how}("disk full")`);
+};
+
+check("the desktop app says a copy is imported only when it is on the disk", async (t) => {
+  await openDesktopBackup(t, heldCopies);
+  await chooseFile(t, "pip.json", conversationFile("Pip", "Hi"));
+  await t.see(".import-preview", "1 will be added.");
+  await t.act("confirm-import");
+  await t.until("copyWrites.length === 1");
+  equal(await has(t, '[data-action="view-copy"]'), false, "a copy before it is saved");
+  equal(await has(t, '[data-action="cancel-import"]:disabled'), true, "cancel is disabled while it is saved");
+  await answerCopyWrite(t, "reject");
+  await t.see('.backup-note[role="alert"]', "nothing was imported");
+  equal(await has(t, '[data-action="view-copy"]'), false, "a copy after the disk failed");
+  await answerCopyWrite(t, "resolve");
+  await t.act("confirm-import");
+  await answerCopyWrite(t, "resolve");
+  await seesToast(t, "Imported 1 conversation");
+  await t.see('.dialog-backup [data-action="view-copy"]', "View");
+});
+check("a backup and an import wait for conversations that have not loaded", async (t) => {
+  await openDesktopBackup(t, heldConversations);
+  await t.see(".dialog-backup", "A backup needs every conversation. Not loaded yet:");
+  equal(await has(t, '[data-action="save-workspace"]:disabled'), true, "the backup is disabled");
+  const id = await t.evaluate("heldFollows[0].botId");
+  await chooseFile(t, "pip.json", { ...conversationFile("Pip", "Hi"), bot: { id, name: "Pip" } });
+  await t.see(".import-preview", "1 cannot be compared until the current conversation has loaded.");
+  equal([await previewStates(t), await has(t, '[data-action="confirm-import"]:disabled')], [["Not compared yet"], true], "the preview");
+  await t.evaluate("loadConversations()");
+  await t.see(".import-preview", "1 will be added.");
+  await t.until(`!document.querySelector('[data-action="save-workspace"]').disabled`);
+});
 
 await run(process.argv.slice(2));
 server.close();

@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 const { exportConversation, exportWorkspace } = await load("/src/core/export.ts");
-const { MAX_IMPORT_BYTES, parseCopies, previewImport, readImport } = await load("/src/core/import.ts");
+const { MAX_IMPORT_CONVERSATIONS, MB, parseCopies, previewImport, readImport } = await load("/src/core/import.ts");
 const { conversationHtml, exportHtml } = await load("/src/components/conversation-html.ts");
+const { markdown } = await load("/src/components/markdown.ts");
 const { sample } = await load("/src/core/sample.ts");
 
 const now = new Date("2026-12-01T09:00:00.000Z");
@@ -14,7 +15,8 @@ const worldOf = (conversations) => ({
   bots: Object.keys(conversations).map((id) => ({ id, name: id.toUpperCase() })),
   conversations,
 });
-const read = (content) => readImport(new Blob([typeof content === "string" ? content : JSON.stringify(content)]));
+const read = (content) => readImport(new Blob([typeof content === "string" ? content : JSON.stringify(content)]), 50);
+const OFFLINE = { phase: "ready", items: [{ id: "offline", kind: "note", label: "agentd was not found." }] };
 const imported = async (content) => {
   const result = await read(content);
   assert.equal(result.ok, true, result.reason);
@@ -65,9 +67,9 @@ test("nothing in a conversation can run or add an element in the HTML export", (
 test("the HTML export is one readable file that loads nothing", () => {
   const world = { bots: [{ id: "pip", name: "Pip Ö" }], conversations: { pip: ready(said("Hello **there**\n\n```js\nrun()\n```"), said("Hi", "user")) } };
   const file = exportHtml(world, "pip", now);
-  assert.equal(file.name, "orbit-pip-ö.html");
+  assert.match(file.name, /^orbit-pip-ö-2026-1[12]-\d\d-\d{6}\.html$/);
   assert.match(file.text, /^<!doctype html>/);
-  assert.match(file.text, /default-src 'none'; style-src 'unsafe-inline'/);
+  assert.match(file.text, /default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"/);
   assert.match(file.text, /<style>[^<]*\.transcript-entry/);
   assert.doesNotMatch(file.text, /<link|<button|url\(|@import/);
   assert.match(file.text, /<h3>Pip Ö<\/h3><p>Hello <strong>there<\/strong><\/p>/);
@@ -91,7 +93,7 @@ test("a workspace backup holds every Bot's conversation, also a hidden Bot's", a
   const world = worldOf({ pip: ready(said("One")), quill: ready() });
   world.bots[1].hidden = true;
   const file = exportWorkspace(world, now);
-  assert.equal(file.name, "orbit-backup-2026-12-01.json");
+  assert.match(file.name, /^orbit-backup-2026-1[12]-\d\d-\d{6}\.json$/);
   assert.equal(file.type, "application/json");
   assert.deepEqual(JSON.parse(file.text), {
     format: "orbit-workspace", version: 1, exportedAt: "2026-12-01T09:00:00.000Z",
@@ -102,12 +104,25 @@ test("a workspace backup holds every Bot's conversation, also a hidden Bot's", a
   });
 });
 
-test("a conversation that has not loaded is left out of a backup, not saved as empty", () => {
-  const offline = { phase: "ready", items: [{ id: "offline", kind: "note", label: "agentd was not found." }] };
-  const world = worldOf({ pip: ready(said("One")), quill: { phase: "loading" }, tern: offline });
-  assert.deepEqual(JSON.parse(exportWorkspace(world, now).text).conversations.map(({ bot }) => bot.id), ["pip"]);
-  assert.equal(exportWorkspace(worldOf({ quill: { phase: "loading" }, tern: offline }), now), null);
-  assert.equal(exportHtml(world, "tern", now), null);
+test("two exports a second apart do not share a file name", () => {
+  const world = worldOf({ pip: ready(said("One")) });
+  const later = new Date(now.getTime() + 1000);
+  assert.notEqual(exportWorkspace(world, now).name, exportWorkspace(world, later).name);
+  assert.notEqual(exportHtml(world, "pip", now).name, exportHtml(world, "pip", later).name);
+});
+
+test("there is no backup until every conversation has loaded", () => {
+  for (const missing of [{ phase: "loading" }, OFFLINE, undefined]) {
+    assert.equal(exportWorkspace(worldOf({ pip: ready(said("One")), quill: missing }), now), null);
+  }
+  assert.equal(exportWorkspace(worldOf({}), now), null);
+});
+
+test("the note that agentd is missing is not exported as a conversation", () => {
+  const world = worldOf({ pip: OFFLINE });
+  assert.equal(exportHtml(world, "pip", now), null);
+  assert.equal(exportConversation(world, "pip", "md", now), null);
+  assert.equal(exportConversation(world, "pip", "json", now), null);
 });
 
 test("both JSON exports of the sample can be read back unchanged", async () => {
@@ -136,6 +151,9 @@ test("a corrupt file is refused and says where", async () => {
   const [message] = conversation().items;
   for (const [patch, where] of [
     [{ exportedAt: "soon" }, "file.exportedAt"],
+    [{ exportedAt: "2026-02-30T09:00:00.000Z" }, "file.exportedAt"],
+    [{ exportedAt: "2026" }, "file.exportedAt"],
+    [{ items: [{ id: "q", kind: "question", title: "Which?", options: ["A"], state: "answered", answer: [1] }] }, "file.items[0].answer"],
     [{ bot: { id: "pip" } }, "file.bot.name"],
     [{ items: {} }, "file.items"],
     [{ items: [{ ...message, md: 4 }] }, "file.items[0].md"],
@@ -144,15 +162,20 @@ test("a corrupt file is refused and says where", async () => {
   const backup = { format: "orbit-workspace", version: 1, exportedAt: now.toISOString() };
   assert.match(await refusal(backup), /file\.conversations is not a list/);
   assert.equal(await refusal({ ...backup, conversations: [] }), "This backup has no conversations.");
-  const notText = await readImport(new Blob([Uint8Array.of(0xff, 0xfe, 0x00)]));
+  const entry = { bot: { id: "pip", name: "Pip" }, items: [] };
+  const many = Array.from({ length: MAX_IMPORT_CONVERSATIONS + 1 }, () => entry);
+  assert.equal(await refusal({ ...backup, conversations: many }), "This backup has more than 1000 conversations.");
+  assert.equal((await imported({ ...backup, conversations: many.slice(1) })).length, 1000);
+  const notText = await readImport(new Blob([Uint8Array.of(0xff, 0xfe, 0x00)]), 50);
   assert.deepEqual(notText, { ok: false, reason: "This file could not be read as text." });
 });
 
 test("a file over the size limit is refused before it is read", async () => {
   const file = (size) => ({ size, arrayBuffer: async () => assert.fail("the file was read") });
-  assert.deepEqual(await readImport(file(MAX_IMPORT_BYTES + 1)), { ok: false, reason: "This file is larger than 50 MB." });
+  assert.deepEqual(await readImport(file(50 * MB + 1), 50), { ok: false, reason: "This file is larger than 50 MB." });
+  assert.deepEqual(await readImport(file(2 * MB + 1), 2), { ok: false, reason: "This file is larger than 2 MB." });
   const { buffer } = new TextEncoder().encode(JSON.stringify(conversation()));
-  assert.equal((await readImport({ size: MAX_IMPORT_BYTES, arrayBuffer: async () => buffer })).ok, true);
+  assert.equal((await readImport({ size: 50 * MB, arrayBuffer: async () => buffer }, 50)).ok, true);
 });
 
 test("the preview counts messages and finds duplicates", async () => {
@@ -170,6 +193,36 @@ test("the preview counts messages and finds duplicates", async () => {
   assert.deepEqual(states([entry("pip", three)], world, [entry("pip", three)]), ["imported"]);
   assert.deepEqual(states([entry("gone", one), entry("gone", one)], world), ["new", "repeated"]);
   assert.deepEqual(states([entry("quill")], world), ["empty"]);
+});
+
+test("only a conversation that is held whole and in order is a duplicate", () => {
+  const [one, two, note, time, laterTime] = ready(
+    said("One"), said("Two"), { kind: "note", label: "Saved" }, { kind: "time", label: "9:00 AM" }, { kind: "time", label: "9:00 PM" },
+  ).items;
+  const world = worldOf({ pip: { phase: "ready", items: [time, one, two] } });
+  const entry = (...items) => [{ bot: { id: "pip", name: "PIP" }, exportedAt: now.toISOString(), items }];
+  assert.deepEqual(states(entry(time, two), world), ["current"], "a part of it");
+  assert.deepEqual(states(entry(two, one), world), ["new"], "another order");
+  assert.deepEqual(states(entry(one, one), world), ["new"], "a message twice");
+  assert.deepEqual(states(entry(laterTime, one, two), world), ["new"], "another time");
+  assert.deepEqual(states(entry(one, note), world), ["new"], "a note that is not held");
+  assert.deepEqual(states(entry(note), world), ["new"], "only a note");
+});
+
+test("a conversation is not called new while the current one has not loaded", () => {
+  const entry = { bot: { id: "pip", name: "PIP" }, exportedAt: now.toISOString(), items: ready(said("One")).items };
+  for (const missing of [{ phase: "loading" }, OFFLINE, undefined]) {
+    assert.deepEqual(states([entry], worldOf({ pip: missing })), ["unloaded"]);
+    assert.deepEqual(states([entry], worldOf({ pip: missing }), [entry]), ["imported"]);
+  }
+});
+
+test("a long message made to be slow is shown at once", () => {
+  for (const md of ["[".repeat(80_000), "[a](https://".repeat(7_000), `\`\`\`\n"${'\\"'.repeat(40_000)}\n\`\`\``]) {
+    const start = performance.now();
+    markdown(md);
+    assert.ok(performance.now() - start < 1500, md.slice(0, 12));
+  }
 });
 
 test("copies that were saved are read back, and a damaged list is refused", () => {
