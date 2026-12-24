@@ -44,6 +44,21 @@ function defineTool<Schema extends z.ZodType>(definition: {
   };
 }
 
+const COMMAND_TOOLS = [
+  {
+    name: 'run_command',
+    network: false,
+    networkNote: 'It has no network. If the program needs one, call run_command_with_network instead.',
+    approvalReason: 'runs a program',
+  },
+  {
+    name: 'run_command_with_network',
+    network: true,
+    networkNote: 'It can use the network, and the user is told so when they are asked to approve the call. If the program does not need the network, call run_command instead.',
+    approvalReason: 'runs a program with network access: the internet, your local network and services on this computer',
+  },
+];
+
 export class ToolRegistry {
   readonly #builtIn: Map<string, BuiltInTool>;
   readonly #mcp: McpServers;
@@ -101,10 +116,10 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
       },
     }),
     ...(canRunCommands
-      ? [
+      ? COMMAND_TOOLS.map(({ name, network, networkNote, approvalReason }) =>
         defineTool({
-          name: 'run_command',
-          description: `Run one program in the workspace. There is no shell: pass each argument separately. The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp. It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
+          name,
+          description: `Run one program in the workspace. There is no shell: pass each argument separately. The program sees the workspace, the system programs in /usr, and an empty /tmp that is deleted afterwards. It can write only to the workspace and /tmp. ${networkNote} It gets no input, and everything it starts is killed when it exits or after ${config.commandTimeoutMs} ms.`,
           schema: z.strictObject({
             program: z.string().min(1).describe('A program on PATH, or a path relative to the working directory'),
             args: z.array(z.string()).default([]),
@@ -113,7 +128,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
             timeoutMs: z.number().int().positive().max(config.commandTimeoutMs).default(config.commandTimeoutMs),
           }),
           access: 'needs_approval',
-          approvalReason: 'runs a program',
+          approvalReason,
           check: (input) => checkCommand(workspace, input),
           run: async (input, context) => {
             const { cwd, program } = checkCommand(workspace, input);
@@ -124,6 +139,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
               env: { PATH: process.env.PATH ?? ['/usr/bin', '/bin'].join(delimiter), HOME: workspace.root, LANG: 'C.UTF-8', ...input.env },
               home: config.home,
               workspace: workspace.root,
+              network,
               timeoutMs: input.timeoutMs,
               captureBytes: captureBytes(),
               signal: context.signal,
@@ -137,7 +153,7 @@ export function builtInTools(deps: { config: Config; workspace: Workspace; secre
             };
           },
         }),
-        ]
+        )
       : []),
     defineTool({
       name: 'remember',

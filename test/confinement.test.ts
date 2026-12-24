@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -153,6 +155,37 @@ describe.concurrent('the sandbox around a command', () => {
     expect(results.map(({ status }) => status)).toEqual([...targets.map(() => 'error'), 'ok']);
     for (const path of [...targets, `/tmp/${name}`]) expect(existsSync(resolve(home.workspace, path)), path).toBe(false);
     expect(home.read(name)).toBe('x\n');
+  });
+
+  it('has no network, unless the user approves a call that asks for it', async ({ expect }) => {
+    let connections = 0;
+    const server = createServer((socket) => {
+      connections++;
+      socket.on('error', () => {}).end('reached the host');
+    }).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    onFileFinished(async () => server.close());
+    const reach = { program: 'bash', args: ['-c', `exec 3<>/dev/tcp/127.0.0.1/${(server.address() as AddressInfo).port} && cat <&3`] };
+    const { api } = await startInProcess(makeHome());
+    const session = await Session.create(api);
+
+    await session.send([call('run_command', reach), call('run_command', { ...reach, network: true }), call('run_command_with_network', reach), call('run_command_with_network', reach)].join('\n'));
+    await session.decideNext('approve');
+    await session.decideNext('deny');
+    expect(connections).toBe(0);
+    await session.decideNext('approve');
+    expect(connections).toBe(1);
+    expect(await session.results()).toEqual([
+      { status: 'error', output: expect.stringContaining('Connection refused') },
+      { status: 'error', output: expect.stringMatching(/^Not run: .*network/s) },
+      { status: 'denied', output: 'The user denied this call.' },
+      { status: 'ok', output: 'exit code 0\nstdout:\nreached the host\nstderr:\n' },
+    ]);
+  });
+
+  it('keeps files outside the workspace hidden from a command with network access', async ({ expect }) => {
+    const { results } = await approved(makeHome(), call('run_command_with_network', { program: 'ls', args: ['-A', '..'] }));
+    expect(results).toEqual([{ status: 'ok', output: 'exit code 0\nstdout:\nworkspace\n\nstderr:\n' }]);
   });
 
   it('shows a command no process but its own', async ({ expect }) => {
