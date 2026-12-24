@@ -136,6 +136,8 @@ export const shell = {
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 
+  collectDiagnostics: () => invoke<string>("collect_diagnostics"),
+
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),
   notify: (notice: Notice) => invoke<void>("notify", { notice }),

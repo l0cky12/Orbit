@@ -147,6 +147,7 @@ The daemon does not offer `run_command` when bubblewrap cannot start.
 | `agentctl cron remove <job>` | Removes a job. |
 | `agentctl memory list` | Lists the saved facts. |
 | `agentctl memory remove <id>` | Deletes a fact. |
+| `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. The default log is `agentd.log` in the daemon home. |
 
 A schedule is a cron expression with five fields, or six fields when the first one is seconds.
 

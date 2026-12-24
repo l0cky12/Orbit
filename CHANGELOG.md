@@ -20,6 +20,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Search results that open the conversation at the message ([#22])
 - Export of a conversation as Markdown or JSON ([#28])
+- **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
+- A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
 
 #### Daemon and command line
 
@@ -61,7 +63,6 @@ These changes are not on `main`. Some of them may move to a later version.
 - **Activity log.** A list of what a Bot did, and one Stop for chats and routines ([#26], [#31])
 - **Connectors.** MCP servers over HTTP, sign-in with OAuth, and presets for some services ([#15])
 - **Memory and skills.** Durable memory and reusable skills for Bots
-- **Diagnostics.** An export of redacted diagnostics for bug reports
 
 ### Known limitations
 
@@ -92,3 +93,5 @@ These changes are not on `main`. Some of them may move to a later version.
 [#32]: https://github.com/l0cky12/grok-bot-clone/issues/32
 [#33]: https://github.com/l0cky12/grok-bot-clone/issues/33
 [#34]: https://github.com/l0cky12/grok-bot-clone/issues/34
+[#47]: https://github.com/l0cky12/grok-bot-clone/pull/47
+[#51]: https://github.com/l0cky12/grok-bot-clone/pull/51

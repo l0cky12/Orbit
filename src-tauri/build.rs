@@ -1,5 +1,6 @@
 const COMMANDS: &[&str] = &[
     "cancel_login",
+    "collect_diagnostics",
     "create_routine",
     "decide",
     "decide_run",

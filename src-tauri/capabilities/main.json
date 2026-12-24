@@ -10,6 +10,7 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-cancel-login",
+    "allow-collect-diagnostics",
     "allow-create-routine",
     "allow-decide",
     "allow-decide-run",

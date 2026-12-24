@@ -168,4 +168,4 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 orbit
 
 ## Report a problem
 
-If this page does not help, [open a bug report](https://github.com/l0cky12/grok-bot-clone/issues/new?template=bug_report.yml). Remove secrets, tokens, and API keys from everything that you attach. For a security problem, follow the [security policy](../SECURITY.md) instead.
+If this page does not help, [open a bug report](https://github.com/l0cky12/grok-bot-clone/issues/new?template=bug_report.yml). To add diagnostics, open **Settings**, **General**, and choose **Copy Redacted Diagnostics**. Read the text before you post it. Remove secrets, tokens, and API keys from everything that you attach. For a security problem, follow the [security policy](../SECURITY.md) instead.

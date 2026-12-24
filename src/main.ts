@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { defaultHome } from './config.js';
 import { startDaemon } from './daemon.js';
+import { collectDiagnostics } from './diagnostics.js';
 import { errorMessage } from './logger.js';
 
-try {
+async function runDaemon() {
   const daemon = await startDaemon(defaultHome());
   let stopping = false;
   const stop = () => {
@@ -13,6 +14,12 @@ try {
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
+}
+
+const [command, logFile] = process.argv.slice(2);
+try {
+  if (command === 'diagnostics') process.stdout.write(`${JSON.stringify(await collectDiagnostics(logFile === undefined ? {} : { logFile }), null, 2)}\n`);
+  else await runDaemon();
 } catch (error) {
   process.stderr.write(`agentd: ${errorMessage(error)}\n`);
   process.exit(1);

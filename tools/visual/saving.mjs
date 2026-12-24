@@ -1529,6 +1529,77 @@ check("one click opens the offline demo, which answers without agentd and leads 
   equal(await has(t, ".demo-bar"), false, "demo after leaving it");
   equal(JSON.parse(await stored(t, FLAG)).value, true, "completed");
 });
+/** Runs after freshInstall. It answers with a report or a failure, and records the clipboard and every request that leaves the page. */
+function desktopSettings() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  Object.assign(globalThis, { report: '{ "daemon": { "state": "stopped" } }', trouble: null, clipboard: [], left: [] });
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command !== "collect_diagnostics") return invoke(command, args);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    if (globalThis.trouble) throw { kind: "refused", message: globalThis.trouble };
+    return globalThis.report;
+  };
+  navigator.clipboard.write = async ([item]) => {
+    if (!navigator.userActivation.isActive || globalThis.blocked) throw new Error("blocked");
+    globalThis.clipboard.push(await (await item.getType("text/plain")).text());
+  };
+  for (const name of ["fetch", "XMLHttpRequest", "WebSocket", "EventSource"]) {
+    globalThis[name] = function (...request) {
+      globalThis.left.push([name, String(request[0])]);
+      throw new Error("offline");
+    };
+  }
+  navigator.sendBeacon = (url) => globalThis.left.push(["sendBeacon", String(url)]) > 0;
+}
+const TELEMETRY = `${OPEN_DIALOG} [data-toggle="telemetry"]`;
+const savedTelemetry = async (t) => JSON.parse((await stored(t, "shell:orbit")) ?? "null")?.value.view.prefs.telemetryId ?? null;
+async function openDesktopSettings(t) {
+  await t.open(t.url);
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
+  await t.key(",", { ctrl: true });
+  await t.until(`document.querySelector(${js(TELEMETRY)})`);
+}
+async function desktopApp(t) {
+  await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${desktopSettings})();`);
+  await openDesktopSettings(t);
+}
+
+check("Copy Redacted Diagnostics copies the report of agentd and nothing else", async (t) => {
+  await desktopApp(t);
+  await t.act("copy-diagnostics");
+  await t.until(`document.querySelector('[data-action="copy-diagnostics"]').disabled`);
+  await seesToast(t, "Copied redacted diagnostics");
+  equal(await t.evaluate("clipboard"), [await t.evaluate("report")], "the clipboard");
+  await t.until(`!document.querySelector('[data-action="copy-diagnostics"]').disabled`);
+});
+check("a report that cannot be collected or copied says why and claims no success", async (t) => {
+  await desktopApp(t);
+  await t.evaluate(`trouble = "agentd gave no report"`);
+  await t.act("copy-diagnostics");
+  await seesToast(t, "Diagnostics could not be collected: agentd gave no report");
+  await t.until(`!document.querySelector('[data-action="copy-diagnostics"]').disabled`);
+  await t.evaluate(`trouble = null; blocked = true`);
+  await t.act("copy-diagnostics");
+  await seesToast(t, "The clipboard isn't available here");
+  equal(await t.evaluate("clipboard"), [], "the clipboard");
+});
+check("crash and health reports are off until the user turns them on, and the choice survives a reload", async (t) => {
+  await desktopApp(t);
+  const position = () => t.evaluate(`document.querySelector(${js(TELEMETRY)}).ariaChecked`);
+  equal([await position(), await savedTelemetry(t)], ["false", null], "the first launch");
+  await press(t, TELEMETRY);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.telemetryId`);
+  const id = await savedTelemetry(t);
+  equal(await t.evaluate("left"), [], "requests that left the page while reports are on");
+  await openDesktopSettings(t);
+  equal([await position(), await savedTelemetry(t)], ["true", id], "after turning them on");
+  await press(t, TELEMETRY);
+  await t.until(`!localStorage.getItem("shell:orbit").includes("telemetryId")`);
+  await openDesktopSettings(t);
+  equal(await position(), "false", "after turning them off");
+  equal(await t.evaluate("left"), [], "requests that left the page while reports are off");
+});
+
 check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {
   await settledWithoutWizard(t, "wizard in the preview");
   await t.open(`${page}?onboarding`);
