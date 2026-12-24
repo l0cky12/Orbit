@@ -1,4 +1,4 @@
-import { chmodSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { DaemonStatus, DoctorReport } from '../src/cli-health.js';
@@ -69,6 +69,29 @@ describe('agentctl doctor', () => {
     expect(code).toBe(1);
     expect(stdout).toContain(`FAIL  config    agentd cannot start with ${join(home.path, 'config.json')}: ✖ Unrecognized key: "modle"\n`);
     expect(stdout).toContain('If it stops at once, agentctl logs shows why\n');
+  });
+
+  it.for([
+    ['repeats a provider', { provider: { kind: 'anthropic' }, providers: [{ kind: 'anthropic' }] }, 'has more than one entry for the provider anthropic'],
+    ['puts the workspace around the home', { workspace: '.' }, 'must not contain the daemon home'],
+    ['puts the workspace in cli', { workspace: 'cli/work' }, 'which agentd empties when it starts'],
+    ['puts the workspace in mcp', { workspace: 'mcp' }, 'where MCP servers start'],
+  ] as const)('fails on a config.json that %s, and creates no folder', async ([, config, message], { expect }) => {
+    const home = makeHome(config);
+    const { code, stdout } = await runCli(home, 'doctor', '--json');
+    const check = (JSON.parse(stdout) as DoctorReport).checks.find(({ name }) => name === 'config');
+    expect(code).toBe(1);
+    expect(check?.outcome).toBe('fail');
+    expect(check?.detail).toContain(message);
+    for (const folder of ['workspace', 'cli', 'mcp']) expect(existsSync(join(home.path, folder))).toBe(false);
+  });
+
+  it('follows a symbolic link when it checks where the workspace is', async ({ expect }) => {
+    const home = makeHome({ workspace: 'link/work' });
+    mkdirSync(join(home.path, 'mcp'));
+    symlinkSync(join(home.path, 'mcp'), join(home.path, 'link'));
+    const { stdout } = await runCli(home, 'doctor', '--json');
+    expect((JSON.parse(stdout) as DoctorReport).checks.find(({ name }) => name === 'config')?.detail).toContain('where MCP servers start');
   });
 
   it('prints neither the token nor a saved secret', async ({ expect }) => {
