@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { problemText } from '../../api/client';
@@ -17,9 +17,10 @@ import { space } from '../../ui/theme';
 export default function SkillScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
+  const navigation = useNavigation();
   const client = useClient();
   const resource = useResource(useCallback(() => client.skill(slug), [client, slug]));
-  const { data, error, reload } = resource;
+  const { data, error, reload, replace } = resource;
   const [isRaw, setRaw] = useState(false);
   const [isEditing, setEditing] = useState(false);
   const [isDeleting, setDeleting] = useState(false);
@@ -30,15 +31,15 @@ export default function SkillScreen() {
     try {
       await client.removeSkill(slug);
       haptics.good();
-      leave();
+      if (navigation.isFocused()) leave();
     } catch (failure) {
       haptics.bad();
       Alert.alert('Could not delete it', problemText(failure));
       setDeleting(false);
     }
   };
-  const confirmRemove = ({ name, files }: Skill) =>
-    Alert.alert(`Delete ${name}?`, `This deletes the skill${files.length > 0 ? ' and its helper files' : ''} from your computer. You cannot undo this.`, [
+  const confirmRemove = ({ name, slug: folder }: Skill) =>
+    Alert.alert(`Delete ${name}?`, `This deletes the folder ${folder} from your computer, with every file in it. You cannot undo this.`, [
       { text: 'Keep', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => void remove() },
     ]);
@@ -80,9 +81,9 @@ export default function SkillScreen() {
         <SkillEditor
           skill={data}
           onClose={() => setEditing(false)}
-          onSaved={() => {
+          onSaved={(saved) => {
             setEditing(false);
-            void reload();
+            replace(saved);
           }}
         />
       )}

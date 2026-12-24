@@ -42,6 +42,15 @@ test('reads the instructions a few at a time and leaves out what cannot be read'
   expect(found.get('s9')).toBe('text 9');
 });
 
+test('a skill that cannot be read again keeps the text from before', async () => {
+  const read = async (slug: string) => {
+    if (slug === 'notes') throw new Error('offline');
+    return { ...report, instructions: 'new' };
+  };
+  const known = new Map([['notes', 'old notes'], ['weekly-report', 'old report']]);
+  expect(await readInstructions(read, [notes, report], known)).toEqual(new Map([['notes', 'old notes'], ['weekly-report', 'new']]));
+});
+
 test('the folder follows the name until you type one', () => {
   expect(slugOf('  Crème brûlée: v2!  ')).toBe('creme-brulee-v2');
   expect(slugOf('日本')).toBe('');

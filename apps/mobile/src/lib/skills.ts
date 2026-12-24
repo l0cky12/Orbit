@@ -18,9 +18,9 @@ export function findSkills(skills: readonly SkillSummary[], query: string, instr
     .map(({ skill }) => skill);
 }
 
-/** The list from the daemon has no instructions, so a search reads each skill. One that cannot be read is left out of the result. */
-export async function readInstructions(read: (slug: string) => Promise<Skill>, skills: readonly SkillSummary[]): Promise<Map<string, string>> {
-  const found = new Map<string, string>();
+/** The list from the daemon has no instructions, so a search reads each skill. One that cannot be read keeps its text from `known`, if there is one. */
+export async function readInstructions(read: (slug: string) => Promise<Skill>, skills: readonly SkillSummary[], known: ReadonlyMap<string, string> = new Map()): Promise<Map<string, string>> {
+  const found = new Map(known);
   const waiting = skills.map(({ slug }) => slug);
   const work = async () => {
     for (let slug = waiting.shift(); slug !== undefined; slug = waiting.shift()) {

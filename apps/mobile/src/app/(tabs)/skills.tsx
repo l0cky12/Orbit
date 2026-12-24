@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isUnsupported } from '../../api/client';
 import type { SkillSummary } from '../../api/schema';
 import { findSkills, readInstructions } from '../../lib/skills';
@@ -17,10 +17,15 @@ import { Notice, Screen, Trouble } from '../../ui/Screen';
 function useInstructions(skills: readonly SkillSummary[] | undefined, isSearching: boolean) {
   const client = useClient();
   const [read, setRead] = useState<{ of: readonly SkillSummary[]; instructions: ReadonlyMap<string, string> } | null>(null);
+  const known = useRef<ReadonlyMap<string, string>>(new Map());
   useEffect(() => {
     if (!skills || !isSearching) return;
     let isCurrent = true;
-    void readInstructions(client.skill, skills).then((found) => isCurrent && setRead({ of: skills, instructions: found }));
+    void readInstructions(client.skill, skills, known.current).then((instructions) => {
+      if (!isCurrent) return;
+      known.current = instructions;
+      setRead({ of: skills, instructions });
+    });
     return () => {
       isCurrent = false;
     };
@@ -51,7 +56,7 @@ export default function SkillsTab() {
   return (
     <Screen title="Skills" resource={resource} action={data && <IconButton icon="plus" label="New skill" onPress={() => setAdding(true)} />}>
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
-      {data && (data.skills.length > 1 || isSearching) && (
+      {data && (data.skills.length > 0 || isSearching) && (
         <Field testID="skill-search" label="Search" value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />
       )}
       {data?.skills.length === 0 && <Notice icon="book" title="No skills yet" text="A skill is a Markdown playbook that Orbit reads when a task needs it. Tap + to write one." />}

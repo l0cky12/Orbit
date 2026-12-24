@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusedEffect } from './use-focused-effect';
 
-export type Resource<T> = { data: T | undefined; error: unknown; isRefreshing: boolean; reload(): Promise<void>; refresh(): Promise<void> };
+export type Resource<T> = { data: T | undefined; error: unknown; isRefreshing: boolean; reload(): Promise<void>; refresh(): Promise<void>; replace(data: T): void };
 
 /** Loads when the screen comes into view and then every `everyMs` while it stays there. `load` must be stable. A poll waits for the one before it, otherwise a slow failure would never show. */
 export function useResource<T>(load: () => Promise<T>, everyMs = 0): Resource<T> {
@@ -24,6 +24,15 @@ export function useResource<T>(load: () => Promise<T>, everyMs = 0): Resource<T>
     }
   }, [load]);
 
+  /** For the answer to a save. A load that began before it cannot bring the old data back. */
+  const replace = useCallback(
+    (data: T) => {
+      latest.current += 1;
+      setState({ from: load, data, error: null });
+    },
+    [load],
+  );
+
   const refresh = useCallback(async () => {
     setRefreshing(true);
     await reload();
@@ -43,5 +52,5 @@ export function useResource<T>(load: () => Promise<T>, everyMs = 0): Resource<T>
   );
 
   const isCurrent = state.from === load;
-  return { data: isCurrent ? state.data : undefined, error: isCurrent ? state.error : null, isRefreshing, reload, refresh };
+  return { data: isCurrent ? state.data : undefined, error: isCurrent ? state.error : null, isRefreshing, reload, refresh, replace };
 }

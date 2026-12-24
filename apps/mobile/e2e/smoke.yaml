@@ -118,13 +118,30 @@ appId: dev.l0cky12.orbit
 - scrollUntilVisible: { element: { text: 'Save skill' } }
 - tapOn: 'Save skill'
 - extendedWaitUntil: { visible: 'skills/make-tea/SKILL.md', timeout: 10000 }
+- assertVisible: 'For guests'
+- assertVisible: 'Boil water'
+- tapOn: 'Edit skill'
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: skill-name }
+      - eraseText
+      - inputText: Make coffee
+      - assertVisible: { id: skill-name, text: 'Make coffee' }
+- pressKey: Enter
+- scrollUntilVisible: { element: { text: 'Save skill' } }
+- tapOn: 'Save skill'
+- extendedWaitUntil: { notVisible: 'Save skill', timeout: 10000 }
+- assertVisible: 'Make coffee'
+- tapOn: 'Back'
+- tapOn: 'Make coffee.*'
 - scrollUntilVisible: { element: { text: 'Delete skill' } }
 - tapOn: 'Delete skill'
-- extendedWaitUntil: { visible: 'Delete Make tea\?', timeout: 10000 }
+- extendedWaitUntil: { visible: 'Delete Make coffee\?', timeout: 10000 }
 - takeScreenshot: 11-skill-delete
 - tapOn: 'Delete'
 - extendedWaitUntil: { visible: 'Release check.*', timeout: 10000 }
-- assertNotVisible: 'Make tea.*'
+- extendedWaitUntil: { notVisible: 'Make coffee.*', timeout: 10000 }
 
 - tapOn: 'Settings'
 - extendedWaitUntil: { visible: 'Connected', timeout: 10000 }
