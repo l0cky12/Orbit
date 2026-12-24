@@ -288,11 +288,14 @@ textarea.draft-text { margin: 8px -9px 0; width: calc(100% + 18px); padding: 7px
 
 .dock { position: absolute; left: 50%; bottom: 0; z-index: 2; width: var(--column); padding-bottom: var(--composer-bottom); transform: translateX(-50%); }
 .dock::before { content: ""; position: absolute; inset: 22px -12px 0; z-index: -1; background: linear-gradient(transparent, var(--bg-center) 22px); }
-.status { position: absolute; bottom: 100%; left: 8px; display: flex; align-items: center; gap: 12px; height: 30px; margin-bottom: 16px; color: var(--text-soft); font-size: var(--label-size); letter-spacing: var(--label-track); }
+.status { position: absolute; bottom: 100%; left: 8px; display: flex; align-items: center; gap: 12px; max-width: calc(100% - 16px); height: 30px; margin-bottom: 16px; color: var(--text-soft); font-size: var(--label-size); letter-spacing: var(--label-track); }
 .dock:has(.reply-bar:not([hidden])) .status { margin-bottom: 8px; }
 .status:empty { display: none; }
 .status.is-entering { animation: message-in 260ms var(--ease-out) backwards; }
 .status-face { display: flex; }
+.status-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status :is(.status-face, .mini) { flex: none; }
+.status-stop + .status-label { flex-shrink: 99; }
 .mini { height: 24px; padding: 0 9px; border-radius: 12px; background: var(--control); color: var(--text); font-size: var(--small-size); }
 .mini:hover { background: var(--control-hover); }
 .status-stop { display: grid; place-items: center; width: 24px; padding: 0; color: var(--text-soft); opacity: 0; transition: opacity 120ms; }

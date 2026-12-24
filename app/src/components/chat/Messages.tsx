@@ -89,6 +89,7 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
       className={cx(`msg from-${sideOf(item)}`, entering)}
       data-kind={item.kind}
       data-id={item.id}
+      tabIndex={-1}
       {...frame}
       onContextMenu={onContextMenu}
     >
