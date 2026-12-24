@@ -2258,6 +2258,54 @@ check("crash and health reports are off until the user turns them on, and the ch
   equal(await t.evaluate("left"), [], "requests that left the page while reports are off");
 });
 
+const COMPUTER = ".dialog-computer[open]";
+const RUNNING_REPORT = {
+  orbitVersion: "0.2.0", nodeVersion: "v24.24.0",
+  os: { platform: "linux", name: "Debian GNU/Linux 13 (trixie)", kernel: "6.6.87.2-microsoft-standard-WSL2", arch: "x64" },
+  bwrap: { available: true, version: "0.11.0" },
+  daemon: { home: "~/.agentd", state: "running", url: "http://127.0.0.1:7717", workspace: "~/.agentd/workspace", config: "readable", provider: "claude-cli" },
+  log: { entries: [{ time: new Date(Date.now() - 3_900_000).toISOString(), level: "info", message: "daemon started" }] },
+};
+/** Runs after standInShell. It answers desktop_status with the given link to agentd, and collect_diagnostics with the report or the trouble. */
+function computerShell(report, agentd) {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  Object.assign(globalThis, { report, trouble: null, collected: 0 });
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "desktop_status") return { ...(await invoke(command, args)), agentd };
+    if (command !== "collect_diagnostics") return invoke(command, args);
+    globalThis.collected += 1;
+    if (globalThis.trouble) throw { kind: "refused", message: globalThis.trouble };
+    return JSON.stringify(globalThis.report);
+  };
+}
+async function openComputerView(t, report, agentd) {
+  await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(agentd)});`);
+  await reload(t);
+  await t.act("open-computer");
+}
+check("the computer view shows this computer and a running agentd, and Refresh checks again", async (t) => {
+  await openComputerView(t, RUNNING_REPORT, { state: "connected", url: "http://127.0.0.1:7717" });
+  await t.see(COMPUTER, "agentd is running");
+  for (const fact of ["Debian GNU/Linux 13 (trixie)", "x64", "v24.24.0", "1 h 5 min", "~/.agentd/workspace", "claude-cli", "bubblewrap 0.11.0", "Checked at"]) await t.see(COMPUTER, fact);
+  equal(await has(t, `${COMPUTER} [data-wake], ${COMPUTER} [data-control]`), false, "simulated controls");
+  await t.evaluate(`report.os.kernel = "6.12.0"`);
+  await t.act("refresh-computer");
+  await t.see(COMPUTER, "6.12.0");
+  equal(await t.evaluate("collected"), 2, "reports collected");
+});
+check("the computer view says when agentd is stopped, and when diagnostics fail", async (t) => {
+  const stopped = { ...RUNNING_REPORT, daemon: { ...RUNNING_REPORT.daemon, state: "stopped" }, log: { entries: [{ level: "error", message: "provider failed" }] } };
+  await openComputerView(t, stopped, { state: "unavailable", reason: "agentd stopped" });
+  await t.see(`${COMPUTER} [role=status]`, "agentd is stopped");
+  await t.see(COMPUTER, "provider failed");
+  equal(await t.evaluate(`document.querySelector(${js(COMPUTER)}).innerText.includes("Uptime")`), false, "uptime of a stopped agentd");
+  await t.evaluate(`trouble = "agentd was not found on this computer"`);
+  await t.act("refresh-computer");
+  await t.see(`${COMPUTER} [role=alert]`, "Diagnostics could not be collected: agentd was not found on this computer");
+  await t.see(`${COMPUTER} [role=status]`, "agentd is stopped");
+  equal(await has(t, `${COMPUTER} .setting-card`), false, "facts without a report");
+});
+
 check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {
   await settledWithoutWizard(t, "wizard in the preview");
   await t.open(`${page}?onboarding`);

@@ -136,7 +136,7 @@ check("a reaction is added to a message", async (t) => {
   await t.click(".menu-reactions [data-emoji]");
   await t.until(`Boolean(Orbit.messages().find((m) => m.id === ${JSON.stringify(id)}).reaction)`);
 });
-for (const [action, title] of [["share", "Share"], ["manage", "Manage"], ["open-apps", "Connect apps"], ["create-bot", "Create"], ["open-computer", ""]]) {
+for (const [action, title] of [["share", "Share"], ["manage", "Manage"], ["open-apps", "Connect apps"], ["create-bot", "Create"], ["open-computer", "Live status needs the desktop app"]]) {
   check(`${action} opens a dialog that Escape closes`, async (t) => {
     await t.act(action);
     await t.see("dialog[open]", title);
