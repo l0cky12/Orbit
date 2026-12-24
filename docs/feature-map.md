@@ -233,6 +233,7 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | Run a routine now, and allow or deny what it asks | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a routine run that waits for approval still waits after a reload, and can be allowed"` |
 | Stop a routine run | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a reload in the middle of a routine run stops it"` |
 | Read the run history of a routine | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "data saved before routines had runs still opens"` |
+| Filter, search and clear the Activity log | Details pane | `node tools/visual/saving.mjs "the Activity log filters by kind and by approval outcome" "the Activity log is searched and cleared, and a found entry opens its message" "the Activity log of a Bot that did nothing says so and has no filters" "a filter on the desktop reads older runs before it says that nothing matches"` |
 | Choose the voice and language of a Bot | Details pane | `node tools/visual/saving.mjs "the voice and the language of a Bot survive a reload"` |
 
 ### Window and settings

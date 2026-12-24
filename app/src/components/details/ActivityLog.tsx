@@ -1,41 +1,30 @@
-import { useEffect, useState } from "react";
-import { activityOf, runsToRead, type Entry } from "../../core/activity";
+import { useEffect, useRef, useState } from "react";
+import { activityOf, matching, runsToRead, type ApprovalOutcome, type Entry, type Shown } from "../../core/activity";
 import { clock, timeLabel } from "../../core/text";
-import type { ApprovalItem, Bot, ToolItem } from "../../core/types";
-import type { IconName } from "../../lib/icon-paths";
+import type { Bot } from "../../core/types";
 import { native, useWorld, view } from "../../ui/session";
 import { jumpToMessage } from "../dialogs/palette-jump";
 import { Icon } from "../Icon";
-import { outcomeLabels } from "../routines/outcome-labels";
 import { openRoutines } from "../routines/Routines";
+import { describe, placeOf, textOf } from "./activity-text";
 import { Section } from "./Section";
 
 const PAGE = 6;
+const EVERYTHING: Shown = { kind: "all" };
 
-const approvalLabels: Readonly<Record<ApprovalItem["state"], string>> = {
-  open: outcomeLabels.waiting_approval,
-  processing: "Sending your answer",
-  allowed: "Allowed",
-  denied: "Denied",
-  stopped: "Stopped",
-};
+const KINDS: readonly { readonly label: string; readonly shown: Shown }[] = [
+  { label: "All", shown: EVERYTHING },
+  { label: "Approvals", shown: { kind: "approval", outcome: null } },
+  { label: "Tool calls", shown: { kind: "tool" } },
+  { label: "Routine runs", shown: { kind: "run" } },
+];
 
-const toolOutcome = ({ state, steps, took }: ToolItem) =>
-  state === "done" ? (took ?? "Done") : steps.some(({ active }) => active) ? "Running" : "Waiting";
-
-function describe(entry: Entry): { icon: IconName; title: string; outcome: string } {
-  switch (entry.kind) {
-    case "run":
-      return { icon: "clock", title: entry.routine.title, outcome: outcomeLabels[entry.run.outcome] };
-    case "tool":
-      return { icon: entry.item.app, title: entry.item.title, outcome: toolOutcome(entry.item) };
-    case "approval":
-      return { icon: "shield", title: entry.item.title, outcome: approvalLabels[entry.item.state] };
-  }
-}
-
-const placeOf = (entry: Entry) =>
-  entry.kind === "run" ? "Routine run" : entry.routine ? `In ${entry.routine.title}` : "In chat";
+const OUTCOMES: readonly { readonly label: string; readonly outcome: ApprovalOutcome }[] = [
+  { label: "Allowed", outcome: "allowed" },
+  { label: "Denied", outcome: "denied" },
+  { label: "Stopped", outcome: "stopped" },
+  { label: "Waiting", outcome: "waiting" },
+];
 
 function Row({ bot, entry }: { bot: Bot; entry: Entry }) {
   const { icon, title, outcome } = describe(entry);
@@ -63,30 +52,126 @@ function Row({ bot, entry }: { bot: Bot; entry: Entry }) {
   );
 }
 
+function Chips({ shown, onShow }: { shown: Shown; onShow: (next: Shown) => void }) {
+  return (
+    <>
+      <div className="filters log-filters" role="group" aria-label="Kind of activity">
+        {KINDS.map(({ label, shown: next }) => (
+          <button
+            key={next.kind}
+            className="filter"
+            data-action="activity-kind"
+            data-filter={next.kind}
+            aria-pressed={next.kind === shown.kind}
+            onClick={() => onShow(next)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {shown.kind === "approval" && (
+        <div className="filters log-filters" role="group" aria-label="Approval outcome">
+          {OUTCOMES.map(({ label, outcome }) => (
+            <button
+              key={outcome}
+              className="filter"
+              data-action="activity-outcome"
+              data-filter={outcome}
+              aria-pressed={outcome === shown.outcome}
+              onClick={() => onShow({ kind: "approval", outcome: outcome === shown.outcome ? null : outcome })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function ActivityLog({ bot }: { bot: Bot }) {
   const world = useWorld((current) => current);
   const [limit, setLimit] = useState(PAGE);
+  const [shown, setShown] = useState(EVERYTHING);
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+
   const entries = activityOf(bot, world);
+  const matches = matching(entries, shown, query, textOf);
+  const rows = matches.slice(0, limit);
+  const unread = native && shown.kind !== "run" ? runsToRead(bot, world, matches[limit]?.at) : [];
   useEffect(() => {
-    for (const { id } of runsToRead(bot, world.runs, limit)) native?.openRun(id);
+    for (const { id } of unread.slice(0, PAGE)) native?.openRun(id);
   });
+
+  const show = (next: Shown) => {
+    setShown(next);
+    setLimit(PAGE);
+  };
+  const find = (next: string) => {
+    setQuery(next);
+    setLimit(PAGE);
+  };
+  const clearSearch = () => {
+    find("");
+    search.current?.focus();
+  };
+  const clearAll = () => {
+    show(EVERYTHING);
+    clearSearch();
+  };
+
+  const isFiltered = shown.kind !== "all" || query.trim() !== "";
+  const summary = unread.length > 0
+    ? "Looking through older runs"
+    : rows.length === 0
+      ? "Nothing matches these filters"
+      : `Showing ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`;
+
   return (
     <Section id="activity-log" data-key="activity-log" title="Activity log">
       {entries.length > 0 ? (
-        <div className="panel-card log-card">
-          <ol className="log">
-            {entries.slice(0, limit).map((entry) => (
-              <Row key={`${entry.kind} ${entry.source} ${entry.id}`} bot={bot} entry={entry} />
-            ))}
-          </ol>
-          {entries.length > limit && (
-            <button className="show-more" data-action="activity-more" onClick={() => setLimit(limit + PAGE)}>
-              Show more
+        <>
+          <label className="library-search">
+            <Icon name="search" size={16} />
+            <input
+              ref={search}
+              data-input="activity"
+              placeholder="Search"
+              aria-label="Search the activity log"
+              value={query}
+              onChange={({ target }) => find(target.value)}
+            />
+            <button data-action="activity-clear-search" aria-label="Clear search" hidden={!query} onClick={clearSearch}>
+              <Icon name="close" size={16} />
             </button>
+          </label>
+          <Chips shown={shown} onShow={show} />
+          <div className="log-summary">
+            <p role="status">{isFiltered && summary}</p>
+            {isFiltered && (
+              <button data-action="activity-clear" onClick={clearAll}>
+                Clear filters
+              </button>
+            )}
+          </div>
+          {rows.length > 0 && (
+            <div className="panel-card log-card">
+              <ol className="log">
+                {rows.map((entry) => (
+                  <Row key={`${entry.kind} ${entry.source} ${entry.id}`} bot={bot} entry={entry} />
+                ))}
+              </ol>
+              {matches.length > limit && (
+                <button className="show-more" data-action="activity-more" onClick={() => setLimit(limit + PAGE)}>
+                  Show more
+                </button>
+              )}
+            </div>
           )}
-        </div>
+        </>
       ) : (
-        <p className="log-none">Routine runs, tool calls and approvals will show here.</p>
+        <p className="log-none">No activity yet. Routine runs, tool calls and approvals will show here.</p>
       )}
     </Section>
   );

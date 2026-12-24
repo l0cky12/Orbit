@@ -4,7 +4,8 @@ import { load } from "./vite.mjs";
 
 const { createNative } = await load("/src/native/core.ts");
 const { createMock } = await load("/src/core/mock.ts");
-const { activityOf, runsToRead } = await load("/src/core/activity.ts");
+const { activityOf, matching, runsToRead } = await load("/src/core/activity.ts");
+const { textOf } = await load("/src/components/details/activity-text.ts");
 
 const time = (minute) => `2026-12-01T09:${String(minute).padStart(2, "0")}:00.000Z`;
 const routine = { id: "r1", title: "Read the news", prompt: "Read the news", schedule: { kind: "interval", everySeconds: 3600 }, paused: false };
@@ -151,12 +152,58 @@ test("the runs that are read hold every one of the newest entries", () => {
     { id: "long", routineId: "old", startedAt: 0, outcome: "running" },
     ...[1, 2, 3, 4].map((at) => ({ id: `b${at}`, routineId: "busy", startedAt: at, outcome: "completed" })),
   ];
+  const bot = { id: "b", routines };
   const late = { id: "call-1", kind: "tool", title: "Read a.md", app: "page", state: "done", took: "Done", steps: [], at: 9 };
-  const conversations = { long: { phase: "ready", items: [late] } };
-  const newest = activityOf({ id: "b", routines }, { runs, conversations }).slice(0, 3);
+  const world = { runs, conversations: { long: { phase: "ready", items: [late] }, b4: { phase: "loading" } } };
+  const newest = activityOf(bot, world).slice(0, 3);
   assert.deepEqual(newest.map(({ source }) => source), ["long", "b4", "b3"]);
-  const read = runsToRead({ id: "b", routines }, runs, 3).map(({ id }) => id);
-  assert.deepEqual(read, ["long", "b2", "b3", "b4"]);
+  const read = (conversations, after) => runsToRead(bot, { runs, conversations }, after).map(({ id }) => id);
+  assert.deepEqual(read({}, 2), ["b4", "b3", "b2", "long"], "a run that started before the time can still hold a later entry");
+  assert.deepEqual(read(world.conversations, 2), ["b4", "b3", "b2"], "a run that was read is not read again");
+  assert.deepEqual(read(world.conversations), ["b4", "b3", "b2", "b1"], "with too few entries every run counts");
+});
+
+const approval = (state, title = `Send the ${state} note?`) => ({ id: state, kind: "approval", app: "Files", icon: "page", state, title, body: "", detail: "", rule: "" });
+const tool = (id, title) => ({ id, kind: "tool", title, app: "page", state: "done", took: "2s", steps: [] });
+const mixed = activityOf({ id: "b1", routines: [routine] }, {
+  runs: [{ id: "s1", routineId: "r1", startedAt: 1, outcome: "failed" }],
+  conversations: {
+    b1: { phase: "ready", items: [...["open", "processing", "allowed", "denied", "stopped"].map((state) => approval(state)), tool("chat", "Read notes.md")] },
+    s1: { phase: "ready", items: [tool("inside", "Open the sources"), { ...approval("denied", "Write notes.md?"), id: "write" }] },
+  },
+});
+const found = (shown, query = "") => matching(mixed, shown, query, textOf).map(({ id }) => id).toSorted();
+const all = { kind: "all" };
+const approvals = (outcome = null) => ({ kind: "approval", outcome });
+
+test("the log is filtered by kind", () => {
+  assert.equal(found(all).length, 9);
+  assert.deepEqual(found({ kind: "run" }), ["s1"]);
+  assert.deepEqual(found({ kind: "tool" }), ["chat", "inside"]);
+  assert.deepEqual(found(approvals()), ["allowed", "denied", "open", "processing", "stopped", "write"]);
+});
+
+test("approvals are filtered by outcome, and one whose answer is being sent still waits", () => {
+  assert.deepEqual(found(approvals("allowed")), ["allowed"]);
+  assert.deepEqual(found(approvals("denied")), ["denied", "write"]);
+  assert.deepEqual(found(approvals("stopped")), ["stopped"]);
+  assert.deepEqual(found(approvals("waiting")), ["open", "processing"]);
+});
+
+test("a search finds the title, the outcome and the place of an entry", () => {
+  assert.deepEqual(found(all, "NOTES.md"), ["chat", "write"]);
+  assert.deepEqual(found(all, "waiting for your"), ["open"]);
+  assert.deepEqual(found(all, "failed"), ["s1"]);
+  assert.deepEqual(found(all, "read the news"), ["inside", "s1", "write"]);
+  assert.deepEqual(found(all, " denied  notes.md "), ["write"], "the words can stand apart");
+  assert.deepEqual(found(all, "   "), found(all));
+  assert.deepEqual(found(all, "nowhere"), []);
+});
+
+test("a filter and a search apply together", () => {
+  assert.deepEqual(found({ kind: "tool" }, "notes.md"), ["chat"]);
+  assert.deepEqual(found(approvals("denied"), "notes.md"), ["write"]);
+  assert.deepEqual(found(approvals("allowed"), "notes.md"), []);
 });
 
 test("a log holds only what its own Bot did", async () => {

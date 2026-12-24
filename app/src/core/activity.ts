@@ -27,9 +27,16 @@ function callsIn(source: string, items: readonly Item[], start?: number, routine
 export const runsOfBot = ({ routines }: Bot, runs: readonly RoutineRun[]): readonly RoutineRun[] =>
   routines.flatMap(({ id }) => runsOf(runs, id)).toSorted((a, b) => b.startedAt - a.startedAt);
 
-/** The runs that can hold any of the `limit` newest entries. Runs of one routine never overlap, so older ones cannot. */
-export const runsToRead = ({ routines }: Bot, runs: readonly RoutineRun[], limit: number): readonly RoutineRun[] =>
-  routines.flatMap(({ id }) => runsOf(runs, id).slice(-limit));
+/** The unread runs, newest first, that can hold an entry newer than `after`. Runs of one routine never overlap, so a run ends before the next starts. */
+export const runsToRead = (
+  { routines }: Bot,
+  { runs, conversations }: Pick<World, "runs" | "conversations">,
+  after = -Infinity,
+): readonly RoutineRun[] =>
+  routines
+    .flatMap(({ id }) => runsOf(runs, id).filter((run, index, all) =>
+      conversations[run.id]?.phase !== "ready" && (all[index + 1]?.startedAt ?? Infinity) > after))
+    .toSorted((a, b) => b.startedAt - a.startedAt);
 
 /** What a Bot did, newest first: its routine runs, and the tool calls and approvals in its chat and in those runs. */
 export function activityOf(bot: Bot, { runs, conversations }: Pick<World, "runs" | "conversations">): readonly Entry[] {
@@ -43,4 +50,26 @@ export function activityOf(bot: Bot, { runs, conversations }: Pick<World, "runs"
       ...callsIn(run.id, itemsOf(run.id), run.startedAt, routine),
     ]));
   return [...callsIn(bot.id, itemsOf(bot.id)), ...inRuns].toReversed().toSorted((a, b) => (b.at ?? 0) - (a.at ?? 0));
+}
+
+export type ApprovalOutcome = Exclude<ApprovalItem["state"], "open" | "processing"> | "waiting";
+export type Shown =
+  | { readonly kind: "all" | "run" | "tool" }
+  | { readonly kind: "approval"; readonly outcome: ApprovalOutcome | null };
+
+const outcomeOf = ({ state }: ApprovalItem): ApprovalOutcome => (state === "open" || state === "processing" ? "waiting" : state);
+
+function isShown(entry: Entry, shown: Shown): boolean {
+  if (shown.kind === "all") return true;
+  if (entry.kind !== "approval" || shown.kind !== "approval") return entry.kind === shown.kind;
+  return shown.outcome === null || outcomeOf(entry.item) === shown.outcome;
+}
+
+/** The entries of the chosen kind whose text holds every word of the search. */
+export function matching(entries: readonly Entry[], shown: Shown, query: string, textOf: (entry: Entry) => string): readonly Entry[] {
+  const words = query.toLowerCase().split(/\s+/);
+  return entries.filter((entry) => {
+    const text = textOf(entry).toLowerCase();
+    return isShown(entry, shown) && words.every((word) => text.includes(word));
+  });
 }
