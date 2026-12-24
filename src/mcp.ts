@@ -34,7 +34,8 @@ const CallResult = z.object({
 
 type OutputSchema = Record<string, unknown>;
 type Listing = { specs: ToolSpec[]; listed: ListedTool[]; outputSchemas: Map<string, OutputSchema> };
-type Connection = { client: Client; listing: Promise<Listing> | null; toolChanges: number; users: number };
+type Connection = { client: Client; listing: Promise<Listing> | null; wasListed: boolean; users: number };
+type Permit = { tool: string; refusal: string | null };
 
 export type ListedTool = { name: string; description: string; readOnly: boolean };
 
@@ -47,7 +48,7 @@ export type McpServer = {
   failed?(error: unknown): void;
 };
 
-type Entry = { name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection> };
+type Entry = { name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection>; permits: Set<Permit> };
 
 const lastCheck = new AsyncLocalStorage<() => void>();
 export const checkBeforeSend = (): void => lastCheck.getStore()?.();
@@ -102,7 +103,7 @@ export class McpServers {
 
   put(name: string, server: McpServer): void {
     this.remove(name);
-    this.#entries.set(name, { name, server, closing: new AbortController(), connecting: null, replaced: new Set() });
+    this.#entries.set(name, { name, server, closing: new AbortController(), connecting: null, replaced: new Set(), permits: new Set() });
   }
 
   remove(name: string): void {
@@ -118,6 +119,10 @@ export class McpServers {
     old.connecting = null;
     this.#entries.set(name, { ...old, server });
     connecting?.then((connection) => this.#retire(old, connection)).catch(() => {});
+  }
+
+  withdraw(name: string, tools: string[]): void {
+    for (const permit of this.#entries.get(name)?.permits ?? []) if (tools.includes(permit.tool)) permit.refusal ??= NO_LONGER_SAFE;
   }
 
   async list(name: string): Promise<ToolSpec[]> {
@@ -149,21 +154,22 @@ export class McpServers {
       check: (input) => void Arguments.parse(input),
       run: (input, context) => {
         const wasApproved = this.#wasApproved(context);
+        const permit: Permit = { tool: toolName, refusal: null };
+        if (!wasApproved) entry.permits.add(permit);
         let sent = false;
         const work = async (connection: Connection): Promise<ToolOutput> => {
           if (wasApproved && connection.client.transport?.sessionId !== undefined) connection.listing = null;
           const { outputSchemas } = await beforeDeadline(entry.server.connectTimeoutMs, entry.closing.signal, (ready) => this.#currentListing(entry, connection, ready));
-          const { toolChanges } = connection;
           const check = () => {
             if (wasApproved) return;
             if (!entry.server.isSafe(toolName)) throw new Error(NO_LONGER_SAFE);
-            if (connection.toolChanges !== toolChanges) throw new Error(TOOLS_CHANGED);
+            if (permit.refusal !== null) throw new Error(permit.refusal);
           };
           check();
           sent = true;
           return this.#call(entry, connection.client, toolName, outputSchemas.get(toolName), Arguments.parse(input), context.signal, check);
         };
-        return this.#withConnection(entry, work, () => !wasApproved || !sent);
+        return this.#withConnection(entry, work, () => !wasApproved || !sent).finally(() => entry.permits.delete(permit));
       },
     };
   }
@@ -264,7 +270,9 @@ export class McpServers {
 
   #startListing(entry: Entry, connection: Connection, signal: AbortSignal): Promise<Listing> {
     const started = this.#listServer(entry, connection.client, signal).then((listing) => {
-      if (connection.listing === started && !signal.aborted) entry.server.listed?.(listing.listed);
+      if (connection.listing !== started) return listing;
+      connection.wasListed = true;
+      if (!signal.aborted) entry.server.listed?.(listing.listed);
       return listing;
     });
     return started;
@@ -280,8 +288,9 @@ export class McpServers {
     do {
       if (++pages > MAX_TOOL_PAGES) throw new Error(`the tool list has more than ${MAX_TOOL_PAGES} pages`);
       const params = cursor === undefined ? {} : { cursor };
-      const page = await withOwnSignal(signal, (own) =>
-        client.request({ method: 'tools/list', params }, ListToolsResultSchema, { timeout: server.connectTimeoutMs, signal: own }),
+      const page = await lastCheck.run(
+        () => signal.throwIfAborted(),
+        () => withOwnSignal(signal, (own) => client.request({ method: 'tools/list', params }, ListToolsResultSchema, { timeout: server.connectTimeoutMs, signal: own })),
       );
       size += Buffer.byteLength(JSON.stringify(page));
       if (size > MAX_TOOL_LIST_BYTES) throw new Error(`the tool list is larger than ${MAX_TOOL_LIST_BYTES} bytes`);
@@ -314,16 +323,16 @@ export class McpServers {
     return connecting;
   }
 
-  async #open({ name, server, closing }: Entry, onClose: () => void): Promise<Connection> {
+  async #open({ name, server, closing, permits }: Entry, onClose: () => void): Promise<Connection> {
     closing.signal.throwIfAborted();
     if (this.#entries.get(name)?.server !== server) throw new Error(`the MCP server ${name} has a new sign-in; try again`);
     const transport = server.open();
     if (transport instanceof StdioClientTransport && transport.stderr) this.#logStderr(name, transport.stderr as Readable);
     const client = new Client({ name: 'agentd', version: '0.1.0' });
-    const connection: Connection = { client, listing: null, toolChanges: 0, users: 0 };
+    const connection: Connection = { client, listing: null, wasListed: false, users: 0 };
     client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
       connection.listing = null;
-      connection.toolChanges++;
+      if (connection.wasListed) for (const permit of permits) permit.refusal ??= TOOLS_CHANGED;
     });
     try {
       await beforeDeadline(server.connectTimeoutMs, closing.signal, () => client.connect(transport, { timeout: server.connectTimeoutMs }));

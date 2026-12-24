@@ -37,6 +37,7 @@ async function listWhileMoving({ params }) {
   throw new Error('this page is gone');
 }
 
+if (mode === 'announcing') server.server.oninitialized = () => server.sendToolListChanged();
 if (mode === 'moving') server.server.setRequestHandler(ListToolsRequestSchema, listWhileMoving);
 if (mode === 'slow') {
   await sleep(2_000);

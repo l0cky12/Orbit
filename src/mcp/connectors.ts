@@ -154,6 +154,7 @@ export class Connectors {
       else if (!safeTools.has(tool)) throw new ConnectorProblem('invalid', 'only a tool that its server lists as read-only can run without asking');
     }
     this.#store.put(name, { ...connector, enabled: enabled ?? connector.enabled, safeTools: [...safeTools] });
+    this.#mcp.withdraw(name, connector.safeTools.filter((tool) => !safeTools.has(tool)));
     if (enabled === true && !connector.enabled) this.#connect(name);
     if (enabled === false) this.#disconnect(name);
     return this.view(name);
@@ -302,10 +303,11 @@ export class Connectors {
   #dropUnsafe(name: string, tools: ListedTool[]): void {
     const connector = this.#find(name);
     const writes = new Set(tools.filter((tool) => !tool.readOnly).map((tool) => tool.name));
-    const safeTools = connector.safeTools.filter((tool) => !writes.has(tool));
-    if (safeTools.length === connector.safeTools.length) return;
-    this.#store.put(name, { ...connector, safeTools });
-    this.#log.info('MCP tools are no longer listed as read-only, so they ask again', { server: name, tools: connector.safeTools.filter((tool) => writes.has(tool)) });
+    const withdrawn = connector.safeTools.filter((tool) => writes.has(tool));
+    if (withdrawn.length === 0) return;
+    this.#store.put(name, { ...connector, safeTools: connector.safeTools.filter((tool) => !writes.has(tool)) });
+    this.#mcp.withdraw(name, withdrawn);
+    this.#log.info('MCP tools are no longer listed as read-only, so they ask again', { server: name, tools: withdrawn });
   }
 
   #openStdio(name: string, { command, args, env, secretEnv }: StdioServer): Transport {
