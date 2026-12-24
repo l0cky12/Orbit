@@ -943,6 +943,7 @@ describe.concurrent('approval', () => {
     mock.tools = withoutHint(mock.tools, 'as read-only and as a write');
     const { api } = await startInProcess(makeHome());
     await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
+    expect((await settled(api, 'notes')).tools.filter(({ name }) => name === 'read_note').map(({ readOnly }) => readOnly)).toEqual([true, false]);
     await expect(patch(api, 'notes', { safe: { read_note: true } })).rejects.toThrow('400');
   });
 
