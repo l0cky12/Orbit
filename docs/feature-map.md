@@ -176,7 +176,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | A short lock on the database makes the daemon wait | `agentd.sqlite` | `npx vitest run test/db.test.ts -t "waits for a short lock of another program"` |
 | A backup before the database is upgraded | `agentd.sqlite.v<version>-<time>.bak` | `npx vitest run test/db.test.ts -t "keeps the data, and leaves a private backup of the old version that includes the write-ahead log"` |
 | A failed upgrade changes nothing | `agentd.sqlite` | `npx vitest run test/db.test.ts -t "changes nothing when"` |
-| The database of a newer version is refused | `agentd.sqlite` | `npx vitest run test/db.test.ts -t "leaves the database of a newer agentd as it is"` |
+| The database of a newer version is refused | `agentd.sqlite` | `npx vitest run test/db.test.ts -t "of a newer agentd"` |
 
 ## App
 

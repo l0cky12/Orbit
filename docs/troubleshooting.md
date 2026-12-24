@@ -133,6 +133,7 @@ Open the settings with **Ctrl+,** and look at **General**, **About this build**,
 | "no agentd of this user listens on port" | Orbit did not send its token, because no `agentd` of your user has that port. If `agentd` does not start again within a minute, [read its log](#read-the-log-of-agentd). |
 | "database is locked" | Another program has kept `~/.agentd/agentd.sqlite` locked for more than five seconds. Close programs that have the file open, such as a database browser or a backup tool. |
 | "could not upgrade the database" | The database is as it was before. The end of the message is the cause, for example a full disk. Correct it, and `agentd` tries again at its next start. |
+| "could not confirm the upgrade" | The disk failed while `agentd` saved the upgrade, so the database can be at the old or the new version. Check the disk and its free space, and start `agentd` again. If data is missing, [restore the backup](#restore-the-database-from-a-backup) that the message names. |
 | "but this agentd knows only version" | A newer `agentd` has used the database. Install that version or a later one. |
 | Another reason | [Read the log of agentd](#read-the-log-of-agentd). |
 
@@ -146,22 +147,22 @@ A restore removes everything that happened after the copy was made. The version 
 
 1. Stop `agentd`. If Orbit started it, choose **Quit Orbit** in the tray menu. If the service started it, run `systemctl --user stop agentd`.
 
-2. Move the current database away, together with its `-wal` and `-shm` files. SQLite could otherwise mix the old files with the restored database.
+2. Move the current database and all its backups to a new folder, together with the `-wal` and `-shm` files. SQLite could otherwise mix the old files with the restored database.
 
 	```sh
-	mkdir ~/.agentd/replaced
-	mv ~/.agentd/agentd.sqlite* ~/.agentd/replaced/
+	replaced=~/.agentd/replaced-$(date +%Y%m%dT%H%M%S)
+	mkdir "$replaced" && mv ~/.agentd/agentd.sqlite* "$replaced"/
 	```
 
-3. Copy the backup to the name of the database. Use the name of your backup.
+3. In the same terminal, copy the backup to the name of the database. Use the name of your backup.
 
 	```sh
-	cp ~/.agentd/replaced/agentd.sqlite.v0-20260131T093000000Z.bak ~/.agentd/agentd.sqlite
+	cp "$replaced"/agentd.sqlite.v0-20260131T093000000Z.bak ~/.agentd/agentd.sqlite
 	```
 
 4. Start `agentd` again.
 
-When everything works, you can delete `~/.agentd/replaced`.
+The new folder holds the replaced database and every backup. Delete it only when you need none of them. To try another backup, do all the steps again, and take the backup from the first folder.
 
 ## Text looks soft on a scaled monitor
 

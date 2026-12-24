@@ -1,16 +1,15 @@
-import { chmodSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { backUpDatabase, newBackupPath, removeOldBackups } from './db-backup.js';
+import { backUpDatabase, removeOldBackups } from './db-backup.js';
 import { factKey } from './facts.js';
 import { errorMessage } from './logger.js';
 
 export type Db = Database.Database;
 
-// Waiting for a lock blocks the whole daemon, so this stays below the 10 seconds that Orbit gives a request.
-export const BUSY_TIMEOUT_MS = 5_000;
+const BUSY_TIMEOUT_MS = 5_000;
 
-const SCHEMA = `
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL,
@@ -90,34 +89,56 @@ function describeMemories(db: Db): void {
 }
 
 // SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
-const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [describeMemories];
+const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
+  (db) => {
+    db.exec(SCHEMA);
+    describeMemories(db);
+  },
+];
 
-function migrate(db: Db, path: string): void {
-  const version = Number(db.pragma('user_version', { simple: true }));
-  if (version > MIGRATIONS.length) throw new Error(`the database has version ${version}, but this agentd knows only version ${MIGRATIONS.length}. Install a newer agentd.`);
-  if (version === MIGRATIONS.length) return;
-  const isNew = db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get() === undefined;
-  const backup = isNew ? null : newBackupPath(path, version);
+const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));
+
+function refuseNewer(db: Db, path: string, version: number): never {
+  // SQLite writes the write-ahead log into the database when the last connection closes, unless that connection is read-only.
+  const reader = new Database(path, { readonly: true });
+  reader.pragma('user_version');
+  db.close();
+  reader.close();
+  throw new Error(`the database has version ${version}, but this agentd knows only version ${MIGRATIONS.length}. Install a newer agentd.`);
+}
+
+function migrate(db: Db, path: string, version: number): void {
+  const upgrade = { backup: null as string | null, isCommitting: false };
   try {
     db.transaction(() => {
-      if (backup !== null) backUpDatabase(path, backup);
-      db.exec(SCHEMA);
+      if (versionOf(db) !== version) throw new Error('another program changed its version');
+      if (db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get() !== undefined) {
+        removeOldBackups(path);
+        upgrade.backup = backUpDatabase(path, version);
+      }
       for (const change of MIGRATIONS.slice(version)) change(db);
       db.pragma(`user_version = ${MIGRATIONS.length}`);
+      upgrade.isCommitting = true;
     }).immediate();
   } catch (error) {
-    if (backup !== null) rmSync(backup, { force: true });
-    throw new Error(`could not upgrade the database from version ${version} to version ${MIGRATIONS.length}, so it was left unchanged: ${errorMessage(error)}`, { cause: error });
+    const versions = `the database from version ${version} to version ${MIGRATIONS.length}`;
+    const isLocked = error instanceof Database.SqliteError && error.code === 'SQLITE_BUSY';
+    if (upgrade.backup !== null && upgrade.isCommitting && !isLocked)
+      throw new Error(`could not confirm the upgrade of ${versions}. The old version is in ${upgrade.backup}: ${errorMessage(error)}`, { cause: error });
+    if (upgrade.backup !== null) rmSync(upgrade.backup, { force: true });
+    throw new Error(`could not upgrade ${versions}, so it was left unchanged: ${errorMessage(error)}`, { cause: error });
   }
-  if (backup !== null) removeOldBackups(path, backup);
+  if (upgrade.backup !== null) removeOldBackups(path, upgrade.backup);
 }
 
 export function openDatabase(path: string): Db {
   const db = new Database(path, { timeout: BUSY_TIMEOUT_MS });
   try {
-    chmodSync(path, 0o600);
+    const version = versionOf(db);
+    if (version > MIGRATIONS.length) refuseNewer(db, path, version);
+    for (const file of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(file)) chmodSync(file, 0o600);
     db.pragma('synchronous = FULL');
-    migrate(db, path);
+    if (version < MIGRATIONS.length) migrate(db, path, version);
     db.pragma('journal_mode = WAL');
     return db;
   } catch (error) {

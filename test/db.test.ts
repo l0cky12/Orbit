@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
-import { describe, it } from 'vitest';
-import { BUSY_TIMEOUT_MS, openDatabase, type Db } from '../src/db.js';
-import { makeHome, onFileFinished, root } from './helpers.js';
+import { describe, it, vi } from 'vitest';
+import { openDatabase, SCHEMA, type Db } from '../src/db.js';
+import { closeLater, makeHome, onFileFinished, root } from './helpers.js';
 
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const modeOf = (path: string) => statSync(path).mode & 0o777;
@@ -13,62 +13,76 @@ const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
-function closeLater(db: Db): Db {
-  onFileFinished(async () => void db.close());
-  return db;
-}
-
 const TABLES = ['events', 'memories', 'cron_jobs', 'routine_runs'];
 const contentOf = (db: Db) => Object.fromEntries(TABLES.map((table) => [table, db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()]));
 
-// The schema of version 0 is the current one without the columns that the first migration adds.
 function makeOldDatabase(path: string): Db {
-  openDatabase(path).close();
   const old = closeLater(new Database(path));
+  old.pragma('journal_mode = WAL');
+  old.exec(SCHEMA);
   old.exec(`
-    DROP INDEX one_memory_per_fact;
-    ALTER TABLE memories DROP COLUMN category;
-    ALTER TABLE memories DROP COLUMN subject;
-    ALTER TABLE memories DROP COLUMN updated_at;
-    ALTER TABLE memories DROP COLUMN fact_key;
     INSERT INTO memories (text, session_id, call_id, created_at) VALUES ('likes tea', 's', '1', '2026-01-01'), ('Likes tea.', 's', '2', '2026-01-02'), ('is in Lyon', 's', '3', '2026-01-03');
     INSERT INTO events (session_id, kind, body, created_at) VALUES ('s', 'session_created', '{"title":"old"}', '2026-01-01');
     INSERT INTO cron_jobs VALUES ('job', '0 9 * * *', 'UTC', 'hello', NULL, '2026-01-01');
     INSERT INTO routine_runs VALUES ('z', 'r', 'manual', NULL, '2026-01-01', 's'), ('gone', 'r', 'manual', NULL, '2026-01-02', 's'), ('a', 'r', 'manual', NULL, '2026-01-03', 's');
     DELETE FROM routine_runs WHERE id = 'gone';
-    PRAGMA user_version = 0;
   `);
   return old;
 }
 
-async function holdWriteLock(path: string, ms: number): Promise<void> {
+const addJob = (id: string) => `INSERT INTO cron_jobs VALUES ('${id}', '0 9 * * *', 'UTC', 'hello', NULL, '2026-01-01')`;
+const jobsIn = (db: Db) => db.prepare('SELECT id FROM cron_jobs ORDER BY rowid').pluck().all();
+
+async function writeSlowly(path: string, sql: string): Promise<void> {
   const script = `
     const db = new (require('better-sqlite3'))(process.argv[1]);
     db.exec('BEGIN IMMEDIATE');
+    db.exec(process.argv[2]);
     process.stdout.write('locked');
-    setTimeout(() => db.exec('COMMIT'), Number(process.argv[2]));`;
-  const child = spawn(process.execPath, ['-e', script, path, String(ms)], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
+    setTimeout(() => db.exec('COMMIT'), 3_000);`;
+  const child = spawn(process.execPath, ['-e', script, path, sql], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
   onFileFinished(async () => void child.kill('SIGKILL'));
   await once(child.stdout, 'data');
+  const impatient = new Database(path, { timeout: 0 });
+  try {
+    impatient.exec('BEGIN IMMEDIATE');
+  } catch (error) {
+    if ((error as { code?: string }).code === 'SQLITE_BUSY') return;
+    throw error;
+  } finally {
+    impatient.close();
+  }
+  throw new Error('the other program does not hold the lock');
 }
 
 describe('a locked database', () => {
   it('waits for a short lock of another program', async ({ expect }) => {
     const path = makePath();
     const db = closeLater(openDatabase(path));
-    expect(db.pragma('busy_timeout', { simple: true })).toBe(BUSY_TIMEOUT_MS);
-    await holdWriteLock(path, 1_500);
-    const impatient = closeLater(new Database(path, { timeout: 0 }));
-    expect(() => impatient.exec('BEGIN IMMEDIATE')).toThrow('database is locked');
-    db.exec(`INSERT INTO cron_jobs VALUES ('job', '0 9 * * *', 'UTC', 'hello', NULL, '2026-01-01')`);
-    expect(db.prepare('SELECT id FROM cron_jobs').all()).toEqual([{ id: 'job' }]);
+    await writeSlowly(path, addJob('theirs'));
+    db.exec(addJob('ours'));
+    expect(jobsIn(db)).toEqual(['theirs', 'ours']);
   });
 
-  it('waits for a short lock while it upgrades', async ({ expect }) => {
+  it('waits for a short lock while it upgrades, and backs up what the other program wrote', async ({ expect }) => {
     const path = makePath();
-    makeOldDatabase(path).close();
-    await holdWriteLock(path, 1_500);
-    expect(versionOf(closeLater(openDatabase(path)))).toBe(1);
+    makeOldDatabase(path);
+    await writeSlowly(path, addJob('theirs'));
+    const db = closeLater(openDatabase(path));
+    expect(versionOf(db)).toBe(1);
+    expect(jobsIn(db)).toEqual(['job', 'theirs']);
+    expect(jobsIn(closeLater(new Database(backupsOf(path)[0]!, { readonly: true })))).toEqual(['job', 'theirs']);
+  });
+
+  it('does not upgrade when another program upgrades it first', async ({ expect }) => {
+    const path = makePath();
+    const old = makeOldDatabase(path);
+    const before = contentOf(old);
+    await writeSlowly(path, 'PRAGMA user_version = 99');
+    expect(() => openDatabase(path)).toThrow('so it was left unchanged: another program changed its version');
+    expect(versionOf(old)).toBe(99);
+    expect(contentOf(old)).toEqual(before);
+    expect(backupsOf(path)).toEqual([]);
   });
 });
 
@@ -133,6 +147,24 @@ describe('an upgrade', () => {
     expect({ schema: schema(), content: contentOf(old) }).toEqual(before);
     expect(versionOf(old)).toBe(0);
     expect(backupsOf(path)).toEqual(backups);
+    old.exec('DROP INDEX one_memory_per_fact');
+    expect(versionOf(closeLater(openDatabase(path)))).toBe(1);
+  });
+
+  it('keeps at most four backups when upgrades keep being interrupted', ({ expect }) => {
+    const path = makePath();
+    makeOldDatabase(path).exec('CREATE INDEX one_memory_per_fact ON memories (text)');
+    const left = [1, 2, 3, 4, 5, 6].map((day) => `${path}.v0-2026010${day}T000000000Z.bak`);
+    for (const backup of left) writeFileSync(backup, '');
+    expect(() => openDatabase(path)).toThrow('could not upgrade');
+    expect(backupsOf(path)).toEqual(left.slice(-3));
+  });
+
+  it('starts even if it cannot remove an old backup', ({ expect }) => {
+    const path = makePath();
+    makeOldDatabase(path);
+    for (const day of [1, 2, 3, 4]) mkdirSync(`${path}.v0-2026010${day}T000000000Z.bak`);
+    expect(versionOf(closeLater(openDatabase(path)))).toBe(1);
   });
 
   it('changes nothing when the commit fails', ({ expect }) => {
@@ -147,6 +179,30 @@ describe('an upgrade', () => {
     expect(versionOf(old)).toBe(0);
     expect(contentOf(old)).toEqual(before);
     expect(backupsOf(path)).toEqual([]);
+  });
+
+  it('keeps the backup when it cannot tell whether the commit reached the disk', ({ expect }) => {
+    const path = makePath();
+    makeOldDatabase(path).exec(`
+      CREATE TABLE parents (id INTEGER PRIMARY KEY);
+      CREATE TABLE children (parent INTEGER REFERENCES parents (id) DEFERRABLE INITIALLY DEFERRED);
+      CREATE TRIGGER fail_at_commit AFTER DELETE ON memories BEGIN INSERT INTO children VALUES (1); END`);
+    expect(() => openDatabase(path)).toThrow(/^could not confirm the upgrade of the database from version 0 to version 1\. The old version is in .*\.bak: FOREIGN KEY constraint failed$/);
+    expect(backupsOf(path)).toHaveLength(1);
+  });
+
+  it('never replaces an earlier backup', ({ expect }) => {
+    const path = makePath();
+    makeOldDatabase(path);
+    const earlier = `${path}.v0-20260101T000000000Z.bak`;
+    writeFileSync(earlier, 'earlier');
+    vi.useFakeTimers({ now: new Date('2026-01-01'), toFake: ['Date'] });
+    try {
+      expect(() => openDatabase(path)).toThrow(/the backup failed: .* already exists/);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(readFileSync(earlier, 'utf8')).toBe('earlier');
   });
 
   it('does not start without its backup', ({ expect }) => {
@@ -173,11 +229,33 @@ describe('an upgrade', () => {
     expect(readFileSync(path).equals(before)).toBe(true);
     expect(filesOf(path)).toEqual(['agentd.sqlite']);
   });
+
+  it('leaves the write-ahead log of a newer agentd that crashed as it is', ({ expect }) => {
+    const running = makePath();
+    const newer = closeLater(openDatabase(running));
+    newer.pragma('user_version = 99');
+    newer.exec(addJob('job'));
+    const path = makePath();
+    const files = [path, `${path}-wal`];
+    copyFileSync(running, path);
+    copyFileSync(`${running}-wal`, `${path}-wal`);
+    for (const file of files) chmodSync(file, 0o640);
+    const before = files.map((file) => readFileSync(file, 'base64'));
+    expect(() => openDatabase(path)).toThrow('the database has version 99');
+    expect(files.map((file) => readFileSync(file, 'base64'))).toEqual(before);
+    expect(files.map(modeOf)).toEqual([0o640, 0o640]);
+    expect(backupsOf(path)).toEqual([]);
+  });
 });
 
 it('keeps the database and its write-ahead log private', ({ expect }) => {
   const path = makePath();
   const db = closeLater(openDatabase(path));
-  db.exec(`INSERT INTO cron_jobs VALUES ('job', '0 9 * * *', 'UTC', 'hello', NULL, '2026-01-01')`);
-  expect(filesOf(path).map((name) => [name, modeOf(join(dirname(path), name))])).toEqual([['agentd.sqlite', 0o600], ['agentd.sqlite-shm', 0o600], ['agentd.sqlite-wal', 0o600]]);
+  db.exec(addJob('job'));
+  const modes = () => filesOf(path).map((name) => [name, modeOf(join(dirname(path), name))]);
+  const allPrivate = [['agentd.sqlite', 0o600], ['agentd.sqlite-shm', 0o600], ['agentd.sqlite-wal', 0o600]];
+  expect(modes()).toEqual(allPrivate);
+  for (const name of filesOf(path)) chmodSync(join(dirname(path), name), 0o644);
+  closeLater(openDatabase(path));
+  expect(modes()).toEqual(allPrivate);
 });
