@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { homedir, networkInterfaces } from 'node:os';
@@ -8,15 +9,19 @@ import { parseArgs } from 'node:util';
 
 export const RELAY_PORT = 7718;
 
+const NEVER_STARTED = 'Orbit is not running on the computer, or it has never started there.';
+
 const FORWARDED = ['accept', 'authorization', 'content-length', 'content-type', 'last-event-id'];
-const RETURNED = ['cache-control', 'content-length', 'content-type'];
+const RETURNED = ['content-length', 'content-type'];
+const OWN_HEADERS = { 'cache-control': 'no-store' };
 
 export const isTailscaleAddress = (address) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(address);
 const isLoopback = (address) => address === '127.0.0.1';
 
+/** Some mobile carriers use the same range, so the name of the interface counts too. */
 export const tailscaleAddress = (interfaces = networkInterfaces()) =>
-  Object.values(interfaces)
-    .flatMap((addresses) => addresses ?? [])
+  Object.entries(interfaces)
+    .flatMap(([name, addresses]) => (/^(tailscale|utun)/i.test(name) ? (addresses ?? []) : []))
     .find(({ family, address }) => family === 'IPv4' && isTailscaleAddress(address))?.address;
 
 /** It reads the file for each request, because agentd writes it again when it starts. */
@@ -35,17 +40,33 @@ function apiPath(target) {
 
 const pick = (headers, names) => Object.fromEntries(names.flatMap((name) => (headers[name] === undefined ? [] : [[name, headers[name]]])));
 
+/** Shows that the relay can read the token without sending it. The port ties the answer to this relay. */
+const proofOf = (token, nonce, port) => createHmac('sha256', token).update(`${nonce}:${port}`).digest('hex');
+
 /**
  * agentd answers only requests that name its own loopback address, so a phone cannot use it directly.
  * The relay passes on `/v1/` alone and only with a token. The sign-in page of agentd needs no token, so it must stay local.
+ * Each request has its own connection to agentd and a known length, otherwise a body could carry a second request that uses the next caller's token.
  */
 export function createRelay({ home }) {
   return createServer((incoming, outgoing) => {
     const refuse = (status, error) => {
       incoming.resume();
-      outgoing.writeHead(status, { 'content-type': 'application/json', 'x-orbit-relay': '1' });
+      outgoing.writeHead(status, { ...OWN_HEADERS, 'content-type': 'application/json' });
       outgoing.end(JSON.stringify({ error }));
     };
+    const prove = (challenge, port) => {
+      try {
+        const proof = proofOf(readFileSync(join(home, 'token'), 'utf8').trim(), challenge, port);
+        incoming.resume();
+        outgoing.writeHead(200, { ...OWN_HEADERS, 'content-type': 'text/plain' }).end(proof);
+      } catch {
+        refuse(502, NEVER_STARTED);
+      }
+    };
+    if (incoming.headers['transfer-encoding'] !== undefined) return refuse(411, 'send the body with a content-length');
+    const nonce = /^\/identity\?nonce=([0-9a-f]{64})$/.exec(incoming.url ?? '')?.[1];
+    if (nonce !== undefined && incoming.method === 'GET') return prove(nonce, incoming.socket.localPort);
     const path = apiPath(incoming.url);
     if (path === null) return refuse(404, 'there is no such endpoint');
     if (!/^Bearer \S+$/.test(incoming.headers.authorization ?? '')) return refuse(401, 'send the token from the daemon home as a Bearer token');
@@ -54,12 +75,12 @@ export function createRelay({ home }) {
     try {
       daemon = daemonAddress(home);
     } catch {
-      return refuse(502, 'Orbit is not running on the computer, or it has never started there.');
+      return refuse(502, NEVER_STARTED);
     }
     const upstream = request(
-      { host: daemon.hostname, port: daemon.port, method: incoming.method, path, headers: { ...pick(incoming.headers, FORWARDED), host: daemon.host } },
+      { agent: false, host: daemon.hostname, port: daemon.port, method: incoming.method, path, headers: { ...pick(incoming.headers, FORWARDED), host: daemon.host } },
       (answer) => {
-        outgoing.writeHead(answer.statusCode ?? 502, { ...pick(answer.headers, RETURNED), 'x-orbit-relay': '1' });
+        outgoing.writeHead(answer.statusCode ?? 502, { ...pick(answer.headers, RETURNED), ...OWN_HEADERS });
         outgoing.flushHeaders();
         answer.pipe(outgoing);
         answer.on('error', () => outgoing.destroy());
@@ -82,7 +103,7 @@ function main() {
     console.error(message);
     process.exitCode = 1;
   };
-  if (!host) return fail('This computer has no Tailscale address. Start Tailscale, then run the relay again.');
+  if (!host) return fail('This computer has no Tailscale address. Start Tailscale, then run the relay again. If Tailscale is on, give its address with --host.');
   if (!isTailscaleAddress(host) && !isLoopback(host)) return fail(`${host} is not a Tailscale address or 127.0.0.1. The relay does not open Orbit to other networks.`);
 
   const server = createRelay({ home });

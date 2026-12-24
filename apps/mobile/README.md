@@ -16,7 +16,7 @@ Orbit accepts connections only from the computer it runs on. A small program in 
 	node apps/mobile/relay/orbit-relay.mjs
 	```
 
-	It prints the address to type in the app, for example `100.101.102.103:7718`. Leave it running.
+	It prints the address to type in the app, for example `100.101.102.103:7718`. Leave it running. If Orbit runs in WSL, install Tailscale inside WSL too, because the relay needs a Tailscale address of its own.
 4. Show the token, which works like a password for your Orbit:
 
 	```sh
@@ -25,14 +25,14 @@ Orbit accepts connections only from the computer it runs on. A small program in 
 
 	Get it onto the phone in a private way, for example through your password manager or [Taildrop](https://tailscale.com/kb/1106/taildrop). Anyone who has the token and can reach the relay controls your Orbit.
 
-To start the relay each time you sign in on Linux, save this as `~/.config/systemd/user/orbit-relay.service`. Change the path to your copy of the repository. Then run `systemctl --user enable --now orbit-relay`.
+To start the relay each time you sign in on Linux, save this as `~/.config/systemd/user/orbit-relay.service`. Change `/usr/bin/node` to the path that `command -v node` prints, and the other path to your copy of the repository. Then run `systemctl --user enable --now orbit-relay`.
 
 ```ini
 [Unit]
 Description=Orbit relay for the iPhone app
 
 [Service]
-ExecStart=/usr/bin/env node %h/grok-bot-clone/apps/mobile/relay/orbit-relay.mjs
+ExecStart=/usr/bin/node %h/grok-bot-clone/apps/mobile/relay/orbit-relay.mjs
 Restart=always
 RestartSec=10
 
@@ -105,7 +105,8 @@ npx eas-cli@latest submit --platform ios --latest
 |---|---|
 | Cannot reach Orbit | Check that Tailscale is on in both places, and that the relay is running. |
 | Orbit is not running on the computer | The relay works, but Orbit does not. Start Orbit. |
-| The token is wrong | Copy the token again. It is one line of 64 characters. |
+| The token does not match | Check that Tailscale is on, then copy the token again. It is one line of 64 characters. |
+| This address does not go through the Orbit relay | Use the address that the relay prints, with port 7718. Port 7717 is Orbit itself. |
 | This address would send your token unencrypted | Use the Tailscale address, not a home network address such as `192.168.1.20`. |
 
 ## Good to know
@@ -118,6 +119,7 @@ npx eas-cli@latest submit --platform ios --latest
 ## Network security
 
 - The relay listens on the Tailscale address only, and refuses to use any other network. It passes on `/v1/` requests that carry a token, and nothing else.
+- Before each request over plain `http://`, the app asks the other side to prove that it knows the token, and sends nothing if it cannot. This protects the token on a Wi-Fi network that claims the address of your computer while Tailscale is off.
 - Tailscale encrypts the connection, so the app allows plain `http://` for Tailscale addresses, names without a dot, and the phone itself. Everything else must use `https://`. The rules are in `src/api/address.ts`, and in `NSAppTransportSecurity` in `app.json`. Since iOS 17, an IP address needs its own entry there, which is why the Tailscale range `100.64.0.0/10` is listed.
 - A program of another user on the same computer could pretend to be Orbit while Orbit is not running, and receive the token. `SECURITY.md` describes this open problem. The relay does not change it.
 

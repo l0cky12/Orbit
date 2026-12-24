@@ -1,10 +1,11 @@
 import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingHttpHeaders, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
+import { proofOf } from '../src/api/identity';
 import { createRelay, isTailscaleAddress, tailscaleAddress } from '../relay/orbit-relay.mjs';
 
 const cleanups: Array<() => void> = [];
@@ -51,7 +52,7 @@ function rawGet(relay: string, path: string): Promise<number | undefined> {
 test('passes a request on under the address that agentd accepts', async () => {
   const { port, relay, seen } = await setUp();
   const reply = await fetch(`${relay}/v1/sessions?x=1`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json', cookie: 'no' }, body: '{"a":1}' });
-  expect([reply.status, await reply.json(), reply.headers.get('x-orbit-relay'), reply.headers.get('set-cookie')]).toEqual([202, { ok: true }, '1', null]);
+  expect([reply.status, await reply.json(), reply.headers.get('cache-control'), reply.headers.get('set-cookie')]).toEqual([202, { ok: true }, 'no-store', null]);
   expect(seen).toMatchObject([{ method: 'POST', url: '/v1/sessions?x=1', body: '{"a":1}', headers: { host: `127.0.0.1:${port}`, authorization: 'Bearer t' } }]);
   expect(seen[0]?.headers).not.toHaveProperty('cookie');
 });
@@ -66,6 +67,27 @@ test('needs a token before it opens a connection to agentd', async () => {
   const { relay, seen } = await setUp();
   expect((await fetch(`${relay}/v1/health`)).status).toBe(401);
   expect(seen).toEqual([]);
+});
+
+test('a body cannot carry a second request to agentd', async () => {
+  const { relay, seen } = await setUp();
+  const hidden = 'DELETE /v1/memories/1 HTTP/1.1\r\nhost: x\r\nx-rest: ';
+  const socket = connect(Number(new URL(relay).port), '127.0.0.1');
+  socket.write(`GET /v1/health HTTP/1.1\r\nhost: x\r\nauthorization: Bearer fake\r\ntransfer-encoding: chunked\r\n\r\n${hidden.length.toString(16)}\r\n${hidden}\r\n0\r\n\r\n`);
+  await once(socket, 'data');
+  socket.destroy();
+  await fetch(`${relay}/v1/health`, { headers: { authorization: 'Bearer real' } });
+  expect(seen.map(({ method, url }) => `${method} ${url}`)).toEqual(['GET /v1/health']);
+  expect(seen[0]?.headers.authorization).toBe('Bearer real');
+});
+
+test('proves that it can read the token, without showing it', async () => {
+  const { home, relay } = await setUp();
+  writeFileSync(join(home, 'token'), 'secret\n');
+  const nonce = 'ab'.repeat(32);
+  const reply = await fetch(`${relay}/identity?nonce=${nonce}`);
+  expect([reply.status, await reply.text()]).toEqual([200, proofOf('secret', nonce, new URL(relay).port)]);
+  expect(await rawGet(relay, '/identity?nonce=short')).toBe(404);
 });
 
 test('sends a stream on at once, and closes it when the phone goes away', async () => {
@@ -90,6 +112,6 @@ test('says when agentd is not running, or when its file names another computer',
 test('finds the Tailscale address of this computer', () => {
   const ipv4 = (address: string) => [{ family: 'IPv4', address }];
   expect(tailscaleAddress({ lo: ipv4('127.0.0.1'), eth0: ipv4('192.168.1.2'), tailscale0: ipv4('100.99.1.2') } as never)).toBe('100.99.1.2');
-  expect(tailscaleAddress({ eth0: ipv4('10.0.0.1') } as never)).toBeUndefined();
+  expect(tailscaleAddress({ eth0: ipv4('10.0.0.1'), wwan0: ipv4('100.70.1.2') } as never)).toBeUndefined();
   expect(['100.64.0.1', '100.127.9.9', '100.63.0.1', '100.128.0.1'].map(isTailscaleAddress)).toEqual([true, true, false, false]);
 });

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { createRelay } from '../../relay/orbit-relay.mjs';
 import { DaemonClient } from '../../src/api/client';
+import { randomBytes } from '../helpers';
 import { createChat, type Chat } from '../../src/state/chat';
 import { callsOf } from '../../src/state/transcript';
 
@@ -30,7 +31,7 @@ beforeAll(async () => {
   await once(relay, 'listening');
   await vi.waitFor(() => expect(existsSync(join(home, 'endpoint.json'))).toBe(true), wait);
   const token = readFileSync(join(home, 'token'), 'utf8').trim();
-  client = new DaemonClient({ url: `http://127.0.0.1:${(relay.address() as AddressInfo).port}`, token, fetch: (url, init) => fetch(url, init) });
+  client = new DaemonClient({ url: `http://127.0.0.1:${(relay.address() as AddressInfo).port}`, token, fetch: (url, init) => fetch(url, init), randomBytes });
   await vi.waitFor(() => client.health(), wait);
 });
 
@@ -97,7 +98,7 @@ test('memories list and delete, and adding one works or says that the daemon is 
   expect(await client.memories()).toEqual([]);
 });
 
-test('a wrong token is refused', async () => {
-  const stranger = new DaemonClient({ url: client.url, token: 'wrong', fetch: (url, init) => fetch(url, init) });
-  await expect(stranger.health()).rejects.toMatchObject({ problem: 'refused', message: expect.stringContaining('token is wrong') });
+test('a wrong token is caught before it is sent', async () => {
+  const stranger = new DaemonClient({ url: client.url, token: 'wrong', fetch: (url, init) => fetch(url, init), randomBytes });
+  await expect(stranger.health()).rejects.toMatchObject({ problem: 'unproven', message: expect.stringContaining('does not match') });
 });

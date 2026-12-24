@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { parseAddress } from '../api/address';
-import { DaemonClient, problemText, type Fetch } from '../api/client';
+import { DaemonClient, problemText, type Network } from '../api/client';
 import { createStore, type Store } from './store';
 
 const SAVED_AS = 'orbit.connection';
@@ -19,9 +19,9 @@ export type Connection = {
 
 const TOKEN = /^[\x21-\x7e]+$/;
 
-export function createConnection({ vault, fetch, now = Date.now }: { vault: Vault; fetch: Fetch; now?: () => number }): Connection {
+export function createConnection({ vault, now = Date.now, ...network }: Network & { vault: Vault; now?: () => number }): Connection {
   const store = createStore<{ current: ConnectionState }>({ current: { status: 'loading' } });
-  const connected = (url: string, token: string): ConnectionState => ({ status: 'connected', client: new DaemonClient({ url, token, fetch }), token });
+  const connected = (url: string, token: string): ConnectionState => ({ status: 'connected', client: new DaemonClient({ url, token, ...network }), token });
 
   return {
     store,
@@ -43,7 +43,7 @@ export function createConnection({ vault, fetch, now = Date.now }: { vault: Vaul
       if (!TOKEN.test(token)) return { ok: false, problem: 'The token is one line without spaces. Copy it again from the computer.' };
       const start = now();
       try {
-        const { version } = await new DaemonClient({ url: address.url, token, fetch }).health();
+        const { version } = await new DaemonClient({ url: address.url, token, ...network }).health();
         return { ok: true, url: address.url, token, tookMs: now() - start, version };
       } catch (error) {
         return { ok: false, problem: problemText(error) };

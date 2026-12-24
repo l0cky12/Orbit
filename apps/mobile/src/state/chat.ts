@@ -101,7 +101,7 @@ export function createChat({ client, sessionId, selection, newId = randomId, wai
         }
       } catch (error) {
         if (signal.aborted) return;
-        const isFinal = error instanceof DaemonError && (error.problem === 'refused' || error.status === 404);
+        const isFinal = error instanceof DaemonError && (error.problem === 'refused' || error.problem === 'unproven' || error.status === 404);
         if (isFinal) return store.set({ phase: 'failed', problem: problemText(error) });
         if (store.get().phase === 'loading') store.set({ problem: problemText(error) });
       }

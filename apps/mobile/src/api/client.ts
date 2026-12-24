@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentEvent, Health, Memories, Overview, Routine, Routines, Run, Runs, Session, Sessions, type Memory, type Selection } from './schema';
+import { nonceFrom, proofOf } from './identity';
 import { sseReader } from './sse';
 
 const REQUEST_MS = 15_000;
@@ -8,7 +9,7 @@ const OVERVIEW_MS = 60_000;
 /** agentd sends a ping every 15 seconds, so a longer silence means that the connection is dead. */
 const SILENCE_MS = 40_000;
 
-export type DaemonProblem = 'unreachable' | 'refused' | 'unsupported' | 'rejected' | 'malformed';
+export type DaemonProblem = 'unreachable' | 'unproven' | 'refused' | 'unsupported' | 'rejected' | 'malformed';
 
 export class DaemonError extends Error {
   readonly problem: DaemonProblem;
@@ -22,12 +23,14 @@ export class DaemonError extends Error {
 }
 
 type Init = { method?: string; headers: Record<string, string>; body?: string; signal: AbortSignal; redirect: 'error'; credentials: 'omit' };
+type SafeInit = Omit<Init, 'redirect' | 'credentials'>;
 type Reply = {
   ok: boolean;
   status: number;
   headers: { get(name: string): string | null };
   body: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel(): Promise<void> } } | null;
   json(): Promise<unknown>;
+  text(): Promise<string>;
 };
 export type Fetch = (url: string, init: Init) => Promise<Reply>;
 type Call = { method?: string; body?: unknown; timeoutMs?: number };
@@ -38,10 +41,7 @@ const seg = encodeURIComponent;
 
 async function failureOf(reply: Reply): Promise<DaemonError> {
   const said = Failure.safeParse(await reply.json().catch(() => null)).data?.error;
-  if (reply.status === 401) {
-    const viaRelay = reply.headers.get('x-orbit-relay') !== null;
-    return new DaemonError('refused', viaRelay ? 'The token is wrong. Copy it again from the computer.' : 'Orbit refused the connection. Either the token is wrong, or this address does not go through the Orbit relay.', 401);
-  }
+  if (reply.status === 401) return new DaemonError('refused', 'Orbit refused the token. Copy it again from the computer.', 401);
   if (reply.status === 404 && said === NO_ENDPOINT) return new DaemonError('unsupported', 'This version of Orbit on your computer does not have this yet.', 404);
   return new DaemonError('rejected', said ?? `Orbit answered with error ${reply.status}.`, reply.status);
 }
@@ -66,17 +66,20 @@ function deadline(outer: AbortSignal | undefined) {
   };
 }
 
-export type DaemonOptions = { url: string; token: string; fetch: Fetch };
+export type Network = { fetch: Fetch; randomBytes: (count: number) => Uint8Array };
+export type DaemonOptions = Network & { url: string; token: string };
 
 export class DaemonClient {
   readonly url: string;
   readonly #token: string;
   readonly #fetch: Fetch;
+  readonly #randomBytes: Network['randomBytes'];
 
-  constructor({ url, token, fetch }: DaemonOptions) {
+  constructor({ url, token, fetch, randomBytes }: DaemonOptions) {
     this.url = url;
     this.#token = token;
     this.#fetch = fetch;
+    this.#randomBytes = randomBytes;
   }
 
   health = () => this.#call('/v1/health', Health, { timeoutMs: 8_000 });
@@ -146,12 +149,29 @@ export class DaemonClient {
     }
   }
 
-  async #send(path: string, init: Omit<Init, 'redirect' | 'credentials'>): Promise<Reply> {
-    const headers = { ...init.headers, authorization: `Bearer ${this.#token}` };
-    const reply = await this.#guard(this.#fetch(`${this.url}${path}`, { ...init, headers, redirect: 'error', credentials: 'omit' }));
+  async #send(path: string, init: SafeInit): Promise<Reply> {
+    if (this.url.startsWith('http:')) await this.#checkIdentity(init.signal);
+    const reply = await this.#request(path, { ...init, headers: { ...init.headers, authorization: `Bearer ${this.#token}` } });
     if (!reply.ok) throw await failureOf(reply);
     return reply;
   }
+
+  /**
+   * When Tailscale is off, any network can claim the address of the computer. So the other side must prove that it knows the
+   * token before each request that carries it. With https the certificate does this.
+   */
+  async #checkIdentity(signal: AbortSignal): Promise<void> {
+    const nonce = nonceFrom(this.#randomBytes(32));
+    const reply = await this.#request(`/identity?nonce=${nonce}`, { headers: {}, signal });
+    if (reply.status === 502) throw await failureOf(reply);
+    if (!reply.ok) throw new DaemonError('unproven', 'This address does not go through the Orbit relay, so the token was not sent. Start the relay on the computer, and use the address it prints.');
+    const proof = await this.#guard(reply.text());
+    if (proof !== proofOf(this.#token, nonce, new URL(this.url).port || '80')) {
+      throw new DaemonError('unproven', 'The token does not match the Orbit at this address, so it was not sent. Check that Tailscale is on, and copy the token again.');
+    }
+  }
+
+  #request = (path: string, init: SafeInit): Promise<Reply> => this.#guard(this.#fetch(`${this.url}${path}`, { ...init, redirect: 'error', credentials: 'omit' }));
 
   async #guard<T>(work: Promise<T>): Promise<T> {
     try {

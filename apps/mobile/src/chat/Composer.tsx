@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Button } from '../ui/Button';
 import { Glass } from '../ui/Glass';
@@ -8,7 +7,8 @@ import { Label } from '../ui/Label';
 import { radius, space, TOUCH, useTheme } from '../ui/theme';
 
 type Props = {
-  draft: string;
+  text: string;
+  onChangeText: (text: string) => void;
   model: string;
   status: string | null;
   isStopping: boolean;
@@ -18,15 +18,13 @@ type Props = {
   onPickModel: () => void;
 };
 
-export function Composer({ draft, model, status, isStopping, canSend, onSend, onStop, onPickModel }: Props) {
+export function Composer({ text, onChangeText, model, status, isStopping, canSend, onSend, onStop, onPickModel }: Props) {
   const theme = useTheme();
-  const [text, setText] = useState(draft);
   const isReady = canSend && text.trim() !== '';
 
   const send = () => {
     haptics.press();
     onSend(text);
-    setText('');
   };
 
   return (
@@ -49,7 +47,7 @@ export function Composer({ draft, model, status, isStopping, canSend, onSend, on
           selectionColor={theme.accentFill}
           keyboardAppearance={theme.isDark ? 'dark' : 'light'}
           value={text}
-          onChangeText={setText}
+          onChangeText={onChangeText}
           multiline
           style={[styles.input, { color: theme.text }]}
         />

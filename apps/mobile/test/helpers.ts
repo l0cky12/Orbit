@@ -1,17 +1,22 @@
-import type { Fetch } from '../src/api/client';
+import { createHmac, randomBytes as nodeRandomBytes } from 'node:crypto';
+import type { Fetch, Network } from '../src/api/client';
 
 export type Sent = { url: string; method: string; headers: Record<string, string>; body: unknown };
+
+export const randomBytes: Network['randomBytes'] = (count) => new Uint8Array(nodeRandomBytes(count));
 
 const encoder = new TextEncoder();
 
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers });
 
-/** Answers each request with `reply` and records what was sent. */
-export function fakeFetch(reply: (sent: Sent, signal: AbortSignal) => Response | Promise<Response>): { fetch: Fetch; sent: Sent[] } {
+/** Proves that it knows `knows`, then answers each request with `reply` and records what was sent. */
+export function fakeFetch(reply: (sent: Sent, signal: AbortSignal) => Response | Promise<Response>, knows = 'secret'): { fetch: Fetch; sent: Sent[] } {
   const sent: Sent[] = [];
   return {
     sent,
     fetch: async (url, { method = 'GET', headers, body, signal }) => {
+      const { pathname, searchParams, port } = new URL(url);
+      if (pathname === '/identity') return new Response(createHmac('sha256', knows).update(`${searchParams.get('nonce')}:${port}`).digest('hex'));
       const request = { url, method, headers, body: body === undefined ? undefined : (JSON.parse(body) as unknown) };
       sent.push(request);
       return reply(request, signal);

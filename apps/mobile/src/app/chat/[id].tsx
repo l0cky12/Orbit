@@ -39,22 +39,27 @@ function useOverview() {
   return { ...state, load };
 }
 
-function ChatView({ sessionId, draft: firstDraft }: { sessionId: string | null; draft: string }) {
+function ChatView({ sessionId, draft }: { sessionId: string | null; draft: string }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const { chat, state } = useChat(sessionId);
   const { overview, error: overviewError, load: loadOverview } = useOverview();
   const [sheet, setSheet] = useState<'activity' | 'model' | null>(null);
-  const [draft, setDraft] = useState({ text: firstDraft, version: 0 });
+  const [text, setText] = useState(draft);
   const list = useRef<FlatList>(null);
   const isNearEnd = useRef(true);
+  const isDragged = useRef(false);
 
   const { transcript, outgoing, phase, deciding, stopping, problem, link } = state;
   const selection = selectionOf(state);
   const status = statusOf(transcript);
   const stop = useCallback(() => void chat.stop(), [chat]);
   const decide = useCallback((callId: string, decision: 'approve' | 'deny') => void chat.decide(callId, decision), [chat]);
+  const discard = () => {
+    const unsent = chat.discard();
+    setText((typed) => [unsent, typed].filter(Boolean).join('\n'));
+  };
   const openActivity = useCallback(() => setSheet('activity'), []);
   const top = insets.top + TOUCH + space.l;
 
@@ -70,11 +75,17 @@ function ChatView({ sessionId, draft: firstDraft }: { sessionId: string | null; 
           scrollIndicatorInsets={{ top }}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
+          onScrollBeginDrag={() => {
+            isDragged.current = true;
+          }}
+          onMomentumScrollEnd={() => {
+            isDragged.current = false;
+          }}
           onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-            isNearEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - NEAR_END;
+            if (isDragged.current) isNearEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - NEAR_END;
           }}
           scrollEventThrottle={64}
-          onContentSizeChange={() => isNearEnd.current && list.current?.scrollToEnd({ animated: phase === 'ready' })}
+          onContentSizeChange={() => isNearEnd.current && list.current?.scrollToEnd({ animated: transcript.turnId !== null })}
           onLayout={() => isNearEnd.current && list.current?.scrollToEnd({ animated: false })}
           ListEmptyComponent={
             phase === 'loading' ? (
@@ -85,13 +96,13 @@ function ChatView({ sessionId, draft: firstDraft }: { sessionId: string | null; 
           }
           ListFooterComponent={
             outgoing ? (
-              <OutgoingRow outgoing={outgoing} onRetry={() => void chat.retry()} onDiscard={() => setDraft(({ version }) => ({ text: chat.discard(), version: version + 1 }))} />
+              <OutgoingRow outgoing={outgoing} onRetry={() => void chat.retry()} onDiscard={discard} />
             ) : undefined
           }
         />
 
         {problem && (
-          <Pressable accessibilityRole="alert" accessibilityHint="Hides this message" onPress={chat.dismissProblem} style={[styles.problem, { backgroundColor: theme.dangerFill }]}>
+          <Pressable disabled={phase === 'failed'} accessibilityRole="alert" accessibilityHint="Hides this message" onPress={chat.dismissProblem} style={[styles.problem, { backgroundColor: theme.dangerFill }]}>
             <Label variant="small" color="danger" style={styles.problemText}>
               {problem}
             </Label>
@@ -109,15 +120,16 @@ function ChatView({ sessionId, draft: firstDraft }: { sessionId: string | null; 
           </Pressable>
         )}
         <Composer
-          key={draft.version}
-          draft={draft.text}
+          text={text}
+          onChangeText={setText}
           model={selectionText(selection, overview && providerGroups(overview))}
           status={status}
           isStopping={stopping}
           canSend={status === null && outgoing === null && (phase === 'new' || phase === 'ready')}
-          onSend={(text) => {
+          onSend={(message) => {
             isNearEnd.current = true;
-            void chat.send(text);
+            setText('');
+            void chat.send(message);
           }}
           onStop={stop}
           onPickModel={() => {

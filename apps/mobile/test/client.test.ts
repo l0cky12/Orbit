@@ -1,9 +1,9 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { DaemonClient, type Fetch } from '../src/api/client';
 import type { AgentEvent } from '../src/api/schema';
-import { eventStream, fakeFetch, frame, json } from './helpers';
+import { eventStream, fakeFetch, frame, json, randomBytes } from './helpers';
 
-const clientWith = (fetch: Fetch) => new DaemonClient({ url: 'http://box:7718', token: 'secret', fetch });
+const clientWith = (fetch: Fetch) => new DaemonClient({ url: 'http://box:7718', token: 'secret', fetch, randomBytes });
 const at = '2026-01-01T00:00:00.000Z';
 
 async function collect(stream: AsyncGenerator<AgentEvent[]>) {
@@ -32,12 +32,35 @@ test('sends the token and the body, and never follows a redirect', async () => {
 test.each([
   ['a missing endpoint', json({ error: 'there is no such endpoint' }, 404), { problem: 'unsupported' }],
   ['a missing session', json({ error: 'there is no such session' }, 404), { problem: 'rejected', message: 'there is no such session' }],
-  ['a wrong token', json({ error: 'x' }, 401, { 'x-orbit-relay': '1' }), { problem: 'refused', message: expect.stringContaining('token is wrong') }],
-  ['an address that skips the relay', json({ error: 'x' }, 401), { problem: 'refused', message: expect.stringContaining('relay') }],
+  ['a refused token', json({ error: 'x' }, 401), { problem: 'refused', message: expect.stringContaining('refused the token') }],
   ['an error without a reason', new Response('<html>', { status: 500 }), { problem: 'rejected', message: expect.stringContaining('500') }],
   ['a page from another program', new Response('<html>'), { problem: 'malformed' }],
 ])('explains %s', async (_, reply, expected) => {
   await expect(clientWith(fakeFetch(() => reply).fetch).memories()).rejects.toMatchObject(expected);
+});
+
+test.each([
+  ['knows another token', fakeFetch(() => json({}), 'other').fetch, /does not match/],
+  ['is not the relay', async () => json({ error: 'no' }, 401), /does not go through the Orbit relay/],
+  ['repeats the nonce', async (url: string) => new Response(new URL(url).searchParams.get('nonce')), /does not match/],
+] as [string, Fetch, RegExp][])('never sends the token to a program that %s', async (_, fetch, message) => {
+  const sent: string[] = [];
+  const client = clientWith((url, init) => (sent.push(JSON.stringify([url, init.headers])), fetch(url, init)));
+  await expect(client.sessions()).rejects.toMatchObject({ problem: 'unproven', message: expect.stringMatching(message) });
+  await expect(client.post('s', { text: 'private', turnId: 't' })).rejects.toMatchObject({ problem: 'unproven' });
+  expect(sent).toHaveLength(2);
+  expect(sent.join()).not.toMatch(/secret|private|authorization/);
+});
+
+test('checks the other side again before every request', async () => {
+  let isHome = true;
+  const home = fakeFetch(() => json({ status: 'ok' }));
+  const hostile = fakeFetch(() => json({ status: 'ok' }), 'other');
+  const client = clientWith((url, init) => (isHome ? home : hostile).fetch(url, init));
+  await client.health();
+  isHome = false;
+  await expect(client.health()).rejects.toMatchObject({ problem: 'unproven' });
+  expect(hostile.sent).toEqual([]);
 });
 
 test('explains a computer that cannot be reached', async () => {
@@ -69,10 +92,11 @@ test('keeps the cursor moving past a kind of event it does not know', async () =
 
 test('drops a stream that goes silent', async () => {
   vi.useFakeTimers();
-  const client = clientWith(async (_, { signal }) => {
+  const { fetch } = fakeFetch((_, signal) => {
     const body = new ReadableStream<Uint8Array>({ start: (controller) => signal.addEventListener('abort', () => controller.error(new Error('aborted'))) });
     return new Response(body);
   });
+  const client = clientWith(fetch);
   const ended = expect(collect(client.stream('s', 0, new AbortController().signal))).rejects.toMatchObject({ problem: 'unreachable' });
   await vi.advanceTimersByTimeAsync(40_000);
   await ended;

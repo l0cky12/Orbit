@@ -1,4 +1,5 @@
 import { fetch } from 'expo/fetch';
+import { getRandomBytes } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect } from 'react';
 import type { DaemonClient } from '../api/client';
@@ -15,7 +16,7 @@ const vault: Vault = {
   remove: (key) => SecureStore.deleteItemAsync(key, options),
 };
 
-export const connection = createConnection({ vault, fetch: (url, init) => fetch(url, init) });
+export const connection = createConnection({ vault, fetch: (url, init) => fetch(url, init), randomBytes: getRandomBytes });
 
 /** The model that new chats start with. */
 const CHOICE = 'orbit.choice';
