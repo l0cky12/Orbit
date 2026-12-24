@@ -174,18 +174,19 @@ impl Daemon {
 
 struct Backoff {
     wait: Duration,
+    stable_after: Duration,
     healthy_since: Option<Instant>,
 }
 
 impl Backoff {
     fn new() -> Self {
-        Self { wait: FIRST_WAIT, healthy_since: None }
+        Self { wait: FIRST_WAIT, stable_after: STABLE_AFTER, healthy_since: None }
     }
 
     fn observe(&mut self, healthy: bool, now: Instant) {
         if !healthy {
             self.healthy_since = None;
-        } else if now.duration_since(*self.healthy_since.get_or_insert(now)) >= STABLE_AFTER {
+        } else if now.duration_since(*self.healthy_since.get_or_insert(now)) >= self.stable_after {
             self.wait = FIRST_WAIT;
         }
     }
@@ -215,19 +216,26 @@ fn is_error(line: &str) -> bool {
 
 pub async fn supervise(home: PathBuf, launch: Option<Launch>, log: PathBuf, link: watch::Sender<Link>, mut quit: watch::Receiver<bool>) {
     let mut daemon = None;
+    let mut backoff = Backoff::new();
     tokio::select! {
         biased;
         _ = quit.wait_for(|quit| *quit) => {}
-        () = keep_link(&home, launch, &log, &link, &mut daemon) => {}
+        () = keep_link(&home, launch, &log, &link, &mut daemon, &mut backoff) => {}
     }
     if let Some(daemon) = daemon {
         daemon.stop().await;
     }
 }
 
-async fn keep_link(home: &Path, launch: Option<Launch>, log: &Path, link: &watch::Sender<Link>, daemon: &mut Option<Daemon>) {
+async fn keep_link(
+    home: &Path,
+    launch: Option<Launch>,
+    log: &Path,
+    link: &watch::Sender<Link>,
+    daemon: &mut Option<Daemon>,
+    backoff: &mut Backoff,
+) {
     let http = http_client();
-    let mut backoff = Backoff::new();
     let publish = |next: Link| {
         link.send_if_modified(|now| {
             let changed = *now != next;
@@ -525,6 +533,11 @@ async fn accepted(answer: reqwest::Response) -> Result<reqwest::Response, ApiErr
 
 #[cfg(test)]
 mod tests {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
     use super::*;
 
     fn waits(backoff: &mut Backoff, count: usize) -> Vec<u64> {
@@ -550,5 +563,29 @@ mod tests {
         assert_eq!(waits(&mut backoff, 1), [8]);
         backoff.observe(true, at(121));
         assert_eq!(waits(&mut backoff, 2), [1, 2]);
+    }
+
+    #[tokio::test]
+    async fn a_healthy_daemon_resets_the_wait_of_the_supervisor() {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let home = tempfile::tempdir().unwrap();
+        fs::write(home.path().join("endpoint.json"), json!({ "url": format!("http://{}", server.local_addr().unwrap()) }).to_string())
+            .unwrap();
+        fs::write(home.path().join("token"), "token").unwrap();
+        let answer = async {
+            let (mut connection, _) = server.accept().await.unwrap();
+            assert!(connection.read(&mut [0; 4096]).await.unwrap() > 0);
+            connection.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n").await.unwrap();
+            connection
+        };
+        let (link, mut linked) = watch::channel(Link::Connecting);
+        let mut daemon = None;
+        let mut backoff = Backoff { wait: LONGEST_WAIT, stable_after: Duration::ZERO, healthy_since: None };
+        let connected = async { tokio::join!(answer, linked.wait_for(|link| matches!(link, Link::Connected(_)))).1.is_ok() };
+        tokio::select! {
+            () = keep_link(home.path(), None, home.path(), &link, &mut daemon, &mut backoff) => {}
+            connected = timeout(STARTED_BY, connected) => assert!(connected.unwrap()),
+        }
+        assert_eq!(waits(&mut backoff, 1), [1]);
     }
 }

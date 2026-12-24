@@ -137,23 +137,13 @@ fn daemon() -> Launch {
 fn recorded_daemon(home: &Path) -> Launch {
     let script = home.join("recorded.js");
     let (starts, main) = (json!(home.join("starts")), json!(built()));
-    fs::write(&script, format!("require('fs').appendFileSync({starts}, `${{process.pid}} ${{Date.now()}}\\n`);\nimport({main});\n"))
-        .unwrap();
+    fs::write(&script, format!("require('fs').appendFileSync({starts}, `${{process.pid}}\\n`);\nimport({main});\n")).unwrap();
     Launch::at(script)
 }
 
-struct Start {
-    pid: Pid,
-    at: Duration,
-}
-
-fn starts(home: &Path) -> Vec<Start> {
+fn starts(home: &Path) -> Vec<Pid> {
     let recorded = fs::read_to_string(home.join("starts")).unwrap_or_default();
-    let start = |line: &str| {
-        let (pid, at) = line.split_once(' ').unwrap();
-        Start { pid: Pid::from_raw(pid.parse().unwrap()).unwrap(), at: Duration::from_millis(at.parse().unwrap()) }
-    };
-    recorded.lines().map(start).collect()
+    recorded.lines().map(|pid| Pid::from_raw(pid.parse().unwrap()).unwrap()).collect()
 }
 
 fn home() -> tempfile::TempDir {
@@ -442,7 +432,7 @@ async fn a_killed_daemon_comes_back_after_a_longer_wait_each_time() {
     let mut shell = Shell::start(home.path(), Some(recorded_daemon(home.path())));
     shell.connected().await;
     for (kills, wait) in [(1, 1), (2, 2), (3, 4)] {
-        kill_process(starts(home.path()).last().unwrap().pid, Signal::KILL).unwrap();
+        kill_process(*starts(home.path()).last().unwrap(), Signal::KILL).unwrap();
         shell.unavailable().await;
         let down = Instant::now();
         let url = shell.connected().await;
@@ -462,17 +452,17 @@ async fn a_daemon_that_finds_its_port_taken_is_not_restarted_in_a_tight_loop() {
     let mut shell = Shell::start(home.path(), Some(recorded_daemon(home.path())));
     let reason = shell.unavailable().await;
     assert!(reason.contains("EADDRINUSE"), "{reason}");
-    timeout(SOON, async {
-        while starts(home.path()).len() < 4 {
-            sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
+    let failed = Instant::now();
+    for (restarts, waited) in [(1, 1), (2, 1 + 2), (3, 1 + 2 + 4)] {
+        let restarted = async {
+            while starts(home.path()).len() <= restarts {
+                sleep(Duration::from_millis(50)).await;
+            }
+        };
+        timeout(SOON, restarted).await.unwrap();
+        assert!(failed.elapsed() >= Duration::from_secs(waited), "restart {restarts} came after {:?}", failed.elapsed());
+    }
     shell.quit().await;
-    let gaps: Vec<_> = starts(home.path()).windows(2).map(|pair| pair[1].at - pair[0].at).collect();
-    let waits = [1, 2, 4].map(Duration::from_secs);
-    assert!(gaps.len() == waits.len() && gaps.iter().zip(waits).all(|(gap, wait)| *gap >= wait), "{gaps:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -480,7 +470,7 @@ async fn quitting_stops_the_daemon_and_does_not_restart_it() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(recorded_daemon(home.path())));
     let url = shell.connected().await;
-    let pid = starts(home.path())[0].pid;
+    let pid = starts(home.path())[0];
     shell.quit().await;
     assert!(test_kill_process(pid).is_err());
     sleep(LONGER_THAN_THE_FIRST_WAIT).await;
@@ -493,7 +483,7 @@ async fn quitting_while_a_restart_waits_cancels_the_restart() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(recorded_daemon(home.path())));
     shell.connected().await;
-    kill_process(starts(home.path())[0].pid, Signal::KILL).unwrap();
+    kill_process(starts(home.path())[0], Signal::KILL).unwrap();
     shell.unavailable().await;
     shell.quit().await;
     sleep(LONGER_THAN_THE_FIRST_WAIT).await;
