@@ -5,6 +5,7 @@ import { build } from "../../ui/build";
 import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state";
 import { core, itemsOf, useItems, view } from "../../ui/session";
 import { Icon } from "../Icon";
+import { openSkillPicker } from "../skills/SkillPicker";
 import { readAloud } from "./reading";
 
 const REACTIONS = ["👍", "👎", "❤️", "😂", "🎉"];
@@ -113,6 +114,7 @@ export function openComposerMenu(anchor: HTMLElement, botId: string) {
     openQuickChat
       ? { label: "Quick Chat", icon: "pointer", run: () => openQuickChat(botId) }
       : { label: "Point and Chat", icon: "pointer", run: () => toast("Point and Chat arrives with the desktop build") },
+    { label: "Use a skill", icon: "page", run: () => openSkillPicker(anchor, botId) },
     { label: "Teach a task", icon: "record", run: () => toast(notes.teach) },
   ], { side: "above", frame: anchor.closest(".composer"), width: 199, className: "composer-menu" });
 }

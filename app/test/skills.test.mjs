@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 const { createSampleSkills } = await load("/src/core/skills/sample.ts");
+const { findSkills, skillIn, withSkill } = await load("/src/core/skills/pick.ts");
 const { slugOf } = await load("/src/core/skills/slug.ts");
 const { createSkills } = await load("/src/core/skills/store.ts");
 
@@ -16,6 +17,30 @@ test("a name becomes a folder name that agentd accepts", () => {
   assert.equal(slugOf("../../etc"), "etc");
   assert.equal(slugOf("週報"), "");
   assert.equal(slugOf(`${"a".repeat(63)} b`), "a".repeat(63));
+});
+
+const picks = [
+  { slug: "meeting-notes", name: "Meeting notes", description: "Use for a transcript or the weekly call." },
+  { slug: "status", name: "Weekly report", description: "Use for the Friday summary." },
+];
+const found = (query) => findSkills(picks, query).map(({ slug }) => slug);
+
+test("a search looks in the name, the slug and the description, and puts names first", () => {
+  assert.deepEqual(found("  "), ["meeting-notes", "status"]);
+  assert.deepEqual(found("STATUS"), ["status"]);
+  assert.deepEqual(found("transcript"), ["meeting-notes"]);
+  assert.deepEqual(found("weekly"), ["status", "meeting-notes"]);
+  assert.deepEqual(found(" friday  report "), ["status"]);
+  assert.deepEqual(found("weekly invoice"), []);
+});
+
+test("a message names one skill, and another choice keeps the rest of the draft", () => {
+  const draft = withSkill("what shipped?\nBe short.", "weekly-report");
+  assert.equal(draft, "Use the weekly-report skill: what shipped?\nBe short.");
+  assert.equal(skillIn(draft), "weekly-report");
+  assert.equal(withSkill(draft, "weekly-report"), draft);
+  assert.equal(withSkill(draft, "meeting-notes"), "Use the meeting-notes skill: what shipped?\nBe short.");
+  assert.equal(skillIn("Please use the weekly-report skill: now"), null);
 });
 
 test("a skill is created, read, changed and deleted, and the list follows", async () => {
