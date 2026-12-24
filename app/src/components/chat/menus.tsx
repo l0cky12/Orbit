@@ -90,6 +90,12 @@ function openEmojiPicker(anchor: Anchor, botId: string, itemId: string) {
 export const openReactMenu = (anchor: HTMLElement, botId: string, itemId: string) =>
   openMenu(anchor, [{ body: <Reactions anchor={anchor} botId={botId} itemId={itemId} /> }], { width: 212 });
 
+/** Looks the message up again, because a newer reply can arrive while the menu is open. */
+function repeat(botId: string, itemId: string) {
+  const again = resendOf(itemsOf(botId), itemId);
+  if (again) sendAgain(botId, again.text);
+}
+
 export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
   const markdown = markdownOf(item);
   const again = resendOf(itemsOf(botId), item.id);
@@ -99,7 +105,7 @@ export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
     { label: "Reply", icon: "reply", run: () => replyTo(item.id) },
     { label: "Copy", icon: "copy", run: () => void copyText(plainText(item), "Copied message") },
     { label: "Copy as Markdown", icon: "page", disabled: markdown === null, run: () => void copyText(markdown ?? "", "Copied as Markdown") },
-    ...(again ? [{ label: again.label, icon: "again" as const, disabled: !canSendAgain(botId), run: () => sendAgain(botId, again.message) }] : []),
+    ...(again ? [{ label: again.label, icon: "again" as const, disabled: !canSendAgain(botId), run: () => repeat(botId, item.id) }] : []),
     { label: "Copy request ID", icon: "hash", run: () => void copyText(build.requestId(item.id), "Copied request ID") },
     { label: "Read aloud", icon: "speaker", disabled: item.kind !== "text", run: () => readAloud(item.id) },
   ], { width: 212 });

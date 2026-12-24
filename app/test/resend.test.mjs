@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
+const { addEvents, emptyChat } = await load("/src/native/events.ts");
 const { markdownOf, resendOf } = await load("/src/components/chat/resend.ts");
 
 const said = (id, from, md, more) => ({ id, kind: "text", from, md, ...more });
@@ -21,11 +22,11 @@ test("a card has no Markdown source", () => {
 });
 
 test("Send again repeats the Markdown of any user message", () => {
-  assert.deepEqual(resendOf(chat, "u1"), { label: "Send again", message: { text: "Plan the **trip**" } });
+  assert.deepEqual(resendOf(chat, "u1"), { label: "Send again", text: "Plan the **trip**" });
 });
 
 test("Ask again on the last reply repeats the user message before it, with its quote", () => {
-  assert.deepEqual(resendOf(chat, "b2"), { label: "Ask again", message: { text: "And the `hotel`?", replyTo: "b1" } });
+  assert.deepEqual(resendOf(chat, "b2"), { label: "Ask again", text: "> Trip\n\nAnd the `hotel`?" });
 });
 
 test("an earlier reply offers nothing", () => {
@@ -34,16 +35,20 @@ test("an earlier reply offers nothing", () => {
 
 test("Ask again skips the cards and notes around the last reply", () => {
   const items = [question, { id: "t1", kind: "tool", title: "Read it", app: "page" }, answer, { id: "n1", kind: "note", text: "Stopped" }];
-  assert.deepEqual(resendOf(items, "b1"), { label: "Ask again", message: { text: "Plan the **trip**" } });
+  assert.deepEqual(resendOf(items, "b1"), { label: "Ask again", text: "Plan the **trip**" });
 });
 
-test("a quote goes to the newest earlier message with that first line", () => {
-  const items = [answer, said("b2", "bot", "Trip\n\nor the bus"), followUp, said("b3", "bot", "Trip")];
-  assert.equal(resendOf(items, "u2").message.replyTo, "b2");
+test("a message that starts with a typed blockquote is copied and sent again as it was stored in agentd", () => {
+  const text = "> Keep **this** line\n\nDiscuss the quote.";
+  const { items } = addEvents(emptyChat, [{ seq: 2, at: "2026-12-01T09:00:00Z", kind: "turn_started", turnId: "turn-2", text }]);
+  const item = items.at(-1);
+  assert.equal(markdownOf(item), text);
+  assert.equal(resendOf(items, item.id).text, text);
 });
 
-test("a quote of a message that is gone is left out", () => {
-  assert.deepEqual(resendOf([followUp], "u2").message, { text: "And the `hotel`?" });
+test("Ask again is gone once a newer reply arrives", () => {
+  assert.equal(resendOf(chat.slice(0, 2), "b1").label, "Ask again");
+  assert.equal(resendOf(chat, "b1"), null);
 });
 
 test("a reply to no message, or to files, offers nothing", () => {

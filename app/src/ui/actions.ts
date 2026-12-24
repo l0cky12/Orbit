@@ -1,10 +1,11 @@
 import { flushSync } from "react-dom";
 import type { Look } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
+import { isWaiting } from "../core/routines";
 import { shell, troubleOf } from "../native/bridge";
 import { build } from "./build";
 import { toast } from "./overlay-state";
-import { core, currentBot, detailsOpen, isNarrow, view } from "./session";
+import { core, currentBot, detailsOpen, isNarrow, itemsOf, view } from "./session";
 import { firstView, freshChat, type View } from "./state";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
@@ -35,35 +36,29 @@ export function resetToSample() {
 
 export const writeMessage = (botId: string, text: string) => view.set(patchDrafts(botId, text));
 
-export interface OutgoingMessage {
-  readonly text: string;
-  /** The id of the quoted message. */
-  readonly replyTo?: string;
-}
-
 const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
 
-function send(botId: string, { text, replyTo }: OutgoingMessage) {
+function send(message: { readonly botId: string; readonly text: string; readonly replyTo?: string }) {
   const { model } = view.get().prefs;
-  core.send({ botId, text, ...(replyTo && { replyTo }), ...(model && { selection: selectionOf(model) }) });
+  core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
 
 export function sendMessage(text: string) {
   const bot = currentBot();
   if (!bot || !text.trim() || !isReady(bot.id)) return;
   const { replyTo } = view.get();
-  send(bot.id, { text, ...(replyTo && { replyTo }) });
+  send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
   view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
 }
 
 /** agentd refuses a message during a turn, and a refused message lands in the draft, so an old message waits for the turn to end. */
 export function canSendAgain(botId: string) {
   const { voiceChat, recording } = view.get();
-  return isReady(botId) && !core.snapshot().status[botId] && !voiceChat && !recording;
+  return isReady(botId) && !core.snapshot().status[botId] && !isWaiting(itemsOf(botId)) && !voiceChat && !recording;
 }
 
-export function sendAgain(botId: string, message: OutgoingMessage) {
-  if (canSendAgain(botId)) send(botId, message);
+export function sendAgain(botId: string, text: string) {
+  if (canSendAgain(botId)) send({ botId, text });
 }
 
 export const focusComposer = () => document.getElementById("composer-input")?.focus();
