@@ -1,0 +1,65 @@
+import { expect, test } from 'vitest';
+import { Overview } from '../src/api/schema';
+import { parseMarkdown } from '../src/lib/markdown';
+import { providerGroups, selectionText } from '../src/lib/models';
+import { durationText, relativeTime, scheduleText } from '../src/lib/when';
+
+test('schedules read as a sentence', () => {
+  const cron = (expression: string, timezone = 'Europe/Oslo') => scheduleText({ kind: 'cron', expression, timezone }, 'Europe/Oslo');
+  expect(cron('0 8 * * 1-5')).toBe('Weekdays at 8:00 AM');
+  expect(cron('30 0 * * 1,3')).toBe('Mondays and Wednesdays at 12:30 AM');
+  expect(cron('*/5 * * * *')).toBe('*/5 * * * *');
+  expect(cron('0 20 * * *', 'UTC')).toBe('Every day at 8:00 PM (UTC)');
+  expect(scheduleText({ kind: 'interval', everySeconds: 7_200 })).toBe('Every 2 hours');
+  expect(scheduleText({ kind: 'interval', everySeconds: 86_400 })).toBe('Every day');
+});
+
+test('times are relative and short', () => {
+  const now = Date.parse('2026-01-10T12:00:00Z');
+  expect(relativeTime(now + 10_000, now)).toBe('in a moment');
+  expect(relativeTime(now - 300_000, now)).toBe('5 min ago');
+  expect(relativeTime(now + 3_580_000, now)).toBe('in 1 h');
+  expect(relativeTime(now - 2 * 86_400_000, now)).toBe('2 d ago');
+  expect(durationText(1_250)).toBe('1.3 s');
+});
+
+test('markdown keeps code as it is and finds the inline styles', () => {
+  const blocks = parseMarkdown('# Title\nOne **bold** and `co*d*e`\n\n- first\n  1. nested\n\n```ts\n# not a heading\n```\n[a](https://b.c) [x](javascript:alert)');
+  expect(blocks).toEqual([
+    { kind: 'heading', spans: [{ text: 'Title' }] },
+    { kind: 'paragraph', spans: [{ text: 'One ' }, { text: 'bold', style: 'strong' }, { text: ' and ' }, { text: 'co*d*e', style: 'code' }] },
+    { kind: 'item', marker: '•', depth: 0, spans: [{ text: 'first' }] },
+    { kind: 'item', marker: '1.', depth: 1, spans: [{ text: 'nested' }] },
+    { kind: 'code', language: 'ts', text: '# not a heading' },
+    { kind: 'paragraph', spans: [{ text: 'a', href: 'https://b.c' }, { text: ' [x](javascript:alert)' }] },
+  ]);
+});
+
+test('a code block that is still open shows what there is', () => {
+  expect(parseMarkdown('```\nhalf')).toEqual([{ kind: 'code', language: '', text: 'half' }]);
+});
+
+test('providers that work come first, and the others say what is missing', () => {
+  const overview = Overview.parse({
+    configured: { provider: 'anthropic', model: 'claude-opus-5-6', effort: 'medium' },
+    api: [
+      { provider: 'anthropic', model: 'claude-opus-5-6', effort: 'medium', key: { name: 'K', configured: false }, problem: null },
+      { provider: 'ollama', key: null, problem: null },
+    ],
+    cli: [
+      { provider: 'claude-cli', name: 'Claude Code', path: '/bin/claude', signedIn: true, models: [{ id: 'opus', name: 'Opus', efforts: ['low', 'galactic'], defaultEffort: null }], login: null },
+      { provider: 'codex-cli', name: 'Codex', path: null, signedIn: null, models: [], login: null },
+    ],
+  });
+  const groups = providerGroups(overview);
+  expect(groups.map(({ provider, problem }) => [provider, problem])).toEqual([
+    ['claude-cli', null],
+    ['ollama', null],
+    ['codex-cli', 'Not installed on the computer'],
+    ['anthropic', 'No API key on the computer'],
+  ]);
+  expect(groups[0]?.models[0]?.efforts).toEqual(['low']);
+  expect(selectionText({ provider: 'claude-cli', model: 'opus' }, groups)).toBe('Opus');
+  expect(selectionText({ provider: 'ollama', model: 'llama3' }, groups)).toBe('llama3');
+  expect(selectionText(null)).toBe('Default model');
+});

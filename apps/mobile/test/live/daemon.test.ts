@@ -1,0 +1,103 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { createRelay } from '../../relay/orbit-relay.mjs';
+import { DaemonClient } from '../../src/api/client';
+import { createChat, type Chat } from '../../src/state/chat';
+import { callsOf } from '../../src/state/transcript';
+
+const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url));
+const home = mkdtempSync(join(tmpdir(), 'orbit-mobile-live-'));
+const relay = createRelay({ home });
+let daemon: ReturnType<typeof spawn>;
+let client: DaemonClient;
+
+const wait = { timeout: 15_000, interval: 25 };
+const call = (tool: string, input: unknown) => `call ${tool} ${JSON.stringify(input)}`;
+const lines = (chat: Chat) => chat.store.get().transcript.entries.map((entry) => (entry.kind === 'call' ? `${entry.title}: ${entry.state}` : entry.text));
+
+beforeAll(async () => {
+  if (!existsSync(entry)) throw new Error('Build the daemon first: run `npm ci && npm run build` in the root of the repository.');
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' } }));
+  writeFileSync(join(home, 'secrets.json'), '{}', { mode: 0o600 });
+  daemon = spawn(process.execPath, [entry], { env: { ...process.env, AGENTD_HOME: home }, stdio: 'ignore' });
+  relay.listen(0, '127.0.0.1');
+  await once(relay, 'listening');
+  await vi.waitFor(() => expect(existsSync(join(home, 'endpoint.json'))).toBe(true), wait);
+  const token = readFileSync(join(home, 'token'), 'utf8').trim();
+  client = new DaemonClient({ url: `http://127.0.0.1:${(relay.address() as AddressInfo).port}`, token, fetch: (url, init) => fetch(url, init) });
+  await vi.waitFor(() => client.health(), wait);
+});
+
+afterAll(async () => {
+  relay.closeAllConnections();
+  relay.close();
+  if (daemon.exitCode === null) {
+    daemon.kill();
+    await once(daemon, 'exit');
+  }
+  rmSync(home, { recursive: true, force: true });
+});
+
+test('a chat runs an approved call, and the reply arrives through the stream', async () => {
+  const chat = createChat({ client, sessionId: null });
+  chat.resume();
+  await chat.send(call('write_file', { path: 'hello.txt', content: 'hi from the phone' }));
+  await vi.waitFor(() => expect(callsOf(chat.store.get().transcript)[0]?.state).toBe('needs_approval'), wait);
+  await chat.decide(callsOf(chat.store.get().transcript)[0]!.id, 'approve');
+  await vi.waitFor(() => expect(chat.store.get()).toMatchObject({ phase: 'ready', transcript: { turnId: null } }), wait);
+  chat.pause();
+  expect(lines(chat)[1]).toBe('Write hello.txt: ok');
+  expect(readFileSync(join(home, 'workspace', 'hello.txt'), 'utf8')).toBe('hi from the phone');
+  expect((await client.sessions()).map(({ id }) => id)).toContain(chat.store.get().sessionId);
+});
+
+test('stop ends a turn that waits for you', async () => {
+  const chat = createChat({ client, sessionId: null });
+  chat.resume();
+  await chat.send(call('write_file', { path: 'never.txt', content: 'x' }));
+  await vi.waitFor(() => expect(callsOf(chat.store.get().transcript)[0]?.state).toBe('needs_approval'), wait);
+  await chat.stop();
+  await vi.waitFor(() => expect(chat.store.get()).toMatchObject({ stopping: false, transcript: { turnId: null } }), wait);
+  chat.pause();
+  expect(lines(chat).slice(1)).toEqual(['Write never.txt: cancelled', 'Stopped']);
+  expect(existsSync(join(home, 'workspace', 'never.txt'))).toBe(false);
+});
+
+test('routines list, pause and run', async () => {
+  const made = await fetch(`${client.url}/v1/routines`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${readFileSync(join(home, 'token'), 'utf8').trim()}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'Morning', prompt: 'hello', schedule: { kind: 'interval', everySeconds: 3600 } }),
+  });
+  expect(made.status).toBe(201);
+  const [routine] = await client.routines();
+  expect(routine).toMatchObject({ title: 'Morning', paused: false });
+  expect(await client.pauseRoutine(routine!.id, true)).toMatchObject({ paused: true, nextRunAt: null });
+  const run = await client.runRoutine(routine!.id);
+  await vi.waitFor(async () => expect(await client.runs(routine!.id)).toMatchObject([{ id: run.id, trigger: 'manual', outcome: 'completed' }]), wait);
+});
+
+test('memories list and delete, and adding one works or says that the daemon is too old', async () => {
+  const chat = createChat({ client, sessionId: null });
+  chat.resume();
+  await chat.send(call('remember', { fact: 'likes tea' }));
+  await vi.waitFor(() => expect(callsOf(chat.store.get().transcript)[0]?.state).toBe('needs_approval'), wait);
+  await chat.decide(callsOf(chat.store.get().transcript)[0]!.id, 'approve');
+  await vi.waitFor(async () => expect((await client.memories()).map(({ text }) => text)).toContain('likes tea'), wait);
+  chat.pause();
+  const added = await client.addMemory('drinks coffee too').then(() => 'added', (error: { problem?: string }) => error.problem);
+  expect(['added', 'unsupported']).toContain(added);
+  for (const { id } of await client.memories()) await client.removeMemory(id);
+  expect(await client.memories()).toEqual([]);
+});
+
+test('a wrong token is refused', async () => {
+  const stranger = new DaemonClient({ url: client.url, token: 'wrong', fetch: (url, init) => fetch(url, init) });
+  await expect(stranger.health()).rejects.toMatchObject({ problem: 'refused', message: expect.stringContaining('token is wrong') });
+});
