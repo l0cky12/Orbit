@@ -169,6 +169,9 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 In a browser the app shows simulated replies and does not talk to the daemon.
 Only the Connectors page does, and only when the address has the `agentd` option. The approved prototype is not listed, because the app replaced it.
 
+The Playwright suite in `e2e/` has one spec for each area of the app it checks in the browser.
+Run it with `npm run test:e2e:install && npm run test:e2e`.
+
 ### Conversation
 
 | Feature | Reached through | Check |
