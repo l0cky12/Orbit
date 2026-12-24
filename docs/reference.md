@@ -187,11 +187,12 @@ A schedule is a cron expression with five fields, or six fields when the first o
 
 ## HTTP API
 
-The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /oauth/callback`.
-Bodies and replies are JSON. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB, and one with a screenshot about 5 MB.
+The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity` and `GET /oauth/callback`.
+Bodies and replies are JSON, except where the table says otherwise. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB, and one with a screenshot about 5 MB.
 
 | Request | Body | Reply |
 |---|---|---|
+| `GET /identity?nonce=<nonce>` | | The proof that this is your daemon, as plain text. See [Identity check](#identity-check). |
 | `GET /v1/health` | | `{status}` |
 | `GET /v1/sessions` | | `{sessions}` |
 | `POST /v1/sessions` | `{title?}` | 201 and the session |
@@ -237,13 +238,24 @@ These errors have a specific meaning:
 | Status | Meaning |
 |---|---|
 | 400 | The body, the schedule, the skill, or the path is not valid. |
-| 401 | The token is wrong, or the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port. |
+| 401 | The token is wrong, the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port, or the nonce of an identity check is not valid. |
 | 404 | There is no such endpoint, session, waiting call, job, routine, memory, skill, connector, or preset. |
 | 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, or a new skill has the slug of another one. |
 | 413 | The body is too large. |
 | 502 | The sign-in of a connector could not start, or the model gave no answer about the screenshot. |
 
 Send the same `turnId` again when you retry a message. The daemon starts the turn only once.
+
+### Identity check
+
+`endpoint.json` stays on disk after the daemon stops, so another program can listen on the port it names. Check the daemon before you send the token:
+
+1. Send `GET /identity?nonce=<nonce>` without the token. The nonce is 32 new random bytes, as 64 lowercase hex digits. The request can have no other parameter.
+2. Calculate the HMAC-SHA256 of `<nonce>:<port>`. The key is the text of the `token` file, without surrounding whitespace. The port is the one you connected to.
+3. Compare the result with the reply, which is 64 lowercase hex digits and nothing else. If they differ, do not send the token.
+4. Send the token on the same connection. The daemon keeps it open for 60 seconds after the reply.
+
+`agentctl` does this for each connection.
 
 ### Point & Chat
 

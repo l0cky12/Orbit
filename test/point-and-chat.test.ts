@@ -3,7 +3,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
 import { AnthropicProvider } from '../src/anthropic.js';
-import { ApiClient } from '../src/client.js';
 import { FakeProvider } from '../src/fake.js';
 import { GeminiProvider } from '../src/gemini.js';
 import { OpenAICompatibleProvider } from '../src/openai-compat.js';
@@ -130,7 +129,12 @@ describe.concurrent('asking about the screen', () => {
 
   it('needs the token', async ({ expect }) => {
     const { daemon } = await startInProcess(makeHome());
-    await expect(new ApiClient(daemon.url, 'wrong').call('POST', '/v1/point-and-chat', { question: 'What?', image })).rejects.toThrow('Bearer token');
+    const response = await fetch(`${daemon.url}/v1/point-and-chat`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer wrong' },
+      body: JSON.stringify({ question: 'What?', image }),
+    });
+    expect({ status: response.status, body: await response.json() }).toEqual({ status: 401, body: { error: expect.stringContaining('Bearer token') } });
   });
 });
 

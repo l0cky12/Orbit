@@ -155,6 +155,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Only a client with the token gets in | `token` | `npx vitest run test/approval-gate.test.ts -t "refuses requests without the token or with a foreign Host header"` |
+| The daemon proves its identity before a client sends the token | `GET /identity`, `agentctl` | `npx vitest run test/identity.test.ts`, `npx vitest run test/client-auth.test.ts` |
 | Secrets stay out of the model, storage and logs | `secrets.json` | `npx vitest run test/secret-redaction.test.ts` |
 | One daemon for each home, with private files | `AGENTD_HOME` | `npx vitest run test/daemon.test.ts -t "lets only one daemon use a home"`, `npx vitest run test/daemon.test.ts -t "keeps its files private and refuses a readable secrets file"` |
 

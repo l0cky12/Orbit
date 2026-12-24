@@ -1,8 +1,72 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { Agent, request, type IncomingMessage } from 'node:http';
+import { Socket } from 'node:net';
 import { join } from 'node:path';
+import { json } from 'node:stream/consumers';
 import { readEndpoint } from './config.js';
 import type { StopResult } from './engine.js';
 import type { AgentEvent } from './events.js';
+
+const IDENTITY_TIMEOUT_MS = 10_000;
+
+type Outgoing = { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal };
+
+/*
+ * The identity check. endpoint.json outlives agentd, so any program of any user can be listening on the port it names.
+ *
+ *   GET /identity?nonce=<nonce>     without an Authorization header
+ *   200, body = <proof>             64 lowercase hex digits and nothing else
+ *
+ *   nonce = 32 random bytes as 64 lowercase hex digits, new for each connection
+ *   proof = hex(HMAC-SHA256(key, message))
+ *   key = the text of the token file without surrounding whitespace, as UTF-8 (not hex-decoded)
+ *   message = nonce + ":" + port, with the port in decimal
+ *
+ * The daemon must take the port from its own socket, never from the Host header. Otherwise a program on the old port could
+ * pass the nonce on to a daemon on another port and return an answer that is valid here.
+ * The daemon must keep the connection open after its answer, because the token is sent only on the connection that was checked.
+ */
+const proofOf = (token: string, nonce: string, port: string) => createHmac('sha256', token).update(`${nonce}:${port}`).digest('hex');
+
+function sameText(given: string, wanted: string): boolean {
+  const [a, b] = [Buffer.from(given), Buffer.from(wanted)];
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/* It never opens a second connection, since another program could have taken the port after the check. */
+class SingleConnection extends Agent {
+  #opened = false;
+
+  constructor() {
+    super({ keepAlive: true, maxSockets: 1 });
+  }
+
+  override createConnection(...[options, callback]: Parameters<Agent['createConnection']>): ReturnType<Agent['createConnection']> {
+    if (this.#opened) {
+      callback?.(new Error('it closed the connection after the identity check, so the token was not sent'), new Socket());
+      return undefined;
+    }
+    this.#opened = true;
+    return super.createConnection(options, callback);
+  }
+}
+
+function send(agent: Agent, url: URL, { body, ...options }: Outgoing): Promise<IncomingMessage> {
+  return new Promise((resolve, reject) => {
+    request(url, { ...options, agent })
+      .on('response', resolve)
+      .on('error', reject)
+      .on('close', () => reject(new Error('it closed the connection without an answer')))
+      .end(body);
+  });
+}
+
+class UnprovenDaemon extends Error {
+  constructor(url: string, reason: string) {
+    super(`the program at ${url} did not prove that it is your agentd, so the token was not sent: ${reason}. Start agentd, or update it if it is running.`);
+  }
+}
 
 export class ApiClient {
   readonly #url: string;
@@ -19,8 +83,8 @@ export class ApiClient {
   }
 
   async call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const response = await this.#fetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    return (await response.json()) as T;
+    const response = await this.#request(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return (await json(response)) as T;
   }
 
   async stopTurn(sessionId: string, turnId?: string): Promise<StopResult> {
@@ -30,10 +94,9 @@ export class ApiClient {
 
   async *events(sessionId: string | null, after = 0, signal?: AbortSignal): AsyncGenerator<AgentEvent> {
     const path = sessionId === null ? '/v1/stream' : `/v1/sessions/${encodeURIComponent(sessionId)}/stream`;
-    const response = await this.#fetch(path, { headers: { 'last-event-id': String(after) }, ...(signal ? { signal } : {}) });
-    if (!response.body) return;
+    const response = await this.#request(path, { headers: { 'last-event-id': String(after) }, ...(signal ? { signal } : {}) });
     let buffered = '';
-    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    for await (const chunk of response.setEncoding('utf8') as AsyncIterable<string>) {
       buffered += chunk;
       const frames = buffered.split('\n\n');
       buffered = frames.pop() ?? '';
@@ -44,17 +107,43 @@ export class ApiClient {
     }
   }
 
-  async #fetch(path: string, init: RequestInit): Promise<Response> {
-    let response: Response;
+  async #request(path: string, outgoing: Outgoing): Promise<IncomingMessage> {
+    const connection = new SingleConnection();
+    let response: IncomingMessage;
     try {
-      response = await fetch(`${this.#url}${path}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${this.#token}` } });
+      await this.#checkIdentity(connection, outgoing.signal);
+      const headers = { ...outgoing.headers, authorization: `Bearer ${this.#token}`, connection: 'close' };
+      response = await send(connection, new URL(`${this.#url}${path}`), { ...outgoing, headers });
     } catch (error) {
+      connection.destroy();
+      if (error instanceof UnprovenDaemon) throw error;
       throw new Error(`cannot reach the daemon at ${this.#url}: ${String(error)}`);
     }
-    if (!response.ok) {
-      const { error } = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new Error(`${response.status}: ${error ?? response.statusText}`);
+    const status = response.statusCode ?? 0;
+    if (status < 200 || status > 299) {
+      const { error } = (await json(response).catch(() => ({}))) as { error?: string };
+      throw new Error(`${status}: ${error ?? response.statusMessage}`);
     }
     return response;
+  }
+
+  async #checkIdentity(connection: SingleConnection, signal?: AbortSignal): Promise<void> {
+    const nonce = randomBytes(32).toString('hex');
+    const url = new URL(`${this.#url}/identity?nonce=${nonce}`);
+    const wanted = proofOf(this.#token, nonce, url.port || '80');
+    const timeout = AbortSignal.timeout(IDENTITY_TIMEOUT_MS);
+    let given = '';
+    try {
+      const response = await send(connection, url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      if (response.statusCode !== 200) throw new UnprovenDaemon(this.#url, `it answered ${response.statusCode} to the identity check`);
+      for await (const chunk of response.setEncoding('latin1') as AsyncIterable<string>) {
+        given += chunk;
+        if (given.length > wanted.length) break;
+      }
+    } catch (error) {
+      if (timeout.aborted) throw new UnprovenDaemon(this.#url, 'it did not answer the identity check in time');
+      throw error;
+    }
+    if (!sameText(given, wanted)) throw new UnprovenDaemon(this.#url, 'its answer to the identity check is wrong');
   }
 }
