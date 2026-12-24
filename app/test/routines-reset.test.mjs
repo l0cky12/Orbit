@@ -40,24 +40,22 @@ async function startOverWith(listing) {
   return { botId, before, seen, shown, late: early, fresh: (next) => followers.at(-1)(next) };
 }
 
-/** These fail until createNative in app/src/native/core.ts stops taking listings from before the reset. Remove the marks with that fix. */
-const todo = "core.ts still takes a listing that was read before Start over";
 const nothing = { routines: [], runs: [] };
 
-test("a listing read before Start over does not bring a routine back when it arrives after it", { todo }, async () => {
+test("a listing read before Start over does not bring a routine back when it arrives after it", async () => {
   const { botId, before, seen, late } = await startOverWith((bot) => listingOf("old", bot));
   assert.deepEqual(before, { routines: ["old"], runs: ["run-old"] });
   late(listingOf("old", botId));
   for (const each of seen) assert.deepEqual(each, nothing);
 });
 
-test("a routine that Orbit had not listed yet does not appear after Start over either", { todo }, async () => {
+test("a routine that Orbit had not listed yet does not appear after Start over either", async () => {
   const { botId, seen, late } = await startOverWith(() => ({ routines: [], runs: [] }));
   late(listingOf("just-made", botId));
   for (const each of seen) assert.deepEqual(each, nothing);
 });
 
-test("a routine made after Start over shows under a Bot that had one before, and a late listing does not replace it", { todo }, async () => {
+test("a routine made after Start over shows under a Bot that had one before, and a late listing does not replace it", async () => {
   const { botId, shown, late, fresh } = await startOverWith((bot) => listingOf("old", bot));
   fresh(listingOf("new", botId));
   assert.deepEqual(shown(), { routines: ["new"], runs: ["run-new"] });
