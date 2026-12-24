@@ -192,6 +192,8 @@ Only the Connectors page does, and only when the address has the `agentd` option
 | Edit and send a mail draft | Draft card | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a draft can be edited and sent"` |
 | Images in a reply | Conversation | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "images arrive after their placeholders"` |
 | Reply to or copy a message | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "right-click on a message opens reply, copy and read aloud"` |
+| Copy a message as Markdown | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Copy as Markdown copies the source of a message"` |
+| Send a message again, or ask for a new reply | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Send again" "Ask again"` |
 | React to a message | Message menu | `node tools/visual/saving.mjs "a reaction survives a reload, and so does taking it back"` |
 | Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |

@@ -21,6 +21,7 @@ export const paths = {
   smile: '<circle cx="12" cy="12" r="8.7"/><path d="M8.2 13.8c1.9 3 5.7 3 7.6 0M9.2 9v.6M14.8 9v.6"/>',
   smilePlus: '<path d="M20.5 11.2A8.7 8.7 0 1 1 13.4 3.4M8.2 13.8c1.9 3 5.7 3 7.6 0M9.2 9v.6M14.8 9v.6M19 2.5v6M16 5.5h6"/>',
   reply: '<path d="M8.5 5 3.5 10l5 5M4 10h10.5a5.5 5.5 0 0 1 0 11H9"/>',
+  again: '<path d="M20.5 4v5.5H15M20 9.5A8.5 8.5 0 1 0 20.5 14"/>',
   more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.8"/>',
   copy: '<rect x="8" y="3.5" width="12.5" height="12.5" rx="1.5"/><path d="M16 20.5H3.5V8"/>',
   hash: '<path d="M9.5 4 7 20M17 4l-2.5 16M4 9h16.5M3.5 15H20"/>',

@@ -2,10 +2,10 @@ import { createMock, freshBot, withNewBot, type Mock, type SavedCopy } from "../
 import { isActive } from "../core/routines";
 import { sample } from "../core/sample";
 import type { SavedWorld } from "../core/saved";
-import { firstLine } from "../core/text";
+import { firstLine, withQuote } from "../core/text";
 import type { Bot, Conversation, Item, World } from "../core/types";
 import type { AgentdState, FollowUpdate, Listing, Shell } from "./bridge";
-import { addEvents, emptyChat, withQuote, type AgentEvent, type Chat } from "./events";
+import { addEvents, emptyChat, type AgentEvent, type Chat } from "./events";
 import { changeOf, newRoutine, placeListing, withRoutines } from "./routines";
 
 export interface News {
