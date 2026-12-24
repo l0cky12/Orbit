@@ -24,6 +24,11 @@ export function readinessOf(provider: string, { api, cli }: Overview): Readiness
   return READY;
 }
 
+/** Whether nothing can answer a message. A CLI that did not say whether it is signed in may well be. */
+export const lacksProvider = (overview: Overview): boolean =>
+  overview.cli.every(({ path, signedIn }) => !path || signedIn === false) &&
+  !overview.api?.some(({ provider }) => readinessOf(provider, overview).state === "ready");
+
 /** The model that a signed-in CLI starts with. The configured one wins, because somebody chose it. */
 export function firstModelOf(cli: CliStatus, overview: Overview): Model | undefined {
   if (cliReadiness(cli).state !== "ready") return undefined;

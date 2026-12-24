@@ -6,6 +6,7 @@ import { isWaiting } from "../core/routines";
 import { shell, troubleOf } from "../native/bridge";
 import { build } from "./build";
 import { toast } from "./overlay-state";
+import { interview, isInterviewing } from "./interview";
 import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, startView, view } from "./session";
 import { freshChat, type View } from "./state";
 
@@ -33,6 +34,7 @@ export function startOver() {
   view.set({ ...startView, ...freshChat });
   core.reset();
   core.open(startView.selected);
+  interview.clear();
 }
 
 export const writeMessage = (botId: string, text: string) => view.set(patchDrafts(botId, text));
@@ -44,9 +46,18 @@ function send(message: { readonly botId: string; readonly text: string; readonly
   core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
 
+async function answerInterview(botId: string, text: string) {
+  try {
+    if (await interview.answer(text) && view.get().drafts[botId] === text) view.set(patchDrafts(botId, ""));
+  } catch (error) {
+    toast(troubleOf(error));
+  }
+}
+
 export function sendMessage(text: string) {
   const bot = currentBot();
   if (!bot || !text.trim() || !isReady(bot.id)) return;
+  if (isInterviewing(bot.id)) return void answerInterview(bot.id, text);
   const { replyTo } = view.get();
   send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
   view.set({ ...patchDrafts(bot.id, ""), replyTo: null });

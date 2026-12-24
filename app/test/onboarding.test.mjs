@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 const { createFirstRun } = await load("/src/components/onboarding/first-run.ts");
-const { firstModelOf, readinessOf } = await load("/src/components/onboarding/readiness.ts");
+const { firstModelOf, lacksProvider, readinessOf } = await load("/src/components/onboarding/readiness.ts");
 const { sampleOverview } = await load("/src/core/providers/sample.ts");
 
 const memory = () => {
@@ -66,4 +66,18 @@ test("a signed-in CLI starts with the configured model, or else with its first o
   assert.equal(firstModelOf(codex, sampleOverview), undefined);
   const silent = { ...claude, models: [] };
   assert.equal(firstModelOf(silent, overviewOf({ cli: [silent] })), undefined);
+});
+
+test("no provider is set up until a CLI is signed in or an API provider has its key", () => {
+  const signedOut = sampleOverview.cli.map((cli) => ({ ...cli, signedIn: false }));
+  const none = { cli: signedOut, api: undefined };
+  assert.equal(lacksProvider(overviewOf(none)), true);
+  assert.equal(lacksProvider(overviewOf({ ...none, cli: signedOut.map((cli) => ({ ...cli, path: null, signedIn: null })) })), true);
+  assert.equal(lacksProvider({ ...withApi({ problem: "openai has no API key" }), cli: signedOut }), true);
+  assert.equal(lacksProvider({ ...withApi({}), cli: signedOut }), false);
+  assert.equal(lacksProvider(overviewOf({ ...none, cli: [{ ...claude, signedIn: true }] })), false);
+});
+
+test("a CLI that does not say whether it is signed in raises no notice", () => {
+  assert.equal(lacksProvider(overviewOf({ cli: [{ ...claude, signedIn: null }], api: undefined })), false);
 });

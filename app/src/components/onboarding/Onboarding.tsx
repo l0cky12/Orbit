@@ -2,8 +2,9 @@ import { useEffect } from "react";
 import { isDemo, isNative } from "../../native/bridge";
 import { focusComposer } from "../../ui/actions";
 import { closeDialog, openDialog, overlays } from "../../ui/overlay-state";
-import { params } from "../../ui/params";
-import { hadSavedData, uiStorage } from "../../ui/session";
+import { interview } from "../../ui/interview";
+import { params, showsSample } from "../../ui/params";
+import { hadSavedData, hasChief, uiStorage } from "../../ui/session";
 import { createFirstRun } from "./first-run";
 import "./onboarding.css";
 import { Wizard } from "./Wizard";
@@ -37,7 +38,9 @@ export function openOnboarding() {
 /** The browser preview is a demo already, so only the desktop app opens the wizard by itself. */
 export function Onboarding() {
   useEffect(() => {
-    if (!params.onboarding && !(isNative && firstRun.begin())) return;
+    const isFirstRun = isNative && firstRun.begin();
+    if (!showsSample && hasChief()) interview.begin(isNative ? isFirstRun : !hadSavedData);
+    if (!params.onboarding && !isFirstRun) return;
     const timer = setTimeout(openOnboarding);
     return () => clearTimeout(timer);
   }, []);
