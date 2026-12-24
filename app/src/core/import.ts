@@ -110,7 +110,7 @@ function fingerprint(entry: Item): string {
   return made;
 }
 
-function holdsInOrder(held: readonly string[], wanted: readonly string[]): boolean {
+function holdsInOrder(held: readonly number[], wanted: readonly number[]): boolean {
   if (wanted.length > held.length) return false;
   let found = 0;
   for (const entry of held) if (entry === wanted[found]) found++;
@@ -128,10 +128,18 @@ export interface ImportEntry {
 export function previewImport(
   conversations: readonly ImportedConversation[], world: World, copies: readonly ImportedConversation[],
 ): readonly ImportEntry[] {
-  const known = new Map<string, { state: ImportState; held: readonly string[] }[]>();
+  const known = new Map<string, { state: ImportState; held: readonly number[] }[]>();
   for (const { bot } of conversations) known.set(bot.id, []);
+  /** Equal items share one number. Comparing long fingerprints for every pair of conversations is slow. */
+  const numbers = new Map<string, number>();
+  const numbered = (items: readonly Item[]) => items.map((entry) => {
+    const made = fingerprint(entry);
+    const number = numbers.get(made) ?? numbers.size;
+    numbers.set(made, number);
+    return number;
+  });
   const keep = (state: ImportState, botId: string, items: readonly Item[]) =>
-    known.get(botId)?.push({ state, held: items.map(fingerprint) });
+    known.get(botId)?.push({ state, held: numbered(items) });
   const unloaded = new Set<string>();
   for (const { id } of world.bots) {
     const items = loadedItems(world, id);
@@ -142,7 +150,7 @@ export function previewImport(
 
   return conversations.map((conversation) => {
     const { bot, items } = conversation;
-    const wanted = items.map(fingerprint);
+    const wanted = numbered(items);
     const holder = known.get(bot.id)?.find(({ held }) => holdsInOrder(held, wanted));
     const state = !items.length ? "empty" : holder?.state ?? (unloaded.has(bot.id) ? "unloaded" : "new");
     if (state === "new") keep("repeated", bot.id, items);

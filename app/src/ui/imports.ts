@@ -52,6 +52,10 @@ async function write(copies: readonly ImportedCopy[]): Promise<Saving> {
 }
 
 export const refreshCopies = () => inTurn(() => imports.set({ copies: stored() }));
+/** Another tab changed the copies. The key is null when it cleared all storage. */
+window.addEventListener("storage", ({ key }) => {
+  if (key === KEY || key === null) void refreshCopies();
+});
 
 /** A page over plain HTTP has no `crypto.randomUUID`. */
 const newId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");

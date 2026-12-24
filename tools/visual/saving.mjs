@@ -2297,6 +2297,22 @@ check("an import keeps the copy that another tab saves at the same time", async 
   await seesToast(t, "Imported 1 conversation");
   equal(JSON.parse(await stored(t, IMPORTS)).value.map(({ bot }) => bot.name), ["One", "Three", "Two"], "copies");
 }, SAVED_THEME);
+check("the import preview follows a copy that another tab removes", async (t) => {
+  await openBackup(t);
+  const file = conversationFile("One", "Hi");
+  await chooseFile(t, "one.json", file);
+  await t.see(".import-preview", "1 will be added.");
+  await t.act("confirm-import");
+  await t.see('.dialog-backup [data-action="view-copy"]', "View");
+  await chooseFile(t, "one.json", file);
+  await t.see(".import-preview", "There is nothing new to add.");
+  await t.evaluate(`{
+    const otherTab = document.body.appendChild(document.createElement("iframe"));
+    otherTab.contentWindow.localStorage.removeItem(${js(IMPORTS)});
+  }`);
+  await t.see(".import-preview", "1 will be added.");
+  equal(await has(t, '.dialog-backup [data-action="view-copy"]'), false, "the removed copy is still listed");
+}, SAVED_THEME);
 check("a file that is read slowly does not replace the one chosen after it", async (t) => {
   await openBackup(t);
   await t.evaluate(`{

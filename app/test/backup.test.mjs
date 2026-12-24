@@ -243,6 +243,17 @@ test("a question with very many options is shown at once", () => {
   assert.equal(html.match(/aria-label="Done"/g).length, 1);
 });
 
+test("a file with very many similar conversations of one Bot is compared again fast", () => {
+  const entries = Array.from({ length: MAX_IMPORT_CONVERSATIONS }, (_, i) => ({
+    bot: { id: "pip", name: "PIP" }, exportedAt: now.toISOString(),
+    items: [...Array.from({ length: 500 }, () => ({ id: "m", ...said("Same") })), { id: "last", ...said(`End ${i}`) }],
+  }));
+  states(entries, worldOf({}));
+  const start = performance.now();
+  assert.deepEqual(new Set(states(entries, worldOf({}))), new Set(["new"]));
+  assert.ok(performance.now() - start < 1500);
+});
+
 test("copies that were saved are read back, and a damaged list is refused", () => {
   const copy = { bot: { id: "pip", name: "Pip" }, items: ready(said("One")).items, id: "a", exportedAt: now.toISOString(), importedAt: now.toISOString() };
   assert.deepEqual(parseCopies([copy]), [copy]);
