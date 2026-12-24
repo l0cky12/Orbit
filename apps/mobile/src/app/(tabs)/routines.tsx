@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { DaemonError, problemText } from '../../api/client';
+import { isUnsupported, problemText } from '../../api/client';
 import type { Routine } from '../../api/schema';
 import { relativeTime, scheduleText } from '../../lib/when';
 import { useClient } from '../../state/app';
@@ -59,7 +59,7 @@ export default function Routines() {
   const client = useClient();
   const resource = useResource(client.routines);
   const { data, error, reload } = resource;
-  const isTooOld = error instanceof DaemonError && error.problem === 'unsupported';
+  const isTooOld = isUnsupported(error);
 
   return (
     <Screen title="Routines" resource={resource}>

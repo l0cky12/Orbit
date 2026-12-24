@@ -30,3 +30,28 @@
   .dialog-routines .settings-nav button[data-page] { flex: none; max-width: 210px; }
   .routines-new { margin: 0; }
 }
+
+.dialog-routine { width: 440px; }
+.dialog-routine form { max-height: calc(100vh - 100px); overflow-y: auto; scrollbar-width: none; }
+.schedule-repeat, .schedule-days { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--field-border); border-radius: 12px; background: var(--menu); }
+.schedule-days { margin-top: 12px; }
+:is(.schedule-repeat, .schedule-days) label { position: relative; flex: 1 0 auto; padding: 0 8px; border-radius: 9px; color: var(--text-soft); font-size: var(--label-size); line-height: 29px; text-align: center; transition: background var(--time-hover); }
+.schedule-days label { flex: 1; padding: 0; }
+:is(.schedule-repeat, .schedule-days) label:hover { background: var(--menu-hover); }
+:is(.schedule-repeat, .schedule-days) label:has(:checked) { background: var(--accent-fill); color: #fff; }
+:is(.schedule-repeat, .schedule-days) label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+:is(.schedule-repeat, .schedule-days) input { position: absolute; inset: 0; opacity: 0; }
+.schedule-days + .field, .schedule-interval { margin-top: 12px; }
+.schedule-interval { display: flex; align-items: flex-end; gap: 8px; }
+.schedule-interval .field { flex: 1; }
+.schedule-interval select { flex: 1; height: 37px; padding: 0 12px; border: 1px solid var(--field-border); border-radius: 12px; background: var(--menu); }
+.schedule-interval select:focus { outline: none; border-color: var(--accent); }
+.schedule-preview { min-height: 187px; margin-top: 14px; padding: 12px 14px; border: 1px solid var(--panel-border); border-radius: 12px; overflow-wrap: anywhere; }
+.schedule-preview h3 { padding: 6px 0 4px; color: var(--text-soft); font-size: var(--label-size); font-weight: var(--weight-regular); }
+.schedule-preview ol { margin: 0; padding: 0; list-style: none; }
+.schedule-preview time { display: flex; justify-content: space-between; line-height: 23px; font-variant-numeric: tabular-nums; }
+.schedule-preview .fine { padding-top: 6px; }
+.schedule-problem { color: var(--danger); }
+@media (max-width: 480px) {
+  .schedule-repeat { flex-wrap: wrap; }
+}

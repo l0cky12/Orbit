@@ -100,8 +100,6 @@ const OUTCOME = {
 
 const QUOTE = /^> (.+)\n\n([\s\S]+)$/;
 
-export const withQuote = (md: string, quoted: string) => `> ${quoted}\n\n${md}`;
-
 function userMessage(seq: number, text: string): TextItem {
   const [, replyTo, md] = QUOTE.exec(text) ?? [];
   const message = { id: `t${seq}`, kind: "text", from: "user" } as const;

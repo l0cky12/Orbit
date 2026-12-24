@@ -157,7 +157,11 @@ const Vault = () => (
   </Section>
 );
 
-export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType }[] = [
+interface Shown {
+  readonly page: SettingsPage;
+  readonly skillSlug?: string | undefined;
+}
+export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<Pick<Shown, "skillSlug">> }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
   { id: "account", label: "Account", icon: "person", Content: Account },
@@ -170,7 +174,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "vault", label: "Vault", icon: "vault", Content: Vault },
 ];
 
-function Settings({ first }: { first: SettingsPage }) {
+function Settings({ first }: { first: Shown }) {
   const [shown, setShown] = useState(first);
   const nav = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -182,9 +186,9 @@ function Settings({ first }: { first: SettingsPage }) {
           <button
             key={id}
             data-page={id}
-            aria-current={id === shown ? "page" : "false"}
+            aria-current={id === shown.page ? "page" : "false"}
             onClick={() => {
-              setShown(id);
+              setShown({ page: id });
               if (page.current) page.current.scrollTop = 0;
             }}
           >
@@ -200,10 +204,10 @@ function Settings({ first }: { first: SettingsPage }) {
       <div className="settings-page scrolls" tabIndex={-1} ref={page}>
         {settingsPages.map(
           ({ id, label, title = label, Content }) =>
-            id === shown && (
+            id === shown.page && (
               <Fragment key={id}>
                 <h2>{title}</h2>
-                <Content />
+                <Content skillSlug={shown.skillSlug} />
               </Fragment>
             ),
         )}
@@ -212,5 +216,5 @@ function Settings({ first }: { first: SettingsPage }) {
   );
 }
 
-export const openSettings = (page: SettingsPage = "general") =>
-  openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={page} /> });
+export const openSettings = (page: SettingsPage = "general", skillSlug?: string) =>
+  openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={{ page, skillSlug }} /> });
