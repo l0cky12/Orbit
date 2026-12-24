@@ -1,0 +1,83 @@
+# Security policy
+
+## Report a vulnerability
+
+Do not report a vulnerability in a public issue or a pull request.
+
+1. Open the [Security tab](https://github.com/l0cky12/grok-bot-clone/security) of this repository, and choose **Report a vulnerability**. Only you and the maintainers can read that report.
+
+2. If the button is not there, [open an issue](https://github.com/l0cky12/grok-bot-clone/issues/new?template=security.md) that says only that you want to report a security problem in private. Do not write what the problem is. A maintainer then opens a private channel.
+
+Include these points in the private report:
+
+- The version or commit of Orbit, and how you installed it
+- Your distribution and its version
+- What an attacker can do, and what they need first
+- The steps that show the problem
+
+Use test accounts and fake keys. Do not include a real API key, the contents of `secrets.json` or `token`, or another person's data.
+
+Please keep the details private until a fix is released, or until you and the maintainers agree on a date. There is no bug bounty, and no promised response time.
+
+## Supported versions
+
+Version 1.0 is not released yet. Until then, fixes go to the `main` branch only. After the release, the newest release gets security fixes.
+
+## The security model
+
+Orbit runs on your computer as your user. The design assumes that the model can be wrong, and that text in a file, on a web page, or in the output of a tool can mislead it. For that reason, `agentd` decides what needs your approval. The model does not.
+
+### The local daemon
+
+`agentd` is a local program. It listens on `127.0.0.1` only, not on the network.
+
+- Every request needs a random token. The token is in `~/.agentd/token`, which only your user can read.
+- `agentd` refuses a request whose `Host` header is not its own address. This stops web pages that try to reach it through a DNS trick.
+- The page inside the Orbit window never gets the token. The native part of Orbit holds it, and gives each window only the commands that the window needs.
+
+Every program that runs as your user can read the token. Orbit does not protect you from other programs in your own account.
+
+### Approvals
+
+| Action | Rule |
+|---|---|
+| Read or list files in the workspace | Runs without a question |
+| Write a file | Asks every time |
+| Run a command | Asks every time |
+| Save a fact to memory | Asks every time |
+| Call a tool of an MCP server | Asks every time, unless you list the tool in `safeTools` |
+| Any call that uses a stored secret | Asks every time |
+
+The approval card shows the whole call. A decision counts once. Routines follow the same rules, so a scheduled run waits for you.
+After a crash, `agentd` does not repeat a write or a command that had already started.
+
+### The command sandbox
+
+`run_command` starts each program inside [bubblewrap](https://github.com/containers/bubblewrap). The program can:
+
+- Change files in the workspace folder, and in a `/tmp` that is deleted afterwards
+- Read the system programs in `/usr`, and some common settings in `/etc`
+- See its own processes only
+
+It has no capabilities. Your other files, the token, the saved keys, and the database do not exist inside the sandbox. When the command ends or runs out of time, everything it started ends too.
+If bubblewrap cannot start, `agentd` does not offer `run_command`. It never runs a command without the sandbox.
+
+The file tools do not use bubblewrap. They run in `agentd`, and refuse every path that leads out of the workspace.
+
+### Secrets
+
+Saved API keys and other secrets are in `~/.agentd/secrets.json`. Only your user can read the file, and it is not encrypted.
+The model sees only the name of a secret. `agentd` fills in the value when an approved tool runs, and removes known secrets from tool output, stored conversations, and its log.
+
+### What is not protected
+
+- An MCP server is a program that you add. It runs as your user, outside the sandbox. Add only servers that you trust.
+- An approved command can use the network, which includes services on your own computer. A change that turns the network off by default is in progress.
+- An approved command has a time limit, but no limit on memory or processes. That change is in progress too.
+- MCP servers start in the workspace. A file that an approved command leaves there can change what a server does outside the sandbox.
+- On a computer that several people use, another user can pretend to be `agentd` while it is not running, and receive the token. This finding is still open.
+- A secret that a command changes, for example by printing half of it, can stay visible in its output.
+- The model service that you choose receives your conversations.
+- A flaw in the Linux kernel can let a program out of the sandbox.
+
+Read a call before you allow it. [Design](docs/design.md) explains these limits in detail, and the [security audit before v1](docs/security-audit.md) lists each finding with its state.

@@ -1,0 +1,94 @@
+# Changelog
+
+This file lists the changes that matter to people who use Orbit.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [1.0.0] - Unreleased
+
+This is a draft. There is no v1.0.0 tag and no release yet. The sections from **Added** to **Security** describe what is on `main`. **In progress** describes what is not.
+
+### Added
+
+#### Desktop app
+
+- Orbit as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
+- Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
+- Tray icon and desktop notifications ([#13])
+- Hyprland section in the settings, with an example configuration that Orbit never applies by itself ([#13])
+- Model picker in the message field, and a **Providers** page in the settings ([#16])
+- API keys that you save, replace, and delete in the settings, without a restart ([#18], [#24])
+- Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
+- Search results that open the conversation at the message ([#22])
+- Export of a conversation as Markdown or JSON ([#28])
+
+#### Daemon and command line
+
+- `agentd`, a local daemon that keeps conversations in SQLite and continues open turns after a crash ([#1])
+- `agentctl`, a command-line client for messages, approvals, scheduled jobs, and memories ([#1])
+- Tools that read, list, and write files in one workspace folder, and run commands inside bubblewrap ([#1])
+- Approval before every file write, command, and saved memory, and before MCP tools that you did not mark as safe ([#1])
+- MCP servers that run as local programs ([#1])
+- Stop for the active turn, which also ends the commands it started ([#10])
+- Routines on cron and interval schedules ([#17])
+- Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
+- Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
+
+#### Packaging
+
+- `PKGBUILD` that builds an Arch package with Orbit, `agentd`, `agentctl`, and a systemd user service ([#23])
+
+#### Documentation
+
+- Install guide for each v1.0 package, troubleshooting guide, security policy, and issue templates
+
+### Fixed
+
+- A routine with an interval of zero is refused in the app ([#30])
+
+### Security
+
+- The approval card opens with the whole call in view, and shows invisible characters as codes ([#29])
+- The Anthropic client no longer follows redirects, which could send a conversation to another server ([#29])
+- A [security audit](docs/security-audit.md) lists the findings that are still open ([#29])
+
+### In progress
+
+These changes are not on `main`. Some of them may move to a later version.
+
+- **Packages.** An AUR package, a `.deb`, and a signed `AppImage`, with a signed `SHA256SUMS` file. Issue [#32] tracks the `.deb`, the `AppImage`, signed updates, and the move from Node 20 to Node 24 LTS.
+- **Sandbox.** No network for commands by default, limits on memory and processes, and no secrets in the process list ([#33])
+- **Restart of agentd.** Tests and limits for how Orbit restarts a daemon that crashed ([#34])
+- **Activity log.** A list of what a Bot did, and one Stop for chats and routines ([#26], [#31])
+- **Connectors.** MCP servers over HTTP, sign-in with OAuth, and presets for some services ([#15])
+- **Memory and skills.** Durable memory and reusable skills for Bots
+- **Diagnostics.** An export of redacted diagnostics for bug reports
+
+### Known limitations
+
+- The Library, connected apps, and the computer view in the desktop app show examples only.
+- The desktop app has no voice chat, does not take attachments, does not open at login, and does not update itself.
+- Orbit is not tested on a real Hyprland session yet.
+- The Arch package contains Node 20, which no longer gets security fixes from the Node project.
+
+[1.0.0]: https://github.com/l0cky12/grok-bot-clone/commits/main
+[#1]: https://github.com/l0cky12/grok-bot-clone/pull/1
+[#9]: https://github.com/l0cky12/grok-bot-clone/pull/9
+[#10]: https://github.com/l0cky12/grok-bot-clone/pull/10
+[#11]: https://github.com/l0cky12/grok-bot-clone/pull/11
+[#13]: https://github.com/l0cky12/grok-bot-clone/pull/13
+[#14]: https://github.com/l0cky12/grok-bot-clone/pull/14
+[#15]: https://github.com/l0cky12/grok-bot-clone/issues/15
+[#16]: https://github.com/l0cky12/grok-bot-clone/pull/16
+[#17]: https://github.com/l0cky12/grok-bot-clone/pull/17
+[#18]: https://github.com/l0cky12/grok-bot-clone/pull/18
+[#22]: https://github.com/l0cky12/grok-bot-clone/pull/22
+[#23]: https://github.com/l0cky12/grok-bot-clone/pull/23
+[#24]: https://github.com/l0cky12/grok-bot-clone/pull/24
+[#26]: https://github.com/l0cky12/grok-bot-clone/issues/26
+[#28]: https://github.com/l0cky12/grok-bot-clone/pull/28
+[#29]: https://github.com/l0cky12/grok-bot-clone/pull/29
+[#30]: https://github.com/l0cky12/grok-bot-clone/pull/30
+[#31]: https://github.com/l0cky12/grok-bot-clone/pull/31
+[#32]: https://github.com/l0cky12/grok-bot-clone/issues/32
+[#33]: https://github.com/l0cky12/grok-bot-clone/issues/33
+[#34]: https://github.com/l0cky12/grok-bot-clone/issues/34
