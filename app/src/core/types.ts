@@ -149,6 +149,8 @@ export interface ToolItem extends ItemBase<"tool"> {
   readonly took?: string;
   readonly steps: readonly Step[];
   readonly expanded?: boolean;
+  /** When the call was made, or when it started if it needed approval, in milliseconds since 1970. Data saved by an older version has none. */
+  readonly at?: number;
 }
 
 export interface ApprovalItem extends ItemBase<"approval"> {
@@ -161,6 +163,8 @@ export interface ApprovalItem extends ItemBase<"approval"> {
   readonly rule: string;
   readonly always?: boolean;
   readonly expanded?: boolean;
+  /** When the Bot asked, in milliseconds since 1970. Data saved by an older version has none. */
+  readonly at?: number;
 }
 
 export interface DraftItem extends ItemBase<"draft"> {
