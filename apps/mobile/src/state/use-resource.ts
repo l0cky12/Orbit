@@ -1,6 +1,6 @@
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { useFocusedEffect } from './use-focused-effect';
 
 export type Resource<T> = { data: T | undefined; error: unknown; isRefreshing: boolean; reload(): Promise<void>; refresh(): Promise<void> };
 
@@ -30,7 +30,7 @@ export function useResource<T>(load: () => Promise<T>, everyMs = 0): Resource<T>
     setRefreshing(false);
   }, [reload]);
 
-  useFocusEffect(
+  useFocusedEffect(
     useCallback(() => {
       void reload();
       const timer = everyMs > 0 ? setInterval(() => AppState.currentState === 'active' && pending.current === 0 && void reload(), everyMs) : undefined;

@@ -1,9 +1,9 @@
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { lastChoice, useClient } from '../state/app';
 import { createChat } from '../state/chat';
 import { callsOf } from '../state/transcript';
+import { useFocusedEffect } from '../state/use-focused-effect';
 import { useStore } from '../state/use-store';
 import { haptics } from '../ui/haptics';
 
@@ -12,7 +12,7 @@ export function useChat(sessionId: string | null) {
   const [chat] = useState(() => createChat({ client, sessionId, selection: lastChoice.get().selection }));
   const state = useStore(chat.store);
 
-  useFocusEffect(
+  useFocusedEffect(
     useCallback(() => {
       chat.resume();
       const watching = AppState.addEventListener('change', (next) => {
