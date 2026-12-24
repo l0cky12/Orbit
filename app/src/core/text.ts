@@ -46,6 +46,8 @@ export function announcement(item: Item): string {
 
 export const firstLine = (item: Item): string => plainText(item).split("\n")[0] ?? "";
 
+export const withQuote = (md: string, quoted: string) => `> ${quoted}\n\n${md}`;
+
 const DAY_MS = 86_400_000;
 const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
 
