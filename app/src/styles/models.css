@@ -178,6 +178,9 @@
 .key-card .pill { padding: 0 12px; }
 .key-steps { flex-basis: 100%; min-width: 0; padding-top: 10px; border-top: 1px solid var(--glass-line); color: var(--text-soft); font-size: 13px; line-height: 19px; }
 .key-steps p { margin: 0 0 6px; font-size: 13px; }
+.key-steps .login-code { margin: 0 0 10px; }
+.key-steps .login-code input { flex-basis: 100%; }
+.providers .key-trouble { color: var(--danger); white-space: pre-line; }
 .key-steps ol { margin: 0 0 8px; padding-left: 18px; }
 .key-steps li + li { margin-top: 5px; }
 .key-steps code { overflow-wrap: anywhere; color: var(--text); font-size: 12px; }

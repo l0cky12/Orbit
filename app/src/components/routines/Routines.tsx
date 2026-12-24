@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { activeRun, isActive, runsOf } from "../../core/routines";
 import { clock, timeLabel } from "../../core/text";
 import type { Item, Routine, RoutineRun } from "../../core/types";
 import { build } from "../../ui/build";
 import { openDialog } from "../../ui/overlay-state";
-import { core, useItems, useWorld } from "../../ui/session";
+import { core, native, useItems, useWorld } from "../../ui/session";
 import { Content } from "../chat/Messages";
 import { askRoutine } from "../dialogs/bot-dialogs";
 import { ask } from "../dialogs/form";
@@ -26,6 +26,9 @@ function Run({ run, newest }: { run: RoutineRun; newest: boolean }) {
   const items = useItems(run.id);
   const [chosen, setChosen] = useState<boolean>();
   const open = chosen ?? newest;
+  useEffect(() => {
+    if (open) native?.openRun(run.id);
+  }, [open, run.id]);
   return (
     <li className="setting-card run" data-run={run.id} data-outcome={run.outcome}>
       <div className="run-head">
@@ -72,7 +75,7 @@ function RoutinePage({ botId, routine }: { botId: string; routine: Routine }) {
         <button
           className="pill is-solid"
           data-action="run-routine"
-          disabled={!build.routines.canRun || activeRun(runs, routine.id) !== undefined}
+          disabled={activeRun(runs, routine.id) !== undefined}
           onClick={() => core.runRoutine({ botId, routineId: routine.id })}
         >
           Run now
@@ -110,7 +113,8 @@ function Routines({ botId, first }: { botId: string; first: string | undefined }
   const routines = useWorld((world) => world.bots.find(({ id }) => id === botId)?.routines) ?? [];
   const runs = useWorld((world) => world.runs);
   const [chosen, setChosen] = useState(first);
-  const shown = routines.find(({ id }) => id === chosen) ?? routines[0];
+  const wanted = chosen && native ? native.routineId(chosen) : chosen;
+  const shown = routines.find(({ id }) => id === wanted) ?? routines[0];
   const state = ({ id, on }: Routine) => {
     const active = activeRun(runs, id);
     return active ? outcomeLabels[active.outcome] : on ? "" : "Paused";

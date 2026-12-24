@@ -3,7 +3,14 @@ set -euo pipefail
 
 if [[ ${1:-} != --inside ]]; then
 	home=$(mktemp -d)
-	trap 'rm -rf "$home"' EXIT
+	clean_up() {
+		for _ in $(seq 20); do
+			if rm -rf "$home" 2>/dev/null; then return; fi
+			sleep 0.5
+		done
+		rm -rf "$home"
+	}
+	trap clean_up EXIT
 	mkdir "$home/agentd"
 	mkdir -m 700 "$home/run"
 	echo '{"port":0,"provider":{"kind":"fake"}}' >"$home/agentd/config.json"

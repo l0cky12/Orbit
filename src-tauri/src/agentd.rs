@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use tokio::{
     sync::{
+        Notify,
         oneshot::{self, error::TryRecvError},
         watch,
     },
@@ -20,7 +21,7 @@ use tokio::{
 };
 
 use crate::{
-    providers::{Cli, Login, LoginAnswer, LoginMethod, Overview, Selection},
+    providers::{ApiProvider, Cli, Login, LoginAnswer, LoginMethod, Overview, Selection},
     store::Sessions,
 };
 
@@ -279,12 +280,13 @@ pub struct Client {
     http: reqwest::Client,
     link: watch::Receiver<Link>,
     pub sessions: Sessions,
-    opening: tokio::sync::Mutex<()>,
+    pub(crate) routines_changed: Notify,
+    pub(crate) opening: tokio::sync::Mutex<()>,
 }
 
 impl Client {
     pub fn new(link: watch::Receiver<Link>, sessions: Sessions) -> Self {
-        Self { http: http_client(), link, sessions, opening: tokio::sync::Mutex::new(()) }
+        Self { http: http_client(), link, sessions, routines_changed: Notify::new(), opening: tokio::sync::Mutex::new(()) }
     }
 
     pub fn link(&self) -> watch::Receiver<Link> {
@@ -299,7 +301,7 @@ impl Client {
         }
     }
 
-    async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, ApiError> {
+    pub(crate) async fn call(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, ApiError> {
         self.call_within(ANSWER_WITHIN, method, path, body).await
     }
 
@@ -358,6 +360,14 @@ impl Client {
         understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::GET, "/v1/providers", None).await?)
     }
 
+    pub async fn save_key(&self, provider: &str, value: &str) -> Result<ApiProvider, ApiError> {
+        understood(self.call(reqwest::Method::PUT, &key_path(provider), Some(json!({ "value": value }))).await?)
+    }
+
+    pub async fn delete_key(&self, provider: &str) -> Result<ApiProvider, ApiError> {
+        understood(self.call(reqwest::Method::DELETE, &key_path(provider), None).await?)
+    }
+
     pub async fn login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {
         login_in(self.call(reqwest::Method::GET, cli.login_path(), None).await?)
     }
@@ -378,20 +388,24 @@ impl Client {
 
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
-        Ok(self.sessions.forget(bot)?)
+        self.sessions.forget(bot)?;
+        self.routines_changed.notify_one();
+        Ok(())
     }
 
     pub async fn forget_all(&self) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
-        Ok(self.sessions.forget_all()?)
+        self.sessions.forget_all()?;
+        self.routines_changed.notify_one();
+        Ok(())
     }
 
-    pub async fn stop_forgotten(&self) {
+    pub async fn clean_up(&self) {
         let mut link = self.link();
         let mut changes = self.sessions.watch();
         loop {
-            let forgotten = self.sessions.forgotten();
-            if forgotten.is_empty() {
+            let (sessions, routines) = (self.sessions.forgotten(), self.sessions.forgotten_routines());
+            if sessions.is_empty() && routines.is_empty() {
                 if changes.changed().await.is_err() {
                     return;
                 }
@@ -400,9 +414,15 @@ impl Client {
             if link.wait_for(|link| matches!(link, Link::Connected(_))).await.is_err() {
                 return;
             }
-            for session in forgotten {
+            for session in sessions {
                 if let Err(error) = self.stop_work(&session).await {
                     eprintln!("orbit: cannot stop the work in session {session}: {error:?}");
+                    sleep(CHECK).await;
+                }
+            }
+            for routine in routines {
+                if let Err(error) = self.delete_routine(&routine).await {
+                    eprintln!("orbit: cannot delete routine {routine} of a deleted Bot: {error:?}");
                     sleep(CHECK).await;
                 }
             }
@@ -421,28 +441,39 @@ impl Client {
     }
 
     pub async fn stop(&self, bot: &str, turn_id: &str) -> Result<(), ApiError> {
-        let path = format!("/v1/sessions/{}/stop", self.session_of(bot)?);
-        self.call(reqwest::Method::POST, &path, Some(json!({ "turnId": turn_id }))).await.map(drop)
+        self.stop_in(&self.session_of(bot)?, turn_id).await
+    }
+
+    pub(crate) async fn stop_in(&self, session: &str, turn_id: &str) -> Result<(), ApiError> {
+        self.call(reqwest::Method::POST, &path_of(&["sessions", session, "stop"]), Some(json!({ "turnId": turn_id }))).await.map(drop)
     }
 
     pub async fn decide(&self, bot: &str, call_id: &str, decision: Decision) -> Result<(), ApiError> {
-        let mut url = url::Url::parse("http://127.0.0.1").expect("the address is fixed");
-        url.path_segments_mut().expect("an http address has a path").extend([
-            "v1",
-            "sessions",
-            &self.session_of(bot)?,
-            "approvals",
-            call_id,
-        ]);
+        self.decide_in(&self.session_of(bot)?, call_id, decision).await
+    }
+
+    pub(crate) async fn decide_in(&self, session: &str, call_id: &str, decision: Decision) -> Result<(), ApiError> {
         let decision = match decision {
             Decision::Approve => "approve",
             Decision::Deny => "deny",
         };
-        self.call(reqwest::Method::POST, url.path(), Some(json!({ "decision": decision }))).await.map(drop)
+        let path = path_of(&["sessions", session, "approvals", call_id]);
+        self.call(reqwest::Method::POST, &path, Some(json!({ "decision": decision }))).await.map(drop)
     }
 }
 
-fn understood<T: DeserializeOwned>(answer: Value) -> Result<T, ApiError> {
+/// Escapes each part, so that an id cannot name another route.
+pub(crate) fn path_of(parts: &[&str]) -> String {
+    let mut url = url::Url::parse("http://127.0.0.1/v1").expect("the address is fixed");
+    url.path_segments_mut().expect("an http address has a path").extend(parts);
+    url.path().to_owned()
+}
+
+fn key_path(provider: &str) -> String {
+    path_of(&["providers", provider, "key"])
+}
+
+pub(crate) fn understood<T: DeserializeOwned>(answer: Value) -> Result<T, ApiError> {
     serde_json::from_value(answer)
         .map_err(|error| ApiError::Refused(format!("agentd gave an answer that Orbit does not understand: {error}")))
 }

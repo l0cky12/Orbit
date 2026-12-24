@@ -67,8 +67,13 @@ impl Documents {
 struct Held {
     by_bot: BTreeMap<String, String>,
     forgotten: BTreeSet<String>,
+    #[serde(default)]
+    bot_by_routine: BTreeMap<String, String>,
+    #[serde(default)]
+    forgotten_routines: BTreeSet<String>,
 }
 
+/// What agentd keeps for each Bot, because agentd does not know Bots.
 pub struct Sessions {
     path: PathBuf,
     held: Mutex<Held>,
@@ -118,16 +123,44 @@ impl Sessions {
     }
 
     pub fn forget(&self, bot: &str) -> io::Result<()> {
-        self.update(|held| held.forgotten.extend(held.by_bot.remove(bot)))
+        self.update(|held| {
+            held.forgotten.extend(held.by_bot.remove(bot));
+            let routines = held.bot_by_routine.extract_if(.., |_, owner| owner == bot);
+            held.forgotten_routines.extend(routines.map(|(routine, _)| routine));
+        })
     }
 
     pub fn forget_all(&self) -> io::Result<()> {
-        self.update(|held| held.forgotten.extend(mem::take(&mut held.by_bot).into_values()))
+        self.update(|held| {
+            held.forgotten.extend(mem::take(&mut held.by_bot).into_values());
+            held.forgotten_routines.extend(mem::take(&mut held.bot_by_routine).into_keys());
+        })
     }
 
     pub fn stopped(&self, session: &str) -> io::Result<()> {
         self.update(|held| {
             held.forgotten.remove(session);
+        })
+    }
+
+    pub fn bot_of(&self, routine: &str) -> Option<String> {
+        self.held.lock().unwrap().bot_by_routine.get(routine).cloned()
+    }
+
+    pub fn forgotten_routines(&self) -> BTreeSet<String> {
+        self.held.lock().unwrap().forgotten_routines.clone()
+    }
+
+    pub fn set_routine(&self, routine: &str, bot: &str) -> io::Result<()> {
+        self.update(|held| {
+            held.bot_by_routine.insert(routine.to_owned(), bot.to_owned());
+        })
+    }
+
+    pub fn routine_deleted(&self, routine: &str) -> io::Result<()> {
+        self.update(|held| {
+            held.bot_by_routine.remove(routine);
+            held.forgotten_routines.remove(routine);
         })
     }
 }
@@ -174,6 +207,36 @@ mod tests {
         assert_eq!(sessions.get("pip"), None);
         assert_eq!(sessions.get("marlow").as_deref(), Some("s2"));
         assert_eq!(sessions.forgotten(), BTreeSet::from(["s1".to_owned()]));
+    }
+
+    #[test]
+    fn the_bot_of_a_routine_survives_a_reopen() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("sessions.json");
+        let sessions = Sessions::open(path.clone()).unwrap();
+        for (routine, bot) in [("r1", "pip"), ("r2", "marlow"), ("r3", "pip"), ("r4", "marlow")] {
+            sessions.set_routine(routine, bot).unwrap();
+        }
+        sessions.forget("pip").unwrap();
+        sessions.routine_deleted("r3").unwrap();
+        sessions.routine_deleted("r4").unwrap();
+
+        let sessions = Sessions::open(path).unwrap();
+        assert_eq!(["r1", "r2", "r3", "r4"].map(|routine| sessions.bot_of(routine)), [None, Some("marlow".to_owned()), None, None]);
+        assert_eq!(sessions.forgotten_routines(), BTreeSet::from(["r1".to_owned()]));
+        sessions.forget_all().unwrap();
+        assert_eq!(sessions.bot_of("r2"), None);
+        assert_eq!(sessions.forgotten_routines(), BTreeSet::from(["r1".to_owned(), "r2".to_owned()]));
+    }
+
+    #[test]
+    fn sessions_from_before_routines_still_open() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("sessions.json");
+        fs::write(&path, r#"{ "byBot": { "pip": "s1" }, "forgotten": ["s0"] }"#).unwrap();
+        let sessions = Sessions::open(path).unwrap();
+        assert_eq!(sessions.get("pip").as_deref(), Some("s1"));
+        assert_eq!(sessions.forgotten_routines(), BTreeSet::new());
     }
 
     #[test]
