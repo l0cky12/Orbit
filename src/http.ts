@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -17,6 +17,9 @@ import type { Routines } from './routines/routines.js';
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
 const HEARTBEAT_MS = 15_000;
+const IDENTITY_REQUEST = /^\/identity\?nonce=([0-9a-f]{64})$/;
+/* A client sends its token on the connection that passed the identity check. Work that blocks the daemon for the 5 s default would close that connection first. */
+const KEEP_ALIVE_MS = 60_000;
 
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
@@ -319,6 +322,13 @@ function hasToken(incoming: IncomingMessage, token: string): boolean {
   return given.length === wanted.length && timingSafeEqual(given, wanted);
 }
 
+/* The protocol is in src/client.ts. The port must come from the socket: a program on another port chooses the Host header it passes on. */
+function identityProof(incoming: IncomingMessage, token: string): string | null {
+  const nonce = incoming.method === 'GET' ? IDENTITY_REQUEST.exec(incoming.url ?? '')?.[1] : undefined;
+  if (nonce === undefined) return null;
+  return createHmac('sha256', token).update(`${nonce}:${incoming.socket.localPort}`).digest('hex');
+}
+
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
@@ -346,6 +356,12 @@ export function createApi(deps: ApiDeps): Server {
   const table = routes(deps);
 
   async function handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
+    const proof = identityProof(incoming, deps.token);
+    if (proof !== null) {
+      response.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+      response.end(proof);
+      return;
+    }
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors, url.searchParams, response);
     if (!isLocal(incoming) || !hasToken(incoming, deps.token)) throw new HttpError(401, 'send the token from the daemon home as a Bearer token');
@@ -365,7 +381,7 @@ export function createApi(deps: ApiDeps): Server {
     throw new HttpError(404, 'there is no such endpoint');
   }
 
-  return createServer((incoming, response) => {
+  const server = createServer((incoming, response) => {
     handle(incoming, response).catch((error: unknown) => {
       const known = toHttpError(error);
       if (!known) deps.logger.error('request failed', { method: incoming.method, path: incoming.url, error: errorMessage(error) });
@@ -373,6 +389,8 @@ export function createApi(deps: ApiDeps): Server {
       else send(response, { status: known?.status ?? 500, body: { error: known?.message ?? 'internal error' } });
     });
   });
+  server.keepAliveTimeout = KEEP_ALIVE_MS;
+  return server;
 }
 
 function send(response: ServerResponse, { status, body }: Reply): void {
