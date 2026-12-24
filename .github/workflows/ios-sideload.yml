@@ -116,7 +116,7 @@ jobs:
           ARCHS=arm64
       - name: Install Maestro
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
           echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
@@ -127,6 +127,15 @@ jobs:
           xcrun simctl install "$device" ios/build/Build/Products/Release-iphonesimulator/Orbit.app
           sudo ifconfig lo0 alias 100.100.100.100
           xcrun simctl launch "$device" dev.l0cky12.orbit
+      - name: Wait until the new simulator stops using the whole machine
+        run: |
+          for _ in $(seq 60); do
+            load=$(sysctl -n vm.loadavg | awk '{ print int($2) }')
+            echo "load $load"
+            [ "$load" -lt 12 ] && break
+            sleep 10
+          done
+          ps -Aro pcpu,comm | head -15
       - run: e2e/run.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

@@ -4,10 +4,21 @@ appId: dev.l0cky12.orbit
     clearState: true
     clearKeychain: true
 - extendedWaitUntil: { visible: 'Connect to Orbit', timeout: 60000 }
-- tapOn: { id: address }
-- inputText: ${ADDRESS}
-- tapOn: { id: token }
-- inputText: ${TOKEN}
+# The simulator can drop a key press when the machine is busy.
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: address }
+      - eraseText
+      - inputText: ${ADDRESS}
+      - assertVisible: { id: address, text: '${ADDRESS}' }
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: token }
+      - eraseText: 64
+      - inputText: ${TOKEN}
+      - assertVisible: { id: token, text: '•{64}' }
 - extendedWaitUntil: { visible: 'Orbit answered in.*', timeout: 30000 }
 - takeScreenshot: 1-connected
 - pressKey: Enter

@@ -10,6 +10,7 @@ mkdir -p ../e2e-output
 finish() {
 	if [ $? -ne 0 ]; then
 		uptime
+		ps -Aro pcpu,comm | head -15 || true
 		xcrun simctl io booted screenshot ../e2e-output/at-failure.png || true
 		cp ~/Library/Logs/DiagnosticReports/Orbit* ../e2e-output/ 2>/dev/null || true
 	fi
