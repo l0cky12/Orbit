@@ -133,6 +133,24 @@ describe.concurrent('link previews', () => {
     expect((await new LinkPreviews({ ...onlyTheTestServer, maxBytes: 65_536 }).preview(`${url}/`)).preview?.title).toBe('Early');
   });
 
+  it('reads a hostile page of nearly the size limit without stalling', async ({ expect }) => {
+    const size = 900_000;
+    const pages: Record<string, string> = {
+      '/metas': `<html><head>${'<meta a'.repeat(size / 7)}`,
+      '/brackets': `<head><meta property="og:title" content="${'<'.repeat(size)}">`,
+      '/titles': `<head>${'<title>'.repeat(size / 7)}`,
+      '/charsets': `<head>${'<meta charset'.repeat(size / 13)}`,
+      '/attribute': `<head><meta ${'a'.repeat(size)}>`,
+    };
+    const { url } = await serve(Object.fromEntries(Object.entries(pages).map(([path, body]) => [path, html(body, { 'content-type': 'text/html' })])));
+    const previews = new LinkPreviews(onlyTheTestServer);
+    for (const path of Object.keys(pages)) {
+      const started = performance.now();
+      await previews.preview(`${url}${path}`);
+      expect(performance.now() - started, path).toBeLessThan(2_000);
+    }
+  });
+
   it('gives up on a server that does not answer in time', async ({ expect }) => {
     const { url } = await serve({
       '/silent': () => {},

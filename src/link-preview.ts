@@ -125,7 +125,7 @@ async function readHead(response: IncomingMessage, maxBytes: number): Promise<Bu
 }
 
 function decode(body: Buffer, contentType: string): string {
-  const declared = /charset=["']?([\w-]+)/i.exec(contentType)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(body.toString('latin1'))?.[1];
+  const declared = /charset=["']?([\w-]+)/i.exec(contentType)?.[1] ?? /<meta[^<>]+charset=["']?([\w-]+)/i.exec(body.toString('latin1', 0, 1_024))?.[1];
   try {
     return new TextDecoder(declared ?? 'utf-8').decode(body);
   } catch {
@@ -176,26 +176,49 @@ function decodeEntities(text: string): string {
 const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
 
 function plain(text: string | undefined, max: number): string {
-  const clean = decodeEntities((text ?? '').replace(/<[^>]*>/g, ' ')).replace(INVISIBLE, ' ').replace(/\s+/g, ' ').trim();
+  const clean = decodeEntities((text ?? '').replace(/<[^<>]*>/g, ' ')).replace(INVISIBLE, ' ').replace(/\s+/g, ' ').trim();
   return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
 }
 
 function attributes(tag: string): Record<string, string> {
   const found: Record<string, string> = {};
-  for (const [, name = '', ...values] of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
+  for (const [, name = '', ...values] of tag.matchAll(/(?<![\w:-])([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
     found[name.toLowerCase()] ??= values.find((value) => value !== undefined) ?? '';
   }
   return found;
 }
 
+function* metaTags(html: string): Generator<string> {
+  const opening = /<meta\b/gi;
+  for (let found = opening.exec(html); found; found = opening.exec(html)) {
+    let quote = '';
+    let at = found.index + found[0].length;
+    for (; at < html.length && (quote || html[at] !== '>'); at++) {
+      if (html[at] === quote) quote = '';
+      else if (!quote && (html[at] === '"' || html[at] === "'")) quote = html[at] ?? '';
+    }
+    if (at >= html.length) return;
+    yield html.slice(found.index, at + 1);
+    opening.lastIndex = at + 1;
+  }
+}
+
+function titleOf(html: string): string | undefined {
+  const opened = /<title\b[^<>]*>/i.exec(html);
+  if (!opened) return undefined;
+  const rest = html.slice(opened.index + opened[0].length);
+  const end = rest.search(/<\/title\s*>/i);
+  return end < 0 ? undefined : rest.slice(0, end);
+}
+
 function readMetadata(html: string): { title: string; description: string } {
   const meta = new Map<string, string>();
-  for (const [tag] of html.matchAll(/<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi)) {
+  for (const tag of metaTags(html)) {
     const { property, name, content } = attributes(tag);
     const key = (property ?? name ?? '').toLowerCase();
     if (key && content !== undefined && !meta.has(key)) meta.set(key, content);
   }
-  const title = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html)?.[1];
+  const title = titleOf(html);
   const first = (max: number, ...candidates: (string | undefined)[]) => candidates.map((text) => plain(text, max)).find(Boolean) ?? '';
   return {
     title: first(MAX_TITLE, meta.get('og:title'), meta.get('twitter:title'), title),

@@ -13,12 +13,11 @@ export interface PreviewAnswer {
   readonly reason?: string;
 }
 
-export const MAX_CARDS = 3;
+const MAX_CARDS = 3;
 
 export const BARE_URL = /https?:\/\/[^\s<>"'`()[\]{}\uE000]+/g;
 export const LINKED_URL = /\[([^[\]]+)\]\((https?:[^)\s]{1,4000})\)/g;
 
-/** Punctuation that ends a sentence is not part of the address before it. */
 export const trimUrl = (url: string): string => url.replace(/[.,;:!?*~_]+$/, "");
 
 export function domainOf(url: string): string | null {
@@ -48,13 +47,17 @@ export function citedUrls(md: string): string[] {
   return [...found.values()];
 }
 
+const urlsIn = (text: string): string[] => [...text.matchAll(BARE_URL)].flatMap(([url]) => urlKey(trimUrl(url)) ?? []);
+
 export function vouchedUrls(items: readonly Item[]): ReadonlySet<string> {
-  const texts = items.flatMap((item) => {
-    if (item.kind === "text") return item.from === "user" ? [item.md] : [];
-    if (item.kind === "tool") return item.steps.flatMap(({ label, detail }) => [label, detail ?? ""]);
-    return [];
-  });
-  return new Set(texts.flatMap((text) => [...text.matchAll(BARE_URL)].flatMap(([url]) => urlKey(trimUrl(url)) ?? [])));
+  return new Set(
+    items.flatMap((item) => {
+      if (item.kind === "text") return item.from === "user" ? urlsIn(item.md) : [];
+      if (item.kind !== "tool") return [];
+      const asked = new Set(urlsIn(item.title));
+      return item.steps.flatMap(({ label, detail, done }) => (done ? urlsIn(`${label}\n${detail ?? ""}`) : [])).filter((url) => !asked.has(url));
+    }),
+  );
 }
 
 export const previewable = (md: string, vouched: ReadonlySet<string>): string[] =>

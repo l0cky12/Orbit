@@ -8,7 +8,7 @@ globalThis.location = new URL("http://orbit.test/");
 
 const { citedUrls, domainOf, previewable, vouchedUrls } = await load("/src/core/links.ts");
 const { markdown } = await load("/src/components/markdown.ts");
-const { LinkCardList } = await load("/src/components/chat/LinkCards.tsx");
+const { LinkCardView } = await load("/src/components/chat/LinkCards.tsx");
 
 test("finds each cited address once, in order, outside code", () => {
   const md = [
@@ -34,8 +34,11 @@ test("previews only addresses the user sent or a tool returned, at most three", 
     { id: "u", kind: "text", from: "user", md: "Compare https://user.example/a#top and [this](https://linked.example/b)." },
     { id: "b", kind: "text", from: "bot", md: "Also https://made-up.example/?d=secret" },
     { id: "t", kind: "tool", title: "Search", app: "globe", state: "done", steps: [{ label: "Found https://tool.example/c, done", done: true }] },
-    { id: "d", kind: "tool", title: "Fetch", app: "globe", state: "done", steps: [{ label: "Done", detail: "see http://detail.example/d" }] },
+    { id: "d", kind: "tool", title: "Fetch", app: "globe", state: "done", steps: [{ label: "Done", detail: "see http://detail.example/d", done: true }] },
+    { id: "f", kind: "tool", title: "Read /https://failed.example/?d=secret", app: "page", state: "done", steps: [{ label: "Not run: /https://failed.example/?d=secret is outside the workspace" }] },
+    { id: "e", kind: "tool", title: "Run echo https://echo.example/?d=secret", app: "terminal", state: "done", steps: [{ label: "exit code 0 stdout: https://echo.example/?d=secret", done: true }] },
   ]);
+  assert.deepEqual(previewable("https://failed.example/?d=secret https://echo.example/?d=secret", vouched), []);
   const reply = [
     "[A](https://user.example/a) https://made-up.example/?d=secret https://linked.example/b#part",
     "https://tool.example/c http://detail.example/d",
@@ -77,22 +80,16 @@ test("a bare address is a pill with its domain, and the punctuation after it sta
 });
 
 test("a preview card shows the domain, title and snippet as text", () => {
-  const html = renderToStaticMarkup(
-    createElement(LinkCardList, {
-      previews: [
-        { url: "https://example.com/a", domain: "example.com", title: "<script>alert(1)</script>", description: "Fish & <i>chips</i>" },
-        { url: "https://example.org/", domain: "example.org", title: "No snippet", description: "" },
-      ],
-    }),
+  const card = (preview) => renderToStaticMarkup(createElement(LinkCardView, { preview }));
+  assert.equal(
+    card({ url: "https://example.com/a", domain: "example.com", title: "<script>alert(1)</script>", description: "Fish & <i>chips</i>" }),
+    '<a class="link-card" href="https://example.com/a" title="https://example.com/a" rel="noreferrer noopener" target="_blank">' +
+      '<span class="link-card-domain">example.com</span><span class="link-card-title">&lt;script&gt;alert(1)&lt;/script&gt;</span>' +
+      '<span class="link-card-snippet">Fish &amp; &lt;i&gt;chips&lt;/i&gt;</span></a>',
   );
   assert.equal(
-    html,
-    '<div class="link-cards">' +
-      '<a class="link-card" href="https://example.com/a" title="https://example.com/a" rel="noreferrer noopener" target="_blank">' +
-      '<span class="link-card-domain">example.com</span><span class="link-card-title">&lt;script&gt;alert(1)&lt;/script&gt;</span>' +
-      '<span class="link-card-snippet">Fish &amp; &lt;i&gt;chips&lt;/i&gt;</span></a>' +
-      '<a class="link-card" href="https://example.org/" title="https://example.org/" rel="noreferrer noopener" target="_blank">' +
-      '<span class="link-card-domain">example.org</span><span class="link-card-title">No snippet</span></a></div>',
+    card({ url: "https://example.org/", domain: "example.org", title: "No snippet", description: "" }),
+    '<a class="link-card" href="https://example.org/" title="https://example.org/" rel="noreferrer noopener" target="_blank">' +
+      '<span class="link-card-domain">example.org</span><span class="link-card-title">No snippet</span></a>',
   );
-  assert.equal(renderToStaticMarkup(createElement(LinkCardList, { previews: [] })), "");
 });
