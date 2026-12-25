@@ -274,6 +274,35 @@ With `ORBIT_SCREEN_CAPTURE=mock`, the shell uses a fixed picture and leaves the 
 
 The microphone button uses the speech recognition of the web view. WebKitGTK has none, so the desktop app asks the user to type.
 
+### Local voice-to-text
+
+With **Local AI** chosen in Settings, Voice, the composer dictates with a speech model on the same computer.
+The shell does the work in `src-tauri/src/voice.rs`, because WebKitGTK has no speech recognition and the page may not connect to a server.
+
+1. `start_dictation` starts a recorder that is already installed: `parec`, then `pw-record`, then `arecord`. The sound is 16 kHz mono and stays in memory.
+2. `finish_dictation` stops the recorder and gives the sound to the runtime of the chosen model.
+3. The page puts the text in the draft. `cancel_dictation` stops the recorder or the transcription at any point.
+
+| Runtime | Models | How the shell reaches it |
+| --- | --- | --- |
+| sherpa-onnx | Moonshine, Parakeet, Canary, SenseVoice, Distil-Whisper | Starts `sherpa-onnx-offline` on the CPU |
+| whisper.cpp | Whisper, and any ggml file | Starts `whisper-cli`, which uses the GPU when it is built for one |
+| Speech server | Faster-Whisper, the MLX and Core ML models, the large speech models, and any OpenAI-compatible server | Posts to an address on this computer |
+
+`app/src/core/voice/catalog.ts` lists the models with their needs, and `recommend.ts` picks from it.
+`detect_hardware` reads `/proc` and `/sys`, and asks `nvidia-smi` when it is installed. The answer stays on the computer.
+The page lists every GPU, but only the cards that the acceleration can use count for a model. A model on more than one card is split in equal parts, so each card must hold its part.
+The best fit is the most accurate model that is fast on this hardware and knows the language of the user. A model on the CPU may use half of the memory.
+The speed and memory numbers are estimates. The page can also show what suits a phone, a laptop, a Mac, or a server, but the iPhone app has no dictation yet.
+
+`whisper-cli` gives no text when it reads from a pipe, and `sherpa-onnx-offline` takes only file names. The shell therefore passes the sound as a temporary file without a name, which is gone when the program ends.
+Small models lose their way in long recordings, so sherpa-onnx gets a recording in pieces of up to 28 seconds, cut at the pauses.
+A speech server must be on this computer. The shell refuses any other address, so the sound cannot leave the machine.
+The page can name another program and another model file. The shell starts that program without a command line shell, and always with the same options.
+The microphone also closes when the page reloads, when the main window goes to the tray, and after a time limit.
+Orbit does not install a runtime or download a model. The Voice page shows each missing step with a command to copy. The commands need no `sudo`. They check the SHA-256 of the sherpa-onnx program and of every sherpa-onnx and ggml model, and they build whisper.cpp from a fixed release. The model files come from a fixed commit on Hugging Face, because the files of a GitHub release can be replaced.
+Quick Chat has no permission for these commands.
+
 ### Quick Chat layouts
 
 Quick Chat has four layouts with matching tray menus: palette, side panel, corner card, and bottom strip.
@@ -366,7 +395,7 @@ There is no unrestricted computer access at any level.
 
 ### Point and Chat, and voice
 
-Point and Chat uses the screenshot portal, and voice input uses PipeWire.
+Point and Chat uses the screenshot portal, and local voice-to-text uses a recorder for PulseAudio, PipeWire, or ALSA.
 
 ### Packaging
 

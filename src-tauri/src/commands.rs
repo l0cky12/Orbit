@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -13,6 +16,7 @@ use crate::{
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
+    hardware::{self, Hardware},
     hyprland::Report,
     library::{FilePreview, LibraryFiles, downloads_folder},
     memories::{Memory, NewMemory},
@@ -22,8 +26,10 @@ use crate::{
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
     search::Found,
+    search_path,
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
+    voice::{self, Engine},
     windows::QUICK_CHAT,
 };
 
@@ -35,6 +41,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         add_memory,
         ask_about_screen,
         cancel_connector_login,
+        cancel_dictation,
         cancel_install,
         cancel_login,
         capture_again,
@@ -54,9 +61,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_routine,
         delete_skill,
         desktop_status,
+        detect_hardware,
         dismiss_point_and_chat,
         export_approvals,
         finish_connector_login,
+        finish_dictation,
         follow,
         follow_routines,
         follow_run,
@@ -91,6 +100,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         show_point_and_chat,
         show_quick_chat,
         start_connector_login,
+        start_dictation,
         start_install,
         start_login,
         stop_run,
@@ -99,6 +109,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         sync_desktop,
         update_connector,
         update_routine,
+        voice_status,
     ]
 }
 
@@ -528,4 +539,29 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
 #[tauri::command]
 async fn set_open_at_login(shell: State<'_, Shell>, on: bool) -> Answer {
     Ok(shell.autostart.set(on)?)
+}
+
+#[tauri::command]
+async fn detect_hardware() -> Answer<Hardware> {
+    Ok(hardware::detect(Path::new("/"), &search_path()).await)
+}
+
+#[tauri::command]
+async fn voice_status(shell: State<'_, Shell>, engine: Engine) -> Answer<voice::Status> {
+    Ok(shell.voice.status(&engine).await)
+}
+
+#[tauri::command]
+async fn start_dictation(shell: State<'_, Shell>, id: u32, engine: Engine) -> Answer {
+    shell.voice.start(id, engine).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn finish_dictation(shell: State<'_, Shell>, id: u32) -> Answer<String> {
+    shell.voice.finish(id).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+fn cancel_dictation(shell: State<'_, Shell>, id: u32) {
+    shell.voice.cancel(id);
 }
