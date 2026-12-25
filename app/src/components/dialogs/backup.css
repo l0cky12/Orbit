@@ -1,0 +1,17 @@
+.dialog.dialog-backup { width: 600px; }
+.backup-page { max-height: calc(100vh - 100px); padding: 0 17px 20px; }
+.backup-page h3 { padding: 0 15px 7px; color: var(--text-soft); font-size: var(--label-size); line-height: var(--label-line); }
+.backup-page section + section { margin-top: 23.6px; }
+.backup-page .pill { flex: none; height: 32px; }
+.backup-page .setting-row b, .backup-note { overflow-wrap: anywhere; }
+.backup-page .select { max-width: 150px; }
+.backup-note { padding: 10px 14px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
+.setting-row + .backup-note, .import-preview, .backup-note + .setting-row { border-top: 1px solid var(--hairline); }
+.backup-note.is-trouble { color: var(--danger); }
+.import-preview .dialog-actions { justify-content: flex-end; margin: 0; padding: 10px 14px 14px; }
+.imported-transcript { max-height: calc(100vh - 150px); padding: 8px 22px 24px; }
+.imported-transcript:focus-visible { outline-offset: -2px; }
+@media (max-width: 560px) {
+  .backup-page .setting-row { flex-wrap: wrap; }
+  .backup-page .setting-row > span:not(.fact) { flex-basis: 100%; }
+}

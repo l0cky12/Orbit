@@ -43,7 +43,7 @@ const bot = object<Bot>(
 );
 
 const id = text;
-const item = byKind<Item>({
+export const item = byKind<Item>({
   time: object({ id, kind: oneOf(["time"]), label: text }, { at: number }),
   note: object({ id, kind: oneOf(["note"]), label: text }, {}),
   event: object({ id, kind: oneOf(["event"]), icon, lead: text }, { detail: text }),

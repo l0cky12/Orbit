@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -147,8 +147,14 @@ export async function spawnDaemon(home: Home, options: { entry?: string; env?: R
   return { child, api: ApiClient.fromHome(home.path), log, exited, kill };
 }
 
+export const startCli = (home: Home, args: string[], env: Record<string, string> = {}) =>
+  spawn(process.execPath, ['dist/cli.js', ...args], { cwd: root, env: { ...process.env, AGENTD_HOME: home.path, ...env } });
+
 export async function runCli(home: Home, ...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const child = spawn(process.execPath, ['dist/cli.js', ...args], { cwd: root, env: { ...process.env, AGENTD_HOME: home.path } });
+  return finished(startCli(home, args));
+}
+
+export async function finished(child: ChildProcessWithoutNullStreams): Promise<{ code: number; stdout: string; stderr: string }> {
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));

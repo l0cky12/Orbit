@@ -1,15 +1,23 @@
 import type { Bot } from "../../core/types";
-import { openDrawer, toggleDetails } from "../../ui/actions";
+import { toggleDetails, toggleSidebar } from "../../ui/actions";
 import { useLayout } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { openShare } from "../dialogs/share";
 import { Icon } from "../Icon";
 
 export function Head({ bot }: { bot: Bot }) {
-  const { detailsOpen } = useLayout();
+  const { detailsOpen, sidebarOpen } = useLayout();
   return (
     <header className="chat-head">
-      <button className="round menu-button" data-action="open-drawer" aria-label="Show Bots" onClick={openDrawer}>
+      <button
+        className="round menu-button"
+        id="menu-button"
+        data-action="open-drawer"
+        aria-label="Show Bots"
+        aria-expanded={sidebarOpen}
+        aria-controls="sidebar"
+        onClick={toggleSidebar}
+      >
         <Icon name="columns" size={18} />
       </button>
       <button

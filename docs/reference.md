@@ -190,6 +190,10 @@ A session that has already started gets a new catalog only after its next summar
 | `agentctl skill show <slug>` | Prints the name, the description, and the instructions of a skill. |
 | `agentctl skill save <slug> <file>` | Saves a `SKILL.md` file as a skill, or replaces the skill. Takes only the name, the description, and the instructions from the file. |
 | `agentctl skill remove <slug>` | Deletes a skill and its helper files. |
+| `agentctl doctor [--json]` | Checks Node, the daemon home, `config.json`, the daemon, the token file, bubblewrap, and the provider. Prints `PASS`, `WARN`, or `FAIL` for each check, with a fix. Exits with 1 when a check fails. Prints no secret. |
+| `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Orbit version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
+| `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the daemon log, with the same fields and the same hidden secrets as `agentd diagnostics`. Reads `--file`, else `agentd.log` in the daemon home, else the log of the Orbit app. With `--follow`, prints new entries until you press Ctrl+C. |
+| `agentctl completion <bash\|zsh\|fish>` | Prints a completion script for the commands and flags. For example, add `source <(agentctl completion bash)` to `~/.bashrc`, or run `agentctl completion fish > ~/.config/fish/completions/agentctl.fish`. |
 | `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. The default log is `agentd.log` in the daemon home. |
 
 A schedule is a cron expression with five fields, or six fields when the first one is seconds.

@@ -21,6 +21,8 @@ Most problems leave a line in the log of `agentd`. Where the log is depends on w
 | The systemd user service | `journalctl --user -u agentd` |
 | You, in a terminal | The output in that terminal |
 
+`agentctl logs` prints the log of `agentd` with secrets hidden, and `agentctl logs --follow` keeps printing new entries. `agentctl doctor` checks the setup and prints a fix for each problem.
+
 `agentd` removes the secrets that it knows from the log. Read the lines before you share them, because they can still contain private text, such as folder names.
 
 ## Bots cannot run commands on Ubuntu

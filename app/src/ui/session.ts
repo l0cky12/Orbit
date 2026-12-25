@@ -32,6 +32,8 @@ interface Saved {
 const shellStorage = isNative ? await openShellStorage(() => onTrouble("unsaved")) : null;
 
 export const uiStorage = () => shellStorage ?? localStorage;
+/** The desktop app writes to disk after `setItem` returns, so a write that must not get lost waits for this. */
+export const savedToDisk = async (key: string) => shellStorage?.settled(key) ?? true;
 
 const orbit = params.frozen
   ? nowhere
@@ -152,6 +154,7 @@ const isDetailsOpen = ({ details, drawer }: Pick<View, "details" | "drawer">, na
   narrow ? drawer === "details" : details;
 
 export const isNarrow = () => sizes.narrow.get();
+export const isRail = () => sizes.rail.get();
 export const detailsOpen = () => isDetailsOpen(view.get(), isNarrow());
 
 export function useLayout() {
@@ -161,12 +164,14 @@ export function useLayout() {
   const drawer = useView((v) => v.drawer);
   const compact = useView((v) => v.compact);
   const details = useView((v) => v.details);
+  const sidebarOpen = rail && drawer === "sidebar";
   return {
     narrow,
+    rail: rail && !single,
     single,
-    compact: !single && (compact || rail),
+    compact: !single && (rail ? !sidebarOpen : compact),
     detailsOpen: isDetailsOpen({ details, drawer }, narrow),
-    sidebarOpen: single && drawer === "sidebar",
+    sidebarOpen,
   };
 }
 

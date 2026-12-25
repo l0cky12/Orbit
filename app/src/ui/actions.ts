@@ -1,11 +1,12 @@
 import { flushSync } from "react-dom";
+import type { ExportFile } from "../core/export";
 import type { Look } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
 import { isWaiting } from "../core/routines";
 import { shell, troubleOf } from "../native/bridge";
 import { build } from "./build";
 import { toast } from "./overlay-state";
-import { core, currentBot, detailsOpen, isNarrow, itemsOf, view } from "./session";
+import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, view } from "./session";
 import { firstView, freshChat, type View } from "./state";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
@@ -67,8 +68,12 @@ export function toggleDetails() {
   if (isNarrow()) view.set({ drawer: detailsOpen() ? null : "details" });
   else view.set({ details: !view.get().details });
 }
-export const toggleCompact = () => view.set({ compact: !view.get().compact });
-export const openDrawer = () => view.set({ drawer: "sidebar" });
+export function toggleSidebar() {
+  const { compact, drawer } = view.get();
+  if (!isRail()) view.set({ compact: !compact });
+  else if (drawer === "sidebar") closePanes();
+  else view.set({ drawer: "sidebar" });
+}
 export const closePanes = () => view.set({ drawer: null });
 
 export function openFind(query?: string) {
@@ -107,6 +112,16 @@ export function endVoiceChat() {
   const bot = currentBot();
   view.set({ voiceChat: false });
   if (bot) core.endVoiceChat(bot.id);
+}
+
+export function saveFile({ name, type, text }: ExportFile) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  toast(`Downloading ${name}`);
 }
 
 const NO_CLIPBOARD = "The clipboard isn't available here";
