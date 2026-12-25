@@ -57,6 +57,7 @@
     "allow-save-library-file",
     "allow-save-provider-key",
     "allow-save-skill",
+    "allow-search-messages",
     "allow-send-message",
     "allow-set-open-at-login",
     "allow-set-tool-rule",

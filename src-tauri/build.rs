@@ -55,6 +55,7 @@ const COMMANDS: &[&str] = &[
     "save_library_file",
     "save_provider_key",
     "save_skill",
+    "search_messages",
     "send_message",
     "set_open_at_login",
     "set_tool_rule",

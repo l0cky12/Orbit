@@ -25,6 +25,7 @@ use crate::{
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
+    search::Found,
     search_path,
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
@@ -92,6 +93,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_library_file,
         save_provider_key,
         save_skill,
+        search_messages,
         send_message,
         set_open_at_login,
         set_tool_rule,
@@ -197,6 +199,11 @@ async fn add_memory(shell: State<'_, Shell>, memory: NewMemory) -> Answer<Memory
 #[tauri::command]
 async fn delete_memory(shell: State<'_, Shell>, memory_id: u64) -> Answer {
     shell.client.delete_memory(memory_id).await
+}
+
+#[tauri::command]
+async fn search_messages(shell: State<'_, Shell>, query: String, bot_ids: Vec<String>) -> Answer<Found> {
+    shell.client.search_messages(&query, &bot_ids).await
 }
 
 #[tauri::command]

@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js';
 import { factKey } from './facts.js';
 import { errorMessage } from './logger.js';
+import { indexMessages } from './search.js';
 
 export type Db = Database.Database;
 
@@ -103,6 +104,7 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
     describeMemories(db);
   },
   scopeMemories,
+  indexMessages,
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));

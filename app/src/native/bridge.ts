@@ -18,6 +18,12 @@ export const isNative = isTauri() && !isDemo;
 export const QUICK_LAYOUTS = ["palette", "panel", "card", "strip"] as const;
 export type QuickLayout = (typeof QUICK_LAYOUTS)[number];
 
+/** In `snippet`, every second part is a match. */
+export type FoundMessages = {
+  readonly hits: readonly { readonly botId: string; readonly seq: number; readonly snippet: readonly string[] }[];
+  readonly total: number;
+};
+
 export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
   | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
@@ -196,6 +202,8 @@ export const shell = {
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
   addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
+
+  searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
 
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),

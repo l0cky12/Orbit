@@ -14,6 +14,7 @@ pub mod policies;
 pub mod providers;
 mod quick_chat;
 pub mod routines;
+pub mod search;
 mod shortcut;
 pub mod skills;
 mod sse;

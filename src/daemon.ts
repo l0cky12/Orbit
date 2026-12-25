@@ -20,6 +20,7 @@ import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
 import { Providers } from './providers.js';
 import { Routines } from './routines/routines.js';
+import { MessageSearch } from './search.js';
 import { Secrets } from './secrets.js';
 import { fold } from './session.js';
 import { SkillStore } from './skills/skills.js';
@@ -102,7 +103,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, routines, memory, skills, library: new Library(workspace), connectors, tools, policy, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), connectors, tools, policy, token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);

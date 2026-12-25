@@ -139,14 +139,19 @@ check("a reaction survives a reload, and so does taking it back", async (t) => {
   await reload(t);
   equal(await has(t, ".reaction"), false, "reaction");
 });
-check("pinned, hidden and unread Bots survive a reload", async (t) => {
+check("pinned, archived and unread Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Pin");
-  await botMenu(t, "fern", "Hide from sidebar");
+  await botMenu(t, "fern", "Archive");
   await botMenu(t, "tally", "Mark as unread");
   await reload(t);
   await t.until(`document.querySelector('#pinned [data-bot="juno"]')`);
-  await t.gone('#sidebar [data-bot="fern"]');
+  equal(await has(t, '#roster [data-bot="fern"]'), false, "the archived Bot in the main list");
   await t.until(`document.querySelector('#sidebar [data-bot="tally"] .unread')`);
+  await t.click("#archived summary");
+  await botMenu(t, "fern", "Unarchive");
+  await t.until(`document.querySelector('#roster [data-bot="fern"]')`);
+  await reload(t);
+  equal([await has(t, '#roster [data-bot="fern"]'), await has(t, "#archived")], [true, false], "the Bot in the main list and an Archived list");
 });
 check("a new section and its Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Move to new section");
@@ -1861,6 +1866,113 @@ check("the skill picker says when skills load, cannot be read or are missing", a
     const row = document.querySelector('[data-skill="skill-39"]').getBoundingClientRect();
     return row.bottom <= document.querySelector(".skill-options").getBoundingClientRect().bottom;
   })()`), true, "the marked row in view");
+});
+
+function standInSearch() {
+  const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
+  const callbacks = new Map();
+  const at = "2026-07-01T09:00:00.000Z";
+  const events = Array.from({ length: 60 }, (_, i) => {
+    const seq = i + 1;
+    return { seq, at, kind: "assistant_message", content: [{ type: "text", text: seq === 7 ? "The **harbor** opens at six" : `Message ${seq}\n\nabout harbors` }] };
+  });
+  globalThis.finder = { asked: [], down: false, seqs: [7] };
+  globalThis.__TAURI_INTERNALS__.transformCallback = (run) => {
+    const id = transformCallback(run);
+    callbacks.set(id, run);
+    return id;
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "search_messages") {
+      finder.asked.push(args);
+      if (finder.down) throw { message: "agentd did not answer" };
+      const hits = finder.seqs.map((seq) => ({ botId: "juno", seq, snippet: ["The **", "harbor", "** opens at six"] }));
+      return { hits, total: hits.length };
+    }
+    if (command !== "follow" || args.botId !== "juno") return invoke(command, args);
+    const tell = callbacks.get(args.updates.id);
+    tell({ index: 0, message: { kind: "opening", lastSeq: 60 } });
+    finder.arrive = () => tell({ index: 1, message: { kind: "events", events } });
+    finder.write = (seq, text) => tell({ index: 2, message: { kind: "events", events: [{ ...events[0], seq, content: [{ type: "text", text }] }] } });
+  };
+}
+const messageRows = `[...document.querySelectorAll(".palette-row")].filter((row) => row.innerText.includes("arbor")).map((row) => row.innerText)`;
+const FOUND_ROW = ["The harbor opens at six\nJuno"];
+const junoIsOpen = `document.querySelector('#sidebar [data-bot="juno"]').getAttribute("aria-current") === "true"`;
+const jumpedInView = (id = "t7") => `(() => {
+  const box = document.querySelector('.msg[data-id="${id}"][data-jumped]')?.getBoundingClientRect();
+  return Boolean(box) && box.top > 0 && box.bottom < innerHeight;
+})()`;
+
+check("the desktop palette shows what agentd found and opens the conversation at that message", async (t) => {
+  await openDesktop(t, standInSearch);
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  equal(await t.evaluate("finder.asked.at(-1).query"), "harbor", "the query");
+  await t.key("Enter");
+  await t.until(junoIsOpen);
+  equal(await has(t, '.msg[data-id="t7"]'), false, "the message before its conversation arrives");
+  await t.evaluate("finder.arrive()");
+  await t.until(jumpedInView());
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.gone('.msg[data-id="t7"]');
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  await t.key("Enter");
+  await t.until(jumpedInView());
+});
+
+check("a message that agentd finds before the window has it is opened when it arrives", async (t) => {
+  await openDesktop(t, standInSearch);
+  await t.evaluate("finder.arrive(); finder.seqs = [61]");
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  await t.key("Enter");
+  await t.until(junoIsOpen);
+  await t.see(".chat", "Message 60");
+  await t.evaluate(`finder.write(61, "The **harbor** opens at six")`);
+  await t.until(jumpedInView("t61"));
+});
+
+check("the desktop palette marks the best message when agentd answers", async (t) => {
+  await openDesktop(t, standInSearch);
+  await t.evaluate("finder.arrive(); finder.seqs = [7, 1]");
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 2`);
+  equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "0", "the marked row");
+  await t.key("ArrowDown");
+  equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "1", "the marked row after an arrow key");
+});
+
+check("the conversation opened from a search result is open after a reload", async (t) => {
+  await openPalette(t, "night train to the coast");
+  await t.key("Enter");
+  await t.gone("dialog[open]");
+  await t.until(junoIsOpen);
+  await reload(t);
+  await t.until(junoIsOpen);
+});
+
+check("the desktop palette searches the loaded conversations while agentd does not answer", async (t) => {
+  await openDesktop(t, standInSearch);
+  await t.evaluate("finder.arrive(); finder.down = true");
+  await openPalette(t, "arbor");
+  await t.until("finder.asked.length > 0");
+  await t.see(".palette-list", "Messages · first 20 of 60");
+  await t.until(`${messageRows}.length === 20`);
+});
+
+check("the desktop palette drops an old answer when agentd stops answering", async (t) => {
+  await openDesktop(t, standInSearch);
+  await t.evaluate("finder.arrive()");
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  await t.evaluate("finder.down = true; finder.asked.length = 0");
+  await t.type("s");
+  await t.key("Backspace");
+  equal(await t.evaluate(`${messageRows}.length`), 20, "messages before agentd is asked again");
+  await t.until("finder.asked.length > 0");
+  await t.see(".palette-list", "Messages · first 20 of 60");
 });
 
 const slashMarks = (t, slug) => t.until(`(() => {
@@ -3602,6 +3714,8 @@ for (const [name, size] of Object.entries({ "a wide window": {}, "a small window
     await botMenu(t, "fern", "Move to new section");
     await fill(t, "name", "A section with a very long name indeed");
     await submit(t);
+    await botMenu(t, "juno", "Archive");
+    await t.click("#archived summary");
     for (let step = 0; step < 2; step++) {
       await t.until(`${sidebarMotion} === 0`);
       equal(await t.evaluate(sidebarFaults), [], `faults at ${await t.evaluate(`document.getElementById("sidebar").offsetWidth`)} wide`);
