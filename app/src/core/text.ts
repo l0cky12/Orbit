@@ -1,7 +1,5 @@
 import type { ApprovalItem, Item, TimeItem } from "./types";
 
-export const OFFLINE_ID = "offline";
-
 export function plainText(item: Item): string {
   switch (item.kind) {
     case "text":

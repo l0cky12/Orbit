@@ -1,4 +1,5 @@
-import { approvalOutcome, OFFLINE_ID } from "./text";
+import { gapIn } from "./activity";
+import { approvalOutcome } from "./text";
 import type { ApprovalItem, DraftItem, Item, QuestionItem, Sender, Step, TimeItem, ToolItem, World } from "./types";
 
 const MAX_NAME = 60;
@@ -134,7 +135,7 @@ export interface ExportFile {
 
 export function loadedItems({ conversations }: World, botId: string): readonly Item[] | null {
   const conversation = conversations[botId];
-  if (conversation?.phase !== "ready" || conversation.items[0]?.id === OFFLINE_ID) return null;
+  if (conversation?.phase !== "ready" || gapIn(conversation) !== null) return null;
   return conversation.items;
 }
 
