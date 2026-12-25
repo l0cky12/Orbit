@@ -1,6 +1,6 @@
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { AgentEvent } from '../src/api/schema';
-import { actionsOf, canSend, sendAgain } from '../src/chat/message-actions';
+import { actionsOf, canSend, resendTextOf } from '../src/chat/message-actions';
 import type { ChatState } from '../src/state/chat';
 import { addEvents, emptyTranscript } from '../src/state/transcript';
 
@@ -17,17 +17,30 @@ function shown(bodies: Record<string, unknown>[], rest: Partial<Pick<ChatState, 
 }
 type Shown = ReturnType<typeof shown>;
 
-const idOf = ({ transcript }: Shown, words: string) => transcript.entries.find((entry) => (entry.kind === 'call' ? entry.title : entry.text) === words)?.id ?? 'missing';
+function idOf({ transcript }: Shown, words: string): string {
+  const entry = transcript.entries.find((other) => (other.kind === 'call' ? other.title : other.text) === words);
+  if (!entry) throw new Error(`No entry says ${JSON.stringify(words)}`);
+  return entry.id;
+}
 const labels = (state: Shown, words: string) => actionsOf(state, idOf(state, words)).map(({ label }) => label);
 const resend = (state: Shown, words: string) => actionsOf(state, idOf(state, words)).find(({ kind }) => kind === 'send');
 
-test('a message copies as plain text, or as Markdown with its quote', () => {
+test('a message copies as plain text without the line it quotes, or as Markdown with it', () => {
   const source = '> the plan\n\nMake it **short**';
   const state = shown([asked(source), ended]);
   expect(actionsOf(state, idOf(state, source)).slice(0, 2)).toEqual([
-    { kind: 'copy', label: 'Copy', text: 'the plan\n\nMake it short', done: 'Copied message' },
+    { kind: 'copy', label: 'Copy', text: 'Make it short', done: 'Copied message' },
     { kind: 'copy', label: 'Copy as Markdown', text: source, done: 'Copied as Markdown' },
   ]);
+});
+
+test.each([
+  ['a quote with nothing after it', [asked('> only this')], '> only this', 'only this'],
+  ['a quote of two lines', [asked('> one\n> two\n\nyes')], '> one\n> two\n\nyes', 'one\ntwo\n\nyes'],
+  ['a quote in a reply', [asked('go'), replied('> one\n\ntwo')], '> one\n\ntwo', 'one\n\ntwo'],
+])('%s is part of the message, so Copy keeps it', (_, bodies, words, copied) => {
+  const state = shown([...bodies, ended]);
+  expect(actionsOf(state, idOf(state, words))[0]).toMatchObject({ label: 'Copy', text: copied });
 });
 
 test('every user message can be sent again, and only the last reply can be asked for again', () => {
@@ -64,16 +77,9 @@ test.each([
 });
 
 test('the pick is checked against the chat as it is now, not as it was when the menu opened', () => {
-  const chat = (state: Shown) => ({ store: { get: () => state }, send: vi.fn(async () => {}) });
-  const idle = chat(shown([asked('go'), replied('Hi.'), ended]));
-  const reply = idOf(idle.store.get(), 'Hi.');
-  expect(sendAgain(idle, reply)).toBe(true);
-  expect(idle.send).toHaveBeenCalledExactlyOnceWith('go');
-
-  const busy = chat(shown([asked('go'), replied('Hi.'), ended, asked('more')]));
-  expect(sendAgain(busy, reply)).toBe(false);
-  const newer = chat(shown([asked('go'), replied('Hi.'), ended, asked('more'), replied('Yes.'), ended]));
-  expect(sendAgain(newer, reply)).toBe(false);
-  expect(busy.send).not.toHaveBeenCalled();
-  expect(newer.send).not.toHaveBeenCalled();
+  const idle = shown([asked('go'), replied('Hi.'), ended]);
+  const reply = idOf(idle, 'Hi.');
+  expect(resendTextOf(idle, reply)).toBe('go');
+  expect(resendTextOf(shown([asked('go'), replied('Hi.'), ended, asked('more')]), reply)).toBeNull();
+  expect(resendTextOf(shown([asked('go'), replied('Hi.'), ended, asked('more'), replied('Yes.'), ended]), reply)).toBeNull();
 });

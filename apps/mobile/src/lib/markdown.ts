@@ -65,7 +65,6 @@ export function parseMarkdown(source: string): Block[] {
   return blocks;
 }
 
-/** The words as the app shows them, without the Markdown marks. */
 export function plainTextOf(source: string): string {
   let text = '';
   let before: Block['kind'] | null = null;

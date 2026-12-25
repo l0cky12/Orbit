@@ -1,39 +1,42 @@
 import { plainTextOf } from '../lib/markdown';
-import type { Chat, ChatState } from '../state/chat';
+import type { ChatState } from '../state/chat';
 import { statusOf, type Entry } from '../state/transcript';
+
+type Resend = { label: 'Send again' | 'Ask again'; text: string };
 
 export type MessageAction =
   | { kind: 'copy'; label: 'Copy' | 'Copy as Markdown'; text: string; done: string }
-  | { kind: 'send'; label: 'Send again' | 'Ask again'; text: string; isDisabled: boolean };
+  | ({ kind: 'send'; isDisabled: boolean } & Resend);
 
 type Shown = Pick<ChatState, 'phase' | 'outgoing' | 'transcript'>;
 
 export const canSend = ({ phase, outgoing, transcript }: Shown): boolean => statusOf(transcript) === null && outgoing === null && (phase === 'new' || phase === 'ready');
 
-function resendOf(entries: readonly Entry[], at: number) {
-  const isReply = entries[at]?.kind === 'assistant';
-  if (isReply && entries.slice(at + 1).some(({ kind }) => kind === 'assistant')) return null;
-  const message = entries.slice(0, at + 1).filter((entry) => entry.kind === 'user').at(-1);
-  return message?.text.trim() ? { label: isReply ? ('Ask again' as const) : ('Send again' as const), text: message.text } : null;
+function resendOf(entries: readonly Entry[], at: number): Resend | null {
+  const entry = entries[at];
+  if (entry?.kind === 'user') return entry.text.trim() ? { label: 'Send again', text: entry.text } : null;
+  if (entry?.kind !== 'assistant' || entries.slice(at + 1).some(({ kind }) => kind === 'assistant')) return null;
+  const question = entries.slice(0, at).filter((other) => other.kind === 'user').at(-1);
+  return question?.text.trim() ? { label: 'Ask again', text: question.text } : null;
 }
+
+const REPLY_QUOTE = /^> .+\n\n(?=[\s\S])/;
 
 export function actionsOf(state: Shown, entryId: string): readonly MessageAction[] {
   const { entries } = state.transcript;
   const at = entries.findIndex(({ id }) => id === entryId);
   const entry = entries[at];
   if (entry?.kind !== 'user' && entry?.kind !== 'assistant') return [];
+  const words = entry.kind === 'user' ? entry.text.replace(REPLY_QUOTE, '') : entry.text;
   const resend = resendOf(entries, at);
   return [
-    { kind: 'copy', label: 'Copy', text: plainTextOf(entry.text), done: 'Copied message' },
+    { kind: 'copy', label: 'Copy', text: plainTextOf(words), done: 'Copied message' },
     { kind: 'copy', label: 'Copy as Markdown', text: entry.text, done: 'Copied as Markdown' },
     ...(resend ? [{ kind: 'send' as const, ...resend, isDisabled: !canSend(state) }] : []),
   ];
 }
 
-/** Looks the message up again, because a turn can start or a newer reply can arrive while the menu is open. */
-export function sendAgain(chat: { store: { get(): Shown }; send: Chat['send'] }, entryId: string): boolean {
-  const action = actionsOf(chat.store.get(), entryId).find(({ kind }) => kind === 'send');
-  if (action?.kind !== 'send' || action.isDisabled) return false;
-  void chat.send(action.text);
-  return true;
+export function resendTextOf(state: Shown, entryId: string): string | null {
+  const action = actionsOf(state, entryId).find(({ kind }) => kind === 'send');
+  return action?.kind === 'send' && !action.isDisabled ? action.text : null;
 }

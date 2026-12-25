@@ -3,7 +3,6 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Label } from './Label';
 import { radius, space, useTheme } from './theme';
 
-/** Floats over the bottom of whatever is above it, and takes no space. */
 export function Toast({ text }: { text: string | null }) {
   const theme = useTheme();
   return (

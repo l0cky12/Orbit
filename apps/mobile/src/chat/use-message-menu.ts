@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AccessibilityInfo, ActionSheetIOS } from 'react-native';
 import type { Chat } from '../state/chat';
 import { haptics } from '../ui/haptics';
-import { actionsOf, sendAgain } from './message-actions';
+import { actionsOf, resendTextOf } from './message-actions';
 
 const NOTICE_MS = 3_000;
 
@@ -35,8 +35,10 @@ export function useMessageMenu(chat: Chat, onSent: () => void) {
               () => setNotice({ text: 'Could not copy it' }),
             );
           } else if (action?.kind === 'send') {
-            if (sendAgain(chat, entryId)) onSent();
-            else setNotice({ text: 'Not sent, because the chat changed' });
+            const text = resendTextOf(chat.store.get(), entryId);
+            if (text === null) return setNotice({ text: 'Not sent, because the chat changed' });
+            onSent();
+            void chat.send(text);
           }
         },
       );

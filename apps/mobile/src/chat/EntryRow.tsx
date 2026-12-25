@@ -1,17 +1,18 @@
-import { memo, useCallback } from 'react';
+import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { Outgoing } from '../state/chat';
 import type { Entry } from '../state/transcript';
 import { Button } from '../ui/Button';
+import { holdProps, type Hold } from '../ui/hold';
 import { Label } from '../ui/Label';
 import { Markdown } from '../ui/Markdown';
 import { radius, space, useTheme } from '../ui/theme';
 import { ApprovalCard, CallPill, type Decide } from './CallCard';
 
-function UserBubble({ text, isPending = false, onLongPress }: { text: string; isPending?: boolean; onLongPress?: () => void }) {
+function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: string; isPending?: boolean }) {
   const theme = useTheme();
   return (
-    <Pressable accessible={false} disabled={!onLongPress} onLongPress={onLongPress} style={[styles.user, { backgroundColor: theme.accentFill, opacity: isPending ? 0.6 : 1 }]}>
+    <Pressable testID="user-message" accessibilityRole="text" {...holdProps(onLongPress)} style={[styles.user, { backgroundColor: theme.accentFill, opacity: isPending ? 0.6 : 1 }]}>
       <Label selectable={!onLongPress} style={styles.userText}>
         {text}
       </Label>
@@ -22,7 +23,7 @@ function UserBubble({ text, isPending = false, onLongPress }: { text: string; is
 type Props = { entry: Entry; isDeciding: boolean; onDecide: Decide; onOpenActivity: () => void; onOpenMenu: (entryId: string) => void };
 
 export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, onOpenActivity, onOpenMenu }: Props) {
-  const openMenu = useCallback(() => onOpenMenu(entry.id), [onOpenMenu, entry.id]);
+  const openMenu = () => onOpenMenu(entry.id);
   switch (entry.kind) {
     case 'user':
       return <UserBubble text={entry.text} onLongPress={openMenu} />;

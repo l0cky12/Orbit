@@ -1,12 +1,11 @@
 import { memo, useMemo } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { parseMarkdown, type Block, type Span } from '../lib/markdown';
+import { holdProps, type Hold } from './hold';
 import { Label, type LabelProps } from './Label';
 import { space, useTheme } from './theme';
 
-type Hold = { onLongPress?: (() => void) | undefined };
-
-function Spans({ spans, onLongPress, ...rest }: Omit<LabelProps, 'onLongPress'> & Hold & { spans: Span[] }) {
+function Spans({ spans, onLongPress, ...rest }: LabelProps & { spans: Span[] }) {
   const theme = useTheme();
   const look = {
     strong: { fontWeight: '700' },
@@ -69,7 +68,7 @@ export function CodeBox({ text, title, isSelectable = true }: { text: string; ti
           {title}
         </Label>
       ) : null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always">
         <Label variant="mono" selectable={isSelectable}>
           {text}
         </Label>
@@ -82,7 +81,7 @@ export function CodeBox({ text, title, isSelectable = true }: { text: string; ti
 export const Markdown = memo(function Markdown({ text, onLongPress }: Hold & { text: string }) {
   const blocks = useMemo(() => parseMarkdown(text), [text]);
   return (
-    <Pressable accessible={false} disabled={!onLongPress} onLongPress={onLongPress} style={styles.blocks}>
+    <Pressable accessible={false} disabled={!onLongPress} {...holdProps(onLongPress)} style={styles.blocks}>
       {blocks.map((block, index) => (
         <MarkdownBlock key={index} block={block} onLongPress={onLongPress} />
       ))}
