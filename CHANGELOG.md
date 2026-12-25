@@ -23,6 +23,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Search results that open the conversation at the message ([#22])
 - Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
+- Filters and search in the activity log, by kind, by how an approval was decided, and by text
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])

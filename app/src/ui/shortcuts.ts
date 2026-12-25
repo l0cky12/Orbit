@@ -1,5 +1,5 @@
 export type CommandId =
-  | "palette" | "create" | "compact" | "settings" | "shortcuts" | "focus" | "find" | "unread" | "dictate" | "previous" | "next"
+  | "palette" | "create" | "sidebar" | "settings" | "shortcuts" | "focus" | "find" | "unread" | "dictate" | "previous" | "next"
   | "details" | "apps";
 
 export interface Shortcut {
@@ -15,7 +15,7 @@ export const shortcuts: readonly { readonly title: string; readonly rows: readon
     { label: "New Bot", binds: [["Ctrl N", "create"]] },
     { label: "Send", hint: [["Shift", "Enter"], "for new line"], binds: [["Enter"]] },
     { label: "Go to Bot", binds: [["Ctrl 1–9"]] },
-    { label: "Compact sidebar", binds: [["Ctrl B", "compact"]] },
+    { label: "Toggle sidebar", binds: [["Ctrl B", "sidebar"], ["Cmd B", "sidebar"]], joiner: "or" },
     { label: "Settings", binds: [["Ctrl ,", "settings"]] },
     { label: "Keyboard shortcuts", binds: [["Ctrl /", "shortcuts"]] },
   ] },

@@ -4,7 +4,7 @@ import { matchSkills } from "../../core/skills/pick";
 import type { SkillSummary } from "../../core/skills/types";
 import type { Bot, World } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
-import { selectBot, toggleCompact } from "../../ui/actions";
+import { selectBot, toggleSidebar } from "../../ui/actions";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { useWorld, view } from "../../ui/session";
 import { skills as skillStore, useSkills } from "../../ui/skills";
@@ -39,7 +39,7 @@ const COMMANDS: readonly Result[] = [
   command("Create Bot", "plus", () => openCreateBot(), "Ctrl N"),
   command("Connect apps", "apps", openApps, "Ctrl Shift M"),
   command("Keyboard shortcuts", "keyboard", openShortcuts, "Ctrl /"),
-  command("Compact sidebar", "columns", toggleCompact, "Ctrl B"),
+  command("Toggle sidebar", "columns", toggleSidebar, "Ctrl B"),
   command("Use light theme", "sun", () => view.set({ theme: "light" })),
   command("Use dark theme", "moon", () => view.set({ theme: "dark" })),
   { ...command("Settings", "gear", () => openSettings(), "Ctrl ,"), group: "Settings" },

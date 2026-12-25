@@ -90,6 +90,11 @@ button.panel-card:active { transform: scale(0.985); }
 .log-entry small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log { list-style: none; }
 .log > li + li { border-top: 1px solid var(--card-border); }
+.filters.log-filters { flex-wrap: wrap; gap: 4px; margin: 8px 0 0; font-size: var(--small-size); }
+.log-filters .filter { padding: 0 7px; }
+.log-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 10px 12px; color: var(--text-soft); font-size: var(--small-size); }
+.log-summary button { flex: none; color: var(--text-soft); }
+.log-summary button:hover { color: var(--text); }
 .log-none { margin: 0 12px; color: var(--text-faint); font-size: var(--label-size); line-height: 17px; }
 .task { padding: 11px var(--details-card-pad) 12px; }
 .task + .task { border-top: 1px solid var(--card-border); }
