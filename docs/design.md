@@ -160,14 +160,22 @@ An open session follows the rules in [Memory and summaries](#memory-and-summarie
 ### When a connector counts as connected
 
 A connector is connected only after its server has listed its tools with the current sign-in.
-The servers of GitHub and Google check the token themselves. For Vercel and Tailscale, the daemon first asks the service, or the program on this computer, and lists the tools only if that works.
+The servers of GitHub and Google check the token themselves. For Vercel, the daemon first asks the service, or the program on this computer, and lists the tools only if that works. Tailscale is connected when the device of one of its accounts is online.
 If the service refuses the sign-in later, the connector asks for a new one. **Reconnect** repeats the check at once.
 
 ### Sign-ins of programs
 
-A connector can use the sign-in of `gh`, `vercel`, or `tailscale` on this computer. The daemon saves only that choice, never a token.
-It asks `gh` for its token before each request and never writes it down. It runs `vercel api` and `tailscale status` for each call, and never sees a token of either one.
+A connector can use the sign-in of `gh` or `vercel` on this computer. The daemon saves only that choice, never a token.
+It asks `gh` for its token before each request and never writes it down. It runs `vercel api` for each call, and never sees its token.
 It ignores variables such as `GH_TOKEN` and `VERCEL_TOKEN`, so only a sign-in that you made in the program itself counts.
+
+### Tailscale accounts
+
+Each Tailscale account is a separate process, `orbit-tailnet`, that joins the tailnet as its own device. It uses [`tsnet`](https://tailscale.com/kb/1244/tsnet), so it needs neither root nor an installed Tailscale, and it does not touch the network settings of this computer.
+The daemon talks to the process over its standard input and output, so the process opens no port on this computer for it.
+The keys of the device are in `tailscale/<id>` in the home of the daemon, in a folder with mode `0700`. Sandboxed commands cannot see that folder. `agentctl backup` does not copy it, so after a restore you sign in again. The keys are also the only way to sign the device out. If that fails when you remove an account, Orbit keeps the folder and tries again at its next start.
+A variable such as `TS_AUTHKEY` in the environment of the daemon does not reach the process. Only a sign-in that you finish in the browser adds an account.
+The tools give a bot the names, addresses, and state of devices. `add_tailnet` and `set_default` change something, so they ask first, unless your own rule for the tool allows it.
 
 ### Keys and sign-ins
 

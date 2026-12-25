@@ -10,7 +10,7 @@ Orbit shows **Connected** only after the service, or its program on this compute
 | Gmail, Google Calendar, Sheets, Docs, and Sites | The browser, after one setup of agentd | Read and write. Sites can only be listed. |
 | Google Gmail, Drive, and Calendar, through the servers that Google hosts | The browser, with your own OAuth client | Read and write |
 | Vercel | The sign-in of the `vercel` program, or an access token | Read teams, projects, deployments, and build logs |
-| Tailscale | The Tailscale program on this computer, or an API access token | Read the devices in your tailnet |
+| Tailscale | The browser | List the devices in your tailnets, look up names, and check whether Orbit can reach a device |
 
 ## GitHub
 
@@ -99,19 +99,21 @@ Orbit has neither, so there is no button for it. If you publish such a document,
 
 ## Tailscale
 
-With the Tailscale program:
+You need no key, no OAuth client, and no Tailscale program on this computer.
 
-1. Run `sudo tailscale up` in a terminal, if this computer is not in your tailnet yet.
-2. Select **Connect** next to Tailscale, then **Use this sign-in**.
+1. Select **Connect** next to Tailscale, then **Connect** next to **Personal tailnet**.
+2. Sign in on the page that opens in your browser. If no page opens, select **Open the page**.
+3. Return to Orbit. The account says **Connected**.
 
-This way shows only the devices that this computer can see.
+Orbit joins your tailnet as a device of its own, with a name such as `orbit-laptop`. Bots reach only what the access rules of your tailnet let that device reach.
+If your tailnet approves each new device, the account says **Needs approval** until an admin approves it in the [admin console](https://login.tailscale.com/admin/machines).
 
-With a token:
+To use a second tailnet, select **Add another account**. Bots use the default account unless they name another one. To change it, select **Make default**.
+**Remove** signs the device out of the tailnet and deletes its keys from this computer. If Tailscale cannot be reached, Orbit keeps the keys and tries again the next time it starts.
 
-1. Create an [API access token](https://login.tailscale.com/admin/settings/keys) in the admin console.
-2. Select **Connect** next to Tailscale, and paste the token.
+A tailnet that records [network flow logs](https://tailscale.com/kb/1219/network-flow-logs) refuses this device, because Orbit sends no logs to Tailscale.
 
-A Tailscale token works for 90 days at most. When it ends, the connector says **Needs a new token**.
+Earlier versions used an API access token or the Tailscale program. Such a connector asks you to connect an account. You can then revoke the old token in the admin console.
 
 ## When a connector stops working
 
@@ -123,4 +125,4 @@ Select **Manage** next to the connector. The page shows the reason.
 | Needs a new token | Paste a new token, and select **Replace token**. If a chat waits for an answer about this connector, answer it or stop the chat first. |
 | Could not connect | Fix what the reason names, then select **Reconnect**. |
 
-**Disconnect** deletes the connector and its keys from Orbit. It does not revoke a token at the service, and it does not sign you out of `gh`, `vercel`, or Tailscale.
+**Disconnect** deletes the connector and its keys from Orbit. It does not revoke a token at the service, and it does not sign you out of `gh` or `vercel`. For Tailscale, it removes every account, as **Remove** does.
