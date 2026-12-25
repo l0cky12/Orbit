@@ -108,11 +108,11 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
     const fact = QUESTIONS[question]?.fact;
     if (!fact) return;
     const shown = line("user", answer);
-    progress.write({ settled: question, remembers, pending: answer });
+    const noted = progress.write({ settled: question, remembers, pending: answer });
     store.set({ items: ended ? store.get().items : [...store.get().items, shown], saving: true });
     onSaving(answer);
     try {
-      if (!(await written())) throw new Error("Orbit could not save your answer on this computer");
+      if (!noted || !(await written())) throw new Error("Orbit could not save your answer on this computer");
       await memory.addMemory({ ...fact, text: answer });
     } catch (error) {
       if (known()?.settled === question) progress.write({ settled: question, remembers });

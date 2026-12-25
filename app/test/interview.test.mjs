@@ -347,6 +347,20 @@ test("a browser that refuses to save leaves the question open", async () => {
   assert.deepEqual(await openMemories(full).listMemories(""), []);
 });
 
+test("an answer that the browser cannot note is given back and does not reach the memory", async () => {
+  const disk = computer();
+  let full = true;
+  const storage = { ...disk.storage, setItem(key, text) { if (full) throw new Error("full"); disk.storage.setItem(key, text); } };
+  const refused = [];
+  const interview = await launch({ ...disk, storage }, { isNew: true, onRefused: (answer) => refused.push(answer) });
+  await interview.answer(ANSWERS[0]);
+  assert.deepEqual([refused, interview.get().question, await factsIn(disk)], [[ANSWERS[0]], 0, []]);
+  full = false;
+  await interview.answer(ANSWERS[0]);
+  assert.equal(interview.get().question, 1);
+  assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
+});
+
 test("one skipped question saves nothing and leads to the next one", async () => {
   const disk = computer();
   const interview = await launch(disk, { isNew: true });
