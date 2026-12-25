@@ -6,9 +6,20 @@ import { onFileFinished } from './helpers.js';
 export type Responder = (response: ServerResponse) => void;
 type Received = { url: string; headers: IncomingHttpHeaders; body: Record<string, unknown> };
 
+/** An empty answer in the form of every provider. */
+const NO_MODELS = { data: [], has_more: false, models: [] };
+
+/** Answers turns with the responders in order, and requests for the list of models with `models`. */
 export async function startServer(...responders: Responder[]) {
   const received: Received[] = [];
+  const lists: Omit<Received, 'body'>[] = [];
+  const served = { models: failing(200, NO_MODELS) };
   const server = createServer(async (request, response) => {
+    if (request.method === 'GET') {
+      lists.push({ url: request.url ?? '', headers: request.headers });
+      served.models(response);
+      return;
+    }
     let body = '';
     for await (const chunk of request) body += String(chunk);
     received.push({ url: request.url ?? '', headers: request.headers, body: JSON.parse(body) as Record<string, unknown> });
@@ -21,7 +32,7 @@ export async function startServer(...responders: Responder[]) {
     server.closeAllConnections();
   });
   const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { received, host, url: `http://${host}/v1` };
+  return { received, lists, served, host, url: `http://${host}/v1` };
 }
 
 export const sse = (...events: unknown[]): Responder => (response) => {

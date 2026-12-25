@@ -18,7 +18,7 @@ use crate::{
     memories::{Memory, NewMemory},
     notify::Notice,
     point_and_chat::{self, Question, Region},
-    providers::{ApiProvider, Cli, Login, LoginMethod, Overview, Selection},
+    providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
@@ -33,6 +33,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         add_memory,
         ask_about_screen,
         cancel_connector_login,
+        cancel_install,
         cancel_login,
         capture_again,
         captured_picture,
@@ -57,6 +58,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_run,
         forget_bot,
         hide_quick_chat,
+        install_status,
         list_library_files,
         list_memories,
         list_skills,
@@ -81,6 +83,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         show_point_and_chat,
         show_quick_chat,
         start_connector_login,
+        start_install,
         start_login,
         stop_run,
         stop_turn,
@@ -327,6 +330,21 @@ async fn submit_login_code(shell: State<'_, Shell>, provider: Cli, code: String)
 #[tauri::command]
 async fn cancel_login(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Login>> {
     shell.client.cancel_login(provider).await
+}
+
+#[tauri::command]
+async fn install_status(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Install>> {
+    shell.client.install(provider).await
+}
+
+#[tauri::command]
+async fn start_install(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Install>> {
+    shell.client.start_install(provider).await
+}
+
+#[tauri::command]
+async fn cancel_install(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Install>> {
+    shell.client.cancel_install(provider).await
 }
 
 #[tauri::command]

@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
+import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
@@ -119,10 +120,15 @@ const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
   stopping: [503, 'agentd is stopping'],
 };
 
+const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
+  running: [409, 'an installation of this provider is already running'],
+  stopping: [503, 'agentd is stopping'],
+};
+
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
 function routes({ engine, providers, log, cron, routines, memory, skills, library, connectors }: ApiDeps): Route[] {
-  const { logins } = providers;
+  const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
   const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional() });
@@ -137,13 +143,13 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
     if (!program.success) throw new HttpError(404, 'connectors do not use this program');
     return program.data;
   };
-  const changeKey = (request: Request, value: string | null) => {
+  const changeKey = async (request: Request, value: string | null) => {
     const config = providers.findApiProvider(param(request, 'provider'));
     if (!config) throw new HttpError(400, 'there is no such API-key provider');
     const keyName = savedKeyName(config);
     if (keyName === undefined) throw new HttpError(400, `${config.kind} has no key name: set apiKeyName for it in config.json and restart the daemon`);
     try {
-      return ok(providers.changeKey(config, keyName, value));
+      return ok(await providers.changeKey(config, keyName, value));
     } catch (error) {
       throw new HttpError(500, `cannot change secrets.json: ${error instanceof z.ZodError ? 'it must hold only names with text values' : errorMessage(error)}`);
     }
@@ -245,6 +251,25 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
         const login = await logins.cancel(cliTool(request));
         if (!login) throw new HttpError(409, 'no sign-in for this provider is waiting');
         return ok({ login });
+      },
+    ],
+    ['GET', '/v1/providers/:provider/install', (request) => ok(installs.view(cliTool(request)))],
+    [
+      'POST',
+      '/v1/providers/:provider/install',
+      (request) => {
+        const install = installs.start(cliTool(request));
+        if (typeof install === 'string') throw new HttpError(...INSTALL_REFUSALS[install]);
+        return ok(install, 202);
+      },
+    ],
+    [
+      'POST',
+      '/v1/providers/:provider/install/cancel',
+      async (request) => {
+        const install = await installs.cancel(cliTool(request));
+        if (!install) throw new HttpError(409, 'no installation of this provider is running');
+        return ok(install);
       },
     ],
     ['GET', '/v1/connectors', () => ok(connectors.overview())],
