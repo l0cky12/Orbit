@@ -54,6 +54,19 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Stop a model call | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "ends a turn during a model call, and the session answers the next message"` |
 | Stop kills the command and its children | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "kills the running command and everything it started, and runs no later call"` |
 
+### Tool rules and approval history
+
+| Feature | Reached through | Check |
+|---|---|---|
+| List tools with their default and rule | `GET /v1/tools`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "keeps the default for a tool without a rule"` |
+| Allow a tool without a card | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow runs a tool that needs approval without a card"` |
+| Ask before a safe tool | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
+| Deny a tool, and deny wins | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "deny"` |
+| Secrets and network commands still ask | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow still asks before a call uses a secret"` |
+| Clear a rule | `DELETE /v1/tools/:name/rule`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "clears a rule"` |
+| Rules survive a restart | `agentd` | `npx vitest run test/tool-policy.test.ts -t "keeps rules after the daemon restarts"` |
+| Export the approval history as CSV or JSON | `GET /v1/approvals/history`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "exports the history as JSON and CSV without secrets"` |
+
 ### Tools
 
 | Feature | Reached through | Check |
@@ -328,3 +341,10 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Put the sample data back | Settings | `node tools/visual/saving.mjs "Settings can put the sample back, and Cancel changes nothing"` |
 | Screen readers hear new messages | Live region | `node tools/visual/saving.mjs "each new message of a Bot is announced once, and the rest of the conversation is not"` |
 | Every button works | All Bots and tabs | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every button works for"` |
+
+### iPhone app
+
+The features of the iPhone app have their checks in `apps/mobile`. Run them there with `npm test` and `npm run test:live`:
+
+- Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
+- Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`

@@ -18,6 +18,7 @@ use crate::{
     memories::{Memory, NewMemory},
     notify::Notice,
     point_and_chat::{self, Question, Region},
+    policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
     search::Found,
@@ -54,6 +55,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_skill,
         desktop_status,
         dismiss_point_and_chat,
+        export_approvals,
         finish_connector_login,
         follow,
         follow_routines,
@@ -64,6 +66,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         list_library_files,
         list_memories,
         list_skills,
+        list_tool_rules,
         load_documents,
         load_skill,
         login_status,
@@ -84,6 +87,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         search_messages,
         send_message,
         set_open_at_login,
+        set_tool_rule,
         show_point_and_chat,
         show_quick_chat,
         start_connector_login,
@@ -189,6 +193,21 @@ async fn delete_memory(shell: State<'_, Shell>, memory_id: u64) -> Answer {
 #[tauri::command]
 async fn search_messages(shell: State<'_, Shell>, query: String, bot_ids: Vec<String>) -> Answer<Found> {
     shell.client.search_messages(&query, &bot_ids).await
+}
+
+#[tauri::command]
+async fn list_tool_rules(shell: State<'_, Shell>) -> Answer<Vec<ToolRule>> {
+    shell.client.tool_rules().await
+}
+
+#[tauri::command]
+async fn set_tool_rule(shell: State<'_, Shell>, name: String, rule: Option<Rule>) -> Answer {
+    shell.client.set_tool_rule(&name, rule).await
+}
+
+#[tauri::command]
+async fn export_approvals(shell: State<'_, Shell>, format: HistoryFormat) -> Answer<String> {
+    shell.client.export_approvals(format).await
 }
 
 #[tauri::command]
