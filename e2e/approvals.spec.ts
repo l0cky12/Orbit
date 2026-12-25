@@ -5,7 +5,7 @@ const DENIED_REPLY = "Understood, I won't do that. Tell me what you'd like inste
 
 test.describe("Orbit approvals", () => {
   test.beforeEach(async ({ page }) => {
-    await openApp(page, "/?bot=sprocket");
+    await openApp(page, "/?demo&bot=sprocket");
     const card = page.getByRole("region", { name: "Approval request" });
     await expect(card.locator(".card-title")).toHaveText("Allow Sprocket to open a pull request?");
     await expect(page.locator("#status .status-label")).toHaveText("Waiting for your approval");
