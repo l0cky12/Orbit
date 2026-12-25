@@ -2221,8 +2221,9 @@ check("the Memory page shows one category at a time", async (t) => {
 
 const memoryTool = (t, name) => press(t, `[data-memory-tool="${name}"]:not(:disabled)`);
 async function shootMemory(t, name, selector) {
+  if (!process.env.ORBIT_SHOTS) return;
   await t.evaluate(`document.querySelector(${js(selector)}).scrollIntoView({ block: "start" })`);
-  await t.gone(".toast");
+  await t.until(`!document.querySelector(".toast:not(.is-closing)")?.checkVisibility()`, 8000);
   await shoot(t, name);
 }
 const confirmDialog = (t) => press(t, `${OPEN_DIALOG} [type="submit"]`);
