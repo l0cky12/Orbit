@@ -82,3 +82,33 @@ test("an empty query shows no skills and no routines", () => {
 test("nothing is found when no name matches", () => {
   assert.deepEqual(find("zzzz", { bots: [bot("pip", "Pip", [routine("r1", "Morning brief")])], skills: picks }), []);
 });
+
+const hits = (...list) => ({ hits: list, total: list.length });
+const messagesIn = (results) => results.filter(({ group }) => group === "Messages").map(({ key, label, parts, note }) => ({ key, label, parts, note }));
+
+test("messages that agentd found come in its order, without Markdown, and name an archived Bot", () => {
+  const bots = [bot("pip", "Pip"), bot("quill", "Quill", [], { hidden: true })];
+  const found = hits({ botId: "quill", seq: 9, snippet: ["The **high\n", "tide", "** is at `six`"] }, { botId: "pip", seq: 4, snippet: ["", "Tide", " tables"] });
+  assert.deepEqual(messagesIn(search("tide", { bots, skills: [], conversations: {}, library: {}, found })), [
+    { key: "message quill t9", label: "The high tide is at six", parts: ["The high ", "tide", " is at six"], note: "Quill · Archived" },
+    { key: "message pip t4", label: "Tide tables", parts: ["", "Tide", " tables"], note: "Pip" },
+  ]);
+});
+
+test("the loaded conversations are searched when agentd gives no answer or finds nothing", () => {
+  const world = { bots: [bot("pip", "Pip")], skills: [], library: {}, conversations: { pip: { phase: "ready", items: [says("t4", "Low tides")] } } };
+  const expected = [{ key: "message pip t4", label: "Low tides", parts: ["Low t", "ide", "s"], note: "Pip" }];
+  assert.deepEqual(messagesIn(search("ide", world)), expected);
+  assert.deepEqual(messagesIn(search("ide", { ...world, found: hits() })), expected);
+});
+
+test("a message found by agentd has the id of that message in its conversation", async () => {
+  const { addEvents, emptyChat } = await load("/src/native/events.ts");
+  const { items } = addEvents(emptyChat, [
+    { seq: 4, at: "2026-07-01T09:00:00.000Z", kind: "turn_started", turnId: "turn-1", text: "When is high tide?" },
+    { seq: 6, at: "2026-07-01T09:00:01.000Z", kind: "assistant_message", content: [{ type: "text", text: "High tide is at six" }] },
+  ]);
+  const found = hits({ botId: "pip", seq: 4, snippet: ["", "tide", ""] }, { botId: "pip", seq: 6, snippet: ["", "tide", ""] });
+  const results = search("tide", { bots: [bot("pip", "Pip")], skills: [], conversations: {}, library: {}, found });
+  assert.deepEqual(messagesIn(results).map(({ key }) => key), items.filter(({ kind }) => kind === "text").map(({ id }) => `message pip ${id}`));
+});

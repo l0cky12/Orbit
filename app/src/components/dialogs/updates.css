@@ -1,0 +1,4 @@
+.update-notes, .update-trouble { margin: 0 14px; padding: 9px 0 12px; border-top: 1px solid var(--hairline); }
+.update-notes pre { max-height: 220px; margin: 6px 0 0; overflow: auto; color: var(--text-soft); font: var(--label-size)/19px var(--font-ui); white-space: pre-wrap; overflow-wrap: anywhere; }
+.update-trouble { color: var(--danger); overflow-wrap: anywhere; }
+.setting-row .update-meter { flex: none; width: 140px; margin: 0; }

@@ -32,7 +32,7 @@ const computer: Parse<Computer> = (input, path) => {
   return state === "awake" ? { state, label: label ?? "" } : { state };
 };
 
-const bot = object<Bot>(
+const savedBot = object<Bot>(
   {
     id: text, name: text, shape: oneOf(SHAPES), color, preview: text, about: text, language: text, computer,
     routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, {})),
@@ -45,6 +45,10 @@ const bot = object<Bot>(
     instructions: text, selection: object<Selection>({ provider: text, model: text }, { effort: oneOf(EFFORTS) }),
   },
 );
+const bot: Parse<Bot> = (input, path) => {
+  const parsed = savedBot(input, path);
+  return parsed.hidden ? { ...parsed, pinned: false } : parsed;
+};
 
 const id = text;
 export const item = byKind<Item>({

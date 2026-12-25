@@ -38,6 +38,12 @@ export interface DroppedFile {
   readonly data: string | null;
 }
 
+/** In `snippet`, every second part is a match. */
+export type FoundMessages = {
+  readonly hits: readonly { readonly botId: string; readonly seq: number; readonly snippet: readonly string[] }[];
+  readonly total: number;
+};
+
 export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
   | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
@@ -134,6 +140,27 @@ export interface DesktopStatus {
   } | null;
   /** Null when the login entry cannot be read. */
   readonly openAtLogin: boolean | null;
+}
+
+export type ReleaseChannel = "stable" | "nightly";
+
+export interface UpdateOffer {
+  readonly version: string;
+  /** Plain text or Markdown, written by whoever published the release. */
+  readonly notes: string;
+  readonly date: string | null;
+}
+
+export interface UpdateProgress {
+  readonly done: number;
+  readonly total: number | null;
+}
+
+export type UpdateTrouble = "unconfigured" | "unpublished" | "offline" | "signature" | "changed" | "failed";
+
+export interface UpdateProblem {
+  readonly kind: UpdateTrouble;
+  readonly message: string;
 }
 
 export interface VoiceCheck {
@@ -243,9 +270,16 @@ export const shell = {
 
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
 
+  installedVersion: () => invoke<string>("installed_version"),
+  checkForUpdate: (channel: ReleaseChannel) => invoke<UpdateOffer | null>("check_for_update", { channel }),
+  installUpdate: (channel: ReleaseChannel, version: string, onProgress: (progress: UpdateProgress) => void) =>
+    invoke<void>("install_update", { channel, version, progress: channelTo(onProgress) }),
+
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
   addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
+
+  searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
 
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),

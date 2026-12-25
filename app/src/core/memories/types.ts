@@ -15,6 +15,7 @@ export interface Memory {
   /** The person, project or thing that the fact is about. */
   readonly subject: string | null;
   readonly scope: string | null;
+  readonly createdAt: string;
   readonly updatedAt: string;
 }
 
