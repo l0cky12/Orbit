@@ -30,7 +30,6 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
 - A **Computer** view with the real system, Orbit and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
-- Voice-to-text with a whisper.cpp model on your own computer, set up and tested on the new **Voice** page in the settings
 - Voice-to-text with a speech model on your own computer. The new **Voice** page in the settings reads your hardware, recommends one of 27 models, and guides you through its setup
 
 #### iPhone app
