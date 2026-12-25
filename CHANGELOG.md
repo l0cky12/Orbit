@@ -13,6 +13,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 - Orbit as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
+- First-run setup with one Bot, the Chief of Staff, which asks for your name and then what you want to call it
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
 - **Open at login** in the settings, which starts Orbit in the tray
@@ -25,6 +26,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Library with the files in the workspace of `agentd`, which you can search, preview, save to your Downloads folder, and delete
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Schedule builder in the routine dialog, which shows the next five runs before you save
+- Gmail, Google Calendar, Sheets, Docs, and Sites in **Settings > Connectors**, with several accounts for each and one sign-in for each account
 - Search results that open the conversation at the message ([#22])
 - Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])

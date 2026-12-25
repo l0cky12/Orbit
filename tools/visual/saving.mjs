@@ -2770,6 +2770,7 @@ function freshInstall() {
     ...(localStorage.getItem("test:no-models") && { models: [] }),
   });
   const memories = () => JSON.parse(localStorage.getItem("test:memories") ?? "[]");
+  let followed;
   globalThis.savedKeys = [];
   globalThis.failsOverview = localStorage.getItem("test:fails-overview") !== null;
   globalThis.overviewGate = Promise.resolve();
@@ -2781,7 +2782,12 @@ function freshInstall() {
   const answers = {
     load_documents: () => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("shell:")).map(([key, text]) => [key.slice(6), text])),
     save_document: ({ key, text }) => {
-      if (globalThis.refusesDocuments) throw { kind: "refused", message: "The disk is full" };
+      if (globalThis.refusesDocuments || globalThis.refusesDocument === key) throw { kind: "refused", message: "The disk is full" };
+      if (globalThis.holdsText && text.includes(globalThis.holdsText)) {
+        return new Promise((_, refuse) => {
+          globalThis.refuseHeld = () => refuse({ kind: "refused", message: "The disk is full" });
+        });
+      }
       localStorage.setItem(`shell:${key}`, text);
     },
     provider_overview: async () => {
@@ -2789,6 +2795,18 @@ function freshInstall() {
       await globalThis.overviewGate;
       const overview = await invoke("provider_overview");
       return { ...overview, cli: overview.cli.map(signedOut), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey), { provider: "ollama", key: null, problem: null, models: [], modelsProblem: null }] };
+    },
+    follow: (args) => {
+      if (args.botId === "chief-of-staff") followed = args.updates.id;
+      return invoke("follow", args);
+    },
+    open_session: ({ botId, botName }) => {
+      if (globalThis.refusesSessions) throw { kind: "refused", message: "agentd is not running" };
+      if (localStorage.getItem("test:session")) return;
+      localStorage.setItem("test:session", JSON.stringify([botId, botName]));
+      const event = { seq: 1, at: new Date().toISOString(), kind: "session_created", title: botName, origin: "api" };
+      [{ kind: "cleared" }, { kind: "opening", lastSeq: 1 }, { kind: "events", events: [event] }]
+        .forEach((message, index) => shellCallbacks.get(followed)({ index: index + 1, message }));
     },
     list_memories: memories,
     add_memory: async ({ memory }) => {
@@ -2903,34 +2921,55 @@ check("an Orbit from before the Chief of Staff keeps every Bot and is not interv
   await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world.bots.find(({ id }) => id === "tally").unread`);
   equal(await savedBots(t, "shell:orbit"), before, "the saved Bots");
 });
-check("a new Orbit has only the Chief of Staff, whose interview goes on after a restart and ends in the memory", async (t) => {
+check("a new Orbit has one Bot, which asks for the user's name and then for its own", async (t) => {
   await withoutProvider(t);
   equal(await listedBots(t), ["chief-of-staff"], "the Bots");
   await t.see("#pinned", "Chief of Staff");
+  await shoot(t, "setup-1-welcome");
   await closeWizard(t);
   await t.see(".msg", "What's your name?");
+  await shoot(t, "setup-2-your-name");
   await t.send("Ada Example");
-  await t.see(INTERVIEW, "Question 2 of 4");
+  await t.see(INTERVIEW, "Question 2 of 2");
   await t.open(installed);
-  await t.see(".msg", "What would you like to be called?");
-  await t.send("Ada");
-  await t.see(INTERVIEW, "Question 3 of 4");
-  await t.act("skip-question");
-  await t.see(INTERVIEW, "Question 4 of 4");
-  await t.evaluate(`refusesMemories = true`);
-  await t.send("I work in the mornings");
-  await seesToast(t, "agentd is not running");
-  equal(await composer(t), "I work in the mornings", "the answer that was not saved");
-  await t.evaluate(`refusesMemories = false`);
-  await t.key("Enter");
+  await t.see(".msg", "What would you like to call me?");
+  await shoot(t, "setup-3-bot-name");
+  await t.send("Pip");
   await t.gone(INTERVIEW);
-  const facts = [["Name", "Ada Example"], ["Wants to be called", "Ada"], ["Good to know", "I work in the mornings"]];
-  equal(await remembered(t), facts, "the memory");
+  await t.see("#pinned", "Pip");
+  await t.see(".msg", "What can I help you with?");
+  await shoot(t, "setup-4-named");
+  equal(JSON.parse(await stored(t, "test:session")), ["chief-of-staff", "Pip"], "the session in agentd");
+  equal(await remembered(t), [["Name", "Ada Example"]], "the memory");
   equal(await t.evaluate("sent"), [], "messages that reached agentd");
+  await t.evaluate(SIGN_IN);
+  await t.send("Hello");
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("[sent[0].botName, sent[0].instructions]"), ["Pip", 'The user calls you "Pip".'], "the name that a message carries");
   await t.open(installed);
   await settledWithoutWizard(t, "wizard after the interview");
   equal([await has(t, INTERVIEW), await listedBots(t)], [false, ["chief-of-staff"]], "interview after a restart");
-  equal(await remembered(t), facts, "the memory after a restart");
+  await t.see("#pinned", "Pip");
+  equal(await remembered(t), [["Name", "Ada Example"]], "the memory after a restart");
+});
+check("answers that agentd refuses go back to the composer, and the Bot keeps its name until agentd takes the new one", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.evaluate("refusesMemories = true");
+  await t.send("Ada Example");
+  await seesToast(t, "agentd is not running");
+  equal([await composer(t), await remembered(t)], ["Ada Example", []], "the composer and the memory");
+  await t.evaluate("refusesMemories = false");
+  await t.key("Enter");
+  await t.see(INTERVIEW, "Question 2 of 2");
+  await t.evaluate("refusesSessions = true");
+  await t.send("Pip");
+  await t.until(`document.querySelector("#composer-input").value === "Pip"`);
+  await t.see("#pinned", "Chief of Staff");
+  await t.evaluate("refusesSessions = false");
+  await t.key("Enter");
+  await t.see("#pinned", "Pip");
+  await t.gone(INTERVIEW);
 });
 check("a skipped interview gives the composer back and does not return", async (t) => {
   await firstLaunch(t);
@@ -2952,7 +2991,7 @@ check("an answer that was on its way when Orbit closed is saved once and leaves 
   await t.until(`localStorage.getItem("test:memories")`);
   equal([await composer(t), await has(t, INTERVIEW)], ["", true], "while the answer is on its way");
   await t.open(installed);
-  await t.see(INTERVIEW, "Question 2 of 4");
+  await t.see(INTERVIEW, "Question 2 of 2");
   equal([await composer(t), await remembered(t)], ["", [["Name", "Ada Example"]]], "after a restart");
 });
 check("skipping the interview works while an answer is still being saved", async (t) => {
@@ -2999,16 +3038,70 @@ check("the notice comes when the user returns to an Orbit whose CLI signed out",
 check("an answer that the disk refuses goes back to the composer and not to the memory", async (t) => {
   await firstLaunch(t);
   await closeWizard(t);
-  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.see(INTERVIEW, "Question 1 of 2");
   await t.evaluate("refusesDocuments = true");
   await t.send("Ada Example");
   await seesToast(t, "Orbit could not save your answer on this computer");
   equal([await composer(t), await remembered(t)], ["Ada Example", []], "the composer and the memory");
-  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.see(INTERVIEW, "Question 1 of 2");
   await t.evaluate("refusesDocuments = false");
   await t.key("Enter");
-  await t.see(INTERVIEW, "Question 2 of 4");
+  await t.see(INTERVIEW, "Question 2 of 2");
   equal(await remembered(t), [["Name", "Ada Example"]], "the memory");
+});
+const askedForBotName = async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 2");
+};
+check("a name that the disk refuses goes back to the composer, and agentd gets only the name that is saved", async (t) => {
+  await askedForBotName(t);
+  await t.evaluate(`refusesDocument = "orbit"`);
+  await t.send("Pip");
+  await seesToast(t, "Orbit could not save the name on this computer");
+  equal([await composer(t), await stored(t, "test:session")], ["Pip", null], "the composer and the session in agentd");
+  await t.see(INTERVIEW, "Question 2 of 2");
+  await t.see("#pinned", "Chief of Staff");
+  await t.evaluate("refusesDocument = undefined");
+  await t.evaluate(`document.querySelector("#composer-input").select()`);
+  await t.type("Marlow");
+  await t.key("Enter");
+  await t.gone(INTERVIEW);
+  equal(JSON.parse(await stored(t, "test:session")), ["chief-of-staff", "Marlow"], "the session in agentd");
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after the interview");
+  await t.see("#pinned", "Marlow");
+});
+check("a message after a skip waits until the disk has answered about the name", async (t) => {
+  await askedForBotName(t);
+  await t.evaluate(`holdsText = '"name":"Pip"'`);
+  await t.send("Pip");
+  await t.until("globalThis.refuseHeld !== undefined");
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.send("Hello");
+  await t.wait(300);
+  equal([await composer(t), await t.evaluate("sent.length")], ["Hello", 0], "while the disk is busy");
+  await t.evaluate("{ holdsText = undefined; refuseHeld(); }");
+  await t.until(`document.querySelector("#composer-input").value === "Pip\\nHello"`);
+  await t.see("#pinned", "Chief of Staff");
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("[sent[0].botName, sent[0].text]"), ["Chief of Staff", "Pip\nHello"], "the message");
+});
+check("a user who skips the name after agentd refused it keeps the Chief of Staff", async (t) => {
+  await askedForBotName(t);
+  await t.evaluate("refusesSessions = true");
+  await t.send("Pip");
+  await seesToast(t, "agentd is not running");
+  await t.see("#pinned", "Chief of Staff");
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after the interview");
+  await t.see("#pinned", "Chief of Staff");
+  equal(await stored(t, "test:session"), null, "the session in agentd");
 });
 check("a new Orbit in a browser keeps the interview's answers after a reload and shows the notice", async (t) => {
   const plain = new URL("/", t.url).href;
@@ -3018,9 +3111,9 @@ check("a new Orbit in a browser keeps the interview's answers after a reload and
   await t.see(".msg", "What's your name?");
   equal(await has(t, ".msg .msg-actions"), false, "controls on a line of the interview");
   await t.send("Ada Example");
-  await t.see(INTERVIEW, "Question 2 of 4");
+  await t.see(INTERVIEW, "Question 2 of 2");
   await t.open(plain);
-  await t.see(".msg", "What would you like to be called?");
+  await t.see(".msg", "What would you like to call me?");
   await openMemory(t, "Ada Example");
   await factsBecome(t, ["Ada Example"]);
 });
@@ -3106,7 +3199,7 @@ check("Quick Chat sends to a CLI that signed in after the notice showed", async 
 check("every Quick Chat window has room for the notice", async (t) => {
   await withoutProvider(t);
   await closeWizard(t);
-  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.see(INTERVIEW, "Question 1 of 2");
   const windows = { palette: [680, 420], panel: [400, 680], card: [380, 460], strip: [920, 220] };
   for (const [layout, [width, height]] of Object.entries(windows)) {
     await t.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
@@ -3120,7 +3213,7 @@ check("a message from another window ends the interview, and the next text goes 
   await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${chiefChat})();`);
   await t.open(installed);
   await closeWizard(t);
-  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.see(INTERVIEW, "Question 1 of 2");
   await t.evaluate(`chiefHears("Hello from Quick Chat")`);
   await t.see(".msg", "Hello from Quick Chat");
   await t.gone(INTERVIEW);
@@ -3134,12 +3227,12 @@ check("the interview goes on after Orbit lost and found its connection", async (
   await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${agentdSwitch})();`);
   await t.open(installed);
   await closeWizard(t);
-  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.see(INTERVIEW, "Question 1 of 2");
   await t.evaluate(`setAgentd({ state: "unavailable", reason: "agentd stopped." })`);
   await t.see("#chat", "Orbit is not connected");
   await t.evaluate(`setAgentd({ state: "connected", url: "http://127.0.0.1" })`);
   await t.send("Ada Example");
-  await t.see(INTERVIEW, "Question 2 of 4");
+  await t.see(INTERVIEW, "Question 2 of 2");
   equal(await remembered(t), [["Name", "Ada Example"]], "the memory");
 });
 const FIRST = ".msg:has([data-action=reply])";
@@ -4938,12 +5031,12 @@ check("an answer to the interview leaves the waiting file out of the memory", as
   await firstLaunch(t);
   await t.evaluate(`(${keepSaved})()`);
   await closeWizard(t);
-  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.see(INTERVIEW, "Question 1 of 2");
   await attachInDesktop(t);
   await t.click(".send-button");
   await seesToast(t, "Type an answer first.");
   await t.send("Ada Example");
-  await t.see(INTERVIEW, "Question 2 of 4");
+  await t.see(INTERVIEW, "Question 2 of 2");
   equal([await remembered(t), await waiting(t)], [[["Name", "Ada Example"]], ["main.rs, RS, 3 bytes"]], "the memory and the waiting files");
 });
 check("Attach files in the plus menu opens the file picker", async (t) => {

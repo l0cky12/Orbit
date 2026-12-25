@@ -454,6 +454,14 @@ impl Client {
         Ok(session.to_owned())
     }
 
+    pub async fn open_session(&self, bot: &str, bot_name: &str) -> Result<(), ApiError> {
+        let _one_at_a_time = self.opening.lock().await;
+        if self.sessions.get(bot).is_none() {
+            self.create_session(bot, bot_name).await?;
+        }
+        Ok(())
+    }
+
     pub async fn send(&self, bot: &str, bot_name: &str, message: &Message<'_>) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
         let body = message.body(bot);

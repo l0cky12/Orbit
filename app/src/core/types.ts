@@ -61,6 +61,10 @@ export interface Look {
   readonly color: Color;
 }
 
+export const BOT_NAME_LIMIT = 40;
+/** The limit that `agentd` sets. */
+export const INSTRUCTIONS_LIMIT = 4000;
+
 export interface Bot extends Look {
   readonly id: string;
   readonly preview: string;
