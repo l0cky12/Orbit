@@ -4,10 +4,11 @@ export type CallKind = 'read' | 'list' | 'write' | 'command' | 'memory' | 'other
 export const visible = (text: string): string =>
   text.replace(/(?!\n)[\p{Cc}\p{Cf}\u2028\u2029]/gu, (character) => character.split('').map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join(''));
 
-function field(input: unknown, name: string): string {
+export const oneLine = (text: string): string => visible(text).replaceAll('\n', '\\n');
+
+export function field(input: unknown, name: string): string {
   const value: unknown = typeof input === 'object' && input !== null ? Reflect.get(input, name) : undefined;
-  const text = Array.isArray(value) ? value.join(' ') : typeof value === 'string' ? value : '';
-  return visible(text).replaceAll('\n', '\\n');
+  return oneLine(Array.isArray(value) ? value.join(' ') : typeof value === 'string' ? value : '');
 }
 
 export function describeCall(tool: string, input: unknown): { title: string; icon: CallKind } {
