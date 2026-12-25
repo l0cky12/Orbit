@@ -424,25 +424,95 @@ check("a decided approval stays decided", async (t) => {
   await reload(t);
   equal(await transcript(t), before, "conversation");
 });
+const BUBBLE = `getComputedStyle(document.querySelector(".msg.from-user .bubble")).backgroundColor`;
+const TEAL = "rgb(11, 132, 120)";
+const swatch = (accent) => `${OPEN_DIALOG} [data-pick="accent"] [aria-label="${accent}"]`;
+const spacing = (t) => t.evaluate(`({
+  density: document.documentElement.dataset.density,
+  turnGap: getComputedStyle(document.querySelector('[data-gap="turn"]')).marginTop,
+  row: document.querySelector("#sidebar .row").getBoundingClientRect().height,
+})`);
+async function chooseCompactTeal(t) {
+  await t.select("Density", "Compact");
+  await t.click(swatch("Teal"));
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+}
 check("theme, accent, panes and the chosen tab survive a reload", async (t) => {
   await t.key("b", { ctrl: true });
   await t.click('[data-tab="library"]');
   await t.key(",", { ctrl: true });
   await t.see(OPEN_DIALOG, "Theme");
   await t.select("Theme", "Light");
-  await t.select("Accent", "Purple");
+  await t.click(swatch("Purple"));
   await t.key("Escape");
-  const bubble = `getComputedStyle(document.querySelector(".msg.from-user .bubble")).backgroundColor`;
-  const color = await t.evaluate(bubble);
+  const color = await t.evaluate(BUBBLE);
   await reload(t);
   equal(await t.evaluate(`document.documentElement.dataset.theme`), "light", "theme");
-  equal(await t.evaluate(bubble), color, "accent");
+  equal(await t.evaluate(BUBBLE), color, "accent");
   await t.until(`document.getElementById("app").matches(".is-compact.has-details")`);
   await t.until(`document.querySelector('[data-tab="library"]').ariaSelected === "true"`);
   await t.act("toggle-details");
   await reload(t);
   await t.until(`!document.getElementById("app").matches(".has-details")`);
 }, SAVED_THEME);
+check("Cozy is the first density, and Compact tightens messages and rows at once and after a reload", async (t) => {
+  equal(await spacing(t), { density: "cozy", turnGap: "16px", row: 54 }, "the first look");
+  await t.key(",", { ctrl: true });
+  await chooseCompactTeal(t);
+  const compact = { density: "compact", turnGap: "10px", row: 44 };
+  equal([await spacing(t), await t.evaluate(BUBBLE)], [compact, TEAL], "after choosing Compact and Teal");
+  await reload(t);
+  equal([await spacing(t), await t.evaluate(BUBBLE)], [compact, TEAL], "after a reload");
+});
+check("arrow keys move through the accent swatches", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.click(swatch("Pink"));
+  await t.key("ArrowRight");
+  await t.until(`document.activeElement.matches(${js(`${swatch("Bot color")}[aria-checked="true"]`)})`);
+  await t.key("ArrowLeft");
+  equal(await t.evaluate(`Orbit.state.prefs.accent`), "Pink", "the accent");
+});
+check("the desktop app keeps density and accent after a restart", async (t) => {
+  await desktopApp(t);
+  await chooseCompactTeal(t);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.density === "compact"`);
+  await openDesktopSettings(t);
+  await t.key("Escape");
+  const look = `[document.documentElement.dataset.density, document.querySelector("#sidebar .row").getBoundingClientRect().height, getComputedStyle(document.querySelector(".composer-button.is-fill")).backgroundColor]`;
+  equal(await t.evaluate(look), ["compact", 44, TEAL], "after a restart");
+});
+check("settings saved before density existed open as Cozy, with their theme and accent", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.select("Theme", "Light");
+  await t.click(swatch("Teal"));
+  const saved = JSON.parse(await stored(t, "orbit"));
+  delete saved.value.view.prefs.density;
+  await plant(t, { orbit: js(saved) });
+  await reload(t);
+  equal(await t.evaluate(`[document.documentElement.dataset.theme, document.documentElement.dataset.density]`), ["light", "cozy"], "theme and density");
+  equal(await t.evaluate(BUBBLE), TEAL, "accent");
+  equal(await has(t, ".toast"), false, "notice about unreadable data");
+}, SAVED_THEME);
+check("text on every accent is readable in light and dark", async (t) => {
+  await t.key(",", { ctrl: true });
+  const accents = await t.evaluate(`[...document.querySelectorAll(${js(`${OPEN_DIALOG} [data-pick="accent"] [role="radio"]`)})].map((el) => el.ariaLabel)`);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  const ratios = await t.evaluate(`(() => {
+    const channel = (v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    const luminance = (rgb) => { const [r, g, b] = rgb.match(/\\d+/g).map(Number).map(channel); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const bubble = document.querySelector(".msg.from-user .bubble");
+    return ["dark", "light"].flatMap((theme) => ${js(accents)}.map((accent) => {
+      Orbit.set({ theme, prefs: { ...Orbit.state.prefs, accent } });
+      const { backgroundColor, color } = getComputedStyle(bubble);
+      const [hi, lo] = [luminance(backgroundColor), luminance(color)].sort((a, b) => b - a);
+      return [theme, accent, backgroundColor, Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100];
+    }));
+  })()`);
+  equal(accents.length, 9, "accent swatches");
+  equal(ratios.filter(([, , background, ratio]) => background === "rgba(0, 0, 0, 0)" || ratio < 4.5), [], "accents without a fill or under 4.5:1");
+});
 check("every switch in Settings keeps its new position", async (t) => {
   const flipped = {};
   const visit = async (id, each) => {

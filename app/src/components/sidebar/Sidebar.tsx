@@ -113,18 +113,20 @@ function Bots() {
 
 function Toggle() {
   const { compact } = useLayout();
+  const unread = useWorld((world) => world.bots).filter((bot) => bot.unread && !bot.hidden).length;
   return (
     <button
       className="round sidebar-toggle"
       id="sidebar-toggle"
       data-action="toggle-sidebar"
-      aria-label="Toggle sidebar"
+      aria-label={unread ? `Toggle sidebar, ${unread} unread` : "Toggle sidebar"}
       aria-expanded={!compact}
       aria-controls="sidebar"
       data-tip={`${compact ? "Expand" : "Collapse"} sidebar  Ctrl B`}
       onClick={toggleSidebar}
     >
       <Icon name="columns" size={18} />
+      {unread > 0 && <span className="unread-count">{unread}</span>}
     </button>
   );
 }
