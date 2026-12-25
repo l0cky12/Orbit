@@ -32,5 +32,6 @@ pub enum Action {
     QuickChat(String),
     TogglePointAndChat,
     Main(Option<String>),
+    ProviderSettings,
     Quit,
 }

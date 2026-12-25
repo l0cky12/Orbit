@@ -85,6 +85,11 @@ pub fn open_main<R: Runtime>(app: &AppHandle<R>, bot: Option<&str>) -> tauri::Re
     window.set_focus()
 }
 
+pub fn open_provider_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    app.emit_to(MAIN, "provider-settings-opened", ())?;
+    open_main(app, None)
+}
+
 fn open_in_browser(url: &Url) {
     let opened = Command::new("xdg-open").arg(url.as_str()).stdin(Stdio::null()).stdout(Stdio::null()).spawn();
     match opened {

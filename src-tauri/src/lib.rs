@@ -179,6 +179,7 @@ async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut des
                 Ok(())
             }
             Action::Main(bot) => windows::open_main(&app, bot.as_deref()),
+            Action::ProviderSettings => windows::open_provider_settings(&app),
             Action::Quit => {
                 app.exit(0);
                 Ok(())

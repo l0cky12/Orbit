@@ -1,3 +1,4 @@
+import { openSettings } from "../components/dialogs/settings";
 import { openRoutines } from "../components/routines/Routines";
 import { createStore, useStore } from "../lib/store";
 import { selectBot } from "../ui/actions";
@@ -85,6 +86,10 @@ function markMissedReplies() {
   });
 }
 
+function showProviderSettings() {
+  if (!topDialog()?.querySelector('[data-page="providers"][aria-current="page"]')) openSettings("providers");
+}
+
 export async function runMainWindow() {
   syncDesktop();
   native?.followRoutines();
@@ -101,5 +106,6 @@ export async function runMainWindow() {
     });
   });
   await shell.onBotOpened(openThread);
+  await shell.onProviderSettingsOpened(showProviderSettings);
   await watchStatus();
 }

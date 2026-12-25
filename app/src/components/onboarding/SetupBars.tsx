@@ -37,10 +37,10 @@ function InterviewBar({ question }: { question: number }) {
   );
 }
 
-export const NoProvider = ({ action, onOpen }: { action: string; onOpen: () => void }) => (
+export const NoProvider = ({ onOpen }: { onOpen: () => void }) => (
   <div className="setup-bar" id="no-provider" role="status">
     <span>No provider set up</span>
-    <button className="link-button" data-action="open-providers" onClick={onOpen}>{action}</button>
+    <button className="link-button" data-action="open-providers" onClick={onOpen}>Open Provider settings</button>
   </div>
 );
 
@@ -54,7 +54,7 @@ export const useSetup = (botId: string): Setup => ({ noProvider: useNoProvider()
 export function SetupBars({ noProvider, question }: Setup) {
   return (
     <>
-      {noProvider && <NoProvider action="Open Provider settings" onOpen={() => openSettings("providers")} />}
+      {noProvider && <NoProvider onOpen={() => openSettings("providers")} />}
       {question !== null && <InterviewBar question={question} />}
     </>
   );

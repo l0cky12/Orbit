@@ -205,7 +205,7 @@ export function QuickChat({ bot }: BotProps) {
   return (
     <main className={cx("chat quick", `is-${layout}`)} id="chat" style={useFill(bot)}>
       <Layout bot={bot} />
-      {noProvider && <NoProvider action="Open in Orbit" onOpen={openInOrbit} />}
+      {noProvider && <NoProvider onOpen={() => void shell.openProviderSettings()} />}
     </main>
   );
 }
