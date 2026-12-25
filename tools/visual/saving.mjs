@@ -2683,6 +2683,7 @@ check("the Voice page keeps the engine, the model and the paths after a reload",
   equal(await has(t, '[data-use-model]'), false, "local choices while the engine is built in");
   await pickVoice(t, "voiceEngine", "Local AI");
   await useModel(t, "file");
+  await checkIs(t, "runtime", "Found");
   await press(t, '[name="modelPath"]');
   await t.type("/models/mine.bin");
   await press(t, '[name="whisperPath"]');
@@ -2695,6 +2696,7 @@ check("the Voice page keeps the engine, the model and the paths after a reload",
   await t.until(`voiceCalls.some(([command]) => command === "voice_status")`);
   equal(await t.evaluate(`voiceCalls.findLast(([command]) => command === "voice_status")`), ["voice_status", { engine: { runtime: "whisper", program: "/opt/whisper-cli", model: { file: "/models/mine.bin" } } }], "the engine that is checked");
   await useModel(t, "server");
+  await checkIs(t, "runtime", "Found");
   await press(t, '[name="serverUrl"]');
   await t.type("http://127.0.0.1:9/inference");
   await t.until(`voiceCalls.at(-1)[1].engine?.address === "http://127.0.0.1:9/inference"`);
