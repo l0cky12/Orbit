@@ -53,6 +53,41 @@ appId: dev.l0cky12.orbit
 - tapOn: 'Activity, 1'
 - extendedWaitUntil: { visible: 'Write plan.md, Done', timeout: 10000 }
 - takeScreenshot: 4-activity
+- tapOn: 'Approvals'
+- tapOn: 'Denied'
+- extendedWaitUntil: { visible: 'Nothing matches these filters', timeout: 10000 }
+- tapOn: 'Allowed'
+- extendedWaitUntil: { visible: 'Write plan.md, Done', timeout: 10000 }
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: activity-search }
+      - eraseText
+      - inputText: plan
+      - assertVisible: { id: activity-search, text: 'plan' }
+- pressKey: Enter
+- assertVisible: 'Write plan.md, Done'
+- takeScreenshot: 4a-activity-filters
+- tapOn: 'Denied'
+- extendedWaitUntil: { visible: 'Nothing matches these filters', timeout: 10000 }
+- takeScreenshot: 4b-activity-no-match
+- tapOn: 'Clear filters'
+- extendedWaitUntil: { visible: 'Write plan.md, Done', timeout: 10000 }
+- tapOn: 'Close'
+- tapOn: 'Back'
+
+# The answer comes from a filtered list, and takes the call out of it.
+- tapOn: 'Run now'
+- extendedWaitUntil: { visible: 'Allow', timeout: 30000 }
+- tapOn: 'Activity, 1'
+- tapOn: 'Approvals'
+- tapOn: 'Waiting'
+- extendedWaitUntil: { visible: 'Allow', timeout: 10000 }
+- takeScreenshot: 4c-activity-waiting
+- tapOn: 'Allow'
+- extendedWaitUntil: { visible: 'Nothing matches these filters', timeout: 30000 }
+- tapOn: 'Clear filters'
+- extendedWaitUntil: { visible: 'Write plan.md, Done', timeout: 30000 }
 - tapOn: 'Close'
 - tapOn: 'Back'
 
@@ -61,6 +96,57 @@ appId: dev.l0cky12.orbit
 - tapOn: 'Stop'
 - extendedWaitUntil: { visible: 'Stopped', timeout: 30000 }
 - tapOn: 'Back'
+
+- tapOn: 'New routine'
+- tapOn: { id: routine-prompt }
+- inputText: List what shipped
+- scrollUntilVisible: { element: { id: routine-title }, direction: UP }
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: routine-title }
+      - eraseText
+      - inputText: Friday report
+      - assertVisible: { id: routine-title, text: 'Friday report' }
+- pressKey: Enter
+- scrollUntilVisible: { element: { text: 'Save routine' } }
+- assertVisible: 'Runs on weekdays at 9:00 AM'
+- assertVisible: 'Next 5 runs, in your local time'
+- takeScreenshot: 4d-routine-new
+- tapOn: 'Chosen days'
+- tapOn: 'Friday'
+- scrollUntilVisible: { element: { text: 'Runs on Mondays and Fridays at 9:00 AM' } }
+- scrollUntilVisible: { element: { text: 'Save routine' } }
+- tapOn: 'Save routine'
+- extendedWaitUntil: { visible: 'This routine has not run yet.', timeout: 10000 }
+- assertVisible: 'Friday report'
+- tapOn: 'Edit routine'
+- extendedWaitUntil: { visible: { id: routine-title, text: 'Friday report' }, timeout: 10000 }
+- scrollUntilVisible: { element: { text: 'Save routine' } }
+- assertVisible: { text: 'Chosen days', selected: true }
+- assertVisible: { text: 'Friday', selected: true }
+- takeScreenshot: 4e-routine-edit
+- tapOn: 'Advanced'
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: routine-cron }
+      - eraseText
+      - inputText: 99 9 * * *
+      - assertVisible: { id: routine-cron, text: '99 9 \* \* \*' }
+- pressKey: Enter
+- extendedWaitUntil: { visible: '.*Invalid value for minute: 99.*', timeout: 10000 }
+- scrollUntilVisible: { element: { text: 'Save routine' } }
+- assertVisible: { text: 'Save routine', enabled: false }
+- takeScreenshot: 4f-routine-problem
+- tapOn: 'Close'
+- tapOn: 'Discard'
+- scrollUntilVisible: { element: { text: 'Delete routine' } }
+- tapOn: 'Delete routine'
+- extendedWaitUntil: { visible: 'Delete Friday report\?', timeout: 10000 }
+- tapOn: 'Delete'
+- extendedWaitUntil: { visible: 'Plan the day.*', timeout: 10000 }
+- extendedWaitUntil: { notVisible: 'Friday report.*', timeout: 10000 }
 
 - tapOn: 'Memory'
 - extendedWaitUntil: { visible: 'Nothing saved yet', timeout: 10000 }
