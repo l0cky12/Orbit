@@ -13,6 +13,8 @@ const SIZES = [
 ] as const;
 const CHARACTER = 6.6;
 const TIP_LINE = 17;
+/** Wider than most fonts need, because a name must not run into its value in any of them. */
+const TIP_CHARACTER = 7.4;
 const MAX_BAR = 24;
 const GAP = 2;
 
@@ -20,7 +22,9 @@ const full = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 const withUnit = (text: string, unit: string) => (unit === '' ? text : /^\p{Sc}$/u.test(unit) ? (text.startsWith('-') ? `-${unit}${text.slice(1)}` : unit + text) : unit === '%' ? `${text}%` : `${text} ${unit}`);
 const exact = (value: number | null | undefined, unit: string) => (value == null ? 'no data' : withUnit(full.format(value), unit));
-const short = (value: number, unit = '') => withUnit((Math.abs(value) >= 10_000 ? compact : full).format(value), unit);
+const short = (value: number, unit = '', largest = value) => withUnit((Math.abs(largest) >= 10_000 ? compact : full).format(value), unit);
+/** A sign that every value already carries. */
+const isSign = (unit: string) => unit === '%' || /^\p{Sc}$/u.test(unit);
 const px = (value: number) => String(Math.round(value * 100) / 100);
 const clipped = (text: string, characters: number) => ([...text].length > characters ? `${[...text].slice(0, Math.max(1, characters - 1)).join('')}…` : text);
 const text = (x: number, y: number, content: string, more = '') => `<text x="${px(x)}" y="${px(y)}"${more}>${escapeHtml(content)}</text>`;
@@ -99,7 +103,7 @@ function targets({ labels, series, unit }: Chart, frame: Frame): string {
       const rows = series.map(({ name, values }) => ({ name: clipped(name, 22), value: exact(values[at], unit) }));
       const middle = frame.left + band * (at + 0.5);
       const heading = clipped(label, 30);
-      const width = Math.min(frame.width, Math.max(heading.length * CHARACTER, ...rows.map(({ name, value }) => (name.length + value.length + 2) * CHARACTER + 14)) + 20);
+      const width = Math.min(frame.width, Math.max(heading.length * TIP_CHARACTER, ...rows.map(({ name, value }) => (name.length + value.length + 2) * TIP_CHARACTER + 14)) + 20);
       const height = TIP_LINE * (rows.length + 1) + 12;
       const left = Math.max(0, Math.min(frame.width - width, middle > frame.width / 2 ? middle - width - 10 : middle + 10));
       const lines = rows.map(({ name, value }, slot) => {
@@ -127,7 +131,7 @@ function captions({ type, labels, series, unit }: Chart, frame: Frame, y: (value
 function plot(chart: Chart, { name, width, height }: (typeof SIZES)[number]): string {
   const ticks = ticksFor(...rangeOf(chart));
   const [low = 0, high = 1] = [ticks[0], ticks.at(-1)];
-  const tickTexts = ticks.map((tick) => short(tick, chart.unit === '%' || /^\p{Sc}$/u.test(chart.unit) ? chart.unit : ''));
+  const tickTexts = ticks.map((tick) => short(tick, isSign(chart.unit) ? chart.unit : '', Math.max(...ticks.map(Math.abs))));
   const frame: Frame = { width, height, left: Math.max(...tickTexts.map((tick) => tick.length)) * CHARACTER + 12, right: width - 8, top: 22, bottom: height - 26 };
   const y = (value: number) => frame.bottom - ((value - low) / (high - low)) * (frame.bottom - frame.top);
   const band = (frame.right - frame.left) / chart.labels.length;
@@ -167,7 +171,7 @@ function donut(chart: Chart): string {
 
 export function chartHtml(chart: Chart): string {
   const { title, unit, type, series } = chart;
-  const caption = `<figcaption>${escapeHtml(title)}${unit === '' ? '' : ` <small>${escapeHtml(unit)}</small>`}</figcaption>`;
+  const caption = `<figcaption>${escapeHtml(title)}${unit === '' || isSign(unit) ? '' : ` <small>${escapeHtml(unit)}</small>`}</figcaption>`;
   const drawing = type === 'donut' ? donut(chart) : legend(series) + SIZES.map((size) => plot(chart, size)).join('');
   return `<figure class="chart">${caption}${drawing}${table(chart)}</figure>\n`;
 }

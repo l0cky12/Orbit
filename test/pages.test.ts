@@ -143,10 +143,14 @@ describe('rendering', () => {
     expect(html).toContain('aria-label="Q2: 2026 $5, 2027 no data"');
     expect(html).toContain('class="show-2" checked');
     expect(html).toContain('1,200');
+    expect(await pageHtml(page('- [x] done\n- [ ] open'), diagrams)).toMatch(/☑ done[\s\S]*☐ open/);
     const [, light = '', dark = ''] = /in-light" src="data:image\/svg\+xml;base64,([^"]+)".*?in-dark" src="data:image\/svg\+xml;base64,([^"]+)"/s.exec(html) ?? [];
     const drawings = [light, dark].map((data) => Buffer.from(data, 'base64').toString());
     expect(drawings.map((svg) => /--bg:([^;]+)/.exec(svg)?.[1])).toEqual(['#fcfcfc', '#121212']);
-    for (const svg of drawings) expect(svg).not.toMatch(/@import|https?:\/\/(?!www\.w3\.org)/);
+    for (const svg of drawings) {
+      expect(svg).not.toMatch(/@import|https?:\/\/(?!www\.w3\.org)/);
+      expect(svg).toMatch(/<style>\s*text \{ font-family: 'Inter'/);
+    }
   });
 
   it.for(HOSTILE)('neutralizes %j', async (hostile, { expect }) => {

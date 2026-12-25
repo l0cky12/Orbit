@@ -19,6 +19,13 @@ type Drawings = ReadonlyMap<string, Drawing>;
 const markdown = new MarkdownIt({ html: false, linkify: true });
 markdown.validateLink = (url) => SAFE_LINK.test(url.trim());
 
+markdown.core.ruler.push('task_boxes', ({ tokens }) => {
+  for (const [index, { children }] of tokens.entries()) {
+    const first = children?.[0];
+    if (first?.type === 'text' && tokens[index - 2]?.type === 'list_item_open') first.content = first.content.replace(/^\[([ x])\] /i, (_, mark: string) => (mark === ' ' ? '☐ ' : '☑ '));
+  }
+});
+
 const { rules } = markdown.renderer;
 rules.link_open = (tokens, index, options, _, self) => {
   tokens[index]?.attrSet('target', '_blank');
@@ -59,7 +66,7 @@ function blockHtml(block: Block, drawings: Drawings): string {
 function drawingHtml(source: string, drawing: Drawing | undefined): string {
   if (!drawing || 'problem' in drawing) return `${codeHtml(source)}<p class="problem">This diagram cannot be drawn.</p>\n`;
   const image = (theme: 'light' | 'dark') => `<img class="in-${theme}" src="${drawing[theme]}" alt="Diagram. Its source is below.">`;
-  return `<figure class="drawing">${image('light')}${image('dark')}<details><summary>Show source</summary>${codeHtml(source)}</details></figure>\n`;
+  return `<figure class="drawing"><div class="scroll">${image('light')}${image('dark')}</div><details><summary>Show source</summary>${codeHtml(source)}</details></figure>\n`;
 }
 
 const fencesIn = (content: string) => markdown.parse(content, {}).filter(({ type }) => type === 'fence');

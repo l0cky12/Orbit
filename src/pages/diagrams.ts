@@ -13,7 +13,7 @@ const TOO_COMPLEX = 'the diagrams on this Page took too long to draw. Use fewer 
 
 /** Fixed colors in a diagram are unreadable in one of the two themes. */
 const withoutColors = (source: string) => source.replace(/^\s*(?:style|classDef|linkStyle)\s.*$/gm, '');
-const withoutImports = (svg: string) => svg.replace(/@import[^;]*;/g, '');
+const withoutImports = (svg: string) => svg.replace(/@import url\('[^']*'\);/g, '');
 const keyOf = (source: string) => createHash('sha256').update(source).digest('hex');
 const rootColors = ({ bg, fg }: typeof COLORS.light) => `--bg:${bg};--fg:${fg}`;
 const imageOf = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;

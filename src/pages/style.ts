@@ -54,7 +54,7 @@ figcaption { margin-bottom: 10px; font-size: 15px; font-weight: 600; } figcaptio
 summary { width: fit-content; color: var(--soft); font-size: 13px; cursor: pointer; }
 details[open] summary { margin-bottom: 8px; } details > :last-child { margin-bottom: 0; }
 summary:focus-visible, a:focus-visible, .legend :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-.drawing { overflow-x: auto; } .drawing img { max-width: 100%; height: auto; margin: 0 auto 10px; } .in-light { display: block; }
+.scroll { overflow-x: auto; } .drawing img { max-width: 100%; height: auto; margin: 0 auto 10px; } .in-light { display: block; }
 .problem { color: var(--soft); font-size: 13px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 8px; color: var(--soft); font-size: 13px; }
 .legend label { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; }
@@ -81,6 +81,6 @@ svg .caption { fill: var(--text); font-weight: 600; }
 .change { margin: 2px 0 0; color: var(--soft); font-size: 13px; } .change b { font-weight: 600; } .good { color: var(--good); } .bad { color: var(--bad); }
 .spark { display: block; width: 100%; height: 28px; margin-top: 8px; } .spark polyline { fill: none; stroke: var(--s1); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 ${slots}
-@media (max-width: 560px) { main { padding: 16px 16px 48px; } .wide { display: none; } .narrow { display: block; } figure:not(.kpi) { padding: 14px 12px; } h1 { font-size: 24px; } .kpi dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile { padding: 12px; } .tile strong { font-size: 21px; } }
+@media (max-width: 560px) { .drawing img { max-width: none; } main { padding: 16px 16px 48px; } .wide { display: none; } .narrow { display: block; } figure:not(.kpi) { padding: 14px 12px; } h1 { font-size: 24px; } .kpi dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile { padding: 12px; } .tile strong { font-size: 21px; } }
 @media print { figure, .tile, tr { break-inside: avoid; } }
 `;
