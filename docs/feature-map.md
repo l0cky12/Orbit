@@ -331,6 +331,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
 | Chat in a small window in one of four layouts | Super Space, tray menu, `orbit --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
 | Choose whether to send crash and health reports | Settings | `node tools/visual/saving.mjs "crash and health reports are off until the user turns them on"` |
+| Choose the Stable or Nightly update channel, check for an update, read its notes, and update and restart | Settings, Updates | `node tools/visual/saving.mjs "the desktop Updates section shows the installed version" "notes as text and installs with progress" "an update check that fails says why" "updates apply only to the desktop app"` |
 | Add, search and delete saved facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page adds, finds and deletes a fact"` |
 | Show one category of facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page shows one category at a time"` |
 | See which Bot reads a fact | Settings, Memory | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |

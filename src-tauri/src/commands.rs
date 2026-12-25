@@ -29,6 +29,7 @@ use crate::{
     search_path,
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
+    updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{self, Engine},
     windows::QUICK_CHAT,
 };
@@ -48,6 +49,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         captured_picture,
         captured_region,
         check_connector,
+        check_for_update,
         collect_diagnostics,
         connector_cli_login,
         connector_overview,
@@ -72,6 +74,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         forget_bot,
         hide_quick_chat,
         install_status,
+        install_update,
+        installed_version,
         list_library_files,
         list_memories,
         list_skills,
@@ -539,6 +543,22 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
 #[tauri::command]
 async fn set_open_at_login(shell: State<'_, Shell>, on: bool) -> Answer {
     Ok(shell.autostart.set(on)?)
+}
+
+#[tauri::command]
+fn installed_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
+async fn check_for_update(app: AppHandle, channel: ReleaseChannel) -> Result<Option<Offer>, Problem> {
+    updater::check(&updater::for_channel(&app, channel)?).await
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String, progress: Channel<Progress>) -> Result<(), Problem> {
+    updater::install(&updater::for_channel(&app, channel)?, &version, |step| drop(progress.send(step))).await?;
+    app.restart()
 }
 
 #[tauri::command]

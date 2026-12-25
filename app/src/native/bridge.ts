@@ -122,6 +122,27 @@ export interface DesktopStatus {
   readonly openAtLogin: boolean | null;
 }
 
+export type ReleaseChannel = "stable" | "nightly";
+
+export interface UpdateOffer {
+  readonly version: string;
+  /** Plain text or Markdown, written by whoever published the release. */
+  readonly notes: string;
+  readonly date: string | null;
+}
+
+export interface UpdateProgress {
+  readonly done: number;
+  readonly total: number | null;
+}
+
+export type UpdateTrouble = "unconfigured" | "unpublished" | "offline" | "signature" | "changed" | "failed";
+
+export interface UpdateProblem {
+  readonly kind: UpdateTrouble;
+  readonly message: string;
+}
+
 export interface VoiceCheck {
   readonly state: "ready" | "missing";
   readonly detail: string;
@@ -198,6 +219,11 @@ export const shell = {
   exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),
 
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
+
+  installedVersion: () => invoke<string>("installed_version"),
+  checkForUpdate: (channel: ReleaseChannel) => invoke<UpdateOffer | null>("check_for_update", { channel }),
+  installUpdate: (channel: ReleaseChannel, version: string, onProgress: (progress: UpdateProgress) => void) =>
+    invoke<void>("install_update", { channel, version, progress: channelTo(onProgress) }),
 
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
   addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),

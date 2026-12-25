@@ -2814,6 +2814,83 @@ check("crash and health reports are off until the user turns them on, and the ch
   equal(await t.evaluate("left"), [], "requests that left the page while reports are off");
 });
 
+/** Runs after freshInstall. check_for_update answers with `release` or throws `refusal`. install_update reports half the download, then waits for finishInstall() and throws `installTrouble`. */
+function updaterShell() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  Object.assign(globalThis, { release: null, refusal: null, installTrouble: null, checked: [], installs: [] });
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "installed_version") return "0.2.0";
+    if (command === "check_for_update") {
+      globalThis.checked.push(args.channel);
+      if (globalThis.refusal) throw globalThis.refusal;
+      return globalThis.release;
+    }
+    if (command !== "install_update") return invoke(command, args);
+    globalThis.installs.push([args.channel, args.version]);
+    globalThis.shellCallbacks.get(args.progress.id)({ index: 0, message: { done: 512, total: 1024 } });
+    await new Promise((resolve) => (globalThis.finishInstall = resolve));
+    throw globalThis.installTrouble;
+  };
+}
+const RELEASE = { version: "0.3.0", date: "2026-12-20T10:00:00Z", notes: "Faster start.\n\n- The tray remembers its place\n- <img src=x onerror=alert(1)> stays text" };
+async function openUpdates(t) {
+  await reload(t);
+  await t.key(",", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Installed version");
+}
+async function updatesApp(t) {
+  await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${updaterShell})();`);
+  await openUpdates(t);
+}
+const channelShown = (t) => t.evaluate(`document.querySelector('[data-pick="update-channel"]').innerText.trim()`);
+
+check("the desktop Updates section shows the installed version and keeps the chosen channel", async (t) => {
+  await updatesApp(t);
+  await t.see(OPEN_DIALOG, "0.2.0");
+  equal(await channelShown(t), "Stable", "the first channel");
+  await t.select("Channel", "Nightly");
+  await t.until(`localStorage.getItem("shell:update_channel")?.includes("nightly")`);
+  await openUpdates(t);
+  equal(await channelShown(t), "Nightly", "the channel after a restart");
+  await t.evaluate(`release = ${js(RELEASE)}`);
+  await t.act("check-for-update");
+  await t.see(OPEN_DIALOG, "Orbit 0.3.0 is available");
+  equal(await t.evaluate("checked"), ["nightly"], "the channels that were checked");
+});
+check("an available update shows its notes as text and installs with progress, and a refused one says why", async (t) => {
+  await updatesApp(t);
+  await t.act("check-for-update");
+  await t.see(OPEN_DIALOG, "Orbit is up to date");
+  await t.evaluate(`release = ${js(RELEASE)}`);
+  await t.act("check-for-update");
+  await t.see(OPEN_DIALOG, "Orbit 0.3.0 is available");
+  await t.see(".update-notes", "<img src=x onerror=alert(1)> stays text");
+  equal(await has(t, ".update-notes img"), false, "markup in the notes");
+  await t.act("install-update");
+  await t.see(OPEN_DIALOG, "Downloaded 50%");
+  equal(await t.evaluate("installs"), [["stable", "0.3.0"]], "the installs");
+  await t.evaluate(`installTrouble = { kind: "signature", message: "InvalidSignature" }; finishInstall()`);
+  await t.see('.update-trouble[role="alert"]', "signature did not verify. Nothing was installed.");
+});
+check("an update check that fails says why", async (t) => {
+  await updatesApp(t);
+  await t.select("Channel", "Nightly");
+  await t.evaluate(`refusal = { kind: "unpublished", message: "Could not fetch a valid release JSON from the remote" }`);
+  await t.act("check-for-update");
+  await t.see('.update-trouble[role="alert"]', "No nightly release has been published yet.");
+  await t.evaluate(`refusal = { kind: "offline", message: "error sending request" }`);
+  await t.act("check-for-update");
+  await t.see(".update-trouble", "Orbit cannot reach the release server.");
+  await t.evaluate(`refusal = { kind: "unconfigured", message: "this build has no public key for update signatures" }`);
+  await t.act("check-for-update");
+  await t.see(".update-trouble", "without the key that verifies them");
+});
+check("the browser build says that updates apply only to the desktop app", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Updates apply only to the desktop app.");
+  equal(await has(t, '[data-action="check-for-update"]'), false, "a check button in the browser");
+});
+
 const COMPUTER = ".dialog-computer[open]";
 const runningReport = () => ({
   orbitVersion: "0.2.0", nodeVersion: "v24.24.0",
