@@ -34,6 +34,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 - **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
 - Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
+- Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs
+- Search and filter chips in the **Activity** sheet of an iPhone chat
 
 #### Daemon and command line
 
