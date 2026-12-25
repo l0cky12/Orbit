@@ -181,6 +181,7 @@ export const shell = {
   addConnector: (connector: NewConnector) => invoke<Connector>("add_connector", { connector }),
   updateConnector: (name: string, change: ConnectorChange) => invoke<Connector>("update_connector", { name, change }),
   reconnectConnector: (name: string) => invoke<Connector>("reconnect_connector", { name }),
+  checkConnector: (name: string) => invoke<Connector>("check_connector", { name }),
   removeConnector: (name: string) => invoke<void>("remove_connector", { name }),
   startConnectorLogin: (name: string) => invoke<Connector>("start_connector_login", { name }),
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),

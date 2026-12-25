@@ -77,6 +77,9 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Connect again after a failure | `POST /v1/connectors/:name/reconnect` | `npm run verify:live -- connectors`, `npx vitest run test/connector-accounts.test.ts -t "is refused for a connector that is off or unknown, and a token for one that uses none"` |
 | Replace a token that a service refuses | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors` |
 | See the status and the number of tools | `GET /v1/connectors` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "reports a server that it cannot reach or start, and keeps running"` |
+| Check a connector's health and how long it takes to answer | `POST /v1/connectors/:name/check` | `npx vitest run test/connector-health.test.ts -t "measures how long a check takes and when it ran"`, `npx vitest run test/connector-health.test.ts -t "asks the server once when checks overlap or repeat within seconds"`, `npx vitest run test/connector-health.test.ts -t "shows the error and no latency when a check finds the server down"`, `npx vitest run test/connector-health.test.ts -t "refuses to check a connector that is turned off"` |
+| See why a reconnect failed, and measure again once it is back | `POST /v1/connectors/:name/reconnect`, `POST /v1/connectors/:name/check` | `npx vitest run test/connector-health.test.ts -t "shows why a reconnect failed while the server is down, and measures again once it is back"` |
+| See the recent tool errors of a connector, without keys | `GET /v1/connectors` | `npx vitest run test/connector-health.test.ts -t "keeps a short list of the newest tool errors, newest first"`, `npx vitest run test/connector-health.test.ts -t "keeps keys out of the tool-error log and cuts long messages"` |
 | Sign in with OAuth | `POST /v1/connectors/:name/login`, `GET /oauth/callback` | `npx vitest run test/connectors.test.ts -t "registers, signs in through the browser callback and connects"` |
 | Paste the address of a sign-in | `POST /v1/connectors/:name/login/code` | `npx vitest run test/connectors.test.ts -t "finishes from a pasted address when the browser cannot reach the daemon"` |
 | Cancel a sign-in | `POST /v1/connectors/:name/login/cancel` | `npx vitest run test/connectors.test.ts -t "refuses a callback after the sign-in is cancelled or the connector is removed"` |
@@ -312,6 +315,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Create, edit and delete skills | Settings, Skills | `node tools/visual/saving.mjs "Settings creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
 | See where a skill comes from, and why the list is empty | Settings, Skills | `node tools/visual/saving.mjs "Settings shows where a skill comes from" "Settings says when skills load, cannot be read or are missing"` |
 | Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |
+| Health badges, Check now, Reconnect and recent tool errors | Settings, Connectors | `npx vitest run test/connector-health.test.ts` |
 | Connect an app | Ctrl Shift M | `node tools/visual/saving.mjs "a connected app stays connected"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
 | Keyboard shortcuts | Ctrl /, ? | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |
