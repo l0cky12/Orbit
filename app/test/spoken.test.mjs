@@ -28,17 +28,18 @@ test("the first dictation waits for the shared dictionary", async () => {
   assert.equal(await spoken, "we use TypeScript");
 });
 
-test("the words of settings that open during the first dictation still count", async () => {
+test("the first dictation has its words when the settings ask again and fail", async () => {
   const lists = [];
-  answers.list_dictionary = () => new Promise((resolve) => lists.push(resolve));
+  answers.list_dictionary = () => new Promise((resolve, reject) => lists.push({ resolve, reject }));
   prepareSpoken();
   void sharedWords.load();
   const spoken = tidySpoken(currentBot().id, "ask ada lovelace");
   await settled();
-  lists[0](["TypeScript"]);
+  lists[1].reject("agentd is stopped");
   await settled();
-  lists[1](["TypeScript", "Ada Lovelace"]);
+  lists[0].resolve(["Ada Lovelace"]);
   assert.equal(await spoken, "ask Ada Lovelace");
+  assert.equal(sharedWords.get().trouble, "agentd is stopped");
 });
 
 test("a new recording cannot start before the text of the last one is written", async () => {
@@ -58,11 +59,11 @@ test("a new recording cannot start before the text of the last one is written", 
 test("cleanup gets the dictionary words that were said, and no other", async () => {
   const sent = [];
   answers.clean_transcript = ({ spoken }) => (sent.push(spoken), spoken.transcript);
-  answers.list_dictionary = () => ["Secret Project", "Ann"];
-  view.set({ prefs: { ...view.get().prefs, dictionary: ["TypeScript", "Dr. Private"], cleanup: { ...firstCleanup, on: true } } });
+  answers.list_dictionary = () => ["Secret Project", "Ann", "An Orbit Plan"];
+  view.set({ prefs: { ...view.get().prefs, dictionary: ["TypeScript", "Dr. Private", "OrbitPlan"], cleanup: { ...firstCleanup, on: true } } });
   prepareSpoken();
-  await tidySpoken(currentBot().id, "the annual type script plan");
-  assert.deepEqual(sent.map(({ transcript, words }) => ({ transcript, words })), [{ transcript: "the annual TypeScript plan", words: ["TypeScript"] }]);
+  await tidySpoken(currentBot().id, "the annual type script and an orbit plan");
+  assert.deepEqual(sent.map(({ transcript, words }) => ({ transcript, words })), [{ transcript: "the annual TypeScript and An Orbit Plan", words: ["TypeScript", "An Orbit Plan"] }]);
 });
 
 test("a dictation that is cancelled before the cleanup model is known sends nothing", async () => {

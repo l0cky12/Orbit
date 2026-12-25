@@ -30,18 +30,19 @@ interface SharedWords {
 export function createSharedWords(service: SharedWordService, troubleOf: (error: unknown) => string) {
   const store = createStore<SharedWords>({ words: [], trouble: null });
   let latest = 0;
-  let newest = Promise.resolve();
+  let shown = 0;
 
-  async function read(request: number): Promise<void> {
+  async function load() {
+    const request = ++latest;
     try {
       const words = await service.listDictionary();
-      if (request === latest) store.set({ words, trouble: null });
+      if (request < shown) return;
+      shown = request;
+      store.set(request === latest ? { words, trouble: null } : { words });
     } catch (error) {
       if (request === latest) store.set({ trouble: troubleOf(error) });
     }
-    if (request !== latest) return newest;
   }
-  const load = () => (newest = read(++latest));
 
   return {
     ...store,

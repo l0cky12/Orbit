@@ -42,12 +42,14 @@ function patternOf(word: string): string {
   return `${isCased(word[0]) ? "(?<![\\p{L}\\p{N}])" : ""}${parts.join("")}${tail}${isCased(word.at(-1)) ? "(?![\\p{L}\\p{N}])" : ""}`;
 }
 
-export const wordsIn = (words: readonly string[], text: string) => mergeWords(words).filter((word) => new RegExp(patternOf(word), "iu").test(text));
+const anyOf = (words: readonly string[]) => new RegExp([...words].sort((a, b) => b.length - a.length).map(patternOf).join("|"), "giu");
+
+export const wordsIn = (words: readonly string[], text: string): readonly string[] =>
+  words.length === 0 ? [] : [...new Set(text.match(anyOf(words)))];
 
 /** The first spelling of a word wins, but every spelling is recognized. */
 export function correctWith(words: readonly string[], transcript: string): string {
   if (words.length === 0) return transcript;
   const spelled = new Map(mergeWords(words).map((word) => [keyOf(word), word]));
-  const longestFirst = [...words].sort((a, b) => b.length - a.length);
-  return transcript.normalize("NFC").replace(new RegExp(longestFirst.map(patternOf).join("|"), "giu"), (heard) => spelled.get(keyOf(heard)) ?? heard);
+  return transcript.normalize("NFC").replace(anyOf(words), (heard) => spelled.get(keyOf(heard)) ?? heard);
 }

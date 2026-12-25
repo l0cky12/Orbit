@@ -4075,6 +4075,11 @@ check("a hosted voice gets the text of the reply only, and says why it fails", a
   await t.evaluate("speechTrouble = null; speechHeld = true; asked.length = 0");
   await press(t, `${reply} [data-action="read-aloud"]`);
   await t.until("CSS.highlights.has('reading')");
+  await t.evaluate("hideMain()");
+  await t.until("!CSS.highlights.has('reading')");
+  await t.evaluate("asked.length = 0");
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await t.until("CSS.highlights.has('reading')");
   await openVoice(t);
   await pickVoice(t, "speech", "This computer");
   await t.until("!CSS.highlights.has('reading')");
