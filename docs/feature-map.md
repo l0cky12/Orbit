@@ -23,6 +23,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | List sessions and read one | `agentctl sessions`, `GET /v1/sessions`, `GET /v1/sessions/:id` | `npm run verify:live -- sessions` |
 | Send a message and follow the turn | `agentctl send`, `POST /v1/sessions/:id/messages` | `npm run verify:live -- sessions` |
 | A repeated request starts one turn | `POST /v1/sessions/:id/messages` | `npx vitest run test/daemon.test.ts -t "starts a turn once when a client repeats its request"` |
+| A Bot's own instructions in its system prompt | `persona` in `POST /v1/sessions/:id/messages` | `npx vitest run test/personas.test.ts -t "give two Bots different system prompts"` |
 | Read the event history | `GET /v1/sessions/:id/events` | `npm run verify:live -- sessions` |
 | Watch events live | `agentctl watch`, `GET /v1/stream`, `GET /v1/sessions/:id/stream` | `npm run verify:live -- sessions` |
 | Resume a stream after a lost connection | `Last-Event-ID` header | `npx vitest run test/daemon.test.ts -t "resumes a stream from the last event a client saw"` |
@@ -108,6 +109,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Add a memory | `agentctl memory add`, `POST /v1/memories` | `npm run verify:live -- memory` |
 | Search memories | `agentctl memory search`, `GET /v1/memories` | `npm run verify:live -- memory` |
 | Remove a memory | `agentctl memory remove`, `DELETE /v1/memories/:id` | `npm run verify:live -- memory` |
+| A fact a Bot saves stays with that Bot | `memory_write`, `memory_recall`, `memory_forget` | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |
 
 ### Skills
 
@@ -246,6 +248,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Create a Bot | New Bot, Ctrl N | `npm run verify:live -- app`, `node tools/visual/saving.mjs "a new Bot keeps its look, its question and its place after a reload"` |
 | Change the shape and color of a Bot | Avatar in the details pane | `node tools/visual/saving.mjs "a new shape and color show in every place and survive a reload"` |
 | Edit the name, description and apps of a Bot | Manage | `node tools/visual/saving.mjs "Manage saves the name, the description and the apps"` |
+| Give a Bot its own instructions and default model | Manage | `npx vitest run test/personas.test.ts -t "follow an edit on the next turn"` |
 | Delete a Bot | Manage | `node tools/visual/saving.mjs "a deleted Bot is gone after a confirmation, also after a reload"` |
 | Pin, hide or mark a Bot unread | Bot menu | `node tools/visual/saving.mjs "pinned, hidden and unread Bots survive a reload"` |
 | A Bot that answers in the background is unread | Sidebar | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |
@@ -291,6 +294,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Choose whether to send crash and health reports | Settings | `node tools/visual/saving.mjs "crash and health reports are off until the user turns them on"` |
 | Add, search and delete saved facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page adds, finds and deletes a fact"` |
 | Show one category of facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page shows one category at a time"` |
+| See which Bot reads a fact | Settings, Memory | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |
 | Create, edit and delete skills | Settings, Skills | `node tools/visual/saving.mjs "Settings creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
 | See where a skill comes from, and why the list is empty | Settings, Skills | `node tools/visual/saving.mjs "Settings shows where a skill comes from" "Settings says when skills load, cannot be read or are missing"` |
 | Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |

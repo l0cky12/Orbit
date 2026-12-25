@@ -1,7 +1,7 @@
 mod stand_in;
 
 use orbit_desktop::{
-    agentd::ApiError,
+    agentd::{ApiError, Message},
     memories::{Category, NewMemory},
     providers::{Cli, LoginMethod, Selection},
 };
@@ -71,18 +71,22 @@ async fn each_step_of_a_sign_in_reaches_its_endpoint() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_carries_the_model_and_the_effort_of_its_turn() {
+async fn a_message_carries_its_bot_and_the_model_and_the_effort_of_its_turn() {
     let daemon = Daemon::answering(|_| (200, json!({ "id": "session-1" }))).await;
     let selection: Selection =
         serde_json::from_value(json!({ "provider": "codex-cli", "model": "gpt-6", "effort": "extra_high" })).unwrap();
-    daemon.client.send("pip", "Pip", "turn-1", "hello", Some(&selection)).await.unwrap();
-    daemon.client.send("pip", "Pip", "turn-2", "again", None).await.unwrap();
+    let hello = Message { turn_id: "turn-1", text: "hello", selection: Some(&selection), instructions: "Answer in rhyme." };
+    daemon.client.send("pip", "Pip", &hello).await.unwrap();
+    daemon.client.send("pip", "Pip", &Message { turn_id: "turn-2", text: "again", selection: None, instructions: "" }).await.unwrap();
     let messages: Vec<Value> = daemon.asked().into_iter().filter(|(line, _)| line.ends_with("/messages")).map(|(_, body)| body).collect();
     assert_eq!(
         messages,
         [
-            json!({ "text": "hello", "turnId": "turn-1", "selection": { "provider": "codex-cli", "model": "gpt-6", "effort": "extra_high" } }),
-            json!({ "text": "again", "turnId": "turn-2" }),
+            json!({
+                "text": "hello", "turnId": "turn-1", "persona": { "id": "pip", "instructions": "Answer in rhyme." },
+                "selection": { "provider": "codex-cli", "model": "gpt-6", "effort": "extra_high" },
+            }),
+            json!({ "text": "again", "turnId": "turn-2", "persona": { "id": "pip", "instructions": "" } }),
         ]
     );
 }
