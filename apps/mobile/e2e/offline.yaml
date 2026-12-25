@@ -3,16 +3,23 @@ appId: dev.l0cky12.orbit
 # run.sh stopped the relay after smoke.yaml, so the phone cannot reach the computer.
 - extendedWaitUntil: { visible: '.*Cannot reach your computer.*', timeout: 30000 }
 - takeScreenshot: 8-offline-chats
-- tapOn: { text: 'New chat', index: 0 }
-- extendedWaitUntil: { visible: '.*Cannot reach your computer.*', timeout: 10000 }
+# The simulator can drop a tap when the machine is busy.
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { text: 'New chat', index: 0 }
+      - extendedWaitUntil: { visible: { id: message }, timeout: 10000 }
+- assertVisible: '.*Cannot reach your computer.*'
+- assertVisible: 'What can I do for you\?'
+- takeScreenshot: 9-offline-new-chat
 - tapOn: { id: message }
 - inputText: are you there
 - tapOn: 'Send'
 - extendedWaitUntil: { visible: 'Not sent.*', timeout: 30000 }
-- takeScreenshot: 9-offline-chat
+- takeScreenshot: 10-offline-chat
 - stopApp
 - launchApp
 - extendedWaitUntil: { visible: '.*Cannot reach your computer.*', timeout: 30000 }
 - assertVisible: 'are you there'
 - assertVisible: 'Not sent'
-- takeScreenshot: 10-unsent-after-restart
+- takeScreenshot: 11-unsent-after-restart

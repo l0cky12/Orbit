@@ -3,9 +3,9 @@ appId: dev.l0cky12.orbit
 # run.sh started the relay again after offline.yaml. The app must notice by itself.
 - extendedWaitUntil: { notVisible: '.*Cannot reach your computer.*', timeout: 60000 }
 - extendedWaitUntil: { visible: 'hello', timeout: 30000 }
-- takeScreenshot: 11-back-online
+- takeScreenshot: 12-back-online
 - tapOn: 'are you there'
 - tapOn: 'Send again'
 - extendedWaitUntil: { visible: 'ok', timeout: 30000 }
 - assertNotVisible: 'Not sent.*'
-- takeScreenshot: 12-sent-after-reconnect
+- takeScreenshot: 13-sent-after-reconnect
