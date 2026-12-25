@@ -16,6 +16,8 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
+| `notifications.json` | The iPhones that get [notifications](#notifications), with their push tokens and ntfy topics. The daemon writes it. |
+| `apns.json` | The credentials for push over APNs. Optional. Must have mode `0600`. |
 | `skills/` | Your [skills](#skills), one folder each. The daemon creates it. |
 
 ## Configuration
@@ -348,6 +350,28 @@ Deleting a routine stops its active run and deletes its history. The sessions of
 
 A run has an `outcome` of `running`, `waiting_approval`, `completed`, `stopped`, or `failed`.
 A run asks for approval like any other session. To stop a run, send its `id` as the `turnId` to `POST /v1/sessions/:id/stop`, with the run's `sessionId` in the path.
+
+### Notifications
+
+The daemon tells each registered iPhone about a reply, a turn that failed, a routine that started, and a card that needs approval. It drops the message for a Bot in `mutedBots`, and for an event inside `quietHours`. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
+
+The daemon tries these channels in order, and takes the next one when a channel fails:
+
+1. `apns`, if `apns.json` is valid and the phone sent a push token.
+2. `webhook`, if the phone has the address of an [ntfy](https://ntfy.sh) topic. The daemon publishes JSON to that server.
+3. `local`. The daemon keeps the newest 50 messages until the phone collects them.
+
+`apns.json` has `keyFile`, `keyId`, and `teamId`, and optionally `bundleId` and `environment`, which is `production` or `development`. If it cannot be used, the daemon logs why and goes on without APNs.
+
+| Request | Body | Reply |
+|---|---|---|
+| `GET /v1/notifications` | | `{apns, devices}`. A device never shows its push token. |
+| `PUT /v1/notifications/devices/:id` | `{name, apnsToken?, webhook?, mutedBots?, quietHours?, showPreview?}`. `:id` is a UUID that the phone makes. `quietHours` is `{start, end, timezone}`. A missing field goes back to its default. | `{device}`, with the `channel` it uses |
+| `DELETE /v1/notifications/devices/:id` | | `{removed}` |
+| `POST /v1/notifications/devices/:id/test` | | `{channel}`. Ignores mutes and quiet hours. |
+| `POST /v1/notifications/devices/:id/collect` | `{after?}`, the number of the last message that the phone showed | `{waiting}`, without the cards that were decided |
+| `GET /v1/notifications/bots` | | `{bots}`, each with its newest `sessionId` |
+| `GET /v1/notifications/cards/:id` | | `{sessionId, callId}` |
 
 ### Events
 

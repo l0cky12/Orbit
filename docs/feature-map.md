@@ -175,6 +175,18 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Stop a routine run, also across a crash | `POST /v1/sessions/:id/stop` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "when the stop of a run is committed"` |
 | Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
 
+### Notifications
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Register an iPhone, also without APNs | `GET /v1/notifications`, `PUT /v1/notifications/devices/:id`, `DELETE /v1/notifications/devices/:id` | `npx vitest run test/notifications.test.ts -t "survives a restart, and never gives the APNs token back"` |
+| Replies, routines and cards reach the phone | `orbit://chat/<id>`, `orbit://card/<id>`, `GET /v1/notifications/cards/:id` | `npx vitest run test/notifications.test.ts -t "sends a reply, a routine wake and an approval to the webhook"` |
+| Mute a Bot | `mutedBots` | `npx vitest run test/notifications.test.ts -t "is silent for a muted Bot"` |
+| Quiet hours | `quietHours` | `npx vitest run test/notifications.test.ts -t "delivers nothing inside them, and everything outside them"` |
+| APNs first, then ntfy, then the phone collects | `apns.json`, `POST /v1/notifications/devices/:id/collect` | `npx vitest run test/notifications.test.ts -t "falls back from APNs to the webhook"` |
+| Send a test | `POST /v1/notifications/devices/:id/test` | `npx vitest run test/notifications.test.ts -t "keeps a message for the phone when the webhook refuses it"` |
+| The newest chat of each Bot | `orbit://bot/<id>`, `GET /v1/notifications/bots` | `npx vitest run test/notifications.test.ts -t "lists each Bot once with its newest chat"` |
+
 ### Providers
 
 | Feature | Reached through | Check |
@@ -383,5 +395,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 The features of the iPhone app have their checks in `apps/mobile`. Run them there with `npm test` and `npm run test:live`:
 
+- Notifications, mutes, quiet hours and ntfy, in **Settings > Notifications**: `test/notifications.test.ts`, `test/live/notifications.test.ts`
+- `orbit://` links, and links that lead nowhere: `test/links.test.ts`, `e2e/links.yaml`
+- **Ask Orbit** and **Send to Bot** in Siri, Shortcuts and the share sheet: `test/inbox.test.ts`
 - Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
 - Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`
