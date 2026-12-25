@@ -3,21 +3,20 @@ import { haptics } from './haptics';
 import { Label } from './Label';
 import { radius, space, TOUCH, useTheme } from './theme';
 
-/** `name` is what VoiceOver says for a short label. */
-export type Choice<T> = { value: T; label: string; name?: string };
+export type Choice<T> = { value: T; label: string; accessibilityLabel?: string };
 type Props<T> = { options: readonly Choice<T>[]; chosen: readonly T[]; disabled?: boolean; onPick: (value: T) => void };
 
 export function Choices<T extends string | number>({ options, chosen, disabled = false, onPick }: Props<T>) {
   const theme = useTheme();
   return (
     <View style={styles.choices}>
-      {options.map(({ value, label, name = label }) => {
+      {options.map(({ value, label, accessibilityLabel = label }) => {
         const isChosen = chosen.includes(value);
         return (
           <Pressable
             key={value}
             accessibilityRole="button"
-            accessibilityLabel={name}
+            accessibilityLabel={accessibilityLabel}
             accessibilityState={{ selected: isChosen, disabled }}
             disabled={disabled}
             onPress={() => {

@@ -5,16 +5,13 @@ export type Repeat = 'daily' | 'weekdays' | 'days' | 'interval' | 'advanced';
 export const UNIT_SECONDS = { minute: 60, hour: 3_600 } as const;
 export type Unit = keyof typeof UNIT_SECONDS;
 
-/** What the builder holds. A field that the chosen repeat does not use keeps its value for when it is chosen again. */
 export type ScheduleDraft = {
   readonly repeat: Repeat;
-  /** As typed, such as "9:00 AM" or "14:30". */
   readonly time: string;
   /** 0 is Sunday. */
   readonly days: readonly number[];
   readonly count: string;
   readonly unit: Unit;
-  /** What Advanced saves. It can start as an interval, and typing a cron schedule replaces that. */
   readonly advanced: Schedule;
 };
 
@@ -90,7 +87,6 @@ export function chooseRepeat(draft: ScheduleDraft, repeat: Repeat): ScheduleDraf
   return { ...draft, repeat, ...(replaces && { advanced: written.schedule }) };
 }
 
-/** Typing in Advanced replaces an interval, and keeps the time zone of a cron schedule. */
 export const typeCron = (draft: ScheduleDraft, expression: string): ScheduleDraft => ({
   ...draft,
   advanced: cron(expression, draft.advanced.kind === 'cron' ? draft.advanced.timezone : undefined),

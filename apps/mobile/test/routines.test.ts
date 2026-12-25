@@ -140,6 +140,11 @@ test('a new routine needs a title and a prompt, and is sent whole', async () => 
   expect(client.createRoutine).toHaveBeenCalledWith({ title: 'Plan', prompt: 'Plan the day', schedule: cron('0 9 * * 1-5') });
 });
 
+test('spaces around the title or prompt are not a change', () => {
+  const opened = draftOf(routine);
+  expect(isChanged({ ...opened, title: 'Plan ', prompt: ' Plan the day\n' }, routine)).toBe(false);
+});
+
 test('an edit sends only what changed', async () => {
   const opened = draftOf(routine);
   expect(isChanged(opened, routine)).toBe(false);

@@ -76,7 +76,6 @@ appId: dev.l0cky12.orbit
 - tapOn: 'Close'
 - tapOn: 'Back'
 
-# The answer comes from a filtered list, and takes the call out of it.
 - tapOn: 'Run now'
 - extendedWaitUntil: { visible: 'Allow', timeout: 30000 }
 - tapOn: 'Activity, 1'

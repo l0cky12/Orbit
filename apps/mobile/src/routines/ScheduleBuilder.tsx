@@ -14,7 +14,7 @@ const REPEATS: readonly Choice<Repeat>[] = [
   { value: 'interval', label: 'Interval' },
   { value: 'advanced', label: 'Advanced' },
 ];
-const DAY_CHOICES = DAYS.map((name, value) => ({ value, name, label: name.slice(0, 3) }));
+const DAY_CHOICES = DAYS.map((day, value) => ({ value, label: day.slice(0, 3), accessibilityLabel: day }));
 const UNITS: readonly Choice<Unit>[] = [
   { value: 'minute', label: 'Minutes' },
   { value: 'hour', label: 'Hours' },
