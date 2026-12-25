@@ -198,7 +198,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
-| See the speech providers and their keys | `GET /v1/speech-providers` | `npx vitest run test/speech.test.ts -t "keeps each key in secrets.json"` |
+| See the speech providers and the status of their keys | `GET /v1/speech-providers` | `npx vitest run test/speech.test.ts -t "keeps each key in secrets.json"` |
 | Save or delete the key of a speech provider | `PUT /v1/speech-providers/:provider/key`, `DELETE /v1/speech-providers/:provider/key` | `npx vitest run test/speech.test.ts -t "keeps each key in secrets.json"` |
 | Turn a recording into text | `POST /v1/transcriptions` | `npx vitest run test/speech.test.ts -t "sends the recording and the saved key to each provider"` |
 

@@ -6,7 +6,7 @@ import { startDaemon } from '../src/daemon.js';
 import type { SpeechProviderView } from '../src/speech.js';
 import { type Home, makeHome, onFileFinished } from './helpers.js';
 
-const KEY = 'dummy-speech-key-0001';
+const keyOf = (id: string) => `dummy-${id}-key-0001`;
 const SOUND = Buffer.from('RIFF not really a recording');
 const NAMES = { deepgram: 'DEEPGRAM_API_KEY', elevenlabs: 'ELEVENLABS_API_KEY', openai: 'OPENAI_API_KEY', xai: 'XAI_API_KEY' };
 const IDS = Object.keys(NAMES) as (keyof typeof NAMES)[];
@@ -23,7 +23,7 @@ async function start(home: Home, answer: (request: Request) => Response | Promis
   onFileFinished(() => daemon.stop().catch(() => {}));
   const api = new ApiClient(daemon.url, daemon.token);
   const transcribe = (provider: string) => api.call<{ text: string }>('POST', '/v1/transcriptions', { provider, sound: SOUND.toString('base64') });
-  const save = (id: string) => api.call<SpeechProviderView>('PUT', `/v1/speech-providers/${id}/key`, { value: KEY });
+  const save = (id: string) => api.call<SpeechProviderView>('PUT', `/v1/speech-providers/${id}/key`, { value: keyOf(id) });
   return { api, asked, transcribe, save };
 }
 
@@ -40,19 +40,20 @@ describe('speech providers', () => {
       await save(id);
       expect(await transcribe(id)).toEqual({ text: 'hello there' });
     }
+    expect(asked.map(({ redirect }) => redirect)).toEqual(IDS.map(() => 'manual'));
     const [deepgram, elevenlabs, openai, xai] = asked as [Request, Request, Request, Request];
     expect(deepgram.url).toBe('https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&detect_language=true');
-    expect(deepgram.headers.get('authorization')).toBe(`Token ${KEY}`);
+    expect(deepgram.headers.get('authorization')).toBe(`Token ${keyOf('deepgram')}`);
     expect(deepgram.headers.get('content-type')).toBe('audio/wav');
     expect(Buffer.from(await deepgram.arrayBuffer())).toEqual(SOUND);
     expect(elevenlabs.url).toBe('https://api.elevenlabs.io/v1/speech-to-text');
-    expect(elevenlabs.headers.get('xi-api-key')).toBe(KEY);
+    expect(elevenlabs.headers.get('xi-api-key')).toBe(keyOf('elevenlabs'));
     expect(await partsOf(elevenlabs)).toMatchObject({ model: 'scribe_v2', sound: SOUND });
     expect(openai.url).toBe('https://api.openai.com/v1/audio/transcriptions');
-    expect(openai.headers.get('authorization')).toBe(`Bearer ${KEY}`);
+    expect(openai.headers.get('authorization')).toBe(`Bearer ${keyOf('openai')}`);
     expect(await partsOf(openai)).toMatchObject({ model: 'gpt-transcribe', sound: SOUND });
     expect(xai.url).toBe('https://api.x.ai/v1/stt');
-    expect(xai.headers.get('authorization')).toBe(`Bearer ${KEY}`);
+    expect(xai.headers.get('authorization')).toBe(`Bearer ${keyOf('xai')}`);
     expect(await partsOf(xai)).toEqual({ names: ['model', 'file'], model: 'grok-voice-transcribe-2.0', sound: SOUND });
   });
 
@@ -63,9 +64,9 @@ describe('speech providers', () => {
     for (const id of IDS) {
       const view = await save(id);
       expect(view).toMatchObject({ id, key: { name: NAMES[id], configured: true, source: 'secrets.json' } });
-      expect(JSON.stringify(view)).not.toContain(KEY);
+      expect(JSON.stringify(view)).not.toContain(keyOf(id));
     }
-    expect(saved()).toEqual({ OTHER_SECRET: 'dummy-other-secret', ...Object.fromEntries(Object.values(NAMES).map((name) => [name, KEY])) });
+    expect(saved()).toEqual({ OTHER_SECRET: 'dummy-other-secret', ...Object.fromEntries(IDS.map((id) => [NAMES[id], keyOf(id)])) });
     const chat = await api.call<{ api: { provider: string; key: { configured: boolean } | null }[] }>('GET', '/v1/providers');
     expect(chat.api.filter(({ provider, key }) => ['openai', 'xai'].includes(provider) && key?.configured)).toHaveLength(2);
     for (const id of IDS) await api.call('DELETE', `/v1/speech-providers/${id}/key`);
@@ -84,7 +85,7 @@ describe('speech providers', () => {
   it.for([
     ['a refused key', () => Response.json({ err_code: 'INVALID_AUTH', err_msg: 'Invalid credentials.' }, { status: 401 }), 'refused the API key'],
     ['a used up account', () => new Response('', { status: 429 }), 'no credit left'],
-    ['a complaint, without the key in it', () => Response.json({ err_msg: `bad sound for ${KEY}` }, { status: 400 }), 'answered 400: bad sound for [key]'],
+    ['a complaint, without the key in it', () => Response.json({ err_msg: `bad sound for ${keyOf('deepgram')}` }, { status: 400 }), 'answered 400: bad sound for [key]'],
     ['an answer that is not JSON', () => new Response('<html>'), 'answered without a text'],
     ['a redirect, which it does not follow', () => new Response('', { status: 307, headers: { location: 'https://example.com' } }), 'answered 307'],
     ['a lost connection', () => Promise.reject(new TypeError('fetch failed')), 'cannot be reached'],

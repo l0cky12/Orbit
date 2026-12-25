@@ -40,7 +40,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
 - Tool rules on the **Permissions** page: set each tool to Allow, Ask, or Deny, and export the approval history as CSV or JSON
 - A **Computer** view with the real system, Orbit and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
-- Voice-to-text on your own computer. The **Voice** page in the settings recommends one of ten models for your hardware, and **Use** downloads it ([#97])
+- Voice-to-text on your own computer. The **Voice** page in the settings lists ten models and recommends the best one that fits your hardware. **Use** downloads what is missing and chooses the model ([#97])
 - Voice-to-text with Deepgram, ElevenLabs, OpenAI, or xAI, each with your own API key
 - A priority list for your microphones, and a ten-second microphone test in the **Voice** settings
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])

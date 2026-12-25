@@ -304,15 +304,15 @@ The microphone button uses the speech recognition of the web view. WebKitGTK has
 The composer dictates with the engine that is chosen in Settings, Voice. **Local** is the default. The others are Deepgram, ElevenLabs, OpenAI Whisper, and xAI Grok.
 The shell does the work in `src-tauri/src/voice.rs`, because WebKitGTK has no speech recognition and the page may not connect to a server.
 
-1. `start_dictation` starts a recorder that is already installed: `parec`, then `pw-record`, then `arecord`. It records from the first microphone in the list of the user that is connected. The sound is 16 kHz mono and stays in memory.
+1. `start_dictation` starts a recorder that is already installed: `parec`, then `pw-record`, then `arecord`. It records from the first connected microphone in the list of the user. If that one does not open, it tries the next one. If the microphones cannot be listed, the system chooses. The sound is 16 kHz mono and stays in memory while it records.
 2. `finish_dictation` stops the recorder and gives the sound to the chosen engine.
-3. The page puts the text in the draft. `cancel_dictation` stops the recorder or the transcription at any point.
+3. The page puts the text in the draft. `cancel_dictation` stops the recorder or the transcription at any point. A change of the engine also cancels, so a recording never goes to a provider that the user just left.
 
 | Engine | Models | How the shell reaches it |
 | --- | --- | --- |
 | Local, from the list | Parakeet, Canary, Moonshine, Whisper, Distil-Whisper | Starts `sherpa-onnx-offline` on the CPU |
 | Local, your own file | Any ggml file | Starts `whisper-cli`, which must be installed |
-| Local, your own server | Any OpenAI-compatible server | Posts to an address on this computer |
+| Local, your own server | Any OpenAI-compatible server on this computer | Posts to a loopback address. The shell refuses any other address |
 | Cloud | One model for each provider | Posts to `agentd`, which holds the key and calls the provider |
 
 `app/src/core/voice/downloads.json` lists the files of each model with their size and SHA-256. The page and the shell both read it.
@@ -324,12 +324,12 @@ The user can also name the folder of a model that another app downloaded. The sh
 The speed and memory numbers are estimates.
 
 `src/speech.ts` holds the address, the model, and the answer format of each cloud provider. The routes are `/v1/speech-providers` and `/v1/transcriptions`.
-OpenAI and xAI use the same key as their chat models. `agentd` never gives a key back to the shell or the page.
+The keys are `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, and `XAI_API_KEY`, in `secrets.json` or in the environment of `agentd`. OpenAI and xAI use the same key as their chat models. `agentd` never gives a key back to the shell or the page.
 
 `whisper-cli` gives no text when it reads from a pipe, and `sherpa-onnx-offline` takes only file names. The shell therefore passes the sound as a temporary file without a name, which is gone when the program ends.
 Models lose their way in long recordings, so sherpa-onnx gets a recording in pieces of up to 28 seconds, cut at the pauses.
-A speech server must be on this computer. The shell refuses any other address.
 The microphone also closes when the page reloads, when the main window goes to the tray, and after a time limit.
+`upgrade.ts` reads the settings from before this page. A whisper.cpp file or a server that the old page set up stays in use.
 The microphone test records for ten seconds and plays the sound back in the page. It uses no engine, and Orbit does not keep the sound.
 Quick Chat has no permission for these commands.
 
