@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { appendFileSync, createWriteStream, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -55,7 +55,8 @@ export class Agent {
     this.home = realpathSync(mkdtempSync(join(tmpdir(), 'verify-live-')));
     temporaryHomes.add(this.home);
     writeFileSync(join(this.home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, ...config }));
-    this.#env = { PATH: process.env.PATH, HOME: this.home, AGENTD_HOME: this.home };
+    this.programs = join(this.home, 'bin');
+    this.#env = { PATH: `${this.programs}${delimiter}${process.env.PATH}`, HOME: this.home, AGENTD_HOME: this.home };
     this.#entry = entry;
     this.#folder = folder;
   }
@@ -164,16 +165,16 @@ export class Agent {
   }
 }
 
-export const daemonFlow = ({ name, config = {}, run }) => ({
+export const daemonFlow = ({ name, config = {}, causes = [], run }) => ({
   name,
   async run({ step, folder, entry }) {
     const agent = new Agent({ entry, folder, config });
     try {
       await step('agentd starts with the fake provider', () => agent.boot());
       await run({ agent, step, folder });
-      await step('agentd shuts down and logged no error', async () => {
+      await step('agentd shuts down and logged no error that the flow did not cause', async () => {
         await agent.close();
-        const errors = readFileSync(join(folder, 'daemon.log'), 'utf8').split('\n').filter((line) => line.includes('"level":"error"'));
+        const errors = readFileSync(join(folder, 'daemon.log'), 'utf8').split('\n').filter((line) => line.includes('"level":"error"') && !causes.some((cause) => line.includes(cause)));
         if (errors.length > 0) throw new Error(errors.join('\n'));
       });
     } finally {

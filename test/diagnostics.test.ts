@@ -124,7 +124,7 @@ describe('collectDiagnostics', () => {
       nodeVersion: process.version,
       os: { platform: process.platform, name: expect.toBeOneOf([expect.any(String), null]), kernel: expect.any(String), arch: process.arch },
       bwrap: { available: true, version: '1.2.3' },
-      daemon: { home: '~', state: 'stopped', url: 'http://127.0.0.1:7717', config: 'readable', provider: 'fake' },
+      daemon: { home: '~', state: 'stopped', url: 'http://127.0.0.1:7717', workspace: '~/workspace', config: 'readable', provider: 'fake' },
       log: { path: '~/agentd.log', entries: [{ time: '2026-01-02T03:04:05.000Z', level: 'error', message: 'daemon started', url: 'http://127.0.0.1:7717' }], omittedLines: 0 },
     });
     expect(JSON.parse(JSON.stringify(report))).toEqual(report);
@@ -137,7 +137,7 @@ describe('collectDiagnostics', () => {
     const report = await collectDiagnostics({ home: missing, userHome: home.path, env: { PATH: missing } });
     expect(report).toMatchObject({
       bwrap: { available: false, version: null },
-      daemon: { home: '~/missing', state: 'stopped', url: null, config: 'missing', provider: null },
+      daemon: { home: '~/missing', state: 'stopped', url: null, workspace: '~/missing/workspace', config: 'missing', provider: null },
       log: null,
     });
     expect(snapshot(home.path)).toEqual(before);
@@ -148,7 +148,15 @@ describe('collectDiagnostics', () => {
     for (const name of ['config.json', 'endpoint.json', 'secrets.json']) writeFileSync(join(home.path, name), '{"broken');
     mkdirSync(join(home.path, 'agentd.log'));
     const report = await collectDiagnostics({ home: home.path, env: { PATH: fakeBwrap(home, 'exit 1') } });
-    expect(report).toMatchObject({ bwrap: { available: false }, daemon: { url: null, config: 'invalid', provider: null }, log: null });
+    expect(report).toMatchObject({ bwrap: { available: false }, daemon: { url: null, workspace: null, config: 'invalid', provider: null }, log: null });
+  });
+
+  it('names the workspace that config.json chooses, relative to the home', async ({ expect }) => {
+    const home = makeHome({ workspace: 'projects/../files' });
+    mkdirSync(join(home.path, 'files'));
+    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe('~/files');
+    writeFileSync(join(home.path, 'config.json'), JSON.stringify({ workspace: '/srv/orbit' }));
+    expect((await collectDiagnostics({ home: home.path, userHome: home.path })).daemon.workspace).toBe('/srv/orbit');
   });
 
   it('tells a running daemon from a stopped one', async ({ expect }) => {

@@ -10,6 +10,7 @@ use tauri::{
 use crate::{
     Followed, Shell,
     agentd::{self, ApiError, Decision, Link},
+    connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     hyprland::Report,
@@ -28,14 +29,18 @@ type Answer<T = ()> = Result<T, ApiError>;
 
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        add_connector,
         add_memory,
         ask_about_screen,
+        cancel_connector_login,
         cancel_install,
         cancel_login,
         capture_again,
         captured_picture,
         captured_region,
         collect_diagnostics,
+        connector_cli_login,
+        connector_overview,
         create_routine,
         create_skill,
         decide,
@@ -47,6 +52,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_skill,
         desktop_status,
         dismiss_point_and_chat,
+        finish_connector_login,
         follow,
         follow_routines,
         follow_run,
@@ -64,6 +70,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         open_main,
         preview_library_file,
         provider_overview,
+        reconnect_connector,
+        remove_connector,
         remove_document,
         reset_conversations,
         run_routine,
@@ -74,12 +82,14 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         send_message,
         show_point_and_chat,
         show_quick_chat,
+        start_connector_login,
         start_install,
         start_login,
         stop_run,
         stop_turn,
         submit_login_code,
         sync_desktop,
+        update_connector,
         update_routine,
     ]
 }
@@ -253,6 +263,51 @@ async fn save_skill(shell: State<'_, Shell>, slug: String, text: SkillText) -> A
 #[tauri::command]
 async fn delete_skill(shell: State<'_, Shell>, slug: String) -> Answer {
     shell.client.delete_skill(&slug).await
+}
+
+#[tauri::command]
+async fn connector_overview(shell: State<'_, Shell>) -> Answer<ConnectorOverview> {
+    shell.client.connectors().await
+}
+
+#[tauri::command]
+async fn connector_cli_login(shell: State<'_, Shell>, program: String) -> Answer<CliSignIn> {
+    shell.client.connector_cli_login(&program).await
+}
+
+#[tauri::command]
+async fn add_connector(shell: State<'_, Shell>, connector: Value) -> Answer<Connector> {
+    shell.client.add_connector(connector).await
+}
+
+#[tauri::command]
+async fn update_connector(shell: State<'_, Shell>, name: String, change: Value) -> Answer<Connector> {
+    shell.client.update_connector(&name, change).await
+}
+
+#[tauri::command]
+async fn remove_connector(shell: State<'_, Shell>, name: String) -> Answer {
+    shell.client.remove_connector(&name).await
+}
+
+#[tauri::command]
+async fn reconnect_connector(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
+    shell.client.reconnect_connector(&name).await
+}
+
+#[tauri::command]
+async fn start_connector_login(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
+    shell.client.start_connector_login(&name).await
+}
+
+#[tauri::command]
+async fn finish_connector_login(shell: State<'_, Shell>, name: String, callback_url: String) -> Answer<Connector> {
+    shell.client.finish_connector_login(&name, &callback_url).await
+}
+
+#[tauri::command]
+async fn cancel_connector_login(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
+    shell.client.cancel_connector_login(&name).await
 }
 
 #[tauri::command]

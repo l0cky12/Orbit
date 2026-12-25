@@ -83,22 +83,19 @@
 .paper i { display: block; height: 7px; margin-bottom: 13px; border-radius: 4px; background: #dcdcda; }
 .paper p { margin-top: 22px; font-size: var(--small-size); line-height: var(--small-line); }
 
-.dialog-computer { width: min(1080px, calc(100vw - 48px)); }
-.desk { position: relative; aspect-ratio: 16 / 9; max-height: calc(100vh - 130px); width: 100%; background: linear-gradient(155deg, #18233f, #0c1120 60%, #131a2c); color: #e9edf7; }
-.desk-window { position: absolute; inset: 11% 16% 17%; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; background: #0f1524; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); }
-.desk-window header { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; background: rgba(255, 255, 255, 0.06); font-size: var(--small-size); }
-.desk-window header i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); }
-.desk-window header span { margin-left: 8px; opacity: 0.75; }
-.desk-window > div { padding: 24px; }
-.desk-window > div i { display: block; height: 9px; margin-bottom: 15px; border-radius: 5px; background: rgba(255, 255, 255, 0.1); }
-.desk-label { position: absolute; bottom: 5%; left: 0; width: 100%; font-size: var(--small-size); text-align: center; opacity: 0.65; }
-.desk-sleep { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 13px; background: #0b0e16; }
-.desk[data-awake="true"] .desk-sleep { display: none; }
-.desk-bar { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 14px 0 18px; }
-.desk-dock { display: flex; gap: 6px; flex: 1; }
-.desk-dock i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--menu); color: var(--text-soft); }
-.desk-state { color: var(--text-soft); font-size: var(--label-size); }
-.dialog-computer .dialog-close { background: rgba(0, 0, 0, 0.4); color: #fff; }
+.dialog-computer { width: min(560px, calc(100vw - 48px)); }
+.computer-view { max-height: calc(100vh - 120px); padding: 0 17px 14px; overflow-y: auto; scrollbar-width: none; }
+.computer-view > * + * { margin-top: 18px; }
+.computer-view .setting-row { min-height: 44px; }
+.computer-view .setting-row .fact { max-width: 60%; overflow-wrap: anywhere; text-align: right; }
+.computer-note { padding: 4px 6px 8px; color: var(--text-soft); }
+.computer-health i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text-faint); }
+.computer-health[data-health="running"] i { background: var(--bot-green); }
+.computer-health[data-health="stopped"] i, .computer-health[data-health="unreachable"] i { background: var(--danger); }
+.computer-trouble { padding: 0 15px; color: var(--danger); }
+.computer-bar { display: flex; align-items: center; gap: 8px; }
+.computer-bar small { flex: 1; padding-left: 15px; color: var(--text-faint); font-size: var(--label-size); }
+.computer-bar .pill { height: 32px; }
 
 .dialog-wide { width: 900px; height: 700px; }
 .dialog-settings[open] { display: flex; }
@@ -109,7 +106,7 @@
 .settings-invite { gap: 7px; height: 32px; margin-top: auto; }
 .settings-page { flex: 1; min-width: 0; padding: 0 30px 32px 32.6px; outline: none; }
 .settings-page h2 { padding: 31px 15px 28px; font-size: 23px; font-weight: var(--weight-medium); line-height: 28px; letter-spacing: -0.02em; }
-.settings-page h3, .dialog-keys h3 { padding: 0 15px 7px; color: var(--text-soft); font-size: var(--label-size); line-height: var(--label-line); }
+.settings-page h3, .dialog-keys h3, .computer-view h3 { padding: 0 15px 7px; color: var(--text-soft); font-size: var(--label-size); line-height: var(--label-line); }
 .settings-page section + section { margin-top: 23.6px; }
 .dialog-settings .dialog-close { top: 9.5px; right: 9px; }
 .setting-card { border: 1px solid var(--panel-border); border-radius: 16px; background: var(--surface); }
