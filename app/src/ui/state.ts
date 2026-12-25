@@ -48,8 +48,8 @@ export interface Prefs {
   readonly writes: boolean;
   readonly quickLayout?: QuickLayout;
   readonly model?: ModelChoice;
-  /** Orbit chooses a first model only until this is set. The configured model leaves `model` empty, so that alone does not tell. */
-  readonly modelSettled?: boolean;
+  /** A new Orbit picks the model from the providers it finds, until the user picks one. An Orbit from before this has no such note, and follows agentd. */
+  readonly picksModel?: boolean;
   readonly favorites?: readonly string[];
   /** The random id for crash and health reports. It exists only while the user agrees to send them. */
   readonly telemetryId?: string;
@@ -141,7 +141,7 @@ export const parseView: Parse<SavedView> = object<SavedView>({
   }, {
     quickLayout: oneOf(QUICK_LAYOUTS),
     model: object<ModelChoice>({ provider: oneOf(CLIS), model: text, name: text }, { effort: oneOf(EFFORTS) }),
-    modelSettled: flag,
+    picksModel: flag,
     favorites: list(text),
     telemetryId: text,
   }),

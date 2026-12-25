@@ -103,7 +103,9 @@ export const native = isNative
 
 export const core: Mock = native ?? createMock({ saved: savedCopy, delay: params.slow, ...(!showsSample && { resetWorld: freshWorld }) });
 
-export const startView: SavedView = showsSample ? firstView : { ...firstView, selected: CHIEF_OF_STAFF.id };
+export const startView: SavedView = showsSample ? firstView : {
+  ...firstView, selected: CHIEF_OF_STAFF.id, prefs: { ...firstView.prefs, picksModel: true },
+};
 const savedView = saved?.view ?? startView;
 export const view = createStore<View>({
   ...savedView,

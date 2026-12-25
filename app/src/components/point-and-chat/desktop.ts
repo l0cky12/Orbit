@@ -1,6 +1,6 @@
 import { selectionOf } from "../../core/providers/catalog";
 import { shell } from "../../native/bridge";
-import { view } from "../../ui/session";
+import { currentChoice, needsProviders, providers } from "../../ui/models";
 import { parseAnswer } from "./annotations";
 import type { ScreenService } from "./overlay";
 import { forModel, readPicture } from "./picture";
@@ -12,7 +12,8 @@ export const desktopScreen: ScreenService = {
   },
   show: shell.showPointAndChat,
   async ask(question, picture) {
-    const { model } = view.get().prefs;
+    if (needsProviders()) await providers.load();
+    const model = currentChoice();
     return parseAnswer(await shell.askAboutScreen({ question, image: forModel(picture), ...(model && { selection: selectionOf(model) }) }));
   },
   captureAgain: shell.captureAgain,

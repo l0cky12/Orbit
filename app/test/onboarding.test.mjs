@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 const { createFirstRun } = await load("/src/components/onboarding/first-run.ts");
-const { firstModelOf, lacksProvider, readinessOf, startingModel } = await load("/src/components/onboarding/readiness.ts");
+const { firstModelOf, lacksProvider, readinessOf, startingModel } = await load("/src/core/providers/readiness.ts");
 const { sampleOverview } = await load("/src/core/providers/sample.ts");
 
 const memory = () => {
@@ -76,6 +76,13 @@ test("no provider is set up until a CLI is signed in or an API provider has its 
   assert.equal(lacksProvider({ ...withApi({ problem: "openai has no API key" }), cli: signedOut }), true);
   assert.equal(lacksProvider({ ...withApi({}), cli: signedOut }), false);
   assert.equal(lacksProvider(overviewOf({ ...none, cli: [{ ...claude, signedIn: true }] })), false);
+});
+
+test("a signed-in CLI without a model leaves the notice, unless agentd is set to use it", () => {
+  const empty = { cli: [{ ...claude, signedIn: true, models: [] }], api: undefined };
+  assert.equal(lacksProvider(overviewOf(empty)), true);
+  assert.equal(startingModel(overviewOf(empty)), undefined);
+  assert.equal(lacksProvider(overviewOf({ ...empty, configured: { provider: "claude-cli", model: "opus", effort: null } })), false);
 });
 
 test("a key for a provider that agentd does not use leaves the notice", () => {

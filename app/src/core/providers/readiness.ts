@@ -1,5 +1,5 @@
-import { currentOf, modelsOf, type Model } from "../../core/providers/catalog";
-import type { CliStatus, ModelChoice, Overview } from "../../core/providers/types";
+import { currentOf, modelsOf, type Model } from "./catalog";
+import type { CliStatus, ModelChoice, Overview } from "./types";
 
 export type Readiness =
   | { readonly state: "ready" }
@@ -28,11 +28,11 @@ const isSilentCli = (provider: string | undefined, { cli }: Overview) =>
   cli.some((each) => each.provider === provider && cliReadiness(each).state === "unknown");
 
 /**
- * Chat can use any CLI, but only the API provider that agentd is set to use, so a key for another one does not help.
+ * Chat can use any CLI that lists a model, but only the API provider that agentd is set to use, so a key for another one does not help.
  * A CLI that does not say whether it is signed in gets the benefit of the doubt only when the next message goes to it.
  */
 export const lacksProvider = (overview: Overview, choice?: ModelChoice): boolean =>
-  overview.cli.every((cli) => cliReadiness(cli).state !== "ready")
+  !overview.cli.some((cli) => firstModelOf(cli, overview))
   && readinessOf(overview.configured.provider, overview).state !== "ready"
   && !isSilentCli(currentOf(choice, overview)?.provider, overview);
 

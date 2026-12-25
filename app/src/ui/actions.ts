@@ -7,6 +7,7 @@ import { shell, troubleOf } from "../native/bridge";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
+import { currentChoice, needsProviders, providers } from "./models";
 import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, startView, view } from "./session";
 import { freshChat, type View } from "./state";
 
@@ -42,17 +43,27 @@ export const writeMessage = (botId: string, text: string) => view.set(patchDraft
 const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
 
 function send(message: { readonly botId: string; readonly text: string; readonly replyTo?: string }) {
-  const { model } = view.get().prefs;
+  const model = currentChoice();
   core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
 
+function onceModelIsKnown(act: () => void) {
+  if (needsProviders()) void providers.load().then(act);
+  else act();
+}
+
+/** The text stays in the composer until it is sent, so the user can still change it while Orbit looks for a model. */
 export function sendMessage(text: string) {
   const bot = currentBot();
   if (!bot || !text.trim() || !isReady(bot.id)) return;
   if (isInterviewing(bot.id)) return void interview.answer(text);
-  const { replyTo } = view.get();
-  send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
-  view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
+  const draft = view.get().drafts[bot.id];
+  onceModelIsKnown(() => {
+    const { drafts, replyTo } = view.get();
+    if (currentBot()?.id !== bot.id || !isReady(bot.id) || drafts[bot.id] !== draft) return;
+    send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
+    view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
+  });
 }
 
 /** agentd refuses a message during a turn, and a refused message lands in the draft, so an old message waits for the turn to end. */
@@ -62,7 +73,9 @@ export function canSendAgain(botId: string) {
 }
 
 export function sendAgain(botId: string, text: string) {
-  if (canSendAgain(botId)) send({ botId, text });
+  onceModelIsKnown(() => {
+    if (canSendAgain(botId)) send({ botId, text });
+  });
 }
 
 export const focusComposer = () => document.getElementById("composer-input")?.focus();

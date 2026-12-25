@@ -1,11 +1,11 @@
 import { useEffect } from "react";
 import { QUESTIONS } from "../../core/interview";
+import { lacksProvider } from "../../core/providers/readiness";
 import { useIsReachable } from "../../native/desktop";
 import { focusComposer } from "../../ui/actions";
 import { interview, useQuestion } from "../../ui/interview";
 import { providers, useChoice, useProviders } from "../../ui/models";
 import { openSettings } from "../dialogs/settings";
-import { lacksProvider } from "./readiness";
 
 export function useNoProvider(): boolean {
   const { overview } = useProviders();

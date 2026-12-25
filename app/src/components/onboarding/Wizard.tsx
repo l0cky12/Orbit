@@ -9,7 +9,7 @@ import { chooseModel, providers, useChoice } from "../../ui/models";
 import { Chip, CliRow, KeyForm, useLiveProviders } from "../dialogs/providers";
 import { BrandLogo } from "../models/BrandLogo";
 import { PickerTrigger } from "../models/ModelPicker";
-import { firstModelOf, readinessOf, type Readiness } from "./readiness";
+import { firstModelOf, readinessOf, type Readiness } from "../../core/providers/readiness";
 
 const SANDBOX_TEST = "bwrap --ro-bind / / --unshare-all true && echo Sandbox ready";
 
