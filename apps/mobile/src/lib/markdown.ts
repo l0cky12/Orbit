@@ -64,3 +64,17 @@ export function parseMarkdown(source: string): Block[] {
   flush();
   return blocks;
 }
+
+export function plainTextOf(source: string): string {
+  let text = '';
+  let before: Block['kind'] | null = null;
+  for (const block of parseMarkdown(source)) {
+    if (before !== null) text += before === block.kind && (block.kind === 'item' || block.kind === 'quote') ? '\n' : '\n\n';
+    if (block.kind === 'item') text += `${'  '.repeat(block.depth)}${block.marker} `;
+    if (block.kind === 'rule') text += '---';
+    else if (block.kind === 'code') text += block.text;
+    else text += block.spans.map((span) => span.text).join('');
+    before = block.kind;
+  }
+  return text;
+}

@@ -166,7 +166,7 @@ test('workspace files list, preview, download and delete', async () => {
 });
 
 test('every chat is backed up and can be imported, and a chat exports as a page', async () => {
-  const chat = createChat({ client, sessionId: null });
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
   chat.resume();
   await chat.send('hello <script>alert(1)</script>');
   await vi.waitFor(() => expect(chat.store.get()).toMatchObject({ phase: 'ready', transcript: { turnId: null } }), wait);
