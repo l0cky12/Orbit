@@ -48,8 +48,9 @@ function send(message: { readonly botId: string; readonly text: string; readonly
 }
 
 const waitingActs = new Map<string, () => void>();
-/** Only the last act for a Bot waits, so a second click while Orbit looks for a model does not send twice. */
+/** Only the last act for a Bot counts, so a second click while Orbit looks for a model does not send twice. */
 function onceModelIsKnown(botId: string, act: () => void) {
+  waitingActs.delete(botId);
   if (!needsProviders()) return act();
   waitingActs.set(botId, act);
   void providers.load().then(() => {
