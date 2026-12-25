@@ -1,20 +1,15 @@
 import { useEffect } from "react";
-import { currentOf } from "../../core/providers/catalog";
 import { QUESTIONS } from "../../core/interview";
-import { isNative } from "../../native/bridge";
-import { useDesktopStatus } from "../../native/desktop";
+import { useIsReachable } from "../../native/desktop";
 import { focusComposer } from "../../ui/actions";
 import { interview, useQuestion } from "../../ui/interview";
-import { chooseModel, providers, useChoice, useProviders } from "../../ui/models";
-import { hasChief } from "../../ui/session";
+import { providers, useProviders } from "../../ui/models";
 import { openSettings } from "../dialogs/settings";
-import { firstModelOf, lacksProvider, readinessOf } from "./readiness";
+import { lacksProvider } from "./readiness";
 
 function useNoProvider(): boolean {
   const { overview } = useProviders();
-  const agentd = useDesktopStatus()?.agentd.state;
-  const reachable = !isNative || agentd === "connected";
-  const choice = useChoice();
+  const reachable = useIsReachable();
   const none = overview !== null && lacksProvider(overview);
 
   useEffect(() => {
@@ -27,14 +22,6 @@ function useNoProvider(): boolean {
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
   }, [none]);
-
-  useEffect(() => {
-    if (!isNative || !overview || choice || !hasChief()) return;
-    const current = currentOf(choice, overview);
-    if (current && readinessOf(current.provider, overview).state === "ready") return;
-    const model = overview.cli.flatMap((cli) => firstModelOf(cli, overview) ?? [])[0];
-    if (model) chooseModel(model, null);
-  }, [overview, choice]);
 
   return none;
 }

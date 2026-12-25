@@ -72,10 +72,10 @@ export const freshBot = (id: string, { name, shape, color }: Look): Bot => ({
 
 export const withNewBot = ([first, ...rest]: readonly Bot[], bot: Bot): readonly Bot[] => (first ? [first, bot, ...rest] : [bot]);
 
-export function createMock({ saved, delay, first = sampleWithRuns }: {
+export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
   saved: SavedCopy;
   delay: number;
-  first?: () => SavedWorld;
+  resetWorld?: () => SavedWorld;
 }): Mock {
   let world = EMPTY;
   let loaded = false;
@@ -292,7 +292,7 @@ export function createMock({ saved, delay, first = sampleWithRuns }: {
       }, delay);
     },
     reset() {
-      startWith(first());
+      startWith(resetWorld());
       save();
     },
 

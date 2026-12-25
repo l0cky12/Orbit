@@ -1,7 +1,7 @@
-import { flag, list, number, object } from "../lib/parse";
+import { flag, number, object } from "../lib/parse";
 import { openDocument, type DocumentStorage } from "../lib/storage";
 import { createStore } from "../lib/store";
-import type { MemoryService, NewMemory } from "./memories/types";
+import type { Memory, MemoryService, NewMemory } from "./memories/types";
 import type { Item } from "./types";
 
 interface Question {
@@ -27,8 +27,6 @@ const SKIPPED = "No problem. You can tell me about yourself at any time, or add 
 interface Progress {
   readonly settled: number;
   readonly remembers: boolean;
-  /** While an answer is being saved: the facts about the same subject from before it. Any other one is from a save that was cut off. */
-  readonly before?: readonly number[];
 }
 
 interface Interview {
@@ -51,7 +49,7 @@ export interface InterviewOptions {
 
 export function createInterview({ storage, memory, onSaid }: InterviewOptions) {
   const progress = openDocument<Progress>({
-    storage, key: "interview", version: 1, parse: object<Progress>({ settled: number, remembers: flag }, { before: list(number) }), onTrouble() {},
+    storage, key: "interview", version: 1, parse: object<Progress>({ settled: number, remembers: flag }, {}), onTrouble() {},
   });
   const store = createStore<Interview>(IDLE);
   let remembers = false;
@@ -62,29 +60,30 @@ export function createInterview({ storage, memory, onSaid }: InterviewOptions) {
   function goTo(settled: number, lines: readonly Item[]) {
     const next = QUESTIONS[settled];
     const text = next?.ask ?? (remembers ? THANKS : SKIPPED);
-    const known = progress.read();
-    progress.write({ settled, remembers, ...(known?.settled === settled && known.before && { before: known.before }) });
+    progress.write({ settled, remembers });
     store.set({ question: next ? settled : null, items: [...store.get().items, ...lines, line("bot", text)], saving: false });
     onSaid(text);
   }
 
-  async function remember(settled: number, fact: NewMemory) {
-    const saved = (await memory.listMemories(""))
-      .filter(({ category, subject }) => category === fact.category && subject === fact.subject)
-      .map(({ id }) => id);
-    const before = progress.read()?.before;
-    if (before) for (const id of saved.filter((each) => !before.includes(each))) await memory.deleteMemory(id);
-    else progress.write({ settled, remembers, before: saved });
-    await memory.addMemory(fact);
-  }
+  const isAsking = () => store.get().question !== null;
 
   return {
     ...store,
-    begin(isNew: boolean) {
+    /** Greets the user of a new Orbit. An interview that began before is left to `resume`. */
+    start() {
+      if (!isAsking() && !progress.read()) goTo(0, [line("bot", GREETING)]);
+    },
+    /** Goes on with an interview that was cut off. Orbit can close after an answer is saved and before that is noted, so the memory decides what is still open. */
+    async resume() {
       const known = progress.read();
-      if (store.get().question !== null || (known ? !QUESTIONS[known.settled] : !isNew)) return;
-      remembers = known?.remembers ?? false;
-      goTo(known?.settled ?? 0, [line("bot", known?.settled ? RETURNING : GREETING)]);
+      if (isAsking() || !known || !QUESTIONS[known.settled]) return;
+      const facts = await memory.listMemories("").catch((): readonly Memory[] => []);
+      if (isAsking()) return;
+      const isKnown = ({ fact }: Question) => facts.some(({ category, subject }) => category === fact.category && subject === fact.subject);
+      const open = QUESTIONS.findIndex((question, at) => at >= known.settled && !isKnown(question));
+      const settled = open < 0 ? QUESTIONS.length : open;
+      remembers = known.remembers || settled > known.settled;
+      goTo(settled, QUESTIONS[settled] ? [line("bot", settled > 0 ? RETURNING : GREETING)] : []);
     },
     async answer(text: string): Promise<boolean> {
       const { question, saving } = store.get();
@@ -93,7 +92,7 @@ export function createInterview({ storage, memory, onSaid }: InterviewOptions) {
       if (question === null || !asked || saving || !answer) return false;
       store.set({ saving: true });
       try {
-        await remember(question, { ...asked.fact, text: answer });
+        await memory.addMemory({ ...asked.fact, text: answer });
       } catch (error) {
         store.set({ saving: false });
         throw error;

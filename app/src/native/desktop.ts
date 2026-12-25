@@ -3,12 +3,13 @@ import { createStore, useStore } from "../lib/store";
 import { selectBot } from "../ui/actions";
 import { closeDialog, toast, topDialog } from "../ui/overlay-state";
 import { core, currentBot, native, onNews, view } from "../ui/session";
-import { shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
+import { isNative, shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
 import type { News } from "./core";
 import { placeOfRun } from "./routines";
 
 const desktop = createStore<{ readonly status: DesktopStatus | null }>({ status: null });
 export const useDesktopStatus = () => useStore(desktop, ({ status }) => status);
+export const useIsReachable = () => useStore(desktop, ({ status }) => !isNative || status?.agentd.state === "connected");
 
 let asked = 0;
 async function refreshStatus() {

@@ -19,28 +19,30 @@ const keyOf = ({ text, subject }: { text: string; subject?: string | null }) => 
 
 /** The browser preview has no agentd, so its facts last until the page is reloaded, or as long as the document that it gets. */
 export function createSampleMemories(first: readonly Memory[], saved: SavedDocument<readonly Memory[]> = nowhere): MemoryService {
-  let memories = saved.read() ?? first;
-  let lastId = Math.max(0, ...memories.map(({ id }) => id));
+  let latest = first;
+  /** Another tab can have changed the document since this one read it. */
+  const read = () => (latest = saved.read() ?? latest);
   const change = (next: readonly Memory[]) => {
-    memories = next;
-    saved.write(next);
+    if (!saved.write(next)) throw new Error("This browser did not save the change to Memory.");
+    latest = next;
   };
   return {
     async listMemories(query) {
       const words = folded(query);
-      return memories.filter(({ text, subject }) => {
+      return read().filter(({ text, subject }) => {
         const searched = `${text} ${subject ?? ""}`.toLowerCase();
         return words.length === 0 || words.some((word) => searched.includes(word));
       });
     },
     async addMemory(added) {
+      const memories = read();
       const same = memories.find((memory) => keyOf(memory) === keyOf(added));
-      const memory: Memory = { subject: null, ...added, id: same?.id ?? ++lastId, updatedAt: new Date().toISOString() };
+      const memory: Memory = { subject: null, ...added, id: same?.id ?? Math.max(0, ...memories.map(({ id }) => id)) + 1, updatedAt: new Date().toISOString() };
       change([memory, ...memories.filter((each) => each !== same)]);
       return memory;
     },
     async deleteMemory(memoryId) {
-      change(memories.filter(({ id }) => id !== memoryId));
+      change(read().filter(({ id }) => id !== memoryId));
     },
   };
 }

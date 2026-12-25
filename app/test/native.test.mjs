@@ -236,7 +236,8 @@ test("starting over leaves one empty Chief of Staff", async () => {
 });
 
 test("a saved world opens with every Bot it had", async () => {
-  const { bots, apps } = roster();
+  const { bots: known, apps } = roster();
+  const bots = known.slice(2, 5).map((bot) => ({ ...bot, name: `Old ${bot.name}` }));
   const saved = { bots, conversations: {}, library: {}, apps };
   const { core } = await openCore({ saved });
   assert.deepEqual(core.snapshot().bots.map(({ id, name }) => [id, name]), bots.map(({ id, name }) => [id, name]));

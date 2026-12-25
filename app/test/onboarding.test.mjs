@@ -78,6 +78,12 @@ test("no provider is set up until a CLI is signed in or an API provider has its 
   assert.equal(lacksProvider(overviewOf({ ...none, cli: [{ ...claude, signedIn: true }] })), false);
 });
 
+test("a key for a provider that agentd does not use leaves the notice", () => {
+  const overview = overviewOf({ cli: [], api: [{ provider: "openai", key, problem: null }, { provider: "gemini", key, problem: null }] });
+  assert.equal(lacksProvider(overview), false);
+  assert.equal(lacksProvider({ ...overview, api: [{ provider: "openai", key: { ...key, configured: false }, problem: "openai has no API key" }, overview.api[1]] }), true);
+});
+
 test("a server that needs no key counts only when agentd is set to use it", () => {
   const ollama = { provider: "ollama", key: null, problem: null };
   const stock = overviewOf({ cli: [], api: [ollama] });

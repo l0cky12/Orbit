@@ -1,5 +1,5 @@
 import { modelsOf, type Model } from "../../core/providers/catalog";
-import type { ApiProvider, CliStatus, Overview } from "../../core/providers/types";
+import type { CliStatus, Overview } from "../../core/providers/types";
 
 export type Readiness =
   | { readonly state: "ready" }
@@ -24,12 +24,9 @@ export function readinessOf(provider: string, { api, cli }: Overview): Readiness
   return READY;
 }
 
-/** agentd reports no problem for a server that needs no key, such as Ollama, even if nobody set one up. */
-const isSetUp = ({ provider, key }: ApiProvider, overview: Overview): boolean =>
-  (key !== null || provider === overview.configured.provider) && readinessOf(provider, overview).state === "ready";
-
+/** Chat can use any CLI, but only the API provider that agentd is set to use, so a key for another one does not help. */
 export const lacksProvider = (overview: Overview): boolean =>
-  overview.cli.every((cli) => cliReadiness(cli).state === "missing") && !overview.api?.some((entry) => isSetUp(entry, overview));
+  overview.cli.every((cli) => cliReadiness(cli).state === "missing") && readinessOf(overview.configured.provider, overview).state !== "ready";
 
 /** The model that a signed-in CLI starts with. The configured one wins, because somebody chose it. */
 export function firstModelOf(cli: CliStatus, overview: Overview): Model | undefined {

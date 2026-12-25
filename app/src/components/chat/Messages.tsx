@@ -80,9 +80,9 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
   }
 
   const reaction = item.kind === "text" && item.reaction;
-  const isFixed = isInterviewLine(item);
+  const isInterview = isInterviewLine(item);
   const onContextMenu = (event: MouseEvent) => {
-    if (isFixed || String(getSelection()).trim()) return;
+    if (isInterview || String(getSelection()).trim()) return;
     event.preventDefault();
     openMessageMenu({ x: event.clientX, y: event.clientY }, botId, item);
   };
@@ -108,29 +108,33 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
           </button>
         )}
       </div>
-      {!isFixed && (
-        <div className="msg-actions">
-          <button data-action="react-menu" aria-label="Add reaction" onClick={({ currentTarget }) => openReactMenu(currentTarget, botId, item.id)}>
-            <Icon name="smile" size={15} />
-          </button>
-          <button data-action="reply" aria-label="Reply" onClick={() => replyTo(item.id)}>
-            <Icon name="reply" size={15} />
-          </button>
-          <button
-            data-action="message-menu"
-            aria-label="More"
-            aria-haspopup="menu"
-            onClick={({ currentTarget }) => openMessageMenu(currentTarget, botId, item)}
-          >
-            <Icon name="more" size={15} />
-          </button>
-        </div>
-      )}
+      {!isInterview && <MessageActions item={item} botId={botId} />}
     </article>
   );
 });
 
 type Said = Exclude<Item, { kind: "time" | "note" | "event" }>;
+
+function MessageActions({ item, botId }: { item: Said; botId: string }) {
+  return (
+    <div className="msg-actions">
+      <button data-action="react-menu" aria-label="Add reaction" onClick={({ currentTarget }) => openReactMenu(currentTarget, botId, item.id)}>
+        <Icon name="smile" size={15} />
+      </button>
+      <button data-action="reply" aria-label="Reply" onClick={() => replyTo(item.id)}>
+        <Icon name="reply" size={15} />
+      </button>
+      <button
+        data-action="message-menu"
+        aria-label="More"
+        aria-haspopup="menu"
+        onClick={({ currentTarget }) => openMessageMenu(currentTarget, botId, item)}
+      >
+        <Icon name="more" size={15} />
+      </button>
+    </div>
+  );
+}
 
 export function Content({ item, botId }: { item: Said; botId: string }) {
   switch (item.kind) {
