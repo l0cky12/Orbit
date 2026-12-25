@@ -17,6 +17,7 @@ use crate::{
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
+    google::GoogleOverview,
     hardware::{self, Hardware},
     hyprland::Report,
     library::{FilePreview, LibraryFiles, downloads_folder},
@@ -33,7 +34,7 @@ use crate::{
     skills::{Skill, SkillList, SkillText},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{self, Engine},
-    windows::QUICK_CHAT,
+    windows::{self, QUICK_CHAT},
 };
 
 type Answer<T = ()> = Result<T, ApiError>;
@@ -46,6 +47,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         byo_clouds,
         cancel_connector_login,
         cancel_dictation,
+        cancel_google_login,
         cancel_install,
         cancel_login,
         capture_again,
@@ -79,6 +81,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_routines,
         follow_run,
         forget_bot,
+        google_overview,
         hide_quick_chat,
         install_status,
         install_update,
@@ -94,12 +97,14 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         notify,
         open_main,
         open_provider_settings,
+        open_session,
         preview_library_file,
         preview_link,
         provider_overview,
         reconnect_connector,
         remove_connector,
         remove_document,
+        remove_google_account,
         reset_conversations,
         run_routine,
         save_attachment,
@@ -117,6 +122,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_cloud_box,
         start_connector_login,
         start_dictation,
+        start_google_login,
         start_install,
         start_login,
         stop_cloud_box,
@@ -280,6 +286,11 @@ async fn decide_run(shell: State<'_, Shell>, session_id: String, call_id: String
 }
 
 #[tauri::command]
+async fn open_session(shell: State<'_, Shell>, bot_id: String, bot_name: String) -> Answer {
+    shell.client.open_session(&bot_id, &bot_name).await
+}
+
+#[tauri::command]
 async fn send_message(
     shell: State<'_, Shell>,
     bot_id: String,
@@ -421,6 +432,30 @@ async fn destroy_cloud_box(shell: State<'_, Shell>, cloud: String, name: String)
 #[tauri::command]
 async fn connect_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer<CloudBoxConnection> {
     shell.client.connect_cloud_box(&cloud, &name).await
+}
+
+#[tauri::command]
+async fn google_overview(shell: State<'_, Shell>) -> Answer<GoogleOverview> {
+    shell.client.google().await
+}
+
+#[tauri::command]
+async fn start_google_login(shell: State<'_, Shell>, service: String, account: Option<String>) -> Answer<GoogleOverview> {
+    let started = shell.client.start_google_login(&service, account.as_deref()).await?;
+    if let Some(page) = started.sign_in_url() {
+        windows::open_sign_in(page);
+    }
+    Ok(started)
+}
+
+#[tauri::command]
+async fn cancel_google_login(shell: State<'_, Shell>) -> Answer<GoogleOverview> {
+    shell.client.cancel_google_login().await
+}
+
+#[tauri::command]
+async fn remove_google_account(shell: State<'_, Shell>, service: String, account: String) -> Answer {
+    shell.client.remove_google_account(&service, &account).await
 }
 
 #[tauri::command]

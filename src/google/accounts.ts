@@ -1,0 +1,215 @@
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import type { Keychain } from '../keychain.js';
+import { errorMessage, type Logger } from '../logger.js';
+import type { Secrets } from '../secrets.js';
+import { AccountId, EndedReason, GrantEnded, type GoogleOAuth, type SignIn, type Tokens } from './oauth.js';
+import { labelOf, scopesOf, ServiceId } from './services.js';
+
+export const RENEW_BEFORE_MS = 5 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+
+const Account = z.strictObject({
+  id: AccountId,
+  email: z.email(),
+  services: z.array(ServiceId).min(1),
+  refreshedAt: z.number(),
+  ended: EndedReason.nullable(),
+});
+export type GoogleAccount = z.infer<typeof Account>;
+const AccountsFile = z.strictObject({ accounts: z.array(Account) });
+
+type Held = { token: string; expiresAt: number };
+/** What a sign-in still lacks before Orbit can keep it. */
+export type Missing = { scopes: string[]; consent: boolean };
+
+const vaultName = (id: string) => `google-refresh-token:${id}`;
+
+/** Holds one refresh token for each Google account, whatever the number of services. The file on disk names the accounts, and only the keychain has the tokens. */
+export class GoogleAccounts {
+  readonly #path: string;
+  readonly #oauth: GoogleOAuth;
+  readonly #openVault: () => Promise<Keychain>;
+  readonly #secrets: Secrets;
+  readonly #log: Logger;
+  readonly #held = new Map<string, Held>();
+  readonly #queues = new Map<string, Promise<unknown>>();
+  #accounts: ReadonlyMap<string, GoogleAccount>;
+  #vault: Promise<Keychain> | null = null;
+
+  constructor(deps: { home: string; oauth: GoogleOAuth; openVault: () => Promise<Keychain>; secrets: Secrets; log: Logger }) {
+    this.#path = join(deps.home, 'google-accounts.json');
+    this.#oauth = deps.oauth;
+    this.#openVault = deps.openVault;
+    this.#secrets = deps.secrets;
+    this.#log = deps.log;
+    this.#accounts = new Map((existsSync(this.#path) ? this.#read() : []).map((account) => [account.id, account]));
+  }
+
+  get isEmpty(): boolean {
+    return this.#accounts.size === 0;
+  }
+
+  get = (id: string): GoogleAccount | undefined => this.#accounts.get(id);
+  using = (service: ServiceId): GoogleAccount[] => [...this.#accounts.values()].filter(({ services }) => services.includes(service));
+
+  /** A token that lives for at least five more minutes. Calls for one account wait for each other, so they share one renewal. */
+  async accessToken(id: string, rejected?: string): Promise<string> {
+    const held = this.#fresh(id, rejected);
+    if (held !== null) return held;
+    return this.#alone(id, async () => this.#fresh(id, rejected) ?? this.#renew(id, rejected));
+  }
+
+  /** Keeps a sign-in only if it covers every service of the account, so a narrower token never replaces a wider one. */
+  accept(signIn: SignIn, service: ServiceId): Promise<Missing | null> {
+    return this.#alone(signIn.id, async () => {
+      const { id, email } = signIn;
+      const services = [...new Set([...(this.get(id)?.services ?? []), service])];
+      const scopes = scopesOf(services);
+      if (!scopesOf([service]).every((scope) => signIn.scopes.includes(scope))) {
+        throw new Error(`Google did not allow everything that ${labelOf(service)} needs. Sign in again and leave every box ticked.`);
+      }
+      if ([...this.#accounts.values()].some((other) => other.id !== id && other.email === email)) {
+        throw new Error(`${email} now belongs to another Google account. Remove the old one from its Google services in Orbit, then sign in again.`);
+      }
+      const vault = await this.#keychain();
+      const refreshToken = signIn.refreshToken ?? (await vault.get(vaultName(id)));
+      if (refreshToken === null) return { scopes, consent: true };
+      const tokens = signIn.refreshToken === undefined ? await this.#refreshOrNull(refreshToken) : signIn;
+      if (tokens === null) return { scopes, consent: true };
+      if (signIn.refreshToken === undefined && tokens.refreshToken !== undefined) await vault.set(vaultName(id), tokens.refreshToken);
+      if (!scopes.every((scope) => tokens.scopes.includes(scope))) return { scopes, consent: false };
+      const newest = tokens.refreshToken ?? refreshToken;
+      await vault.set(vaultName(id), newest);
+      this.#hold(id, tokens, newest);
+      this.#put({ id, email, services, refreshedAt: Date.now(), ended: null });
+      return null;
+    });
+  }
+
+  /** Google can only revoke everything at once, so the shared token stays until its last service goes. */
+  drop(id: string, service: ServiceId): Promise<boolean> {
+    return this.#alone(id, async () => {
+      const account = this.get(id);
+      if (!account?.services.includes(service)) return false;
+      const services = account.services.filter((other) => other !== service);
+      if (services.length > 0) {
+        this.#put({ ...account, services });
+        return true;
+      }
+      const vault = await this.#keychain();
+      const refreshToken = await vault.get(vaultName(id));
+      await vault.delete(vaultName(id));
+      this.#held.delete(id);
+      this.#save([...this.#accounts.values()].filter((other) => other.id !== id));
+      if (refreshToken !== null) {
+        await this.#oauth.revoke(refreshToken).catch((error: unknown) => this.#log.error('Google did not revoke a removed sign-in', { error: errorMessage(error) }));
+      }
+      return true;
+    });
+  }
+
+  async renewExpiring(): Promise<void> {
+    await this.#renewAll([...this.#held].filter(([, { expiresAt }]) => expiresAt - Date.now() <= RENEW_BEFORE_MS).map(([id]) => id));
+  }
+
+  /** Google drops a refresh token that nobody uses for six months. */
+  async renewIdle(days: number): Promise<void> {
+    const oldest = Date.now() - days * DAY_MS;
+    await this.#renewAll([...this.#accounts.values()].filter(({ ended, refreshedAt }) => ended === null && refreshedAt <= oldest).map(({ id }) => id));
+  }
+
+  async close(): Promise<void> {
+    await Promise.allSettled(this.#queues.values());
+  }
+
+  async #renewAll(ids: string[]): Promise<void> {
+    const failed = (error: unknown) => this.#log.error('a Google sign-in was not renewed', { error: errorMessage(error) });
+    await Promise.all(ids.map((id) => this.accessToken(id).catch(failed)));
+  }
+
+  #fresh(id: string, rejected?: string): string | null {
+    const held = this.#held.get(id);
+    return held && held.token !== rejected && held.expiresAt - Date.now() > RENEW_BEFORE_MS ? held.token : null;
+  }
+
+  async #renew(id: string, rejected?: string): Promise<string> {
+    const account = this.get(id);
+    if (!account) throw new Error('this Google account is no longer connected');
+    if (account.ended !== null && account.ended !== 'missing') throw new GrantEnded(account.ended);
+    const vault = await this.#keychain();
+    const saved = await vault.get(vaultName(id));
+    try {
+      if (saved === null) throw new GrantEnded('missing');
+      const tokens = await this.#oauth.refresh(saved);
+      this.#hold(id, tokens, tokens.refreshToken ?? saved);
+      if (tokens.refreshToken !== undefined) await vault.set(vaultName(id), tokens.refreshToken);
+      this.#put({ ...account, refreshedAt: Date.now(), ended: null });
+      return tokens.accessToken;
+    } catch (error) {
+      const held = this.#held.get(id);
+      if (!(error instanceof GrantEnded)) {
+        if (held && held.token !== rejected && held.expiresAt > Date.now()) return held.token;
+        throw error;
+      }
+      this.#held.delete(id);
+      this.#put({ ...account, ended: error.reason });
+      if (error.reason !== 'missing') await vault.delete(vaultName(id));
+      throw error;
+    }
+  }
+
+  async #refreshOrNull(refreshToken: string): Promise<Tokens | null> {
+    try {
+      return await this.#oauth.refresh(refreshToken);
+    } catch (error) {
+      if (error instanceof GrantEnded) return null;
+      throw error;
+    }
+  }
+
+  #hold(id: string, { accessToken, expiresAt }: Tokens, refreshToken: string): void {
+    this.#secrets.hideRotating(`google ${id}`, [accessToken, refreshToken]);
+    this.#held.set(id, { token: accessToken, expiresAt });
+  }
+
+  async #keychain(): Promise<Keychain> {
+    this.#vault ??= this.#openVault();
+    try {
+      return await this.#vault;
+    } catch (error) {
+      this.#vault = null;
+      throw error;
+    }
+  }
+
+  #alone<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const done = (this.#queues.get(id) ?? Promise.resolve()).then(work);
+    const settled = done.catch(() => {}).then(() => {
+      if (this.#queues.get(id) === settled) this.#queues.delete(id);
+    });
+    this.#queues.set(id, settled);
+    return done;
+  }
+
+  #read(): GoogleAccount[] {
+    try {
+      return AccountsFile.parse(JSON.parse(readFileSync(this.#path, 'utf8'))).accounts;
+    } catch (error) {
+      throw new Error(`${this.#path} is not valid. Fix or delete it, then start agentd again:\n${errorMessage(error)}`);
+    }
+  }
+
+  #put(account: GoogleAccount): void {
+    this.#save([...new Map(this.#accounts).set(account.id, account).values()]);
+  }
+
+  #save(accounts: GoogleAccount[]): void {
+    const draft = `${this.#path}.new`;
+    rmSync(draft, { force: true });
+    writeFileSync(draft, `${JSON.stringify({ accounts }, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
+    renameSync(draft, this.#path);
+    this.#accounts = new Map(accounts.map((account) => [account.id, account]));
+  }
+}
