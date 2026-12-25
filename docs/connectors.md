@@ -85,7 +85,7 @@ Select **Manage** next to the connector. The page shows the reason.
 | Status | What to do |
 | --- | --- |
 | Needs you to sign in | Select **Sign in**. For a sign-in from a program, run the command that the reason names, then select **Reconnect**. |
-| Needs a new token | Paste a new token, and select **Replace token**. |
+| Needs a new token | Paste a new token, and select **Replace token**. If a chat waits for an answer about this connector, answer it or stop the chat first. |
 | Could not connect | Fix what the reason names, then select **Reconnect**. |
 
 **Disconnect** deletes the connector and its keys from Orbit. It does not revoke a token at the service, and it does not sign you out of `gh`, `vercel`, or Tailscale.

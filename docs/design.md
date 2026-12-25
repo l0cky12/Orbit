@@ -141,7 +141,7 @@ Every tool of a connector asks first, until you let that one tool run without as
 You can do that only for a tool that its server lists with `readOnlyHint`. The hint alone changes nothing, because a server could call a write read-only.
 So a server cannot turn off an approval by itself. It can still lie to you, so allow tools only on servers that you trust.
 If a server later lists such a tool without the hint, or stops listing it, the tool asks again. The daemon forgets your choice and logs that. It reads the list again after each new connection and when the server reports a change. If a call started without asking but is not sent yet, the daemon does not send it. The same is true if you make the tool ask again, or if the server reports a change to a list that the daemon already read. This stays true for that call even if you allow the tool again. A call that you approved yourself is still sent.
-If you replace a connector, all of its tools ask again. You cannot replace one while a chat has an open call to it, so your approval does not reach the new server.
+If you replace a connector, all of its tools ask again. You cannot replace one, or its token, while a chat has an open call to it, so your approval does not reach a new server or another account.
 The daemon does not check this for `mcpServers`. An approval names a tool, not a server. If you give a name in the config file to another server while an approval waits, the approval counts for the new server.
 
 `safeTools` in the configuration works as before. You wrote it by hand, so the daemon does not compare it with the hint.
