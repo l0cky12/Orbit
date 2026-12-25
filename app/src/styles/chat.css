@@ -260,6 +260,15 @@ textarea.draft-text { margin: 8px -9px 0; width: calc(100% + 18px); padding: 7px
 .tool .meter i { animation: meter-step 420ms var(--ease-out); }
 @keyframes meter-step { from { width: var(--from); } }
 
+.attached-file { display: flex; align-items: center; gap: 8px; width: 200px; max-width: 100%; height: 52px; padding: 0 12px; border-radius: 12px; background: var(--card-chat, var(--bubble)); box-shadow: inset 0 0 0 1px var(--card-chat-border, var(--bubble-border)); line-height: 17px; }
+.attached-file svg { flex: none; color: var(--text-soft); }
+.attached-file > span { min-width: 0; }
+.attached-file b, .attached-file small { display: block; overflow: hidden; font-weight: var(--weight-regular); text-overflow: ellipsis; white-space: nowrap; }
+.attached-file small { color: var(--text-soft); font-size: var(--label-size); }
+.attached-image { display: block; min-width: 52px; max-width: 100%; border-radius: 12px; background: var(--card-chat, var(--bubble)); box-shadow: 0 0 0 1px var(--card-chat-border, var(--bubble-border)); object-fit: cover; }
+.sent-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 100%; }
+.sent-files .attached-image { height: 150px; }
+:is(.bubble, .sent-files) + .sent-files { margin-top: 6px; }
 .file-card { display: flex; align-items: center; gap: 11px; width: 374px; max-width: 100%; padding: 14px 16px; border-radius: 20px; background: var(--card-chat, var(--bubble)); box-shadow: inset 0 0 0 1px var(--card-chat-border, var(--bubble-border)); line-height: 20px; }
 .file-card + .file-card { margin-top: 6px; }
 .file-card:hover { background: var(--option-hover); }
@@ -289,7 +298,7 @@ textarea.draft-text { margin: 8px -9px 0; width: calc(100% + 18px); padding: 7px
 .dock { position: absolute; left: 50%; bottom: 0; z-index: 2; width: var(--column); padding-bottom: var(--composer-bottom); transform: translateX(-50%); }
 .dock::before { content: ""; position: absolute; inset: 22px -12px 0; z-index: -1; background: linear-gradient(transparent, var(--bg-center) 22px); }
 .status { position: absolute; bottom: 100%; left: 8px; display: flex; align-items: center; gap: 12px; max-width: calc(100% - 16px); height: 30px; margin-bottom: 16px; color: var(--text-soft); font-size: var(--label-size); letter-spacing: var(--label-track); }
-.dock:has(.reply-bar:not([hidden])) .status { margin-bottom: 8px; }
+.dock:has(.reply-bar:not([hidden]), .pending-files) .status { margin-bottom: 8px; }
 .status:empty { display: none; }
 .status.is-entering { animation: message-in 260ms var(--ease-out) backwards; }
 .status-face { display: flex; }
@@ -305,6 +314,16 @@ textarea.draft-text { margin: 8px -9px 0; width: calc(100% + 18px); padding: 7px
 .reply-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reply-bar button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; }
 .reply-bar button:hover { background: var(--option-hover); }
+.pending-files { display: flex; gap: 8px; margin: 0 14px; padding: 8px; list-style: none; overflow-x: auto; scrollbar-width: thin; border: 1px solid var(--composer-border); border-bottom: 0; border-radius: 13px 13px 0 0; background: var(--bg-center); }
+.reply-bar:not([hidden]) + .pending-files { border-radius: 0; }
+body:has(.pending-files) .toast { bottom: 154px; }
+.pending-files li { position: relative; flex: none; }
+.pending-files .attached-file { padding-right: 30px; }
+.pending-files .attached-image { width: 72px; height: 52px; }
+.pending-files button { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--bg-center); box-shadow: 0 0 0 1px var(--composer-border); color: var(--text); }
+.pending-files button:hover { background: var(--option-hover); }
+.pending-files button:disabled { opacity: 0.5; }
+.chat[data-dropping]::after { content: "Drop files to attach them"; position: absolute; z-index: 5; inset: 12px; display: grid; place-items: center; border: 2px dashed var(--composer-border); border-radius: 18px; background: color-mix(in srgb, var(--bg-center) 88%, transparent); color: var(--text); pointer-events: none; }
 
 .composer { position: relative; display: flex; align-items: center; min-height: var(--composer-height); padding: 0 calc(var(--composer-inset) - 1px); border: 1px solid var(--composer-border); border-radius: calc(var(--composer-height) / 2); background: var(--composer); box-shadow: var(--shadow-composer); }
 .composer.is-tall { align-items: flex-end; padding-block: calc((var(--composer-height) - var(--composer-button)) / 2 - 1px); }

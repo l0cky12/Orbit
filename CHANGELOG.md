@@ -30,6 +30,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Export of a conversation as Markdown or JSON ([#28])
 - Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
+- Select, find duplicates, export, and import in the settings, under **Memory**. An import shows which facts are new before it adds them
 - Filters and search in the activity log, by kind, by how an approval was decided, and by text
 - Run history in the Routines window that shows how each run started, how it ended, and the first line of its last reply, with older runs on request. **Run now** says why when a run is still going
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
@@ -44,6 +45,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 - **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
 - Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
+- Hold a message in a chat to open **Copy**, **Copy as Markdown**, **Send again**, and **Ask again**
 - Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs
 - Search and filter chips in the **Activity** sheet of an iPhone chat
 - **Library** in the settings of the iPhone app, to search, preview, share, and delete the files in the workspace

@@ -1,4 +1,5 @@
 import { flushSync } from "react-dom";
+import { dropPending } from "../core/attachments/pending";
 import type { ExportFile } from "../core/export";
 import type { Look } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
@@ -38,6 +39,7 @@ export function deleteBot(botId: string) {
 export function startOver() {
   cancelDictation();
   view.set({ ...startView, ...freshChat });
+  dropPending();
   core.reset();
   core.open(startView.selected);
   interview.clear();
@@ -45,7 +47,7 @@ export function startOver() {
 
 export const writeMessage = (botId: string, text: string) => view.set(patchDrafts(botId, text));
 
-const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
+export const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
 
 const ownModelOf = (botId: string) => core.snapshot().bots.find(({ id }) => id === botId)?.selection;
 
@@ -69,7 +71,7 @@ function onceModelIsKnown(botId: string, act: () => void) {
 }
 
 /** The text stays in the composer until it is sent. While Orbit looks for a model the user can still change it, or the message it replies to. */
-export function sendMessage(text: string) {
+export function sendMessage(text: string, attached?: { readonly isUnchanged: () => boolean; readonly onSent: () => void }) {
   const bot = currentBot();
   if (!bot || !text.trim() || !isReady(bot.id)) return;
   if (isInterviewing(bot.id)) return void interview.answer(text);
@@ -78,8 +80,10 @@ export function sendMessage(text: string) {
   onceModelIsKnown(bot.id, () => {
     const now = view.get();
     if (currentBot()?.id !== bot.id || !isReady(bot.id) || now.drafts[bot.id] !== draft || now.replyTo !== replyTo) return;
+    if (attached && !attached.isUnchanged()) return;
     send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
     view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
+    attached?.onSent();
   });
 }
 

@@ -1,3 +1,4 @@
+import { forgetFiles } from "./attachments/store";
 import { sampleWithRuns, voices } from "./sample";
 import { activeRun, isActive, isWaiting, runScript } from "./routines";
 import type { SavedWorld } from "./saved";
@@ -294,6 +295,7 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
     reset() {
       startWith(resetWorld());
       save();
+      forgetFiles().catch((error) => console.warn("Orbit could not delete the attached files.", error));
     },
 
     send({ botId, text, replyTo: quotedId }) {

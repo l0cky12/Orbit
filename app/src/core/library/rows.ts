@@ -16,7 +16,7 @@ const TONES: Readonly<Record<string, Color>> = {
 
 export const nameIn = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
-function sizeText(bytes: number) {
+export function sizeText(bytes: number) {
   if (bytes < 1000) return bytes === 1 ? "1 byte" : `${bytes} bytes`;
   if (bytes < 999_500) return `${Math.round(bytes / 1000)} KB`;
   if (bytes < 999_950_000) return `${(bytes / 1e6).toFixed(1)} MB`;

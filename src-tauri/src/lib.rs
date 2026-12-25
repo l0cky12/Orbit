@@ -1,4 +1,5 @@
 pub mod agentd;
+pub mod attachments;
 mod autostart;
 mod commands;
 pub mod connectors;
@@ -14,11 +15,13 @@ pub mod policies;
 pub mod providers;
 mod quick_chat;
 pub mod routines;
+pub mod search;
 mod shortcut;
 pub mod skills;
 mod sse;
 pub mod store;
 mod tray;
+pub mod updater;
 pub mod voice;
 mod windows;
 
@@ -32,7 +35,7 @@ use std::{
 };
 
 use tauri::{
-    App, AppHandle, Emitter, Manager, RunEvent, Webview, Window, WindowEvent, async_runtime,
+    App, AppHandle, DragDropEvent, Emitter, Manager, RunEvent, Webview, Window, WindowEvent, async_runtime,
     webview::{PageLoadEvent, PageLoadPayload},
 };
 use tokio::{
@@ -43,6 +46,7 @@ use tokio::{
 
 use crate::{
     agentd::{Client, Launch, Link},
+    attachments::send_drop,
     autostart::Autostart,
     desktop::{Action, Desktop},
     hyprland::Hyprland,
@@ -290,6 +294,9 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
         (QUICK_CHAT, WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
             let _ = window.hide();
+        }
+        (MAIN | QUICK_CHAT, WindowEvent::DragDrop(DragDropEvent::Drop { paths, position })) => {
+            send_drop(window, *position, paths);
         }
         (label, WindowEvent::Destroyed) => {
             if label == POINT_AND_CHAT {

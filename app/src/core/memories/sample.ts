@@ -5,15 +5,15 @@ import { MEMORY_CATEGORIES, type Memory, type MemoryService } from "./types";
 const UPDATED = "2026-07-01T09:00:00.000Z";
 
 export const sampleMemories: readonly Memory[] = [
-  { id: 1, text: "Prefers short answers with the result first", category: "behavior", subject: null, scope: null, updatedAt: UPDATED },
-  { id: 2, text: "Works in the Europe/Berlin time zone", category: "user_profile", subject: null, scope: null, updatedAt: UPDATED },
-  { id: 3, text: "The beta opens in September", category: "workstream", subject: "Sample app", scope: "pip", updatedAt: UPDATED },
+  { id: 1, text: "Prefers short answers with the result first", category: "behavior", subject: null, scope: null, createdAt: UPDATED, updatedAt: UPDATED },
+  { id: 2, text: "Works in the Europe/Berlin time zone", category: "user_profile", subject: null, scope: null, createdAt: UPDATED, updatedAt: UPDATED },
+  { id: 3, text: "The beta opens in September", category: "workstream", subject: "Sample app", scope: "pip", createdAt: UPDATED, updatedAt: UPDATED },
 ];
 
 const textOrNull = (input: unknown, path?: string) => (input === null ? null : text(input, path));
 
 export const parseMemories = list(object<Memory>({
-  id: number, text, category: oneOf(MEMORY_CATEGORIES), subject: textOrNull, scope: textOrNull, updatedAt: text,
+  id: number, text, category: oneOf(MEMORY_CATEGORIES), subject: textOrNull, scope: textOrNull, createdAt: text, updatedAt: text,
 }, {}));
 
 const folded = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -39,8 +39,9 @@ export function createSampleMemories(first: readonly Memory[], saved: SavedDocum
     async addMemory(added) {
       const memories = read();
       const same = memories.find((memory) => keyOf(memory) === keyOf(added));
+      const now = new Date().toISOString();
       const unused = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
-      const memory: Memory = { subject: null, scope: null, ...added, id: same?.id ?? unused, updatedAt: new Date().toISOString() };
+      const memory: Memory = { subject: null, scope: null, ...added, id: same?.id ?? unused, createdAt: same?.createdAt ?? now, updatedAt: now };
       change([memory, ...memories.filter((each) => each !== same)]);
       return memory;
     },
