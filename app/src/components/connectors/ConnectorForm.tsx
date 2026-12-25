@@ -1,38 +1,46 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import type { CliLogin, NewConnector, Preset, PresetField, ServerInput } from "../../core/connectors/types";
 import { troubleOf } from "../../native/bridge";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
 import { Field, FormButtons, textIn } from "../dialogs/form";
-import type { NewConnector, Preset, PresetField, ServerInput } from "./client";
+import { client } from "./client";
 import { openConnector } from "./ConnectorDialog";
-import { change, useConnector, useOverview } from "./state";
+import { Secret } from "./Secret";
+import { change, changeOrTell, useConnector, useOverview } from "./state";
 import { oauthOf, readLines, readPairs } from "./words";
 
 async function addAndOpen(connector: NewConnector) {
   const added = await change((client) => client.add(connector));
   closeDialog();
   openConnector(added.name);
-  if (oauthOf(added.server)) await change((client) => client.startLogin(added.name)).catch(() => {});
+  if (oauthOf(added.server)) changeOrTell((client) => client.startLogin(added.name));
 }
 
-function ConnectForm({ read, confirm = "Connect", children }: { read: (form: FormData) => NewConnector; confirm?: string; children: ReactNode }) {
+function useConnect() {
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState("");
-  const submit = async (form: FormData) => {
+  const connect = async (read: () => NewConnector) => {
     setBusy(true);
     setTrouble("");
     try {
-      await addAndOpen(read(form));
+      await addAndOpen(read());
     } catch (error) {
       setTrouble(troubleOf(error));
     } finally {
       setBusy(false);
     }
   };
+  return { busy, trouble, connect };
+}
+
+function ConnectForm({ read, confirm = "Connect", children }: { read: (form: FormData) => NewConnector; confirm?: string; children: ReactNode }) {
+  const { busy, trouble, connect } = useConnect();
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        void submit(new FormData(event.currentTarget));
+        const form = new FormData(event.currentTarget);
+        void connect(() => read(form));
       }}
     >
       {children}
@@ -69,14 +77,58 @@ const Lines = ({ label, name, placeholder }: { label: string; name: string; plac
   </label>
 );
 
-const Secret = ({ label, name, required = true }: { label: string; name: string; required?: boolean }) => (
-  <Field label={label} name={name} type="password" autoComplete="new-password" minLength={8} required={required} />
-);
-
 const PresetInput = ({ name, label, secret, options }: PresetField) => {
   if (options) return <Select label={label} name={name} options={options} />;
   return secret ? <Secret label={label} name={name} /> : <Field label={label} name={name} required />;
 };
+
+const CliState = ({ login, program, command }: { login: CliLogin | null; program: string; command: string }) => {
+  switch (login?.state) {
+    case undefined:
+      return <p>Looking for a sign-in of {program} on this computer.</p>;
+    case "ready":
+      return <p>{program} is signed in on this computer as {login.account}.</p>;
+    case "missing":
+      return <p>To connect without a token, install {program} and run <code>{command}</code> in a terminal.</p>;
+    case "signed_out":
+      return <p>{program} is installed but not signed in. Run <code>{command}</code> in a terminal.</p>;
+    case "failed":
+      return <p className="connector-trouble" role="alert">{login.error}</p>;
+  }
+};
+
+function CliSignIn({ preset, cli: { program, command } }: { preset: string; cli: NonNullable<Preset["cli"]> }) {
+  const [login, setLogin] = useState<CliLogin | null>(null);
+  const [round, setRound] = useState(0);
+  const { busy, trouble, connect } = useConnect();
+  useEffect(() => {
+    let watching = true;
+    const show = (found: CliLogin) => watching && setLogin(found);
+    client.cliLogin(program).then(show, (error: unknown) => show({ state: "failed", error: troubleOf(error) }));
+    return () => {
+      watching = false;
+    };
+  }, [program, round]);
+  const checkAgain = () => {
+    setLogin(null);
+    setRound(round + 1);
+  };
+  return (
+    <div className="connector-cli" data-cli={login?.state ?? "looking"}>
+      <CliState login={login} program={program} command={command} />
+      {login?.state === "ready" ? (
+        <button type="button" className="pill is-solid" data-action="use-cli" disabled={busy} onClick={() => void connect(() => ({ preset, cli: true }))}>
+          Use this sign-in
+        </button>
+      ) : (
+        <button type="button" className="pill is-quiet" data-action="check-cli" disabled={login === null} onClick={checkAgain}>
+          Check again
+        </button>
+      )}
+      {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
+    </div>
+  );
+}
 
 function PresetForm({ preset }: { preset: Preset }) {
   const redirectUrl = useOverview()?.redirectUrl;
@@ -84,7 +136,9 @@ function PresetForm({ preset }: { preset: Preset }) {
     <ConnectForm
       read={(form) => ({ preset: preset.id, values: Object.fromEntries(preset.fields.map(({ name }) => [name, textIn(form, name).trim()])) })}
     >
+      {preset.cli && <CliSignIn preset={preset.id} cli={preset.cli} />}
       <p>
+        {preset.cli && "Or use a token. "}
         {preset.setup}{" "}
         <a href={preset.setupUrl} target="_blank" rel="noreferrer">
           Open the setup page

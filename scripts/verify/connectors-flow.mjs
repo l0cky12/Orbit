@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { json } from 'node:stream/consumers';
@@ -46,6 +46,27 @@ const servePage = (agent) =>
     response.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text());
   });
 
+const answers = {
+  gh: { signedOut: 'no oauth token found for github.com', signedIn: 'verify-user' },
+  vercel: { signedOut: 'Error: No existing credentials found', signedIn: { user: { username: 'verify-user' }, teams: [], projects: [], deployments: [] } },
+  tailscale: {
+    signedOut: 'Logged out.',
+    signedIn: { BackendState: 'Running', CurrentTailnet: { Name: 'verify-tailnet' }, Self: { HostName: 'verify-laptop', Online: true }, Peer: {} },
+  },
+};
+
+// agentd finds these before the real programs, so the flow never uses the accounts of this computer.
+function setProgram(agent, name, state) {
+  const { signedOut, signedIn } = answers[name];
+  const act = {
+    signedOut: `console.error(${JSON.stringify(signedOut)}); process.exit(1);`,
+    signedIn: `console.log(${JSON.stringify(typeof signedIn === 'string' ? signedIn : JSON.stringify(signedIn))});`,
+    broken: `console.error('the disk is full'); process.exit(1);`,
+  }[state];
+  mkdirSync(agent.programs, { recursive: true });
+  writeFileSync(join(agent.programs, name), `#!${process.execPath}\n${act}\n`, { mode: 0o755 });
+}
+
 async function useTab(tab, { agent, step, folder, remote }) {
   const becomes = (expression) => until(expression, () => tab.evaluate(`Boolean(${expression})`));
   const shows = (selector) => becomes(`document.querySelector(${JSON.stringify(selector)})`);
@@ -69,8 +90,46 @@ async function useTab(tab, { agent, step, folder, remote }) {
 
   await step('Settings lists the built-in connectors', async () => {
     await tab.evaluate('Orbit.openSettings("connectors")');
-    for (const preset of ['github', 'google-workspace', 'custom']) await shows(`[data-preset="${preset}"]`);
+    for (const preset of ['github', 'google-workspace', 'vercel', 'tailscale', 'custom']) await shows(`[data-preset="${preset}"]`);
     await shoot('1-presets');
+  });
+  await step('Vercel connects with the sign-in of its program, once there is one', async () => {
+    await tab.click('[data-preset="vercel"]');
+    await shows('[data-cli="signed_out"]');
+    await shoot('1-vercel-signed-out');
+    setProgram(agent, 'vercel', 'signedIn');
+    await tab.click('[data-action="check-cli"]');
+    await shows('[data-cli="ready"]');
+    await says('[data-cli]', 'verify-user');
+    await tab.click('[data-action="use-cli"]');
+    await says('.connector-page', 'Connected, ');
+    await shoot('1-vercel-connected');
+  });
+  await step('a connector whose program signed out asks for a sign-in, and Reconnect brings it back', async () => {
+    setProgram(agent, 'vercel', 'signedOut');
+    await tab.click('[data-action="reconnect"]');
+    await says('.connector-page', 'Needs you to sign in');
+    await says('.connector-page', 'vercel login');
+    await shoot('1-vercel-needs-sign-in');
+    setProgram(agent, 'vercel', 'signedIn');
+    await tab.click('[data-action="reconnect"]');
+    await says('.connector-page', 'Connected, ');
+    await tab.key('Escape');
+    await hides('.connector-page');
+  });
+  await step('Tailscale connects through this computer, and shows why it stopped working', async () => {
+    await tab.click('[data-preset="tailscale"]');
+    await shows('[data-cli="ready"]');
+    await tab.click('[data-action="use-cli"]');
+    await says('.connector-page', 'Connected, ');
+    await shoot('1-tailscale-connected');
+    setProgram(agent, 'tailscale', 'broken');
+    await tab.click('[data-action="reconnect"]');
+    await says('.connector-page', 'the disk is full');
+    await shoot('1-tailscale-error');
+    await tab.key('Escape');
+    await hides('.connector-page');
+    await says('.setting-row:has([data-connector="tailscale"])', 'the disk is full');
   });
   await step('a program on this computer connects and shows its tools', async () => {
     await tab.click('[data-preset="custom"]');
@@ -95,6 +154,18 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await connect();
     await says('.connector-page', 'Connected, 2 tools');
     assert.doesNotMatch(JSON.stringify(await agent.http('GET', '/v1/connectors')), new RegExp(token));
+  });
+  await step('a refused token says so, and a new one takes its place', async () => {
+    const replace = async (value) => {
+      await tab.click('.connector-page [name="token"]');
+      await tab.type(value);
+      await tab.click('[data-action="replace-token"]');
+    };
+    await replace('a-token-that-is-wrong');
+    await says('.connector-page', 'Needs a new token');
+    await shoot('4-token-refused');
+    await replace(token);
+    await says('.connector-page', 'Connected, 2 tools');
   });
   const session = await agent.cli('new', 'tickets');
   const [read, close] = ['read_ticket', 'close_ticket'].map((tool) => call(`mcp__tickets__${tool}`, {}));
@@ -133,9 +204,11 @@ async function useTab(tab, { agent, step, folder, remote }) {
 
 export const connectorsFlow = daemonFlow({
   name: 'connectors',
+  causes: ['vercel is not signed in', 'the disk is full', 'the server refused the token'],
   async run({ agent, step, folder }) {
     const [remote, page, browser] = await Promise.all([startRemoteMcp(), servePage(agent), launch()]);
     try {
+      for (const [name, state] of [['gh', 'signedIn'], ['vercel', 'signedOut'], ['tailscale', 'signedIn']]) setProgram(agent, name, state);
       const tab = await browser.page({ width: 1536, height: 912 });
       await tab.open(`${page.url}/?agentd&theme=dark`);
       await useTab(tab, { agent, step, folder, remote });

@@ -1,12 +1,16 @@
-import { chmodSync } from 'node:fs';
+import { chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js';
 import { factKey } from './facts.js';
+import { errorMessage } from './logger.js';
 import { indexMessages } from './search.js';
 
 export type Db = Database.Database;
 
-const SCHEMA = `
+const BUSY_TIMEOUT_MS = 5_000;
+
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id TEXT NOT NULL,
@@ -86,25 +90,63 @@ function describeMemories(db: Db): void {
 }
 
 // SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
-const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [describeMemories, indexMessages];
+const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
+  (db) => {
+    db.exec(SCHEMA);
+    describeMemories(db);
+  },
+  indexMessages,
+];
 
-function migrate(db: Db): void {
-  db.transaction(() => {
-    const version = Number(db.pragma('user_version', { simple: true }));
-    if (version > MIGRATIONS.length) throw new Error(`the database has version ${version}, but this agentd knows only version ${MIGRATIONS.length}. Install a newer agentd.`);
-    for (const change of MIGRATIONS.slice(version)) change(db);
-    db.pragma(`user_version = ${MIGRATIONS.length}`);
-  }).immediate();
+const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));
+
+function refuseNewer(db: Db, path: string, version: number): never {
+  // SQLite writes the write-ahead log into the database when the last connection closes, unless that connection is read-only.
+  const reader = new Database(path, { readonly: true });
+  reader.pragma('user_version');
+  db.close();
+  reader.close();
+  throw new Error(`the database has version ${version}, but this agentd knows only version ${MIGRATIONS.length}. Install a newer agentd.`);
+}
+
+function migrate(db: Db, path: string, version: number): void {
+  const upgrade = { backup: null as string | null, isCommitting: false };
+  try {
+    db.transaction(() => {
+      if (versionOf(db) !== version) throw new Error('another program changed its version');
+      if (db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get() !== undefined) {
+        removeOldBackups(path);
+        upgrade.backup = backUpDatabase(path, version);
+      }
+      for (const change of MIGRATIONS.slice(version)) change(db);
+      db.pragma(`user_version = ${MIGRATIONS.length}`);
+      upgrade.isCommitting = true;
+    }).immediate();
+  } catch (error) {
+    const versions = `the database from version ${version} to version ${MIGRATIONS.length}`;
+    const isLocked = error instanceof Database.SqliteError && error.code === 'SQLITE_BUSY';
+    if (upgrade.backup !== null && upgrade.isCommitting && !isLocked)
+      throw new Error(`could not confirm the upgrade of ${versions}. The old version is in ${upgrade.backup}: ${errorMessage(error)}`, { cause: error });
+    if (upgrade.backup !== null) removeBackups([upgrade.backup]);
+    throw new Error(`could not upgrade ${versions}, so it was left unchanged: ${errorMessage(error)}`, { cause: error });
+  }
+  if (upgrade.backup !== null) removeOldBackups(path, upgrade.backup);
 }
 
 export function openDatabase(path: string): Db {
-  const db = new Database(path);
-  chmodSync(path, 0o600);
-  db.pragma('journal_mode = WAL');
-  db.pragma('synchronous = FULL');
-  db.exec(SCHEMA);
-  migrate(db);
-  return db;
+  const db = new Database(path, { timeout: BUSY_TIMEOUT_MS });
+  try {
+    const version = versionOf(db);
+    if (version > MIGRATIONS.length) refuseNewer(db, path, version);
+    for (const file of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(file)) chmodSync(file, 0o600);
+    db.pragma('synchronous = FULL');
+    if (version < MIGRATIONS.length) migrate(db, path, version);
+    db.pragma('journal_mode = WAL');
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 export function lockHome(home: string): Db {

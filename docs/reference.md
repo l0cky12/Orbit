@@ -11,6 +11,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, cron jobs, routines, and the runs of both. |
+| `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
 | `skills/` | Your [skills](#skills), one folder each. The daemon creates it. |
@@ -74,13 +75,16 @@ If a value comes back in tool output, the daemon replaces it with `[redacted:NAM
 
 ## Connectors
 
+[Set up a connector](connectors.md) has the steps for each service.
+
 A connector is an MCP server that you add while the daemon runs. The servers in `mcpServers` keep working, and do not appear in the list of connectors.
 The daemon keeps connectors in `secrets.json`, under the key `mcp-connectors`. It writes the file itself, so stop the daemon before you edit it.
 A daemon from before this feature refuses a `secrets.json` that has this key.
 
-The body of `POST /v1/connectors` has one of two forms:
+The body of `POST /v1/connectors` has one of three forms:
 
 - `{preset, values}`, with the ID of a preset and a value for each of its fields.
+- `{preset, cli: true}`, which uses the sign-in of the program of that preset on this computer.
 - `{name, server}`, with a name of up to 40 letters, digits, and hyphens.
 
 A `server` has one of two types:
@@ -101,10 +105,15 @@ The `auth` of a remote server has one of three types:
 
 A server with a token or a sign-in must use `https`, unless it runs on this computer. The daemon supports Streamable HTTP, not the older SSE transport.
 
-| Preset | Fields | Server |
-|---|---|---|
-| `github` | `token`, a personal access token | The server that GitHub hosts |
-| `google-workspace` | `service`, `clientId`, `clientSecret` | The server that Google hosts for `gmail`, `drive`, or `calendar` |
+| Preset | Fields | Program | Server |
+|---|---|---|---|
+| `github` | `token`, a personal access token | `gh` | The server that GitHub hosts |
+| `google-workspace` | `service`, `clientId`, `clientSecret` | | The server that Google hosts for `gmail`, `drive`, or `calendar` |
+| `vercel` | `token`, an access token | `vercel` | The daemon, which reads the web API of Vercel |
+| `tailscale` | `token`, an API access token | `tailscale` | The daemon, which reads the web API of Tailscale, or the Tailscale program on this computer |
+
+For Vercel and Tailscale, the reply shows a `server` of the type `service`, which you cannot add in the `{name, server}` form. Its tools only read.
+`GET /v1/connectors/cli/:program` reports the sign-in of `gh`, `vercel`, or `tailscale` on this computer. A `state` is `missing`, `signed_out`, `failed`, or `ready`. With `ready` comes the `account`, and with `signed_out` and `failed` comes the `error`.
 
 Google needs an OAuth client that you make in the Google Cloud console. Add the `redirectUrl` from `GET /v1/connectors` to that client.
 Each Google app is its own connector, with its own sign-in.
@@ -241,8 +250,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/skills/:slug` | | `{removed}` |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
-| `PATCH /v1/connectors/:name` | `{enabled?, safe?}`. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. `enabled: true` changes nothing on a connector that is already on. | `{connector}` |
+| `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh`, `vercel`, or `tailscale` on this computer |
+| `PATCH /v1/connectors/:name` | `{enabled?, safe?, token?}`. `token` replaces the token of a connector that uses one, and connects again, unless a chat has an open call to it. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. `enabled: true` changes nothing on a connector that is already on. | `{connector}` |
 | `DELETE /v1/connectors/:name` | | `{removed}` |
+| `POST /v1/connectors/:name/reconnect` | | 202 and `{connector}`. Closes the connection and opens it again. |
 | `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |
 | `POST /v1/connectors/:name/login/cancel` | | `{connector}` |
