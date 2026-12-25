@@ -21,6 +21,9 @@ pub struct Memory {
     pub text: String,
     pub category: Category,
     pub subject: Option<String>,
+    /// The Bot that saved the fact and alone reads it. None means every Bot reads it.
+    #[serde(default)]
+    pub scope: Option<String>,
     pub updated_at: String,
 }
 

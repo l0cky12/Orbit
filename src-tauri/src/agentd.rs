@@ -359,6 +359,25 @@ pub enum Decision {
     Deny,
 }
 
+/// One chat message. agentd reads the Bot id as the memory scope of the facts the Bot saves.
+#[derive(Clone, Copy)]
+pub struct Message<'a> {
+    pub turn_id: &'a str,
+    pub text: &'a str,
+    pub selection: Option<&'a Selection>,
+    pub instructions: &'a str,
+}
+
+impl Message<'_> {
+    fn body(&self, bot: &str) -> Value {
+        let mut body = json!({ "text": self.text, "turnId": self.turn_id, "persona": { "id": bot, "instructions": self.instructions } });
+        if let Some(selection) = self.selection {
+            body["selection"] = json!(selection);
+        }
+        body
+    }
+}
+
 pub struct Client {
     http: reqwest::Client,
     link: watch::Receiver<Link>,
@@ -427,12 +446,9 @@ impl Client {
         Ok(session.to_owned())
     }
 
-    pub async fn send(&self, bot: &str, bot_name: &str, turn_id: &str, text: &str, selection: Option<&Selection>) -> Result<(), ApiError> {
+    pub async fn send(&self, bot: &str, bot_name: &str, message: &Message<'_>) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
-        let mut body = json!({ "text": text, "turnId": turn_id });
-        if let Some(selection) = selection {
-            body["selection"] = json!(selection);
-        }
+        let body = message.body(bot);
         let post = async |session: &str| {
             let path = format!("/v1/sessions/{session}/messages");
             match self.call(reqwest::Method::POST, &path, Some(body.clone())).await {

@@ -9,7 +9,7 @@ use tauri::{
 
 use crate::{
     Followed, Shell,
-    agentd::{self, ApiError, Decision, Link},
+    agentd::{self, ApiError, Decision, Link, Message},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     hyprland::Report,
@@ -208,8 +208,10 @@ async fn send_message(
     turn_id: String,
     text: String,
     selection: Option<Selection>,
+    instructions: String,
 ) -> Answer {
-    shell.client.send(&bot_id, &bot_name, &turn_id, &text, selection.as_ref()).await
+    let message = Message { turn_id: &turn_id, text: &text, selection: selection.as_ref(), instructions: &instructions };
+    shell.client.send(&bot_id, &bot_name, &message).await
 }
 
 #[tauri::command]
