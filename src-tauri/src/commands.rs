@@ -113,6 +113,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         provider_overview,
         reconnect_connector,
         remove_connector,
+        remove_connector_account,
         remove_document,
         remove_google_account,
         reset_conversations,
@@ -383,6 +384,11 @@ async fn remove_connector(shell: State<'_, Shell>, name: String) -> Answer {
 }
 
 #[tauri::command]
+async fn remove_connector_account(shell: State<'_, Shell>, name: String, account: String) -> Answer<Connector> {
+    shell.client.remove_connector_account(&name, &account).await
+}
+
+#[tauri::command]
 async fn reconnect_connector(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
     shell.client.reconnect_connector(&name).await
 }
@@ -393,8 +399,13 @@ async fn check_connector(shell: State<'_, Shell>, name: String) -> Answer<Connec
 }
 
 #[tauri::command]
-async fn start_connector_login(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
-    shell.client.start_connector_login(&name).await
+async fn start_connector_login(
+    shell: State<'_, Shell>,
+    name: String,
+    attempt: Option<String>,
+    account: Option<String>,
+) -> Answer<Connector> {
+    shell.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await
 }
 
 #[tauri::command]
@@ -403,8 +414,8 @@ async fn finish_connector_login(shell: State<'_, Shell>, name: String, callback_
 }
 
 #[tauri::command]
-async fn cancel_connector_login(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
-    shell.client.cancel_connector_login(&name).await
+async fn cancel_connector_login(shell: State<'_, Shell>, name: String, attempt: Option<String>) -> Answer<Connector> {
+    shell.client.cancel_connector_login(&name, attempt.as_deref()).await
 }
 
 #[tauri::command]

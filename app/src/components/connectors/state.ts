@@ -86,8 +86,9 @@ export const useOverview = () => useStore(shown, ({ overview }) => overview);
 export const useTrouble = () => useStore(shown, ({ trouble }) => trouble);
 export const useConnector = (name: string) => useStore(shown, ({ overview }) => overview?.connectors.find((connector) => connector.name === name));
 
+export const connectorNow = (name: string) => shown.get().overview?.connectors.find((connector) => connector.name === name);
+
 export function titleFor(name: string): string {
-  const { connectors = [], presets = [] } = shown.get().overview ?? {};
-  const connector = connectors.find((each) => each.name === name);
-  return connector ? titleOf(connector, presets) : name;
+  const connector = connectorNow(name);
+  return connector ? titleOf(connector, shown.get().overview?.presets ?? []) : name;
 }

@@ -8,11 +8,14 @@ import { EnableSwitch } from "./EnableSwitch";
 import { HealthSection, reconnect } from "./Health";
 import { Secret } from "./Secret";
 import { change, changeOrTell, titleFor, useConnector, useTrouble } from "./state";
-import { oauthOf, statusOf, usesToken } from "./words";
+import { TailnetAccounts } from "./TailnetAccounts";
+import { oauthOf, statusOf, TAILNET, usesToken } from "./words";
 
-const addressOf = (server: ServerView) => (server.type === "stdio" ? [server.command, ...server.args].join(" ") : server.url);
+type AddressedServer = Exclude<ServerView, { type: "tailnet" }>;
 
-function keysOf(server: ServerView): string {
+const addressOf = (server: AddressedServer) => (server.type === "stdio" ? [server.command, ...server.args].join(" ") : server.url);
+
+function keysOf(server: AddressedServer): string {
   if (server.type === "stdio") return server.secretEnv.length ? `${server.secretEnv.join(", ")} saved` : "None";
   const { auth } = server;
   switch (auth.type) {
@@ -119,6 +122,18 @@ function Tools({ connector: { name, tools } }: { connector: Connector }) {
 function ConnectorPage({ name }: { name: string }) {
   const connector = useConnector(name);
   const trouble = useTrouble();
+  const disconnect = (
+    <button className="pill is-danger connector-remove" data-action="disconnect" onClick={() => confirmDisconnect(name)}>
+      Disconnect
+    </button>
+  );
+  if (connector ? connector.server.type === "tailnet" && connector.status === "needs_sign_in" && connector.server.accounts.length === 0 : name === TAILNET)
+    return (
+      <div className="connector-page scrolls">
+        <TailnetAccounts connector={connector} />
+        {connector && connector.login?.state !== "pending" && disconnect}
+      </div>
+    );
   if (!connector) return <p>This connector is no longer here.</p>;
   const { server, status, error, enabled, tools } = connector;
   return (
@@ -133,24 +148,26 @@ function ConnectorPage({ name }: { name: string }) {
           )}
           <EnableSwitch connector={connector} />
         </Row>
-        {!(server.type === "service" && server.auth.type === "cli") && (
+        {server.type !== "tailnet" && !(server.type === "service" && server.auth.type === "cli") && (
           <Row label={server.type === "stdio" ? "Command" : "Address"} note={addressOf(server)}>
             {null}
           </Row>
         )}
-        <Row label="Keys" note={keysOf(server)}>
-          {null}
-        </Row>
+        {server.type !== "tailnet" && (
+          <Row label="Keys" note={keysOf(server)}>
+            {null}
+          </Row>
+        )}
       </Section>
+      {server.type === "tailnet" && <TailnetAccounts connector={connector} />}
       {enabled && oauthOf(server) && <SignIn connector={connector} />}
       {usesToken(server) && <ReplaceToken name={name} />}
       {enabled && <HealthSection connector={connector} />}
       {tools.length > 0 && <Tools connector={connector} />}
-      <button className="pill is-danger connector-remove" data-action="disconnect" onClick={() => confirmDisconnect(name)}>
-        Disconnect
-      </button>
+      {disconnect}
     </div>
   );
 }
 
-export const openConnector = (name: string) => openDialog({ className: "dialog-connector", title: titleFor(name), body: <ConnectorPage name={name} /> });
+export const openConnector = (name: string, title = titleFor(name)) =>
+  openDialog({ className: "dialog-connector", title, ...(name === TAILNET && { icon: "tailscale" }), body: <ConnectorPage name={name} /> });
