@@ -31,6 +31,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
+| `cloudUrl` | | The address of an [Orbit Cloud](../packages/cloud-control-plane/README.md). It turns on **Settings > Orbit Cloud**. |
 
 The `kind` of the provider decides which other keys it takes:
 
@@ -276,6 +277,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |
 | `POST /v1/connectors/:name/login/cancel` | | `{connector}` |
+| `GET /v1/cloud` | | `{state}`, which is `not_configured`, `signed_out`, or `signed_in`. With `signed_in` comes `account`, with the plan, the quota, and the boxes. |
+| `POST /v1/cloud` | `{kind, ...}`. `kind` is `sign_up`, `sign_in`, `sign_out`, `choose_plan`, `manage_billing`, `create_box`, `open_box`, `restart_box`, or `delete_box`. | `{view, open}`. `view` is the answer of `GET /v1/cloud`, and `open` is a page for the browser, or `null`. |
 | `GET /oauth/callback` | | A page that says whether the sign-in worked |
 
 An installation has a `state` of `pending`, `completed`, `failed`, `cancelled`, or `timed_out`, an `error`, and the last 8 KB of `output`. `POST /v1/providers/:provider/install` runs the command that `GET /v1/providers` shows in `install.command`. That command is `npm install --global --prefix ~/.local` with one package, and it never uses `sudo`.

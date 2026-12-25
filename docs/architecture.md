@@ -390,6 +390,16 @@ The page in `app/src/components/connectors/` uses the `ConnectorsClient` interfa
 `agentd.ts` calls the HTTP API, and the page uses it when the address has the `agentd` option.
 It sends no token, so a server on the same address has to add the token and pass the request on. `scripts/verify/connectors-flow.mjs` has one.
 
+## Orbit Cloud
+
+The Orbit Cloud page asks `agentd`, and `agentd` asks the control plane in [`packages/cloud-control-plane`](../packages/cloud-control-plane/README.md).
+
+| File | Contents |
+| --- | --- |
+| `src/cloud/cloud.ts` | The client for the control plane. It keeps the session token in the keychain, so the window never sees one. |
+| `src-tauri/src/cloud.rs` | Passes requests to `agentd`, and opens payment pages and boxes in the browser |
+| `app/src/components/cloud-subscription/` | The page, and a simulation for the browser |
+
 ## Planned application
 
 These parts are designs for later milestones and have not been built or tested.
