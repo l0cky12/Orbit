@@ -4,6 +4,7 @@ mod commands;
 pub mod connectors;
 mod desktop;
 pub mod follow;
+pub mod hardware;
 mod hyprland;
 pub mod library;
 pub mod link_preview;
@@ -14,22 +15,29 @@ pub mod policies;
 pub mod providers;
 mod quick_chat;
 pub mod routines;
+pub mod search;
 mod shortcut;
 pub mod skills;
 mod sse;
 pub mod store;
 mod tray;
+pub mod updater;
+pub mod voice;
 mod windows;
 
 use std::{
     collections::HashMap,
+    env,
     error::Error,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
-use tauri::{App, AppHandle, Emitter, Manager, RunEvent, Window, WindowEvent, async_runtime};
+use tauri::{
+    App, AppHandle, Emitter, Manager, RunEvent, Webview, Window, WindowEvent, async_runtime,
+    webview::{PageLoadEvent, PageLoadPayload},
+};
 use tokio::{
     signal::unix::{SignalKind, signal},
     sync::{mpsc, watch},
@@ -45,6 +53,7 @@ use crate::{
     point_and_chat::PointAndChat,
     shortcut::Shortcut,
     store::{Documents, Sessions},
+    voice::Voice,
     windows::{MAIN, POINT_AND_CHAT, QUICK_CHAT},
 };
 
@@ -73,6 +82,7 @@ struct Shell {
     notifier: Notifier,
     hyprland: Option<Hyprland>,
     point_and_chat: PointAndChat,
+    voice: Voice,
     follows: Mutex<Follows>,
     in_quick_chat: Mutex<Option<String>>,
 }
@@ -102,6 +112,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(commands::handler())
         .setup(setup)
+        .on_page_load(on_page_load)
         .on_window_event(on_window_event)
         .build(tauri::generate_context!())
         .expect("Orbit could not start")
@@ -135,7 +146,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         eprintln!("orbit: {error}");
     }
     let hyprland = Hyprland::detect();
-    let first = asked_for(std::env::args());
+    let first = asked_for(env::args());
     let main_first = first.is_none();
 
     let (link, linked) = watch::channel(Link::Connecting);
@@ -147,7 +158,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
 
     let (launch, log) = (Launch::find(), data.join("agentd.log"));
     let supervisor = async_runtime::spawn(agentd::supervise(agentd::home(), launch.clone(), log.clone(), link, quitting));
-    async_runtime::spawn(tray::run(desktop.subscribe(), actions.clone(), tray_shown));
+    async_runtime::spawn(tray::run(desktop.subscribe(), linked.clone(), actions.clone(), tray_shown));
     async_runtime::spawn(shortcut::run(app_id.clone(), desktop.subscribe(), actions.clone(), shortcut_state));
     async_runtime::spawn(act(app.handle().clone(), asked, desktop.subscribe()));
     async_runtime::spawn(report_changes(app.handle().clone(), linked.clone(), tray.clone(), shortcut.clone()));
@@ -174,11 +185,16 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         shortcut,
         hyprland,
         point_and_chat: PointAndChat::default(),
+        voice: Voice::new(data.join("voice-models"), search_path()),
         follows: Mutex::default(),
         in_quick_chat: Mutex::default(),
     });
     windows::create_main(app.handle(), decorated, main_first)?;
     Ok(())
+}
+
+fn search_path() -> Vec<PathBuf> {
+    env::var_os("PATH").map(|path| env::split_paths(&path).collect()).unwrap_or_default()
 }
 
 async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut desktop: watch::Receiver<Desktop>) {
@@ -250,12 +266,24 @@ async fn quit_on_signal(app: AppHandle) {
     app.exit(0);
 }
 
+/// A page that reloads forgets its dictation, so the microphone must not stay open for it.
+fn on_page_load(webview: &Webview, load: &PageLoadPayload<'_>) {
+    if webview.label() == MAIN
+        && load.event() == PageLoadEvent::Started
+        && let Some(shell) = webview.try_state::<Shell>()
+    {
+        shell.voice.stop();
+    }
+}
+
 fn on_window_event(window: &Window, event: &WindowEvent) {
     let shell = window.state::<Shell>();
     match (window.label(), event) {
         (MAIN, WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
             if *shell.tray.borrow() {
+                shell.voice.stop();
+                let _ = window.emit_to(MAIN, "main-hidden", ());
                 let _ = window.hide();
             } else {
                 window.app_handle().exit(0);

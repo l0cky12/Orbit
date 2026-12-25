@@ -4,9 +4,10 @@ import { matchSkills } from "../../core/skills/pick";
 import type { SkillSummary } from "../../core/skills/types";
 import type { Bot, World } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
+import { isNative, shell, type FoundMessages } from "../../native/bridge";
 import { selectBot, toggleSidebar } from "../../ui/actions";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
-import { useWorld, view } from "../../ui/session";
+import { core, useWorld, view } from "../../ui/session";
 import { skills as skillStore, useSkills } from "../../ui/skills";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
@@ -14,7 +15,7 @@ import { openRoutines } from "../routines/Routines";
 import { openApps } from "./apps";
 import { openCreateBot } from "./bot-dialogs";
 import { openFile } from "./file";
-import { findMessages, jumpToMessage, snippet } from "./palette-jump";
+import { findMessages, foundInAgentd, jumpToMessage, snippet } from "./palette-jump";
 import { openSettings, settingsPages } from "./settings";
 import { openShortcuts } from "./shortcuts";
 
@@ -54,10 +55,29 @@ const skillResult = ({ slug, name, description }: SkillSummary): Result => ({
   key: `skill ${slug}`, group: "Skills", label: name, note: description, face: "page", run: () => openSettings("skills", slug),
 });
 
+let stopWaiting = () => {};
+
+function openMessage(botId: string, itemId: string) {
+  stopWaiting();
+  /* The new chat scrolls to its end as it renders, so it must render before the jump. */
+  flushSync(() => selectBot(botId));
+  if (jumpToMessage(itemId)) return;
+  /* agentd can find a message before its event reaches this window. */
+  const stop = core.subscribe(() => {
+    if (view.get().selected !== botId) return stop();
+    if (core.snapshot().conversations[botId]?.phase !== "ready") return;
+    requestAnimationFrame(() => {
+      if (stopWaiting === stop && jumpToMessage(itemId)) stop();
+    });
+  });
+  stopWaiting = stop;
+}
+
 interface Searched extends Pick<World, "bots" | "conversations" | "library"> {
   readonly skills: readonly SkillSummary[];
+  readonly found?: FoundMessages | undefined;
 }
-export function search(query: string, { bots, skills, conversations, library }: Searched): readonly Result[] {
+export function search(query: string, { bots, skills, conversations, library, found }: Searched): readonly Result[] {
   const typed = query.trim();
   const needle = typed.toLowerCase();
   const hit = (text: string) => text.toLowerCase().includes(needle);
@@ -84,20 +104,20 @@ export function search(query: string, { bots, skills, conversations, library }: 
         run: () => openRoutines(bot.id, id),
       })),
   );
-  const { shown, total } = findMessages(typed, { bots, conversations });
-  const messages = shown.map(({ bot, item, text }): Result => ({
-    key: `message ${bot.id} ${item.id}`,
+  const foundInWindow = () => {
+    const { shown, total } = findMessages(typed, { bots, conversations });
+    return { shown: shown.map(({ bot, item, text }) => ({ bot, itemId: item.id, parts: snippet(text, typed) })), total };
+  };
+  const { shown, total } = found?.total ? { shown: foundInAgentd(found, bots), total: found.total } : foundInWindow();
+  const messages = shown.map(({ bot, itemId, parts }): Result => ({
+    key: `message ${bot.id} ${itemId}`,
     group: "Messages",
     ...(total > shown.length && { heading: `Messages · first ${shown.length} of ${total}` }),
-    label: text,
-    parts: snippet(text, typed),
-    note: bot.name,
+    label: parts.join(""),
+    parts,
+    note: bot.hidden ? `${bot.name} · Archived` : bot.name,
     face: bot,
-    run: () => {
-      /* The new chat scrolls to its end as it renders, so it must render before the jump. */
-      flushSync(() => selectBot(bot.id));
-      jumpToMessage(item.id);
-    },
+    run: () => openMessage(bot.id, itemId),
   }));
   const files = bots.flatMap((bot) =>
     (library[bot.id] ?? [])
@@ -161,20 +181,45 @@ const run = (result: Result) => {
   result.run();
 };
 
+const TYPING_MS = 120;
+
+function useAgentdSearch(query: string): FoundMessages | undefined {
+  const [answer, setAnswer] = useState<{ readonly query: string; readonly found: FoundMessages }>();
+  useEffect(() => {
+    if (!isNative || !query) return;
+    let wanted = true;
+    const timer = setTimeout(async () => {
+      const botIds = core.snapshot().bots.map(({ id }) => id);
+      const found = await shell.searchMessages(query, botIds).catch(() => undefined);
+      if (wanted) setAnswer(found && { query, found });
+    }, TYPING_MS);
+    return () => {
+      wanted = false;
+      clearTimeout(timer);
+      setAnswer(undefined);
+    };
+  }, [query]);
+  return answer?.query === query ? answer.found : undefined;
+}
+
 function Palette() {
   const bots = useWorld((world) => world.bots);
   const conversations = useWorld((world) => world.conversations);
   const library = useWorld((world) => world.library);
   const [query, setQuery] = useState("");
   const { list } = useSkills();
-  const [marked, setMarked] = useState<string | null>(null);
+  const [first, setFirst] = useState<string>();
+  const [chosen, setChosen] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   useEffect(() => void skillStore.load(), []);
 
-  const find = (text: string) => search(text, { bots, skills: list?.skills ?? [], conversations, library });
-  const results = find(query);
-  /* The mark follows its row, because the skills can load after the other results are on the page. */
+  const found = useAgentdSearch(query.trim());
+  const find = (text: string, inAgentd?: FoundMessages) =>
+    search(text, { bots, skills: list?.skills ?? [], conversations, library, found: inAgentd });
+  const results = find(query, found);
+  /* The first row keeps the mark when the skills load above it. An answer from agentd puts the messages in a new order. */
+  const marked = chosen ?? (found?.total ? undefined : first);
   const at = Math.max(0, results.findIndex(({ key }) => key === marked));
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -183,7 +228,7 @@ function Palette() {
     const next = (at + step + results.length) % results.length;
     const neighbor = results[next];
     if (step && neighbor) {
-      setMarked(neighbor.key);
+      setChosen(neighbor.key);
       document.getElementById(rowId(next))?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "Enter") {
       if (chosen) run(chosen);
@@ -207,7 +252,8 @@ function Palette() {
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setMarked(find(event.target.value)[0]?.key ?? null);
+            setFirst(find(event.target.value)[0]?.key);
+            setChosen(undefined);
           }}
           onKeyDown={onKeyDown}
         />
@@ -216,7 +262,7 @@ function Palette() {
         {results.map((result, index) => (
           <Fragment key={result.key}>
             {result.group !== results[index - 1]?.group && <h3>{result.heading ?? result.group}</h3>}
-            <PaletteRow result={result} index={index} marked={index === at} onMark={setMarked} onRun={run} />
+            <PaletteRow result={result} index={index} marked={index === at} onMark={setChosen} onRun={run} />
           </Fragment>
         ))}
         {results.length === 0 && (

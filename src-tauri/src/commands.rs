@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -13,6 +16,7 @@ use crate::{
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
+    hardware::{self, Hardware},
     hyprland::Report,
     library::{FilePreview, LibraryFiles, downloads_folder},
     link_preview::PreviewAnswer,
@@ -22,8 +26,12 @@ use crate::{
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
+    search::Found,
+    search_path,
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
+    updater::{self, Offer, Problem, Progress, ReleaseChannel},
+    voice::{self, Engine},
     windows::QUICK_CHAT,
 };
 
@@ -35,12 +43,14 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         add_memory,
         ask_about_screen,
         cancel_connector_login,
+        cancel_dictation,
         cancel_install,
         cancel_login,
         capture_again,
         captured_picture,
         captured_region,
         check_connector,
+        check_for_update,
         collect_diagnostics,
         connector_cli_login,
         connector_overview,
@@ -54,15 +64,19 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_routine,
         delete_skill,
         desktop_status,
+        detect_hardware,
         dismiss_point_and_chat,
         export_approvals,
         finish_connector_login,
+        finish_dictation,
         follow,
         follow_routines,
         follow_run,
         forget_bot,
         hide_quick_chat,
         install_status,
+        install_update,
+        installed_version,
         list_library_files,
         list_memories,
         list_skills,
@@ -85,12 +99,14 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_library_file,
         save_provider_key,
         save_skill,
+        search_messages,
         send_message,
         set_open_at_login,
         set_tool_rule,
         show_point_and_chat,
         show_quick_chat,
         start_connector_login,
+        start_dictation,
         start_install,
         start_login,
         stop_run,
@@ -99,6 +115,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         sync_desktop,
         update_connector,
         update_routine,
+        voice_status,
     ]
 }
 
@@ -188,6 +205,11 @@ async fn add_memory(shell: State<'_, Shell>, memory: NewMemory) -> Answer<Memory
 #[tauri::command]
 async fn delete_memory(shell: State<'_, Shell>, memory_id: u64) -> Answer {
     shell.client.delete_memory(memory_id).await
+}
+
+#[tauri::command]
+async fn search_messages(shell: State<'_, Shell>, query: String, bot_ids: Vec<String>) -> Answer<Found> {
+    shell.client.search_messages(&query, &bot_ids).await
 }
 
 #[tauri::command]
@@ -528,4 +550,45 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
 #[tauri::command]
 async fn set_open_at_login(shell: State<'_, Shell>, on: bool) -> Answer {
     Ok(shell.autostart.set(on)?)
+}
+
+#[tauri::command]
+fn installed_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
+async fn check_for_update(app: AppHandle, channel: ReleaseChannel) -> Result<Option<Offer>, Problem> {
+    updater::check(&updater::for_channel(&app, channel)?).await
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String, progress: Channel<Progress>) -> Result<(), Problem> {
+    updater::install(&updater::for_channel(&app, channel)?, &version, |step| drop(progress.send(step))).await?;
+    app.restart()
+}
+
+#[tauri::command]
+async fn detect_hardware() -> Answer<Hardware> {
+    Ok(hardware::detect(Path::new("/"), &search_path()).await)
+}
+
+#[tauri::command]
+async fn voice_status(shell: State<'_, Shell>, engine: Engine) -> Answer<voice::Status> {
+    Ok(shell.voice.status(&engine).await)
+}
+
+#[tauri::command]
+async fn start_dictation(shell: State<'_, Shell>, id: u32, engine: Engine) -> Answer {
+    shell.voice.start(id, engine).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn finish_dictation(shell: State<'_, Shell>, id: u32) -> Answer<String> {
+    shell.voice.finish(id).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+fn cancel_dictation(shell: State<'_, Shell>, id: u32) {
+    shell.voice.cancel(id);
 }

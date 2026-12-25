@@ -120,6 +120,11 @@
 .setting-row small { color: var(--text-faint); font-size: var(--label-size); line-height: 17px; }
 .setting-row .select, .memory-search .select { gap: 4.5px; height: 32px; margin: 0; padding: 0 9.5px; border: 1px solid var(--panel-border); border-radius: 9px; font-size: var(--ui-size); }
 .fact { color: var(--text-soft); }
+.fact[data-state="missing"] { color: var(--danger); }
+.setting-row:has([data-action="copy-command"]) code { display: block; max-height: 85px; margin-top: 6px; overflow: auto; }
+.voice-fields { display: grid; gap: 12px; padding: 14px; border-top: 1px solid var(--hairline); }
+.voice-heard { padding: 10px 14px 12px; border-top: 1px solid var(--hairline); color: var(--text-soft); overflow-wrap: anywhere; }
+.voice-heard.is-trouble { color: var(--danger); }
 .memories p { margin: 0; padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
 .memories > * + * { margin-top: 23.6px; }
 .memories .memory-trouble { padding-block: 8px; color: var(--danger); }
@@ -128,6 +133,16 @@
 .memory-fields { display: grid; gap: 12px; padding: 14px; border-bottom: 1px solid var(--hairline); }
 .memory-search { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .memory-search .library-search { flex: 1; }
+.memory-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.memory-tools .pill { gap: 6px; height: 30px; }
+.memories .memory-tools p { flex: 1; min-width: 0; padding: 0 0 0 15px; }
+.memory-check { display: flex; flex: 1; align-items: center; gap: 8px; padding-left: 15px; color: var(--text-soft); font-size: var(--ui-size); }
+.memories input[type="checkbox"], .memories input[type="radio"] { flex: none; appearance: auto; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.memories label.setting-row { cursor: pointer; }
+.memories .setting-card + .setting-card { margin-top: 10px; }
+.memories .memory-note { padding: 10px 14px; border-bottom: 1px solid var(--hairline); }
+.memories [data-import-preview] .dialog-actions { justify-content: flex-end; margin: 0; padding: 10px 14px 14px; border-top: 1px solid var(--hairline); }
+.memories [data-import-preview] .dialog-actions .pill { flex: none; }
 .permissions .rules-intro { margin: 0 0 10px; padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
 .permissions .rules-trouble { padding: 0 15px 8px; color: var(--danger); font-size: var(--label-size); }
 .permissions .rule-tool { font: 13px/18px var(--font-mono); overflow-wrap: anywhere; }

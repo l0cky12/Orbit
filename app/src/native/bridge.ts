@@ -7,6 +7,8 @@ import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
+import type { LocalEngine } from "../core/voice/config";
+import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 
@@ -16,6 +18,12 @@ export const isNative = isTauri() && !isDemo;
 
 export const QUICK_LAYOUTS = ["palette", "panel", "card", "strip"] as const;
 export type QuickLayout = (typeof QUICK_LAYOUTS)[number];
+
+/** In `snippet`, every second part is a match. */
+export type FoundMessages = {
+  readonly hits: readonly { readonly botId: string; readonly seq: number; readonly snippet: readonly string[] }[];
+  readonly total: number;
+};
 
 export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
@@ -65,6 +73,7 @@ export interface BotLine {
   readonly name: string;
   readonly status: string;
   readonly waiting: boolean;
+  readonly unread: boolean;
 }
 
 export interface Desktop {
@@ -112,6 +121,40 @@ export interface DesktopStatus {
   } | null;
   /** Null when the login entry cannot be read. */
   readonly openAtLogin: boolean | null;
+}
+
+export type ReleaseChannel = "stable" | "nightly";
+
+export interface UpdateOffer {
+  readonly version: string;
+  /** Plain text or Markdown, written by whoever published the release. */
+  readonly notes: string;
+  readonly date: string | null;
+}
+
+export interface UpdateProgress {
+  readonly done: number;
+  readonly total: number | null;
+}
+
+export type UpdateTrouble = "unconfigured" | "unpublished" | "offline" | "signature" | "changed" | "failed";
+
+export interface UpdateProblem {
+  readonly kind: UpdateTrouble;
+  readonly message: string;
+}
+
+export interface VoiceCheck {
+  readonly state: "ready" | "missing";
+  readonly detail: string;
+}
+
+export interface VoiceStatus {
+  readonly runtime: VoiceCheck;
+  readonly model: VoiceCheck | null;
+  readonly microphone: VoiceCheck;
+  readonly folder: string;
+  readonly installed: readonly string[];
 }
 
 export type ToolRuleChoice = "allow" | "ask" | "deny";
@@ -178,9 +221,16 @@ export const shell = {
 
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
 
+  installedVersion: () => invoke<string>("installed_version"),
+  checkForUpdate: (channel: ReleaseChannel) => invoke<UpdateOffer | null>("check_for_update", { channel }),
+  installUpdate: (channel: ReleaseChannel, version: string, onProgress: (progress: UpdateProgress) => void) =>
+    invoke<void>("install_update", { channel, version, progress: channelTo(onProgress) }),
+
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
   addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
+
+  searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
 
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
@@ -206,6 +256,12 @@ export const shell = {
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
   cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
 
+  detectHardware: () => invoke<Hardware>("detect_hardware"),
+  voiceStatus: (engine: LocalEngine) => invoke<VoiceStatus>("voice_status", { engine }),
+  startDictation: (id: number, engine: LocalEngine) => invoke<void>("start_dictation", { id, engine }),
+  finishDictation: (id: number) => invoke<string>("finish_dictation", { id }),
+  cancelDictation: (id: number) => invoke<void>("cancel_dictation", { id }),
+
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),
   setOpenAtLogin: (on: boolean) => invoke<void>("set_open_at_login", { on }),
@@ -226,5 +282,6 @@ export const shell = {
   onDesktopChanged: (run: () => void) => listen("desktop-changed", run),
   onQuickChatOpened: (run: (botId: string | null) => void) => listen<string | null>("quick-chat-opened", ({ payload }) => run(payload)),
   onBotOpened: (run: (threadId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
+  onMainHidden: (run: () => void) => listen("main-hidden", run),
 };
 export type Shell = typeof shell;

@@ -30,6 +30,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Export of a conversation as Markdown or JSON ([#28])
 - Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
+- Select, find duplicates, export, and import in the settings, under **Memory**. An import shows which facts are new before it adds them
 - Filters and search in the activity log, by kind, by how an approval was decided, and by text
 - Run history in the Routines window that shows how each run started, how it ended, and the first line of its last reply, with older runs on request. **Run now** says why when a run is still going
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
@@ -38,6 +39,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
 - Tool rules on the **Permissions** page: set each tool to Allow, Ask, or Deny, and export the approval history as CSV or JSON
 - A **Computer** view with the real system, Orbit and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
+- Voice-to-text with a speech model on your own computer. The new **Voice** page in the settings reads your hardware, recommends one of 27 models, and guides you through its setup ([#97])
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 
 #### iPhone app
@@ -140,3 +142,4 @@ These changes are not on `main`. Some of them may move to a later version.
 [#74]: https://github.com/l0cky12/grok-bot-clone/pull/74
 [#76]: https://github.com/l0cky12/grok-bot-clone/pull/76
 [#86]: https://github.com/l0cky12/grok-bot-clone/pull/86
+[#97]: https://github.com/l0cky12/grok-bot-clone/pull/97

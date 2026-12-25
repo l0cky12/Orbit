@@ -19,8 +19,10 @@ import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
 import { Skills } from "./skills";
+import { Updates } from "./updates";
+import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -65,7 +67,7 @@ const LaterSections = () => (
     </Section>
     <Section title="Updates">
       <ToggleRow label="Update automatically" name="autoUpdate" note={LATER} />
-      <Fact label="Version" value="Milestone 2 build" />
+      <Fact label="Updates" value="Desktop app only" note="Updates apply only to the desktop app. This page shows the version it was loaded with." />
     </Section>
   </>
 );
@@ -105,7 +107,14 @@ function General() {
           </button>
         </Row>
       </Section>
-      {build.desktopSettings ? <DesktopSections /> : <LaterSections />}
+      {build.desktopSettings ? (
+        <>
+          <DesktopSections />
+          <Updates />
+        </>
+      ) : (
+        <LaterSections />
+      )}
     </>
   );
 }
@@ -172,6 +181,7 @@ interface Shown {
 export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<Pick<Shown, "skillSlug">> }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
+  { id: "voice", label: "Voice", title: "Local Voice-to-Text", icon: "mic", Content: Voice },
   { id: "account", label: "Account", icon: "person", Content: Account },
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
