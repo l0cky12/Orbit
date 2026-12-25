@@ -62,3 +62,10 @@ wait "$relay" 2> /dev/null || true
 maestro test --test-output-dir ../e2e-output offline.yaml
 node ../relay/orbit-relay.mjs --host 100.100.100.100 &
 maestro test --test-output-dir ../e2e-output online.yaml
+
+chat=$(curl -fsS -H "authorization: Bearer $token" "http://$address/v1/sessions" -d '{"title":"Harbor log"}' | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).id')
+for appearance in dark light; do
+	xcrun simctl ui booted appearance "$appearance"
+	add "sessions/$chat/messages" '{"text":"call ask_question {\"questions\":[{\"id\":\"database\",\"prompt\":\"Which database should the harbor log use?\",\"options\":[{\"id\":\"postgres\",\"label\":\"Postgres\",\"style\":\"primary\"},{\"id\":\"sqlite\",\"label\":\"SQLite\"},{\"id\":\"wipe\",\"label\":\"Wipe the old log and start over\",\"style\":\"danger\"}]}]}"}'
+	maestro test --test-output-dir ../e2e-output -e "APPEARANCE=$appearance" question-card.yaml
+done
