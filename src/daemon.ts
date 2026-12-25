@@ -20,6 +20,9 @@ import { presets, type Preset } from './mcp/presets.js';
 import { ConnectorStore } from './mcp/store.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
+import { loadApns } from './notifications/apns.js';
+import { Notifications } from './notifications/notifications.js';
+import { notificationRoutes } from './notifications/routes.js';
 import { ToolPolicy } from './policy.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
@@ -124,6 +127,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
 
   const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), token, logger });
   releases.push(() => void server.close());
+  const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
+  releases.push(() => notifications.close());
+  server.addRoutes(notificationRoutes(notifications));
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
   connectors.start(url);
