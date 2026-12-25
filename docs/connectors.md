@@ -7,7 +7,8 @@ Orbit shows **Connected** only after the service, or its program on this compute
 | Service | Ways to sign in | What the bots can do |
 | --- | --- | --- |
 | GitHub | The sign-in of `gh`, or a personal access token | What the token allows, through the server that GitHub hosts |
-| Google Gmail, Drive, and Calendar | The browser, with your own OAuth client | Read and write, through the servers that Google hosts |
+| Gmail, Google Calendar, Sheets, Docs, and Sites | The browser, after one setup of agentd | Read and write. Sites can only be listed. |
+| Google Gmail, Drive, and Calendar, through the servers that Google hosts | The browser, with your own OAuth client | Read and write |
 | Vercel | The sign-in of the `vercel` program, or an access token | Read teams, projects, deployments, and build logs |
 | Tailscale | The Tailscale program on this computer, or an API access token | Read the devices in your tailnet |
 
@@ -24,7 +25,41 @@ With a token:
 1. Create a [personal access token](https://github.com/settings/personal-access-tokens/new). Its permissions decide what the bots can reach.
 2. Select **Connect** next to GitHub, and paste the token.
 
-## Gmail, Drive, and Calendar
+## Google
+
+Each Google service in **Settings > Connectors** has its own list of accounts. Select **Connect**, sign in in your browser, and select **Add another account** for the next one.
+Before that works, the person who runs `agentd` sets up one OAuth client. Nobody else sees or enters it.
+
+### Set up the OAuth client
+
+1. In the [Google Cloud console](https://console.cloud.google.com), create or select a project.
+2. Turn on these APIs: Gmail (`gmail.googleapis.com`), Calendar (`calendar-json.googleapis.com`), Sheets (`sheets.googleapis.com`), Docs (`docs.googleapis.com`), and Drive (`drive.googleapis.com`). Orbit uses Drive to find spreadsheets, documents, and sites.
+3. Set up the consent screen with the audience **External**.
+4. Under **Audience**, select **Publish app**, so that the publishing status is **In production**. In the status **Testing**, Google ends every sign-in after 7 days.
+5. Create an OAuth client of the type **Desktop app**. It needs no redirect address.
+6. Give the client to `agentd`, in its environment or in `secrets.json`, and restart it. Never commit these values.
+
+   ```json
+   { "GOOGLE_OAUTH_CLIENT_ID": "...", "GOOGLE_OAUTH_CLIENT_SECRET": "..." }
+   ```
+
+Google shows **Google hasn't verified this app** at the sign-in, because the app has not been reviewed. Select **Advanced**, then go on. Google allows this for personal use by fewer than 100 people.
+Leave every box ticked on the page that lists the permissions.
+
+### What to expect
+
+- One Google account has one sign-in in Orbit, whatever the number of services. When you add a second service, Google may ask you to confirm twice.
+- Orbit never asks you to sign in again on a schedule. If Google ends a sign-in, **Reconnect** appears next to the account. This happens when you change the password of an account that uses Gmail, remove Orbit from your Google account, or when an administrator blocks it.
+- **Remove** takes the account out of one service. When you remove it from its last service, Orbit deletes the sign-in and revokes it. Google then ends every sign-in of that account to the same Google Cloud project, also those of other programs.
+- Every tool asks before it runs. You can change that for one tool in **Settings > Permissions**.
+
+### What Google Sites allows
+
+The new Google Sites has no public API, and the old Sites API works only with classic Sites. Orbit finds sites as files in Google Drive. A Bot can see their names, addresses, owners, and last changes. It cannot read or change the content of a page, and it cannot create or publish a site.
+
+## Gmail, Drive, and Calendar through the servers of Google
+
+This is the older way, and the only one that reaches the content of Google Drive.
 
 Google does not let Orbit sign in without an OAuth client, and Orbit does not include one. The client ID and the client secret go in the form, not in an environment variable.
 You can use one client for all three apps. Each app is its own connector, with its own sign-in.

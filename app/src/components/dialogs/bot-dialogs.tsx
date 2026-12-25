@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { brandOf, modelsOf } from "../../core/providers/catalog";
 import type { Selection } from "../../core/providers/types";
-import { SHAPES, type Bot, type Look, type Routine } from "../../core/types";
+import { BOT_NAME_LIMIT, INSTRUCTIONS_LIMIT, SHAPES, type Bot, type Look, type Routine } from "../../core/types";
 import { createBot, deleteBot, startOver } from "../../ui/actions";
 import { providers, useProviders } from "../../ui/models";
 import { openDialog } from "../../ui/overlay-state";
@@ -24,7 +24,7 @@ function CreateBot({ first }: { first: Face }) {
     <form method="dialog" onSubmit={() => createBot({ ...look, name: name.trim() })}>
       <DraftFace id="draft" look={look} choices={choices} />
       <Field
-        label="Name" name="name" placeholder="Name your Bot" maxLength={40} required ref={input}
+        label="Name" name="name" placeholder="Name your Bot" maxLength={BOT_NAME_LIMIT} required ref={input}
         value={name} onChange={(event) => setName(event.target.value)}
       />
       <div className="field">
@@ -97,7 +97,7 @@ function Manage({ bot }: { bot: Bot }) {
     });
   return (
     <form method="dialog" onSubmit={(event) => save(new FormData(event.currentTarget))}>
-      <Field label="Name" name="name" defaultValue={bot.name} maxLength={40} required />
+      <Field label="Name" name="name" defaultValue={bot.name} maxLength={BOT_NAME_LIMIT} required />
       <label className="field">
         <span>{`What ${bot.name} does`}</span>
         <textarea name="about" rows={4} maxLength={400} defaultValue={bot.about} />
@@ -105,7 +105,7 @@ function Manage({ bot }: { bot: Bot }) {
       <label className="field">
         <span>Instructions</span>
         <textarea
-          name="instructions" rows={5} maxLength={4000} defaultValue={bot.instructions ?? ""}
+          name="instructions" rows={5} maxLength={INSTRUCTIONS_LIMIT} defaultValue={bot.instructions ?? ""}
           placeholder={`Who ${bot.name} is and how it should answer. ${bot.name} follows these in every chat.`}
         />
       </label>

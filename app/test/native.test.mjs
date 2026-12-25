@@ -333,7 +333,7 @@ test("the chosen model goes with the message, and a message without one sends no
   assert.equal("selection" in calls[1][1], false);
 });
 
-test("each Bot sends its own instructions and model, and a model from the chat bar comes first", async () => {
+test("each Bot sends its name, its own instructions and model, and a model from the chat bar comes first", async () => {
   const { core, bot, other, calls } = await openCore();
   const sonnet = { provider: "claude-cli", model: "sonnet" };
   core.updateBot({ botId: bot, patch: { instructions: "Answer like a ship pilot.", selection: sonnet } });
@@ -344,17 +344,26 @@ test("each Bot sends its own instructions and model, and a model from the chat b
   core.send({ botId: bot, text: "Three", selection: chosen });
   const sent = calls.map(([, message]) => [message.botId, message.instructions, message.selection]);
   assert.deepEqual(sent, [
-    [bot, "Answer like a ship pilot.", sonnet],
-    [other, "Answer in rhyme.", undefined],
-    [bot, "Answer like a ship pilot.", chosen],
+    [bot, 'The user calls you "Pip".\n\nAnswer like a ship pilot.', sonnet],
+    [other, 'The user calls you "Marlow".\n\nAnswer in rhyme.', undefined],
+    [bot, 'The user calls you "Pip".\n\nAnswer like a ship pilot.', chosen],
   ]);
 });
 
-test("a Bot without instructions or a model sends empty instructions and no model", async () => {
+test("a Bot without instructions or a model sends its current name and no model", async () => {
   const { core, bot, calls } = await openCore();
+  core.updateBot({ botId: bot, patch: { name: 'Pip "the pilot"' } });
   core.send({ botId: bot, text: "Hello" });
-  assert.equal(calls[0][1].instructions, "");
+  assert.equal(calls[0][1].instructions, 'The user calls you "Pip \\"the pilot\\"".');
   assert.equal("selection" in calls[0][1], false);
+});
+
+test("instructions that leave no room for the name are sent whole, because agentd refuses longer ones", async () => {
+  const { core, bot, calls } = await openCore();
+  const instructions = "a".repeat(4000);
+  core.updateBot({ botId: bot, patch: { instructions } });
+  core.send({ botId: bot, text: "Hello" });
+  assert.equal(calls[0][1].instructions, instructions);
 });
 
 test("a Bot keeps its instructions, model and avatar after a restart", async () => {

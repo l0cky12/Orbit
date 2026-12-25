@@ -5,7 +5,7 @@ import { isActive } from "../core/routines";
 import { sample } from "../core/sample";
 import type { SavedWorld } from "../core/saved";
 import { firstLine, withQuote } from "../core/text";
-import type { Bot, Conversation, Item, Routine, World } from "../core/types";
+import { INSTRUCTIONS_LIMIT, type Bot, type Conversation, type Item, type Routine, type World } from "../core/types";
 import type { AgentdState, AgentRun, FollowUpdate, Listing, Shell } from "./bridge";
 import { addEvents, emptyChat, type AgentEvent, type Chat } from "./events";
 import { changedRuns, changeOf, newRoutine, placeListing, placeOfRun, withRoutines } from "./routines";
@@ -21,6 +21,12 @@ export interface Outgoing {
   readonly botId: string;
   readonly text: string;
   readonly replyTo?: string;
+}
+
+/** The name goes with the instructions, because an older `agentd` refuses a message with a field that it does not know. */
+function instructionsOf({ name, instructions = "" }: Bot) {
+  const named = `The user calls you ${JSON.stringify(name)}.${instructions && `\n\n${instructions}`}`;
+  return named.length > INSTRUCTIONS_LIMIT ? instructions : named;
 }
 
 export interface NativeOptions {
@@ -289,8 +295,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       refused.delete(turnId);
       undelivered.add(turnId);
       const model = selection ?? bot.selection;
-      const instructions = bot.instructions ?? "";
-      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, instructions, ...(model && { selection: model }) }).then(
+      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, instructions: instructionsOf(bot), ...(model && { selection: model }) }).then(
         () => void undelivered.delete(turnId),
         (error: unknown) => {
           if (!undelivered.delete(turnId)) return;

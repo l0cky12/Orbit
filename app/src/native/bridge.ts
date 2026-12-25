@@ -2,6 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
+import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { Memory, NewMemory } from "../core/memories/types";
@@ -237,6 +238,8 @@ export const shell = {
   removeDocument: (key: string) => invoke<void>("remove_document", { key }),
 
   follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => invoke<void>("follow", { botId, updates: channelTo(onUpdate) }),
+  /** Gives a Bot its conversation in agentd, under the name it has now. A Bot that has one keeps it. */
+  openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
   sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection }) =>
     invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
@@ -310,6 +313,11 @@ export const shell = {
   startConnectorLogin: (name: string) => invoke<Connector>("start_connector_login", { name }),
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
   cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
+
+  googleOverview: () => invoke<GoogleOverview>("google_overview"),
+  startGoogleLogin: (service: GoogleServiceId, account?: string) => invoke<GoogleOverview>("start_google_login", { service, account }),
+  cancelGoogleLogin: () => invoke<GoogleOverview>("cancel_google_login"),
+  removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),
 
   detectHardware: () => invoke<Hardware>("detect_hardware"),
   voiceStatus: (engine: LocalEngine) => invoke<VoiceStatus>("voice_status", { engine }),

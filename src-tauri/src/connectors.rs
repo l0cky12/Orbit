@@ -162,7 +162,7 @@ struct Inspected {
 }
 
 /// The app opens this link in the browser of the user. A server on this computer may sign in without https.
-fn sign_in_page<'de, D: Deserializer<'de>>(source: D) -> Result<Option<String>, D::Error> {
+pub(crate) fn sign_in_page<'de, D: Deserializer<'de>>(source: D) -> Result<Option<String>, D::Error> {
     let link = Option::<String>::deserialize(source)?;
     Ok(link.filter(|link| Url::parse(link).is_ok_and(|url| url.scheme() == "https" || (url.scheme() == "http" && is_local(&url)))))
 }

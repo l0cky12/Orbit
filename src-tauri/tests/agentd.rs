@@ -287,6 +287,22 @@ async fn each_bot_has_its_own_instructions_and_its_own_memory() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_bot_that_is_named_before_its_first_message_keeps_one_session_with_that_name() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    let mut chat = shell.follow("chief-of-staff");
+    shell.client.open_session("chief-of-staff", "Pip").await.unwrap();
+    assert_eq!(chat.until("session_created").await["title"], "Pip");
+
+    shell.client.open_session("chief-of-staff", "Pip").await.unwrap();
+    shell.client.send("chief-of-staff", "Pip", &message("turn-1", "hello")).await.unwrap();
+    chat.until("turn_ended").await;
+    assert_eq!(chat.kinds().iter().filter(|kind| **kind == "session_created").count(), 1);
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_that_was_already_running_stays_up() {
     let home = home();
     let mut owner = Shell::start(home.path(), Some(daemon()));
