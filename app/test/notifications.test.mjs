@@ -20,6 +20,8 @@ const { selectBot } = await load("/src/ui/actions.ts");
 const { Sidebar } = await load("/src/components/sidebar/Sidebar.tsx");
 await core.load();
 await runMainWindow();
+list(run(2, "completed"), run(1, "waiting_approval"));
+const toldAtStart = notices.length;
 
 function standInDesktop() {
   const callbacks = new Map();
@@ -74,7 +76,10 @@ function standInDesktop() {
 function dialogsOnScreen() {
   return overlays.get().dialogs.map(({ id, className, body }) => ({
     classList: { contains: (name) => className.split(" ").includes(name) },
-    querySelector: (selector) => renderToString(body).includes(selector.slice(1, -1).replace("][", " ")) || null,
+    querySelector(selector) {
+      const wanted = selector.split(" ").map((part) => part.slice(1, -1));
+      return renderToString(body).split("<li").find((row) => wanted.every((attribute) => row.includes(attribute))) ?? null;
+    },
     close: () => overlays.set({ dialogs: overlays.get().dialogs.filter((dialog) => dialog.id !== id) }),
   }));
 }
@@ -113,11 +118,11 @@ test("a routine run that finishes, fails or waits for approval sends one notific
   assert.deepEqual(told(), []);
 });
 
-test("a run that was already over when Orbit opened is not told again", async () => {
+test("what was already so when Orbit opened is not told, and following again misses nothing", () => {
+  assert.equal(toldAtStart, 0);
+  list(run(1, "running"));
   native.followRoutines();
-  list(run(2, "completed"), run(1, "waiting_approval"));
-  assert.deepEqual(told(), []);
-  list(run(2, "completed"), run(1, "completed"));
+  list(run(1, "completed"));
   assert.deepEqual(told(), [["run-1", "Read the news finished", "A routine of Pip"]]);
 });
 
@@ -136,9 +141,12 @@ test("nothing is sent about the chat or the run on screen", () => {
   events.get("bot-opened")("run-1");
   list(run(1, "completed"));
   assert.deepEqual(told(), []);
-  setFocus(false);
   list(run(2, "completed"), run(1, "completed"));
   assert.deepEqual(told(), [["run-2", "Read the news finished", "A routine of Pip"]]);
+  events.get("bot-opened")("run-2");
+  setFocus(false);
+  list(run(2, "failed"), run(1, "completed"));
+  assert.deepEqual(told(), [["run-2", "Read the news could not finish", "A routine of Pip"]]);
 });
 
 test("the settings switch notifications and their sound off", () => {
@@ -163,6 +171,11 @@ test("a click opens the Bot, or the routine run", () => {
   click("marlow");
   assert.deepEqual(openDialogs(), []);
   assert.equal(currentBot().id, "marlow");
+  list();
+  click("run-1");
+  assert.deepEqual(openDialogs(), []);
+  assert.equal(currentBot().id, "marlow");
+  assert.equal(overlays.get().toast.text, "That conversation is no longer in Orbit");
 });
 
 test("the count of unread conversations goes up, and back to zero as they are read", () => {
@@ -182,6 +195,7 @@ test("the count of unread conversations goes up, and back to zero as they are re
 test("coming back to the window keeps a mark that the user made", () => {
   core.updateBot({ botId: "pip", patch: { unread: true } });
   setFocus(false);
+  reply("pip", "It is done.");
   setFocus(true);
   assert.equal(unreadShown(), 1);
 });

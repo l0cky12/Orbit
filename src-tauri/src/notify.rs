@@ -47,7 +47,6 @@ trait Notifications {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Notice {
-    /// A Bot, or a routine run by the id of its session.
     pub thread_id: String,
     title: String,
     body: String,

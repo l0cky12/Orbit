@@ -78,7 +78,6 @@ export interface Region {
 }
 
 export interface Notice {
-  /** The Bot or the routine run that a click opens. A later notice about it takes the place of this one. */
   readonly threadId: string;
   readonly title: string;
   readonly body: string;

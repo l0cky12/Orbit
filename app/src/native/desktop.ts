@@ -54,25 +54,27 @@ function syncDesktop() {
 
 const TITLE = {
   reply: (name: string) => name,
+  finished: (name: string) => `${name} finished`,
   approval: (name: string) => `${name} needs your answer`,
   failure: (name: string) => `${name} could not finish`,
 };
 
 const onScreen = ({ bot, run }: News) =>
-  run ? Boolean(topDialog()?.querySelector(`[data-page="${CSS.escape(run.routine.id)}"][aria-current="page"]`)) : currentBot()?.id === bot.id;
+  run ? Boolean(topDialog()?.querySelector(`[data-run="${CSS.escape(run.id)}"] [aria-expanded="true"]`)) : currentBot()?.id === bot.id;
 
 function openThread(id: string) {
+  const world = core.snapshot();
+  const place = placeOfRun(world, id);
+  if (!place && !world.bots.some((bot) => bot.id === id)) return toast("That conversation is no longer in Orbit");
   if (topDialog()?.classList.contains("dialog-routines")) closeDialog();
-  const place = placeOfRun(core.snapshot(), id);
   if (place) openRoutines(place.bot.id, place.routine.id, id);
   else selectBot(id);
 }
 
-/** The Bot on screen gets no unread mark from the core, which cannot tell that the user is in another window. */
 function markMissedReplies() {
   let missed = "";
   onNews(({ bot, run }) => {
-    if (run || document.hasFocus() || currentBot()?.id !== bot.id) return;
+    if (run || bot.unread || document.hasFocus() || currentBot()?.id !== bot.id) return;
     missed = bot.id;
     core.updateBot({ botId: bot.id, patch: { unread: true } });
   });
@@ -91,7 +93,7 @@ export async function runMainWindow() {
     const { kind, bot, text, run } = news;
     const { notify, sound } = view.get().prefs;
     if (!notify || (document.hasFocus() && onScreen(news))) return;
-    const title = run && kind === "reply" ? `${run.routine.title} finished` : TITLE[kind](run?.routine.title ?? bot.name);
+    const title = TITLE[kind](run?.routine.title ?? bot.name);
     shell.notify({ threadId: run?.id ?? bot.id, title, body: text, sound }).catch((error: unknown) => {
       if (!failed) toast(`Notifications do not work here. ${troubleOf(error)}`);
       failed = true;

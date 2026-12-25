@@ -10,10 +10,9 @@ import { addEvents, emptyChat, type AgentEvent, type Chat } from "./events";
 import { changedRuns, changeOf, newRoutine, placeListing, placeOfRun, withRoutines } from "./routines";
 
 export interface News {
-  readonly kind: "reply" | "approval" | "failure";
+  readonly kind: "reply" | "finished" | "approval" | "failure";
   readonly bot: Bot;
   readonly text: string;
-  /** The routine run it is about, when it is not about the chat with the Bot. */
   readonly run?: { readonly id: string; readonly routine: Routine };
 }
 
@@ -58,7 +57,7 @@ interface Link {
 const LOADING = { phase: "loading" } as const;
 const RUN_NEWS: { readonly [outcome in AgentRun["outcome"]]?: News["kind"] } = {
   waiting_approval: "approval",
-  completed: "reply",
+  completed: "finished",
   failed: "failure",
 };
 
@@ -234,11 +233,9 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
   }
 
   function followRoutines() {
-    let before: Listing | null = null;
     const onListing = (next: Listing) => {
       if (listingFollower !== onListing) return;
-      const news = before ? changedRuns(before, next) : [];
-      before = next;
+      const news = listing ? changedRuns(listing, next) : [];
       listing = next;
       showListing();
       news.forEach(tellRun);

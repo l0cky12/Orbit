@@ -31,14 +31,9 @@ export function placeListing({ bots, conversations }: MockWorld, { routines, run
   };
 }
 
-/** The runs that are new or came to another outcome. An old run that is listed again is neither. */
 export function changedRuns(before: Listing, { runs }: Listing): readonly AgentRun[] {
-  return runs.filter((run) => {
-    const known = before.runs.find(({ sessionId }) => sessionId === run.sessionId);
-    if (known) return known.outcome !== run.outcome;
-    const latest = before.runs.find(({ routineId }) => routineId === run.routineId);
-    return !latest || run.startedAt > latest.startedAt;
-  });
+  const known = new Map(before.runs.map(({ sessionId, outcome }) => [sessionId, outcome]));
+  return runs.filter(({ sessionId, outcome }) => known.get(sessionId) !== outcome);
 }
 
 export function placeOfRun({ bots, runs }: Pick<World, "bots" | "runs">, id: string): { readonly bot: Bot; readonly routine: Routine } | undefined {
