@@ -12,6 +12,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### Desktop app
 
 - Orbit as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
+- Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
 - Hyprland section in the settings, with an example configuration that Orbit never applies by itself ([#13])
@@ -23,8 +24,10 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Search results that open the conversation at the message ([#22])
 - Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
+- Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
 - Filters and search in the activity log, by kind, by how an approval was decided, and by text
+- Run history in the Routines window that shows how each run started, how it ended, and the first line of its last reply, with older runs on request. **Run now** says why when a run is still going
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])

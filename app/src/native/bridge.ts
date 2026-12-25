@@ -49,6 +49,9 @@ export interface AgentRun {
   readonly sessionId: string;
   readonly startedAt: string;
   readonly outcome: RoutineRun["outcome"];
+  readonly trigger: NonNullable<RoutineRun["trigger"]>;
+  readonly reason: string;
+  readonly reply: string;
 }
 
 export interface Listing {
@@ -79,7 +82,7 @@ export interface Region {
 }
 
 export interface Notice {
-  readonly botId: string;
+  readonly threadId: string;
   readonly title: string;
   readonly body: string;
   readonly sound: boolean;
@@ -138,7 +141,7 @@ export const shell = {
   removeDocument: (key: string) => invoke<void>("remove_document", { key }),
 
   follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => invoke<void>("follow", { botId, updates: channelTo(onUpdate) }),
-  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; selection?: Selection }) =>
+  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection }) =>
     invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
@@ -212,6 +215,6 @@ export const shell = {
 
   onDesktopChanged: (run: () => void) => listen("desktop-changed", run),
   onQuickChatOpened: (run: (botId: string | null) => void) => listen<string | null>("quick-chat-opened", ({ payload }) => run(payload)),
-  onBotOpened: (run: (botId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
+  onBotOpened: (run: (threadId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
 };
 export type Shell = typeof shell;

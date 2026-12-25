@@ -16,7 +16,7 @@ import { LibraryError, type FileContent, type Library } from './library.js';
 import { errorMessage, type Logger } from './logger.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
-import { MemoryRefused, type MemoryStore } from './memory.js';
+import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { findCliTool, type Providers } from './providers.js';
@@ -59,6 +59,7 @@ const FilePath = z.object({ path: z.string().min(1).max(4_096) });
 const MemoryId = z.coerce.number().int().positive();
 const SetRule = z.strictObject({ rule: Rule });
 const HistoryFormat = z.object({ format: z.enum(['json', 'csv']).default('json') });
+const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
 
 class HttpError extends Error {
   readonly status: number;
@@ -132,7 +133,7 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
   const { logins } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
-  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection });
+  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional() });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
@@ -191,9 +192,10 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
       '/v1/sessions/:id/messages',
       async (request) => {
         const message = await request.body(PostMessage);
-        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection);
+        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
+        if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
         return ok({ result }, 202);
       },
     ],
@@ -343,12 +345,12 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
         }
       },
     ],
-    ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams))) })],
+    ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams)), ALL_SCOPES) })],
     [
       'POST',
       '/v1/memories',
       async (request) => {
-        const saved = memory.save(await request.body(AddMemory), { sessionId: 'api', callId: randomUUID() });
+        const saved = memory.save(await request.body(AddMemory), { sessionId: 'api', callId: randomUUID(), scope: null });
         return ok(saved.memory, saved.isNew ? 201 : 200);
       },
     ],

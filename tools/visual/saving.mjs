@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -424,25 +424,95 @@ check("a decided approval stays decided", async (t) => {
   await reload(t);
   equal(await transcript(t), before, "conversation");
 });
+const BUBBLE = `getComputedStyle(document.querySelector(".msg.from-user .bubble")).backgroundColor`;
+const TEAL = "rgb(11, 132, 120)";
+const swatch = (accent) => `${OPEN_DIALOG} [data-pick="accent"] [aria-label="${accent}"]`;
+const spacing = (t) => t.evaluate(`({
+  density: document.documentElement.dataset.density,
+  turnGap: getComputedStyle(document.querySelector('[data-gap="turn"]')).marginTop,
+  row: document.querySelector("#sidebar .row").getBoundingClientRect().height,
+})`);
+async function chooseCompactTeal(t) {
+  await t.select("Density", "Compact");
+  await t.click(swatch("Teal"));
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+}
 check("theme, accent, panes and the chosen tab survive a reload", async (t) => {
   await t.key("b", { ctrl: true });
   await t.click('[data-tab="library"]');
   await t.key(",", { ctrl: true });
   await t.see(OPEN_DIALOG, "Theme");
   await t.select("Theme", "Light");
-  await t.select("Accent", "Purple");
+  await t.click(swatch("Purple"));
   await t.key("Escape");
-  const bubble = `getComputedStyle(document.querySelector(".msg.from-user .bubble")).backgroundColor`;
-  const color = await t.evaluate(bubble);
+  const color = await t.evaluate(BUBBLE);
   await reload(t);
   equal(await t.evaluate(`document.documentElement.dataset.theme`), "light", "theme");
-  equal(await t.evaluate(bubble), color, "accent");
+  equal(await t.evaluate(BUBBLE), color, "accent");
   await t.until(`document.getElementById("app").matches(".is-compact.has-details")`);
   await t.until(`document.querySelector('[data-tab="library"]').ariaSelected === "true"`);
   await t.act("toggle-details");
   await reload(t);
   await t.until(`!document.getElementById("app").matches(".has-details")`);
 }, SAVED_THEME);
+check("Cozy is the first density, and Compact tightens messages and rows at once and after a reload", async (t) => {
+  equal(await spacing(t), { density: "cozy", turnGap: "16px", row: 54 }, "the first look");
+  await t.key(",", { ctrl: true });
+  await chooseCompactTeal(t);
+  const compact = { density: "compact", turnGap: "10px", row: 44 };
+  equal([await spacing(t), await t.evaluate(BUBBLE)], [compact, TEAL], "after choosing Compact and Teal");
+  await reload(t);
+  equal([await spacing(t), await t.evaluate(BUBBLE)], [compact, TEAL], "after a reload");
+});
+check("arrow keys move through the accent swatches", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.click(swatch("Pink"));
+  await t.key("ArrowRight");
+  await t.until(`document.activeElement.matches(${js(`${swatch("Bot color")}[aria-checked="true"]`)})`);
+  await t.key("ArrowLeft");
+  equal(await t.evaluate(`Orbit.state.prefs.accent`), "Pink", "the accent");
+});
+check("the desktop app keeps density and accent after a restart", async (t) => {
+  await desktopApp(t);
+  await chooseCompactTeal(t);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.density === "compact"`);
+  await openDesktopSettings(t);
+  await t.key("Escape");
+  const look = `[document.documentElement.dataset.density, document.querySelector("#sidebar .row").getBoundingClientRect().height, getComputedStyle(document.querySelector(".composer-button.is-fill")).backgroundColor]`;
+  equal(await t.evaluate(look), ["compact", 44, TEAL], "after a restart");
+});
+check("settings saved before density existed open as Cozy, with their theme and accent", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.select("Theme", "Light");
+  await t.click(swatch("Teal"));
+  const saved = JSON.parse(await stored(t, "orbit"));
+  delete saved.value.view.prefs.density;
+  await plant(t, { orbit: js(saved) });
+  await reload(t);
+  equal(await t.evaluate(`[document.documentElement.dataset.theme, document.documentElement.dataset.density]`), ["light", "cozy"], "theme and density");
+  equal(await t.evaluate(BUBBLE), TEAL, "accent");
+  equal(await has(t, ".toast"), false, "notice about unreadable data");
+}, SAVED_THEME);
+check("text on every accent is readable in light and dark", async (t) => {
+  await t.key(",", { ctrl: true });
+  const accents = await t.evaluate(`[...document.querySelectorAll(${js(`${OPEN_DIALOG} [data-pick="accent"] [role="radio"]`)})].map((el) => el.ariaLabel)`);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  const ratios = await t.evaluate(`(() => {
+    const channel = (v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    const luminance = (rgb) => { const [r, g, b] = rgb.match(/\\d+/g).map(Number).map(channel); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const bubble = document.querySelector(".msg.from-user .bubble");
+    return ["dark", "light"].flatMap((theme) => ${js(accents)}.map((accent) => {
+      Orbit.set({ theme, prefs: { ...Orbit.state.prefs, accent } });
+      const { backgroundColor, color } = getComputedStyle(bubble);
+      const [hi, lo] = [luminance(backgroundColor), luminance(color)].sort((a, b) => b - a);
+      return [theme, accent, backgroundColor, Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100];
+    }));
+  })()`);
+  equal(accents.length, 9, "accent swatches");
+  equal(ratios.filter(([, , background, ratio]) => background === "rgba(0, 0, 0, 0)" || ratio < 4.5), [], "accents without a fill or under 4.5:1");
+});
 check("every switch in Settings keeps its new position", async (t) => {
   const flipped = {};
   const visit = async (id, each) => {
@@ -1816,6 +1886,103 @@ check("a filter on the desktop reads older runs before it says that nothing matc
   equal(await logRows(t), [["approval", "Allowed"]], "the approval in the oldest run");
   await t.click(outcomeChip("denied"));
   await t.see('.log-summary [role="status"]', "Nothing matches these filters");
+});
+
+/** Two routines from agentd: one with a run that waits and twelve older runs, and a paused one whose next run agentd refuses once. */
+function routineTimeline() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const run = (n, routineId, change) => ({ id: `turn-${n}`, routineId, sessionId: `run-${n}`, startedAt: ago(n * 20), outcome: "completed", trigger: "schedule", reason: "", reply: `Brief number ${n}`, ...change });
+  const brief = [
+    run(0, "brief", { startedAt: ago(0.2), outcome: "waiting_approval", trigger: "manual", reply: "" }),
+    run(1, "brief", { outcome: "failed", reason: "model call failed: the model is away", reply: "" }),
+    run(2, "brief", { outcome: "stopped", trigger: "manual", reason: "stopped by the user" }),
+    run(3, "brief", { reply: "## Tide is high at 9:40 and the ferry runs on time." }),
+    ...Array.from({ length: 9 }, (_, i) => run(i + 4, "brief")),
+  ];
+  globalThis.runAsked = [];
+  const answers = {
+    follow_routines: ({ updates }) => shellCallbacks.get(updates.id)({ index: 0, message: {
+      routines: [
+        { id: "brief", botId: "pip", title: "Morning brief", prompt: "Morning brief", schedule: { kind: "cron", expression: "0 9 * * 1-5", timezone: "UTC" }, paused: false },
+        { id: "weekly", botId: "pip", title: "Weekly report", prompt: "Weekly report", schedule: { kind: "interval", everySeconds: 604800 }, paused: true },
+      ],
+      runs: [...brief, run(20, "weekly", { reply: "Sent the report to the team." })],
+    } }),
+    follow_run: ({ sessionId, updates }) => {
+      const send = shellCallbacks.get(updates.id);
+      const events = sessionId !== "run-0" ? [] : [
+        { seq: 1, at: ago(0.2), kind: "turn_started", turnId: "turn-0", text: "Morning brief" },
+        { seq: 2, at: ago(0.2), kind: "tool_call", callId: "call-1", tool: "write_file", input: { path: "brief.md" }, access: "needs_approval" },
+        { seq: 3, at: ago(0.2), kind: "waiting_approval", callId: "call-1", reason: "Changes a file" },
+      ];
+      send({ index: 0, message: { kind: "opening", lastSeq: events.length } });
+      if (events.length) send({ index: 1, message: { kind: "events", events } });
+    },
+    run_routine: ({ routineId }) => {
+      runAsked.push(routineId);
+      if (runAsked.length === 1) throw { kind: "busy", message: "the last run of this routine is still active" };
+      return run(21, routineId, { outcome: "running", trigger: "manual", reply: "" });
+    },
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) : invoke(command, args));
+}
+const shoot = async (t, name) => {
+  if (process.env.ORBIT_SHOTS) await writeFile(join(process.env.ORBIT_SHOTS, `${name}.png`), await t.screenshot());
+};
+const runRows = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((el) =>
+  [el.dataset.outcome, el.querySelector(".run-trigger").innerText, el.querySelector(".run-outcome").innerText, el.querySelector(".run-summary").innerText])`);
+async function openTimeline(t) {
+  await openDesktop(t, routineTimeline);
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.act("open-routines");
+  await t.until(`document.querySelectorAll(".run").length > 0`);
+}
+
+check("the run history shows when and how each run started, how it ended and what it said, newest first", async (t) => {
+  await openTimeline(t);
+  equal((await runRows(t)).slice(0, 5), [
+    ["waiting_approval", "Started by hand", "Waiting for your approval", "Open it to allow or deny the step it asks about"],
+    ["failed", "Scheduled", "Failed", "Model call failed: the model is away"],
+    ["stopped", "Started by hand", "Stopped", "Stopped by the user"],
+    ["completed", "Scheduled", "Completed", "Tide is high at 9:40 and the ferry runs on time."],
+    ["completed", "Scheduled", "Completed", "Brief number 4"],
+  ], "the newest runs");
+  const started = `[...document.querySelectorAll(".run time")].map((el) => Date.parse(el.dateTime))`;
+  const times = await t.evaluate(started);
+  equal(times.toSorted((a, b) => b - a), times, "the order of the start times");
+  equal(await t.evaluate(`document.querySelector(".run time").innerText`), await t.evaluate(`"Today " + new Date(${times[0]}).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })`), "the start of the newest run");
+  equal(await t.evaluate(`[...document.querySelectorAll(".dialog-routines [data-page] small")].map((el) => el.innerText)`), ["Waiting for your approval", "Paused"], "the state of each routine");
+  await t.until(`document.querySelector('.run[data-outcome="waiting_approval"] [data-action="approval-allow"]')`);
+  equal(await t.evaluate(`[...document.querySelectorAll('[data-action="toggle-run"]')].map((el) => el.ariaExpanded).indexOf("true")`), 0, "the run that is open");
+  await shoot(t, "2-expanded-run");
+  await t.click('[data-action="toggle-run"]');
+  await t.gone(".run-items");
+  await shoot(t, "1-timeline");
+  equal((await runRows(t)).length, 10, "runs shown at first");
+  await t.see('[data-action="older-runs"]', "Show 3 older runs");
+  await t.act("older-runs");
+  equal((await runRows(t)).at(-1)[3], "Brief number 12", "the oldest run");
+  equal(await has(t, '[data-action="older-runs"]'), false, "Show older after the last run");
+});
+
+check("Run now says so when a run is still going, and a paused routine says it waits", async (t) => {
+  await openTimeline(t);
+  await t.act("run-routine");
+  await t.see('.routine-notice[data-notice="busy"]', "The last run is still going");
+  equal(await t.evaluate("runAsked"), [], "runs asked of agentd while Orbit knows one is active");
+  await t.click('.dialog-routines [data-page="weekly"]');
+  await t.see(".routine-when", "Paused · Every 7 days");
+  await t.see(".routine-paused", "It does not run on its schedule until you resume it");
+  equal(await has(t, ".routine-notice:not(:empty)"), false, "a notice from the other routine");
+  await shoot(t, "3-paused-routine");
+  await t.act("run-routine");
+  await t.see('.routine-notice[data-notice="busy"]', "so Orbit did not start another");
+  equal(await has(t, ".toast"), false, "a toast for the refused run");
+  await shoot(t, "4-run-now-refused");
+  await t.act("run-routine");
+  await t.see('.routine-notice[data-notice="started"]', "Run started");
+  equal(await t.evaluate("runAsked"), ["weekly", "weekly"], "runs asked of agentd");
 });
 
 check("the Activity log says when it cannot read activity", async (t) => {

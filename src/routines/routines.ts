@@ -13,18 +13,26 @@ export type Routine = RoutineDraft & { id: string; paused: boolean; nextRunAt: s
 
 export type RunOutcome = 'running' | 'waiting_approval' | 'completed' | 'stopped' | 'failed';
 type RunStart = { id: string; routineId: string; trigger: 'schedule' | 'manual'; scheduledFor: string | null; startedAt: string; sessionId: string };
-export type RoutineRun = RunStart & { outcome: RunOutcome; reason: string };
+/** `reply` is the first line of the run's last reply, or empty before it replies. */
+export type RoutineRun = RunStart & { outcome: RunOutcome; reason: string; reply: string };
 
 type RoutineRow = Omit<Routine, 'schedule' | 'paused'> & { schedule: string; paused: number };
-type RunRow = RunStart & { status: TurnStatus | null; reason: string | null };
+type RunRow = RunStart & { status: TurnStatus | null; reason: string | null; reply: string | null };
 
 const ROUTINE_COLUMNS = 'id, title, prompt, schedule, paused, next_run_at AS nextRunAt, created_at AS createdAt, updated_at AS updatedAt';
-const RUN_ROWS = `
+const runRows = (reply: string) => `
   SELECT run.id, run.routine_id AS routineId, run.trigger, run.scheduled_for AS scheduledFor, run.started_at AS startedAt, run.session_id AS sessionId,
-    json_extract(ended.body, '$.status') AS status, json_extract(ended.body, '$.reason') AS reason
+    json_extract(ended.body, '$.status') AS status, json_extract(ended.body, '$.reason') AS reason, ${reply} AS reply
   FROM routine_runs AS run
   LEFT JOIN events AS ended ON ended.session_id = run.session_id AND ended.kind = 'turn_ended' AND json_extract(ended.body, '$.turnId') = run.id
   WHERE run.routine_id = ?`;
+const LAST_REPLY = `(SELECT json_extract(block.value, '$.text') FROM events AS said, json_each(said.body, '$.content') AS block
+  WHERE said.session_id = run.session_id AND said.kind = 'assistant_message' AND json_extract(said.body, '$.turnId') = run.id
+    AND json_extract(block.value, '$.type') = 'text' AND trim(json_extract(block.value, '$.text'), char(9, 10, 11, 12, 13, 32)) != ''
+  ORDER BY said.seq DESC, block.key LIMIT 1)`;
+const RUN_ROWS = runRows('NULL');
+const RUN_ROWS_WITH_REPLY = runRows(LAST_REPLY);
+const REPLY_LENGTH = 200;
 const ENDED = { completed: 'completed', failed: 'failed', cancelled: 'stopped' } satisfies Record<TurnStatus, RunOutcome>;
 
 const toRoutine = (row: RoutineRow): Routine => ({ ...row, schedule: JSON.parse(row.schedule) as Schedule, paused: row.paused === 1 });
@@ -98,7 +106,7 @@ export class Routines {
   }
 
   runs(id: string): RoutineRun[] {
-    const rows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS} ORDER BY run.rowid DESC LIMIT 100`).all(id);
+    const rows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS_WITH_REPLY} ORDER BY run.rowid DESC LIMIT 100`).all(id);
     return rows.map((row) => this.#toRun(row));
   }
 
@@ -107,7 +115,7 @@ export class Routines {
     if (!routine) return null;
     if (this.#isBusy(id)) return 'active';
     const run = this.#db.transaction(() => this.#start(routine, { trigger: 'manual', scheduledFor: null }, now)).immediate();
-    return { ...run, outcome: 'running', reason: '' };
+    return { ...run, outcome: 'running', reason: '', reply: '' };
   }
 
   tick(now = new Date()): void {
@@ -159,7 +167,9 @@ export class Routines {
     return newest?.status ? undefined : newest;
   }
 
-  #toRun({ status, reason, ...run }: RunRow): RoutineRun {
+  #toRun({ status, reason, reply, ...row }: RunRow): RoutineRun {
+    const line = this.#secrets.redact(reply ?? '').trim().split('\n')[0]?.trim() ?? '';
+    const run = { ...row, reply: [...line].slice(0, REPLY_LENGTH).join('') };
     if (status) return { ...run, outcome: ENDED[status], reason: this.#secrets.redact(reason ?? '') };
     const waiting = this.#engine.view(run.sessionId)?.status === 'waiting_approval';
     return { ...run, outcome: waiting ? 'waiting_approval' : 'running', reason: '' };
