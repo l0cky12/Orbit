@@ -6,6 +6,7 @@ import { closeMenus, openMenu, toast, type Anchor } from "../../ui/overlay-state
 import { core, itemsOf, useItems, view } from "../../ui/session";
 import { Icon } from "../Icon";
 import { openSkillPicker } from "../skills/SkillPicker";
+import { pickFiles } from "./attachments";
 import { readAloud } from "./reading";
 import { markdownOf, resendOf } from "./resend";
 
@@ -122,7 +123,7 @@ export function openApprovalMenu(anchor: HTMLElement, botId: string, item: Appro
 export function openComposerMenu(anchor: HTMLElement, botId: string) {
   const { notes, openQuickChat } = build;
   openMenu(anchor, [
-    { label: "Attach files", icon: "paperclip", run: () => toast(notes.attach) },
+    { label: "Attach files", icon: "paperclip", run: pickFiles },
     openQuickChat
       ? { label: "Quick Chat", icon: "pointer", run: () => openQuickChat(botId) }
       : { label: "Point and Chat", icon: "pointer", run: () => toast("Point and Chat arrives with the desktop build") },

@@ -2,12 +2,14 @@ import { useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot } from "../../core/types";
 import { cx } from "../../lib/cx";
 import {
-  cancelDictation, endVoiceChat, finishDictation, sendMessage, startDictation, startVoiceChat, toggleMute, writeMessage,
+  cancelDictation, endVoiceChat, finishDictation, startDictation, startVoiceChat, toggleMute, writeMessage,
 } from "../../ui/actions";
 import { useItems, useView, view } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { Icon } from "../Icon";
 import { PickerTrigger } from "../models/PickerTrigger";
+import { keepEndAboveFiles, onPasteFiles, sendWithFiles, useFileDrop, usePending } from "./attachments";
+import { PendingFiles } from "./AttachmentViews";
 import { fitComposer } from "./fit-composer";
 import { openComposerMenu } from "./menus";
 import { SlashMenu, useSlashMenu } from "./SlashMenu";
@@ -25,21 +27,28 @@ const Wave = () => (
 export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const draft = useView((v) => v.drafts[bot.id] ?? "");
   const muted = useView((v) => v.voiceMuted);
+  const files = usePending(bot.id);
+  useFileDrop(bot.id);
   useLayoutEffect(fitComposer);
+  useLayoutEffect(keepEndAboveFiles, [files.length > 0]);
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (mode === "idle") sendMessage(draft);
+    if (mode === "idle") sendWithFiles(bot.id, draft);
   };
   return (
-    <form
-      className={cx("composer", mode === "idle" && draft.trim() && "has-text", mode === "voice" && muted && "is-muted")}
-      id="composer"
-      data-mode={mode}
-      onSubmit={onSubmit}
-    >
-      {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : mode === "dictate" ? <Dictating /> : <Writing bot={bot} draft={draft} />}
-    </form>
+    <>
+      <PendingFiles botId={bot.id} files={files} />
+      <form
+        className={cx("composer", mode === "idle" && (draft.trim() || files.length > 0) && "has-text", mode === "voice" && muted && "is-muted")}
+        id="composer"
+        data-mode={mode}
+        onSubmit={onSubmit}
+        onPaste={(event) => onPasteFiles(bot.id, event)}
+      >
+        {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : mode === "dictate" ? <Dictating /> : <Writing bot={bot} draft={draft} />}
+      </form>
+    </>
   );
 }
 
@@ -51,7 +60,7 @@ function Writing({ bot, draft }: { bot: Bot; draft: string }) {
     if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     if (view.get().prefs.modifierSend && !event.ctrlKey) return;
     event.preventDefault();
-    if (!event.repeat) sendMessage(draft);
+    if (!event.repeat) sendWithFiles(bot.id, draft);
   };
   return (
     <>

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { ApiKeys, savedKeyName } from './api-keys.js';
+import { Attachments } from './attachments.js';
 import { CliRunner } from './cli-runner.js';
 import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
@@ -90,7 +91,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const policy = new ToolPolicy(config.home);
   const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), mcp, policy);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
-  const engine = new Engine({ log, tools, memory, skills, secrets, providers, limits: config, logger });
+  const attachments = new Attachments(workspace);
+  const engine = new Engine({ log, tools, memory, skills, secrets, providers, attachments, limits: config, logger });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -103,7 +105,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), connectors, tools, policy, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, tools, policy, token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
