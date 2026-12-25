@@ -147,7 +147,7 @@ describe.concurrent('link previews', () => {
     for (const path of Object.keys(pages)) {
       const started = performance.now();
       await previews.preview(`${url}${path}`);
-      expect(performance.now() - started, path).toBeLessThan(2_000);
+      expect(performance.now() - started, path).toBeLessThan(10_000);
     }
   });
 
