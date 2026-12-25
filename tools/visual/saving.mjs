@@ -139,6 +139,33 @@ check("a reaction survives a reload, and so does taking it back", async (t) => {
   await reload(t);
   equal(await has(t, ".reaction"), false, "reaction");
 });
+const forkFrom = async (t, selector) => {
+  await t.click(selector, "right");
+  await t.pick("Fork from here");
+};
+check("a fork ends at the chosen message, goes on alone and survives a reload", async (t) => {
+  await t.select_bot("juno");
+  const original = await transcript(t);
+  const end = await t.evaluate(`[...document.querySelectorAll(".msg")].findIndex((el) => el.dataset.kind === "text") + 1`);
+  await forkFrom(t, '.msg[data-kind="text"]');
+  await t.see('#sidebar [aria-current="true"]', "Juno (fork)");
+  equal(await transcript(t), original.slice(0, end), "fork");
+  await t.send("Hello there");
+  await t.until(`Orbit.messages().at(-1).from === "bot" && !Orbit.statusOf(Orbit.state.selected)`, 6000);
+  const fork = await transcript(t);
+  await reload(t);
+  equal(await transcript(t), fork, "fork after a reload");
+  await t.select_bot("juno");
+  equal(await transcript(t), original, "original");
+});
+check("a fork waits for the turn to end", async (t) => {
+  const bots = await t.evaluate("Orbit.data.bots.length");
+  await t.send("Hello there");
+  await t.see(".status", "Thinking");
+  await forkFrom(t, '.msg[data-kind="text"]');
+  await seesToast(t, "Wait for this turn to end, then fork");
+  equal(await t.evaluate("Orbit.data.bots.length"), bots, "number of Bots");
+});
 check("pinned, hidden and unread Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Pin");
   await botMenu(t, "fern", "Hide from sidebar");

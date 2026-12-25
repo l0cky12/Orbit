@@ -31,6 +31,7 @@
     "allow-follow-routines",
     "allow-follow-run",
     "allow-forget-bot",
+    "allow-fork-bot",
     "allow-list-library-files",
     "allow-list-memories",
     "allow-list-skills",

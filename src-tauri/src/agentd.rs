@@ -359,6 +359,14 @@ pub enum Decision {
     Deny,
 }
 
+/// A text message has an event number. A tool call has its id, and is shown again when it starts after an approval.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+pub enum ForkPoint {
+    Text { seq: u64 },
+    Call { call_id: String, started: bool },
+}
+
 pub struct Client {
     http: reqwest::Client,
     link: watch::Receiver<Link>,
@@ -420,11 +428,21 @@ impl Client {
     }
 
     async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
-        let title: String = title.chars().take(200).collect();
-        let made = self.call(reqwest::Method::POST, "/v1/sessions", Some(json!({ "title": title }))).await?;
+        self.open_session(bot, "/v1/sessions", json!({ "title": short_title(title) })).await
+    }
+
+    async fn open_session(&self, bot: &str, path: &str, body: Value) -> Result<String, ApiError> {
+        let made = self.call(reqwest::Method::POST, path, Some(body)).await?;
         let session = made["id"].as_str().ok_or_else(|| ApiError::Refused("agentd returned a session without an id".to_owned()))?;
         self.sessions.set(bot, session)?;
         Ok(session.to_owned())
+    }
+
+    /// Gives the Bot `fork` a copy of the conversation of `bot` that ends at one message.
+    pub async fn fork(&self, bot: &str, fork: &str, title: &str, at: &ForkPoint) -> Result<(), ApiError> {
+        let _one_at_a_time = self.opening.lock().await;
+        let path = path_of(&["sessions", &self.session_of(bot)?, "fork"]);
+        self.open_session(fork, &path, json!({ "title": short_title(title), "at": at })).await.map(drop)
     }
 
     pub async fn send(&self, bot: &str, bot_name: &str, turn_id: &str, text: &str, selection: Option<&Selection>) -> Result<(), ApiError> {
@@ -554,6 +572,10 @@ impl Client {
         let path = path_of(&["sessions", session, "approvals", call_id]);
         self.call(reqwest::Method::POST, &path, Some(json!({ "decision": decision }))).await.map(drop)
     }
+}
+
+fn short_title(title: &str) -> String {
+    title.chars().take(200).collect()
 }
 
 /// Escapes each part, so that an id cannot name another route.

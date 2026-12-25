@@ -26,6 +26,7 @@ const COMMANDS: &[&str] = &[
     "follow_routines",
     "follow_run",
     "forget_bot",
+    "fork_bot",
     "hide_quick_chat",
     "list_library_files",
     "list_memories",

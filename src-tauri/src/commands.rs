@@ -9,7 +9,7 @@ use tauri::{
 
 use crate::{
     Followed, Shell,
-    agentd::{self, ApiError, Decision, Link},
+    agentd::{self, ApiError, Decision, ForkPoint, Link},
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
@@ -56,6 +56,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_routines,
         follow_run,
         forget_bot,
+        fork_bot,
         hide_quick_chat,
         list_library_files,
         list_memories,
@@ -341,6 +342,11 @@ async fn stop_turn(shell: State<'_, Shell>, bot_id: String, turn_id: String) -> 
 #[tauri::command]
 async fn decide(shell: State<'_, Shell>, bot_id: String, call_id: String, allow: bool) -> Answer {
     shell.client.decide(&bot_id, &call_id, decision(allow)).await
+}
+
+#[tauri::command]
+async fn fork_bot(shell: State<'_, Shell>, bot_id: String, fork_id: String, title: String, at: ForkPoint) -> Answer {
+    shell.client.fork(&bot_id, &fork_id, &title, &at).await
 }
 
 #[tauri::command]

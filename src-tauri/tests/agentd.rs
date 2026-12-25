@@ -8,7 +8,7 @@ use std::{
 };
 
 use orbit_desktop::{
-    agentd::{ApiError, Client, Decision, Launch, Link, supervise},
+    agentd::{ApiError, Client, Decision, ForkPoint, Launch, Link, supervise},
     follow::{Update, follow, follow_run},
     library::downloads_folder,
     routines::{Listing, Outcome, Run},
@@ -257,6 +257,39 @@ async fn an_approval_waits_for_a_decision() {
     chat.until("turn_ended").await;
     assert!(!marker.exists());
     shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_keeps_its_own_conversation_after_a_restart() {
+    let home = home();
+    let mut first = Shell::start(home.path(), Some(daemon()));
+    first.connected().await;
+    let mut chat = first.follow("pip");
+    first.client.send("pip", "Pip", "turn-1", "the code word is heron", None).await.unwrap();
+    chat.until("turn_ended").await;
+    let at = ForkPoint::Text { seq: chat.until("assistant_message").await["seq"].as_u64().unwrap() };
+
+    assert!(matches!(first.client.fork("nobody", "fork", "Nobody (fork)", &at).await, Err(ApiError::Missing(_))));
+    let nothing = ForkPoint::Call { call_id: "nothing".to_owned(), started: false };
+    assert!(matches!(first.client.fork("pip", "fork", "Pip (fork)", &nothing).await, Err(ApiError::Missing(_))));
+    assert_eq!(first.client.sessions.get("fork"), None);
+
+    first.client.fork("pip", "fork", "Pip (fork)", &at).await.unwrap();
+    let source = first.client.sessions.get("pip").unwrap();
+    let last_seq = first.client.last_seq(&source).await.unwrap();
+    first.quit().await;
+
+    let mut second = Shell::start(home.path(), Some(daemon()));
+    second.connected().await;
+    second.client.send("fork", "Pip (fork)", "turn-2", "recall code word", None).await.unwrap();
+    let mut fork = second.follow("fork");
+    while fork.kinds().iter().filter(|kind| **kind == "turn_ended").count() < 2 {
+        fork.next().await;
+    }
+    let answer = fork.events.iter().rfind(|event| event["kind"] == "assistant_message").unwrap();
+    assert_eq!(answer["content"][0]["text"], "the code word is heron");
+    assert_eq!(second.client.last_seq(&source).await.unwrap(), last_seq);
+    second.quit().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

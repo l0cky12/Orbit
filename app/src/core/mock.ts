@@ -1,3 +1,4 @@
+import { forkName } from "./fork";
 import { sampleWithRuns, voices } from "./sample";
 import { activeRun, isActive, isWaiting, runScript } from "./routines";
 import type { SavedWorld } from "./saved";
@@ -21,6 +22,8 @@ export interface MockWorld {
 export interface Mock extends Core {
   inspect(): MockWorld;
   replace(patch: Partial<MockWorld>): void;
+  /** Gives the id of a new Bot that has the conversation up to and including this message. */
+  forkBot(ref: ItemRef): Promise<string>;
 }
 
 const EMPTY: MockWorld = { bots: [], runs: [], conversations: {}, library: {}, apps: [], status: {} };
@@ -69,6 +72,13 @@ export const freshBot = (id: string, { name, shape, color }: Look): Bot => ({
   suggestions: [{ icon: "clock", label: "Create a routine" }], computer: { state: "asleep" },
   voice: { name: voices[0].name, speed: 1 }, language: "Auto-detect",
 });
+
+/** Routines, tasks and the place in the sidebar stay with the Bot that they were made for. */
+export const forkedBot = (id: string, source: Bot, bots: readonly Bot[]): Bot => {
+  const { about, voice, language, apps } = source;
+  const look = { ...source, name: forkName(source.name, bots.map(({ name }) => name)) };
+  return { ...freshBot(id, look), about, voice, language, ...(apps && { apps }) };
+};
 
 export const withNewBot = ([first, ...rest]: readonly Bot[], bot: Bot): readonly Bot[] => (first ? [first, bot, ...rest] : [bot]);
 
@@ -362,6 +372,20 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
       });
       stamp(id);
       void run(id, greet(look.name));
+      return id;
+    },
+    async forkBot({ botId, itemId }) {
+      const source = botOf(botId);
+      const end = itemsOf(botId).findIndex((item) => item.id === itemId) + 1;
+      if (!source || end === 0) throw new Error("That message is no longer in the conversation.");
+      const id = `bot-${nextId()}`;
+      const items = itemsOf(botId).slice(0, end).map((item) => ({ ...item, id: nextId() }));
+      const last = items.findLast((item) => item.kind === "text");
+      opened = new Set([...opened, id]);
+      update({
+        bots: withNewBot(world.bots, { ...forkedBot(id, source, world.bots), preview: last ? firstLine(last) : "" }),
+        conversations: { ...world.conversations, [id]: items },
+      });
       return id;
     },
     updateBot: ({ botId, patch }) => editBot(botId, (bot) => ({ ...bot, ...patch })),

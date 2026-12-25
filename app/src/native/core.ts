@@ -1,11 +1,11 @@
 import { OFFLINE_NOTE } from "../core/activity";
-import { createMock, freshBot, withNewBot, type Mock, type SavedCopy } from "../core/mock";
+import { createMock, forkedBot, freshBot, withNewBot, type Mock, type SavedCopy } from "../core/mock";
 import { isActive } from "../core/routines";
 import { sample } from "../core/sample";
 import type { SavedWorld } from "../core/saved";
 import { firstLine, withQuote } from "../core/text";
 import type { Bot, Conversation, Item, World } from "../core/types";
-import type { AgentdState, FollowUpdate, Listing, Shell } from "./bridge";
+import type { AgentdState, FollowUpdate, ForkPoint, Listing, Shell } from "./bridge";
 import { addEvents, emptyChat, type AgentEvent, type Chat } from "./events";
 import { changeOf, newRoutine, placeListing, withRoutines } from "./routines";
 
@@ -24,7 +24,7 @@ export interface Outgoing {
 export interface NativeOptions {
   readonly shell: Pick<
     Shell,
-    | "follow" | "sendMessage" | "stopTurn" | "decide" | "forgetBot" | "resetConversations"
+    | "follow" | "sendMessage" | "stopTurn" | "decide" | "forkBot" | "forgetBot" | "resetConversations"
     | "followRoutines" | "followRun" | "createRoutine" | "updateRoutine" | "deleteRoutine" | "runRoutine" | "stopRun" | "decideRun"
   >;
   readonly saved: SavedCopy;
@@ -106,9 +106,14 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 export const withoutMessage = (draft: string, text: string): string =>
   draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
 
+/* events.ts makes the id of a text from the number of its event, and the id of a card from the call. */
+const forkPointOf = ({ kind, id }: Item): ForkPoint =>
+  kind === "text" ? { seq: Number(id.slice(1)) } : { callId: id.replace(/:run$/, ""), started: id.endsWith(":run") };
+
 export function createNative({ shell, saved, onRefused, onArrived, onTrouble, onNews, onTurnEnded }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const undelivered = new Set<string>();
+  const forking = new Set<Bot>();
   const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
   const listeners = new Set<() => void>();
   const made = new Map<string, string>();
@@ -230,6 +235,15 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     shell.followRoutines(onListing).catch(onTrouble);
   }
 
+  const newBotId = () => `bot-${crypto.randomUUID()}`;
+
+  function addBot(bot: Bot) {
+    const { bots, conversations } = mock.inspect();
+    mock.replace({ bots: withNewBot(bots, bot), conversations: { ...conversations, [bot.id]: [] } });
+    followAll();
+    return bot.id;
+  }
+
   const runOf = (id: string) => listing?.runs.find(({ sessionId }) => sessionId === id);
 
   return {
@@ -328,12 +342,20 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     },
     routineId: (id) => made.get(id) ?? id,
 
-    createBot(look) {
-      const id = `bot-${crypto.randomUUID()}`;
+    createBot: (look) => addBot(freshBot(newBotId(), look)),
+    async forkBot({ botId, itemId }) {
       const { bots, conversations } = mock.inspect();
-      mock.replace({ bots: withNewBot(bots, freshBot(id, look)), conversations: { ...conversations, [id]: [] } });
-      followAll();
-      return id;
+      const source = botOf(botId);
+      const item = conversations[botId]?.find(({ id }) => id === itemId);
+      if (!source || !item) throw new Error("That message is no longer in the conversation.");
+      const fork = forkedBot(newBotId(), source, [...bots, ...forking]);
+      forking.add(fork);
+      try {
+        await shell.forkBot({ botId, forkId: fork.id, title: fork.name, at: forkPointOf(item) });
+        return addBot(fork);
+      } finally {
+        forking.delete(fork);
+      }
     },
     deleteBot(botId) {
       links.delete(botId);
