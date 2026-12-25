@@ -201,6 +201,16 @@ describe.concurrent('a turn on a CLI subscription', () => {
     expect(readdirSync(join(home.path, 'cli'))).toEqual([]);
   });
 
+  it('asks a CLI that refuses an image again without it', async ({ expect }) => {
+    const { stubs, daemon } = await start({ kind: 'codex-cli' }, { codex: { replies: [{ error: 'unsupported image' }] } });
+    const { path } = await daemon.api.call<{ path: string }>('POST', '/v1/attachments', { name: 'shot.png', data: 'AAAA' });
+    const { lastTurn } = await (await createSession(daemon.api)).send(`Attached file: ${path} (image/png, 3 bytes)`);
+    expect(lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('unsupported image') });
+    const [first, second, ...more] = stubs.recorded('codex');
+    expect([first?.image, second?.image, more]).toEqual(['AAAA', undefined, []]);
+    expect(second?.prompt).toContain(`The image ${path} could not be shown to you.`);
+  });
+
   it('says in the transcript which images are not shown, because a CLI gets only the newest', async ({ expect }) => {
     const home = makeHome();
     const stubs = installStubs(home, { codex: { replies: [says('two cats')] } });

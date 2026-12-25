@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { CliProvider } from './cli-provider.js';
 import { errorMessage } from './logger.js';
 import { RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider, type UserBlock } from './provider.js';
 import type { Workspace } from './workspace.js';
@@ -26,6 +27,14 @@ function imagesNamedIn(text: string): { path: string; mediaType: ImageBlock['med
   });
 }
 
+type NamedImage = { path: string; image: ImageBlock | null };
+
+const notShown = (path: string): UserBlock => ({ type: 'text', text: `The image ${path} could not be shown to you.` });
+
+/* A CLI has no error code for a refused image, so its message decides. An API has one, and its other errors can mention images too. */
+const refusesImages = (provider: Provider, error: unknown) =>
+  error instanceof RequestRejected || (provider instanceof CliProvider && /\bimages?\b/i.test(errorMessage(error)));
+
 export class Attachments {
   readonly #workspace: Workspace;
 
@@ -41,44 +50,44 @@ export class Attachments {
 
   /*
    * A model that cannot take an image refuses the whole request, and would refuse every later turn. The second try has no images.
-   * A CLI has no error code for that, so its message decides.
    * When that fails too, the first error stands, because the engine shortens a conversation that was refused.
    */
   async complete(provider: Provider, request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
-    const images = await this.#imagesIn(request.messages);
-    if (images.size === 0) return provider.complete(request, signal);
-    const adding = (blocks: (images: ImageBlock[]) => UserBlock[]) => ({
+    const named = await this.#imagesIn(request.messages);
+    const adding = (block: (image: NamedImage) => UserBlock): ModelRequest => ({
       ...request,
-      messages: request.messages.map((message): Message => {
-        const found = images.get(message);
-        return found && message.role === 'user' ? { role: 'user', content: [...message.content, ...blocks(found)] } : message;
+      messages: request.messages.map((message) => {
+        const images = named.get(message);
+        return images && message.role === 'user' ? { role: 'user', content: [...message.content, ...images.map(block)] } : message;
       }),
     });
     try {
-      return await provider.complete(adding((found) => found), signal);
+      return await provider.complete(adding(({ path, image }) => image ?? notShown(path)), signal);
     } catch (refusal) {
-      if (!(refusal instanceof RequestRejected) && !/\bimages?\b/i.test(errorMessage(refusal))) throw refusal;
-      return provider.complete(adding(() => [{ type: 'text', text: 'The attached images could not be shown to you.' }]), signal).catch(() => {
+      const hadImages = [...named.values()].flat().some(({ image }) => image);
+      if (!hadImages || !refusesImages(provider, refusal)) throw refusal;
+      return provider.complete(adding(({ path }) => notShown(path)), signal).catch(() => {
         throw refusal;
       });
     }
   }
 
   /* Newest first, so that the budget drops the oldest images. */
-  async #imagesIn(messages: Message[]): Promise<Map<Message, ImageBlock[]>> {
-    const images = new Map<Message, ImageBlock[]>();
+  async #imagesIn(messages: Message[]): Promise<Map<Message, NamedImage[]>> {
+    const images = new Map<Message, NamedImage[]>();
     let { count, bytes } = IMAGE_BUDGET;
     for (const message of messages.toReversed()) {
       if (message.role !== 'user') continue;
       const named = message.content.flatMap((block) => (block.type === 'text' ? imagesNamedIn(block.text) : []));
       for (const { path, mediaType } of named.toReversed()) {
-        if (count === 0) return images;
-        const file = await this.#workspace.read(path, bytes).catch(() => null);
-        if (!file || file.truncated) continue;
-        count -= 1;
-        bytes -= file.bytes.length;
-        const image: ImageBlock = { type: 'image', mediaType, data: file.bytes.toString('base64') };
-        images.set(message, [image, ...(images.get(message) ?? [])]);
+        const file = count > 0 ? await this.#workspace.read(path, bytes).catch(() => null) : null;
+        let image: ImageBlock | null = null;
+        if (file && !file.truncated) {
+          count -= 1;
+          bytes -= file.bytes.length;
+          image = { type: 'image', mediaType, data: file.bytes.toString('base64') };
+        }
+        images.set(message, [{ path, image }, ...(images.get(message) ?? [])]);
       }
     }
     return images;

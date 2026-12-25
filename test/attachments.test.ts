@@ -82,7 +82,7 @@ describe.concurrent('files in a message', () => {
     expect(await countIn(`${image}\nAttached file: ../token (image/png, 1 KB)`)).toBe(0);
   });
 
-  it('drops the oldest images when there are more than ten', async ({ expect }) => {
+  it('shows the ten newest images, and says which are not shown', async ({ expect }) => {
     const provider = new FakeProvider();
     const { api, save } = await start(provider);
     const old = await save('old.png', 'AAAA');
@@ -91,20 +91,39 @@ describe.concurrent('files in a message', () => {
     const paths = await Promise.all(Array.from({ length: 10 }, (_, index) => save(`${index}.png`)));
     await session.send(paths.map((path) => naming(path)).join('\n'));
     expect(imagesIn(provider.requests.at(-1)).map((images) => images.length)).toEqual([0, 0, 10]);
+    const [first, , last] = provider.requests.at(-1)?.messages ?? [];
+    expect(first?.content).toContainEqual({ type: 'text', text: `The image ${old} could not be shown to you.` });
+    expect(JSON.stringify(last)).not.toContain('could not be shown');
   });
 
-  it.for([new RequestRejected('This model does not take them.'), new Error('Codex stopped with exit code 1: unsupported image')])('asks again without the images when the model refuses them: %s', async (refusal, { expect }) => {
+  it('shows at most 12 MB of images', async ({ expect }) => {
+    const provider = new FakeProvider();
+    const { api, save } = await start(provider);
+    const large = Buffer.alloc(3_750_000).toString('base64');
+    const paths = [await save('small.png')];
+    for (const name of ['1.png', '2.png', '3.png', '4.png']) paths.push(await save(name, large));
+    const session = await Session.create(api);
+    await session.send(paths.map((path) => naming(path)).join('\n'));
+    expect(imagesIn(provider.requests.at(-1)).flat().map(({ data }) => data.length)).toEqual([PIXEL.length, large.length, large.length, large.length]);
+    expect(JSON.stringify(provider.requests.at(-1))).toContain(`The image ${paths[1]} could not be shown to you.`);
+  });
+
+  it.for([
+    [new RequestRejected('This model does not take them.'), 'completed'],
+    [new Error('429: too many images this minute'), 'failed'],
+  ] as const)('asks again without the images only when the model refuses them: %s', async ([error, status], { expect }) => {
     const fake = new FakeProvider();
     const picky: Provider = {
       complete: async (request, signal) => {
-        if (imagesIn(request).flat().length) throw refusal;
+        if (imagesIn(request).flat().length) throw error;
         return fake.complete(request, signal);
       },
     };
     const { api, save } = await start(picky);
     const session = await Session.create(api);
-    await session.send(naming(await save('1.png')));
-    expect(JSON.stringify(fake.requests)).toContain('The attached images could not be shown to you.');
+    const path = await save('1.png');
+    expect((await session.send(naming(path))).lastTurn).toMatchObject({ status });
+    expect(JSON.stringify(fake.requests).includes(`The image ${path} could not be shown to you.`)).toBe(status === 'completed');
   });
 
   it('shortens a conversation that is refused with and without its images', async ({ expect }) => {

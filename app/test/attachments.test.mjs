@@ -71,4 +71,7 @@ test("a refused message in the draft keeps its files when newer text follows it"
   assert.equal(messageWith(`Look at this\n\n${first}\nAnd that`, []), `Look at this\n\nAnd that\n\n${first}`);
   assert.equal(messageWith(`${first}\nAnd that`, [added]).split("\n\n").at(-1), `${first}\n${second}`);
   assert.equal(messageWith("  No files\n", []), "  No files\n");
+  const quoted = `The log says:\n${first}\nWhy?\n\n\`\`\`\n${first}\n\`\`\``;
+  assert.equal(messageWith(quoted, []), quoted);
+  assert.equal(messageWith(quoted, [added]), `${quoted}\n\n${second}`);
 });

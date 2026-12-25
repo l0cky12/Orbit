@@ -1,6 +1,6 @@
 import { useEffect, type ClipboardEvent } from "react";
 import { checkFile, dataUrl, MAX_FILES, messageWith, type CheckedFile, type SentFile } from "../../core/attachments/files";
-import { pending, type SavedFile } from "../../core/attachments/pending";
+import { adding, pending, type SavedFile } from "../../core/attachments/pending";
 import { findFile, forgetFile, keepFile } from "../../core/attachments/store";
 import { useStore } from "../../lib/store";
 import { isNative, shell, troubleOf } from "../../native/bridge";
@@ -27,16 +27,18 @@ function deleteCopy({ path, file }: SavedFile) {
 }
 
 async function addFiles(botId: string, chosen: readonly File[], resets: number) {
+  const isReset = () => pending.get().resets !== resets;
   const problems: string[] = [];
   for (const file of chosen) {
     const checked = await checkFile(file);
+    if (isReset()) return;
     if (!checked.ok) problems.push(checked.problem);
     else if (pendingFor(botId).length >= MAX_FILES) problems.push(`${file.name} was left out. A message can have up to ${MAX_FILES} files.`);
     else {
       try {
         const saved = { path: await save(checked.file), file: checked.file };
-        if (pending.get().resets === resets) setPending(botId, [...pendingFor(botId), saved]);
-        else deleteCopy(saved);
+        if (isReset()) return deleteCopy(saved);
+        setPending(botId, [...pendingFor(botId), saved]);
       } catch (error) {
         problems.push(`${file.name} could not be saved. ${troubleOf(error)}`);
       }
@@ -46,8 +48,6 @@ async function addFiles(botId: string, chosen: readonly File[], resets: number) 
   if (more > 0) problems.splice(MAX_PROBLEMS, more, `${more} more ${more === 1 ? "file was" : "files were"} refused.`);
   if (problems.length) toast(problems.join(" "));
 }
-
-const adding = new Map<string, Promise<void>>();
 
 export async function attachFiles(botId: string, chosen: readonly File[]) {
   const { resets } = pending.get();

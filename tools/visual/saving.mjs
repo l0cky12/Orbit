@@ -3260,10 +3260,12 @@ check("Reset drops the waiting files, and a file that is still being added", asy
   await drop(t, ["main.rs"]);
   await waitsFor(t, 1);
   await holdReading(t);
-  await drop(t, ["report.pdf"]);
+  await drop(t, ["report.pdf", "main.rs"]);
   await askForReset(t);
   await t.click('.dialog-small [type="submit"]');
   await waitsFor(t, 0);
+  await t.send("After the reset");
+  await t.until(`[...document.querySelectorAll(".msg.from-user")].some((el) => el.innerText.includes("After the reset"))`);
   await t.evaluate("letRead()");
   await t.wait(300);
   equal(await waiting(t), [], "the waiting files");
