@@ -253,6 +253,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | A Bot that answers in the background is unread | Sidebar | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |
 | Group Bots in sections | Sidebar | `node tools/visual/saving.mjs "a new section and its Bots survive a reload"` |
 | Collapse and expand the sidebar | Sidebar button, Ctrl B, Cmd B | `node tools/visual/saving.mjs "collapses and expands the sidebar" "a collapsed sidebar stays collapsed after a reload, and an expanded one expanded" "the rail of a small window opens over the chat and leaves the saved choice alone" "the drawer of a narrow window opens and closes with every toggle and gives focus back" "focus moves to the toggle when the control that has it leaves the sidebar" "the sidebar toggle works beside open Bot details"` |
+| See how many Bots have unread replies | Count on the sidebar button | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` for the mark, and app/test/notifications.test.mjs for the count |
 | Find a Bot or a settings page | Ctrl K | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the palette filters, moves with arrows and opens a Bot" "the palette opens a settings page"` |
 | Find a message and open its conversation there | Ctrl K | `node tools/visual/saving.mjs "the desktop palette shows what agentd found and opens the conversation at that message" "the conversation opened from a search result is open after a reload" "a message that agentd finds before the window has it is opened when it arrives" "the desktop palette searches the loaded conversations while agentd does not answer" "the desktop palette drops an old answer when agentd stops answering" "the desktop palette marks the best message when agentd answers"` |
 | Find a skill or a routine | Ctrl K | `node tools/visual/saving.mjs "the palette finds a skill and shows it in Settings" "the palette finds a routine with its Bot and opens it" "skills that load late join the palette and leave the marked row alone"` |
@@ -279,7 +280,10 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Feature | Reached through | Check |
 |---|---|---|
 | Theme and accent | Settings | `node tools/visual/saving.mjs "theme, accent, panes and the chosen tab survive a reload"` |
+| Pick an accent from swatches, readable in light and dark | Settings | `node tools/visual/saving.mjs "arrow keys move through the accent swatches" "text on every accent is readable in light and dark"` |
+| Compact or Cozy chat density | Settings | `node tools/visual/saving.mjs "Cozy is the first density" "the desktop app keeps density and accent" "settings saved before density existed"` |
 | Other settings | Settings, Ctrl , | `node tools/visual/saving.mjs "every switch in Settings keeps its new position"` |
+| Get a notification for a reply, an approval, a failure or a routine run, and click it to open that chat or run | Settings, Notifications | `npm run verify:live -- routines-app` for the runs, and app/test/notifications.test.mjs for the notifications |
 | See the state of the Claude Code and Codex CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
 | Sign in to a CLI | Settings, Providers | `node tools/visual/saving.mjs "signing in to Claude Code takes the pasted code" "signing in to Codex shows a device code" "a sign-in can be cancelled"` |
 | See how to set up an API key | Settings, Providers | `node tools/visual/saving.mjs "the API key grid shows what agentd uses"` |

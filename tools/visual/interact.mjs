@@ -217,7 +217,7 @@ check("settings changes the theme and the accent", async (t) => {
   const before = await t.evaluate(`getComputedStyle(document.querySelector(".msg.from-user .bubble")).backgroundColor`);
   await t.select("Theme", "Light");
   await t.until(`document.documentElement.dataset.theme === "light"`);
-  await t.select("Accent", "Purple");
+  await t.click('dialog[open] [data-pick="accent"] [aria-label="Purple"]');
   await t.until(`getComputedStyle(document.querySelector(".msg.from-user .bubble")).backgroundColor !== ${JSON.stringify(before)}`);
 });
 check("a select opened while its dialog is still appearing stays beside its button", async (t) => {

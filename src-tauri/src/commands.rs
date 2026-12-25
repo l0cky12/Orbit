@@ -379,7 +379,7 @@ async fn looking_at(shell: State<'_, Shell>, bot_id: String) -> Answer {
 #[tauri::command]
 async fn notify(app: AppHandle, shell: State<'_, Shell>, notice: Notice) -> Answer {
     let quick_chat_focused = app.get_webview_window(QUICK_CHAT).is_some_and(|window| window.is_focused().unwrap_or(false));
-    let seen = quick_chat_focused && shell.in_quick_chat.lock().unwrap().as_ref() == Some(&notice.bot_id);
+    let seen = quick_chat_focused && shell.in_quick_chat.lock().unwrap().as_ref() == Some(&notice.thread_id);
     if seen {
         return Ok(());
     }

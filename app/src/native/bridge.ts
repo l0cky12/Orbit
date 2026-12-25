@@ -85,7 +85,7 @@ export interface Region {
 }
 
 export interface Notice {
-  readonly botId: string;
+  readonly threadId: string;
   readonly title: string;
   readonly body: string;
   readonly sound: boolean;
@@ -204,6 +204,6 @@ export const shell = {
 
   onDesktopChanged: (run: () => void) => listen("desktop-changed", run),
   onQuickChatOpened: (run: (botId: string | null) => void) => listen<string | null>("quick-chat-opened", ({ payload }) => run(payload)),
-  onBotOpened: (run: (botId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
+  onBotOpened: (run: (threadId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
 };
 export type Shell = typeof shell;
