@@ -35,6 +35,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
 - A **Computer** view with the real system, Orbit and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
+- Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 
 #### iPhone app
 
@@ -130,3 +131,4 @@ These changes are not on `main`. Some of them may move to a later version.
 [#70]: https://github.com/l0cky12/grok-bot-clone/pull/70
 [#74]: https://github.com/l0cky12/grok-bot-clone/pull/74
 [#76]: https://github.com/l0cky12/grok-bot-clone/pull/76
+[#86]: https://github.com/l0cky12/grok-bot-clone/pull/86

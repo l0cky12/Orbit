@@ -6,6 +6,7 @@ import { openShortcuts } from "../components/dialogs/shortcuts";
 import {
   cancelDictation, closeFind, closePanes, finishDictation, focusComposer, openFind, selectBot, startDictation, toggleDetails, toggleSidebar,
 } from "./actions";
+import { moveInList, stepRegion } from "./focus";
 import { closeMenus, menuOpen, topDialog } from "./overlay-state";
 import { core, currentBot, view } from "./session";
 import { shortcuts, type CommandId } from "./shortcuts";
@@ -46,6 +47,9 @@ for (const [keys, command] of shortcuts.flatMap(({ rows }) => rows.flatMap(({ bi
   if (command) combos.set(`${held.sort().join(" ")}|${(ARROWS[key] ?? key).toLowerCase()}`, command);
 }
 
+const isEditable = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"));
+
 function dismiss() {
   const { find, recording, replyTo, drawer } = view.get();
   if (find) closeFind();
@@ -55,11 +59,16 @@ function dismiss() {
 }
 
 export function onKeyDown(event: KeyboardEvent) {
-  if (event.defaultPrevented || core.snapshot().phase !== "ready" || topDialog()) return;
+  if (event.defaultPrevented || core.snapshot().phase !== "ready") return;
+  if (moveInList(event)) return event.preventDefault();
+  if (topDialog()) return;
+  if (stepRegion(event)) return event.preventDefault();
   if (event.key === "Escape" && !menuOpen()) return dismiss();
   const held = [event.altKey && "Alt", event.metaKey && "Cmd", event.ctrlKey && "Ctrl", event.shiftKey && "Shift"].filter(Boolean).join(" ");
-  if (!held) return;
-  const command = combos.get(`${held}|${event.key.toLowerCase()}`);
+  /* A typed character such as "?" needs Shift on some layouts and not on others, and a field that has the focus takes it as text. */
+  const typed = event.key.length === 1 && !event.altKey && !event.ctrlKey && !event.metaKey;
+  if (typed && (isEditable(event.target) || menuOpen())) return;
+  const command = combos.get(`${typed ? "" : held}|${event.key.toLowerCase()}`);
   const listed = held === "Ctrl" && /^[1-9]$/.test(event.key) ? listedBots()[Number(event.key) - 1] : undefined;
   if (!command && !listed) return;
   event.preventDefault();
