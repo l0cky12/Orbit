@@ -145,8 +145,7 @@ async fn a_refused_sign_in_step_says_why() {
 
 #[tokio::test]
 async fn searches_adds_and_deletes_memories() {
-    let saved =
-        json!({ "id": 7, "text": "ships in May", "category": "workstream", "subject": null, "createdAt": "", "updatedAt": "2026-01-01" });
+    let saved = json!({ "id": 7, "text": "ships in May", "category": "workstream", "subject": null, "scope": null, "createdAt": "2025-12-31", "updatedAt": "2026-01-01" });
     let answer = saved.clone();
     let daemon = Daemon::answering(move |line| match line {
         "GET /v1/memories?query=May+%26+x%3Dy" => (200, json!({ "memories": [answer.clone()] })),
@@ -158,6 +157,7 @@ async fn searches_adds_and_deletes_memories() {
 
     let found = daemon.client.memories("May & x=y").await.unwrap();
     assert_eq!((found.len(), found[0].id, found[0].category), (1, 7, Category::Workstream));
+    assert_eq!(serde_json::to_value(&found[0]).unwrap(), saved);
     let new = NewMemory { text: "ships in May".into(), category: Category::Workstream, subject: None };
     assert_eq!(daemon.client.add_memory(&new).await.unwrap(), found[0]);
     daemon.client.delete_memory(7).await.unwrap();

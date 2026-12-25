@@ -2134,6 +2134,88 @@ check("the Memory page shows one category at a time", async (t) => {
   await factsBecome(t, ["The beta opens in September"]);
 });
 
+const memoryTool = (t, name) => press(t, `[data-memory-tool="${name}"]:not(:disabled)`);
+async function shootMemory(t, name, selector) {
+  await t.evaluate(`document.querySelector(${js(selector)}).scrollIntoView({ block: "start" })`);
+  await t.gone(".toast");
+  await shoot(t, name);
+}
+const confirmDialog = (t) => press(t, `${OPEN_DIALOG} [type="submit"]`);
+async function chooseMemoryFile(t, name, content) {
+  await t.evaluate(`{
+    const files = new DataTransfer();
+    files.items.add(new File([${js(content)}], ${js(name)}));
+    const input = document.querySelector("[data-memory-file]");
+    input.files = files.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }`);
+}
+
+check("Select mode deletes the chosen facts after one confirmation that counts them", async (t) => {
+  await openMemory(t);
+  const [first, second, third] = await savedFacts(t);
+  await memoryTool(t, "select");
+  await t.click('label[data-memory="1"]');
+  await t.click('label[data-memory="2"]');
+  await t.see(".memory-tools", "2 selected");
+  await shootMemory(t, "memory-select", ".memory-search");
+  await memoryTool(t, "delete-selected");
+  await t.see(OPEN_DIALOG, "Delete 2 facts?");
+  await confirmDialog(t);
+  await seesToast(t, "Deleted 2 facts");
+  await t.see(".memory-tools", "0 selected");
+  equal(await savedFacts(t), [third], `the facts left after deleting ${first} and ${second}`);
+  await t.click("[data-select-all]");
+  await t.see(".memory-tools", "1 selected");
+  await memoryTool(t, "done");
+  await t.until(`document.querySelector("[data-memory] .round")`);
+});
+
+check("the duplicate finder keeps the chosen fact of a group and deletes the rest", async (t) => {
+  await openMemory(t);
+  const before = await savedFacts(t);
+  await press(t, '.memory-add [name="fact"]');
+  await t.type("prefers short answers, result first!");
+  await t.key("Enter");
+  await seesToast(t, "Saved to memory");
+  await memoryTool(t, "duplicates");
+  await t.see(".memory-tools", "1 group of near-duplicates.");
+  equal(await t.evaluate(`[...document.querySelectorAll("[data-duplicate] b")].map((el) => el.innerText)`), ["prefers short answers, result first!", before[0]], "the group");
+  await t.click('[data-duplicate="1"]');
+  await shootMemory(t, "memory-duplicates", ".memory-tools");
+  await memoryTool(t, "keep-one");
+  await t.see(OPEN_DIALOG, `Keeps "${before[0]}".`);
+  await confirmDialog(t);
+  await seesToast(t, "Deleted 1 fact");
+  await t.see(".memory-tools", "No near-duplicates.");
+  await memoryTool(t, "done");
+  await factsBecome(t, before);
+});
+
+check("memory exports as JSON and imports only the new facts of a file", async (t) => {
+  await keepLastFile(t);
+  await openMemory(t);
+  const before = await savedFacts(t);
+  await t.see('[data-memory-tool="export"]', "Export all");
+  await shootMemory(t, "memory-export", ".memory-search");
+  await memoryTool(t, "export");
+  await seesToast(t, "Downloading orbit-memories-");
+  const file = JSON.parse(await savedFile(t));
+  equal([file.format, file.memories.map(({ text }) => text), Object.keys(file.memories[0])], ["orbit-memories", before, ["text", "category", "subject", "createdAt", "updatedAt"]], "the export");
+
+  await chooseMemoryFile(t, "broken.json", "{");
+  await t.see(".memory-trouble", "This file is not complete JSON.");
+  equal(await savedFacts(t), before, "the facts after a broken file");
+
+  file.memories.push({ text: "Standup is at ten", category: "workstream", subject: "Sample team" }, { text: "", category: "world" });
+  await chooseMemoryFile(t, "memories.json", js(file));
+  await t.see("[data-import-preview]", "memories.json: 1 new, 3 already saved, 1 invalid.");
+  await shootMemory(t, "memory-import-preview", "[data-import-preview]");
+  await memoryTool(t, "import-new");
+  await seesToast(t, "Imported 1 fact");
+  await factsBecome(t, ["Standup is at ten", ...before]);
+});
+
 /** Runs after standInShell. agentd starts out missing, and `workspace.files` is what it lists later. */
 function standInWorkspace() {
   const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;

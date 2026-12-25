@@ -1,10 +1,10 @@
 import { fileTime, type ExportFile } from "../export";
-import { duplicateOf } from "./duplicates";
+import { duplicateFinder } from "./duplicates";
 import { MEMORY_CATEGORIES, type Memory, type MemoryCategory, type NewMemory } from "./types";
 
-export const MEMORIES_FORMAT = "orbit-memories";
-export const MEMORIES_VERSION = 1;
-export const MAX_MEMORY_FILE_MB = 1;
+const MEMORIES_FORMAT = "orbit-memories";
+const MEMORIES_VERSION = 1;
+const MAX_MEMORY_FILE_MB = 1;
 const MAX_FACTS = 1000;
 const MAX_TEXT = 500;
 const MAX_SUBJECT = 80;
@@ -62,13 +62,13 @@ export function previewImport(content: string, saved: readonly Memory[]): Memory
   if (!Array.isArray(input.memories)) return refused("This file has no list of facts.");
   if (!input.memories.length) return refused("This file has no facts.");
   if (input.memories.length > MAX_FACTS) return refused(`This file has more than ${MAX_FACTS} facts.`);
-  const known: (Memory | NewMemory)[] = [...saved];
+  const known = duplicateFinder(saved);
   const entries = input.memories.map((entry: unknown, index): ImportEntry => {
     const fact = factOf(entry);
     if (typeof fact === "string") return { state: "invalid", position: index + 1, reason: fact };
-    const like = duplicateOf(fact, known);
-    if (like) return { state: "duplicate", fact, like: like.text };
-    known.push(fact);
+    const like = known.find(fact);
+    if (like !== undefined) return { state: "duplicate", fact, like };
+    known.add(fact);
     return { state: "new", fact };
   });
   return { ok: true, entries };

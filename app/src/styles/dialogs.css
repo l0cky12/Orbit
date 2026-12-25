@@ -128,6 +128,16 @@
 .memory-fields { display: grid; gap: 12px; padding: 14px; border-bottom: 1px solid var(--hairline); }
 .memory-search { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .memory-search .library-search { flex: 1; }
+.memory-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.memory-tools .pill { gap: 6px; height: 30px; }
+.memories .memory-tools p { flex: 1; min-width: 0; padding: 0 0 0 15px; }
+.memory-check { display: flex; flex: 1; align-items: center; gap: 8px; padding-left: 15px; color: var(--text-soft); font-size: var(--ui-size); }
+.memories input[type="checkbox"], .memories input[type="radio"] { flex: none; appearance: auto; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.memories label.setting-row { cursor: pointer; }
+.memories .setting-card + .setting-card { margin-top: 10px; }
+.memories .memory-note { padding: 10px 14px; border-bottom: 1px solid var(--hairline); }
+.memories [data-import-preview] .dialog-actions { justify-content: flex-end; margin: 0; padding: 10px 14px 14px; border-top: 1px solid var(--hairline); }
+.memories [data-import-preview] .dialog-actions .pill { flex: none; }
 .skills > header { display: flex; align-items: center; gap: 20px; margin-bottom: 23.6px; padding: 0 15px; }
 .skills > header p { flex: 1; color: var(--text-soft); }
 .skills > header .pill { flex: none; height: 32px; }

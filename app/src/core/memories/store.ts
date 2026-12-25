@@ -8,21 +8,23 @@ interface Memories {
   readonly trouble: string | null;
 }
 
-export interface Outcome {
+type Fact = Pick<Memory, "text">;
+
+export interface Outcome<T extends Fact> {
   readonly done: number;
-  readonly failed: readonly { readonly text: string; readonly trouble: string }[];
+  readonly failed: readonly { readonly fact: T; readonly trouble: string }[];
 }
 
-const plural = (count: number) => `${count} fact${count === 1 ? "" : "s"}`;
+export const factCount = (count: number) => `${count} fact${count === 1 ? "" : "s"}`;
 
 /** Null when every fact went through, so there is nothing to keep on screen. */
-export function troubleIn({ done, failed }: Outcome, verb: string): string | null {
+export function troubleIn({ done, failed }: Outcome<Fact>, verb: string): string | null {
   if (!failed.length) return null;
-  const why = failed.map(({ text, trouble }) => `"${text}": ${trouble}`).join("; ");
-  return `${verb} ${done} of ${plural(done + failed.length)}. Not ${verb.toLowerCase()}: ${why}`;
+  const why = failed.map(({ fact, trouble }) => `"${fact.text}": ${trouble}`).join("; ");
+  return `${verb} ${done} of ${factCount(done + failed.length)}. Not ${verb.toLowerCase()}: ${why}`;
 }
 
-export const doneIn = ({ done }: Outcome, verb: string) => `${verb} ${plural(done)}`;
+export const doneIn = ({ done }: Outcome<Fact>, verb: string) => `${verb} ${factCount(done)}`;
 
 export function createMemories(service: MemoryService, troubleOf: (error: unknown) => string) {
   const store = createStore<Memories>({ found: null, query: "", trouble: null });
@@ -42,14 +44,14 @@ export function createMemories(service: MemoryService, troubleOf: (error: unknow
 
   const refresh = () => search(store.get().query);
 
-  /** One fact at a time, so one refused fact does not stop the rest. */
-  async function each<T extends { readonly text: string }>(facts: readonly T[], run: (fact: T) => Promise<unknown>): Promise<Outcome> {
-    const failed: { text: string; trouble: string }[] = [];
+  /** One request at a time, so an import of up to 1000 facts does not flood agentd. A refused fact does not stop the rest. */
+  async function each<T extends Fact>(facts: readonly T[], run: (fact: T) => Promise<unknown>): Promise<Outcome<T>> {
+    const failed: { fact: T; trouble: string }[] = [];
     for (const fact of facts) {
       try {
         await run(fact);
       } catch (error) {
-        failed.push({ text: fact.text, trouble: troubleOf(error) });
+        failed.push({ fact, trouble: troubleOf(error) });
       }
     }
     await refresh();

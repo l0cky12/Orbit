@@ -2,11 +2,12 @@ import type { Memory } from "./types";
 
 interface Fact {
   readonly text: string;
-  readonly subject?: string | null | undefined;
+  readonly subject?: string | null;
 }
 
-/** Share of distinct words two facts about the same subject must have in common (Dice coefficient) to count as near-duplicates. */
-export const SIMILAR_WORDS = 0.8;
+const SIMILAR_WORDS = 0.8;
+
+export const DUPLICATE_RULE = `Two facts about the same subject are near-duplicates when they match after ignoring capitals, punctuation and spacing, or when every word of one is in the other and they share at least ${SIMILAR_WORDS * 100}% of their words.`;
 
 interface Folded {
   readonly subject: string;
@@ -21,16 +22,27 @@ function fold({ text, subject }: Fact): Folded {
   return { subject: wordsOf(subject ?? "").join(" "), wording: words.join(" "), words: new Set(words) };
 }
 
+/** Requiring every word of one fact in the other keeps a swapped word ("short" for "long") from matching. */
 function alike(one: Folded, other: Folded): boolean {
   if (one.subject !== other.subject) return false;
   if (one.wording === other.wording) return true;
   const shared = [...one.words].filter((word) => other.words.has(word)).length;
-  return (2 * shared) / (one.words.size + other.words.size) >= SIMILAR_WORDS;
+  const contained = shared === Math.min(one.words.size, other.words.size);
+  return contained && (2 * shared) / (one.words.size + other.words.size) >= SIMILAR_WORDS;
 }
 
-export function duplicateOf<T extends Fact>(fact: Fact, among: readonly T[]): T | undefined {
-  const folded = fold(fact);
-  return among.find((each) => alike(fold(each), folded));
+/** Folds each known fact once, so a long file checked against many saved facts stays fast. */
+export function duplicateFinder(among: readonly Fact[]) {
+  const known = among.map((fact) => ({ text: fact.text, folded: fold(fact) }));
+  return {
+    find(fact: Fact): string | undefined {
+      const folded = fold(fact);
+      return known.find((each) => alike(each.folded, folded))?.text;
+    },
+    add(fact: Fact) {
+      known.push({ text: fact.text, folded: fold(fact) });
+    },
+  };
 }
 
 const newestFirst = (one: Memory, other: Memory) => other.updatedAt.localeCompare(one.updatedAt) || other.id - one.id;
