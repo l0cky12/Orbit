@@ -9,6 +9,7 @@ pub mod library;
 pub mod memories;
 mod notify;
 mod point_and_chat;
+pub mod policies;
 pub mod providers;
 mod quick_chat;
 pub mod routines;

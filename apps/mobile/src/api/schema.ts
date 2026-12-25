@@ -92,3 +92,19 @@ export const Skill = SkillSummary.extend({ instructions: z.string(), files: z.ar
 export type Skill = z.infer<typeof Skill>;
 export type SkillText = Pick<Skill, 'name' | 'description' | 'instructions'>;
 export type RoutineDraft = Pick<Routine, 'title' | 'prompt' | 'schedule'>;
+
+export const LibraryFile = z.object({ path: z.string(), type: z.string(), size: z.number(), modifiedAt: z.string() });
+export type LibraryFile = z.infer<typeof LibraryFile>;
+export const Library = z.object({ files: z.array(LibraryFile), truncated: z.boolean() });
+export type Library = z.infer<typeof Library>;
+export const LibraryPreview = z.object({
+  file: LibraryFile,
+  preview: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('text'), text: z.string(), truncated: z.boolean() }),
+    z.object({ kind: z.literal('image'), data: z.string() }),
+    z.object({ kind: z.literal('none'), reason: z.enum(['too_large', 'not_supported']) }),
+  ]),
+});
+export type LibraryPreview = z.infer<typeof LibraryPreview>;
+
+export const EventsPage = z.object({ events: z.array(AgentEvent) });
