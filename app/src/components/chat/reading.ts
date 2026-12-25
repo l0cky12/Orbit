@@ -3,7 +3,7 @@ import { firstSpeech, passagesOf } from "../../core/voice/read-aloud";
 import { speak, type Speaking } from "../../native/speaking";
 import { toast } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
-import { currentBot, useView, view } from "../../ui/session";
+import { currentBot, view } from "../../ui/session";
 import { highlight, rangeIn, textNodes } from "./highlight";
 
 interface Passage {
@@ -90,6 +90,13 @@ export function toggleReading() {
 }
 
 export function useReading() {
-  const isReading = useView((v) => v.reading !== null);
-  useEffect(() => (isReading ? silence : undefined), [isReading]);
+  useEffect(() => {
+    const leave = view.subscribe(() => {
+      if (speaking && view.get().reading === null) silence();
+    });
+    return () => {
+      leave();
+      silence();
+    };
+  }, []);
 }

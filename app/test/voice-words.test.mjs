@@ -70,6 +70,34 @@ test("a slow list does not replace the list that came after a change", async () 
   assert.deepEqual(shared.get().words, ["Zod"]);
 });
 
+test("a load that is overtaken ends with the newer list", async () => {
+  const lists = [];
+  const shared = createSharedWords({ listDictionary: () => new Promise((resolve) => lists.push(resolve)) }, troubleOf);
+  const first = shared.load();
+  void shared.load();
+  lists[0]([]);
+  setImmediate(() => lists[1](["Ada Lovelace"]));
+  await first;
+  assert.deepEqual(shared.get().words, ["Ada Lovelace"]);
+});
+
+test("a removed word stays away when the list cannot be read again and an older list arrives", async () => {
+  const lists = [];
+  const listDictionary = () => new Promise((resolve, reject) => lists.push({ resolve, reject }));
+  const shared = createSharedWords({ listDictionary, removeDictionaryWord: async () => {} }, troubleOf);
+  const first = shared.load();
+  lists[0].resolve(["Orbit", "Zod"]);
+  await first;
+  const older = shared.load();
+  const removed = shared.remove("Orbit");
+  await new Promise((resolve) => setImmediate(resolve));
+  lists[2].reject(new Error("agentd is stopped"));
+  await removed;
+  lists[1].resolve(["Orbit", "Zod"]);
+  await older;
+  assert.deepEqual(shared.get(), { words: ["Zod"], trouble: "agentd is stopped" });
+});
+
 test("a list that cannot be read keeps the words that are known", async () => {
   const service = createSampleWords(["Orbit"]);
   const shared = createSharedWords({ ...service, listDictionary: () => (shared.get().words.length ? Promise.reject(new Error("agentd is stopped")) : service.listDictionary()) }, troubleOf);
@@ -81,9 +109,9 @@ test("a list that cannot be read keeps the words that are known", async () => {
 test("cleanup is off at first and sends only text", () => {
   assert.equal(firstCleanup.on, false);
   const chatModel = { provider: "anthropic", model: "chat-model" };
-  const sent = spokenText(firstCleanup, { transcript: "hello", draft: "a".repeat(1_500), words: ["Zod"], chatModel });
-  assert.deepEqual(sent, { transcript: "hello", draft: "a".repeat(1_000), words: ["Zod"], cue: "scratch that", selection: chatModel });
-  const cut = spokenText(firstCleanup, { transcript: "hello", draft: `😀${"a".repeat(999)}`, words: [], chatModel });
+  const sent = spokenText(firstCleanup, { transcript: "hello", draft: "a".repeat(20_500), words: ["Zod"], chatModel });
+  assert.deepEqual(sent, { transcript: "hello", draft: "a".repeat(20_000), words: ["Zod"], cue: "scratch that", selection: chatModel });
+  const cut = spokenText(firstCleanup, { transcript: "hello", draft: `😀${"a".repeat(19_999)}`, words: [], chatModel });
   assert.ok(cut.draft.isWellFormed(), "an emoji at the edge is not sent as half a character");
 });
 

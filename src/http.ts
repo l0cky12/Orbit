@@ -149,7 +149,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, dictionary, search, skills, library, attachments, connectors, tools, policy, linkPreviews }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, dictionary, search, skills, library, attachments, connectors, tools, policy, secrets, linkPreviews }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -405,7 +405,7 @@ function routes({ engine, providers, log, cron, routines, memory, dictionary, se
       async (request) => {
         const { selection: chosen, ...spoken } = await request.body(CleanUp);
         try {
-          return ok({ text: await cleanTranscript(providers.resolve(chosen ?? null), spoken, request.signal) });
+          return ok({ text: await cleanTranscript(providers.resolve(chosen ?? null), secrets, spoken, request.signal) });
         } catch (error) {
           throw new HttpError(502, errorMessage(error));
         }
@@ -415,7 +415,7 @@ function routes({ engine, providers, log, cron, routines, memory, dictionary, se
       'POST',
       '/v1/voice/speech',
       async (request) => {
-        const asked = await request.body(SpeechRequest);
+        const asked = secrets.redactDeep(await request.body(SpeechRequest));
         try {
           const samples = await speak(providers, asked, request.signal);
           return { content: { size: samples.length, stream: Readable.from([samples]) } };

@@ -31,29 +31,37 @@ export function createSharedWords(service: SharedWordService, troubleOf: (error:
   const store = createStore<SharedWords>({ words: [], trouble: null });
   let latest = 0;
   let shown = 0;
+  let newest = Promise.resolve();
 
-  async function load() {
-    const request = ++latest;
+  async function read(request: number): Promise<void> {
     try {
       const words = await service.listDictionary();
-      if (request < shown) return;
-      shown = request;
-      store.set(request === latest ? { words, trouble: null } : { words });
+      if (request > shown) {
+        shown = request;
+        store.set(request === latest ? { words, trouble: null } : { words });
+      }
     } catch (error) {
       if (request === latest) store.set({ trouble: troubleOf(error) });
     }
+    if (request !== latest) return newest;
   }
+  const load = () => (newest = read(++latest));
+  const reload = () => {
+    shown = latest;
+    return load();
+  };
 
   return {
     ...store,
     load,
     async add(words: readonly string[]) {
       await service.addDictionaryWords(words);
-      await load();
+      await reload();
     },
     async remove(word: string) {
       await service.removeDictionaryWord(word);
-      await load();
+      store.set({ words: store.get().words.filter((each) => each !== word) });
+      await reload();
     },
   };
 }

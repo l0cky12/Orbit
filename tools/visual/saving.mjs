@@ -3907,7 +3907,7 @@ check("the browser says that Local AI needs the desktop app and keeps its simula
 
 function spokenWords() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
-  Object.assign(globalThis, { shared: ["agentd"], dictionaryTrouble: null, cleaned: "Hello, from my microphone.", cleanupTrouble: null, cleanupHeld: false, cleanups: [], asked: [], speechHeld: false, speechTrouble: null });
+  Object.assign(globalThis, { shared: ["agentd"], dictionaryTrouble: null, cleaned: "Hello, from my microphone.", cleanupTrouble: null, cleanupHeld: false, cleanups: [], asked: [], firstSpeech: null, speechHeld: false, speechTrouble: null });
   const trouble = (message) => ({ kind: "refused", message });
   const answers = {
     list_dictionary: () => {
@@ -3924,6 +3924,7 @@ function spokenWords() {
     },
     synthesize_speech: async ({ provider, text }) => {
       globalThis.asked.push([provider, text]);
+      await globalThis.firstSpeech;
       while (globalThis.speechHeld && globalThis.asked.length > 1) await new Promise((resolve) => setTimeout(resolve, 20));
       if (globalThis.speechTrouble) throw trouble(globalThis.speechTrouble);
       return new Int16Array(4_800).buffer;
@@ -4077,7 +4078,20 @@ check("a hosted voice gets the text of the reply only, and says why it fails", a
   await t.until("CSS.highlights.has('reading')");
   await t.evaluate("hideMain()");
   await t.until("!CSS.highlights.has('reading')");
-  await t.evaluate("asked.length = 0");
+  for (let turns = 0; turns < 12; turns += 1) {
+    await t.evaluate("asked.length = 0; firstSpeech = new Promise((resolve) => (globalThis.answerSpeech = resolve)); undefined");
+    await press(t, `${reply} [data-action="read-aloud"]`);
+    await t.until("asked.length === 1");
+    const sent = await t.evaluate(`(async () => {
+      answerSpeech();
+      for (let turn = 0; turn < ${turns}; turn += 1) await null;
+      hideMain();
+      return asked.length;
+    })()`);
+    await t.gone('[data-action="read-stop"]');
+    equal(await t.evaluate("asked.length"), sent, `passages sent after the window hides, ${turns} turns after the first answer`);
+  }
+  await t.evaluate("asked.length = 0; firstSpeech = null");
   await press(t, `${reply} [data-action="read-aloud"]`);
   await t.until("CSS.highlights.has('reading')");
   await openVoice(t);

@@ -81,6 +81,20 @@ describe('transcript cleanup', () => {
     expect(own).not.toContain('Fix punctuation');
   });
 
+  it('hides saved secrets, also where the draft is cut, and accepts a word that is longer than a dictionary word', async ({ expect }) => {
+    const provider = says('ok');
+    const secret = 'review-secret-7Q2M9K4X8P6N';
+    const { api } = await startInProcess(makeHome({}, { REVIEW_KEY: secret }), provider);
+    const word = 'long '.repeat(18).trim();
+    await api.call('POST', '/v1/voice/cleanup', { transcript: `use ${secret}`, draft: `${secret} ${'a'.repeat(985)}`, words: [word] });
+    await api.call('POST', '/v1/voice/cleanup', { transcript: 'and now', draft: `Key: ${secret}` });
+    const sent = JSON.stringify(provider.requests);
+    expect(sent).not.toContain('8P6N');
+    expect(sent).toContain('use [redacted:REVIEW_KEY]');
+    expect(sent).toContain('Key: [redacted:REVIEW_KEY]');
+    expect(sent).toContain(word);
+  });
+
   it('fails instead of returning an empty transcript, and refuses audio', async ({ expect }) => {
     const { api } = await startInProcess(makeHome(), says('  '));
     await expect(api.call('POST', '/v1/voice/cleanup', spoken)).rejects.toThrow('sent no text');

@@ -7,7 +7,7 @@ export const MAX_WORDS = 500;
 
 const keyOf = (word: string) => word.normalize('NFKC').toLowerCase().replace(/(?!#)[\s\p{P}]/gu, '');
 
-export const Word = z
+const Word = z
   .string()
   .transform((text) => oneLine(text.normalize('NFC')))
   .pipe(z.string().min(1).max(60).refine((word) => !word.includes(','), 'must not contain a comma').refine((word) => keyOf(word) !== '', 'must contain a letter, a number or a symbol'));
