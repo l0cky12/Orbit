@@ -506,7 +506,7 @@ async fn a_file_for_a_message_is_saved_in_the_workspace() {
     let mut shell = Shell::start(home.path(), Some(daemon()));
     shell.connected().await;
     let path = shell.client.save_attachment("../q&a 1.md", "IyBBbnN3ZXJz").await.unwrap();
-    assert!(path.starts_with("attachments/") && path.ends_with("/_q&a 1.md"), "{path}");
+    assert!(path.starts_with("attachments/") && path.ends_with("/_.._q&a 1.md"), "{path}");
     assert_eq!(fs::read_to_string(home.path().join("agentd/workspace").join(&path)).unwrap(), "# Answers");
     let refused = shell.client.save_attachment("a.md", "not base64!").await.unwrap_err();
     assert!(matches!(refused, ApiError::Refused(_)), "{refused:?}");
