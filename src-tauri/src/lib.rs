@@ -15,6 +15,7 @@ mod notify;
 mod point_and_chat;
 pub mod policies;
 pub mod providers;
+mod question_card;
 mod quick_chat;
 pub mod routines;
 pub mod search;

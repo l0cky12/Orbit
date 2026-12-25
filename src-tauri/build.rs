@@ -69,6 +69,7 @@ const COMMANDS: &[&str] = &[
     "send_message",
     "set_open_at_login",
     "set_tool_rule",
+    "settle_question_card",
     "show_point_and_chat",
     "show_quick_chat",
     "start_connector_login",

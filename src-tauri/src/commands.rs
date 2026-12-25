@@ -110,6 +110,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         send_message,
         set_open_at_login,
         set_tool_rule,
+        settle_question_card,
         show_point_and_chat,
         show_quick_chat,
         start_connector_login,
@@ -458,6 +459,11 @@ async fn stop_turn(shell: State<'_, Shell>, bot_id: String, turn_id: String) -> 
 #[tauri::command]
 async fn decide(shell: State<'_, Shell>, bot_id: String, call_id: String, allow: bool) -> Answer {
     shell.client.decide(&bot_id, &call_id, decision(allow)).await
+}
+
+#[tauri::command]
+async fn settle_question_card(shell: State<'_, Shell>, id: String, is_run: bool, call_id: String, settlement: Value) -> Answer {
+    shell.client.settle_question_card(&id, is_run, &call_id, settlement).await
 }
 
 #[tauri::command]

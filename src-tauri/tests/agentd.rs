@@ -129,6 +129,15 @@ impl Conversation {
         }
     }
 
+    async fn settled_card(&mut self) -> Value {
+        loop {
+            if let Some(card) = self.events.iter().find_map(|event| event.get("card")) {
+                return card.clone();
+            }
+            self.next().await;
+        }
+    }
+
     fn kinds(&self) -> Vec<&str> {
         self.events.iter().filter_map(|event| event["kind"].as_str()).collect()
     }
@@ -260,6 +269,35 @@ async fn an_approval_waits_for_a_decision() {
     assert_eq!(chat.until("tool_result").await["status"], "denied");
     chat.until("turn_ended").await;
     assert!(!marker.exists());
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_card_is_settled_in_the_chat_of_a_bot_and_in_a_run() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    let ask = r#"call ask_question {"questions":[{"id":"tea","prompt":"Which tea?","options":[{"id":"green","label":"Green"}]}]}"#;
+    let answer = json!({ "state": "answered", "answers": [{ "questionId": "tea", "optionIds": ["green"] }] });
+    let mut chat = shell.follow("pip");
+    shell.client.send("pip", "Pip", &message("turn-1", ask)).await.unwrap();
+    let call = chat.until("tool_call").await["callId"].as_str().unwrap().to_owned();
+    chat.until("turn_ended").await;
+    let wrong = json!({ "state": "answered", "answers": [] });
+    assert!(
+        matches!(shell.client.settle_question_card("pip", false, &call, wrong).await, Err(ApiError::Refused(why)) if why.contains("Which tea?"))
+    );
+    shell.client.settle_question_card("pip", false, &call, answer.clone()).await.unwrap();
+    shell.client.settle_question_card("pip", false, &call, json!({ "state": "dismissed" })).await.unwrap();
+    assert_eq!(chat.settled_card().await, json!({ "callId": call, "state": "answered", "answers": answer["answers"] }));
+
+    let id = shell.make("pip", ask).await;
+    let run = shell.client.run_routine(&id).await.unwrap();
+    let mut events = shell.watch_run(&run);
+    let call = events.until("tool_call").await["callId"].as_str().unwrap().to_owned();
+    events.until("turn_ended").await;
+    shell.client.settle_question_card(&run.session_id, true, &call, json!({ "state": "dismissed" })).await.unwrap();
+    assert_eq!(events.settled_card().await["state"], "dismissed");
     shell.quit().await;
 }
 
