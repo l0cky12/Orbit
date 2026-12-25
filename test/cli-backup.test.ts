@@ -182,6 +182,20 @@ describe('agentctl restore --dry-run', () => {
       problem: 'its database cannot be used: it has no table events, memories, cron_jobs, cron_runs, routines, routine_runs',
     });
   });
+
+  it('refuses a database from a newer agentd, which this agentd could not open', async ({ expect }) => {
+    const { home, file: good } = await sharedBackup();
+    const newer = join(scratch(), 'newer.sqlite');
+    writeFileSync(newer, readBackup(good).database);
+    const db = new Database(newer);
+    db.pragma('user_version = 99');
+    db.close();
+    const file = rewrite(good, ({ header }) => ({ header, database: readFileSync(newer) }), { seal: true });
+    expect((await dryRun(home, file)).outcome).toMatchObject({
+      state: 'invalid',
+      problem: expect.stringMatching(/^its database cannot be used: the database has version 99, but this agentd knows only version \d+\. Install a newer agentd\.$/),
+    });
+  });
 });
 
 describe('agentctl restore', () => {
