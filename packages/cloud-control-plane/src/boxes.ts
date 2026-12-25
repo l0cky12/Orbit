@@ -6,8 +6,6 @@ import { Queues } from './queue.ts';
 import type { Box, BoxStatus, Store } from './store.ts';
 
 type Step = 'create' | 'start' | 'restart' | 'stop' | 'destroy';
-const OFF: readonly Step[] = ['stop', 'restart', 'destroy'];
-const ON: readonly Step[] = ['create', 'start'];
 
 interface Placed {
   readonly box: Box;
@@ -104,6 +102,7 @@ export class Boxes {
   restart(accountId: string, id: string): void {
     const { status } = this.#findAllowed(accountId, id);
     if (status !== 'running' && status !== 'failed') throw new ApiError(409, 'box_busy', 'The box is still changing. Try again when it is ready.');
+    if (this.#isOver(accountId)) throw new ApiError(409, 'box_busy', 'Another box is still stopping. Try again when it is off.');
     this.#options.store.setBox(id, 'restarting');
     this.poke(accountId);
   }
@@ -157,11 +156,13 @@ export class Boxes {
         return step !== null && steps.includes(step) ? [{ step, box: placed.box }] : [];
       });
     const run = (steps: readonly Step[]) => Promise.all(wanted(steps).map(({ step, box }) => this.#take(step, box)));
-    await run(OFF);
-    if (wanted(ON).length === 0) return;
+    await run(['stop', 'destroy']);
+    if (!this.#isOver(accountId)) await run(['restart']);
+    const on: readonly Step[] = ['create', 'start'];
+    if (wanted(on).length === 0) return;
     // The plan can have ended while a box took minutes to stop, and the event of that can be late or lost.
     await this.#options.confirm(accountId);
-    if (!this.#isOver(accountId)) await run(ON);
+    if (!this.#isOver(accountId)) await run(on);
   }
 
   /** A box that refuses to stop still costs money, so no other box may start beside it. */

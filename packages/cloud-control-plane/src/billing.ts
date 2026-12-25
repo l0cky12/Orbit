@@ -85,7 +85,7 @@ export class Billing {
     const customerId = typeof customer === 'string' ? customer : customer?.id;
     const account = customerId ? store.accountByCustomer(customerId) : null;
     if (!customerId || !account) return log('stripe_event_without_account', { type: event.type, id: event.id });
-    await this.#queues.run(account.id, () => this.#syncKnown(account.id, customerId));
+    await this.#queues.run(account.id, () => this.#sync(account.id, customerId));
     log('stripe_event', { type: event.type, id: event.id });
   }
 
@@ -100,7 +100,7 @@ export class Billing {
     for (const { accountId, customerId } of this.#options.store.customers()) {
       if (stopping.aborted) return;
       await this.#queues
-        .run(accountId, () => this.#syncKnown(accountId, customerId))
+        .run(accountId, () => this.#sync(accountId, customerId))
         .catch((error: unknown) => log('stripe_refresh_failed', { account: accountId, error: nameOf(error) }));
     }
   }
@@ -132,13 +132,7 @@ export class Billing {
   }
 
   /** Fails when a customer pays for something that the configuration does not name. Stripe repeats the event until the operator adds the price. */
-  async #syncKnown(accountId: string, customer: string): Promise<void> {
-    const unknown = await this.#sync(accountId, customer);
-    if (unknown.length > 0) throw new Error(`no configured plan has the price of ${unknown.join(', ')}`);
-  }
-
-  /** Returns the live subscriptions whose price is in no configured plan. */
-  async #sync(accountId: string, customer: string): Promise<string[]> {
+  async #sync(accountId: string, customer: string): Promise<void> {
     const { stripe, store, onChange } = this.#options;
     const found = await stripe.subscriptions.list({ customer, status: 'all', limit: 100 }).autoPagingToArray({ limit: 1_000 });
     const before = store.subscriptions(accountId);
@@ -154,7 +148,7 @@ export class Billing {
     });
     store.replaceSubscriptions(accountId, subscriptions);
     if (!isDeepStrictEqual(byId(before), byId(subscriptions))) onChange(accountId);
-    return unknown;
+    if (unknown.length > 0) throw new Error(`no configured plan has the price of ${unknown.join(', ')}`);
   }
 
   #planOf(prices: readonly string[]): PlanId | null {

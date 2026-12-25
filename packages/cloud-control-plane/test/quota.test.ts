@@ -302,6 +302,62 @@ describe('the box lifecycle', () => {
     expect([...orbit.provider.boxes]).toEqual([[oldest?.id, 'on'], [newest?.id, 'off']]);
   });
 
+  it('keeps the covered box on when a restart is asked for while another box refuses to stop', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    for (const name of ['one', 'two']) await ada.create(name);
+    const [oldest] = (await ada.settled()).boxes;
+    orbit.provider.failing.add('stop');
+    subscription.price = 'price_starter';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    await ada.settled();
+    expect((await ada.act('POST', `/v1/boxes/${oldest?.id}/restart`)).body.error).toBe('box_busy');
+    expect(statuses(await ada.settled())).toEqual(['running', 'suspended']);
+    orbit.provider.failing.clear();
+    orbit.service.boxes.sweep();
+    await ada.settled();
+    expect([...orbit.provider.boxes.values()]).toEqual(['on', 'off']);
+    expect((await ada.act('POST', `/v1/boxes/${oldest?.id}/restart`)).status).toBe(202);
+  });
+
+  it('leaves the covered box on when the plan gets smaller before a waiting restart had its turn', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    for (const name of ['one', 'two']) await ada.create(name);
+    const [oldest, newer] = (await ada.settled()).boxes;
+    const gate = Promise.withResolvers<void>();
+    orbit.provider.before = (call) => (call === 'create' ? gate.promise : undefined);
+    orbit.provider.failing.add('stop');
+    await ada.create('three');
+    expect((await ada.act('POST', `/v1/boxes/${oldest?.id}/restart`)).status).toBe(202);
+    subscription.price = 'price_starter';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    orbit.provider.before = (call, id) => {
+      if (call === 'stop' && id === oldest?.id) throw new Error('the covered box must stay on');
+    };
+    orbit.provider.calls.length = 0;
+    gate.resolve();
+    await ada.settled();
+    expect([orbit.provider.boxes.get(oldest?.id ?? ''), orbit.provider.boxes.get(newer?.id ?? '')]).toEqual(['on', 'on']);
+    expect(orbit.provider.calls).toEqual(['stop', 'stop']);
+  });
+
+  it('keeps boxes running but starts none for a price that no plan has', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    await ada.create('one');
+    const [box] = (await ada.settled()).boxes;
+    orbit.provider.calls.length = 0;
+    subscription.price = 'price_that_nobody_configured';
+    expect((await ada.create('two')).status).toBe(500);
+    expect((await ada.act('POST', `/v1/boxes/${box?.id}/restart`)).status).toBe(500);
+    expect(statuses(await ada.settled())).toEqual(['running']);
+    expect(orbit.provider.calls).toEqual([]);
+  });
+
   it('starts nothing from memory while Stripe does not answer, and stops nothing for a restart', async () => {
     const orbit = await start();
     const ada = await orbit.customer();
