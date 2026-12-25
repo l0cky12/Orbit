@@ -1,0 +1,70 @@
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import { Accounts } from './accounts.ts';
+import { Billing, stripeClient } from './billing.ts';
+import { Boxes } from './boxes.ts';
+import type { Config } from './config.ts';
+import { connectTokens } from './connect-token.ts';
+import { createApi } from './http.ts';
+import type { BoxImage, BoxProvider } from './provider.ts';
+import { flyProvider } from './providers/fly.ts';
+import { hetznerProvider } from './providers/hetzner.ts';
+import { Store } from './store.ts';
+
+const SWEEP_MS = 60_000;
+const REFRESH_MS = 60 * 60_000;
+
+function providerFor(config: Config): BoxProvider {
+  const box: BoxImage = { image: config.BOX_IMAGE, port: config.BOX_PORT, issuer: config.PUBLIC_ORIGIN };
+  return config.BOX_PROVIDER === 'fly' ? flyProvider(config, box) : hetznerProvider(config, box);
+}
+
+export interface Service {
+  readonly url: string;
+  readonly boxes: Boxes;
+  refresh(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+export async function startService(config: Config, provider = providerFor(config)): Promise<Service> {
+  const { plans, PUBLIC_ORIGIN: origin } = config;
+  const store = new Store(config.DATABASE_PATH, config.BOX_PROVIDER);
+  const tokens = await connectTokens(config.CONNECT_SIGNING_KEY, origin);
+  const boxes = new Boxes({ store, plans, provider, tokens });
+  const billing = new Billing({
+    stripe: stripeClient(config.STRIPE_SECRET_KEY, config.STRIPE_API_ORIGIN),
+    webhookSecret: config.STRIPE_WEBHOOK_SECRET,
+    store,
+    plans,
+    origin,
+    onChange: (accountId) => boxes.poke(accountId),
+  });
+  const server = createApi({ accounts: new Accounts(store), billing, boxes, tokens, plans, clientIpHeader: config.CLIENT_IP_HEADER });
+  server.listen(config.PORT, config.HOST);
+  await once(server, 'listening');
+
+  const stopping = new AbortController();
+  let refreshed = Promise.resolve();
+  const refresh = () =>
+    (refreshed = refreshed.then(async () => {
+      await billing.refresh(stopping.signal);
+      if (!stopping.signal.aborted) boxes.audit();
+    }));
+  void refresh();
+  const timers = [setInterval(() => boxes.sweep(), SWEEP_MS), setInterval(() => void refresh(), REFRESH_MS)];
+  return {
+    url: `http://${config.HOST}:${(server.address() as AddressInfo).port}`,
+    boxes,
+    refresh,
+    async stop() {
+      timers.forEach(clearInterval);
+      stopping.abort();
+      server.close();
+      server.closeAllConnections();
+      await refreshed;
+      await billing.idle();
+      await boxes.idle();
+      store.close();
+    },
+  };
+}

@@ -1,0 +1,149 @@
+import { describe, expect, it, onTestFinished } from 'vitest';
+import type { FlyConfig, HetznerConfig } from '../src/config.ts';
+import { flyProvider } from '../src/providers/fly.ts';
+import { cloudInit, hetznerProvider } from '../src/providers/hetzner.ts';
+import { fakeFly } from './fake-fly.ts';
+import { serve } from './server.ts';
+
+const box = { image: 'registry.example/orbit-box:debian13', port: 8080, issuer: 'https://cloud.orbit.test' };
+
+async function fly() {
+  const host = await fakeFly('fly-token');
+  onTestFinished(() => host.close());
+  const config: FlyConfig = { BOX_PROVIDER: 'fly', FLY_API_TOKEN: 'fly-token', FLY_API_ORIGIN: host.url, FLY_ORG: 'orbit', FLY_REGION: 'iad', FLY_MEMORY_MB: 2_048, FLY_VOLUME_GB: 10 };
+  return { host, config, provider: flyProvider(config, box, 1) };
+}
+
+describe('Fly.io', () => {
+  it('gives a box its own app, a volume for its files, and no way to start without Orbit', async () => {
+    const { host, provider } = await fly();
+    expect(await provider.createBox('b1')).toEqual({ url: 'https://orbit-box-b1.fly.dev' });
+    const app = host.apps.get('orbit-box-b1');
+    expect(app?.machines).toMatchObject([
+      {
+        state: 'started',
+        config: {
+          image: box.image,
+          env: { ORBIT_BOX_ID: 'b1', ORBIT_BOX_PORT: '8080', ORBIT_BOX_TOKEN: expect.stringMatching(/^[0-9a-f]{64}$/), ORBIT_CLOUD_ISSUER: box.issuer },
+          mounts: [{ volume: app?.volumes[0]?.id, path: '/data' }],
+          services: [{ internal_port: 8080, autostart: false, autostop: 'off' }],
+        },
+      },
+    ]);
+  });
+
+  it.each(['POST /v1/apps', '/ip_assignments', 'POST /v1/apps/orbit-box-b1/volumes', 'POST /v1/apps/orbit-box-b1/machines'])('finishes a box when the answer to %s got lost, and makes nothing twice', async (match) => {
+    const { host, provider } = await fly();
+    host.failures.push({ match, late: true });
+    await expect(provider.createBox('b1')).rejects.toThrow('Fly.io answered 503');
+    await provider.createBox('b1');
+    const app = host.apps.get('orbit-box-b1');
+    expect([host.apps.size, app?.ips.length, app?.volumes.length, app?.machines.length]).toEqual([1, 1, 1, 1]);
+  });
+
+  it('stops, starts and deletes a box, waits until it is gone, and repeats each of them without harm', async () => {
+    const { host, provider } = await fly();
+    await provider.createBox('b1');
+    const state = () => host.apps.get('orbit-box-b1')?.machines[0]?.state;
+    for (let twice = 0; twice < 2; twice++) await provider.stopBox('b1');
+    expect(state()).toBe('stopped');
+    for (let twice = 0; twice < 2; twice++) await provider.startBox('b1');
+    expect(state()).toBe('started');
+    for (let twice = 0; twice < 2; twice++) await provider.destroyBox('b1');
+    expect(host.apps.size).toBe(0);
+    await provider.stopBox('b1');
+  });
+
+  it('does not put the operator token into an error', async () => {
+    const { config } = await fly();
+    const refused = flyProvider({ ...config, FLY_API_TOKEN: 'fly-token-revoked' }, box).createBox('b1');
+    await expect(refused).rejects.toThrow('Fly.io answered 401');
+    await expect(refused).rejects.not.toThrow('fly-token-revoked');
+  });
+});
+
+describe('Hetzner', () => {
+  async function hetzner({ obeysShutdown = true, isReady = async () => true }: { obeysShutdown?: boolean; isReady?: (url: string) => Promise<boolean> } = {}) {
+    let looksLeft = 2;
+    const servers: { id: number; name: string; status: string; public_net: { ipv4: { ip: string } }; user_data: string }[] = [];
+    const records = new Map<string, string>();
+    const calls: string[] = [];
+    const host = await serve((method, url, body, { headers }) => {
+      if (headers.authorization !== 'Bearer hetzner-token') return { status: 401 };
+      const line = `${method} ${url.pathname}`;
+      calls.push(line);
+      const input = body ? JSON.parse(body) : {};
+      if (line === 'GET /v1/servers' && servers[0]?.status === 'deleting' && looksLeft-- === 0) servers.shift();
+      if (line === 'GET /v1/servers') return { body: { servers: servers.filter(({ name }) => name === url.searchParams.get('name')) } };
+      if (line === 'POST /v1/servers') {
+        servers.push({ id: servers.length + 1, name: input.name, status: 'running', public_net: { ipv4: { ip: '203.0.113.9' } }, user_data: input.user_data });
+        return { status: 201, body: { server: servers.at(-1) } };
+      }
+      const [, id, action] = /^\/v1\/servers\/(\d+)(?:\/actions\/(\w+))?$/.exec(url.pathname) ?? [];
+      const server = servers.find((each) => each.id === Number(id));
+      if (server && method === 'DELETE') server.status = 'deleting';
+      else if (server && action === 'poweron') server.status = 'running';
+      else if (server && (action === 'poweroff' || (action === 'shutdown' && obeysShutdown))) server.status = 'off';
+      if (server) return { status: 201, body: {} };
+      const zone = '/v1/zones/boxes.orbit.test/rrsets';
+      if (line === `POST ${zone}`) return records.set(input.name, input.records[0].value), { status: 201, body: {} };
+      const name = /\/rrsets\/([\w-]+)\/A/.exec(url.pathname)?.[1] ?? '';
+      if (!records.has(name)) return { status: 404, body: { error: { code: 'not_found' } } };
+      if (method === 'DELETE') records.delete(name);
+      return { body: {} };
+    });
+    onTestFinished(() => host.close());
+    const config: HetznerConfig = {
+      BOX_PROVIDER: 'hetzner', HETZNER_API_TOKEN: 'hetzner-token', HETZNER_API_ORIGIN: host.url,
+      HETZNER_DNS_ZONE: 'boxes.orbit.test', HETZNER_LOCATION: 'nbg1', HETZNER_SERVER_TYPE: 'cx23',
+    };
+    return { provider: hetznerProvider(config, box, 1, isReady), servers, records, calls };
+  }
+
+  it('creates a server and its name once, however often it is asked', async () => {
+    const { provider, servers, records } = await hetzner();
+    expect(await provider.createBox('b1')).toEqual({ url: 'https://orbit-box-b1.boxes.orbit.test' });
+    await provider.createBox('b1');
+    expect(servers).toHaveLength(1);
+    expect([...records]).toEqual([['orbit-box-b1', '203.0.113.9']]);
+    expect(servers[0]?.user_data).toContain('ORBIT_BOX_ID=b1');
+  });
+
+  it('asks the system to shut down, and cuts the power only when it does not', async () => {
+    const polite = await hetzner();
+    await polite.provider.createBox('b1');
+    await polite.provider.stopBox('b1');
+    expect(polite.servers[0]?.status).toBe('off');
+    expect(polite.calls).not.toContain('POST /v1/servers/1/actions/poweroff');
+    const stuck = await hetzner({ obeysShutdown: false });
+    await stuck.provider.createBox('b1');
+    await stuck.provider.stopBox('b1');
+    expect(stuck.calls).toContain('POST /v1/servers/1/actions/poweroff');
+    await stuck.provider.startBox('b1');
+    expect(stuck.servers[0]?.status).toBe('running');
+  });
+
+  it('is ready only when the box itself answers', async () => {
+    const asked: string[] = [];
+    const isReady = async (url: string) => asked.push(url) === 3;
+    const { provider } = await hetzner({ isReady });
+    await provider.createBox('b1');
+    expect(asked).toEqual(Array(3).fill('https://orbit-box-b1.boxes.orbit.test'));
+  });
+
+  it('deletes the server and its name, waits until they are gone, and does no harm when they already are', async () => {
+    const { provider, servers, records } = await hetzner();
+    await provider.createBox('b1');
+    for (let twice = 0; twice < 2; twice++) await provider.destroyBox('b1');
+    expect([servers.length, records.size]).toEqual([0, 0]);
+  });
+
+  it('starts the image behind Caddy and never on a public port, and keeps both folders of the box', () => {
+    const { write_files: files } = JSON.parse(cloudInit('b1', 'b1.boxes.orbit.test', box).replace('#cloud-config\n', ''));
+    const [caddy, env, service] = files.map(({ content }: { content: string }) => content);
+    expect(caddy).toContain('b1.boxes.orbit.test {\n\treverse_proxy 127.0.0.1:8080');
+    expect(env).toMatch(/^ORBIT_BOX_ID=b1\nORBIT_BOX_PORT=8080\nORBIT_BOX_TOKEN=[0-9a-f]{64}\nORBIT_CLOUD_ISSUER=https:\/\/cloud\.orbit\.test\n$/);
+    expect(service).toContain('--publish 127.0.0.1:8080:8080 --volume orbit-home:/home/orbit --volume orbit-workspace:/workspace');
+    expect(files[1].permissions).toBe('0600');
+  });
+});
