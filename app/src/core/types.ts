@@ -1,4 +1,5 @@
 import type { IconName } from "../lib/icon-paths";
+import type { PageCall } from "./pages";
 import type { Selection } from "./providers/types";
 
 export const SHAPES = [
@@ -164,6 +165,7 @@ export interface ToolItem extends ItemBase<"tool"> {
   readonly expanded?: boolean;
   /** When the call was made, or when it started if it needed approval, in milliseconds since 1970. Data saved by an older version has none. */
   readonly at?: number;
+  readonly pageCall?: PageCall;
 }
 
 export interface ApprovalItem extends ItemBase<"approval"> {
@@ -178,6 +180,7 @@ export interface ApprovalItem extends ItemBase<"approval"> {
   readonly expanded?: boolean;
   /** When the Bot asked, in milliseconds since 1970. Data saved by an older version has none. */
   readonly at?: number;
+  readonly pageCall?: PageCall;
 }
 
 export interface DraftItem extends ItemBase<"draft"> {

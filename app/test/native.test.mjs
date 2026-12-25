@@ -86,6 +86,21 @@ test("an approval waits, and then shows the run and its result", () => {
   assert.equal(done.items.at(-1).steps[0].label, "Saved");
 });
 
+test("a call that writes a Page leaves a card, with or without an approval", () => {
+  const receipt = JSON.stringify({ id: "page_1", title: "Plan", version: 2 });
+  const cards = (tool, { access = "safe", status = "ok", output = receipt } = {}) => addEvents(emptyChat, [
+    { seq: 1, at: at(0), kind: "tool_call", callId: "c", tool, input: { title: "Plan" }, access },
+    { seq: 2, at: at(0), kind: "tool_started", callId: "c" },
+    { seq: 3, at: at(0), kind: "tool_result", callId: "c", status, output },
+  ]).items.flatMap(({ pageCall }) => (pageCall?.page ? [pageCall] : []));
+  const page = { id: "page_1", title: "Plan", version: 2 };
+  assert.deepEqual(cards("write_page"), [{ change: "created", page }]);
+  assert.deepEqual(cards("edit_page", { access: "needs_approval" }), [{ change: "updated", page }]);
+  for (const other of ["read_page", "run_command", "mcp__x__write_page"]) assert.deepEqual(cards(other), []);
+  assert.deepEqual(cards("write_page", { status: "error" }), []);
+  for (const output of ["", "null", "[]", '{"id":1}']) assert.deepEqual(cards("write_page", { output }), []);
+});
+
 test("a failed turn says why, and a cancelled turn says that it stopped", () => {
   const note = (status, reason) => addEvents(emptyChat, [started(2, "Go"), ended(3, status, reason)]).items.at(-1).label;
   assert.equal(note("failed", "No API key."), "This turn failed. No API key.");

@@ -12,6 +12,7 @@ pub mod library;
 pub mod link_preview;
 pub mod memories;
 mod notify;
+pub mod pages;
 mod point_and_chat;
 pub mod policies;
 pub mod providers;

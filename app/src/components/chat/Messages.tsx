@@ -16,6 +16,7 @@ import { markdown } from "../markdown";
 import { SentFiles } from "./AttachmentViews";
 import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
 import { LinkCards, VouchedUrls } from "./LinkCards";
+import { PageCard } from "../pages/PageCard";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 
 const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
@@ -154,7 +155,7 @@ export function Content({ item, botId }: { item: Said; botId: string }) {
     case "question":
       return <QuestionCard item={item} botId={botId} />;
     case "tool":
-      return <ToolCard item={item} botId={botId} />;
+      return item.pageCall?.page ? <PageCard call={item.pageCall} page={item.pageCall.page} botId={botId} /> : <ToolCard item={item} botId={botId} />;
     case "approval":
       return <ApprovalCard item={item} botId={botId} />;
     case "draft":

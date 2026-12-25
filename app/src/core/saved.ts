@@ -1,5 +1,6 @@
 import { byKind, flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { paths, type IconName } from "../lib/icon-paths";
+import { pageCall } from "./pages";
 import { EFFORTS, type Selection } from "./providers/types";
 import {
   COLORS, OUTCOMES, SHAPES,
@@ -65,14 +66,14 @@ export const item = byKind<Item>({
       id, kind: oneOf(["tool"]), title: text, app: icon, state: oneOf(["running", "done"]),
       steps: list(object<Step>({ label: text }, { detail: text, active: flag, done: flag })),
     },
-    { took: text, expanded: flag, at: number },
+    { took: text, expanded: flag, at: number, pageCall },
   ),
   approval: object(
     {
       id, kind: oneOf(["approval"]), app: text, icon, title: text, rule: text,
       state: oneOf(["open", "processing", "allowed", "denied", "stopped"]),
     },
-    { body: text, detail: text, always: flag, expanded: flag, at: number },
+    { body: text, detail: text, always: flag, expanded: flag, at: number, pageCall },
   ),
   draft: object(
     { id, kind: oneOf(["draft"]), app: text, icon, title: text, body: text, action: text, state: oneOf(["open", "editing", "sent", "discarded"]) },
