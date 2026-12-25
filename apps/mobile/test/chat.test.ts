@@ -1,7 +1,9 @@
 import { expect, test, vi } from 'vitest';
 import { DaemonError } from '../src/api/client';
 import { AgentEvent, type Session } from '../src/api/schema';
-import { createChat, selectionOf, titleFrom } from '../src/state/chat';
+import { createChat, createChats, selectionOf, titleFrom } from '../src/state/chat';
+import { createUnsent } from '../src/state/connection';
+import { memoryVault } from './helpers';
 
 const at = '2026-01-01T00:00:00.000Z';
 const offline = () => new DaemonError('unreachable', 'offline');
@@ -41,14 +43,22 @@ function fakeDaemon() {
   return { client, say, cutConnection: () => ((cut = true), wake()) };
 }
 
-function open(sessionId: string | null, daemon = fakeDaemon()) {
+function open(sessionId: string | null, daemon = fakeDaemon(), unsent = createUnsent(memoryVault())) {
   let id = 0;
   const waits: number[] = [];
-  const chat = createChat({ client: daemon.client, sessionId, newId: () => `t${(id += 1)}`, wait: async (ms) => void waits.push(ms) });
+  const chat = createChat({ client: daemon.client, sessionId, unsent, newId: () => `t${(id += 1)}`, wait: async (ms) => void waits.push(ms), random: () => 1 });
   chat.resume();
-  return { ...daemon, chat, waits, state: chat.store.get };
+  return { ...daemon, chat, waits, unsent, state: chat.store.get };
 }
-const texts = (state: ReturnType<ReturnType<typeof createChat>['store']['get']>) => state.transcript.entries.map((entry) => (entry.kind === 'call' ? entry.title : entry.text));
+type State = ReturnType<ReturnType<typeof createChat>['store']['get']>;
+const texts = (state: State) => state.transcript.entries.map((entry) => (entry.kind === 'call' ? entry.title : entry.text));
+const ready = (state: () => State) => vi.waitFor(() => expect(state().phase).toBe('ready'));
+/** A promise and the function that settles it, so that a test decides when the computer answers. */
+function later<T>() {
+  let settle!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => (settle = resolve));
+  return { promise, settle };
+}
 
 test('the first message makes the conversation, and the reply arrives on its own', async () => {
   const { chat, client, say, state } = open(null);
@@ -139,6 +149,136 @@ test('a chat keeps the model of its last turn until you choose another', async (
   chat.choose({ provider: 'claude-cli', model: 'opus' });
   await chat.send('again');
   expect(client.post).toHaveBeenLastCalledWith('s1', expect.objectContaining({ selection: { provider: 'claude-cli', model: 'opus' } }));
+});
+
+test('a chat that waits to try again reconnects at once when the computer answers again', async () => {
+  const daemon = fakeDaemon();
+  daemon.say({ kind: 'session_created', title: 'Old' });
+  daemon.client.session.mockRejectedValueOnce(offline());
+  const untilAborted = (_: number, signal: AbortSignal) => new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+  const chat = createChat({ client: daemon.client, sessionId: 's1', unsent: createUnsent(memoryVault()), wait: untilAborted });
+  chat.resume();
+  await vi.waitFor(() => expect(chat.store.get().link).toBe('reconnecting'));
+  chat.reconnect();
+  await vi.waitFor(() => expect(chat.store.get()).toMatchObject({ link: 'live', phase: 'ready' }));
+});
+
+test('a message that did not go out is still there after you leave the chat and after a restart, until it is sent', async () => {
+  const vault = memoryVault();
+  const daemon = fakeDaemon();
+  daemon.say({ kind: 'session_created', title: 'Old' });
+  const first = open('s1', daemon, createUnsent(vault));
+  await ready(first.state);
+  daemon.client.post.mockRejectedValueOnce(offline());
+  await first.chat.send('hello');
+  first.chat.pause();
+
+  const reopened = open('s1', daemon, first.unsent);
+  expect(reopened.state().outgoing).toEqual({ turnId: 't1', text: 'hello', problem: 'offline' });
+  reopened.chat.pause();
+
+  await vi.waitFor(() => expect(JSON.parse(vault.saved['orbit.unsent'] ?? '{}')).toEqual({ s1: { turnId: 't1', text: 'hello', problem: 'offline' } }));
+  const unsent = createUnsent(vault);
+  await unsent.restore();
+  const restarted = open('s1', daemon, unsent);
+  expect(restarted.state().outgoing).toEqual({ turnId: 't1', text: 'hello', problem: 'offline' });
+  await restarted.chat.retry();
+  await vi.waitFor(() => expect(restarted.state().outgoing).toBeNull());
+  expect(texts(restarted.state())).toEqual(['hello']);
+  await vi.waitFor(() => expect(vault.saved['orbit.unsent']).toBe('{}'));
+});
+
+test('the unsent first message of a new chat comes back in the next new chat', async () => {
+  const first = open(null);
+  first.client.createSession.mockRejectedValueOnce(offline());
+  await first.chat.send('Plan my week');
+  expect(first.unsent.store.get().byChat).toEqual({ new: { turnId: 't1', text: 'Plan my week', problem: 'offline' } });
+  expect(open(null, fakeDaemon(), first.unsent).state().outgoing).toEqual({ turnId: 't1', text: 'Plan my week', problem: 'offline' });
+});
+
+test('once the new chat exists on the computer, its unsent message belongs to that conversation', async () => {
+  const { chat, client, unsent } = open(null);
+  client.post.mockRejectedValueOnce(offline());
+  await chat.send('hello');
+  expect(unsent.store.get().byChat).toEqual({ s1: { turnId: 't1', text: 'hello', problem: 'offline' } });
+});
+
+test('deleting an unsent message removes it from the phone', async () => {
+  const { chat, client, unsent } = open(null);
+  client.createSession.mockRejectedValueOnce(offline());
+  await chat.send('hello');
+  expect(chat.discard()).toBe('hello');
+  expect(unsent.store.get().byChat).toEqual({});
+});
+
+test('a message that was on its way when the app closed is offered again, and goes away if it did arrive', async () => {
+  const daemon = fakeDaemon();
+  daemon.say({ kind: 'session_created', title: 'Old' });
+  daemon.say({ kind: 'turn_started', text: 'arrived', turnId: 'a1' });
+  daemon.say({ kind: 'turn_ended', turnId: 'a1', status: 'completed', reason: '' });
+  const unsent = createUnsent(memoryVault());
+  unsent.keep('s1', { turnId: 'a1', text: 'arrived', problem: null });
+  const arrived = open('s1', daemon, unsent);
+  expect(arrived.state().outgoing).toEqual({ turnId: 'a1', text: 'arrived', problem: 'It may not have reached Orbit.' });
+  await vi.waitFor(() => expect(arrived.state().outgoing).toBeNull());
+  expect(unsent.store.get().byChat).toEqual({});
+  arrived.chat.pause();
+
+  unsent.keep('s1', { turnId: 'lost', text: 'lost', problem: null });
+  const lost = open('s1', daemon, unsent);
+  await ready(lost.state);
+  expect(lost.state().outgoing).toEqual({ turnId: 'lost', text: 'lost', problem: 'It may not have reached Orbit.' });
+  await lost.chat.retry();
+  expect(lost.client.post).toHaveBeenLastCalledWith('s1', expect.objectContaining({ turnId: 'lost', text: 'lost' }));
+});
+
+test('a message that the computer accepts after you left the chat is no longer kept as unsent', async () => {
+  const daemon = fakeDaemon();
+  daemon.say({ kind: 'session_created', title: 'Old' });
+  const { chat, client, unsent } = open('s1', daemon);
+  await ready(chat.store.get);
+  const accepted = later<{ result: 'started' }>();
+  client.post.mockReturnValueOnce(accepted.promise);
+  const sending = chat.send('hello');
+  expect(unsent.store.get().byChat).toEqual({ s1: { turnId: 't1', text: 'hello', problem: null } });
+  chat.pause();
+  accepted.settle({ result: 'started' });
+  await sending;
+  expect(unsent.store.get().byChat).toEqual({});
+});
+
+test('opening a new chat again while its first message is on its way shows that message, and it is sent once', async () => {
+  const daemon = fakeDaemon();
+  const created = later<void>();
+  const create = daemon.client.createSession.getMockImplementation();
+  daemon.client.createSession.mockImplementationOnce(async (title) => (await created.promise, create!(title)));
+  const chats = createChats(createUnsent(memoryVault()));
+  const first = chats.open({ client: daemon.client, sessionId: null });
+  first.resume();
+  const sending = first.send('hello');
+  first.pause();
+  const again = chats.open({ client: daemon.client, sessionId: null });
+  expect(again).toBe(first);
+  expect(again.store.get().outgoing).toMatchObject({ text: 'hello', problem: null });
+  again.resume();
+  created.settle();
+  await sending;
+  await vi.waitFor(() => expect(again.store.get().outgoing).toBeNull());
+  expect(daemon.client.createSession).toHaveBeenCalledTimes(1);
+  expect(chats.open({ client: daemon.client, sessionId: null })).not.toBe(first);
+});
+
+test('a chat with nothing waiting to go out opens fresh, and so does one from another connection', async () => {
+  const daemon = fakeDaemon();
+  daemon.client.createSession.mockRejectedValueOnce(offline());
+  const chats = createChats(createUnsent(memoryVault()));
+  const first = chats.open({ client: daemon.client, sessionId: null });
+  expect(chats.open({ client: daemon.client, sessionId: null })).not.toBe(first);
+  await first.send('hello');
+  expect(chats.open({ client: daemon.client, sessionId: null })).toBe(first);
+  const elsewhere = chats.open({ client: fakeDaemon().client, sessionId: null });
+  expect(elsewhere).not.toBe(first);
+  expect(elsewhere.store.get().outgoing).toMatchObject({ text: 'hello' });
 });
 
 test('titles are one short line', () => {

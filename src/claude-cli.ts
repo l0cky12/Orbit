@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { imageToWire } from './anthropic.js';
-import type { CliTool } from './cli-provider.js';
+import type { CliTool, Query } from './cli-provider.js';
 import { parseJson } from './provider.js';
-import { EFFORTS } from './selection.js';
+import { EFFORTS, publicEfforts, type ListedModel } from './selection.js';
 
 const Status = z.object({ loggedIn: z.boolean() });
 const Result = z.object({
@@ -14,19 +14,48 @@ const Result = z.object({
   modelUsage: z.record(z.string(), z.unknown()).default({}),
 });
 
+const ListedByClaude = z.object({ value: z.string(), resolvedModel: z.string().optional(), displayName: z.string(), supportedEffortLevels: z.array(z.string()).default([]) });
+const Initialized = z.object({ type: z.literal('control_response'), response: z.object({ response: z.object({ models: z.array(ListedByClaude).min(1) }) }) });
+
+const FAMILIES = ['Fable', 'Opus', 'Sonnet', 'Haiku'].map((name): ListedModel => ({ id: name.toLowerCase(), name, efforts: [...EFFORTS], defaultEffort: null }));
+const STREAMED = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
+const ISOLATED = ['--tools', '', '--safe-mode', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence'];
+const INITIALIZE = `${JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } })}\n`;
+
+function versionedName(id: string): string | undefined {
+  const [, family, major, minor] = /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(id) ?? [];
+  return family && `${family.charAt(0).toUpperCase()}${family.slice(1)} ${major}${minor === undefined ? '' : `.${minor}`}`;
+}
+
+/** Claude Code answers this request before any turn, so it uses no part of the subscription. */
+async function listModels(query: Query): Promise<ListedModel[]> {
+  const { stdout } = await query([...STREAMED, ...ISOLATED], INITIALIZE);
+  const listed = stdout.bytes.toString().split('\n').flatMap((line) => Initialized.safeParse(parseJson(line)).data?.response.response.models ?? []);
+  const defaultLast = [...listed.filter(({ value }) => value !== 'default'), ...listed.filter(({ value }) => value === 'default')];
+  const models = new Map<string, ListedModel>();
+  for (const { value, resolvedModel: id = value, displayName, supportedEffortLevels } of defaultLast) {
+    if (!models.has(id)) models.set(id, { id, name: versionedName(id) ?? displayName, efforts: publicEfforts(supportedEffortLevels), defaultEffort: null });
+  }
+  return [...models.values()];
+}
+
 export const claudeCli: CliTool = {
   kind: 'claude-cli',
   name: 'Claude Code',
   program: 'claude',
+  package: '@anthropic-ai/claude-code',
   statusArgs: ['auth', 'status'],
   isSignedIn: ({ stdout }) => Status.safeParse(parseJson(stdout.bytes.toString())).data?.loggedIn ?? null,
   login: { args: { browser: ['auth', 'login'] }, domains: ['claude.ai', 'claude.com', 'anthropic.com'], acceptsCode: true },
-  models: async () =>
-    ['Fable', 'Opus', 'Sonnet', 'Haiku'].map((name) => ({ id: name.toLowerCase(), name, efforts: [...EFFORTS], defaultEffort: null })),
-  turnArgs: ({ instructionsFile, imageFile, schema, model, effort }) => [
-    ...(imageFile === undefined ? ['-p', '--output-format', 'json'] : ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']),
+  async models(query) {
+    const models = await listModels(query).catch(() => []);
+    return models.length > 0 ? models : FAMILIES;
+  },
+  isAlias: (saved, id) => id.includes(`claude-${saved}-`),
+  turnArgs: ({ instructionsFile, image, schema, model, effort }) => [
+    ...(image ? STREAMED : ['-p', '--output-format', 'json']),
     ...['--json-schema', schema, '--system-prompt-file', instructionsFile],
-    ...['--tools', '', '--safe-mode', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence'],
+    ...ISOLATED,
     ...(model === undefined ? [] : ['--model', model]),
     ...(effort === undefined ? [] : ['--effort', effort]),
   ],

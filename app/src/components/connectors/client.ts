@@ -9,6 +9,7 @@ export interface ConnectorsClient {
   add(connector: NewConnector): Promise<Connector>;
   update(name: string, change: ConnectorChange): Promise<Connector>;
   reconnect(name: string): Promise<Connector>;
+  check(name: string): Promise<Connector>;
   remove(name: string): Promise<void>;
   startLogin(name: string): Promise<Connector>;
   finishLogin(name: string, callbackUrl: string): Promise<Connector>;
@@ -23,6 +24,7 @@ const desktopClient: ConnectorsClient = {
   add: shell.addConnector,
   update: shell.updateConnector,
   reconnect: shell.reconnectConnector,
+  check: shell.checkConnector,
   remove: shell.removeConnector,
   startLogin: shell.startConnectorLogin,
   finishLogin: shell.finishConnectorLogin,

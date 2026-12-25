@@ -20,7 +20,7 @@ type Login = { view: LoginView; output: string; input: Writable | null; controll
 
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
 const OUTPUT_LIMIT = 65_536;
-const DEVICE_CODE = /^\s*([A-Z0-9]{4,}-[A-Z0-9]{4,})\s*$/m;
+const DEVICE_CODE = /(?:^|\bcode:)\s*([A-Z0-9]{4,}-[A-Z0-9]{4,})\s*$/m;
 
 function signInUrl(output: string, domains: string[]): string | null {
   const urls = output.match(/https:\/\/\S+(?=\s)/g) ?? [];
