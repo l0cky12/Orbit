@@ -50,6 +50,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
 - `agentctl doctor`, `agentctl status`, and `agentctl logs`, to check the setup and read the daemon log without secrets, and `agentctl completion` for bash, zsh, and fish
+- `agentctl backup` and `agentctl restore`, which save the database and the skills in one file without secrets, check a backup with `--dry-run`, and restore it while `agentd` is stopped
 
 #### Packaging
 
