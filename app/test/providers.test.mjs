@@ -2,52 +2,129 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-const { choose, currentOf, modelsOf, selectionOf } = await load("/src/core/providers/catalog.ts");
-const { createProviders, waitingLogins } = await load("/src/core/providers/store.ts");
+const { choose, currentOf, enabledOf, listedKeyOf, modelsOf, selectionOf, shortNameOf, whyEmpty, brandOf } = await load("/src/core/providers/catalog.ts");
+const { createProviders, isWaiting } = await load("/src/core/providers/store.ts");
 const { createSampleProviders, sampleOverview } = await load("/src/core/providers/sample.ts");
 
+globalThis.location = new URL("http://orbit.test/");
+const { openDocument } = await load("/src/lib/storage.ts");
+const { firstView, parseView } = await load("/src/ui/state.ts");
+
 const troubleOf = (error) => error.message;
-const modelNamed = (name) => modelsOf(sampleOverview).find((model) => model.name === name);
+const modelWith = (key) => modelsOf(sampleOverview).find((model) => model.key === key);
 const cliOf = (providers, provider) => providers.get().overview.cli.find((cli) => cli.provider === provider);
 const loginWith = (change) => ({
   state: "pending", method: "browser", url: null, code: null, acceptsCode: false, error: null, startedAt: "2026-12-01T09:00:00.000Z", ...change,
 });
-const withLogin = (provider, login) => ({
+const withCli = (provider, change) => ({
   ...sampleOverview,
-  cli: sampleOverview.cli.map((cli) => (cli.provider === provider ? { ...cli, login } : cli)),
+  cli: sampleOverview.cli.map((cli) => (cli.provider === provider ? { ...cli, ...change } : cli)),
 });
+const withLogin = (provider, login) => withCli(provider, { login });
+const installWith = (change) => ({ state: "pending", output: "", error: null, startedAt: "2026-12-01T09:00:00.000Z", ...change });
+const withInstall = (provider, run, change) => withCli(provider, { install: { command: "npm install", run }, ...change });
+const settled = () => new Promise((resolve) => { setTimeout(resolve); });
 
 test("a level the next model lacks falls back to the default of that model", () => {
-  assert.equal(choose(modelNamed("Opus"), "max").effort, "max");
-  assert.equal(choose(modelNamed("GPT Sample"), "max").effort, "medium");
-  assert.equal(choose(modelNamed("GPT Sample mini"), "max").effort, "low");
+  const fewer = { ...modelWith("codex-cli:gpt-6.2-sol"), efforts: ["low", "medium"] };
+  assert.equal(choose(modelWith("claude-cli:claude-opus-5-6"), "max").effort, "max");
+  assert.equal(choose(fewer, "max").effort, "low");
+  assert.equal(choose(modelWith("openrouter:z-ai/glm-5.4"), "max").effort, "medium");
 });
 
 test("the model and its level go to agentd together, without the name", () => {
-  assert.deepEqual(selectionOf(choose(modelNamed("Opus"), null)), { provider: "claude-cli", model: "opus", effort: "medium" });
-  const plain = { ...modelNamed("Opus"), efforts: [], defaultEffort: null };
-  assert.deepEqual(selectionOf(choose(plain, "high")), { provider: "claude-cli", model: "opus" });
+  const astra = modelWith("codex-cli:gpt-6.3-astra");
+  assert.deepEqual(selectionOf(choose(astra, null)), { provider: "codex-cli", model: "gpt-6.3-astra", effort: "medium" });
+  const plain = { ...astra, efforts: [], defaultEffort: null };
+  assert.deepEqual(selectionOf(choose(plain, "high")), { provider: "codex-cli", model: "gpt-6.3-astra" });
 });
 
-test("the configured model needs no selection", () => {
-  const configured = modelNamed("claude-opus-5-6");
-  assert.equal(choose(configured, "high"), null);
-  assert.deepEqual(currentOf(undefined, sampleOverview), { key: configured.key, provider: "anthropic", name: "claude-opus-5-6", effort: "medium" });
+test("the configured model needs no selection until it gets a level of its own", () => {
+  const configured = modelWith("anthropic:claude-opus-5-6");
+  assert.equal(choose(configured, null), null);
+  assert.deepEqual(selectionOf(choose(configured, "high")), { provider: "anthropic", model: "claude-opus-5-6", effort: "high" });
+  assert.deepEqual(currentOf(undefined, sampleOverview), { key: configured.key, provider: "anthropic", name: "Claude Opus 5.6", effort: "medium" });
 });
 
-test("a configured CLI model is listed once, and is chosen only for a level of its own", () => {
+test("a configured model is listed once, and stays in the list when its provider does not name it", () => {
+  const configuredAs = (model) => ({ ...sampleOverview, configured: { provider: "claude-cli", model, effort: null } });
+  const rows = (model) => modelsOf(configuredAs(model)).filter(({ key }) => key === `claude-cli:${model}`);
+  assert.equal(rows("claude-opus-5-6").length, 1);
+  assert.equal(currentOf(undefined, configuredAs("claude-opus-5-6")).name, "Opus 5.6");
+  assert.deepEqual(rows("claude-other").map(({ name, selection }) => [name, selection]), [["claude-other", null]]);
+});
+
+test("a configured Claude family is the row of its version, so that one switch hides it", () => {
   const overview = { ...sampleOverview, configured: { provider: "claude-cli", model: "opus", effort: null } };
-  const rows = modelsOf(overview).filter(({ key }) => key === "claude-cli:opus");
-  assert.equal(rows.length, 1);
-  assert.equal(currentOf(undefined, overview).name, "Opus");
-  assert.equal(choose(rows[0], null), null);
-  assert.deepEqual(selectionOf(choose(rows[0], "high")), { provider: "claude-cli", model: "opus", effort: "high" });
+  const models = modelsOf(overview);
+  assert.deepEqual(models.filter(({ isConfigured }) => isConfigured).map(({ key }) => key), ["claude-cli:claude-opus-5-6"]);
+  assert.equal(models.length, modelsOf(sampleOverview).length);
+  assert.equal(currentOf(undefined, overview).name, "Opus 5.6");
 });
 
 test("a saved choice has a name before the providers are read", () => {
-  const choice = { provider: "claude-cli", model: "opus", name: "Opus", effort: "high" };
-  assert.deepEqual(currentOf(choice, null), { key: "claude-cli:opus", provider: "claude-cli", name: "Opus", effort: "high" });
+  const choice = { provider: "claude-cli", model: "claude-opus-5-6", name: "Opus 5.6", effort: "high" };
+  assert.deepEqual(currentOf(choice, null), { key: "claude-cli:claude-opus-5-6", provider: "claude-cli", name: "Opus 5.6", effort: "high" });
   assert.equal(currentOf(undefined, null), null);
+});
+
+test("a choice that an older Orbit saved gets the versioned name and keeps its model and level", () => {
+  const old = { provider: "claude-cli", model: "opus", name: "Opus", effort: "high" };
+  assert.deepEqual(currentOf(old, sampleOverview), { key: "claude-cli:claude-opus-5-6", provider: "claude-cli", name: "Opus 5.6", effort: "high" });
+  assert.deepEqual(selectionOf(old), { provider: "claude-cli", model: "opus", effort: "high" });
+});
+
+test("a favorite that an older Orbit saved is still a favorite of the versioned model", () => {
+  const models = modelsOf(sampleOverview);
+  assert.equal(listedKeyOf("claude-cli:opus", models), "claude-cli:claude-opus-5-6");
+  assert.equal(listedKeyOf("claude-cli:claude-opus-5-6", models), "claude-cli:claude-opus-5-6");
+  assert.equal(listedKeyOf("codex-cli:opus", models), "codex-cli:opus");
+});
+
+test("a name loses the maker in front and keeps its version", () => {
+  assert.equal(shortNameOf("Anthropic: Claude Opus 5.6"), "Claude Opus 5.6");
+  assert.equal(shortNameOf("ollama/qwen2.5:0.5b"), "qwen2.5:0.5b");
+  assert.equal(shortNameOf("GPT-6.3-Astra"), "GPT-6.3-Astra");
+});
+
+test("the models of an API are listed beside those of the CLIs", () => {
+  assert.deepEqual(selectionOf(choose(modelWith("ollama:qwen2.5:0.5b"), null)), { provider: "ollama", model: "qwen2.5:0.5b" });
+  assert.equal(modelWith("openrouter:anthropic/claude-opus-5.6").name, "Anthropic: Claude Opus 5.6");
+});
+
+test("a model that is switched off leaves the list, and still runs while it is chosen", () => {
+  const key = "claude-cli:claude-opus-5-6";
+  const models = modelsOf(sampleOverview);
+  const enabled = enabledOf(models, [key]);
+  assert.equal(enabled.length, models.length - 1);
+  assert.ok(!enabled.some((model) => model.key === key));
+  const chosen = choose(modelWith(key), "max");
+  const current = currentOf(chosen, sampleOverview);
+  assert.deepEqual(current, { key, provider: "claude-cli", name: "Opus 5.6", effort: "max" });
+  assert.equal(models.find((model) => model.key === current.key).efforts.length, 5);
+});
+
+test("the models that are switched off are still off after a save and a reload", () => {
+  const kept = new Map();
+  const storage = {
+    getItem: (name) => kept.get(name) ?? null,
+    setItem: (name, value) => { kept.set(name, value); },
+    removeItem: (name) => { kept.delete(name); },
+  };
+  const open = () => openDocument({ storage: () => storage, key: "orbit", version: 1, parse: parseView, onTrouble: assert.fail });
+  const disabledModels = ["claude-cli:claude-opus-5-6", "ollama:qwen2.5:0.5b"];
+  open().write({ ...firstView, prefs: { ...firstView.prefs, disabledModels } });
+  assert.deepEqual(open().read().prefs.disabledModels, disabledModels);
+  open().write(firstView);
+  assert.equal(open().read().prefs.disabledModels, undefined);
+});
+
+test("an empty provider says why", () => {
+  const why = (provider, overview = sampleOverview) => whyEmpty(brandOf(provider), overview);
+  assert.equal(why("grok-cli"), "Grok is not installed. No xAI API key is saved.");
+  assert.equal(why("gemini"), "Gemini did not accept the API key.");
+  const problem = "This is OpenCode 1.2.3, and Orbit needs OpenCode 2.";
+  assert.equal(why("opencode-cli", withCli("opencode-cli", { path: "/usr/bin/opencode", problem })), problem);
 });
 
 test("a finished sign-in reads the providers again", async () => {
@@ -55,13 +132,13 @@ test("a finished sign-in reads the providers again", async () => {
   await providers.load();
   assert.equal(cliOf(providers, "codex-cli").signedIn, false);
   await providers.start("codex-cli", "device");
-  assert.deepEqual(waitingLogins(providers.get().overview), ["codex-cli"]);
+  assert.equal(isWaiting(providers.get().overview), true);
   await providers.poll();
   assert.equal(cliOf(providers, "codex-cli").login.code, "SAMP-LE12");
   for (let checks = 0; checks < 4; checks += 1) await providers.poll();
   await providers.load();
   assert.equal(cliOf(providers, "codex-cli").signedIn, true);
-  assert.deepEqual(waitingLogins(providers.get().overview), []);
+  assert.equal(isWaiting(providers.get().overview), false);
 });
 
 test("a login that starts while the providers are read is not lost", async () => {
@@ -127,5 +204,73 @@ test("a failed check keeps the last overview and shows the trouble", async () =>
   await providers.load();
   assert.equal(providers.get().trouble, "agentd is not running");
   assert.equal(providers.get().checking, false);
-  assert.equal(providers.get().overview.cli.length, 2);
+  assert.equal(providers.get().overview.cli.length, 4);
+});
+
+test("a finished install goes straight into the sign-in that the CLI prefers", async () => {
+  const providers = createProviders(createSampleProviders(), troubleOf);
+  await providers.load();
+  await providers.install("grok-cli");
+  assert.equal(isWaiting(providers.get().overview), true);
+  await providers.poll();
+  assert.match(cliOf(providers, "grok-cli").install.run.output, /^npm verbose/);
+  for (let checks = 0; checks < 4; checks += 1) await providers.poll();
+  await settled();
+  const { install, login, path } = cliOf(providers, "grok-cli");
+  assert.equal(install.run.state, "completed");
+  assert.equal(path, "/home/sample/.local/bin/grok");
+  assert.equal(login.state, "pending");
+  assert.equal(login.method, "device");
+});
+
+test("a failed install keeps its error and output, and can be tried again", async () => {
+  const providers = createProviders(createSampleProviders(), troubleOf);
+  await providers.load();
+  await providers.install("opencode-cli");
+  for (let checks = 0; checks < 3; checks += 1) await providers.poll();
+  const { install, login } = cliOf(providers, "opencode-cli");
+  assert.equal(install.run.state, "failed");
+  assert.equal(install.run.error, "npm could not write to ~/.local.");
+  assert.match(install.run.output, /EACCES/);
+  assert.equal(login, null);
+  assert.equal(isWaiting(providers.get().overview), false);
+  await providers.install("opencode-cli");
+  assert.deepEqual([cliOf(providers, "opencode-cli").install.run.state, cliOf(providers, "opencode-cli").install.run.error], ["pending", null]);
+});
+
+test("an older agentd that cannot install is still shown", async () => {
+  const overview = withCli("grok-cli", { install: null, methods: [] });
+  const providers = createProviders({ providerOverview: async () => overview }, troubleOf);
+  await providers.load();
+  assert.equal(isWaiting(providers.get().overview), false);
+  assert.equal(cliOf(providers, "grok-cli").install, null);
+});
+
+test("a cancelled install stays cancelled and starts no sign-in", async () => {
+  const providers = createProviders(createSampleProviders(), troubleOf);
+  await providers.load();
+  await providers.install("grok-cli");
+  await providers.cancelInstall("grok-cli");
+  await providers.poll();
+  await settled();
+  const { install, login } = cliOf(providers, "grok-cli");
+  assert.equal(install.run.state, "cancelled");
+  assert.equal(login, null);
+});
+
+test("a CLI that Orbit cannot use after the install gets no sign-in", async () => {
+  const answers = [
+    withInstall("opencode-cli", installWith({})),
+    withInstall("opencode-cli", installWith({ state: "completed" }), { path: "/usr/bin/opencode", problem: "Orbit needs OpenCode 2." }),
+  ];
+  const providers = createProviders({
+    providerOverview: async () => answers.shift() ?? assert.fail("read too often"),
+    installStatus: async () => installWith({ state: "completed" }),
+    startLogin: () => assert.fail("no sign-in was expected"),
+  }, troubleOf);
+  await providers.load();
+  await providers.poll();
+  await settled();
+  assert.equal(cliOf(providers, "opencode-cli").problem, "Orbit needs OpenCode 2.");
+  assert.equal(providers.get().trouble, null);
 });

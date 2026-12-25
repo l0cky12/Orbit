@@ -28,6 +28,8 @@ export interface MenuOptions {
   readonly frame?: Element | null;
   /** Distance above the frame. Without it, a menu that opens above sits on its anchor. */
   readonly lift?: number;
+  /** Lines the right edges up instead of the left ones. `side: "end"` does this already. */
+  readonly alignEnd?: boolean;
   /** Names a menu whose body is a small dialog and not a list of actions. */
   readonly dialogLabel?: string;
   readonly onClose?: () => void;

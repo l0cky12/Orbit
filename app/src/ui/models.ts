@@ -13,6 +13,7 @@ export const useProviders = () => useStore(providers, (state) => state);
 
 const NONE: readonly string[] = [];
 export const useFavorites = () => useView((v) => v.prefs.favorites ?? NONE);
+export const useDisabledModels = () => useView((v) => v.prefs.disabledModels ?? NONE);
 export const useChoice = () => useView((v) => v.prefs.model);
 
 export function chooseModel(model: Model, wanted: Effort | null) {
@@ -21,8 +22,11 @@ export function chooseModel(model: Model, wanted: Effort | null) {
   view.set({ prefs: { ...prefs, ...(choice && { model: choice }) } });
 }
 
-export function toggleFavorite(key: string) {
+function toggleIn(name: "favorites" | "disabledModels", key: string) {
   const { prefs } = view.get();
-  const favorites = prefs.favorites ?? NONE;
-  view.set({ prefs: { ...prefs, favorites: favorites.includes(key) ? favorites.filter((each) => each !== key) : [...favorites, key] } });
+  const keys = prefs[name] ?? NONE;
+  view.set({ prefs: { ...prefs, [name]: keys.includes(key) ? keys.filter((each) => each !== key) : [...keys, key] } });
 }
+
+export const toggleFavorite = (key: string) => toggleIn("favorites", key);
+export const toggleModel = (key: string) => toggleIn("disabledModels", key);

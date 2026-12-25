@@ -2,7 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { Memory, NewMemory } from "../core/memories/types";
-import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
 import { params } from "../ui/params";
@@ -147,6 +147,9 @@ export const shell = {
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
   submitLoginCode: (provider: Cli, code: string) => invoke<Login | null>("submit_login_code", { provider, code }),
   cancelLogin: (provider: Cli) => invoke<Login | null>("cancel_login", { provider }),
+  startInstall: (provider: Cli) => invoke<Install | null>("start_install", { provider }),
+  installStatus: (provider: Cli) => invoke<Install | null>("install_status", { provider }),
+  cancelInstall: (provider: Cli) => invoke<Install | null>("cancel_install", { provider }),
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 

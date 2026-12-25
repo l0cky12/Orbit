@@ -1,4 +1,4 @@
-import { modelsOf, type Model } from "../../core/providers/catalog";
+import { modelsOf, needsSignIn, type Model } from "../../core/providers/catalog";
 import type { CliStatus, Overview } from "../../core/providers/types";
 
 export type Readiness =
@@ -7,10 +7,11 @@ export type Readiness =
 
 const READY: Readiness = { state: "ready" };
 
-function cliReadiness({ name, path, signedIn }: CliStatus): Readiness {
+function cliReadiness(cli: CliStatus): Readiness {
+  const { name, path, signedIn } = cli;
   if (!path) return { state: "missing", reason: `${name} is not installed.` };
   if (signedIn === null) return { state: "unknown", reason: `${name} did not say whether it is signed in.` };
-  return signedIn ? READY : { state: "missing", reason: `${name} is signed out.` };
+  return needsSignIn(cli) ? { state: "missing", reason: `${name} is signed out.` } : READY;
 }
 
 /** Whether a message that goes to this provider can be answered, as far as agentd can tell without sending one. */
@@ -24,7 +25,7 @@ export function readinessOf(provider: string, { api, cli }: Overview): Readiness
   return READY;
 }
 
-/** The model that a signed-in CLI starts with. The configured one wins, because somebody chose it. */
+/** The model that a CLI which is ready starts with. The configured one wins, because somebody chose it. */
 export function firstModelOf(cli: CliStatus, overview: Overview): Model | undefined {
   if (cliReadiness(cli).state !== "ready") return undefined;
   const models = modelsOf(overview).filter(({ provider }) => provider === cli.provider);

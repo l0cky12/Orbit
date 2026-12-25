@@ -1,9 +1,12 @@
 import { flag, list, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
-import { CLIS, EFFORTS, type ModelChoice } from "../core/providers/types";
+import { EFFORTS, type ModelChoice } from "../core/providers/types";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
+
+/** The three looks of the composer's model selector. One of them stays, so remove this list with the other two. */
+export const SELECTORS = ["a", "b", "c"] as const;
 
 export const ACCENTS = ["Bot color", "Blue", "Green", "Purple"] as const;
 export const LANGUAGES = ["Follow system", "English", "Español", "Français", "Deutsch"] as const;
@@ -42,6 +45,9 @@ export interface Prefs {
   readonly quickLayout?: QuickLayout;
   readonly model?: ModelChoice;
   readonly favorites?: readonly string[];
+  /** The keys of the models that the picker leaves out. */
+  readonly disabledModels?: readonly string[];
+  readonly selector?: (typeof SELECTORS)[number];
   /** The random id for crash and health reports. It exists only while the user agrees to send them. */
   readonly telemetryId?: string;
 }
@@ -129,8 +135,10 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     voiceOnPoint: flag, tray: flag, notify: flag, sound: flag, autoUpdate: flag, reads: flag, writes: flag,
   }, {
     quickLayout: oneOf(QUICK_LAYOUTS),
-    model: object<ModelChoice>({ provider: oneOf(CLIS), model: text, name: text }, { effort: oneOf(EFFORTS) }),
+    model: object<ModelChoice>({ provider: text, model: text, name: text }, { effort: oneOf(EFFORTS) }),
     favorites: list(text),
+    disabledModels: list(text),
+    selector: oneOf(SELECTORS),
     telemetryId: text,
   }),
 }, {});
