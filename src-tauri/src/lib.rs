@@ -9,6 +9,7 @@ pub mod library;
 pub mod memories;
 mod notify;
 mod point_and_chat;
+pub mod policies;
 pub mod providers;
 mod quick_chat;
 pub mod routines;
@@ -145,7 +146,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
 
     let (launch, log) = (Launch::find(), data.join("agentd.log"));
     let supervisor = async_runtime::spawn(agentd::supervise(agentd::home(), launch.clone(), log.clone(), link, quitting));
-    async_runtime::spawn(tray::run(desktop.subscribe(), actions.clone(), tray_shown));
+    async_runtime::spawn(tray::run(desktop.subscribe(), linked.clone(), actions.clone(), tray_shown));
     async_runtime::spawn(shortcut::run(app_id.clone(), desktop.subscribe(), actions.clone(), shortcut_state));
     async_runtime::spawn(act(app.handle().clone(), asked, desktop.subscribe()));
     async_runtime::spawn(report_changes(app.handle().clone(), linked.clone(), tray.clone(), shortcut.clone()));

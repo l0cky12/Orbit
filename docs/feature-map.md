@@ -53,6 +53,19 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Stop a model call | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "ends a turn during a model call, and the session answers the next message"` |
 | Stop kills the command and its children | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "kills the running command and everything it started, and runs no later call"` |
 
+### Tool rules and approval history
+
+| Feature | Reached through | Check |
+|---|---|---|
+| List tools with their default and rule | `GET /v1/tools`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "keeps the default for a tool without a rule"` |
+| Allow a tool without a card | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow runs a tool that needs approval without a card"` |
+| Ask before a safe tool | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
+| Deny a tool, and deny wins | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "deny"` |
+| Secrets and network commands still ask | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow still asks before a call uses a secret"` |
+| Clear a rule | `DELETE /v1/tools/:name/rule`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "clears a rule"` |
+| Rules survive a restart | `agentd` | `npx vitest run test/tool-policy.test.ts -t "keeps rules after the daemon restarts"` |
+| Export the approval history as CSV or JSON | `GET /v1/approvals/history`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "exports the history as JSON and CSV without secrets"` |
+
 ### Tools
 
 | Feature | Reached through | Check |
@@ -237,6 +250,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Compare the three looks of the model selector | `?selector=a`, `?selector=b` or `?selector=c` in the address, which Orbit then remembers. `a` is the logo and name, `b` the logo, `c` the name and level | `node tools/visual/saving.mjs "the model selector sits between the text and Dictate"` |
 | Add files and tools from the plus menu | Composer, plus button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "composer menu opens from the plus button and Escape closes it"` |
 | Choose a skill for a message | Composer, plus button, Use a skill | `node tools/visual/saving.mjs "the skill picker filters, moves with the arrows" "the skill picker says when nothing matches" "the skill picker says when skills load" "the skill picker fits a narrow window"` |
+| Choose a skill by typing a slash | Composer, / at the start or after a space | `node tools/visual/saving.mjs "a slash opens the skills" "Tab and the mouse pick a skill after a slash" "Escape closes the skills after a slash" "the skills after a slash"` |
 | Watch a task run its steps, copy its code | Composer | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` |
 | Fold a task | Task title | `node tools/visual/saving.mjs "a running task can be folded, and a finished one folds by itself"` |
 | Stop a task | Stop button | `npm run verify:live -- app` |
@@ -318,6 +332,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Orbit is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
+| Chat in a small window in one of four layouts | Super Space, tray menu, `orbit --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |
 | Choose whether to send crash and health reports | Settings | `node tools/visual/saving.mjs "crash and health reports are off until the user turns them on"` |
 | Add, search and delete saved facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page adds, finds and deletes a fact"` |
 | Show one category of facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page shows one category at a time"` |
@@ -335,3 +350,10 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Put the sample data back | Settings, with `?demo` in the address | `node tools/visual/saving.mjs "Settings can put the sample back, and Cancel changes nothing"` |
 | Screen readers hear new messages | Live region | `node tools/visual/saving.mjs "each new message of a Bot is announced once, and the rest of the conversation is not"` |
 | Every button works | All Bots and tabs | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every button works for"` |
+
+### iPhone app
+
+The features of the iPhone app have their checks in `apps/mobile`. Run them there with `npm test` and `npm run test:live`:
+
+- Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
+- Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`

@@ -1,16 +1,17 @@
+import { gapIn } from "../core/activity";
 import type { Bot, Item } from "../core/types";
 import { createStore, useStore } from "../lib/store";
 import { focusComposer, selectBot } from "../ui/actions";
 import { menuOpen } from "../ui/overlay-state";
 import { providers } from "../ui/models";
 import { params } from "../ui/params";
-import { core, currentBot, refreshSaved } from "../ui/session";
+import { core, currentBot, refreshSaved, view } from "../ui/session";
 import { QUICK_LAYOUTS, shell } from "./bridge";
-import { watchStatus } from "./desktop";
+import { reportQuickChatRead, watchStatus } from "./desktop";
 
 export const quickLayout = QUICK_LAYOUTS.find((layout) => layout === params.quick);
 
-const palette = createStore<{ readonly talking: boolean }>({ talking: params.bot !== null });
+const palette = createStore({ talking: params.bot !== null, opening: false });
 export const useTalking = () => useStore(palette, ({ talking }) => talking);
 export const setTalking = (talking: boolean) => palette.set({ talking });
 
@@ -52,19 +53,55 @@ export function onQuickKeyDown(event: KeyboardEvent) {
   run();
 }
 
-/** The window only hides between uses, and a provider can change in the meantime. */
-async function onOpened(botId: string | null) {
+function reportReads() {
+  let reported: string | null | undefined;
+  const report = () => {
+    const { talking, opening } = palette.get();
+    const reading = document.hasFocus() && !opening && (talking || quickLayout !== "palette");
+    const bot = reading ? currentBot() : undefined;
+    const read = bot && gapIn(core.snapshot().conversations[bot.id]) === null ? bot.id : null;
+    if (read === reported) return;
+    reported = read;
+    reportQuickChatRead(read);
+  };
+  core.subscribe(report);
+  view.subscribe(report);
+  palette.subscribe(report);
+  addEventListener("focus", report);
+  addEventListener("blur", report);
+  report();
+}
+
+let openings = 0;
+let lastOpening = Promise.resolve();
+
+/** Two reads of the disk can finish in either order, so each opening waits for the one before it. */
+function onOpened(botId: string | null) {
+  /** The window only hides between uses, and a provider can change in the meantime. */
   void providers.load();
-  await refreshSaved();
-  setTalking(botId !== null);
-  const bot = botId ?? currentBot()?.id;
-  if (bot) chooseBot(bot);
+  const opening = ++openings;
+  const isNewest = () => opening === openings;
+  const open = async () => {
+    if (!isNewest()) return;
+    try {
+      await refreshSaved();
+      if (!isNewest()) return;
+      setTalking(botId !== null);
+      const bot = botId ?? currentBot()?.id;
+      if (bot) chooseBot(bot);
+    } finally {
+      if (isNewest()) palette.set({ opening: false });
+    }
+  };
+  palette.set({ opening: true });
+  lastOpening = lastOpening.then(open, open);
 }
 
 export async function runQuickChat(started: Promise<void>) {
-  await shell.onQuickChatOpened((botId) => void onOpened(botId));
+  await shell.onQuickChatOpened(onOpened);
   await watchStatus();
   await started;
   const bot = currentBot();
   if (bot) chooseBot(bot.id);
+  reportReads();
 }

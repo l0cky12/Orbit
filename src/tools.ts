@@ -5,6 +5,7 @@ import { Category, FactText, Subject } from './facts.js';
 import type { McpServers } from './mcp.js';
 import type { MemoryStore, Scope } from './memory.js';
 import { render, renderText } from './output.js';
+import { NO_RULES, type Rule, type ToolRules } from './policy.js';
 import { runCommand, type Captured } from './process.js';
 import type { ToolSpec } from './provider.js';
 import type { Secrets } from './secrets.js';
@@ -66,13 +67,21 @@ const COMMAND_TOOLS = [
   },
 ];
 
+const SAME_RULE_AS: Record<string, string> = { remember: 'memory_write' };
+
 export class ToolRegistry {
   readonly #builtIn: Map<string, BuiltInTool>;
   readonly #mcp: McpServers;
+  readonly #rules: ToolRules;
 
-  constructor(builtIn: BuiltInTool[], mcp: McpServers) {
+  constructor(builtIn: BuiltInTool[], mcp: McpServers, rules: ToolRules = NO_RULES) {
     this.#builtIn = new Map(builtIn.map((tool) => [tool.spec.name, tool]));
     this.#mcp = mcp;
+    this.#rules = rules;
+  }
+
+  ruleFor(name: string): Rule | null {
+    return this.#rules.ruleFor(SAME_RULE_AS[name] ?? name);
   }
 
   find(name: string): Tool | null {

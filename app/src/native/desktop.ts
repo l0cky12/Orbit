@@ -31,6 +31,23 @@ export async function watchStatus() {
   await refreshStatus();
 }
 
+const READS = "orbit-quick-chat-reads";
+
+/**
+ * Each window has its own core, so Quick Chat tells the main window which Bot somebody reads there.
+ * Storage sends no event for a value that it already holds, so each report is removed at once.
+ */
+export function reportQuickChatRead(botId: string | null) {
+  localStorage.setItem(READS, botId ?? "");
+  localStorage.removeItem(READS);
+}
+
+export function onQuickChatRead(run: (botId: string | null) => void) {
+  window.addEventListener("storage", ({ key, newValue }) => {
+    if (key === READS && newValue !== null) run(newValue || null);
+  });
+}
+
 function wanted(): Desktop {
   const { bots, status } = core.snapshot();
   const { quickLayout = "palette", tray, chatShortcut } = view.get().prefs;
@@ -38,25 +55,55 @@ function wanted(): Desktop {
     layout: quickLayout,
     tray,
     shortcut: chatShortcut,
-    bots: bots.filter((bot) => !bot.hidden).map(({ id, name }) => ({
-      id, name, status: status[id]?.label ?? "", waiting: native?.isWaiting(id) ?? false,
+    bots: bots.filter((bot) => !bot.hidden).map(({ id, name, unread = false }) => ({
+      id, name, status: status[id]?.label ?? "", waiting: native?.isWaiting(id) ?? false, unread,
     })),
   };
 }
 
 function syncDesktop() {
   let sent = "";
-  const sync = () => {
+  const send = async () => {
     if (core.snapshot().phase !== "ready") return;
     const next = wanted();
     const text = JSON.stringify(next);
     if (text === sent) return;
     sent = text;
-    shell.syncDesktop(next).catch((error: unknown) => toast(troubleOf(error)));
+    await shell.syncDesktop(next).catch((error: unknown) => toast(troubleOf(error)));
+  };
+  /** The shell can finish two calls in either order, so each call waits for the one before it. */
+  let last = Promise.resolve();
+  const sync = () => {
+    last = last.then(send);
   };
   core.subscribe(sync);
   view.subscribe(sync);
   sync();
+}
+
+function trackUnread() {
+  const mark = (botId: string, unread: boolean) => core.updateBot({ botId, patch: { unread } });
+  let readInQuickChat: string | null = null;
+  /** Core counts the chosen Bot as read, also when Orbit is in the background. */
+  let missed: string | null = null;
+  onQuickChatRead((botId) => {
+    readInQuickChat = botId;
+    if (botId !== null) mark(botId, false);
+  });
+  onNews(({ bot, run }) => {
+    if (run) return;
+    if (bot.id === readInQuickChat) {
+      mark(bot.id, false);
+    } else if (bot.id === currentBot()?.id && !bot.unread && !document.hasFocus()) {
+      missed = bot.id;
+      mark(bot.id, true);
+    }
+  });
+  window.addEventListener("focus", () => {
+    readInQuickChat = null;
+    if (missed !== null && missed === currentBot()?.id) mark(missed, false);
+    missed = null;
+  });
 }
 
 const TITLE = {
@@ -78,27 +125,14 @@ function openThread(id: string) {
   else selectBot(id);
 }
 
-function markMissedReplies() {
-  let missed = "";
-  onNews(({ bot, run }) => {
-    if (run || bot.unread || document.hasFocus() || currentBot()?.id !== bot.id) return;
-    missed = bot.id;
-    core.updateBot({ botId: bot.id, patch: { unread: true } });
-  });
-  window.addEventListener("focus", () => {
-    if (missed && currentBot()?.id === missed) core.updateBot({ botId: missed, patch: { unread: false } });
-    missed = "";
-  });
-}
-
 function showProviderSettings() {
   if (!topDialog()?.querySelector('[data-page="providers"][aria-current="page"]')) openSettings("providers");
 }
 
 export async function runMainWindow() {
   syncDesktop();
+  trackUnread();
   native?.followRoutines();
-  markMissedReplies();
   let failed = false;
   onNews((news) => {
     const { kind, bot, text, run } = news;

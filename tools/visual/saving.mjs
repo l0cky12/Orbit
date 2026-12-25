@@ -1359,7 +1359,7 @@ check("a new skill never replaces one with the same folder", async (t) => {
   equal(await t.evaluate(`document.querySelector('.skill-editor [name="instructions"]').value`), "Replace it.", "the typed text");
 });
 
-const optionNames = (t) => t.evaluate(`[...document.querySelectorAll(".skill-picker [data-skill]")].map((el) => el.dataset.skill)`);
+const optionNames = (t, menu = ".skill-picker") => t.evaluate(`[...document.querySelectorAll("${menu} [data-skill]")].map((el) => el.dataset.skill)`);
 const isMarked = (t, slug) => t.until(`(() => {
   const marked = document.querySelectorAll('.skill-picker [aria-selected="true"]');
   return marked.length === 1 && marked[0].dataset.skill === ${js(slug)} && document.querySelector(".skill-picker input").getAttribute("aria-activedescendant") === marked[0].id;
@@ -1419,8 +1419,8 @@ check("the skill picker says when nothing matches, keeps Tab inside and closes w
   await t.see(".dialog-settings .skills", "Weekly report");
 });
 
-const skillPickerFits = (t) => t.evaluate(`(() => {
-  const box = document.querySelector(".skill-menu").getBoundingClientRect();
+const skillPickerFits = (t, menu = ".skill-menu") => t.evaluate(`(() => {
+  const box = document.querySelector("${menu}").getBoundingClientRect();
   return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= document.querySelector(".composer").getBoundingClientRect().top;
 })()`);
 check("the skill picker fits a narrow window", async (t) => {
@@ -1877,6 +1877,191 @@ check("the skill picker says when skills load, cannot be read or are missing", a
     const row = document.querySelector('[data-skill="skill-39"]').getBoundingClientRect();
     return row.bottom <= document.querySelector(".skill-options").getBoundingClientRect().bottom;
   })()`), true, "the marked row in view");
+});
+
+const slashMarks = (t, slug) => t.until(`(() => {
+  const marked = document.querySelectorAll('.slash-menu [role="listbox"] [aria-selected="true"]');
+  const field = document.activeElement;
+  return marked.length === 1 && marked[0].dataset.skill === ${js(slug)} && field.id === "composer-input" && field.getAttribute("aria-activedescendant") === marked[0].id;
+})()`);
+const slashShows = (t, slug) => t.until(`(() => {
+  const list = document.querySelector(".slash-menu .skill-options")?.getBoundingClientRect();
+  const row = document.querySelector('.slash-menu [data-skill="${slug}"]')?.getBoundingClientRect();
+  return row && list.top >= 0 && row.top >= list.top - 1 && row.bottom <= list.bottom + 1;
+})()`);
+const sentTexts = (t) => t.evaluate(`[...document.querySelectorAll(".msg.from-user")].map((el) => el.innerText.trim())`);
+const frameOf = (t, menu) => t.evaluate(`(({ backgroundColor, border, boxShadow }) => ({ backgroundColor, border, boxShadow }))(getComputedStyle(document.querySelector("${menu}")))`);
+async function retypeWithSlash(t, text) {
+  await t.click("#composer-input");
+  await t.evaluate(`document.activeElement.select()`);
+  await t.key("Backspace");
+  await t.type(text);
+  await t.until(`document.querySelector(".slash-menu")`);
+}
+
+check("a slash opens the skills, filters them and Enter picks without sending", async (t) => {
+  const before = await sentTexts(t);
+  await retypeWithSlash(t, "/");
+  await slashMarks(t, "meeting-notes");
+  equal(await optionNames(t, ".slash-menu"), ["meeting-notes", "weekly-report"], "every skill");
+  const frame = await frameOf(t, ".slash-menu");
+  await t.key("ArrowDown");
+  await slashMarks(t, "weekly-report");
+  await t.key("ArrowDown");
+  await slashMarks(t, "meeting-notes");
+  await t.key("ArrowUp");
+  await slashMarks(t, "weekly-report");
+  await t.type("meet");
+  await slashMarks(t, "meeting-notes");
+  equal(await optionNames(t, ".slash-menu"), ["meeting-notes"], "skills for meet");
+  await t.key("Enter");
+  await t.gone(".slash-menu");
+  await t.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", autoRepeat: true });
+  await t.key("Shift");
+  const picked = await composer(t);
+  equal(await sentTexts(t), before, "the messages after a pick");
+  await retypeWithSlash(t, "/");
+  await t.key("Backspace");
+  await t.gone(".slash-menu");
+  equal(await composer(t), "", "the message before the skill picker opens");
+  await openSkillPicker(t);
+  equal(frame, await frameOf(t, ".skill-menu"), "the frame of the list and of the skill picker");
+  await t.click('.skill-picker [data-skill="meeting-notes"]');
+  await writes(t);
+  equal(picked, await composer(t), "the message from the slash and from the skill picker");
+  await t.type("what shipped?");
+  await t.key("Enter");
+  await t.until(`document.getElementById("composer-input").value === ""`);
+  equal((await sentTexts(t)).length, before.length + 1, "the messages after Enter with the list closed");
+});
+
+check("Tab and the mouse pick a skill after a slash, and the rest of the message stays", async (t) => {
+  await retypeWithSlash(t, "what shipped? /week");
+  await slashMarks(t, "weekly-report");
+  await t.key("Tab");
+  await writes(t);
+  equal(await composer(t), "Use the weekly-report skill: what shipped? ", "the message after Tab");
+  await t.type("/");
+  await slashMarks(t, "meeting-notes");
+  await t.click('.slash-menu [data-skill="meeting-notes"]');
+  await t.gone(".slash-menu");
+  await writes(t);
+  equal(await composer(t), "Use the meeting-notes skill: what shipped? ", "the message after a click");
+  await retypeWithSlash(t, "/wekly");
+  for (let i = 0; i < 3; i++) await t.key("ArrowLeft");
+  await t.type("e");
+  await slashMarks(t, "weekly-report");
+  await t.key("Enter");
+  await writes(t);
+  equal(await composer(t), "Use the weekly-report skill: ", "the message after a pick inside the command");
+});
+
+check("the skills after a slash close when another Bot opens, and stay closed on the way back", async (t) => {
+  await retypeWithSlash(t, "/me");
+  await t.key("ArrowDown", { alt: true });
+  await t.gone(".slash-menu");
+  await t.key("ArrowUp", { alt: true });
+  await t.until(`document.getElementById("composer-input").value === "/me"`);
+  equal(await has(t, ".slash-menu"), false, "the list on the way back");
+  await t.key("ArrowDown", { alt: true });
+  await t.until(`document.getElementById("composer-input").value !== "/me"`);
+  await retypeWithSlash(t, "/me");
+  await t.key("ArrowUp", { alt: true });
+  await t.gone(".slash-menu");
+  equal(await composer(t), "/me", "the same message for the other Bot");
+});
+
+check("Escape closes the skills after a slash and keeps the text, and a path does not open them", async (t) => {
+  const before = await sentTexts(t);
+  await retypeWithSlash(t, "/me");
+  await t.key("Escape");
+  await t.gone(".slash-menu");
+  await writes(t);
+  equal(await composer(t), "/me", "the message after Escape");
+  await t.type("et");
+  equal([await composer(t), await has(t, ".slash-menu")], ["/meet", false], "the message and the list after more letters");
+  await t.key("Enter");
+  await t.until(`document.getElementById("composer-input").value === ""`);
+  equal((await sentTexts(t)).length, before.length + 1, "the messages after Enter");
+  await retypeWithSlash(t, "/etc");
+  await t.type("/hosts and/or");
+  await t.gone(".slash-menu");
+  await retypeWithSlash(t, "/");
+  await t.click(".chat-head .identity");
+  await t.gone(".slash-menu");
+});
+
+check("the skills after a slash say when they load, cannot be read or are missing", async (t) => {
+  await openUsedDesktop(t, heldSkills);
+  await retypeWithSlash(t, "/");
+  await t.see('.slash-menu [role="status"]', "Loading skills");
+  await t.key("Enter");
+  equal([await composer(t), await t.evaluate("sent.length")], ["/", 0], "the message while skills load");
+  await answerSkills(t, "reject", NO_ANSWER);
+  await t.see('.slash-menu [role="alert"]', "agentd did not answer");
+  await t.key("Tab");
+  await t.until(`document.activeElement.matches('.slash-menu [data-action="retry-skills"]')`);
+  await t.key("Enter");
+  await t.until(`document.activeElement.id === "composer-input"`);
+  await t.see('.slash-menu [role="status"]', "Loading skills");
+  equal(await has(t, '.slash-menu [role="alert"]'), false, "the old error while skills load again");
+  await answerSkills(t, "resolve", { skills: [], broken: [] });
+  await t.see('.slash-menu [role="status"]', "There are no skills yet.");
+  await t.key("Escape");
+  await retypeWithSlash(t, "/");
+  await answerSkills(t, "resolve", { skills: [], broken: [BROKEN] });
+  await t.see('.slash-menu [role="status"]', "None of your skills can be used.");
+  await t.key("Escape");
+  await retypeWithSlash(t, "/invoices");
+  await answerSkills(t, "resolve", { skills: [{ slug: "trip", name: "Trip", description: "Use for travel." }], broken: [] });
+  await t.see('.slash-menu [role="status"]', "No skills match \u201cinvoices\u201d.");
+  equal(await t.evaluate(`document.getElementById("composer-input").hasAttribute("aria-controls")`), false, "a list to control");
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("sent[0].text"), "/invoices", "the message sent when nothing matches");
+  await retypeWithSlash(t, "/trip");
+  await answerSkills(t, "reject", NO_ANSWER);
+  await t.see('.slash-menu [role="alert"]', "agentd did not answer");
+  await slashMarks(t, "trip");
+  equal(await has(t, '[data-action="retry-skills"]'), false, "a button that Tab cannot reach");
+});
+
+const LONG_SKILLS = Array.from({ length: 40 }, (_, i) => ({ slug: `skill-${i}`, name: `Skill ${i}`, description: "Use it often. ".repeat(40) }));
+
+check("the skills after a slash fit a narrow window", async (t) => {
+  await openHeldSkills(t);
+  await retypeWithSlash(t, "/");
+  await answerSkills(t, "resolve", { skills: LONG_SKILLS, broken: [] });
+  await slashMarks(t, "skill-0");
+  equal(await skillPickerFits(t, ".slash-menu"), true, "the list above the composer");
+  await t.key("ArrowUp");
+  await slashMarks(t, "skill-39");
+  await slashShows(t, "skill-39");
+}, { width: 380, height: 420 });
+
+check("the skills after a slash fit the Quick Chat windows with a message box, also with a long message", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${heldSkills})();`);
+  for (const [layout, width, height] of [["panel", 400, 680], ["card", 380, 460], ["strip", 920, 220]]) {
+    await t.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await t.open(`${page}?theme=dark&quick=${layout}`);
+    await t.until(`document.querySelector(".quick.is-${layout}")`);
+    await retypeWithSlash(t, "/");
+    await answerSkills(t, "resolve", { skills: LONG_SKILLS, broken: [] });
+    await slashMarks(t, "skill-0");
+    equal(await skillPickerFits(t, ".slash-menu"), true, `the list above the composer in ${layout}`);
+    await retypeWithSlash(t, "a line\n".repeat(9) + "/");
+    await slashShows(t, "skill-0");
+    await t.key("ArrowUp");
+    await slashMarks(t, "skill-39");
+    await slashShows(t, "skill-39");
+    await retypeWithSlash(t, "/39");
+    await t.key("Enter");
+    await t.gone(".slash-menu");
+    await t.type("go");
+    await t.key("Enter");
+    await t.until("sent.length === 1");
+    equal(await t.evaluate("sent[0].text"), "Use the skill-39 skill: go", `the message sent from ${layout}`);
+  }
 });
 
 function agentdSwitch() {
