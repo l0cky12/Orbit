@@ -234,6 +234,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Pin, hide or mark a Bot unread | Bot menu | `node tools/visual/saving.mjs "pinned, hidden and unread Bots survive a reload"` |
 | A Bot that answers in the background is unread | Sidebar | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |
 | Group Bots in sections | Sidebar | `node tools/visual/saving.mjs "a new section and its Bots survive a reload"` |
+| Collapse and expand the sidebar | Sidebar button, Ctrl B, Cmd B | `node tools/visual/saving.mjs "collapses and expands the sidebar" "a collapsed sidebar stays collapsed after a reload, and an expanded one expanded" "the rail of a small window opens over the chat and leaves the saved choice alone" "the drawer of a narrow window opens and closes with every toggle and gives focus back" "focus moves to the toggle when the control that has it leaves the sidebar" "the sidebar toggle works beside open Bot details"` |
 | Find a Bot or a settings page | Ctrl K | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the palette filters, moves with arrows and opens a Bot" "the palette opens a settings page"` |
 | Find a skill or a routine | Ctrl K | `node tools/visual/saving.mjs "the palette finds a skill and shows it in Settings" "the palette finds a routine with its Bot and opens it" "skills that load late join the palette and leave the marked row alone"` |
 
@@ -251,6 +252,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Run a routine now, and allow or deny what it asks | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a routine run that waits for approval still waits after a reload, and can be allowed"` |
 | Stop a routine run | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a reload in the middle of a routine run stops it"` |
 | Read the run history of a routine | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "data saved before routines had runs still opens"` |
+| Filter, search and clear the Activity log | Details pane | `node tools/visual/saving.mjs "the Activity log filters by kind and by approval outcome" "the Activity log is searched and cleared, and a found entry opens its message" "the Activity log keeps the keyboard when the opened entry leaves the list" "the Activity log of a Bot that did nothing says so and has no filters" "the Activity log says when it cannot read activity" "a filter on the desktop reads older runs before it says that nothing matches"` |
 | Choose the voice and language of a Bot | Details pane | `node tools/visual/saving.mjs "the voice and the language of a Bot survive a reload"` |
 
 ### Window and settings
