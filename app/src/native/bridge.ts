@@ -1,5 +1,6 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
@@ -182,6 +183,16 @@ export const shell = {
   createSkill: (slug: string, text: SkillText) => invoke<Skill>("create_skill", { slug, text }),
   saveSkill: (slug: string, text: SkillText) => invoke<Skill>("save_skill", { slug, text }),
   deleteSkill: (slug: string) => invoke<void>("delete_skill", { slug }),
+
+  connectorOverview: () => invoke<ConnectorOverview>("connector_overview"),
+  connectorCliLogin: (program: CliProgram) => invoke<CliLogin>("connector_cli_login", { program }),
+  addConnector: (connector: NewConnector) => invoke<Connector>("add_connector", { connector }),
+  updateConnector: (name: string, change: ConnectorChange) => invoke<Connector>("update_connector", { name, change }),
+  reconnectConnector: (name: string) => invoke<Connector>("reconnect_connector", { name }),
+  removeConnector: (name: string) => invoke<void>("remove_connector", { name }),
+  startConnectorLogin: (name: string) => invoke<Connector>("start_connector_login", { name }),
+  finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
+  cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
 
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),

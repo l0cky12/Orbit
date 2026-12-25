@@ -14,6 +14,7 @@ import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
 import { errorMessage, type Logger } from './logger.js';
+import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import { MemoryRefused, type MemoryStore } from './memory.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
@@ -137,6 +138,11 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
     return tool;
+  };
+  const connectorProgram = (request: Request) => {
+    const program = CliProgram.safeParse(param(request, 'program'));
+    if (!program.success) throw new HttpError(404, 'connectors do not use this program');
+    return program.data;
   };
   const changeKey = (request: Request, value: string | null) => {
     const config = providers.findApiProvider(param(request, 'provider'));
@@ -280,9 +286,11 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
       },
     ],
     ['GET', '/v1/connectors', () => ok(connectors.overview())],
+    ['GET', '/v1/connectors/cli/:program', async (request) => ok({ login: await connectors.inspectCli(connectorProgram(request)) })],
     ['POST', '/v1/connectors', async (request) => ok({ connector: connectors.add(await request.body(AddConnector)) }, 201)],
     ['PATCH', '/v1/connectors/:name', async (request) => ok({ connector: connectors.update(param(request, 'name'), await request.body(UpdateConnector)) })],
     ['DELETE', '/v1/connectors/:name', (request) => removed(connectors.remove(param(request, 'name')), 'connector')],
+    ['POST', '/v1/connectors/:name/reconnect', (request) => ok({ connector: connectors.reconnect(param(request, 'name')) }, 202)],
     ['POST', '/v1/connectors/:name/login', async (request) => ok({ connector: await connectors.startLogin(param(request, 'name')) }, 202)],
     [
       'POST',

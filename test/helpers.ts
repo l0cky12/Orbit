@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
+import type { Db } from '../src/db.js';
 import type { SessionView } from '../src/engine.js';
 import type { AgentEvent } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
@@ -24,6 +25,11 @@ export const onFileFinished = (cleanup: () => Promise<unknown>) => void cleanups
 afterAll(async () => {
   for (const cleanup of cleanups) await cleanup();
 });
+
+export function closeLater(db: Db): Db {
+  onFileFinished(async () => void db.close());
+  return db;
+}
 
 export type Home = { path: string; workspace: string; file(name: string): string; read(name: string): string | null };
 
@@ -175,8 +181,8 @@ export const mcpProcesses = (home: Home) => processesWhere((read) => read('envir
 let naps = 0;
 export const uniqueNap = () => `300.${process.pid}${String(naps++).padStart(4, '0')}`;
 
-export async function startInProcess(home: Home, provider: Provider = new FakeProvider(), presets?: Preset[]) {
-  const daemon = await startDaemon(home.path, { provider, ...(presets && { presets }) });
+export async function startInProcess(home: Home, provider: Provider = new FakeProvider(), presets?: Preset[], cliFolders?: string[]) {
+  const daemon = await startDaemon(home.path, { provider, ...(presets && { presets }), ...(cliFolders && { cliFolders }) });
   onFileFinished(() => daemon.stop().catch(() => {}));
   return { daemon, api: new ApiClient(daemon.url, daemon.token) };
 }

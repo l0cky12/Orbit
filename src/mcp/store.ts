@@ -25,6 +25,7 @@ const StdioServer = z.strictObject({
 export type StdioServer = z.infer<typeof StdioServer>;
 
 const NoAuth = z.strictObject({ type: z.literal('none') });
+const GhAuth = z.strictObject({ type: z.literal('cli'), program: z.literal('gh') });
 const TokenAuth = z.strictObject({ type: z.literal('token'), header: HeaderName.default('Authorization'), token: SecretText });
 
 const Client = z.looseObject({ client_id: z.string(), client_secret: z.string().optional() });
@@ -49,11 +50,21 @@ const ServerUrl = z.url({ protocol: /^https?$/ }).refine((text) => {
   return username === '' && password === '' && !/[?#]/.test(text);
 }, 'must not contain credentials, a query or a fragment');
 const HttpServer = z
-  .strictObject({ type: z.literal('http'), url: ServerUrl, auth: z.discriminatedUnion('type', [NoAuth, TokenAuth, OAuth]) })
+  .strictObject({ type: z.literal('http'), url: ServerUrl, auth: z.discriminatedUnion('type', [NoAuth, TokenAuth, GhAuth, OAuth]) })
   .refine(({ url, auth }) => auth.type === 'none' || isPrivateUrl(url), 'a server that needs a sign-in must use https');
 export type HttpServer = z.infer<typeof HttpServer>;
 
-const Server = z.union([StdioServer, HttpServer]);
+const ServiceServer = z
+  .strictObject({
+    type: z.literal('service'),
+    service: z.enum(['vercel', 'tailscale']),
+    url: ServerUrl,
+    auth: z.discriminatedUnion('type', [z.strictObject({ type: z.literal('token'), token: SecretText }), z.strictObject({ type: z.literal('cli') })]),
+  })
+  .refine(({ url }) => isPrivateUrl(url), 'a service must use https');
+export type ServiceServer = z.infer<typeof ServiceServer>;
+
+const Server = z.union([StdioServer, HttpServer, ServiceServer]);
 export type ConnectorServer = z.infer<typeof Server>;
 
 const Connector = z.strictObject({

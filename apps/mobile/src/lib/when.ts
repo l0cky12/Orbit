@@ -1,9 +1,11 @@
 import type { Schedule } from '../api/schema';
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const UNITS = [['day', 86_400], ['hour', 3_600], ['minute', 60], ['second', 1]] as const;
 
-const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+export const clockText = (hour: number, minute: number) => `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
 
 function daysText(field: string): string | null {
   if (field === '*') return 'Every day';
@@ -18,7 +20,7 @@ function cronText(expression: string): string {
   const [, minute, hour, field] = /^(\d{1,2}) (\d{1,2}) \* \* (\S+)$/.exec(expression) ?? [];
   const days = field ? daysText(field) : null;
   if (!minute || !hour || !days) return expression;
-  return `${days} at ${Number(hour) % 12 || 12}:${minute.padStart(2, '0')} ${Number(hour) < 12 ? 'AM' : 'PM'}`;
+  return `${days} at ${clockText(Number(hour), Number(minute))}`;
 }
 
 export function scheduleText(schedule: Schedule, zone = localZone()): string {

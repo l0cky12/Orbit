@@ -5,6 +5,7 @@ Find your problem in this list:
 - [Bots cannot run commands on Ubuntu](#bots-cannot-run-commands-on-ubuntu)
 - [A command cannot use the network](#a-command-cannot-use-the-network)
 - [Orbit does not connect to agentd](#orbit-does-not-connect-to-agentd)
+- [Restore the database from a backup](#restore-the-database-from-a-backup)
 - [Text looks soft on a scaled monitor](#text-looks-soft-on-a-scaled-monitor)
 - [The tray icon is missing](#the-tray-icon-is-missing)
 - [Quick Chat on Wayland](#quick-chat-on-wayland)
@@ -132,9 +133,39 @@ Open the settings with **Ctrl+,** and look at **General**, **About this build**,
 | "another daemon is already running with home" | Another `agentd` uses the same folder. Quit the other Orbit, or stop the service with `systemctl --user stop agentd`. |
 | "address already in use" | Another program, or the `agentd` of another user, has the port. Set another `port` in `~/.agentd/config.json`, for example `{"port": 7718}`. |
 | "no agentd of this user listens on port" | Orbit did not send its token, because no `agentd` of your user has that port. If `agentd` does not start again within a minute, [read its log](#read-the-log-of-agentd). |
+| "database is locked" | Another program has kept `~/.agentd/agentd.sqlite` locked for more than five seconds. Close programs that have the file open, such as a database browser or a backup tool. |
+| "could not upgrade the database" | The database is as it was before. The end of the message is the cause, for example a full disk. Correct it, and `agentd` tries again at its next start. |
+| "could not confirm the upgrade" | Saving the upgrade failed, so the database can be at the old or the new version. The end of the message is the cause. For a disk error, check the disk and its free space. Then start `agentd` again. If data is missing, [restore the backup](#restore-the-database-from-a-backup) that the message names. |
+| "but this agentd knows only version" | A newer `agentd` has used the database. Install that version or a later one. |
 | Another reason | [Read the log of agentd](#read-the-log-of-agentd). |
 
 Orbit tries again by itself. It waits longer after each failure, up to one minute.
+
+## Restore the database from a backup
+
+Before an upgrade changes the database, `agentd` writes a copy of it to `~/.agentd`, for example `agentd.sqlite.v0-20260131T093000000Z.bak`. The name contains the version of the database and the time in UTC.
+
+A restore removes everything that happened after the copy was made. The version of `agentd` that you have installed upgrades the restored database again. To stay on the old version, install the old `agentd` first.
+
+1. Stop `agentd`. If Orbit started it, choose **Quit Orbit** in the tray menu. If the service started it, run `systemctl --user stop agentd`.
+
+2. Move the current database and all its backups to a new folder, together with the `-wal` and `-shm` files. SQLite could otherwise mix the old files with the restored database.
+
+	```sh
+	replaced=$(mktemp -d ~/.agentd/replaced-XXXXXX) && mv ~/.agentd/agentd.sqlite* "$replaced"/
+	```
+
+	If this command shows an error, do not continue. The next step would overwrite the current database.
+
+3. In the same terminal, copy the backup to the name of the database. Use the name of your backup.
+
+	```sh
+	cp "$replaced"/agentd.sqlite.v0-20260131T093000000Z.bak ~/.agentd/agentd.sqlite
+	```
+
+4. Start `agentd` again.
+
+The new folder holds the replaced database and every backup. Delete it only when you need none of them. To try another backup, do all the steps again, and take the backup from the first folder.
 
 ## Text looks soft on a scaled monitor
 
