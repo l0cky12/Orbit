@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EncryptedFileKeychain, openKeychain, SecretServiceKeychain, secretToolRunner, type SecretToolResult, type SecretToolRunner } from '../src/keychain.js';
+import { EncryptedFileKeychain, openKeychain, SecretServiceKeychain, secretToolRunner, sharedKeychain, type SecretToolResult, type SecretToolRunner } from '../src/keychain.js';
 import { Secrets, SecretStore } from '../src/secrets.js';
 import { makeHome } from './helpers.js';
 
@@ -274,6 +274,33 @@ describe('openKeychain', () => {
     await (await openKeychain({ home: path, run })).set('A_KEY', VALUE);
     await expect(openKeychain({ home: path, run: fails('no bus') })).rejects.toThrow('the saved secrets are in the Secret Service, which is not available: no bus');
     expect(await (await openKeychain({ home: path, run })).get('A_KEY')).toBe(VALUE);
+  });
+});
+
+describe('sharedKeychain', () => {
+  it('finds the secrets of every user after a restart, when the keyring was unlocked between two of them', async () => {
+    const { path } = makeHome();
+    const unlocked = fakeSecretTool().run;
+    let run = fails('the keyring is locked');
+    const open = sharedKeychain({ home: path, run: (...call) => run(...call) });
+    const first = await open();
+    run = unlocked;
+    await (await open()).set('B_KEY', OTHER);
+    await first.set('A_KEY', VALUE);
+    const restarted = await openKeychain({ home: path, run });
+    expect(await restarted.get('A_KEY')).toBe(VALUE);
+    expect(await restarted.get('B_KEY')).toBe(OTHER);
+  });
+
+  it('opens again after it could not open', async () => {
+    const { path } = makeHome();
+    const { run: unlocked } = fakeSecretTool();
+    await (await openKeychain({ home: path, run: unlocked })).set('A_KEY', VALUE);
+    let run = fails('the keyring is locked');
+    const open = sharedKeychain({ home: path, run: (...call) => run(...call) });
+    await expect(open()).rejects.toThrow('the keyring is locked');
+    run = unlocked;
+    expect(await (await open()).get('A_KEY')).toBe(VALUE);
   });
 });
 

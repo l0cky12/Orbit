@@ -7,6 +7,7 @@ import { build } from "../../ui/build";
 import { useView, useWorld, view } from "../../ui/session";
 import { ACCENTS, LANGUAGES, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
+import { ByoCloudPage, StoredCloudTokens } from "../byo-boxes/ByoCloudPage";
 import { ConnectorsPage } from "../connectors/ConnectorsPage";
 import { Icon } from "../Icon";
 import { openBackup } from "./backup";
@@ -22,7 +23,7 @@ import { Skills } from "./skills";
 import { Updates } from "./updates";
 import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "voice" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "byo-cloud" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -170,7 +171,7 @@ function Roster() {
 
 const Vault = () => (
   <Section title="Stored keys">
-    <Fact label="Nothing stored" value="" note="agentd reads provider keys itself. This window never holds them." />
+    <StoredCloudTokens />
   </Section>
 );
 
@@ -188,6 +189,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "memory", label: "Memory", icon: "star", Content: Memory },
   { id: "skills", label: "Skills", icon: "page", Content: Skills },
   { id: "connectors", label: "Connectors", icon: "globe", Content: ConnectorsPage },
+  { id: "byo-cloud", label: "BYO Cloud", icon: "globe", Content: ByoCloudPage },
   { id: "permissions", label: "Permissions", icon: "shield", Content: Permissions },
   { id: "vault", label: "Vault", icon: "vault", Content: Vault },
 ];

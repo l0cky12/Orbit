@@ -82,6 +82,20 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
 | MCP tools ask first unless marked safe | `safeTools` | `npx vitest run test/approval-gate.test.ts -t "asks before calling an MCP tool the user has not marked as safe"` |
 
+### Boxes in your own cloud
+
+| Feature | Reached through | Check |
+|---|---|---|
+| See every box, its state and why a cloud cannot be reached | `GET /v1/byo-boxes` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "shows why the cloud cannot be reached, without the token"` |
+| Save, replace and remove the API token of a cloud | `PUT /v1/byo-boxes/:cloud/token`, `DELETE /v1/byo-boxes/:cloud/token` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "keeps the last known token when a new one is refused"` |
+| Create a box on Fly.io that sleeps when idle | `POST /v1/byo-boxes/:cloud/boxes` | `npx vitest run test/byo-boxes.test.ts -t "is asked for a Machine that sleeps when idle, wakes on a request and keeps its data on a volume"` |
+| Create a box on Hetzner that only the tailnet reaches | `POST /v1/byo-boxes/:cloud/boxes` | `npx vitest run test/byo-boxes.test.ts -t "is asked for a Debian 13 server that nobody can reach from the internet, and that sets itself up"` |
+| Create nothing when a cloud cannot download the image | `byoBoxImage` | `npx vitest run test/byo-boxes.test.ts -t "is not created when a cloud server cannot download the image"` |
+| Start and stop a box | `POST /v1/byo-boxes/:cloud/boxes/:box/start`, `POST /v1/byo-boxes/:cloud/boxes/:box/stop` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "can be started, stopped and destroyed twice"` |
+| Open the desktop of a box, and connect a phone | `POST /v1/byo-boxes/:cloud/boxes/:box/connect` | `npx vitest run test/byo-boxes.test.ts -t "gives a link with a ticket that the bridge of the box accepts, and an address and token for the phone"` |
+| Destroy a box and its files | `DELETE /v1/byo-boxes/:cloud/boxes/:box` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "is created, stopped, started and destroyed"` |
+| Cloud tokens stay private | `agentd` | `npx vitest run test/byo-boxes.test.ts -t "keeps every token out of answers, logs and readable files, from the first save to the end"` |
+
 ### Connectors
 
 | Feature | Reached through | Check |
@@ -243,7 +257,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 ## App
 
 In a browser the app shows simulated replies and does not talk to the daemon.
-Only the Connectors page does, and only when the address has the `agentd` option. The approved prototype is not listed, because the app replaced it.
+Only the Connectors and BYO Cloud pages do, and only when the address has the `agentd` option. The approved prototype is not listed, because the app replaced it.
 
 The Playwright suite in `e2e/` has one spec for each area of the app it checks in the browser.
 Run it with `npm run test:e2e:install && npm run test:e2e`.
@@ -379,6 +393,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See where a skill comes from, and why the list is empty | Settings, Skills | `node tools/visual/saving.mjs "Settings shows where a skill comes from" "Settings says when skills load, cannot be read or are missing"` |
 | Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |
 | Health badges, Check now, Reconnect and recent tool errors | Settings, Connectors | `npx vitest run test/connector-health.test.ts` |
+| Run Orbit in your own Fly.io or Hetzner account, with its state and cost | Settings, BYO Cloud | `npm run verify:live -- byo-boxes` |
+| See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |
 | Connect an app | Ctrl Shift M | `node tools/visual/saving.mjs "a connected app stays connected"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
 | Keyboard shortcuts | Ctrl /, ? | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |

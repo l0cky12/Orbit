@@ -1,0 +1,34 @@
+.byo-note { margin-bottom: 20px; padding: 0 15px; color: var(--text-soft); }
+.byo-trouble { color: var(--danger); overflow-wrap: anywhere; }
+[data-cloud] + [data-cloud] { margin-top: 20px; }
+[data-cloud] .pill { height: 30px; padding: 0 13px; font-size: var(--label-size); }
+[data-cloud] .setting-card > .byo-trouble { padding: 0 15px 12px; }
+.byo-token { display: grid; gap: 10px; padding: 0 15px 14px; color: var(--text-soft); }
+.byo-token a, .dialog-byo form a { color: var(--text); text-decoration: underline; }
+.byo-box { padding-bottom: 12px; border-top: 1px solid var(--field-border); }
+.byo-cost { padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); }
+.byo-buttons { display: flex; gap: 8px; margin-top: 10px; padding: 0 15px; }
+.settings-page .setting-row > .byo-badge { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--text-soft); font-size: var(--label-size); white-space: nowrap; }
+.byo-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+.byo-badge[data-state="running"]::before { background: var(--accent); }
+.byo-badge:is([data-state="starting"], [data-state="stopping"])::before { background: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.byo-badge[data-state="unhealthy"] { color: var(--danger); }
+.byo-badge[data-state="unhealthy"]::before { background: var(--danger); }
+.dialog-byo .field + .field, .dialog-byo .field + p { margin-top: 12px; }
+.dialog-byo .field > select {
+  display: block;
+  width: 100%;
+  height: 37px;
+  padding: 0 10px;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+  background: var(--menu);
+  color: var(--text);
+}
+.byo-price { display: grid; gap: 4px; margin-top: 16px; }
+.byo-price p { color: var(--text-soft); font-size: var(--label-size); }
+.byo-connection { padding: 0 17px 17px; }
+.byo-connection section + section { margin-top: 20px; }
+.byo-connection h3 { padding: 0 15px 7px; color: var(--text-soft); font-size: var(--label-size); }
+.byo-connection a.pill { text-decoration: none; }
+.byo-connection code { overflow-wrap: anywhere; }
