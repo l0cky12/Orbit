@@ -11,21 +11,16 @@ export function useNoProvider(): boolean {
   const { overview } = useProviders();
   const choice = useChoice();
   const reachable = useIsReachable();
-  const none = overview !== null && lacksProvider(overview, choice);
-  const looksAgain = overview === null || none;
 
   useEffect(() => {
-    if (reachable) void providers.load();
-  }, [reachable]);
-
-  useEffect(() => {
-    if (!reachable || !looksAgain) return;
+    if (!reachable) return;
     const check = () => void providers.load();
+    check();
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
-  }, [reachable, looksAgain]);
+  }, [reachable]);
 
-  return none;
+  return overview !== null && lacksProvider(overview, choice);
 }
 
 function InterviewBar({ question }: { question: number }) {
