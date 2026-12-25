@@ -1557,6 +1557,93 @@ check("the picker fits a narrow window", async (t) => {
   equal(await t.evaluate(OUTSIDE), 0, "parts outside the window");
 }, { width: 380, height: 420 });
 
+const logRows = (t) => t.evaluate(`[...document.querySelectorAll(".log-entry")].map((el) => [el.dataset.entry, el.querySelector("small").innerText])`);
+const logStatus = (t) => t.evaluate(`document.querySelector('.log-summary [role="status"]').innerText`);
+const kindChip = (kind) => `[data-action="activity-kind"][data-filter="${kind}"]`;
+const outcomeChip = (outcome) => `[data-action="activity-outcome"][data-filter="${outcome}"]`;
+const pressedChips = (t) => t.evaluate(`[...document.querySelectorAll('.log-filters [aria-pressed="true"]')].map((el) => el.dataset.filter)`);
+const searchesLog = (t) => t.until(`document.activeElement.matches('[data-input="activity"]')`);
+
+check("the Activity log filters by kind and by approval outcome", async (t) => {
+  await t.select_bot("sprocket");
+  equal([await pressedChips(t), await logStatus(t), await has(t, outcomeChip("allowed"))], [["all"], "", false], "the log before a filter");
+  for (const kind of ["tool", "run", "approval"]) {
+    await t.click(kindChip(kind));
+    await pressed(t, kindChip(kind));
+    equal(await pressedChips(t), [kind], "the pressed chips");
+    equal([...new Set((await logRows(t)).map(([entry]) => entry))], [kind], `the entries under ${kind}`);
+  }
+  for (const [outcome, label] of [["waiting", "Waiting for your approval"], ["denied", "Denied"]]) {
+    await t.click(outcomeChip(outcome));
+    await pressed(t, outcomeChip(outcome));
+    equal([...new Set((await logRows(t)).map(String))], [`approval,${label}`], `approvals that are ${outcome}`);
+  }
+  await t.click(outcomeChip("allowed"));
+  await t.see('.log-summary [role="status"]', "Nothing matches these filters");
+  await t.click(outcomeChip("allowed"));
+  equal(await pressedChips(t), ["approval"], "the chips after a second press of an outcome");
+});
+
+check("the Activity log is searched and cleared, and a found entry opens its message", async (t) => {
+  await t.select_bot("pip");
+  const all = await logRows(t);
+  await t.click('[data-input="activity"]');
+  await t.type("NOTES");
+  await t.see('.log-summary [role="status"]', "Showing 2 entries");
+  await t.type(" zzz");
+  await t.see('.log-summary [role="status"]', "Nothing matches these filters");
+  equal(await logRows(t), [], "entries for a search without a match");
+  await t.act("activity-clear-search");
+  await searchesLog(t);
+  equal(await logRows(t), all, "entries after the search is cleared");
+
+  await t.evaluate(`document.querySelector(${js(kindChip("all"))}).focus()`);
+  await t.key("Tab");
+  await t.key("Enter");
+  await pressed(t, kindChip("approval"));
+  await t.click(outcomeChip("allowed"));
+  await t.see('.log-summary [role="status"]', "Showing 1 entry");
+  await t.click('[data-input="activity"]');
+  await t.type("notes");
+  await t.see('.log-summary [role="status"]', "Nothing matches these filters");
+  await t.act("activity-clear");
+  await searchesLog(t);
+  equal([await pressedChips(t), await logStatus(t), await logRows(t)], [["all"], "", all], "the log after Clear filters");
+
+  await t.select_bot("quill");
+  await t.click('[data-input="activity"]');
+  await t.type("3 reports");
+  await t.see('.log-summary [role="status"]', "Showing 1 entry");
+  await t.click(".log-entry");
+  await t.until(`document.activeElement.matches(".msg") && document.activeElement.innerText.includes("Read 3 reports")`);
+});
+
+check("the Activity log keeps the keyboard when the opened entry leaves the list", async (t) => {
+  await openRoutine(t);
+  await t.act("run-routine");
+  await untilOutcome(t, "waiting_approval");
+  await t.key("Escape");
+  await t.click(kindChip("approval"));
+  await t.click(outcomeChip("waiting"));
+  await t.see('.log-summary [role="status"]', "Showing 1 entry");
+  await t.click(".log-entry");
+  await t.until(`document.querySelector(".run")`);
+  await t.key("Escape");
+  await t.until(`document.activeElement.matches(".log-entry")`);
+  await t.click(".log-entry");
+  await t.click(`${OPEN_DIALOG} [data-action="approval-allow"]`);
+  await untilOutcome(t, "completed");
+  await t.key("Escape");
+  await searchesLog(t);
+  equal(await logStatus(t), "Nothing matches these filters", "the log after the approval");
+});
+
+check("the Activity log of a Bot that did nothing says so and has no filters", async (t) => {
+  await t.select_bot("juno");
+  await t.see(".log-none", "No activity yet");
+  equal([await has(t, '[data-input="activity"]'), await has(t, ".log-filters")], [false, false], "a search field and filters");
+});
+
 /** Answers the page like the Rust side of the desktop app, and keeps the messages it was asked to send. */
 function standInShell() {
   const callbacks = new Map();
@@ -1571,6 +1658,7 @@ function standInShell() {
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
   };
+  globalThis.shellCallbacks = callbacks;
   globalThis.sent = [];
   globalThis.isTauri = true;
   globalThis.__TAURI_INTERNALS__ = {
@@ -1587,13 +1675,14 @@ function heldSkills() {
   globalThis.__TAURI_INTERNALS__.invoke = (command, args) =>
     command === "list_skills" ? new Promise((resolve, reject) => globalThis.skillLists.push({ resolve, reject })) : invoke(command, args);
 }
-async function openHeldSkills(t) {
-  await beforeLoad(t, `(${standInShell})(); (${heldSkills})();`);
+async function openDesktop(t, ...parts) {
+  await beforeLoad(t, [standInShell, ...parts].map((part) => `(${part})();`).join(" "));
   await t.open(t.url);
   await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
   await t.key("Escape");
   await t.gone("dialog[open]");
 }
+const openHeldSkills = (t) => openDesktop(t, heldSkills);
 async function answerSkills(t, how, value) {
   await t.until("skillLists.length > 0");
   await t.evaluate(`skillLists.splice(0).forEach((list) => list.${how}(${js(value)}))`);
@@ -1643,6 +1732,107 @@ check("the skill picker says when skills load, cannot be read or are missing", a
     const row = document.querySelector('[data-skill="skill-39"]').getBoundingClientRect();
     return row.bottom <= document.querySelector(".skill-options").getBoundingClientRect().bottom;
   })()`), true, "the marked row in view");
+});
+
+function agentdSwitch() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  let changed;
+  let agentd = { state: "connected", url: "http://127.0.0.1" };
+  globalThis.setAgentd = (next) => {
+    agentd = next;
+    shellCallbacks.get(changed)({ event: "desktop-changed", id: 1, payload: null });
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "plugin:event|listen" && args.event === "desktop-changed") changed = args.handler;
+    const answer = await invoke(command, args);
+    return command === "desktop_status" ? { ...answer, agentd } : answer;
+  };
+}
+
+function pipChat() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command !== "follow" || args.botId !== "pip") return invoke(command, args);
+    const send = shellCallbacks.get(args.updates.id);
+    send({ index: 0, message: { kind: "opening", lastSeq: 1 } });
+    send({ index: 1, message: { kind: "events", events: [{ seq: 1, at: "2026-11-01T09:00:00.000Z", kind: "turn_started", turnId: "chat-1", text: "Hello Pip" }] } });
+    return null;
+  };
+}
+
+function longHistory() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const at = (day) => new Date(Date.UTC(2026, 10, day, 9)).toISOString();
+  const day = (sessionId) => Number(sessionId.slice(4));
+  globalThis.runReads = [];
+  globalThis.answerRuns = () => runReads.filter((read) => !read.done).forEach((read) => {
+    read.done = true;
+    const asked = [
+      { seq: 1, at: at(1), kind: "turn_started", turnId: "turn-1", text: "Tidy the inbox" },
+      { seq: 2, at: at(1), kind: "tool_call", callId: "call-1", tool: "write_file", input: { path: "inbox.md" }, access: "needs_approval" },
+      { seq: 3, at: at(1), kind: "waiting_approval", callId: "call-1", reason: "Changes a file" },
+      { seq: 4, at: at(1), kind: "approval_decided", callId: "call-1", decision: "approve" },
+      { seq: 5, at: at(1), kind: "tool_result", callId: "call-1", status: "ok", output: "" },
+    ];
+    const events = day(read.sessionId) === 1 ? asked : [];
+    read.send({ index: 0, message: { kind: "opening", lastSeq: events.length } });
+    if (events.length) read.send({ index: 1, message: { kind: "events", events } });
+  });
+  const answers = {
+    follow_routines: ({ updates }) => shellCallbacks.get(updates.id)({ index: 0, message: {
+      routines: [{ id: "tidy", botId: "pip", title: "Tidy the inbox", prompt: "Tidy the inbox", schedule: { kind: "interval", everySeconds: 86400 }, paused: false }],
+      runs: Array.from({ length: 14 }, (_, i) => 14 - i).map((n) => ({ id: `turn-${n}`, routineId: "tidy", sessionId: `run-${n}`, startedAt: at(n), outcome: "completed" })),
+    } }),
+    follow_run: ({ sessionId, updates }) => void runReads.push({ sessionId, send: shellCallbacks.get(updates.id) }),
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) : invoke(command, args));
+}
+
+check("a filter on the desktop reads older runs before it says that nothing matches", async (t) => {
+  await openDesktop(t, longHistory);
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  await t.until("runReads.length === 6");
+  await t.evaluate("answerRuns()");
+  await t.until("runReads.length === 8");
+  await t.evaluate("answerRuns()");
+  await t.click(kindChip("run"));
+  await t.see('.log-summary [role="status"]', "Showing 6 entries");
+  await t.act("activity-more");
+  await t.see('.log-summary [role="status"]', "Showing 12 entries");
+  await t.click('[data-input="activity"]');
+  await t.type("tidy");
+  await t.see('.log-summary [role="status"]', "Showing 6 entries");
+  await t.act("activity-more");
+  await t.see('.log-summary [role="status"]', "Showing 12 entries");
+  await t.act("activity-clear");
+  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  equal(await t.evaluate("runReads.length"), 8, "runs read for the newest entries");
+  await t.click(kindChip("approval"));
+  await t.click(outcomeChip("allowed"));
+  equal([await logStatus(t), await t.evaluate("runReads.length")], ["Looking through activity", 14], "the log while runs are read");
+  await t.evaluate("answerRuns()");
+  await t.see('.log-summary [role="status"]', "Showing 1 entry");
+  equal(await logRows(t), [["approval", "Allowed"]], "the approval in the oldest run");
+  await t.click(outcomeChip("denied"));
+  await t.see('.log-summary [role="status"]', "Nothing matches these filters");
+});
+
+check("the Activity log says when it cannot read activity", async (t) => {
+  const away = { state: "unavailable", reason: "agentd stopped." };
+  await openDesktop(t, agentdSwitch, longHistory, pipChat);
+  await t.see(".log-none", "No activity yet");
+  await t.evaluate(`setAgentd(${js(away)})`);
+  await t.see(".log-none", "Orbit is not connected");
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  await t.click(kindChip("approval"));
+  await t.see('.log-summary [role="status"]', "Orbit is not connected, so some activity is missing");
+  await t.click(kindChip("run"));
+  await t.see('.log-summary [role="status"]', "Showing 6 entries");
+  await t.click(kindChip("approval"));
+  await t.evaluate(`setAgentd({ state: "connected", url: "http://127.0.0.1" })`);
+  await t.see('.log-summary [role="status"]', "Looking through activity");
 });
 
 check("the picker fits every Quick Chat window and its choice goes with the message", async (t) => {

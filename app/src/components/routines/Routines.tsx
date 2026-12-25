@@ -150,9 +150,10 @@ function Routines({ botId, first, runId }: { botId: string; first: string | unde
   );
 }
 
-export const openRoutines = (botId: string, routineId?: string, runId?: string) =>
+export const openRoutines = (botId: string, routineId?: string, runId?: string, onClose = () => {}) =>
   openDialog({
     className: "dialog-wide dialog-settings dialog-routines",
     label: "Routines",
     body: <Routines botId={botId} first={routineId} runId={runId} />,
+    onClose,
   });
