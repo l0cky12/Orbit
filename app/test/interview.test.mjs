@@ -21,8 +21,11 @@ function computer() {
   };
 }
 
-async function launch({ storage, memory }, { isNew = false, onTrouble = () => {}, onSaving = () => {}, onRefused = () => {}, written = async () => {}, ...changed } = {}) {
-  const interview = createInterview({ storage: () => storage, written, memory: { ...memory, ...changed }, onSaid() {}, onSaving, onRefused, onTrouble });
+const open = ({ storage, memory }, { onTrouble = () => {}, onSaving = () => {}, onRefused = () => {}, written = async () => true, ...changed } = {}) =>
+  createInterview({ storage: () => storage, written, memory: { ...memory, ...changed }, onSaid() {}, onSaving, onRefused, onTrouble });
+
+async function launch(disk, { isNew = false, ...options } = {}) {
+  const interview = open(disk, options);
   if (isNew) interview.start();
   await interview.resume();
   return interview;
@@ -160,7 +163,10 @@ test("an answer reaches the memory only after the disk knows that it is on its w
   const disk = { ...computer(), memory: window.memory };
   let flush;
   const flushed = new Promise((resolve) => {
-    flush = () => resolve(disk.storage.setItem("interview", window.storage.getItem("interview")));
+    flush = () => {
+      disk.storage.setItem("interview", window.storage.getItem("interview"));
+      resolve(true);
+    };
   });
   const interview = await launch(window, { isNew: true, written: () => flushed });
   void interview.answer(ANSWERS[0]);
@@ -173,6 +179,22 @@ test("an answer reaches the memory only after the disk knows that it is on its w
   assert.deepEqual(await factsIn(window), [["user_profile", "Name", ANSWERS[0]]]);
   const reopened = await launch(disk);
   assert.equal(reopened.get().question, 1);
+  assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
+});
+
+test("an answer that the disk refuses is given back and does not reach the memory", async () => {
+  const disk = computer();
+  const refused = [];
+  let works = false;
+  const interview = await launch(disk, { isNew: true, written: async () => works, onRefused: (answer, error) => refused.push([answer, error.message]) });
+  await interview.answer(ANSWERS[0]);
+  assert.deepEqual(refused, [[ANSWERS[0], "Orbit could not save your answer on this computer"]]);
+  assert.equal(interview.get().question, 0);
+  assert.equal(lastLine(interview), QUESTIONS[0].ask);
+  assert.deepEqual(await factsIn(disk), []);
+  works = true;
+  await interview.answer(ANSWERS[0]);
+  assert.equal(interview.get().question, 1);
   assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
 });
 
@@ -227,7 +249,7 @@ test("an interview that is gone on with twice at once sends the waiting answer o
   void (await launch(disk, { isNew: true, addMemory: slowMemory(disk).addMemory })).answer(ANSWERS[0]);
   const sent = [];
   const memory = { ...disk.memory, addMemory: (fact) => (sent.push(fact.text), disk.memory.addMemory(fact)) };
-  const interview = createInterview({ storage: () => disk.storage, written: async () => {}, memory, onSaid() {}, onSaving() {}, onRefused() {}, onTrouble() {} });
+  const interview = open({ ...disk, memory });
   await Promise.all([interview.resume(), interview.resume()]);
   assert.deepEqual(sent, [ANSWERS[0]]);
   assert.equal(interview.get().question, 1);
@@ -243,6 +265,38 @@ test("an interview that ended for a real message does not come back, even with a
   assert.equal(interview.get().question, null);
   assert.equal((await factsIn(disk)).length, 1);
   assert.deepEqual((await launch(disk)).get().items, []);
+});
+
+test("an answer on its way when the interview ends is saved by the next launch, which asks nothing", async () => {
+  const disk = computer();
+  const interview = await launch(disk, { isNew: true, addMemory: () => new Promise(() => {}) });
+  void interview.answer(ANSWERS[0]);
+  interview.end();
+
+  const reopened = open(disk);
+  reopened.end();
+  await reopened.resume();
+  assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
+  assert.deepEqual([reopened.get().question, reopened.get().items, reopened.get().saving], [null, [], false]);
+  assert.equal(disk.written().includes(ANSWERS[0]), false);
+  assert.deepEqual((await launch(disk)).get().items, []);
+});
+
+test("an answer that is refused after the interview ended is given back, and its question does not return", async () => {
+  const disk = computer();
+  const refused = [];
+  let refuse;
+  const addMemory = () => new Promise((_save, fail) => {
+    refuse = () => fail(new Error("agentd is not running"));
+  });
+  const interview = await launch(disk, { isNew: true, addMemory, onRefused: (answer) => refused.push(answer) });
+  void interview.answer(ANSWERS[0]);
+  await new Promise(setImmediate);
+  interview.end();
+  refuse();
+  await new Promise(setImmediate);
+  assert.deepEqual([refused, interview.get().question, interview.get().saving], [[ANSWERS[0]], null, false]);
+  assert.equal((await launch(disk)).get().question, null);
 });
 
 test("ending an interview that never began leaves no trace", async () => {
@@ -264,13 +318,13 @@ const openMemories = (storage) =>
 
 test("the browser keeps its memory after a reload", async () => {
   const { storage } = computer();
-  const open = () => openMemories(storage);
-  const first = open();
+  const reload = () => openMemories(storage);
+  const first = reload();
   await first.addMemory({ text: "Ada", category: "user_profile" });
   await first.addMemory({ text: "Early", category: "behavior", subject: "Hours" });
   await first.deleteMemory(1);
-  await open().addMemory({ text: "Late", category: "behavior" });
-  assert.deepEqual((await open().listMemories("")).map(({ id, text, subject }) => [id, text, subject]), [[3, "Late", null], [2, "Early", "Hours"]]);
+  await reload().addMemory({ text: "Late", category: "behavior" });
+  assert.deepEqual((await reload().listMemories("")).map(({ id, text, subject }) => [id, text, subject]), [[3, "Late", null], [2, "Early", "Hours"]]);
 });
 
 test("two tabs keep the facts of each other", async () => {
