@@ -60,6 +60,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Grok and OpenCode as model services, through their installed programs
 - Lists of the models that each API key can use, read from the service
 - `agentctl doctor`, `agentctl status`, and `agentctl logs`, to check the setup and read the daemon log without secrets, and `agentctl completion` for bash, zsh, and fish
+- `agentctl backup` and `agentctl restore`, which save the database and the skills in one file without secrets, check a backup with `--dry-run`, and restore it while `agentd` is stopped
 
 #### iPhone app
 
