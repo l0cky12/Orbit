@@ -4,7 +4,7 @@ import type { VoiceConfig } from "../../core/voice/config";
 import { fit, gigabytes, recommend, type Hardware } from "../../core/voice/recommend";
 import { useStore } from "../../lib/store";
 import { shell, troubleOf } from "../../native/bridge";
-import { cancelDownload, changeVoice, downloadAndChoose, downloads } from "../../ui/voice";
+import { cancelDownload, changeVoice, downloadAndChoose, downloads, useExisting } from "../../ui/voice";
 import { Icon } from "../Icon";
 import { Field, textIn } from "./form";
 import { Chip } from "./provider-row";
@@ -21,7 +21,7 @@ const FILTERS = {
 type Filter = keyof typeof FILTERS;
 const FILTER_CHOICES: readonly Choice<Filter>[] = (Object.keys(FILTERS) as Filter[]).map((value) => ({ value, label: FILTERS[value].label }));
 
-const UNKNOWN: Hardware = { os: "", arch: "", cpu: "", cores: 0, memory: 0 };
+const UNKNOWN: Hardware = { cpu: "", cores: 0, memory: 0 };
 
 const describe = ({ cpu, cores, memory }: Hardware) =>
   [cpu || "Unknown processor", cores && `${cores} cores`, memory && `${gigabytes(memory)} GB of memory`].filter(Boolean).join(", ");
@@ -89,7 +89,7 @@ function ModelRow({ model, hardware, isRecommended, isInstalled, isChosen }: Mod
   );
 }
 
-function UseExisting() {
+function ExistingModel() {
   const [trouble, setTrouble] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const downloading = useStore(downloads, ({ running }) => running !== null);
@@ -97,9 +97,7 @@ function UseExisting() {
     setBusy(true);
     setTrouble(null);
     try {
-      const adopted = await shell.adoptModel(path);
-      if ("model" in adopted) await downloadAndChoose(adopted.model);
-      else changeVoice({ model: "file", modelPath: adopted.file });
+      await useExisting(path);
     } catch (error) {
       setTrouble(troubleOf(error));
     }
@@ -137,7 +135,7 @@ const TextSetting = ({ voice, label, name, placeholder }: TextSettingProps) => (
 
 const OwnModel = ({ voice }: { voice: VoiceConfig }) => (
   <Section title="Your own model">
-    <UseExisting />
+    <ExistingModel />
     {voice.modelPath && (
       <Row label="Your whisper.cpp file" note={voice.modelPath}>
         <UseButton id="file" name="your whisper.cpp file" isActive={voice.model === "file"} onUse={() => changeVoice({ model: "file" })} />
@@ -164,12 +162,13 @@ export function Models({ voice, installed }: { voice: VoiceConfig; installed: re
   const computer = useAnswer(shell.detectHardware);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const downloading = useStore(downloads, ({ running }) => running?.id);
   const hardware = computer.value ?? UNKNOWN;
   const recommended = computer.value ? recommend(computer.value, navigator.language) : undefined;
   const words = query.toLowerCase().split(/\s+/);
   const shown = MODELS.filter((model) => {
     const text = `${model.name} ${model.family} ${model.languages}`.toLowerCase();
-    return FILTERS[filter].keeps(model, installed) && words.every((word) => text.includes(word));
+    return model.id === downloading || (FILTERS[filter].keeps(model, installed) && words.every((word) => text.includes(word)));
   }).toSorted((a, b) => Number(b === recommended) - Number(a === recommended));
   return (
     <>

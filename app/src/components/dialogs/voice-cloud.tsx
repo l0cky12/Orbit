@@ -27,7 +27,7 @@ export function CloudKey({ provider, onChange }: { provider: CloudProvider; onCh
       {found && <Fact label="Model" value={found.model} />}
       {found?.key && (
         <KeyForm
-          brand={{ id: provider, name }} status={found.key} problem={null} hint="Dictate works once the key is saved."
+          brand={{ id: provider, name }} status={found.key} problem={null} hint={`Dictate uses ${name} once a key is saved.`}
           onSave={(key) => change(shell.saveSpeechKey(provider, key))} onDelete={() => change(shell.deleteSpeechKey(provider))}
         />
       )}

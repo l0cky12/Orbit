@@ -1,6 +1,7 @@
 import { list, object, oneOf, text, type Parse } from "../../lib/parse";
 import { modelOf } from "./catalog";
 import type { Microphone } from "./microphones";
+import { upgradeVoice } from "./upgrade";
 
 export const CLOUD_PROVIDERS = ["deepgram", "elevenlabs", "openai", "xai"] as const;
 export type CloudProvider = (typeof CLOUD_PROVIDERS)[number];
@@ -27,7 +28,8 @@ export interface VoiceConfig {
 }
 
 export const firstVoice: VoiceConfig = {
-  engine: "local", model: "", modelPath: "", whisperPath: "", serverUrl: "", serverModel: "", language: "en", microphones: [],
+  engine: "local", model: "", modelPath: "", whisperPath: "", serverUrl: "", serverModel: "", microphones: [],
+  language: LANGUAGES.find((language) => language === navigator.language.split("-")[0]) ?? "en",
 };
 
 /** An engine or a model that Orbit no longer has must not make the saved settings unreadable. */
@@ -39,10 +41,11 @@ const knownModel: Parse<string> = (input, path) => {
 
 const savedMicrophones = list(object<Microphone>({ id: text, name: text }, {}));
 
-export const parseVoice: Parse<VoiceConfig> = object<VoiceConfig>({
+const savedVoice = object<VoiceConfig>({
   engine: knownEngine, model: knownModel, modelPath: text, whisperPath: text, serverUrl: text, serverModel: text, language: oneOf(LANGUAGES),
   microphones: (input = [], path) => savedMicrophones(input, path),
 }, {});
+export const parseVoice: Parse<VoiceConfig> = (input, path) => savedVoice(upgradeVoice(input), path);
 
 /** The engine as src-tauri/src/voice.rs reads it. */
 export type SpeechEngine =

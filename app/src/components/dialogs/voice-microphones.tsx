@@ -55,7 +55,7 @@ export function Microphones({ saved }: { saved: readonly Microphone[] }) {
   const move = (from: number, by: 1 | -1) => changeVoice({ microphones: moveMicrophone(ranked, from, by) });
   return (
     <Section title="Microphones">
-      <Row label="Priority" note="Dictate records with the first one that is connected">
+      <Row label="Priority" note={trouble ? "The system chooses the microphone for now" : "Dictate records with the first one that is connected, or with the next one if it does not open"}>
         <button className="round" data-action="refresh-microphones" aria-label="Look for microphones again" title="Look for microphones again" onClick={askAgain}>
           <Icon name="refresh" size={16} />
         </button>

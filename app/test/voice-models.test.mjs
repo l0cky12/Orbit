@@ -13,7 +13,8 @@ const { fit, recommend } = await load("/src/core/voice/recommend.ts");
 const { moveMicrophone, rankMicrophones } = await load("/src/core/voice/microphones.ts");
 const { firstVoice, speechEngine } = await load("/src/core/voice/config.ts");
 const { firstView, parseView } = await load("/src/ui/state.ts");
-const { cancelDownload, changeVoice, downloadAndChoose, downloads, voiceOf } = await load("/src/ui/voice.ts");
+const { dictate } = await load("/src/native/dictation.ts");
+const { cancelDownload, changeVoice, downloadAndChoose, downloads, useExisting, voiceOf } = await load("/src/ui/voice.ts");
 
 const shell = JSON.parse(readFileSync(new URL("./voice-shell.json", import.meta.url), "utf8"));
 const reopened = (voice) => parseView(JSON.parse(JSON.stringify({ ...firstView, prefs: { ...firstView.prefs, voice } }))).prefs.voice;
@@ -24,11 +25,23 @@ test("voice settings survive a restart", () => {
   assert.equal(reopened(undefined), undefined);
 });
 
-test("settings from before this page open as Local, and keep only a model that Orbit still has", () => {
-  const { microphones: _, ...old } = { ...firstVoice, engine: "builtin", sherpaPath: "/opt/sherpa", modelPath: "/models/mine.bin" };
-  assert.deepEqual(reopened({ ...old, model: "voxtral-small" }), { ...firstVoice, modelPath: "/models/mine.bin" });
-  assert.equal(reopened({ ...old, engine: "local", model: "turbo" }).model, "turbo");
-  assert.equal(reopened({ ...old, engine: "local", model: "file" }).model, "file");
+test("settings from before this page open as Local, and go on with the model that the user had set up", () => {
+  const { microphones: _, ...kept } = { ...firstVoice, language: "de", modelPath: "/models/mine.bin", whisperPath: "/opt/whisper-cli" };
+  const old = { ...kept, engine: "local", sherpaPath: "/opt/sherpa" };
+  const expected = { ...kept, engine: "local", microphones: [] };
+  const opens = (model, changes) => assert.deepEqual(reopened({ ...old, model }), { ...expected, ...changes }, model);
+  assert.deepEqual(reopened({ ...old, engine: "builtin", model: "base" }), { ...expected, model: "" }, "Local was never chosen");
+  opens("base", { model: "file", modelPath: "ggml-base.bin" });
+  opens("large-q5", { model: "file", modelPath: "ggml-large-v3-q5_0.bin" });
+  opens("voxtral-mini", { model: "server", serverUrl: "http://127.0.0.1:8000/v1/audio/transcriptions", serverModel: "mistralai/Voxtral-Mini-3B-2507" });
+  opens("parakeet-v3", { model: "parakeet-v3" });
+  opens("file", { model: "file" });
+  opens("turbo-coreml", { model: "" });
+});
+
+test("an engine or a model that Orbit no longer has does not lose the other settings", () => {
+  assert.deepEqual(reopened({ ...firstVoice, engine: "gone", model: "gone", serverModel: "mine" }), { ...firstVoice, serverModel: "mine" });
+  assert.equal(reopened({ ...firstVoice, model: "base" }).model, "base", "the new model with an old name");
 });
 
 test("the shell gets each kind of engine in the form that its own tests read", () => {
@@ -110,6 +123,36 @@ test("a finished download does not replace a model that was chosen in the meanti
   asked[0].resolve();
   await done;
   assert.equal(voiceOf().model, "base");
+});
+
+test("a folder or a file from elsewhere is used, unless another model was chosen in the meantime", async () => {
+  const adopt = async (answer, meanwhile) => {
+    asked = [];
+    const done = useExisting("/models/elsewhere");
+    if (meanwhile) changeVoice({ model: meanwhile });
+    asked[0].resolve(answer);
+    await settled();
+    asked[1]?.resolve();
+    await done;
+    return [asked.map(({ command }) => command), voiceOf().model, voiceOf().modelPath];
+  };
+  assert.deepEqual(await adopt({ model: "moonshine-base" }), [["adopt_model", "download_model"], "moonshine-base", ""]);
+  assert.deepEqual(await adopt({ file: "/models/a.bin" }), [["adopt_model"], "file", "/models/a.bin"]);
+  assert.deepEqual(await adopt({ model: "moonshine-base" }, "server"), [["adopt_model", "download_model"], "server", "/models/a.bin"]);
+  assert.deepEqual(await adopt({ file: "/models/b.bin" }, "base"), [["adopt_model"], "base", "/models/b.bin"]);
+});
+
+test("a recording ends when the engine changes, because it would still go to the engine it started with", async () => {
+  const heard = [];
+  changeVoice({ engine: "deepgram" });
+  dictate(speechEngine(voiceOf()), [], { onPhase: (phase) => heard.push(phase), onText: (text) => heard.push(text), onTrouble: (why) => heard.push(why) });
+  asked[0].resolve();
+  await settled();
+  changeVoice({ language: "de" });
+  assert.deepEqual(heard, ["opening", "listening"], "another setting leaves it alone");
+  changeVoice({ engine: "local" });
+  await settled();
+  assert.deepEqual([heard, asked.map(({ command }) => command)], [["opening", "listening", null], ["start_dictation", "cancel_dictation"]]);
 });
 
 test("a failed download says why, a cancelled one says nothing, and neither changes the model", async () => {

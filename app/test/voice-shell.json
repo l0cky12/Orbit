@@ -26,8 +26,6 @@
     }
   },
   "hardware": {
-    "os": "linux",
-    "arch": "x86_64",
     "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
     "cores": 2,
     "memory": 128000

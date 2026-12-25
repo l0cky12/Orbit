@@ -130,7 +130,6 @@ const SPOKEN = "Could you put together a short plan for the launch week?";
 const NO_VOICE = "Voice is not available in the desktop app yet";
 let dictation: Dictation | null = null;
 
-/** Every dictated text arrives here, whichever engine wrote it. */
 function writeSpoken(botId: string, spoken: string) {
   const draft = view.get().drafts[botId] ?? "";
   const gap = !draft || /\s$/.test(draft) ? "" : " ";

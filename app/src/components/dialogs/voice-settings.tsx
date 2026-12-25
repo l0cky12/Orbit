@@ -34,15 +34,18 @@ function DesktopVoice({ voice }: { voice: VoiceConfig }) {
   const downloading = useStore(downloads, ({ running }) => running?.id);
   useEffect(askAgain, [askAgain, downloading]);
   const isReady = status?.engine.state === "ready";
+  const ready = voice.engine === "local"
+    ? { name: "Ready", note: "The microphone button in the chat uses it" }
+    : { name: "Key saved", note: "The microphone button in the chat uses it. The first dictation shows whether the key works." };
   const name = cloudNameOf(voice) ?? modelOf(voice.model)?.name ?? OWN_NAMES[voice.model];
   const missing = name ? status?.engine.detail : "Press Use on a model below";
   return (
     <>
       <Section>
         <EnginePick voice={voice} />
-        <Row label={name ?? "No model chosen"} note={trouble ?? (isReady ? "The microphone button in the chat uses it" : missing)}>
+        <Row label={name ?? "No model chosen"} note={trouble ?? (isReady ? ready.note : missing)}>
           <span className="fact" data-check="voice" data-state={isChecking ? undefined : isReady ? "ready" : "missing"}>
-            {isChecking ? "Checking" : isReady ? "Ready" : "Not ready"}
+            {isChecking ? "Checking" : isReady ? ready.name : "Not ready"}
           </span>
         </Row>
         {voice.engine === "local" && voice.model === "canary-180m" && (

@@ -3613,7 +3613,7 @@ function localVoice() {
   const provider = (id, model, name) => ({ id, model, key: key(name, false) });
   const voice = {
     installed: [], spoken: "Hello from my microphone", refused: null, held: false, checking: false, crash: null, lost: null,
-    hardware: { os: "linux", arch: "x86_64", cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000 },
+    hardware: { cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000 },
     microphones: [{ id: "laptop", name: "Built-in Audio" }],
     providers: [
       provider("deepgram", "nova-3", "DEEPGRAM_API_KEY"), provider("elevenlabs", "scribe_v2", "ELEVENLABS_API_KEY"),
@@ -3743,6 +3743,9 @@ check("Use downloads a model with its progress, then Dictate uses it, also after
   await t.until(`document.querySelector('[role="progressbar"][aria-label="Download"]')?.ariaValueNow === "42"`);
   equal(await t.evaluate(`document.querySelector('${useModel("base")}').disabled`), true, "a second download");
   await shoot(t, "voice-downloading");
+  await pickVoice(t, "voice-filter", "Downloaded");
+  await t.until(`!document.querySelector('${useModel("base")}')`);
+  await t.see(OPEN_DIALOG, "42%");
   await closeSettings(t);
   await openVoice(t);
   await t.see(OPEN_DIALOG, "42%");
@@ -3759,7 +3762,11 @@ check("Use downloads a model with its progress, then Dictate uses it, also after
   await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.voice?.model === "parakeet-v3"`);
   await t.open(installed);
   await openVoice(t);
-  await t.until(`voiceCalls.some(([command, args]) => command === "voice_status" && args.engine.id === "parakeet-v3")`);
+  await t.see(OPEN_DIALOG, "Parakeet v3");
+  await voiceIs(t, "Not ready");
+  await t.evaluate(`voice.installed = ["parakeet-v3"]; window.dispatchEvent(new Event("focus"))`);
+  await usesModel(t, "parakeet-v3");
+  await voiceIs(t, "Ready");
 });
 check("a download can be cancelled, and one that fails says why", async (t) => {
   await desktopVoice(t);
@@ -3849,13 +3856,21 @@ check("a cloud provider needs its key, and Dictate then sends the recording ther
   await t.type("dg-example");
   await t.key("Enter");
   await seesToast(t, "Saved the Deepgram key");
-  await voiceIs(t, "Ready");
+  await voiceIs(t, "Key saved");
   equal(await t.evaluate(`JSON.stringify(localStorage).includes("dg-example")`), false, "the key in the page's storage");
   await shoot(t, "voice-cloud-ready");
   await closeSettings(t);
   await t.act("dictate");
   await hearsVoice(t, "for Deepgram");
   equal(await t.evaluate(`voiceCalls.findLast(([command]) => command === "start_dictation")[1].engine`), { runtime: "cloud", provider: "deepgram" }, "the engine");
+  await t.act("dictate-done");
+  await t.until(`${DRAFT} === "Hello from my microphone"`);
+  await t.act("dictate");
+  await hearsVoice(t, "for Deepgram");
+  await openVoice(t);
+  await pickVoice(t, "voiceEngine", "Local");
+  await t.until(`voiceCalls.some(([command]) => command === "cancel_dictation")`);
+  await t.gone(".composer-note");
 });
 check("the microphones keep their order, also one that is not connected", async (t) => {
   await desktopVoice(t);
@@ -3877,6 +3892,7 @@ check("the microphones keep their order, also one that is not connected", async 
   await t.evaluate(`voice.lost = "PipeWire does not answer"`);
   await t.act("refresh-microphones");
   await t.see(`${OPEN_DIALOG} [role="alert"]`, "PipeWire does not answer");
+  await t.see(OPEN_DIALOG, "The system chooses the microphone for now");
 });
 check("the microphone test plays the recording back, or says why it cannot record", async (t) => {
   await desktopVoice(t);

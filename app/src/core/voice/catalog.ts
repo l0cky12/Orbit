@@ -15,7 +15,6 @@ interface Facts {
   readonly languages: string;
   /** The languages it knows, when that is not nearly all of them. */
   readonly only?: readonly string[];
-  readonly licence: string;
 }
 
 type ModelId = keyof typeof downloads.models;
@@ -30,10 +29,10 @@ const EUROPEAN = {
   languages: "25 European languages",
   only: "bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split(" "),
 };
-const MOONSHINE = { family: "Moonshine", ...ENGLISH, speed: "Fast", licence: "MIT" } as const;
-const PARAKEET = { family: "NVIDIA Parakeet", speed: "Fast", accuracy: "High", memoryGb: 1.5, licence: "CC BY 4.0" } as const;
-const DISTIL = { family: "Distil-Whisper", ...ENGLISH, licence: "MIT" } as const;
-const WHISPER = { family: "OpenAI Whisper", languages: "99 languages", licence: "MIT" } as const;
+const MOONSHINE = { family: "Moonshine", ...ENGLISH, speed: "Fast" } as const;
+const PARAKEET = { family: "NVIDIA Parakeet", speed: "Fast", accuracy: "High", memoryGb: 1.5 } as const;
+const DISTIL = { family: "Distil-Whisper", ...ENGLISH } as const;
+const WHISPER = { family: "OpenAI Whisper", languages: "99 languages" } as const;
 
 /** Between models that are equally accurate and fast, the first one is recommended. */
 const FACTS: Readonly<Record<ModelId, Facts>> = {
@@ -41,7 +40,7 @@ const FACTS: Readonly<Record<ModelId, Facts>> = {
   "parakeet-v2": { name: "Parakeet v2", ...PARAKEET, ...ENGLISH },
   "canary-180m": {
     name: "Canary 180M Flash", family: "NVIDIA Canary", speed: "Fast", accuracy: "Good", memoryGb: 0.6,
-    languages: "English, Spanish, German and French", only: ["en", "es", "de", "fr"], licence: "CC BY 4.0",
+    languages: "English, Spanish, German and French", only: ["en", "es", "de", "fr"],
   },
   "moonshine-base": { name: "Moonshine Base", ...MOONSHINE, accuracy: "Fair", memoryGb: 0.4 },
   "moonshine-tiny": { name: "Moonshine Tiny", ...MOONSHINE, accuracy: "Basic", memoryGb: 0.2 },
