@@ -26,6 +26,9 @@ import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
+import { pageRoutes, type PageDeps } from './pages/routes.js';
+import { answerShare } from './pages/share.js';
+import { PageError } from './pages/store.js';
 import type { MessageSearch } from './search.js';
 import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
 import type { SkillStore } from './skills/skills.js';
@@ -92,12 +95,13 @@ export type ApiDeps = {
   tools: ToolRegistry;
   policy: ToolPolicy;
   linkPreviews: LinkPreviews;
+  pages: PageDeps;
   token: string;
   logger: Logger;
 };
 type Reply = { status: number; body: unknown } | { content: FileContent };
 type Request = { params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
-type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
+export type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
 const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const filePath = (request: Request) => FilePath.parse(Object.fromEntries(request.url.searchParams)).path;
@@ -145,7 +149,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, google, tools, policy, linkPreviews }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, google, tools, policy, linkPreviews, pages }: ApiDeps, localUrl: () => string): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -444,6 +448,7 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
         return ok({ removed: true });
       },
     ],
+    ...pageRoutes(pages, localUrl),
   ];
 }
 
@@ -512,6 +517,7 @@ function toHttpError(error: unknown): HttpError | null {
   if (error instanceof InvalidSchedule || error instanceof MemoryRefused) return new HttpError(400, error.message);
   if (error instanceof SkillError) return new HttpError(SKILL_STATUS[error.kind], error.message);
   if (error instanceof LibraryError) return new HttpError(LIBRARY_STATUS[error.kind], error.message);
+  if (error instanceof PageError) return new HttpError(error.kind === 'missing' ? 404 : 400, error.message);
   if (error instanceof URIError) return new HttpError(400, 'the path is not valid');
   return null;
 }
@@ -534,7 +540,7 @@ async function finishSignIn(finished: Promise<string | null>, response: ServerRe
 }
 
 export function createApi(deps: ApiDeps): Server {
-  const table = routes(deps);
+  const table = routes(deps, () => urlOf(server));
 
   async function handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
     const proof = identityProof(incoming, deps.token);
@@ -546,6 +552,7 @@ export function createApi(deps: ApiDeps): Server {
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishLogin(url.searchParams).then(() => null), response);
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response);
+    if (isLocal(incoming) && (await answerShare(incoming, response, deps.pages))) return;
     if (!isLocal(incoming) || !hasToken(incoming, deps.token)) throw new HttpError(401, 'send the token from the daemon home as a Bearer token');
     const streamed = url.pathname === '/v1/stream' ? {} : matchPath('/v1/sessions/:id/stream', url.pathname);
     if (streamed && incoming.method === 'GET') {
@@ -602,5 +609,7 @@ function send(response: ServerResponse, { status, body }: { status: number; body
 export async function listen(server: Server, port: number): Promise<string> {
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return urlOf(server);
 }
+
+const urlOf = (server: Server) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

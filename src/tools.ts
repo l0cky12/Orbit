@@ -27,7 +27,7 @@ export type Tool = {
 
 export type BuiltInTool = Tool & { spec: ToolSpec; isOffered: boolean };
 
-function defineTool<Schema extends z.ZodType>(definition: {
+export function defineTool<Schema extends z.ZodType>(definition: {
   name: string;
   description: string;
   schema: Schema;

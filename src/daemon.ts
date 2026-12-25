@@ -20,6 +20,10 @@ import { presets, type Preset } from './mcp/presets.js';
 import { ConnectorStore } from './mcp/store.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
+import { Diagrams } from './pages/diagrams.js';
+import { relayUrl } from './pages/share.js';
+import { PageStore } from './pages/store.js';
+import { pageTools } from './pages/tools.js';
 import { ToolPolicy } from './policy.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
@@ -106,7 +110,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
-  const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), mcp, policy);
+  const pages = { pages: new PageStore(db, secrets), diagrams: new Diagrams(), findRelay: () => relayUrl(token) };
+  const builtIn = builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null });
+  const tools = new ToolRegistry([...builtIn, ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const attachments = new Attachments(workspace);
   const engine = new Engine({ log, tools, memory, skills, secrets, providers, attachments, limits: config, logger });
@@ -122,7 +128,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), pages, token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
