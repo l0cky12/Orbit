@@ -1,0 +1,24 @@
+.transcript { overflow-wrap: anywhere; }
+.transcript :is(h3, h4, p, ul, ol, pre, figure, blockquote) { margin: 0; }
+.transcript-entry { margin-top: 14px; padding: 12px 16px; border: 1px solid var(--hairline); border-radius: 14px; }
+.transcript-entry[data-from="user"] { background: var(--surface); }
+.transcript-entry > * + * { margin-top: 8px; }
+.transcript-entry h3 { color: var(--text-soft); font-size: 13px; font-weight: 600; line-height: 19px; }
+.transcript-entry h4 { font-size: inherit; font-weight: 600; }
+.transcript-aside { margin-top: 14px; color: var(--text-soft); font-size: 13px; text-align: center; }
+.transcript :is(ul, ol) { padding-left: 22px; }
+.transcript ul:has(> li > [role="img"]), .transcript .tasks { padding-left: 0; list-style: none; }
+.transcript .tasks li { padding-left: 0; color: inherit; }
+.transcript .tasks li::before { content: "☐ "; position: static; box-shadow: none; }
+.transcript .tasks li[data-done="true"]::before { content: "☑ "; background: none; }
+.transcript .tasks li[data-done="true"]::after { content: none; }
+.transcript-status { color: var(--text-soft); font-size: 13px; }
+.transcript a { color: var(--accent); }
+.transcript blockquote { padding-left: 11px; border-left: 2px solid var(--hairline); color: var(--text-soft); }
+.transcript :is(pre, code) { font: 13px/19px var(--font-mono); }
+.transcript pre { padding: 10px 12px; overflow-x: auto; border: 1px solid var(--hairline); border-radius: 10px; background: var(--code); white-space: pre-wrap; }
+.transcript figcaption { height: auto; padding: 0 0 4px; border: 0; color: var(--text-faint); font-size: 12px; }
+.transcript .code { border: 0; background: none; }
+.transcript .table-wrap { overflow-x: auto; }
+.transcript table { border-collapse: collapse; }
+.transcript :is(th, td) { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--hairline); text-align: left; }

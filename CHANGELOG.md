@@ -23,6 +23,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Search results that open the conversation at the message ([#22])
 - Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
+- **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
 - Filters and search in the activity log, by kind, by how an approval was decided, and by text
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
@@ -31,6 +32,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### iPhone app
 
 - **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
+- Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
 
 #### Daemon and command line
 
@@ -44,6 +46,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
+- `agentctl doctor`, `agentctl status`, and `agentctl logs`, to check the setup and read the daemon log without secrets, and `agentctl completion` for bash, zsh, and fish
 
 #### iPhone app
 
@@ -111,4 +114,5 @@ These changes are not on `main`. Some of them may move to a later version.
 [#47]: https://github.com/l0cky12/grok-bot-clone/pull/47
 [#51]: https://github.com/l0cky12/grok-bot-clone/pull/51
 [#65]: https://github.com/l0cky12/grok-bot-clone/pull/65
+[#70]: https://github.com/l0cky12/grok-bot-clone/pull/70
 [#74]: https://github.com/l0cky12/grok-bot-clone/pull/74

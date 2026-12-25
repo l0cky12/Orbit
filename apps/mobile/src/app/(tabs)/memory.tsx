@@ -4,6 +4,8 @@ import { Alert, StyleSheet, View } from 'react-native';
 import { isUnsupported, problemText } from '../../api/client';
 import type { Memory } from '../../api/schema';
 import { relativeTime } from '../../lib/when';
+import { CATEGORY_NAMES, categoriesIn, categoryOf, editNotice, shownMemories, type Category, type Edited } from '../../memory/edit';
+import { CategoryPicker, MemoryEditor } from '../../memory/MemoryEditor';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
 import { Button, IconButton } from '../../ui/Button';
@@ -11,6 +13,7 @@ import { Field } from '../../ui/Field';
 import { Card } from '../../ui/Glass';
 import { haptics } from '../../ui/haptics';
 import { Label } from '../../ui/Label';
+import { Chip } from '../../ui/Row';
 import { Notice, Screen, Trouble } from '../../ui/Screen';
 import { space } from '../../ui/theme';
 
@@ -66,8 +69,11 @@ export default function MemoryTab() {
   const resource = useResource(client.memories);
   const { data, error, reload } = resource;
   const [query, setQuery] = useState('');
-  const wanted = query.trim().toLowerCase();
-  const shown = data?.filter(({ text, subject }) => `${subject ?? ''} ${text}`.toLowerCase().includes(wanted)).reverse();
+  const [picked, setPicked] = useState<Category | null>(null);
+  const [editing, setEditing] = useState<Memory | null>(null);
+  const present = data ? categoriesIn(data) : [];
+  const category = picked && present.includes(picked) ? picked : null;
+  const shown = data && shownMemories(data, { query, category });
 
   const remove = async (id: number) => {
     try {
@@ -84,6 +90,14 @@ export default function MemoryTab() {
       { text: 'Keep', style: 'cancel' },
       { text: 'Forget', style: 'destructive', onPress: () => void remove(id) },
     ]);
+  const saved = (before: Memory, edited: Edited) => {
+    setEditing((open) => (open === before ? null : open));
+    if (edited.kind === 'old-kept') haptics.bad();
+    else haptics.good();
+    const notice = editNotice(edited, data ?? []);
+    if (notice) Alert.alert(notice.title, notice.text);
+    void reload();
+  };
 
   if (isUnsupported(error)) {
     return (
@@ -98,18 +112,27 @@ export default function MemoryTab() {
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {data && data.length > 4 && <Field label="Search" value={query} onChangeText={setQuery} autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" />}
       {data?.length === 0 && <Notice icon="star" title="Nothing saved yet" text="Orbit uses these facts in every new chat." />}
-      {shown?.length === 0 && wanted !== '' && <Label color="textSoft">No memory matches your search.</Label>}
-      {shown?.map((memory) => (
-        <Card key={memory.id} style={styles.memory}>
-          <View style={styles.words}>
-            <Label selectable>{memory.subject ? `${memory.subject}: ${memory.text}` : memory.text}</Label>
-            <Label variant="small" color="textFaint">
-              {`Saved ${relativeTime(Date.parse(memory.createdAt))}`}
-            </Label>
-          </View>
-          <IconButton icon="trash" label="Forget this" onPress={() => confirmRemove(memory)} />
-        </Card>
-      ))}
+      {present.length > 1 && <CategoryPicker options={[{ value: null, label: 'All' }, ...present.map((value) => ({ value, label: CATEGORY_NAMES[value] }))]} value={category} onPick={setPicked} />}
+      {data && data.length > 0 && shown?.length === 0 && <Label color="textSoft">No memory matches.</Label>}
+      {shown?.map((memory) => {
+        const kind = categoryOf(memory);
+        return (
+          <Card key={memory.id} style={styles.memory}>
+            <View style={styles.words}>
+              <Label selectable>{memory.subject ? `${memory.subject}: ${memory.text}` : memory.text}</Label>
+              <View style={styles.meta}>
+                {kind && <Chip text={CATEGORY_NAMES[kind]} />}
+                <Label variant="small" color="textFaint">
+                  {`Saved ${relativeTime(Date.parse(memory.createdAt))}`}
+                </Label>
+              </View>
+            </View>
+            <IconButton icon="pencil" label="Edit this" onPress={() => setEditing(memory)} />
+            <IconButton icon="trash" label="Forget this" onPress={() => confirmRemove(memory)} />
+          </Card>
+        );
+      })}
+      <MemoryEditor memory={editing} onClose={() => setEditing(null)} onSaved={saved} />
     </Screen>
   );
 }
@@ -118,4 +141,5 @@ const styles = StyleSheet.create({
   add: { gap: space.m },
   memory: { flexDirection: 'row', alignItems: 'center', gap: space.m },
   words: { flex: 1, gap: 4 },
+  meta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.s },
 });

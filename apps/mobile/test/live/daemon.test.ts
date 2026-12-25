@@ -13,6 +13,7 @@ import { memoryVault, randomBytes } from '../helpers';
 import { createChat, type Chat } from '../../src/state/chat';
 import { createUnsent } from '../../src/state/connection';
 import { callsOf } from '../../src/state/transcript';
+import { draftOf as memoryDraftOf, editMemory } from '../../src/memory/edit';
 
 const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url));
 const home = mkdtempSync(join(tmpdir(), 'orbit-mobile-live-'));
@@ -98,6 +99,18 @@ test('memories list and delete, and adding one works or says that the daemon is 
   expect(['added', 'unsupported']).toContain(added);
   for (const { id } of await client.memories()) await client.removeMemory(id);
   expect(await client.memories()).toEqual([]);
+});
+
+test('editing a memory replaces it, and an edit the daemon counts as the same memory keeps it', async () => {
+  const tea = await client.addMemory('likes tea', { category: 'user_profile' });
+  const kindOnly = await editMemory(client, tea, { ...memoryDraftOf(tea), category: 'behavior' });
+  expect(kindOnly).toMatchObject({ kind: 'same', isWordingKept: false, memory: { id: tea.id, category: 'behavior' } });
+  const recased = await editMemory(client, kindOnly.memory, { ...memoryDraftOf(kindOnly.memory), text: 'Likes tea.' });
+  expect(recased).toMatchObject({ kind: 'same', isWordingKept: true, memory: { id: tea.id, text: 'likes tea' } });
+  const reworded = await editMemory(client, recased.memory, { text: 'likes green tea', subject: 'drinks', category: 'user_profile' });
+  expect(reworded.kind).toBe('replaced');
+  expect(await client.memories()).toEqual([expect.objectContaining({ id: reworded.memory.id, text: 'likes green tea', subject: 'drinks', category: 'user_profile' })]);
+  await client.removeMemory(reworded.memory.id);
 });
 
 test('a skill is created, read, changed and deleted, and the daemon explains a bad one', async () => {
