@@ -146,3 +146,51 @@ test('creates, changes and deletes a routine', async () => {
     ['DELETE', 'http://box:7718/v1/routines/r%2F1', undefined],
   ]);
 });
+
+const report = { path: 'reports/a b.md', type: 'text/markdown', size: 9, modifiedAt: at };
+
+test('lists, previews and deletes workspace files', async () => {
+  const preview = { file: report, preview: { kind: 'text', text: '# Report\n', truncated: false } };
+  const { fetch, sent } = fakeFetch(({ method, url }) => json(method === 'DELETE' ? { removed: true } : url.includes('/preview') ? preview : { files: [report], truncated: true }));
+  const client = clientWith(fetch);
+  expect(await client.library()).toEqual({ files: [report], truncated: true });
+  expect(await client.previewFile(report.path)).toEqual(preview);
+  await client.removeFile(report.path);
+  expect(sent.map(({ method, url }) => [method, url.replace('http://box:7718', '')])).toEqual([
+    ['GET', '/v1/library'],
+    ['GET', '/v1/library/preview?path=reports%2Fa%20b.md'],
+    ['DELETE', '/v1/library?path=reports%2Fa%20b.md'],
+  ]);
+});
+
+test('tells a computer without the Library from a file that is missing or refused', async () => {
+  const failure = (reply: Response) => clientWith(fakeFetch(() => reply).fetch).library().catch((error: unknown) => error);
+  expect(isUnsupported(await failure(json({ error: 'there is no such endpoint' }, 404)))).toBe(true);
+  const missing = await failure(json({ error: 'there is no such file' }, 404));
+  expect(isUnsupported(missing)).toBe(false);
+  expect(missing).toMatchObject({ message: 'there is no such file' });
+});
+
+const download = async (reply: Response) => {
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of clientWith(fakeFetch(() => reply).fetch).fileContent('a.bin')) chunks.push(chunk);
+  return Buffer.concat(chunks);
+};
+
+test('downloads the exact bytes of a file', async () => {
+  const bytes = Uint8Array.from({ length: 256 }, (_, index) => index);
+  expect(new Uint8Array(await download(new Response(bytes, { headers: { 'content-length': '256' } })))).toEqual(bytes);
+  expect(await download(new Response(new Uint8Array(), { headers: { 'content-length': '0' } }))).toHaveLength(0);
+});
+
+test('refuses a download that stops early, and shows what the daemon refused', async () => {
+  await expect(download(new Response('half', { headers: { 'content-length': '8' } }))).rejects.toMatchObject({ problem: 'malformed', message: expect.stringContaining('only a part') });
+  await expect(download(json({ error: 'there is no such file' }, 404))).rejects.toMatchObject({ problem: 'rejected', message: 'there is no such file' });
+});
+
+test('asks for the events after the last one it has', async () => {
+  const event = { kind: 'turn_started', seq: 201, at, turnId: 't1', text: 'hi' };
+  const { fetch, sent } = fakeFetch(() => json({ events: [event] }));
+  expect(await clientWith(fetch).events('s/1', 200)).toEqual([event]);
+  expect(sent[0]?.url).toBe('http://box:7718/v1/sessions/s%2F1/events?after=200');
+});

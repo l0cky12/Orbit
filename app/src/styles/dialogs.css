@@ -138,6 +138,18 @@
 .memories .memory-note { padding: 10px 14px; border-bottom: 1px solid var(--hairline); }
 .memories [data-import-preview] .dialog-actions { justify-content: flex-end; margin: 0; padding: 10px 14px 14px; border-top: 1px solid var(--hairline); }
 .memories [data-import-preview] .dialog-actions .pill { flex: none; }
+.permissions .rules-intro { margin: 0 0 10px; padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
+.permissions .rules-trouble { padding: 0 15px 8px; color: var(--danger); font-size: var(--label-size); }
+.permissions .rule-tool { font: 13px/18px var(--font-mono); overflow-wrap: anywhere; }
+.permissions .setting-row .pill { height: 30px; }
+.rule-choice { display: flex; flex: none; gap: 2px; padding: 3px; border: 1px solid var(--field-border); border-radius: 11px; background: var(--menu); }
+.rule-choice label { position: relative; min-width: 54px; padding: 0 9px; border-radius: 8px; color: var(--text-soft); font-size: var(--label-size); line-height: 26px; text-align: center; transition: background var(--time-hover); }
+.rule-choice label:hover:not(:has(:checked, :disabled)) { background: var(--menu-hover); }
+.rule-choice label:has(:checked) { background: var(--accent-fill); color: #fff; }
+.rule-choice label[data-rule="deny"]:has(:checked) { background: var(--danger); }
+.rule-choice label:has(:disabled:not(:checked)) { opacity: 0.4; }
+.rule-choice label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rule-choice input { position: absolute; inset: 0; margin: 0; opacity: 0; }
 .skills > header { display: flex; align-items: center; gap: 20px; margin-bottom: 23.6px; padding: 0 15px; }
 .skills > header p { flex: 1; color: var(--text-soft); }
 .skills > header .pill { flex: none; height: 32px; }
@@ -244,4 +256,5 @@
   .apps-grid { grid-template-columns: 1fr; }
   .keys-grid { grid-template-columns: 1fr; gap: 19.5px; }
   .dialog-apps { overflow-y: auto; }
+  .permissions .setting-row:has(.rule-choice) { flex-wrap: wrap; }
 }
