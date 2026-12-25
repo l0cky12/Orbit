@@ -6,12 +6,13 @@ process.env.TZ = "America/Chicago";
 const { createNative } = await load("/src/native/core.ts");
 const { createMock } = await load("/src/core/mock.ts");
 const { parseWhen, whenText } = await load("/src/native/schedule.ts");
+const { historyOf, runsInView, summaryOf } = await load("/src/core/routines.ts");
 
 const at = "2026-12-01T09:00:00.000Z";
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
 const weekdays = { kind: "cron", expression: "0 9 * * 1-5", timezone: "America/Chicago" };
 const routineOf = (change) => ({ id: "r1", botId: null, title: "Read the news", prompt: "Read the news", schedule: weekdays, paused: false, ...change });
-const runOf = (change) => ({ id: "turn-1", routineId: "r1", sessionId: "s1", startedAt: at, outcome: "completed", ...change });
+const runOf = (change) => ({ id: "turn-1", routineId: "r1", sessionId: "s1", startedAt: at, outcome: "completed", trigger: "schedule", reason: "", reply: "", ...change });
 const asks = [
   { seq: 2, at, kind: "turn_started", turnId: "turn-1", text: "Read the news" },
   { seq: 3, at, kind: "tool_call", callId: "call-1", tool: "write_file", input: { path: "notes.md" }, access: "needs_approval" },
@@ -100,14 +101,56 @@ test("each routine shows under its Bot, and one without a Bot shows under the fi
   const { bot, other, core, list, routinesOf } = await openCore();
   list(
     [routineOf({ id: "r1", botId: other }), routineOf({ id: "r2", paused: true }), routineOf({ id: "r3", botId: "gone" })],
-    [runOf({ sessionId: "s2", startedAt: "2026-12-01T10:00:00.000Z", outcome: "failed" }), runOf()],
+    [
+      runOf({ sessionId: "s2", startedAt: "2026-12-01T10:00:00.000Z", outcome: "failed", trigger: "manual", reason: "model call failed: the model is away" }),
+      runOf({ reply: "Three stories today." }),
+    ],
   );
   assert.deepEqual(routinesOf(other), [{ id: "r1", title: "Read the news", when: "Weekdays at 9:00 AM", on: true }]);
   assert.deepEqual(routinesOf(bot).map(({ id, on }) => [id, on]), [["r2", false], ["r3", true]]);
   assert.deepEqual(core.snapshot().runs, [
-    { id: "s1", routineId: "r1", startedAt: Date.parse(at), outcome: "completed" },
-    { id: "s2", routineId: "r1", startedAt: Date.parse(at) + 3_600_000, outcome: "failed" },
+    { id: "s1", routineId: "r1", startedAt: Date.parse(at), outcome: "completed", trigger: "schedule", reason: "", reply: "Three stories today." },
+    { id: "s2", routineId: "r1", startedAt: Date.parse(at) + 3_600_000, outcome: "failed", trigger: "manual", reason: "model call failed: the model is away", reply: "" },
   ]);
+});
+
+test("the history of a routine is newest first, whatever order the runs arrive in", () => {
+  const run = (id, routineId, startedAt) => ({ id, routineId, startedAt, outcome: "completed" });
+  const runs = [run("b", "r1", 200), run("x", "r2", 900), run("c", "r1", 300), run("a", "r1", 100)];
+  assert.deepEqual(historyOf(runs, "r1").map(({ id }) => id), ["c", "b", "a"]);
+  assert.deepEqual(historyOf(runs, "r3"), []);
+});
+
+test("a linked run stays in view, also when newer runs push it down", () => {
+  const history = (count) => Array.from({ length: count }, (_, i) => ({ id: `run-${count - i}`, routineId: "r1", startedAt: count - i, outcome: "completed" }));
+  const ids = (runs) => runs.map(({ id }) => id);
+  assert.equal(runsInView(history(25), undefined, 10).length, 10);
+  assert.equal(runsInView(history(25), "missing", 20).length, 20);
+  assert.equal(ids(runsInView(history(14), "run-4", 10)).at(-1), "run-4");
+  assert.equal(ids(runsInView(history(15), "run-4", 10)).at(-1), "run-4");
+  assert.equal(runsInView(history(3), undefined, 10).length, 3);
+});
+
+test("each run is summed up in one line that fits how it ended", () => {
+  const run = (change) => ({ id: "s1", routineId: "r1", startedAt: 0, outcome: "completed", reason: "", ...change });
+  const reply = (md) => ({ id: "m1", kind: "text", from: "bot", md });
+  const asked = { id: "m0", kind: "text", from: "user", md: "Read the news" };
+  for (const [change, items, expected] of [
+    [{ reply: "## Three stories today" }, [], "Three stories today"],
+    [{ reply: "Three stories today" }, [reply("Something else")], "Three stories today"],
+    [{}, [asked, reply("**Two** stories\nand more")], "Two stories"],
+    [{}, [asked], "Finished with no reply"],
+    [{ reply: "" }, [asked, reply("An answer to a later message")], "Finished with no reply"],
+    [{ outcome: "failed", reason: "model call failed: the model is away", reply: "Half done" }, [], "Model call failed: the model is away"],
+    [{ outcome: "failed" }, [], "Failed with no reason given"],
+    [{ outcome: "stopped", reason: "stopped by the user" }, [], "Stopped by the user"],
+    [{ outcome: "stopped" }, [], "Stopped before it finished"],
+    [{ outcome: "running" }, [], "Still working"],
+    [{ outcome: "running", reply: "Reading the first source" }, [], "Reading the first source"],
+    [{ outcome: "waiting_approval" }, [], "Open it to allow or deny the step it asks about"],
+  ]) {
+    assert.equal(summaryOf(run(change), items), expected, JSON.stringify(change));
+  }
 });
 
 test("agentd's routines replace the ones an older Orbit saved, and runs are not saved here", async () => {

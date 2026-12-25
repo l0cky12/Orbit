@@ -27,6 +27,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
 - Filters and search in the activity log, by kind, by how an approval was decided, and by text
+- Run history in the Routines window that shows how each run started, how it ended, and the first line of its last reply, with older runs on request. **Run now** says why when a run is still going
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])

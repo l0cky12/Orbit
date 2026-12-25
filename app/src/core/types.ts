@@ -29,6 +29,12 @@ export interface RoutineRun {
   /** Milliseconds since 1970. */
   readonly startedAt: number;
   readonly outcome: (typeof OUTCOMES)[number];
+  /** Only agentd tells these; a run of the offline demo has none. */
+  readonly trigger?: "schedule" | "manual";
+  /** Why a stopped or failed run ended. */
+  readonly reason?: string;
+  /** The first line of the run's last reply. */
+  readonly reply?: string;
 }
 
 export interface Task {
