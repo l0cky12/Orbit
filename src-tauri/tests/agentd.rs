@@ -8,7 +8,7 @@ use std::{
 };
 
 use orbit_desktop::{
-    agentd::{ApiError, Client, Decision, Launch, Link, supervise},
+    agentd::{ApiError, Client, Decision, Launch, Link, Message, supervise},
     follow::{Update, follow, follow_run},
     library::downloads_folder,
     routines::{Listing, Outcome, Run},
@@ -27,6 +27,10 @@ use tokio::{
 
 const SOON: Duration = Duration::from_secs(20);
 const LONGER_THAN_THE_FIRST_WAIT: Duration = Duration::from_secs(3);
+
+fn message<'a>(turn_id: &'a str, text: &'a str) -> Message<'a> {
+    Message { turn_id, text, selection: None, instructions: "" }
+}
 
 struct Shell {
     client: Arc<Client>,
@@ -223,8 +227,8 @@ async fn a_conversation_survives_a_restart_of_the_app() {
     let mut chat = first.follow("pip");
     assert_eq!(chat.next().await, Update::Opening { last_seq: 0 });
 
-    first.client.send("pip", "Pip", "turn-1", "hello", None).await.unwrap();
-    first.client.send("pip", "Pip", "turn-1", "hello", None).await.unwrap();
+    first.client.send("pip", "Pip", &message("turn-1", "hello")).await.unwrap();
+    first.client.send("pip", "Pip", &message("turn-1", "hello")).await.unwrap();
     assert_eq!(chat.until("turn_ended").await["status"], "completed");
     assert_eq!(chat.kinds().iter().filter(|kind| **kind == "turn_started").count(), 1);
     first.quit().await;
@@ -248,14 +252,37 @@ async fn an_approval_waits_for_a_decision() {
     let mut chat = shell.follow("pip");
     let marker = home.path().join("agentd/workspace/ran");
     let command = serde_json::json!({ "path": "ran", "content": "" });
-    shell.client.send("pip", "Pip", "turn-1", &format!("call write_file {command}"), None).await.unwrap();
+    shell.client.send("pip", "Pip", &message("turn-1", &format!("call write_file {command}"))).await.unwrap();
 
     let waiting = chat.until("waiting_approval").await;
-    assert!(matches!(shell.client.send("pip", "Pip", "turn-2", "more", None).await, Err(ApiError::Busy(_))));
+    assert!(matches!(shell.client.send("pip", "Pip", &message("turn-2", "more")).await, Err(ApiError::Busy(_))));
     shell.client.decide("pip", waiting["callId"].as_str().unwrap(), Decision::Deny).await.unwrap();
     assert_eq!(chat.until("tool_result").await["status"], "denied");
     chat.until("turn_ended").await;
     assert!(!marker.exists());
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_bot_has_its_own_instructions_and_its_own_memory() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    let (mut pip, mut marlow) = (shell.follow("pip"), shell.follow("marlow"));
+    let write = format!("call memory_write {}", json!({ "fact": "the pilot boat is red" }));
+    let said = Message { instructions: "Answer like a ship pilot.", ..message("turn-1", &write) };
+    shell.client.send("pip", "Pip", &said).await.unwrap();
+    let waiting = pip.until("waiting_approval").await;
+    shell.client.decide("pip", waiting["callId"].as_str().unwrap(), Decision::Approve).await.unwrap();
+    pip.until("turn_ended").await;
+    assert_eq!(pip.until("turn_started").await["persona"], json!({ "id": "pip", "instructions": "Answer like a ship pilot." }));
+    let saved = shell.client.memories("").await.unwrap();
+    assert_eq!(saved.iter().map(|memory| memory.scope.as_deref()).collect::<Vec<_>>(), [Some("pip")]);
+
+    let asked = Message { instructions: "Answer in rhyme.", ..message("turn-1", "recall boat") };
+    shell.client.send("marlow", "Marlow", &asked).await.unwrap();
+    marlow.until("turn_ended").await;
+    assert_eq!(marlow.until("assistant_message").await["content"][0]["text"], "nothing about boat");
     shell.quit().await;
 }
 
@@ -276,7 +303,7 @@ async fn a_missing_daemon_is_reported() {
     let home = home();
     let mut shell = Shell::start(home.path(), None);
     shell.unavailable().await;
-    assert!(matches!(shell.client.send("pip", "Pip", "turn-1", "hello", None).await, Err(ApiError::Unreachable(_))));
+    assert!(matches!(shell.client.send("pip", "Pip", &message("turn-1", "hello")).await, Err(ApiError::Unreachable(_))));
     shell.quit().await;
 }
 
@@ -285,7 +312,7 @@ async fn forgetting_a_bot_clears_its_conversation() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(daemon()));
     shell.connected().await;
-    shell.client.send("pip", "Pip", "turn-1", "hello", None).await.unwrap();
+    shell.client.send("pip", "Pip", &message("turn-1", "hello")).await.unwrap();
     let mut chat = shell.follow("pip");
     chat.until("turn_ended").await;
     shell.client.forget("pip").await.unwrap();
@@ -301,7 +328,7 @@ async fn forgetting_a_bot_stops_its_work() {
     shell.connected().await;
     let command = serde_json::json!({ "path": "ran", "content": "" });
     for bot in ["pip", "quill"] {
-        shell.client.send(bot, bot, "turn-1", &format!("call write_file {command}"), None).await.unwrap();
+        shell.client.send(bot, bot, &message("turn-1", &format!("call write_file {command}"))).await.unwrap();
         shell.follow(bot).until("waiting_approval").await;
     }
     let session = |bot| shell.client.sessions.get(bot).unwrap();
@@ -323,7 +350,7 @@ async fn work_that_was_forgotten_while_agentd_was_down_stops_later() {
     let mut first = Shell::start(home.path(), Some(daemon()));
     first.connected().await;
     let command = serde_json::json!({ "path": "ran", "content": "" });
-    first.client.send("pip", "Pip", "turn-1", &format!("call write_file {command}"), None).await.unwrap();
+    first.client.send("pip", "Pip", &message("turn-1", &format!("call write_file {command}"))).await.unwrap();
     first.follow("pip").until("waiting_approval").await;
     let held = first.client.sessions.get("pip").unwrap();
     first.quit().await;

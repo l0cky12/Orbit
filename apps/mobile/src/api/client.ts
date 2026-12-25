@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentEvent, Health, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type Selection, type SkillText } from './schema';
+import { AgentEvent, Health, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type SkillText } from './schema';
 import { nonceFrom, proofOf } from './identity';
 import { sseReader } from './sse';
 
@@ -112,6 +112,10 @@ export class DaemonClient {
   createSkill = (skill: SkillText & { slug: string }) => this.#call('/v1/skills', Skill, { method: 'POST', body: skill });
   saveSkill = (slug: string, text: SkillText) => this.#call(`/v1/skills/${seg(slug)}`, Skill, { method: 'PUT', body: text });
   removeSkill = (slug: string) => this.#call(`/v1/skills/${seg(slug)}`, z.unknown(), { method: 'DELETE' });
+
+  createRoutine = (routine: RoutineDraft) => this.#call('/v1/routines', Routine, { method: 'POST', body: routine });
+  updateRoutine = (id: string, change: Partial<RoutineDraft>) => this.#call(`/v1/routines/${seg(id)}`, Routine, { method: 'PATCH', body: change });
+  removeRoutine = (id: string) => this.#call(`/v1/routines/${seg(id)}`, z.unknown(), { method: 'DELETE' });
 
   /** Yields the events after `after` in batches, first the saved ones and then new ones as they happen. An empty batch is a sign of life. */
   async *stream(sessionId: string, after: number, signal: AbortSignal): AsyncGenerator<AgentEvent[]> {

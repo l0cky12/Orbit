@@ -8,11 +8,12 @@ export type SessionOrigin = { kind: 'chat' } | { kind: 'cron'; jobId: string; sc
 export type Decision = 'approve' | 'deny';
 export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled';
 export type TurnStatus = 'completed' | 'failed' | 'cancelled';
+export type Persona = { id: string; instructions: string };
 
 export type EventBody =
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
   | { kind: 'segment_started'; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; memory?: string }
-  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona }
   | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; usage: Usage; model: string }
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }

@@ -5,6 +5,7 @@ import { load } from "./vite.mjs";
 
 const { addEvents, emptyChat } = await load("/src/native/events.ts");
 const { createNative, roster, withoutMessage } = await load("/src/native/core.ts");
+const { parseWorld } = await load("/src/core/saved.ts");
 await testConnectors(load);
 
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
@@ -319,4 +320,47 @@ test("the chosen model goes with the message, and a message without one sends no
   core.send({ botId: bot, text: "Two" });
   assert.deepEqual(calls[0][1].selection, selection);
   assert.equal("selection" in calls[1][1], false);
+});
+
+test("each Bot sends its own instructions and model, and a model from the chat bar comes first", async () => {
+  const { core, bot, other, calls } = await openCore();
+  const sonnet = { provider: "claude-cli", model: "sonnet" };
+  core.updateBot({ botId: bot, patch: { instructions: "Answer like a ship pilot.", selection: sonnet } });
+  core.updateBot({ botId: other, patch: { instructions: "Answer in rhyme." } });
+  core.send({ botId: bot, text: "One" });
+  core.send({ botId: other, text: "Two" });
+  const chosen = { provider: "codex-cli", model: "gpt-5", effort: "high" };
+  core.send({ botId: bot, text: "Three", selection: chosen });
+  const sent = calls.map(([, message]) => [message.botId, message.instructions, message.selection]);
+  assert.deepEqual(sent, [
+    [bot, "Answer like a ship pilot.", sonnet],
+    [other, "Answer in rhyme.", undefined],
+    [bot, "Answer like a ship pilot.", chosen],
+  ]);
+});
+
+test("a Bot without instructions or a model sends empty instructions and no model", async () => {
+  const { core, bot, calls } = await openCore();
+  core.send({ botId: bot, text: "Hello" });
+  assert.equal(calls[0][1].instructions, "");
+  assert.equal("selection" in calls[0][1], false);
+});
+
+test("a Bot keeps its instructions, model and avatar after a restart", async () => {
+  const { core, bot, other, written } = await openCore();
+  const sonnet = { provider: "claude-cli", model: "sonnet", effort: "low" };
+  core.updateBot({ botId: bot, patch: { instructions: "Answer like a ship pilot.", selection: sonnet, shape: "drift", color: "green" } });
+  core.updateBot({ botId: other, patch: { instructions: "Answer in rhyme.", shape: "petal", color: "purple" } });
+  await settled();
+  const saved = parseWorld(JSON.parse(JSON.stringify(written.at(-1))));
+
+  const reopened = await openCore({ saved });
+  const persona = (id) => {
+    const { instructions, selection, shape, color } = reopened.core.snapshot().bots.find((each) => each.id === id);
+    return { instructions, selection, shape, color };
+  };
+  assert.deepEqual(persona(bot), { instructions: "Answer like a ship pilot.", selection: sonnet, shape: "drift", color: "green" });
+  assert.deepEqual(persona(other), { instructions: "Answer in rhyme.", selection: undefined, shape: "petal", color: "purple" });
+  reopened.core.send({ botId: bot, text: "Hello" });
+  assert.deepEqual(reopened.calls.at(-1)[1].selection, sonnet);
 });
