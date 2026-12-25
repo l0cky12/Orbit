@@ -359,7 +359,6 @@ pub enum Decision {
     Deny,
 }
 
-/// One chat message. agentd reads the Bot id as the memory scope of the facts the Bot saves.
 #[derive(Clone, Copy)]
 pub struct Message<'a> {
     pub turn_id: &'a str,

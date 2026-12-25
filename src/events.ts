@@ -8,7 +8,6 @@ export type SessionOrigin = { kind: 'chat' } | { kind: 'cron'; jobId: string; sc
 export type Decision = 'approve' | 'deny';
 export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled';
 export type TurnStatus = 'completed' | 'failed' | 'cancelled';
-/** A Bot of the desktop app. Its id is also the scope of the facts it saves. */
 export type Persona = { id: string; instructions: string };
 
 export type EventBody =

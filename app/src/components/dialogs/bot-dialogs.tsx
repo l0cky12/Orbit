@@ -67,7 +67,6 @@ const SELECT = {
 } as const;
 const keyOf = ({ provider, model }: ModelId) => `${provider}:${model}`;
 
-/** Lists the models agentd can choose by name, and keeps the Bot's model in the list when agentd no longer offers it. */
 function useModelChoices(current: ModelId | undefined): readonly { key: string; label: string; selection: ModelId }[] {
   const { overview } = useProviders();
   useEffect(() => {
