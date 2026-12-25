@@ -158,9 +158,9 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
     if (found === null) throw new HttpError(404, 'there is no such routine');
     return found;
   };
-  const toolNamed = (request: Request) => {
+  const offeredTool = async (request: Request) => {
     const name = ToolName.parse(param(request, 'name'));
-    if (!tools.find(name)) throw new HttpError(404, `there is no tool named ${name}`);
+    if (!(await tools.specs()).some((spec) => spec.name === name)) throw new HttpError(404, `there is no tool named ${name}`);
     return name;
   };
   const ruleView = async (name: string) => (await toolRules(tools, policy)).find((view) => view.name === name);
@@ -236,11 +236,12 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
       'PUT',
       '/v1/tools/:name/rule',
       async (request) => {
-        const name = toolNamed(request);
+        const name = await offeredTool(request);
         const { rule } = await request.body(SetRule);
         const refusal = rule === 'allow' ? allowRefusal(name) : null;
         if (refusal !== null) throw new HttpError(400, `${name} cannot be set to allow. ${refusal}`);
         policy.set(name, rule);
+        engine.closeDeniedApprovals();
         return ok({ tool: await ruleView(name) });
       },
     ],

@@ -100,7 +100,22 @@ export class Engine {
   }
 
   resume(): void {
+    this.closeDeniedApprovals();
     for (const sessionId of this.#log.sessionsWithOpenTurn()) this.#kick(sessionId);
+  }
+
+  /** Ends each call that waits for a card when a rule now denies its tool, so the card closes and the turn goes on. */
+  closeDeniedApprovals(): void {
+    for (const { sessionId, callId, tool } of this.pendingApprovals()) {
+      if (this.#tools.ruleFor(tool) !== 'deny') continue;
+      const closed = this.#log.transaction(() => {
+        const { turn } = fold(this.#log.read(sessionId));
+        if (!turn || !awaitingApproval(turn).some((call) => call.callId === callId)) return false;
+        this.#log.append(sessionId, [{ kind: 'tool_result', turnId: turn.turnId, callId, status: 'denied', output: deniedByRule(tool) }]);
+        return true;
+      });
+      if (closed) this.#kick(sessionId);
+    }
   }
 
   async stop(): Promise<void> {
@@ -338,7 +353,8 @@ export class Engine {
     const tool = this.#tools.find(call.tool);
     const rule = this.#tools.ruleFor(call.tool);
     if (rule === 'deny') return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'denied', deniedByRule(call.tool));
-    if (call.access === 'safe' && (tool?.access === 'needs_approval' || rule === 'ask')) {
+    const allowedByARule = call.access === 'needs_approval' && call.approvalReason === '';
+    if ((call.access === 'safe' && (tool?.access === 'needs_approval' || rule === 'ask')) || (allowedByARule && rule !== 'allow')) {
       return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'error', NOW_NEEDS_APPROVAL);
     }
     if (!call.started) this.#log.append(sessionId, [{ kind: 'tool_started', turnId, callId: call.callId }]);

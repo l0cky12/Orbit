@@ -4,9 +4,9 @@ const PAGE = 1_000;
 
 export type AuditEntry = { at: string; sessionId: string; callId: string; tool: string; decision: Decision; decidedBy: 'user' | 'rule'; reason: string; note: string };
 
-type Seen = { tool: string; rejected: boolean; reason: string | null };
+type Seen = { tool: string; reason: string | null; deniedByUser: boolean };
 
-/* The engine records a rule's decision without a waiting_approval, so no card was shown for it. */
+/* The engine records a rule's allow as an approval_decided without a waiting_approval, and a rule's deny as a denied result that the user did not ask for. */
 export function approvalHistory(events: Iterable<AgentEvent>): AuditEntry[] {
   const calls = new Map<string, Seen>();
   const entries: AuditEntry[] = [];
@@ -16,10 +16,13 @@ export function approvalHistory(events: Iterable<AgentEvent>): AuditEntry[] {
     const seen = calls.get(key);
     const entry = (decision: Decision, decidedBy: AuditEntry['decidedBy'], note: string) =>
       seen && entries.push({ at: event.at, sessionId: event.sessionId, callId: event.callId, tool: seen.tool, decision, decidedBy, reason: seen.reason ?? '', note });
-    if (event.kind === 'tool_call') calls.set(key, { tool: event.tool, rejected: event.access === 'rejected', reason: null });
+    if (event.kind === 'tool_call') calls.set(key, { tool: event.tool, reason: null, deniedByUser: false });
     if (event.kind === 'waiting_approval' && seen) seen.reason = event.reason;
-    if (event.kind === 'approval_decided') entry(event.decision, seen?.reason === null ? 'rule' : 'user', event.note);
-    if (event.kind === 'tool_result' && event.status === 'denied' && seen?.rejected) entry('deny', 'rule', event.output);
+    if (event.kind === 'approval_decided') {
+      entry(event.decision, seen?.reason === null ? 'rule' : 'user', event.note);
+      if (seen && event.decision === 'deny') seen.deniedByUser = true;
+    }
+    if (event.kind === 'tool_result' && event.status === 'denied' && seen && !seen.deniedByUser) entry('deny', 'rule', event.output);
   }
   return entries;
 }
@@ -37,9 +40,9 @@ export function* everyEvent(log: EventLog): Generator<AgentEvent> {
 
 const COLUMNS = ['at', 'sessionId', 'callId', 'tool', 'decision', 'decidedBy', 'reason', 'note'] as const satisfies readonly (keyof AuditEntry)[];
 
-/* A leading = + - @ tab or carriage return makes a spreadsheet run the cell as a formula. */
+/* A leading = + - @, a full-width form of one, a tab or a line break makes a spreadsheet run the cell as a formula. */
 function cell(value: string): string {
-  const inert = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const inert = /^[=+\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]/.test(value) ? `'${value}` : value;
   return /[",\r\n]/.test(inert) ? `"${inert.replaceAll('"', '""')}"` : inert;
 }
 
