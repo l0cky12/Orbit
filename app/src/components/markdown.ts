@@ -1,12 +1,10 @@
+import { escapeHtml as escape } from "../lib/html";
 import { iconMarkup } from "./Icon";
-
-const ENTITIES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const escape = (text: string) => text.replace(/[&<>"']/g, (c) => ENTITIES[c] ?? c);
 
 const KEYWORDS =
   "async await break case class const def do else enum export false fn for from function if impl import in let match mod mut new None null pub return self struct true type use var while with yield";
 const TOKEN = new RegExp(
-  `(//[^\\n]*|#[^\\n\\[!][^\\n]*)|("(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*'|\`[^\`]*\`)|\\b(${KEYWORDS.split(" ").join("|")})\\b|\\b(\\d[\\d_.]*)\\b|\\b([A-Za-z_]\\w*)(?=\\()`,
+  `(//[^\\n]*|#[^\\n\\[!][^\\n]*)|("(?:[^"\\\\\\n]|\\\\.){0,1000}"|'(?:[^'\\\\\\n]|\\\\.){0,1000}'|\`[^\`]*\`)|\\b(${KEYWORDS.split(" ").join("|")})\\b|\\b(\\d[\\d_.]*)\\b|\\b([A-Za-z_]\\w*)(?=\\()`,
   "g",
 );
 const CLASSES = ["comment", "string", "keyword", "number", "call"];
@@ -27,7 +25,7 @@ function inline(text: string) {
   const release = (html: string) => html.replace(/\uE000(\d+)\uE000/g, (_, i: string) => held[Number(i)] ?? "");
   const hold = (html: string) => `\uE000${held.push(release(html)) - 1}\uE000`;
   let s = text.replace(/\uE000/g, hold).replace(/`([^`]+)`/g, (_, c: string) => hold(`<code>${escape(c)}</code>`));
-  s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_, label: string, url: string) =>
+  s = s.replace(/\[([^[\]]+)\]\((https?:[^)\s]{1,4000})\)/g, (_, label: string, url: string) =>
     hold(`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${escape(label)}</a>`));
   s = escape(s)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
@@ -37,9 +35,11 @@ function inline(text: string) {
   return release(s);
 }
 
-function codeBlock(lang: string, code: string) {
+const copyButton = () => `<button class="code-copy" data-action="copy-code">${iconMarkup("copy", 14)}<span>Copy</span></button>`;
+
+function codeBlock(lang: string, code: string, controls: boolean) {
   return `<figure class="code"><figcaption><span>${escape(lang || "text")}</span>
-    <button class="code-copy" data-action="copy-code">${iconMarkup("copy", 14)}<span>Copy</span></button></figcaption>
+    ${controls ? copyButton() : ""}</figcaption>
     <pre><code>${highlight(code)}</code></pre></figure>`;
 }
 
@@ -67,7 +67,7 @@ const BLOCKS: readonly Block[] = [
 ];
 
 /** Everything from `source` is escaped, so the result is safe to insert as HTML. */
-export function markdown(source: string): string {
+export function markdown(source: string, { controls = true } = {}): string {
   const lines = source.split("\n");
   const out: string[] = [];
   let i = 0;
@@ -81,7 +81,7 @@ export function markdown(source: string): string {
     if (line.startsWith("```")) {
       const start = ++i;
       while (i < lines.length && !at(i).startsWith("```")) i++;
-      out.push(codeBlock(line.slice(3).trim(), lines.slice(start, i).join("\n")));
+      out.push(codeBlock(line.slice(3).trim(), lines.slice(start, i).join("\n"), controls));
       i++;
       continue;
     }

@@ -103,6 +103,8 @@ The fake provider follows a script in your message, so you can try every feature
 	node dist/main.js &
 	```
 
+	`agentctl doctor` checks the setup and prints a fix for each problem.
+
 4. Ask for a file. A line that starts with `call` tells the fake provider which tool to use.
 
 	```sh

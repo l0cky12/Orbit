@@ -9,6 +9,7 @@ import { ACCENTS, LANGUAGES, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
 import { ConnectorsPage } from "../connectors/ConnectorsPage";
 import { Icon } from "../Icon";
+import { openBackup } from "./backup";
 import { confirmReset } from "./bot-dialogs";
 import { Caps } from "./Caps";
 import { DesktopSections } from "./desktop-settings";
@@ -81,6 +82,13 @@ function General() {
           <Caps keys={["Alt", "Alt"]} />
         </Row>
         <PickRow label="Microphone" name="mic" choices={MICROPHONE_CHOICES} value={MICROPHONE} onPick={() => {}} />
+      </Section>
+      <Section title="Conversations">
+        <Row label="Backup and import" note="Save conversations as files, or read a file back in">
+          <button className="pill is-quiet" data-action="backup" onClick={openBackup}>
+            Open
+          </button>
+        </Row>
       </Section>
       {build.desktopSettings ? <DesktopSections /> : <LaterSections />}
     </>
