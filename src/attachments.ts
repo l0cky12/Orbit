@@ -65,7 +65,7 @@ export class Attachments {
       return await provider.complete(adding(({ path, image }) => image ?? notShown(path)), signal);
     } catch (refusal) {
       const hadImages = [...named.values()].flat().some(({ image }) => image);
-      if (!hadImages || !refusesImages(provider, refusal)) throw refusal;
+      if (signal.aborted || !hadImages || !refusesImages(provider, refusal)) throw refusal;
       return provider.complete(adding(({ path }) => notShown(path)), signal).catch(() => {
         throw refusal;
       });

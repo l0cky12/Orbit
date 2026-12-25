@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
+import { Attachments } from '../src/attachments.js';
 import { FakeProvider } from '../src/fake.js';
 import { GeminiProvider } from '../src/gemini.js';
 import { RequestRejected, type ModelRequest, type Provider } from '../src/provider.js';
+import { Workspace } from '../src/workspace.js';
 import { makeHome, Session, startInProcess } from './helpers.js';
 import { candidate, sse, startServer } from './model-server.js';
 
@@ -124,6 +126,24 @@ describe.concurrent('files in a message', () => {
     const path = await save('1.png');
     expect((await session.send(naming(path))).lastTurn).toMatchObject({ status });
     expect(JSON.stringify(fake.requests).includes(`The image ${path} could not be shown to you.`)).toBe(status === 'completed');
+  });
+
+  it('does not ask again after the user stopped the turn', async ({ expect }) => {
+    const { home, save } = await start();
+    const attachments = new Attachments(new Workspace(home.workspace));
+    const path = await save('1.png');
+    const stop = new AbortController();
+    let calls = 0;
+    const provider: Provider = {
+      complete: async () => {
+        calls += 1;
+        stop.abort();
+        throw new RequestRejected('This model does not take them.');
+      },
+    };
+    const messages: ModelRequest['messages'] = [{ role: 'user', content: [{ type: 'text', text: naming(path) }] }];
+    await expect(attachments.complete(provider, { system: '', tools: [], allowTools: false, messages }, stop.signal)).rejects.toThrow('does not take them');
+    expect(calls).toBe(1);
   });
 
   it('shortens a conversation that is refused with and without its images', async ({ expect }) => {

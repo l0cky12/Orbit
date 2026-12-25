@@ -92,12 +92,16 @@ function fileIn(line: string): SentFile | null {
 /**
  * The message itself names its files. The Bot reads the path, and agentd looks for these lines at the end to show the model the images (src/attachments.ts).
  * A message that agentd refused returns to the draft with its lines, above newer text, so those lines move to the end.
- * They start the draft or follow a blank line. Any other such line is text that somebody wrote or pasted.
+ * They start the draft or follow a blank line, outside a code block. Any other such line is text that somebody wrote or pasted.
  */
 export function messageWith(draft: string, files: readonly { readonly path: string; readonly file: CheckedFile }[]) {
   const text: string[] = [];
   const named: string[] = [];
-  for (const line of draft.split("\n")) (fileIn(line) && !text.at(-1)?.trim() ? named : text).push(line);
+  let isCode = false;
+  for (const line of draft.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) isCode = !isCode;
+    (!isCode && fileIn(line) && !text.at(-1)?.trim() ? named : text).push(line);
+  }
   named.push(...files.map(({ path, file }) => `Attached file: ${path} (${file.type}, ${sizeText(file.size)})`));
   if (!named.length) return draft;
   return [text.join("\n").trim(), named.join("\n")].filter(Boolean).join("\n\n");
