@@ -13,6 +13,7 @@
     "allow-add-memory",
     "allow-cancel-connector-login",
     "allow-cancel-login",
+    "allow-check-connector",
     "allow-collect-diagnostics",
     "allow-connector-cli-login",
     "allow-connector-overview",

@@ -37,6 +37,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         capture_again,
         captured_picture,
         captured_region,
+        check_connector,
         collect_diagnostics,
         connector_cli_login,
         connector_overview,
@@ -290,6 +291,11 @@ async fn remove_connector(shell: State<'_, Shell>, name: String) -> Answer {
 #[tauri::command]
 async fn reconnect_connector(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
     shell.client.reconnect_connector(&name).await
+}
+
+#[tauri::command]
+async fn check_connector(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
+    shell.client.check_connector(&name).await
 }
 
 #[tauri::command]

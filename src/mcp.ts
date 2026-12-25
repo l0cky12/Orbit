@@ -48,6 +48,7 @@ export type McpServer = {
   open(): Transport;
   listed?(tools: ListedTool[]): void;
   failed?(error: unknown): void;
+  toolFailed?(tool: string, message: string): void;
 };
 
 function leadsInto(root: string, path: string): boolean {
@@ -185,7 +186,18 @@ export class McpServers {
           sent = true;
           return this.#call(entry, connection.client, toolName, outputSchemas.get(toolName), Arguments.parse(input), context.signal, check);
         };
-        return this.#withConnection(entry, work, () => !wasApproved || !sent).finally(() => entry.permits.delete(permit));
+        return this.#withConnection(entry, work, () => !wasApproved || !sent)
+          .then(
+            (output) => {
+              if (output.status === 'error') entry.server.toolFailed?.(toolName, output.output);
+              return output;
+            },
+            (error: unknown) => {
+              if (!context.signal.aborted) entry.server.toolFailed?.(toolName, errorMessage(error));
+              throw error;
+            },
+          )
+          .finally(() => entry.permits.delete(permit));
       },
     };
   }
