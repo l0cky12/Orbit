@@ -61,6 +61,7 @@ export interface BotLine {
   readonly name: string;
   readonly status: string;
   readonly waiting: boolean;
+  readonly unread: boolean;
 }
 
 export interface Desktop {

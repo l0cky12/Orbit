@@ -16,6 +16,7 @@ pub struct BotLine {
     pub name: String,
     pub status: String,
     pub waiting: bool,
+    pub unread: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]

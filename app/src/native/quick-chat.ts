@@ -3,13 +3,13 @@ import { createStore, useStore } from "../lib/store";
 import { focusComposer, selectBot } from "../ui/actions";
 import { menuOpen } from "../ui/overlay-state";
 import { params } from "../ui/params";
-import { core, currentBot, refreshSaved } from "../ui/session";
+import { core, currentBot, refreshSaved, view } from "../ui/session";
 import { QUICK_LAYOUTS, shell } from "./bridge";
-import { watchStatus } from "./desktop";
+import { reportQuickChatRead, watchStatus } from "./desktop";
 
 export const quickLayout = QUICK_LAYOUTS.find((layout) => layout === params.quick);
 
-const palette = createStore<{ readonly talking: boolean }>({ talking: params.bot !== null });
+const palette = createStore({ talking: params.bot !== null, opening: false });
 export const useTalking = () => useStore(palette, ({ talking }) => talking);
 export const setTalking = (talking: boolean) => palette.set({ talking });
 
@@ -51,11 +51,37 @@ export function onQuickKeyDown(event: KeyboardEvent) {
   run();
 }
 
+function reportReads() {
+  let reported: string | null | undefined;
+  const report = () => {
+    const { talking, opening } = palette.get();
+    const reading = document.hasFocus() && !opening && (talking || quickLayout !== "palette");
+    const read = (reading && currentBot()?.id) || null;
+    if (read === reported) return;
+    reported = read;
+    reportQuickChatRead(read);
+  };
+  view.subscribe(report);
+  palette.subscribe(report);
+  addEventListener("focus", report);
+  addEventListener("blur", report);
+  report();
+}
+
+let openings = 0;
+
 async function onOpened(botId: string | null) {
-  await refreshSaved();
-  setTalking(botId !== null);
-  const bot = botId ?? currentBot()?.id;
-  if (bot) chooseBot(bot);
+  const opening = ++openings;
+  palette.set({ opening: true });
+  try {
+    await refreshSaved();
+    if (opening !== openings) return;
+    setTalking(botId !== null);
+    const bot = botId ?? currentBot()?.id;
+    if (bot) chooseBot(bot);
+  } finally {
+    if (opening === openings) palette.set({ opening: false });
+  }
 }
 
 export async function runQuickChat(started: Promise<void>) {
@@ -64,4 +90,5 @@ export async function runQuickChat(started: Promise<void>) {
   await started;
   const bot = currentBot();
   if (bot) chooseBot(bot.id);
+  reportReads();
 }
