@@ -33,6 +33,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 - **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
 - Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
+- **Library** in the settings of the iPhone app, to search, preview, share, and delete the files in the workspace
+- **Backup and import** in the settings of the iPhone app: back up your chats in one file that the desktop app can import, share a chat as a web page, and keep an imported file as read-only copies
 
 #### Daemon and command line
 
