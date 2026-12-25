@@ -51,11 +51,18 @@ async function write(copies: readonly ImportedCopy[]): Promise<Saving> {
   return saved.write(before) && (await savedToDisk(KEY)) ? "unsaved" : "unsure";
 }
 
-export const refreshCopies = () => inTurn(() => imports.set({ copies: stored() }));
-/** Another tab changed the copies. The key is null when it cleared all storage. */
-window.addEventListener("storage", ({ key }) => {
-  if (key === KEY || key === null) void refreshCopies();
-});
+const refreshCopies = () => inTurn(() => imports.set({ copies: stored() }));
+
+/** Reads the copies now, and again when another tab changes them, until the returned function is called. */
+export function followCopies(): () => void {
+  const ended = new AbortController();
+  /** The key is null when the other tab cleared all storage. */
+  addEventListener("storage", ({ key }) => {
+    if (key === KEY || key === null) void refreshCopies();
+  }, { signal: ended.signal });
+  void refreshCopies();
+  return () => ended.abort();
+}
 
 /** A page over plain HTTP has no `crypto.randomUUID`. */
 const newId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");

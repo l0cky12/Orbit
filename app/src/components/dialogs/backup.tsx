@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { exportConversation, exportWorkspace, loadedItems, type ExportFormat } from "../../core/export";
 import {
   countMessages, previewImport, readImport, type ImportedConversation, type ImportedCopy, type ImportState,
 } from "../../core/import";
 import type { World } from "../../core/types";
 import { saveFile } from "../../ui/actions";
-import { addCopies, currentCopies, MAX_COPIES_MB, refreshCopies, removeCopy, useCopies } from "../../ui/imports";
+import { addCopies, currentCopies, followCopies, MAX_COPIES_MB, removeCopy, useCopies } from "../../ui/imports";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { core, currentBot, useWorld } from "../../ui/session";
 import { conversationHtml, exportHtml } from "../conversation-html";
@@ -218,6 +218,7 @@ const confirmRemove = ({ id, bot }: ImportedCopy) =>
 
 function Copies() {
   const copies = useCopies();
+  useEffect(followCopies, []);
   if (!copies.length) return null;
   return (
     <Section title="Imported copies">
@@ -251,5 +252,4 @@ export function openBackup() {
       </div>
     ),
   });
-  void refreshCopies();
 }
