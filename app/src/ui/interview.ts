@@ -5,12 +5,13 @@ import type { Item } from "../core/types";
 import { useStore } from "../lib/store";
 import { memoryService } from "./memories";
 import { announce } from "./overlay-state";
-import { uiStorage, useItems } from "./session";
+import { onTrouble, uiStorage, useItems } from "./session";
 
 export const interview = createInterview({
   storage: uiStorage,
   memory: memoryService,
   onSaid: (text) => announce(`${CHIEF_OF_STAFF.name}: ${text}`),
+  onTrouble,
 });
 
 export const isInterviewing = (botId: string) => botId === CHIEF_OF_STAFF.id && interview.get().question !== null;

@@ -21,8 +21,8 @@ function computer() {
   };
 }
 
-async function launch({ storage, memory }, { isNew = false, ...changed } = {}) {
-  const interview = createInterview({ storage: () => storage, memory: { ...memory, ...changed }, onSaid() {} });
+async function launch({ storage, memory }, { isNew = false, onTrouble = () => {}, ...changed } = {}) {
+  const interview = createInterview({ storage: () => storage, memory: { ...memory, ...changed }, onSaid() {}, onTrouble });
   if (isNew) interview.start();
   await interview.resume();
   return interview;
@@ -125,7 +125,7 @@ test("an answer that was saved just before Orbit closed is not asked for again",
   assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
 });
 
-test("a fact that the user added is never deleted by an answer that is tried again", async () => {
+test("a fact that the user added in the meantime is kept, and the answer adds no second one", async () => {
   const disk = computer();
   let works = false;
   const addMemory = (fact) => (works ? disk.memory.addMemory(fact) : Promise.reject(new Error("agentd is not running")));
@@ -134,7 +134,80 @@ test("a fact that the user added is never deleted by an answer that is tried aga
   await disk.memory.addMemory({ ...QUESTIONS[0].fact, text: "Added in Memory" });
   works = true;
   await interview.answer(ANSWERS[0]);
-  assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]], ["user_profile", "Name", "Added in Memory"]]);
+  assert.deepEqual(await factsIn(disk), [["user_profile", "Name", "Added in Memory"]]);
+  assert.match(interview.get().items.at(-2).md, /so I kept it/);
+  assert.equal(interview.get().question, 1);
+});
+
+test("an answer that is still being saved when Orbit opens again is not saved twice", async () => {
+  const disk = computer();
+  let arrive;
+  const slow = (fact) => new Promise((resolve) => { arrive = () => resolve(disk.memory.addMemory(fact)); });
+  void (await launch(disk, { isNew: true, addMemory: slow })).answer(ANSWERS[0]);
+  while (!arrive) await Promise.resolve();
+  const reopened = await launch(disk);
+  assert.equal(reopened.get().question, 0);
+  arrive();
+  while ((await factsIn(disk)).length < 1) await Promise.resolve();
+  await reopened.answer(ANSWERS[0]);
+  assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
+  assert.equal(reopened.get().question, 1);
+});
+
+test("an answer waits for a memory that can be read", async () => {
+  const disk = computer();
+  const interview = await launch(disk, { isNew: true, listMemories: () => Promise.reject(new Error("agentd is not running")) });
+  await assert.rejects(interview.answer(ANSWERS[0]), /agentd is not running/);
+  assert.equal(interview.get().question, 0);
+  assert.deepEqual(await factsIn(disk), []);
+});
+
+test("an older tab does not bring back an interview that was skipped", async () => {
+  const disk = computer();
+  const older = await launch(disk, { isNew: true });
+  (await launch(disk)).skipAll();
+  await older.answer(ANSWERS[0]);
+  assert.equal(older.get().question, null);
+  assert.equal((await launch(disk)).get().question, null);
+});
+
+test("an interview that is gone on with twice at once says its last line once", async () => {
+  const disk = computer();
+  await (await launch(disk, { isNew: true })).answer(ANSWERS[0]);
+  for (const { fact } of QUESTIONS.slice(1)) await disk.memory.addMemory({ ...fact, text: "Known" });
+  const interview = createInterview({ storage: () => disk.storage, memory: disk.memory, onSaid() {}, onTrouble() {} });
+  await Promise.all([interview.resume(), interview.resume()]);
+  assert.equal(interview.get().items.length, 1);
+  assert.match(lastLine(interview), /Your answers are in Memory/);
+});
+
+test("an interview that ended for a real message does not come back, even with an answer on its way", async () => {
+  const disk = computer();
+  let save;
+  const addMemory = (fact) => new Promise((resolve) => { save = () => resolve(disk.memory.addMemory(fact)); });
+  const interview = await launch(disk, { isNew: true, addMemory });
+  const answered = interview.answer(ANSWERS[0]);
+  while (!save) await Promise.resolve();
+  interview.end();
+  save();
+  await answered;
+  assert.equal(interview.get().question, null);
+  assert.equal((await factsIn(disk)).length, 1);
+  assert.deepEqual((await launch(disk)).get().items, []);
+});
+
+test("ending an interview that never began leaves no trace", async () => {
+  const disk = computer();
+  (await launch(disk)).end();
+  assert.equal(disk.written(), "");
+});
+
+test("a position that cannot be saved is reported", async () => {
+  const disk = computer();
+  const troubles = [];
+  const storage = { ...disk.storage, setItem() { throw new Error("full"); } };
+  await launch({ ...disk, storage }, { isNew: true, onTrouble: (trouble) => troubles.push(trouble) });
+  assert.ok(troubles.length > 0);
 });
 
 test("an interview goes on when the memory cannot be read", async () => {

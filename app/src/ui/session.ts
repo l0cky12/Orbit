@@ -20,7 +20,7 @@ const TROUBLE = {
 } satisfies Record<StorageTrouble, string>;
 
 const reported = new Set<StorageTrouble>();
-const onTrouble = (trouble: StorageTrouble) => {
+export const onTrouble = (trouble: StorageTrouble) => {
   if (!reported.has(trouble)) toast(TROUBLE[trouble]);
   reported.add(trouble);
 };
