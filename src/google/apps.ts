@@ -10,7 +10,7 @@ import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from '../mcp/
 import { checkBeforeSend, type McpServers } from '../mcp.js';
 import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
 import { GoogleAccounts, type GoogleAccount } from './accounts.js';
-import { AccountId, describeEnd, EndedReason, GoogleOAuth, GrantEnded, randomText, type GoogleUrls, type OAuthClient } from './oauth.js';
+import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomText, type GoogleUrls, type OAuthClient } from './oauth.js';
 import { labelOf, scopesOf, serverNameOf, SERVICES, ServiceId } from './services.js';
 import { TOOLS, type Google } from './tools.js';
 
@@ -27,14 +27,14 @@ export const StartGoogleLogin = z.strictObject({ service: ServiceId, account: Ac
 const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
 
 type Step = { state: string; verifier: string; url: string; isLast: boolean };
-type Login = { service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null };
+type Login = { service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
 
 const NOT_SET_UP = 'Google is not set up on this computer; see docs/connectors.md';
 const LOGIN_EXPIRED = 'The sign-in took too long. Start it again.';
 
 function refusalText(code: string): string {
   if (code === 'access_denied') return 'The sign-in was cancelled, or Google does not let this account use Orbit.';
-  const ended = EndedReason.safeParse(code);
+  const ended = GoogleRefusal.safeParse(code);
   return ended.success ? describeEnd(ended.data) : 'Google refused the sign-in.';
 }
 
@@ -44,6 +44,7 @@ export class GoogleApps {
   readonly #secrets: Secrets;
   readonly #log: Logger;
   readonly #urls: GoogleUrls;
+  readonly #isTaken: (server: string) => boolean;
   readonly #google: { oauth: GoogleOAuth; accounts: GoogleAccounts } | null;
   readonly #closing = new AbortController();
   readonly #offered = new Map<ServiceId, string>();
@@ -51,8 +52,9 @@ export class GoogleApps {
   #login: Login | null = null;
   #origin = '';
 
-  constructor(deps: { config: Config; mcp: McpServers; secrets: Secrets; log: Logger; client: OAuthClient | null; urls: GoogleUrls; openVault: () => Promise<Keychain> }) {
+  constructor(deps: { config: Config; mcp: McpServers; secrets: Secrets; log: Logger; client: OAuthClient | null; urls: GoogleUrls; openVault: () => Promise<Keychain>; isTaken(server: string): boolean }) {
     const { config, mcp, secrets, log, client, urls, openVault } = deps;
+    this.#isTaken = deps.isTaken;
     this.#config = config;
     this.#mcp = mcp;
     this.#secrets = secrets;
@@ -97,7 +99,7 @@ export class GoogleApps {
     const { accounts } = this.#ready();
     const known = account === undefined ? undefined : accounts.get(account);
     if (account !== undefined && !known) throw new ConnectorProblem('missing', 'there is no such Google account');
-    this.#login = { service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null };
+    this.#login = { service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null, isSaving: false };
     this.#login.step = this.#step({
       scopes: scopesOf([...(known?.services ?? []), service]),
       consent: known ? known.ended !== null : accounts.isEmpty,
@@ -109,6 +111,7 @@ export class GoogleApps {
 
   cancelLogin() {
     if (this.#login === null) throw new ConnectorProblem('conflict', 'no Google sign-in is waiting');
+    if (this.#login.isSaving) throw new ConnectorProblem('conflict', 'Google accepted this sign-in, and Orbit is saving it');
     this.#login = null;
     return this.overview();
   }
@@ -128,7 +131,8 @@ export class GoogleApps {
       const signIn = await oauth.exchange(code, verifier, this.#redirectUrl);
       if (login.account !== null && login.account !== signIn.id) throw new Error(`You signed in as ${signIn.email}, which is a different account. Nothing changed.`);
       if (this.#login !== login) throw new Error('This sign-in was replaced or cancelled.');
-      const missing = await accounts.accept(signIn, login.service);
+      login.isSaving = true;
+      const missing = await accounts.accept(signIn, login.service).finally(() => (login.isSaving = false));
       if (missing === null) {
         if (this.#login === login) this.#login = null;
         this.#offerTools();
@@ -188,8 +192,8 @@ export class GoogleApps {
       const emails = accounts.map(({ email }) => email).join(' ');
       if (emails === (this.#offered.get(service) ?? '')) continue;
       this.#offered.set(service, emails);
-      if (Object.hasOwn(this.#config.mcpServers, name)) {
-        this.#log.error('mcpServers uses a name that Orbit needs for Google, so the tools of this service are left out', { server: name });
+      if (this.#isTaken(name)) {
+        this.#log.error('another MCP server has a name that Orbit needs for Google, so the tools of this service are left out', { server: name });
         continue;
       }
       if (accounts.length === 0) this.#mcp.remove(name);

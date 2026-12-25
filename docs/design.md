@@ -197,7 +197,7 @@ Google limits refresh tokens to 100 for each account and client, so services sha
 The daemon asks for consent again only if it has no refresh token for the account.
 
 All changes to one account wait for each other. Calls that need a new access token at the same time share one renewal, and a removal waits for a renewal that is running. The daemon renews a token about five minutes before it ends.
-Only `invalid_grant` and `admin_policy_enforced` end a sign-in. The daemon then deletes the refresh token, sends nothing more for that account, and shows **Reconnect**. Every other failure keeps the sign-in.
+Only `invalid_grant` and `admin_policy_enforced` end a sign-in. The daemon then deletes the refresh token, sends nothing more for that account, and shows **Reconnect**. If the keychain does not return the token, **Reconnect** appears too, and goes away when the keychain returns it again. Every other failure keeps the sign-in.
 
 Each call names its account, so the approval shows whose data it reaches.
 

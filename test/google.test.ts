@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
@@ -11,7 +11,7 @@ import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, GoogleOAuth } from '../src/google/o
 import { scopesOf, type ServiceId } from '../src/google/services.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import { Secrets } from '../src/secrets.js';
-import { call, makeHome, onFileFinished, Session, type Home } from './helpers.js';
+import { call, everythingServer, makeHome, onFileFinished, Session, type Home } from './helpers.js';
 import { ANA, BO, CLIENT, MockGoogle } from './mock-google.js';
 
 type Overview = ReturnType<GoogleApps['overview']>;
@@ -113,6 +113,22 @@ describe('signing in to Google', () => {
     const { api } = await boot(makeHome(), await MockGoogle.start());
     expect(await overview(api)).toMatchObject({ configured: false, login: null });
     await expect(startLogin(api, 'gmail')).rejects.toThrow(/not set up/);
+  });
+});
+
+describe('cancelling while Orbit saves', () => {
+  it('says that it is too late, and keeps the account', async ({ expect }) => {
+    const { api, vault } = await start();
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const save = vault.set.bind(vault);
+    const saving = vi.spyOn(vault, 'set').mockImplementation(async (name, value) => gate.then(() => save(name, value)));
+    const page = fetch(await startLogin(api, 'gmail'));
+    await vi.waitFor(() => expect(saving).toHaveBeenCalled());
+    await expect(api.call('POST', '/v1/google/login/cancel', {})).rejects.toThrow(/is saving it/);
+    open();
+    expect((await page).status).toBe(200);
+    expect(emailsOf(await overview(api), 'gmail')).toEqual([ANA.email]);
   });
 });
 
@@ -256,6 +272,28 @@ describe('several accounts', () => {
     expect(google.refreshes).toHaveLength(1);
   });
 
+  it('refuses a second Google account with the address of a saved one', async ({ expect }) => {
+    const { api, google } = await start();
+    await connect(api, 'gmail');
+    google.user = { sub: '2001', email: ANA.email };
+    const view = await connect(api, 'gmail');
+    expect(view.login?.error).toContain('now belongs to another Google account');
+    expect(accountsOf(view, 'gmail').map(({ id }) => id)).toEqual([ANA.sub]);
+  });
+
+  it('leaves a connector alone that already has the name of a Google server', async ({ expect }) => {
+    const google = await MockGoogle.start();
+    const server = { type: 'stdio', command: process.execPath, args: [everythingServer], env: {}, secretEnv: {} };
+    const home = makeHome({}, CREDENTIALS);
+    writeFileSync(join(home.path, 'secrets.json'), JSON.stringify({ ...CREDENTIALS, 'mcp-connectors': { 'orbit-sites': { enabled: true, safeTools: [], server } } }));
+    const { api } = await boot(home, google);
+    await connect(api, 'sites');
+    const session = await Session.create(api);
+    await session.send(call('mcp__orbit-sites__echo', { message: 'still here' }));
+    await session.approveAll();
+    expect((await session.results())[0]).toMatchObject({ status: 'ok', output: expect.stringContaining('still here') });
+  });
+
   it('refuses a call for an account that this service does not have', async ({ expect }) => {
     const { api, google } = await start();
     await connect(api, 'gmail');
@@ -355,7 +393,7 @@ describe('renewing tokens', () => {
     await expect(accounts.accessToken(ANA.sub)).rejects.toThrow(/no longer connected/);
   });
 
-  it('renews in the background within five minutes of the end, and not before', async ({ expect }) => {
+  it('renews in the background within five minutes of the end or after a sleep, and not before', async ({ expect }) => {
     const { accounts, google } = await setUp();
     pass(54 * MINUTE);
     await accounts.renewExpiring();
@@ -365,7 +403,7 @@ describe('renewing tokens', () => {
     expect(google.refreshes).toHaveLength(1);
     pass(2 * 60 * MINUTE);
     await accounts.renewExpiring();
-    expect(google.refreshes).toHaveLength(1);
+    expect(google.refreshes).toHaveLength(2);
   });
 
   it('keeps the current token, and no Reconnect, while Google is only unavailable', async ({ expect }) => {
@@ -401,12 +439,21 @@ describe('renewing tokens', () => {
     expect(google.refreshes).toHaveLength(1);
   });
 
-  it('asks for a new sign-in when the keychain lost the token', async ({ expect }) => {
-    const { make, vault, home } = await setUp();
-    await vault.delete(`google-refresh-token:${ANA.sub}`);
+  it('asks for a new sign-in while the keychain does not return the token, and recovers when it does', async ({ expect }) => {
+    const { make, vault, google } = await setUp();
+    const hidden = vi.spyOn(vault, 'get').mockResolvedValueOnce(null);
     const accounts = make();
-    await expect(accounts.accessToken(ANA.sub)).rejects.toThrow('Google ended this sign-in.');
-    expect(accounts.get(ANA.sub)?.ended).toBe('invalid_grant');
-    expect(existsSync(join(home.path, 'google-accounts.json'))).toBe(true);
+    await expect(accounts.accessToken(ANA.sub)).rejects.toThrow(/keychain/);
+    expect(accounts.get(ANA.sub)?.ended).toBe('missing');
+    expect(google.refreshes).toHaveLength(0);
+    hidden.mockRestore();
+    await expect(accounts.accessToken(ANA.sub)).resolves.toEqual(expect.any(String));
+    expect(accounts.get(ANA.sub)?.ended).toBeNull();
+  });
+
+  it('names the file when the saved accounts cannot be read', async ({ expect }) => {
+    const { make, home } = await setUp();
+    writeFileSync(join(home.path, 'google-accounts.json'), '{');
+    expect(make).toThrow(/google-accounts\.json is not valid/);
   });
 });

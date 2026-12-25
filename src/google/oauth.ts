@@ -31,8 +31,10 @@ const IDENTITY_SCOPES = ['openid', 'email'];
 const ENDED = {
   invalid_grant: 'Google ended this sign-in.',
   admin_policy_enforced: 'The administrator of this Google account blocks this access.',
+  missing: 'The keychain of this computer does not return this sign-in.',
 };
-export const EndedReason = z.enum(['invalid_grant', 'admin_policy_enforced']);
+export const GoogleRefusal = z.enum(['invalid_grant', 'admin_policy_enforced']);
+export const EndedReason = z.enum([...GoogleRefusal.options, 'missing']);
 export type EndedReason = z.infer<typeof EndedReason>;
 export const describeEnd = (reason: EndedReason) => ENDED[reason];
 
@@ -135,7 +137,7 @@ export class GoogleOAuth {
       return reply.data;
     }
     const code = Refusal.safeParse(answer).data?.error;
-    const ended = EndedReason.safeParse(code);
+    const ended = GoogleRefusal.safeParse(code);
     if (ended.success) throw new GrantEnded(ended.data);
     if (code === 'invalid_client') throw new Error(`Google does not accept the OAuth client; check ${CLIENT_ID_NAME} and ${CLIENT_SECRET_NAME}`);
     throw new Error(`Google answered ${response.status}${code ? ` ${code}` : ''}`);

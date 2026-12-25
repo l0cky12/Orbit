@@ -44,8 +44,7 @@ export class GoogleAccounts {
     this.#openVault = deps.openVault;
     this.#secrets = deps.secrets;
     this.#log = deps.log;
-    const saved = existsSync(this.#path) ? AccountsFile.parse(JSON.parse(readFileSync(this.#path, 'utf8'))).accounts : [];
-    this.#accounts = new Map(saved.map((account) => [account.id, account]));
+    this.#accounts = new Map((existsSync(this.#path) ? this.#read() : []).map((account) => [account.id, account]));
   }
 
   get isEmpty(): boolean {
@@ -71,14 +70,19 @@ export class GoogleAccounts {
       if (!scopesOf([service]).every((scope) => signIn.scopes.includes(scope))) {
         throw new Error(`Google did not allow everything that ${labelOf(service)} needs. Sign in again and leave every box ticked.`);
       }
+      if ([...this.#accounts.values()].some((other) => other.id !== id && other.email === email)) {
+        throw new Error(`${email} now belongs to another Google account. Remove the old one from its Google services in Orbit, then sign in again.`);
+      }
       const vault = await this.#keychain();
       const refreshToken = signIn.refreshToken ?? (await vault.get(vaultName(id)));
       if (refreshToken === null) return { scopes, consent: true };
       const tokens = signIn.refreshToken === undefined ? await this.#refreshOrNull(refreshToken) : signIn;
       if (tokens === null) return { scopes, consent: true };
+      if (signIn.refreshToken === undefined && tokens.refreshToken !== undefined) await vault.set(vaultName(id), tokens.refreshToken);
       if (!scopes.every((scope) => tokens.scopes.includes(scope))) return { scopes, consent: false };
-      await vault.set(vaultName(id), refreshToken);
-      this.#hold(id, tokens, refreshToken);
+      const newest = tokens.refreshToken ?? refreshToken;
+      await vault.set(vaultName(id), newest);
+      this.#hold(id, tokens, newest);
       this.#put({ id, email, services, refreshedAt: Date.now(), ended: null });
       return null;
     });
@@ -107,9 +111,7 @@ export class GoogleAccounts {
   }
 
   async renewExpiring(): Promise<void> {
-    const now = Date.now();
-    for (const [id, { expiresAt }] of this.#held) if (expiresAt <= now) this.#held.delete(id);
-    await this.#renewAll([...this.#held].filter(([, { expiresAt }]) => expiresAt - now <= RENEW_BEFORE_MS).map(([id]) => id));
+    await this.#renewAll([...this.#held].filter(([, { expiresAt }]) => expiresAt - Date.now() <= RENEW_BEFORE_MS).map(([id]) => id));
   }
 
   /** Google drops a refresh token that nobody uses for six months. */
@@ -135,15 +137,15 @@ export class GoogleAccounts {
   async #renew(id: string, rejected?: string): Promise<string> {
     const account = this.get(id);
     if (!account) throw new Error('this Google account is no longer connected');
-    if (account.ended !== null) throw new GrantEnded(account.ended);
+    if (account.ended !== null && account.ended !== 'missing') throw new GrantEnded(account.ended);
     const vault = await this.#keychain();
     const saved = await vault.get(vaultName(id));
     try {
-      if (saved === null) throw new GrantEnded('invalid_grant');
+      if (saved === null) throw new GrantEnded('missing');
       const tokens = await this.#oauth.refresh(saved);
       this.#hold(id, tokens, tokens.refreshToken ?? saved);
       if (tokens.refreshToken !== undefined) await vault.set(vaultName(id), tokens.refreshToken);
-      this.#put({ ...account, refreshedAt: Date.now() });
+      this.#put({ ...account, refreshedAt: Date.now(), ended: null });
       return tokens.accessToken;
     } catch (error) {
       const held = this.#held.get(id);
@@ -153,7 +155,7 @@ export class GoogleAccounts {
       }
       this.#held.delete(id);
       this.#put({ ...account, ended: error.reason });
-      await vault.delete(vaultName(id));
+      if (error.reason !== 'missing') await vault.delete(vaultName(id));
       throw error;
     }
   }
@@ -189,6 +191,14 @@ export class GoogleAccounts {
     });
     this.#queues.set(id, settled);
     return done;
+  }
+
+  #read(): GoogleAccount[] {
+    try {
+      return AccountsFile.parse(JSON.parse(readFileSync(this.#path, 'utf8'))).accounts;
+    } catch (error) {
+      throw new Error(`${this.#path} is not valid. Fix or delete it, then start agentd again:\n${errorMessage(error)}`);
+    }
   }
 
   #put(account: GoogleAccount): void {

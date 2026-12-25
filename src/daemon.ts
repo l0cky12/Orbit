@@ -80,9 +80,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
     wasApproved: ({ sessionId, callId }) => callsOf(sessionId).some((call) => call.callId === callId && call.access === 'needs_approval'),
   });
   const cliRunner = new CliRunner(config.home, override.cliFolders);
+  const connectorStore = new ConnectorStore(config.home);
   const connectors = new Connectors({
     config,
-    store: new ConnectorStore(config.home),
+    store: connectorStore,
     mcp,
     secrets,
     log: logger,
@@ -90,7 +91,17 @@ async function start(config: Config, override: Override, releases: (() => void)[
     cliAccounts: new CliAccounts(cliRunner),
     hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
   });
-  const google = new GoogleApps({ config, mcp, secrets, log: logger, client: googleClient, urls: GOOGLE_URLS, openVault: () => openKeychain({ home: config.home }), ...override.google });
+  const google = new GoogleApps({
+    config,
+    mcp,
+    secrets,
+    log: logger,
+    client: googleClient,
+    urls: GOOGLE_URLS,
+    openVault: () => openKeychain({ home: config.home }),
+    isTaken: (server) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined,
+    ...override.google,
+  });
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
