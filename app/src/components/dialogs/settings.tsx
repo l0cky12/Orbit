@@ -14,6 +14,7 @@ import { confirmReset } from "./bot-dialogs";
 import { Caps } from "./Caps";
 import { DesktopSections } from "./desktop-settings";
 import { Memory } from "./memory";
+import { Permissions } from "./permissions";
 import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
@@ -158,13 +159,6 @@ function Roster() {
     </Section>
   );
 }
-
-const Permissions = () => (
-  <Section title="Without asking, Bots may">
-    <ToggleRow label="Read connected apps" name="reads" />
-    <ToggleRow label="Write to connected apps" name="writes" note="Off means every write shows an approval card" />
-  </Section>
-);
 
 const Vault = () => (
   <Section title="Stored keys">

@@ -38,6 +38,23 @@ add skills '{"slug":"weekly-report","name":"Weekly report","description":"Use th
 add skills '{"slug":"meeting-notes","name":"Meeting notes","description":"Use this to turn a transcript into decisions and tasks.","instructions":"Write the decisions first, then the tasks with an owner."}'
 add skills '{"slug":"release-check","name":"Release check","description":"Use this before you publish a version.","instructions":"Run the tests and read the changelog."}'
 
+workspace=$AGENTD_HOME/workspace
+mkdir -p "$workspace/trip"
+printf '# Packing\n\nWe leave on **Friday** at 8.\n\n- Tent and poles\n- Rain coats\n- Two torches\n\n> Ask Fern about the stove.\n' > "$workspace/trip/packing.md"
+cp ../assets/icon.png "$workspace/trip/badge.png"
+head -c 2048 /dev/zero > "$workspace/trip/route.bin"
+
+# "On My iPhone" in the Files app is a folder that exists after the first start of that app.
+xcrun simctl launch booted com.apple.DocumentsApp > /dev/null
+for _ in $(seq 60); do
+	files=$(xcrun simctl get_app_container booted com.apple.DocumentsApp groups 2> /dev/null | sed -n 's/^group\.com\.apple\.FileProvider\.LocalStorage[[:space:]]*//p')
+	[ -n "$files" ] && break
+	sleep 1
+done
+mkdir -p "$files/File Provider Storage"
+node desktop-backup.mjs > "$files/File Provider Storage/desktop-backup.json"
+xcrun simctl terminate booted com.apple.DocumentsApp
+
 maestro test --test-output-dir ../e2e-output -e "ADDRESS=$address" -e "TOKEN=$token" smoke.yaml
 
 kill "$relay"

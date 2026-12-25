@@ -128,6 +128,18 @@ export interface VoiceStatus {
   readonly installed: readonly string[];
 }
 
+export type ToolRuleChoice = "allow" | "ask" | "deny";
+export interface ToolRule {
+  readonly name: string;
+  readonly description: string;
+  readonly available: boolean;
+  readonly default: "allow" | "ask";
+  readonly reason: string;
+  readonly rule: ToolRuleChoice | null;
+  readonly allowRefused: string | null;
+}
+export type HistoryFormat = "csv" | "json";
+
 export const troubleOf = (error: unknown): string =>
   typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error);
 
@@ -173,6 +185,10 @@ export const shell = {
   cancelInstall: (provider: Cli) => invoke<Install | null>("cancel_install", { provider }),
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
+
+  listToolRules: () => invoke<ToolRule[]>("list_tool_rules"),
+  setToolRule: (name: string, rule: ToolRuleChoice | null) => invoke<void>("set_tool_rule", { name, rule }),
+  exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),
 
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
 

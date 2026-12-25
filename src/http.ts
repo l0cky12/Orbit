@@ -4,7 +4,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
+import { Readable } from 'node:stream';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
+import { approvalHistory, everyEvent, toCsv } from './approvals-audit.js';
 import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
@@ -17,10 +19,12 @@ import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
+import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
 import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
 import type { SkillStore } from './skills/skills.js';
+import type { ToolRegistry } from './tools.js';
 
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
@@ -54,6 +58,8 @@ const AddMemory = z.strictObject({ text: FactText, category: Category.optional()
 const FindMemories = z.object({ query: z.string().max(500).optional(), category: Category.optional(), subject: Subject.optional() });
 const FilePath = z.object({ path: z.string().min(1).max(4_096) });
 const MemoryId = z.coerce.number().int().positive();
+const SetRule = z.strictObject({ rule: Rule });
+const HistoryFormat = z.object({ format: z.enum(['json', 'csv']).default('json') });
 const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
 
 class HttpError extends Error {
@@ -74,6 +80,8 @@ export type ApiDeps = {
   skills: SkillStore;
   library: Library;
   connectors: Connectors;
+  tools: ToolRegistry;
+  policy: ToolPolicy;
   token: string;
   logger: Logger;
 };
@@ -127,7 +135,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, skills, library, connectors }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, skills, library, connectors, tools, policy }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -163,6 +171,12 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
     if (found === null) throw new HttpError(404, 'there is no such routine');
     return found;
   };
+  const offeredTool = async (request: Request) => {
+    const name = ToolName.parse(param(request, 'name'));
+    if (!(await tools.specs()).some((spec) => spec.name === name)) throw new HttpError(404, `there is no tool named ${name}`);
+    return name;
+  };
+  const ruleView = async (name: string) => (await toolRules(tools, policy)).find((view) => view.name === name);
   const removed = (found: boolean, what: string) => {
     if (!found) throw new HttpError(404, `there is no such ${what}`);
     return ok({ removed: true });
@@ -220,6 +234,32 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
         return ok({ result });
       },
     ],
+    [
+      'GET',
+      '/v1/approvals/history',
+      (request) => {
+        const { format } = HistoryFormat.parse(Object.fromEntries(request.url.searchParams));
+        const entries = approvalHistory(everyEvent(log));
+        if (format === 'json') return ok({ entries });
+        const csv = Buffer.from(toCsv(entries));
+        return { content: { size: csv.length, stream: Readable.from([csv]) } };
+      },
+    ],
+    ['GET', '/v1/tools', async () => ok({ tools: await toolRules(tools, policy) })],
+    [
+      'PUT',
+      '/v1/tools/:name/rule',
+      async (request) => {
+        const name = await offeredTool(request);
+        const { rule } = await request.body(SetRule);
+        const refusal = rule === 'allow' ? allowRefusal(name) : null;
+        if (refusal !== null) throw new HttpError(400, `${name} cannot be set to allow. ${refusal}`);
+        policy.set(name, rule);
+        engine.closeDeniedApprovals();
+        return ok({ tool: await ruleView(name) });
+      },
+    ],
+    ['DELETE', '/v1/tools/:name/rule', (request) => ok({ removed: policy.set(ToolName.parse(param(request, 'name')), null) })],
     ['GET', '/v1/providers', async () => ok(await providers.overview())],
     ['PUT', '/v1/providers/:provider/key', async (request) => changeKey(request, (await request.body(SaveKey)).value)],
     ['DELETE', '/v1/providers/:provider/key', (request) => changeKey(request, null)],
