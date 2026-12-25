@@ -201,6 +201,36 @@ describe.concurrent('a turn on a CLI subscription', () => {
     expect(readdirSync(join(home.path, 'cli'))).toEqual([]);
   });
 
+  it('asks a CLI that refuses an image again without it', async ({ expect }) => {
+    const { stubs, daemon } = await start({ kind: 'codex-cli' }, { codex: { replies: [{ error: 'unsupported image' }] } });
+    const { path } = await daemon.api.call<{ path: string }>('POST', '/v1/attachments', { name: 'shot.png', data: 'AAAA' });
+    const { lastTurn } = await (await createSession(daemon.api)).send(`Attached file: ${path} (image/png, 3 bytes)`);
+    expect(lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('unsupported image') });
+    const [first, second, ...more] = stubs.recorded('codex');
+    expect([first?.image, second?.image, more]).toEqual(['AAAA', undefined, []]);
+    expect(second?.prompt).toContain(`The image ${path} could not be shown to you.`);
+  });
+
+  it('answers on Grok when the message has an attached image, although Grok cannot take one', async ({ expect }) => {
+    const { stubs, daemon } = await start({ kind: 'grok-cli' }, { grok: { replies: [says('I cannot see it')] } });
+    const { path } = await daemon.api.call<{ path: string }>('POST', '/v1/attachments', { name: 'shot.png', data: 'AAAA' });
+    const { lastTurn } = await (await createSession(daemon.api)).send(`Attached file: ${path} (image/png, 3 bytes)`);
+    expect(lastTurn).toMatchObject({ status: 'completed' });
+    expect(stubs.recorded('grok').map(({ prompt }) => prompt)).toEqual([expect.stringContaining(`The image ${path} could not be shown to you.`)]);
+  });
+
+  it('says in the transcript which images are not shown, because a CLI gets only the newest', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { codex: { replies: [says('two cats')] } });
+    const runner = new CliRunner(home.path, [stubs.directory]);
+    const image = (pixels: string) => ({ type: 'image' as const, mediaType: 'image/png' as const, data: Buffer.from(pixels).toString('base64') });
+    const asked: ModelRequest = { ...request, messages: [{ role: 'user', content: [{ type: 'text', text: 'Compare' }, image('old'), image('new')] }] };
+    await new CliProvider(codexCli, runner, {}).complete(asked, new AbortController().signal);
+    const [codex] = stubs.recorded('codex');
+    expect(codex?.image).toBe(image('new').data);
+    expect(codex?.prompt.split('\n').slice(0, -1).map((line) => JSON.parse(line).text)).toEqual(['Compare', expect.stringContaining('an image here that you cannot see')]);
+  });
+
   it('says how to fix a missing program', async ({ expect }) => {
     const runner = new CliRunner(makeHome().path, []);
     await expect(new CliProvider(claudeCli, runner, {}).complete(request, new AbortController().signal)).rejects.toThrow('cannot find claude: install it, or add its folder to the PATH of the daemon');

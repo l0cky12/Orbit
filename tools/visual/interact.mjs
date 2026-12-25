@@ -26,13 +26,44 @@ check("right-click on a Bot opens its menu", async (t) => {
   await t.pick("Mark as unread");
   await t.until(`Orbit.bot("fern").unread === true`);
 });
-check("a Bot can be pinned and hidden from its menu", async (t) => {
+check("a Bot can be pinned, archived and unarchived from its menu", async (t) => {
   await t.click('#sidebar [data-bot="juno"]', "right");
   await t.pick("Pin");
   await t.until(`Orbit.bot("juno").pinned === true`);
+  await t.click('#sidebar [data-bot="juno"]', "right");
+  await t.pick("Archive");
+  await t.gone('#pinned [data-bot="juno"], #roster [data-bot="juno"]');
+  await t.until(`Orbit.bot("juno").pinned === false`);
+  await t.see("#archived summary", "Archived (1)");
+  await t.click("#archived summary");
+  await t.click('#archived [data-bot="juno"]', "right");
+  await t.pick("Unarchive");
+  await t.until(`document.querySelector('#roster [data-bot="juno"]')`);
+  await t.gone("#archived");
+});
+check("the Bot shortcuts reach an archived Bot only while the archive is open", async (t) => {
+  await t.click('#sidebar [data-bot="juno"]', "right");
+  await t.pick("Archive");
+  await t.see("#archived summary", "Archived (1)");
+  const last = await t.evaluate(`[...document.querySelectorAll("#roster [data-bot]")].at(-1).dataset.bot`);
+  const isOpen = (id) => `document.querySelector('#sidebar [data-bot="${id}"]')?.getAttribute("aria-current") === "true"`;
+  await t.click(`#sidebar [data-bot="${last}"]`);
+  await t.key("ArrowDown", { alt: true });
+  await t.until(isOpen(await t.evaluate(`document.querySelector("#sidebar [data-bot]").dataset.bot`)));
+  await t.click("#archived summary");
+  await t.see("#archived", "Juno");
+  await t.click(`#sidebar [data-bot="${last}"]`);
+  await t.key("ArrowDown", { alt: true });
+  await t.until(isOpen("juno"));
+});
+check("pinning an archived Bot takes it out of the archive", async (t) => {
   await t.click('#sidebar [data-bot="fern"]', "right");
-  await t.pick("Hide from sidebar");
-  await t.gone('#sidebar [data-bot="fern"]');
+  await t.pick("Archive");
+  await t.click("#archived summary");
+  await t.click('#archived [data-bot="fern"]', "right");
+  await t.pick("Pin");
+  await t.until(`document.querySelector('#pinned [data-bot="fern"]')`);
+  await t.gone("#archived");
 });
 check("right-click on a message opens reply, copy and read aloud", async (t) => {
   await t.click('.msg[data-kind="text"]', "right");

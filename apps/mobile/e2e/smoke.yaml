@@ -320,4 +320,41 @@ appId: dev.l0cky12.orbit
 - launchApp
 - extendedWaitUntil: { visible: 'hello', timeout: 30000 }
 - takeScreenshot: 25-restored
+
+- tapOn: 'hello'
+- extendedWaitUntil: { visible: 'ok', timeout: 30000 }
+- retry:
+    maxRetries: 2
+    commands:
+      - longPressOn: { id: user-message }
+      - extendedWaitUntil: { visible: 'Send again', timeout: 10000 }
+      - assertVisible: 'Copy as Markdown'
+      - takeScreenshot: 26-message-menu
+      - tapOn: 'Copy'
+      - takeScreenshot: 27-copied
+      - assertVisible: 'Copied message'
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: message }
+      - eraseText
+      - inputText: later
+      - assertVisible: { id: message, text: 'later' }
+- longPressOn: { id: user-message }
+- tapOn: 'Send again'
+- extendedWaitUntil: { visible: { text: 'ok', index: 1 }, timeout: 30000 }
+- assertVisible: { id: user-message, text: 'hello', index: 1 }
+- assertVisible: { id: message, text: 'later' }
+- takeScreenshot: 28-sent-again
+- tapOn: 'Send'
+- extendedWaitUntil: { visible: { text: 'ok', index: 2 }, timeout: 30000 }
+- tapOn: { id: user-message, text: 'later' }
+- longPressOn: { text: 'ok', index: 2 }
+- extendedWaitUntil: { visible: 'Ask again', timeout: 10000 }
+- takeScreenshot: 29-reply-menu
+- tapOn: 'Ask again'
+- extendedWaitUntil: { visible: { id: user-message, text: 'later', index: 1 }, timeout: 30000 }
+- extendedWaitUntil: { visible: { text: 'ok', index: 3 }, timeout: 30000 }
+- takeScreenshot: 30-asked-again
+- tapOn: 'Back'
 - assertTrue: ${!output.askedToSave}

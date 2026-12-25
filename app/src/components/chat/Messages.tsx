@@ -1,4 +1,5 @@
 import { memo, useState, type MouseEvent } from "react";
+import { splitMessage } from "../../core/attachments/files";
 import { timeLabel } from "../../core/text";
 import type { Item, NoteItem, TextItem } from "../../core/types";
 import { cx } from "../../lib/cx";
@@ -10,6 +11,7 @@ import { openArtifact } from "./ArtifactPanel";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { markdown } from "../markdown";
+import { SentFiles } from "./AttachmentViews";
 import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 
@@ -159,6 +161,7 @@ function previewCode({ target }: MouseEvent) {
 
 function Bubble({ item }: { item: TextItem }) {
   const author = useWorld((world) => world.bots.find(({ id }) => id === item.author));
+  const { text, files } = item.from === "user" ? splitMessage(item.md) : { text: item.md, files: [] };
   return (
     <>
       {author && (
@@ -168,7 +171,8 @@ function Bubble({ item }: { item: TextItem }) {
         </span>
       )}
       {item.replyTo && <span className="quote">{item.replyTo}</span>}
-      <div className="bubble" onClick={previewCode} dangerouslySetInnerHTML={{ __html: markdown(item.md) }} />
+      {text && <div className="bubble" onClick={previewCode} dangerouslySetInnerHTML={{ __html: markdown(text) }} />}
+      {files.length > 0 && <SentFiles files={files} />}
     </>
   );
 }
