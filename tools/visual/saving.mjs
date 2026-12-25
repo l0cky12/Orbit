@@ -4102,7 +4102,7 @@ check("cleanup sends the text and the nearby draft, and writes the answer", asyn
   await t.evaluate("cleanupHeld = false");
   await t.until(`${DRAFT} === "Note: Hello, from my microphone."`);
   const [{ selection, ...sent }] = await t.evaluate("cleanups");
-  equal(sent, { transcript: "Hello from my microphone", words: ["microphone"], draft: "Note:", cue: "scratch that, sorry", instructions: "Use British spelling." }, "what is sent");
+  equal(sent, { transcript: "Hello from my microphone", draft: "Note:", words: ["microphone"], cue: "scratch that, sorry", instructions: "Use British spelling." }, "what is sent");
   await t.evaluate(`cleanupTrouble = "The model refused"`);
   await dictateHere(t);
   await seesToast(t, "Added without cleanup. The model refused");
