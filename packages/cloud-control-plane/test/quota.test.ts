@@ -105,6 +105,7 @@ describe('a subscription that changes', () => {
     const ada = await orbit.customer();
     const subscription = await ada.subscribe('pro');
     await ada.create();
+    await ada.settled();
     subscription.status = 'past_due';
     await orbit.deliver('invoice.payment_failed', { customer: subscription.customer });
     const account = await ada.settled();
@@ -264,6 +265,64 @@ describe('the box lifecycle', () => {
     await ada.act('POST', `/v1/boxes/${box?.id}/restart`);
     expect(statuses(await ada.settled())).toEqual(['suspended']);
     expect(orbit.provider.calls).not.toContain('start');
+  });
+
+  it('does not start a box again when the plan ends in the middle of a restart and the event is late', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('starter');
+    await ada.create();
+    const [box] = (await ada.settled()).boxes;
+    orbit.provider.before = (call) => {
+      if (call === 'stop') subscription.status = 'canceled';
+    };
+    await ada.act('POST', `/v1/boxes/${box?.id}/restart`);
+    expect(await ada.settled()).toMatchObject({ standing: 'ended', boxes: [{ status: 'suspended' }] });
+    expect(orbit.provider.calls).not.toContain('start');
+  });
+
+  it('stops the newer box before it starts the restarted one, when the plan gets smaller in between', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    for (const name of ['one', 'two']) await ada.create(name);
+    const [oldest, newest] = (await ada.settled()).boxes;
+    orbit.provider.before = async (call, id) => {
+      if (call !== 'stop') return;
+      if (id === newest?.id) throw new Error('the host refuses');
+      subscription.price = 'price_starter';
+      await orbit.deliver('customer.subscription.updated', subscription);
+    };
+    await ada.act('POST', `/v1/boxes/${oldest?.id}/restart`);
+    await ada.settled();
+    expect([...orbit.provider.boxes]).toEqual([[oldest?.id, 'off'], [newest?.id, 'on']]);
+    orbit.provider.before = () => {};
+    orbit.service.boxes.sweep();
+    await ada.settled();
+    expect([...orbit.provider.boxes]).toEqual([[oldest?.id, 'on'], [newest?.id, 'off']]);
+  });
+
+  it('starts nothing from memory while Stripe does not answer, and stops nothing for a restart', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe('pro');
+    await ada.create('one');
+    const [running] = (await ada.settled()).boxes;
+    orbit.provider.failing.add('create');
+    await ada.create('two');
+    await ada.settled();
+    orbit.provider.failing.clear();
+    orbit.provider.calls.length = 0;
+    orbit.stripe.beforeAnswer = () => {
+      throw new Error('Stripe is down');
+    };
+    await orbit.service.refresh();
+    expect((await ada.act('POST', `/v1/boxes/${running?.id}/restart`)).status).toBe(500);
+    expect(statuses(await ada.settled())).toEqual(['running', 'failed']);
+    expect(orbit.provider.calls).toEqual([]);
+    orbit.stripe.beforeAnswer = () => {};
+    orbit.service.boxes.sweep();
+    expect(statuses(await ada.settled())).toEqual(['running', 'running']);
   });
 
   it('creates no box for a plan that ended without an event', async () => {

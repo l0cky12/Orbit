@@ -57,7 +57,7 @@ The service lists every wrong setting and stops when one is missing.
 | `unpaid`, `paused`, `incomplete` | Stop, and keep their files. The customer pays the open invoice in the portal, and cannot buy a second plan. |
 | `canceled`, or none | Stop, and keep their files until the customer buys a plan again or deletes the box. |
 
-After a change to a smaller plan, the oldest boxes keep running and the others stop. A box that is being deleted counts until the host has deleted it, and no box starts while another one over the quota refuses to stop.
+After a change to a smaller plan, the oldest boxes keep running and the others stop. A box that is being deleted counts until the host has deleted it, and no box starts while another one over the quota refuses to stop. The service asks Stripe about the plan again right before it starts or creates a box. While Stripe does not answer, nothing starts, and a restart is refused before the box stops.
 
 Checkout takes cards only, because a bank debit can fail days after the boxes started. An account can create 30 boxes a day.
 

@@ -31,8 +31,8 @@ export async function startService(config: Config, provider = providerFor(config
   const { plans, PUBLIC_ORIGIN: origin } = config;
   const store = new Store(config.DATABASE_PATH, config.BOX_PROVIDER);
   const tokens = await connectTokens(config.CONNECT_SIGNING_KEY, origin);
-  const boxes = new Boxes({ store, plans, provider, tokens });
-  const billing = new Billing({
+  const boxes = new Boxes({ store, plans, provider, tokens, confirm: (accountId) => billing.confirm(accountId) });
+  const billing: Billing = new Billing({
     stripe: stripeClient(config.STRIPE_SECRET_KEY, config.STRIPE_API_ORIGIN),
     webhookSecret: config.STRIPE_WEBHOOK_SECRET,
     store,
@@ -40,7 +40,7 @@ export async function startService(config: Config, provider = providerFor(config
     origin,
     onChange: (accountId) => boxes.poke(accountId),
   });
-  const server = createApi({ accounts: new Accounts(store), billing, boxes, tokens, plans, clientIpHeader: config.CLIENT_IP_HEADER });
+  const { server, idle } = createApi({ accounts: new Accounts(store), billing, boxes, tokens, plans, clientIpHeader: config.CLIENT_IP_HEADER });
   server.listen(config.PORT, config.HOST);
   await once(server, 'listening');
 
@@ -63,6 +63,8 @@ export async function startService(config: Config, provider = providerFor(config
     const cut = setTimeout(() => server.closeAllConnections(), DRAIN_MS);
     await closed;
     clearTimeout(cut);
+    // A request can still be at work after its connection is gone.
+    await idle();
     await refreshed;
     await billing.idle();
     await boxes.idle();

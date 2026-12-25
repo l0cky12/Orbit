@@ -64,7 +64,7 @@ async function readJson<T extends z.ZodType>(request: IncomingMessage, schema: T
 
 const bearerOf = ({ headers }: IncomingMessage) => /^Bearer (\S+)$/.exec(headers.authorization ?? '')?.[1] ?? '';
 
-export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHeader }: Deps): Server {
+export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHeader }: Deps): { server: Server; idle(): Promise<void> } {
   const byAddress = new RateLimit(20, WINDOW_MS);
   const billingPages = new RateLimit(20, WINDOW_MS);
   const newBoxes = new RateLimit(30, DAY_MS);
@@ -133,7 +133,7 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
     'POST /v1/boxes': signedIn(async (account, { request }) => {
       const { name } = await readJson(request, NewBox);
       newBoxes.take(account.id);
-      await billing.confirm(account);
+      await billing.confirm(account.id);
       boxes.create(account.id, name);
       return { ...accountView(account), status: 202 };
     }),
@@ -141,7 +141,9 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
       boxes.remove(account.id, id);
       return { ...accountView(account), status: 202 };
     }),
-    'POST /v1/boxes/:id/restart': signedIn((account, { id }) => {
+    'POST /v1/boxes/:id/restart': signedIn(async (account, { id }) => {
+      // Without an answer from Stripe the box could not start again, so then it does not stop either.
+      await billing.confirm(account.id);
       boxes.restart(account.id, id);
       return { ...accountView(account), status: 202 };
     }),
@@ -167,8 +169,9 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
     response.end(JSON.stringify(answer.body));
   }
 
-  return createServer((request, response) => {
-    handle(request).then(
+  const atWork = new Set<Promise<void>>();
+  const server = createServer((request, response) => {
+    const work = handle(request).then(
       (answer) => send(response, answer),
       (error: unknown) => {
         const known = error instanceof ApiError ? error : null;
@@ -177,5 +180,13 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
         send(response, { status, body: { error: code, message } });
       },
     );
+    atWork.add(work);
+    void work.finally(() => atWork.delete(work));
   });
+  return {
+    server,
+    async idle() {
+      while (atWork.size > 0) await Promise.all(atWork);
+    },
+  };
 }

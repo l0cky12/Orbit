@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import Stripe from 'stripe';
 import { ApiError, log, nameOf } from './errors.ts';
 import { isLive, standingOf, type Plan, type PlanId, type Plans, type Subscription } from './plans.ts';
@@ -15,6 +16,8 @@ export function stripeClient(secretKey: string, apiOrigin: string): Stripe {
     telemetry: false,
   });
 }
+
+const byId = (subscriptions: readonly Subscription[]) => new Map(subscriptions.map((subscription) => [subscription.id, subscription]));
 
 interface BillingOptions {
   readonly stripe: Stripe;
@@ -82,14 +85,14 @@ export class Billing {
     const customerId = typeof customer === 'string' ? customer : customer?.id;
     const account = customerId ? store.accountByCustomer(customerId) : null;
     if (!customerId || !account) return log('stripe_event_without_account', { type: event.type, id: event.id });
-    await this.#queues.run(account.id, () => this.#sync(account.id, customerId));
+    await this.#queues.run(account.id, () => this.#syncKnown(account.id, customerId));
     log('stripe_event', { type: event.type, id: event.id });
   }
 
   /** Reads the plan from Stripe before it is used, because the event of a cancellation can be late or lost. */
-  async confirm(account: Account): Promise<void> {
-    const customer = this.#options.store.account(account.id)?.stripeCustomerId;
-    if (customer) await this.#queues.run(account.id, () => this.#sync(account.id, customer));
+  async confirm(accountId: string): Promise<void> {
+    const customer = this.#options.store.account(accountId)?.stripeCustomerId;
+    if (customer) await this.#queues.run(accountId, () => this.#sync(accountId, customer));
   }
 
   /** Finds changes whose events never arrived. */
@@ -97,7 +100,7 @@ export class Billing {
     for (const { accountId, customerId } of this.#options.store.customers()) {
       if (stopping.aborted) return;
       await this.#queues
-        .run(accountId, () => this.#sync(accountId, customerId))
+        .run(accountId, () => this.#syncKnown(accountId, customerId))
         .catch((error: unknown) => log('stripe_refresh_failed', { account: accountId, error: nameOf(error) }));
     }
   }
@@ -128,10 +131,18 @@ export class Billing {
     return customer.id;
   }
 
-  async #sync(accountId: string, customer: string): Promise<void> {
+  /** Fails when a customer pays for something that the configuration does not name. Stripe repeats the event until the operator adds the price. */
+  async #syncKnown(accountId: string, customer: string): Promise<void> {
+    const unknown = await this.#sync(accountId, customer);
+    if (unknown.length > 0) throw new Error(`no configured plan has the price of ${unknown.join(', ')}`);
+  }
+
+  /** Returns the live subscriptions whose price is in no configured plan. */
+  async #sync(accountId: string, customer: string): Promise<string[]> {
     const { stripe, store, onChange } = this.#options;
     const found = await stripe.subscriptions.list({ customer, status: 'all', limit: 100 }).autoPagingToArray({ limit: 1_000 });
-    const known = new Map(store.subscriptions(accountId).map(({ id, plan }) => [id, plan]));
+    const before = store.subscriptions(accountId);
+    const known = new Map(before.map(({ id, plan }) => [id, plan]));
     const unknown: string[] = [];
     const subscriptions = found.map(({ id, status, items, cancel_at }): Subscription => {
       let plan = this.#planOf(items.data.map(({ price }) => price.id));
@@ -142,9 +153,8 @@ export class Billing {
       return { id, plan, status, endsAt: cancel_at === null ? null : cancel_at * 1000 };
     });
     store.replaceSubscriptions(accountId, subscriptions);
-    onChange(accountId);
-    // The customer pays for something that the configuration does not name. Stripe repeats the event until the operator adds the price.
-    if (unknown.length > 0) throw new Error(`no configured plan has the price of ${unknown.join(', ')}`);
+    if (!isDeepStrictEqual(byId(before), byId(subscriptions))) onChange(accountId);
+    return unknown;
   }
 
   #planOf(prices: readonly string[]): PlanId | null {

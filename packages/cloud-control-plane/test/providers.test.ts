@@ -2,8 +2,14 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import type { FlyConfig, HetznerConfig } from '../src/config.ts';
 import { flyProvider } from '../src/providers/fly.ts';
 import { cloudInit, hetznerProvider } from '../src/providers/hetzner.ts';
+import type { Deletion } from '../src/provider.ts';
 import { fakeFly } from './fake-fly.ts';
 import { serve } from './server.ts';
+
+function deletion(): Deletion {
+  let server: string | null = null;
+  return { get server() { return server; }, remember: (id) => void (server = id) };
+}
 
 const box = { image: 'registry.example/orbit-box:debian13', port: 8080, issuer: 'https://cloud.orbit.test' };
 
@@ -49,7 +55,7 @@ describe('Fly.io', () => {
     expect(state()).toBe('stopped');
     for (let twice = 0; twice < 2; twice++) await provider.startBox('b1');
     expect(state()).toBe('started');
-    for (let twice = 0; twice < 2; twice++) await provider.destroyBox('b1');
+    for (let twice = 0; twice < 2; twice++) await provider.destroyBox('b1', deletion());
     expect(host.apps.size).toBe(0);
     await provider.stopBox('b1');
   });
@@ -63,12 +69,13 @@ describe('Fly.io', () => {
 });
 
 describe('Hetzner', () => {
-  async function hetzner({ obeysShutdown = true, deletion = 'success', isReady = async () => true }: { obeysShutdown?: boolean; deletion?: string; isReady?: (url: string) => Promise<boolean> } = {}) {
-    let actionLooks = 2;
+  async function hetzner({ obeysShutdown = true, outcome = 'success', isReady = async () => true }: { obeysShutdown?: boolean; outcome?: string; isReady?: (url: string) => Promise<boolean> } = {}) {
+    const host = { looks: 2, lost: '' };
+    const deletions: { command: string; status: string; resources: { id: number }[] }[] = [];
     const servers: { id: number; name: string; status: string; public_net: { ipv4: { ip: string } }; user_data: string }[] = [];
     const records = new Map<string, string>();
     const calls: string[] = [];
-    const host = await serve((method, url, body, { headers }) => {
+    const api = await serve((method, url, body, { headers }) => {
       if (headers.authorization !== 'Bearer hetzner-token') return { status: 401 };
       const line = `${method} ${url.pathname}`;
       calls.push(line);
@@ -78,12 +85,19 @@ describe('Hetzner', () => {
         servers.push({ id: servers.length + 1, name: input.name, status: 'running', public_net: { ipv4: { ip: '203.0.113.9' } }, user_data: input.user_data });
         return { status: 201, body: { server: servers.at(-1) } };
       }
-      if (line === 'GET /v1/actions/77') return { body: { action: { id: 77, status: actionLooks-- === 0 ? deletion : 'running' } } };
+      if (line === 'GET /v1/servers/actions') {
+        if (host.lost === line) return (host.lost = ''), { status: 503 };
+        const others = [{ command: 'shutdown_server', status: 'success', resources: [{ id: 1 }] }, { command: 'delete_server', status: 'success', resources: [{ id: 99 }] }];
+        if (url.searchParams.get('page') === '1') return { body: { actions: others, meta: { pagination: { next_page: 2 } } } };
+        const status = host.looks-- > 0 ? 'running' : outcome;
+        return { body: { actions: deletions.map((each) => ({ ...each, status })), meta: { pagination: { next_page: null } } } };
+      }
       const [, id, action] = /^\/v1\/servers\/(\d+)(?:\/actions\/(\w+))?$/.exec(url.pathname) ?? [];
       const server = servers.find((each) => each.id === Number(id));
       if (server && method === 'DELETE') {
         servers.splice(servers.indexOf(server), 1);
-        return { body: { action: { id: 77, status: 'running' } } };
+        deletions.unshift({ command: 'delete_server', status: 'running', resources: [{ id: server.id }] });
+        return host.lost === 'DELETE' ? ((host.lost = ''), { status: 503 }) : { body: {} };
       }
       else if (server && action === 'poweron') server.status = 'running';
       else if (server && (action === 'poweroff' || (action === 'shutdown' && obeysShutdown))) server.status = 'off';
@@ -95,12 +109,12 @@ describe('Hetzner', () => {
       if (method === 'DELETE') records.delete(name);
       return { body: {} };
     });
-    onTestFinished(() => host.close());
+    onTestFinished(() => api.close());
     const config: HetznerConfig = {
-      BOX_PROVIDER: 'hetzner', HETZNER_API_TOKEN: 'hetzner-token', HETZNER_API_ORIGIN: host.url,
+      BOX_PROVIDER: 'hetzner', HETZNER_API_TOKEN: 'hetzner-token', HETZNER_API_ORIGIN: api.url,
       HETZNER_DNS_ZONE: 'boxes.orbit.test', HETZNER_LOCATION: 'nbg1', HETZNER_SERVER_TYPE: 'cx23',
     };
-    return { provider: hetznerProvider(config, box, 1, isReady), servers, records, calls };
+    return { provider: hetznerProvider(config, box, 1, isReady), servers, records, calls, host };
   }
 
   it('creates a server and its name once, however often it is asked', async () => {
@@ -135,17 +149,30 @@ describe('Hetzner', () => {
   });
 
   it('says so when Hetzner gives up on a deletion', async () => {
-    const { provider } = await hetzner({ deletion: 'error' });
+    const { provider } = await hetzner({ outcome: 'error' });
     await provider.createBox('b1');
-    await expect(provider.destroyBox('b1')).rejects.toThrow('is error');
+    await expect(provider.destroyBox('b1', deletion())).rejects.toThrow('is error');
   });
 
   it('deletes the server and its name, waits until they are gone, and does no harm when they already are', async () => {
     const { provider, servers, records, calls } = await hetzner();
     await provider.createBox('b1');
-    for (let twice = 0; twice < 2; twice++) await provider.destroyBox('b1');
+    const { server, remember } = deletion();
+    for (let twice = 0; twice < 2; twice++) await provider.destroyBox('b1', { server, remember });
     expect([servers.length, records.size]).toEqual([0, 0]);
-    expect(calls.filter((line) => line === 'GET /v1/actions/77')).toHaveLength(3);
+    expect(calls.filter((line) => line === 'GET /v1/servers/actions')).toHaveLength(6);
+  });
+
+  it.each(['GET /v1/servers/actions', 'DELETE'])('waits for the same deletion on the next try when the answer to %s got lost', async (lost) => {
+    const { provider, servers, host } = await hetzner();
+    await provider.createBox('b1');
+    const kept = deletion();
+    Object.assign(host, { lost, looks: 1_000 });
+    await expect(provider.destroyBox('b1', kept)).rejects.toThrow('answered 503');
+    expect(servers).toEqual([]);
+    await expect(provider.destroyBox('b1', kept)).rejects.toThrow('is running');
+    host.looks = 0;
+    await provider.destroyBox('b1', kept);
   });
 
   it('starts the image behind Caddy and never on a public port, and keeps both folders of the box', () => {

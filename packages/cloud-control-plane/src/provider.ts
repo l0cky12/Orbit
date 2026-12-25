@@ -1,10 +1,16 @@
 import { randomBytes } from 'node:crypto';
 
+/** What the host called the server of a box. It outlives a deletion that failed or was cut off. */
+export interface Deletion {
+  readonly server: string | null;
+  remember(server: string): void;
+}
+
 export interface BoxProvider {
   createBox(id: string): Promise<{ url: string }>;
   startBox(id: string): Promise<void>;
   stopBox(id: string): Promise<void>;
-  destroyBox(id: string): Promise<void>;
+  destroyBox(id: string, deletion: Deletion): Promise<void>;
 }
 
 export const upstreamName = (id: string) => `orbit-box-${id}`;

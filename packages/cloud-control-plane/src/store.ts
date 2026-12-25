@@ -12,8 +12,8 @@ const Account = z
 export type Account = z.infer<typeof Account>;
 
 const Box = z
-  .object({ id: z.string(), account_id: z.string(), name: z.string(), status: BoxStatus, url: z.string().nullable(), created_at: z.number() })
-  .transform((row) => ({ id: row.id, accountId: row.account_id, name: row.name, status: row.status, url: row.url, createdAt: row.created_at }));
+  .object({ id: z.string(), account_id: z.string(), name: z.string(), status: BoxStatus, url: z.string().nullable(), server: z.string().nullable(), created_at: z.number() })
+  .transform((row) => ({ id: row.id, accountId: row.account_id, name: row.name, status: row.status, url: row.url, server: row.server, createdAt: row.created_at }));
 export type Box = z.infer<typeof Box>;
 
 const SubscriptionRow = z
@@ -49,6 +49,7 @@ const SCHEMA = `
     name TEXT NOT NULL,
     status TEXT NOT NULL,
     url TEXT,
+    server TEXT,
     created_at INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX IF NOT EXISTS boxes_by_account ON boxes(account_id);
@@ -154,7 +155,7 @@ export class Store {
   addBoxWithin(quota: number, accountId: string, name: string): Box | null {
     return this.#atOnce(() => {
       if (this.boxes(accountId).length >= quota) return null;
-      const box: Box = { id: randomUUID().replaceAll('-', '').slice(0, 20), accountId, name, status: 'provisioning', url: null, createdAt: Date.now() };
+      const box: Box = { id: randomUUID().replaceAll('-', '').slice(0, 20), accountId, name, status: 'provisioning', url: null, server: null, createdAt: Date.now() };
       this.#run('INSERT INTO boxes (id, account_id, host, name, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', box.id, accountId, this.#host, name, box.status, box.createdAt);
       return box;
     });
@@ -174,6 +175,10 @@ export class Store {
 
   settleBox(id: string, before: BoxStatus, after: BoxStatus, url: string | null = null): void {
     this.#run('UPDATE boxes SET status = CASE status WHEN ? THEN ? ELSE status END, url = coalesce(?, url) WHERE id = ?', before, after, url, id);
+  }
+
+  setServer(id: string, server: string): void {
+    this.#run('UPDATE boxes SET server = ? WHERE id = ?', server, id);
   }
 
   removeBox(id: string): void {

@@ -7,7 +7,10 @@ const Server = z.object({ id: z.number(), status: z.string(), public_net: z.obje
 type Server = z.infer<typeof Server>;
 const Servers = z.object({ servers: z.array(Server) });
 const Created = z.object({ server: Server });
-const Acting = z.object({ action: z.object({ id: z.number(), status: z.string() }) });
+const Actions = z.object({
+  actions: z.array(z.object({ command: z.string(), status: z.string(), resources: z.array(z.object({ id: z.number() })) })),
+  meta: z.object({ pagination: z.object({ next_page: z.number().nullable() }) }),
+});
 const DNS_TTL_SECONDS = 60;
 const TRIES = 60;
 const SETUP_TRIES = 150;
@@ -76,6 +79,17 @@ export function hetznerProvider(config: HetznerConfig, box: BoxImage, pauseMs = 
   const serversOf = async (id: string) => Servers.parse(await call('GET', `/v1/servers?name=${upstreamName(id)}`)).servers;
   const serverOf = async (id: string) => (await serversOf(id)).find(({ status }) => status !== 'deleting') ?? null;
 
+  /** Hetzner lists a deletion longer than the server, so it can be found again after an answer got lost. */
+  const deletionOf = async (server: string): Promise<string | null> => {
+    for (let page: number | null = 1; page !== null; ) {
+      const { actions, meta } = Actions.parse(await call('GET', `/v1/servers/actions?sort=started:desc&per_page=50&page=${page}`));
+      const deletion = actions.find(({ command, resources }) => command === 'delete_server' && resources.some(({ id }) => String(id) === server));
+      if (deletion) return deletion.status;
+      page = meta.pagination.next_page;
+    }
+    return null;
+  };
+
   const reaches = (id: string, wanted: string) => eventually(async () => (await serverOf(id))?.status === wanted, TRIES, pauseMs);
 
   const start = async (id: string, server: Server) => {
@@ -122,17 +136,18 @@ export function hetznerProvider(config: HetznerConfig, box: BoxImage, pauseMs = 
       await call('POST', `/v1/servers/${server.id}/actions/poweroff`);
       if (!(await reaches(id, 'off'))) throw new Error(`the Hetzner server of box ${id} did not stop`);
     },
-    async destroyBox(id) {
+    async destroyBox(id, { server: known, remember }) {
       await orIfStatus([404], null, call('DELETE', `${zone}/${upstreamName(id)}/A`));
-      const server = await serverOf(id);
-      if (server) {
-        // The server leaves the list at once, but Hetzner is done only when the action is.
-        const { action } = Acting.parse(await call('DELETE', `/v1/servers/${server.id}`));
-        const statusOf = async () => Acting.parse(await call('GET', `/v1/actions/${action.id}`)).action.status;
-        let status = action.status;
-        await eventually(async () => status !== 'running' || (status = await statusOf()) !== 'running', TRIES, pauseMs);
-        if (status !== 'success') throw new Error(`the deletion of the Hetzner server of box ${id} is ${status}`);
-      }
+      const [listed] = await serversOf(id);
+      const server = listed ? String(listed.id) : known;
+      if (server === null) return;
+      if (listed && server !== known) remember(server);
+      if (listed && listed.status !== 'deleting') await call('DELETE', `/v1/servers/${server}`);
+      // The server leaves the list at once, but Hetzner is done only when the deletion succeeded.
+      let status: string | null = null;
+      const isSettled = async () => ['success', 'error'].includes((status = await deletionOf(server)) ?? '');
+      await eventually(isSettled, TRIES, pauseMs);
+      if (status !== 'success') throw new Error(`the deletion of the Hetzner server of box ${id} is ${status ?? 'not known'}`);
       if (!(await eventually(async () => (await serversOf(id)).length === 0, TRIES, pauseMs))) throw new Error(`Hetzner did not delete the server of box ${id}`);
     },
   };

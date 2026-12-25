@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { PASSWORD, start } from './harness.ts';
 
 const enter = (email: string, password = PASSWORD) => ({ email, password });
@@ -55,5 +59,23 @@ describe('accounts', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     await orbit.service.stop();
     expect((await asked).status).toBe(201);
+  });
+
+  it('finish the work of a client that is already gone when the service stops', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'orbit-cloud-'));
+    onTestFinished(() => rmSync(folder, { recursive: true }));
+    const DATABASE_PATH = join(folder, 'control-plane.sqlite');
+    const orbit = await start({ DATABASE_PATH });
+    const client = new AbortController();
+    const asked = Array.from({ length: 12 }, (_, count) =>
+      fetch(`${orbit.service.url}/v1/accounts`, { method: 'POST', signal: client.signal, body: JSON.stringify(enter(`${count}@example.com`)) }).catch(() => null),
+    );
+    for (let round = 0; round < 3; round++) await orbit.ask('GET', '/healthz');
+    client.abort();
+    await Promise.all(asked);
+    await orbit.service.stop();
+    const database = new DatabaseSync(DATABASE_PATH, { readOnly: true });
+    expect(database.prepare('SELECT count(*) AS count FROM accounts').get()).toEqual({ count: 12 });
+    database.close();
   });
 });

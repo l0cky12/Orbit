@@ -6,6 +6,8 @@ import { Queues } from './queue.ts';
 import type { Box, BoxStatus, Store } from './store.ts';
 
 type Step = 'create' | 'start' | 'restart' | 'stop' | 'destroy';
+const OFF: readonly Step[] = ['stop', 'restart', 'destroy'];
+const ON: readonly Step[] = ['create', 'start'];
 
 interface Placed {
   readonly box: Box;
@@ -44,6 +46,8 @@ interface BoxesOptions {
   readonly plans: Plans;
   readonly provider: BoxProvider;
   readonly tokens: ConnectTokens;
+  /** Reads the plan of the account from Stripe again. */
+  readonly confirm: (accountId: string) => Promise<void>;
 }
 
 export class Boxes {
@@ -147,21 +151,22 @@ export class Boxes {
   }
 
   async #converge(accountId: string, audit: boolean): Promise<void> {
-    const run = (steps: readonly Step[]) =>
-      Promise.all(
-        this.#placed(accountId).map(async (placed) => {
-          const step = stepFor(placed) ?? (audit ? stepToRepeat(placed) : null);
-          if (step !== null && steps.includes(step)) await this.#take(step, placed.box);
-        }),
-      );
-    await run(['stop', 'destroy']);
-    // A box that refuses to stop still costs money, so no other box may start beside it.
-    const isOver = this.#placed(accountId).some(({ box, allowed }) => !allowed && box.status !== 'suspended');
-    if (!isOver) await run(['create', 'start', 'restart']);
+    const wanted = (steps: readonly Step[]) =>
+      this.#placed(accountId).flatMap((placed) => {
+        const step = stepFor(placed) ?? (audit ? stepToRepeat(placed) : null);
+        return step !== null && steps.includes(step) ? [{ step, box: placed.box }] : [];
+      });
+    const run = (steps: readonly Step[]) => Promise.all(wanted(steps).map(({ step, box }) => this.#take(step, box)));
+    await run(OFF);
+    if (wanted(ON).length === 0) return;
+    // The plan can have ended while a box took minutes to stop, and the event of that can be late or lost.
+    await this.#options.confirm(accountId);
+    if (!this.#isOver(accountId)) await run(ON);
   }
 
-  #stillRestarts({ id, accountId }: Box): boolean {
-    return this.#placed(accountId).some(({ box, allowed }) => box.id === id && allowed && box.status === 'restarting');
+  /** A box that refuses to stop still costs money, so no other box may start beside it. */
+  #isOver(accountId: string): boolean {
+    return this.#placed(accountId).some(({ box, allowed }) => !allowed && box.status !== 'suspended');
   }
 
   async #take(step: Step, box: Box): Promise<void> {
@@ -180,9 +185,7 @@ export class Boxes {
           break;
         case 'restart':
           await provider.stopBox(id);
-          if (!this.#stillRestarts(box)) return;
-          await provider.startBox(id);
-          store.settleBox(id, status, 'running');
+          store.settleBox(id, status, 'suspended');
           break;
         case 'stop':
           // The host may stop the box and lose the answer, so from here on the box no longer counts as running.
@@ -191,7 +194,7 @@ export class Boxes {
           store.settleBox(id, 'stopping', 'suspended');
           break;
         case 'destroy':
-          await provider.destroyBox(id);
+          await provider.destroyBox(id, { server: box.server, remember: (server) => store.setServer(id, server) });
           store.removeBox(id);
           break;
       }
