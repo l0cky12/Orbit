@@ -2,17 +2,14 @@ import { nowhere, type SavedDocument } from "../../lib/storage";
 import { createStore } from "../../lib/store";
 import { withWords } from "./dictionary";
 
-/** agentd keeps these words, so every app that is connected to it uses them. */
 export interface SharedWordService {
   listDictionary(): Promise<readonly string[]>;
   addDictionaryWords(words: readonly string[]): Promise<readonly string[]>;
   removeDictionaryWord(word: string): Promise<void>;
 }
 
-/** The browser preview has no agentd, so its words last as long as the document that it gets. */
 export function createSampleWords(first: readonly string[], saved: SavedDocument<readonly string[]> = nowhere): SharedWordService {
   let latest = first;
-  /** Another tab can have changed the document since this one read it. */
   const read = () => (latest = saved.read() ?? latest);
   const change = (next: readonly string[]) => {
     if (!saved.write(next)) throw new Error("This browser did not save the change to the dictionary.");
@@ -34,7 +31,6 @@ export function createSharedWords(service: SharedWordService, troubleOf: (error:
   const store = createStore<SharedWords>({ words: [], trouble: null });
   let latest = 0;
 
-  /** A slow answer to an earlier request must not replace the answer to a later one. */
   async function load() {
     const request = ++latest;
     try {

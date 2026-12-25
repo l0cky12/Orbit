@@ -318,7 +318,7 @@ check("Stop in the chat ends the turn first and the routine run after it, and th
 check("Stop in the chat still ends the turn while a message is read aloud", async (t) => {
   await t.select_bot("pip");
   await t.evaluate(standInSpeech);
-  await t.evaluate("voiceOf.ms = 60_000; voiceOf.voices = []; setTimeout(() => { voiceOf.voices = [{ name: 'Late voice' }]; speechSynthesis.dispatchEvent(new Event('voiceschanged')); }, 100)");
+  await t.evaluate("voiceOf.ms = 60_000; voiceOf.voices = []; setTimeout(() => { voiceOf.voices = [{ name: 'Late voice', lang: 'en-US', localService: true }]; speechSynthesis.dispatchEvent(new Event('voiceschanged')); }, 100)");
   await t.send("run the tests");
   await t.click('.msg[data-kind="text"]', "right");
   await t.pick("Read aloud");
@@ -3905,7 +3905,6 @@ check("the browser says that Local AI needs the desktop app and keeps its simula
   await t.until(`${DRAFT} === "Could you put together a short plan for the launch week?"`);
 });
 
-/** Runs after localVoice. */
 function spokenWords() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   Object.assign(globalThis, { shared: ["agentd"], dictionaryTrouble: null, cleaned: "Hello, from my microphone.", cleanupTrouble: null, cleanupHeld: false, cleanups: [], asked: [], speechTrouble: null });

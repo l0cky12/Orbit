@@ -7,11 +7,8 @@ export const INSTRUCTIONS = ["builtin", "custom"] as const;
 export interface Cleanup {
   readonly on: boolean;
   readonly instructions: (typeof INSTRUCTIONS)[number];
-  /** Kept while the built-in instructions are chosen, so a switch back does not lose them. */
   readonly custom: string;
-  /** What the speaker says to take back words. Commas separate several cues. */
   readonly cue: string;
-  /** Without one, the model of the chat cleans up its dictation. */
   readonly model?: ModelChoice;
 }
 
@@ -25,7 +22,6 @@ export const parseCleanup = object<Cleanup>(
   { model: parseModelChoice },
 );
 
-/** Everything that leaves for the cleanup model. The audio is not part of it. */
 export interface SpokenText {
   readonly transcript: string;
   readonly draft: string;

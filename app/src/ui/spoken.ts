@@ -8,6 +8,8 @@ import { core, view } from "./session";
 import { sharedWords } from "./shared-words";
 
 let latest = 0;
+let listed = Promise.resolve();
+export const prepareSpoken = () => void (listed = sharedWords.load());
 export const dropSpoken = () => void latest++;
 
 async function chatModelOf(botId: string) {
@@ -17,26 +19,29 @@ async function chatModelOf(botId: string) {
   return choice ? selectionOf(choice) : own;
 }
 
-async function cleanUp(cleanup: Cleanup, botId: string, transcript: string, words: readonly string[]) {
+async function cleanUp(cleanup: Cleanup, botId: string, transcript: string, words: readonly string[], isDropped: () => boolean) {
   if (!isNative) throw new Error("Cleanup needs the desktop app.");
   const chatModel = cleanup.model ? undefined : await chatModelOf(botId);
+  if (isDropped()) return null;
   const draft = view.get().drafts[botId] ?? "";
   return shell.cleanTranscript(spokenText(cleanup, { transcript, draft, words, chatModel }));
 }
 
-/** Corrects a transcript and, when the user asked for it, cleans it up. Null when the user cancelled in the meantime. */
 export async function tidySpoken(botId: string, transcript: string): Promise<string | null> {
   const turn = ++latest;
+  const isDropped = () => turn !== latest;
+  await listed;
+  if (isDropped()) return null;
   const { cleanup, dictionary = [] } = view.get().prefs;
-  const words = mergeWords(dictionary, sharedWords.get().words);
+  const words = [...dictionary, ...sharedWords.get().words];
   const corrected = correctWith(words, transcript);
   if (!cleanup?.on) return corrected;
   view.set({ recording: "cleaning" });
   try {
-    const cleaned = await cleanUp(cleanup, botId, corrected, words);
-    return turn === latest ? cleaned : null;
+    const cleaned = await cleanUp(cleanup, botId, corrected, mergeWords(words), isDropped);
+    return isDropped() ? null : cleaned;
   } catch (error) {
-    if (turn !== latest) return null;
+    if (isDropped()) return null;
     toast(`Added without cleanup. ${troubleOf(error)}`);
     return corrected;
   }

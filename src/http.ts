@@ -25,6 +25,7 @@ import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './poli
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
+import type { Secrets } from './secrets.js';
 import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
 import type { SkillStore } from './skills/skills.js';
 import type { ToolRegistry } from './tools.js';
@@ -93,6 +94,7 @@ export type ApiDeps = {
   connectors: Connectors;
   tools: ToolRegistry;
   policy: ToolPolicy;
+  secrets: Secrets;
   linkPreviews: LinkPreviews;
   token: string;
   logger: Logger;
@@ -385,6 +387,15 @@ function routes({ engine, providers, log, cron, routines, memory, dictionary, se
         }
       },
     ],
+    ['GET', '/v1/link-preview', async (request) => ok(await linkPreviews.preview(request.url.searchParams.get('url') ?? ''))],
+    [
+      'GET',
+      '/v1/search',
+      ({ url: { searchParams } }) => {
+        const sessions = searchParams.has('session') ? searchParams.getAll('session') : undefined;
+        return ok(search.find(FindMessages.parse({ ...Object.fromEntries(searchParams), sessions })));
+      },
+    ],
     ['GET', '/v1/dictionary', () => ok({ words: dictionary.list() })],
     ['POST', '/v1/dictionary', async (request) => ok({ words: dictionary.add((await request.body(AddWords)).words) }, 201)],
     ['DELETE', '/v1/dictionary/:word', (request) => removed(dictionary.remove(param(request, 'word')), 'word')],
@@ -411,15 +422,6 @@ function routes({ engine, providers, log, cron, routines, memory, dictionary, se
         } catch (error) {
           throw new HttpError(502, errorMessage(error));
         }
-      },
-    ],
-    ['GET', '/v1/link-preview', async (request) => ok(await linkPreviews.preview(request.url.searchParams.get('url') ?? ''))],
-    [
-      'GET',
-      '/v1/search',
-      ({ url: { searchParams } }) => {
-        const sessions = searchParams.has('session') ? searchParams.getAll('session') : undefined;
-        return ok(search.find(FindMessages.parse({ ...Object.fromEntries(searchParams), sessions })));
       },
     ],
     ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams)), ALL_SCOPES) })],
@@ -586,7 +588,7 @@ export function createApi(deps: ApiDeps): Server {
       const known = toHttpError(error);
       if (!known) deps.logger.error('request failed', { method: incoming.method, path: incoming.url, error: errorMessage(error) });
       if (response.headersSent) response.destroy();
-      else send(response, { status: known?.status ?? 500, body: { error: known?.message ?? 'internal error' } });
+      else send(response, { status: known?.status ?? 500, body: { error: deps.secrets.redact(known?.message ?? 'internal error') } });
     });
   });
   server.keepAliveTimeout = KEEP_ALIVE_MS;

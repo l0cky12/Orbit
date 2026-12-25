@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelRequest, Provider } from '../src/provider.js';
 import { makeHome, startInProcess } from './helpers.js';
@@ -47,6 +47,14 @@ describe('the shared dictionary', () => {
   });
 });
 
+describe('the personal dictionary of the app', () => {
+  it.each([['TypeScript', 'type script', 1], ['Wi-Fi', 'wifi', 1], ['ﬁle', 'FILE', 1], ['C#', 'C', 2], ['C++', 'C', 2], ['José', 'Jose', 2]])('counts %s and %s as %i, like the app does', async (one, other, count) => {
+    const { api } = await startInProcess(makeHome());
+    const { words } = await api.call<{ words: string[] }>('POST', '/v1/dictionary', { words: [one, other] });
+    expect(words).toHaveLength(count);
+  });
+});
+
 describe('transcript cleanup', () => {
   const spoken = { transcript: 'meet on monday scratch that tuesday', draft: 'Hi Ada,', words: ['Ada'], cue: 'scratch that' };
 
@@ -92,13 +100,26 @@ describe('hosted speech', () => {
     expect(server.received).toMatchObject([{ url: '/v1/tts', headers: { authorization: 'Bearer xai-test-key-123' }, body: { text: 'Hello.', output_format: { codec: 'pcm', sample_rate: 24_000 } } }]);
   });
 
+  it('does not pass an error page on as samples', async ({ expect }) => {
+    const page: Responder = (response) => response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<p>Sorry</p>');
+    const server = await startServer(page);
+    const { api } = await startInProcess(homeOf({ kind: 'xai', baseURL: server.url }, { XAI_API_KEY: 'xai-test-key-123' }));
+    await expect(api.call('POST', '/v1/voice/speech', { provider: 'xai', text: 'Hello' })).rejects.toThrow('sent a malformed reply');
+  });
+
+  it('hides a saved secret that a model server repeats in its error', async ({ expect }) => {
+    const server = await startServer(failing(500, { error: { message: 'cannot use other-secret-456' } }));
+    const { api } = await startInProcess(homeOf({ kind: 'xai', baseURL: server.url }, { XAI_API_KEY: 'xai-test-key-123', OTHER_KEY: 'other-secret-456' }));
+    await expect(api.call('POST', '/v1/voice/speech', { provider: 'xai', text: 'Hello.' })).rejects.toThrow('cannot use [redacted:OTHER_KEY]');
+  });
+
   it('reads the samples out of a Gemini reply', async ({ expect }) => {
     const reply = { steps: [{ type: 'thought' }, { type: 'model_output', content: [{ type: 'audio', data: samples.toString('base64') }] }] };
     const server = await startServer(failing(200, reply));
     const { daemon } = await startInProcess(homeOf({ kind: 'gemini', baseURL: server.url }, { GEMINI_API_KEY: 'gemini-test-key-123' }));
     const response = await download(daemon.url, daemon.token, { provider: 'gemini', text: 'Hello.' });
     expect(Buffer.from(await response.arrayBuffer())).toEqual(samples);
-    expect(server.received).toMatchObject([{ url: '/v1/interactions', headers: { 'x-goog-api-key': 'gemini-test-key-123' }, body: { input: [{ content: [{ text: 'Hello.' }] }] } }]);
+    expect(server.received).toMatchObject([{ url: '/v1/interactions', headers: { 'x-goog-api-key': 'gemini-test-key-123' }, body: { store: false, input: [{ content: [{ text: 'Hello.' }] }] } }]);
   });
 
   it('says what is wrong when the key is missing, the reply has no audio, or the server refuses', async ({ expect }) => {

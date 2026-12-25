@@ -27,7 +27,7 @@ pub struct Transcript {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum SpeechProvider {
+pub enum PlaybackProvider {
     Xai,
     Gemini,
 }
@@ -50,8 +50,7 @@ impl Client {
         understood(answer?["text"].take())
     }
 
-    /// Gives 24 kHz mono samples of 16 bits each, with the low byte first.
-    pub async fn speech(&self, provider: SpeechProvider, text: &str) -> Result<Vec<u8>, ApiError> {
+    pub async fn speech(&self, provider: PlaybackProvider, text: &str) -> Result<Vec<u8>, ApiError> {
         let asked = json!({ "provider": provider, "text": text });
         let answer = self.answer_within(SPOKEN_WITHIN, Method::POST, "/v1/voice/speech", Some(asked)).await?;
         Ok(answer.bytes().await?.into())

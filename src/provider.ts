@@ -102,8 +102,10 @@ export async function getJson<T>(request: ApiRequest, schema: z.ZodType<T>): Pro
 
 const post = ({ body, ...request }: JsonPost) => send(request, { method: 'POST', body: JSON.stringify(body) });
 
-export async function postJson(request: JsonPost, maxBytes: number): Promise<Buffer> {
-  const { body } = await post(request);
+export type Reply = { type: string; bytes: Buffer };
+
+export async function postJson(request: JsonPost, maxBytes: number): Promise<Reply> {
+  const { body, headers } = await post(request);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of body ?? []) {
@@ -111,7 +113,7 @@ export async function postJson(request: JsonPost, maxBytes: number): Promise<Buf
     if (size > maxBytes) throw new Error(`${new URL(request.url).host} sent a reply that is too large`);
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks);
+  return { type: headers.get('content-type') ?? '', bytes: Buffer.concat(chunks) };
 }
 
 export async function* streamJson<T>(request: JsonPost, schema: z.ZodType<T>): AsyncGenerator<T> {

@@ -108,7 +108,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, tools, policy, linkPreviews: new LinkPreviews(), token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, tools, policy, secrets, linkPreviews: new LinkPreviews(), token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);

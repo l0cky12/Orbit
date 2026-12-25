@@ -30,7 +30,7 @@ use crate::{
     search_path,
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
-    spoken::{SpeechProvider, Transcript},
+    spoken::{PlaybackProvider, Transcript},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{self, Engine},
     windows::QUICK_CHAT,
@@ -236,7 +236,7 @@ async fn clean_transcript(shell: State<'_, Shell>, spoken: Transcript) -> Answer
 }
 
 #[tauri::command]
-async fn synthesize_speech(shell: State<'_, Shell>, provider: SpeechProvider, text: String) -> Answer<Response> {
+async fn synthesize_speech(shell: State<'_, Shell>, provider: PlaybackProvider, text: String) -> Answer<Response> {
     shell.client.speech(provider, &text).await.map(Response::new)
 }
 

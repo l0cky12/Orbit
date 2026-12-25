@@ -60,7 +60,6 @@ export interface Prefs {
   readonly picksModel?: boolean;
   readonly favorites?: readonly string[];
   readonly voice?: VoiceConfig;
-  /** The words of this device. agentd keeps the shared ones. */
   readonly dictionary?: readonly string[];
   readonly cleanup?: Cleanup;
   readonly speech?: SpeechProvider;

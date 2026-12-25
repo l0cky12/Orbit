@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { malformed, parseJson, postJson } from '../provider.js';
+import { malformed, parseJson, postJson, type Reply } from '../provider.js';
 import type { Providers } from '../providers.js';
 
 const MAX_AUDIO_BYTES = 32 * 1_048_576;
@@ -10,26 +10,27 @@ const GeminiSpeech = z.object({
   steps: z.array(z.object({ type: z.string(), content: z.array(z.object({ type: z.string(), data: z.base64().optional() })).default([]) })),
 });
 
-type Speech = { path: string; body(text: string): unknown; authorize(key: string): Record<string, string>; pcm(reply: Buffer): Buffer | undefined };
+type Speech = { path: string; body(text: string): unknown; authorize(key: string): Record<string, string>; pcm(reply: Reply): Buffer | undefined };
 
 const SPEECH: Record<z.infer<typeof SpeechRequest>['provider'], Speech> = {
   xai: {
     path: '/tts',
     body: (text) => ({ text, voice_id: 'eve', language: 'auto', output_format: { codec: 'pcm', sample_rate: 24_000 } }),
     authorize: (key) => ({ authorization: `Bearer ${key}` }),
-    pcm: (reply) => reply,
+    pcm: ({ type, bytes }) => (/^(text\/|application\/json)/i.test(type) ? undefined : bytes),
   },
   gemini: {
     path: '/interactions',
     body: (text) => ({
       model: 'gemini-3.8-flash-tts',
+      store: false,
       input: [{ type: 'user_input', content: [{ type: 'text', text }] }],
       response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24_000 },
       generation_config: { speech_config: [{ voice: 'Kore' }] },
     }),
     authorize: (key) => ({ 'x-goog-api-key': key }),
-    pcm(reply) {
-      const { data } = GeminiSpeech.safeParse(parseJson(reply.toString('utf8')));
+    pcm({ bytes }) {
+      const { data } = GeminiSpeech.safeParse(parseJson(bytes.toString('utf8')));
       const audio = data?.steps.flatMap(({ type, content }) => (type === 'model_output' ? content : [])).findLast(({ type }) => type === 'audio');
       return audio?.data === undefined ? undefined : Buffer.from(audio.data, 'base64');
     },

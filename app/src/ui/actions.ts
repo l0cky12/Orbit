@@ -13,8 +13,7 @@ import { interview, isInterviewing } from "./interview";
 import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
 import { params } from "./params";
 import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, startView, view } from "./session";
-import { sharedWords } from "./shared-words";
-import { dropSpoken, tidySpoken } from "./spoken";
+import { dropSpoken, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
@@ -153,7 +152,7 @@ function dictateLocally(voice: VoiceConfig) {
 }
 
 export function startDictation() {
-  void sharedWords.load();
+  prepareSpoken();
   const { voice } = view.get().prefs;
   if (voice?.engine === "local" && build.localVoice) {
     if (params.quick) toast("Dictate in the main Orbit window");

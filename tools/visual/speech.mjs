@@ -1,4 +1,4 @@
-/** Headless Chromium has no voices. This one says each text in `voiceOf.ms` and records what a real one would be asked for. */
+/** Headless Chromium has no voices. */
 function standIn() {
   const waiting = [];
   let current = null;
@@ -16,7 +16,12 @@ function standIn() {
     utterance.onend?.();
     next();
   }, globalThis.voiceOf.ms);
-  globalThis.voiceOf = { said: [], ms: 150, paused: false, voices: [{ name: "Sample voice" }] };
+  globalThis.voiceOf = { said: [], ms: 150, paused: false, voices: [{ name: "Sample voice", lang: "en-US", localService: true }] };
+  globalThis.SpeechSynthesisUtterance = class {
+    constructor(text) {
+      this.text = text;
+    }
+  };
   Object.defineProperty(globalThis, "speechSynthesis", {
     configurable: true,
     value: Object.assign(new EventTarget(), {

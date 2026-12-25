@@ -197,6 +197,9 @@ export const troubleOf = (error: unknown): string =>
 export const isUnreachable = (error: unknown): boolean =>
   typeof error === "object" && error !== null && "kind" in error && error.kind === "unreachable";
 
+/** When the custom protocol of Tauri is blocked, bytes arrive as a JSON array. */
+const bytesOf = (raw: ArrayBuffer | number[]) => (raw instanceof ArrayBuffer ? raw : new Uint8Array(raw).buffer);
+
 function channelTo<T>(run: (message: T) => void) {
   const channel = new Channel<T>();
   channel.onmessage = run;
@@ -286,7 +289,7 @@ export const shell = {
   addDictionaryWords: (words: readonly string[]) => invoke<string[]>("add_dictionary_words", { words }),
   removeDictionaryWord: (word: string) => invoke<void>("remove_dictionary_word", { word }),
   cleanTranscript: (spoken: SpokenText) => invoke<string>("clean_transcript", { spoken }),
-  synthesizeSpeech: (provider: HostedSpeech, text: string) => invoke<ArrayBuffer>("synthesize_speech", { provider, text }),
+  synthesizeSpeech: (provider: HostedSpeech, text: string) => invoke<ArrayBuffer | number[]>("synthesize_speech", { provider, text }).then(bytesOf),
 
   searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
 

@@ -3,7 +3,6 @@ export type HostedSpeech = "xai" | "gemini";
 export const SPEECH_PROVIDERS = ["off", "system", "xai", "gemini"] as const satisfies readonly ("off" | "system" | HostedSpeech)[];
 export type SpeechProvider = (typeof SPEECH_PROVIDERS)[number];
 
-/** The voice of the computer needs no account and sends nothing, so reading aloud works from the start. */
 export const firstSpeech: SpeechProvider = "system";
 
 export interface Passage {
@@ -11,13 +10,20 @@ export interface Passage {
   readonly end: number;
 }
 
-/** A passage is spoken and highlighted as one, so it is a few short sentences at most. */
 const PASSAGE_CHARS = 240;
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function cutOf(start: number, text: string): number {
+  const limit = start + PASSAGE_CHARS;
+  const space = text.lastIndexOf(" ", limit);
+  if (space > start) return space;
+  const { index = limit, segment = "" } = graphemes.segment(text).containing(limit) ?? {};
+  return index > start ? index : index + segment.length;
+}
 
 function splitLong({ start, end }: Passage, text: string): readonly Passage[] {
   if (end - start <= PASSAGE_CHARS) return [{ start, end }];
-  const space = text.lastIndexOf(" ", start + PASSAGE_CHARS);
-  const middle = space > start ? space : start + PASSAGE_CHARS;
+  const middle = cutOf(start, text);
   return [{ start, end: middle }, ...splitLong({ start: middle, end }, text)];
 }
 

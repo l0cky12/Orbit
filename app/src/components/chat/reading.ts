@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { firstSpeech, passagesOf } from "../../core/voice/read-aloud";
 import { speak, type Speaking } from "../../native/speaking";
 import { toast } from "../../ui/overlay-state";
+import { params } from "../../ui/params";
 import { currentBot, useView, view } from "../../ui/session";
 import { highlight, rangeIn, textNodes } from "./highlight";
 
@@ -13,7 +14,6 @@ interface Passage {
 const BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote, .bubble";
 const UNREAD = ".code, pre, button, svg, [aria-hidden=true]";
 
-/** Reads the message as it is shown, so the highlight lies on the words that are heard. Code is left out. */
 function passagesIn(bubble: Element): readonly Passage[] {
   const blocks: { readonly block: Element | null; readonly nodes: Text[] }[] = [];
   for (const node of textNodes(bubble)) {
@@ -46,8 +46,9 @@ function silence() {
   highlight("reading", []);
 }
 
-const chosenSpeech = () => view.get().prefs.speech ?? firstSpeech;
-export const canReadAloud = () => chosenSpeech() !== "off";
+/** Quick Chat has no right to ask for hosted speech, and its window hides without an event for the page. */
+const chosenSpeech = ({ prefs } = view.get()) => (params.quick ? "off" : prefs.speech ?? firstSpeech);
+export const canReadAloud = (state = view.get()) => chosenSpeech(state) !== "off";
 
 export function stopReading() {
   silence();
@@ -88,7 +89,6 @@ export function toggleReading() {
   view.set({ reading: { ...reading, paused: !reading.paused } });
 }
 
-/** Another Bot, or a chat that closes, ends the reading. */
 export function useReading() {
   const isReading = useView((v) => v.reading !== null);
   useEffect(() => (isReading ? silence : undefined), [isReading]);

@@ -334,7 +334,7 @@ These three work on text, so they do not depend on the speech engine that wrote 
 
 - **Dictionaries.** Your own words are part of the settings on this device. The shared words are in the database of `agentd`. `app/src/core/voice/dictionary.ts` gives the words in a transcript their saved spelling, and your own spelling goes first.
 - **Cleanup.** It is off until the user turns it on. The page sends the transcript, the end of the draft, the words, and the cue to `POST /v1/voice/cleanup`. It never sends the sound. When the model fails, the draft gets the transcript as it was heard.
-- **Read aloud.** `app/src/native/speaking.ts` uses the voices of the web view, or plays the samples from `POST /v1/voice/speech` with WebAudio. A reply goes out in short passages, without its code blocks. `agentd` holds the key of the service, and the page never sees it.
+- **Read aloud.** `app/src/native/speaking.ts` uses the voices of the web view, or plays the samples from `POST /v1/voice/speech` with WebAudio. A reply goes out in short passages, without its code blocks. `agentd` holds the key of the service, and the page never sees it. Quick Chat has no read aloud, because its page is not told when its window hides.
 
 On Linux, the voices of the web view come from GStreamer. Without a speech plugin, such as flite in `gstreamer1.0-plugins-bad`, Orbit says that this computer has no voices.
 

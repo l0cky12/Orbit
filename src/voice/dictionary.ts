@@ -5,7 +5,6 @@ import type { Secrets } from '../secrets.js';
 
 export const MAX_WORDS = 500;
 
-/** Spellings that differ only in case, spaces and punctuation are one word. # is kept, so that C# and C stay apart. */
 const keyOf = (word: string) => word.normalize('NFKC').toLowerCase().replace(/(?!#)[\s\p{P}]/gu, '');
 
 export const Word = z
@@ -16,7 +15,6 @@ export const Words = z.array(Word).min(1).max(MAX_WORDS);
 
 export class WordRefused extends Error {}
 
-/** The words and names every voice transcript in this workspace is corrected with. */
 export class Dictionary {
   readonly #db: Db;
   readonly #secrets: Secrets;

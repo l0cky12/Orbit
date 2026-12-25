@@ -22,7 +22,8 @@ test("a word that is added again takes its new spelling, and a full dictionary r
 });
 
 test("a personal spelling goes before a shared one", () => {
-  assert.equal(correctWith(mergeWords(["GraphQL"], ["Graphql"]), "we use graph ql"), "we use GraphQL");
+  assert.equal(correctWith(["GraphQL", "Graphql"], "we use graph ql"), "we use GraphQL");
+  assert.equal(correctWith(["Graphql", "GraphQL"], "we use graph ql"), "we use Graphql", "the shared spelling still recognizes the split name");
 });
 
 test("a transcript takes the spelling of the dictionary", () => {
@@ -39,6 +40,21 @@ test("a transcript takes the spelling of the dictionary", () => {
     [[], "nothing changes", "nothing changes"],
   ];
   for (const [words, heard, written] of cases) assert.equal(correctWith(words, heard), written);
+});
+
+test("spellings that agentd saves as one word are one word here too", () => {
+  for (const [one, other, count] of [["TypeScript", "type script", 1], ["Wi-Fi", "wifi", 1], ["ﬁle", "FILE", 1], ["C#", "C", 2], ["C++", "C", 2], ["José", "Jose", 2]]) {
+    assert.equal(mergeWords([one], [other]).length, count, `${one} and ${other}`);
+  }
+});
+
+test("a long name with many separators rejects a near match at once", () => {
+  for (const separator of [".", "-", " ", ". "]) {
+    const word = Array.from({ length: 20 }, () => "a").join(separator);
+    const started = performance.now();
+    assert.equal(correctWith([word], `${word}b`), `${word}b`);
+    assert.ok(performance.now() - started < 100, `a name with "${separator}" took too long`);
+  }
 });
 
 test("a slow list does not replace the list that came after a change", async () => {
@@ -91,4 +107,12 @@ test("passages cover the whole text in order and stay short", () => {
   assert.equal(passages.map(({ start, end }) => text.slice(start, end)).join(""), text);
   for (const { start, end } of passages) assert.ok(end - start <= 240 && end > start);
   assert.deepEqual(passagesOf(" ... "), []);
+});
+
+test("a long text without spaces is not cut inside a character", () => {
+  const text = `${"日".repeat(239)}👩🏽‍🚀${"本".repeat(300)}`;
+  const parts = passagesOf(text).map(({ start, end }) => text.slice(start, end));
+  assert.equal(parts.join(""), text);
+  assert.ok(parts.some((part) => part.includes("👩🏽‍🚀")));
+  assert.ok(parts.every((part) => part.isWellFormed()));
 });
