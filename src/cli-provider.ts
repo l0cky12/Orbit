@@ -82,11 +82,14 @@ function renderInstructions({ system, tools, allowTools }: ModelRequest): string
   return [PROTOCOL, ...(allowTools ? [USE_TOOLS, `Tools:\n${offered.join('\n')}`] : [NO_TOOLS]), system].join('\n\n');
 }
 
-function renderMessage({ role, content }: Message): object[] {
+const newestImage = (messages: Message[]) => messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
+
+function renderMessage({ role, content }: Message, _index: number, messages: Message[]): object[] {
   return content.flatMap((block): object[] => {
     if (block.type === 'text') return [{ role, text: block.text }];
     if (block.type === 'tool_use') return [{ role, tool_call: { id: block.id, name: block.name, input: block.input } }];
     if (block.type === 'tool_result') return [{ role: 'tool', id: block.tool_use_id, is_error: block.is_error, content: block.content }];
+    if (block.type === 'image' && block !== newestImage(messages)) return [{ role, text: 'There is an image here that you cannot see. Only the newest image can be shown to you.' }];
     return [];
   });
 }

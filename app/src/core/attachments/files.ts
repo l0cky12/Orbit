@@ -21,7 +21,6 @@ export interface CheckedFile {
   readonly data: string;
 }
 
-/** A file named in a message. The path is where the content is kept. */
 export interface SentFile {
   readonly path: string;
   readonly name: string;

@@ -82,7 +82,7 @@ export async function launch() {
       return result.value;
     };
     return {
-      errors, evaluate, resize, call,
+      errors, evaluate, resize, call, once,
       async open(url) {
         const loaded = once("Page.loadEventFired");
         await call("Page.navigate", { url });

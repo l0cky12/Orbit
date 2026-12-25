@@ -201,6 +201,18 @@ describe.concurrent('a turn on a CLI subscription', () => {
     expect(readdirSync(join(home.path, 'cli'))).toEqual([]);
   });
 
+  it('says in the transcript which images are not shown, because a CLI gets only the newest', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { codex: { replies: [says('two cats')] } });
+    const runner = new CliRunner(home.path, [stubs.directory]);
+    const image = (pixels: string) => ({ type: 'image' as const, mediaType: 'image/png' as const, data: Buffer.from(pixels).toString('base64') });
+    const asked: ModelRequest = { ...request, messages: [{ role: 'user', content: [{ type: 'text', text: 'Compare' }, image('old'), image('new')] }] };
+    await new CliProvider(codexCli, runner, {}).complete(asked, new AbortController().signal);
+    const [codex] = stubs.recorded('codex');
+    expect(codex?.image).toBe(image('new').data);
+    expect(codex?.prompt.split('\n').slice(0, -1).map((line) => JSON.parse(line).text)).toEqual(['Compare', expect.stringContaining('an image here that you cannot see')]);
+  });
+
   it('says how to fix a missing program', async ({ expect }) => {
     const runner = new CliRunner(makeHome().path, []);
     await expect(new CliProvider(claudeCli, runner, {}).complete(request, new AbortController().signal)).rejects.toThrow('cannot find claude: install it, or add its folder to the PATH of the daemon');

@@ -3,7 +3,7 @@ import { checkFile, dataUrl, MAX_FILES, messageWith, type CheckedFile, type Sent
 import { findFile, keepFile } from "../../core/attachments/store";
 import { createStore, useStore } from "../../lib/store";
 import { isNative, shell, troubleOf } from "../../native/bridge";
-import { focusComposer, isReady, sendMessage } from "../../ui/actions";
+import { focusComposer, isReady, send, sendMessage } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
 import { currentBot, view } from "../../ui/session";
 import { scroller } from "./scrolling";
@@ -14,15 +14,17 @@ const NONE: readonly CheckedFile[] = [];
 const MAX_PROBLEMS = 3;
 const NEAR_END = 40;
 
-const pending = createStore<{ readonly files: Readonly<Record<string, readonly CheckedFile[]>>; readonly sending: boolean }>({ files: {}, sending: false });
+const pending = createStore<{ readonly files: Readonly<Record<string, readonly CheckedFile[]>>; readonly sending: Readonly<Record<string, boolean>> }>({ files: {}, sending: {} });
 
 const pendingFor = (botId: string) => pending.get().files[botId] ?? NONE;
 const setPending = (botId: string, files: readonly CheckedFile[]) => pending.set({ files: { ...pending.get().files, [botId]: files } });
+const setSending = (botId: string, isSending: boolean) => pending.set({ sending: { ...pending.get().sending, [botId]: isSending } });
 
 export const usePending = (botId: string) => useStore(pending, ({ files }) => files[botId] ?? NONE);
-export const useIsSending = () => useStore(pending, ({ sending }) => sending);
+export const useIsSending = (botId: string) => useStore(pending, ({ sending }) => sending[botId] ?? false);
 
-export async function attachFiles(botId: string, chosen: readonly File[]) {
+/** Resolves to false when a file was refused. */
+async function readFiles(botId: string, chosen: readonly File[]) {
   const problems: string[] = [];
   for (const file of chosen) {
     const checked = await checkFile(file);
@@ -33,6 +35,17 @@ export async function attachFiles(botId: string, chosen: readonly File[]) {
   const more = problems.length - MAX_PROBLEMS;
   if (more > 0) problems.splice(MAX_PROBLEMS, more, `${more} more ${more === 1 ? "file was" : "files were"} refused.`);
   if (problems.length) toast(problems.join(" "));
+  return problems.length === 0;
+}
+
+const reading = new Map<string, Promise<boolean>>();
+
+export async function attachFiles(botId: string, chosen: readonly File[]) {
+  const earlier = reading.get(botId) ?? Promise.resolve(true);
+  const work = earlier.then(async (allTaken) => (await readFiles(botId, chosen)) && allTaken);
+  reading.set(botId, work);
+  await work;
+  if (reading.get(botId) === work) reading.delete(botId);
 }
 
 export function removeFile(botId: string, file: CheckedFile) {
@@ -42,24 +55,37 @@ export function removeFile(botId: string, file: CheckedFile) {
 
 const save = (file: CheckedFile) => (isNative ? shell.saveAttachment(file.name, file.data) : keepFile(file));
 
+function putBack(botId: string, draft: string, replyTo: string | null) {
+  const { drafts, replyTo: newer } = view.get();
+  view.set({
+    drafts: { ...drafts, [botId]: [draft, drafts[botId]].filter(Boolean).join("\n") },
+    ...(replyTo && !newer && currentBot()?.id === botId && { replyTo }),
+  });
+}
+
+/** Takes the draft at once, so what is typed while the files are read and saved belongs to the next message. */
 export async function sendWithFiles(botId: string, draft: string) {
-  const files = pendingFor(botId);
-  if (!files.length) return sendMessage(draft);
-  if (pending.get().sending || !isReady(botId)) return;
-  pending.set({ sending: true });
+  if (pending.get().sending[botId]) return;
+  if (!pendingFor(botId).length && !reading.has(botId)) return sendMessage(draft);
+  if (!isReady(botId)) return;
+  const { replyTo } = view.get();
+  setSending(botId, true);
+  view.set({ drafts: { ...view.get().drafts, [botId]: "" }, replyTo: null });
   try {
+    if ((await reading.get(botId)) === false) return putBack(botId, draft, replyTo);
+    const files = pendingFor(botId);
     const saved = await Promise.all(files.map(async (file) => ({ path: await save(file), file })));
-    if (currentBot()?.id !== botId || !isReady(botId)) return;
-    sendMessage(messageWith(view.get().drafts[botId] ?? "", saved));
+    if (!isReady(botId)) throw new Error("The conversation is not open.");
+    send({ botId, text: messageWith(draft, saved), ...(replyTo && { replyTo }) });
     setPending(botId, pendingFor(botId).filter((file) => !files.includes(file)));
   } catch (error) {
-    toast(`The message was not sent, because its files could not be saved. ${troubleOf(error)}`);
+    putBack(botId, draft, replyTo);
+    toast(`The message was not sent. ${troubleOf(error)}`);
   } finally {
-    pending.set({ sending: false });
+    setSending(botId, false);
   }
 }
 
-/** The address to show an image from, or null when its file is gone. */
 export async function loadImage({ path, type }: SentFile): Promise<string | null> {
   if (!isNative) {
     const data = await findFile(path);
@@ -69,7 +95,6 @@ export async function loadImage({ path, type }: SentFile): Promise<string | null
   return preview.kind === "image" ? dataUrl(type, preview.data) : null;
 }
 
-/** Runs when the waiting files appear, so they do not cover the end of a conversation that was in view. */
 export function keepEndAboveFiles() {
   const el = scroller();
   const added = document.querySelector<HTMLElement>(".pending-files")?.offsetHeight;
@@ -80,10 +105,12 @@ export const pickFiles = () => document.getElementById(PICKER_ID)?.click();
 
 /** Office apps put a picture of the copied text next to the text. There the text is wanted. */
 export function onPasteFiles(botId: string, event: ClipboardEvent) {
-  const { files, types } = event.clipboardData;
-  if (!files.length || (types.includes("text/plain") && types.includes("text/html"))) return;
+  const { types } = event.clipboardData;
+  const files = [...event.clipboardData.files];
+  const isPictureOfText = types.includes("text/plain") && types.includes("text/html") && files.every(({ type }) => type.startsWith("image/"));
+  if (!files.length || isPictureOfText) return;
   event.preventDefault();
-  void attachFiles(botId, [...files]);
+  void attachFiles(botId, files);
 }
 
 /** Listens on the window, because a browser leaves the page for a file that is dropped where nothing takes it. */

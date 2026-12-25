@@ -8,11 +8,21 @@ const MAX_NAME_CHARS = 60;
 const IMAGE_BUDGET = { count: 10, bytes: 12_000_000 };
 
 /* The app writes one such line in the message for each file. See app/src/core/attachments/files.ts. */
-const IMAGE_LINE = /^Attached file: (attachments\/[0-9a-f]{8}\/[^/\n]+) \((image\/(?:gif|jpeg|png|webp)), [^()\n]+\)$/gm;
+const FILE_LINE = /^Attached file: (attachments\/[0-9a-f]{8}\/[^/]+) \((image\/(?:gif|jpeg|png|webp)|application\/pdf|text\/plain), [^()]+\)$/;
 
 function safeName(name: string): string {
-  const plain = name.replace(/[\p{C}\p{Zl}\p{Zp}/\\]/gu, '_').replace(/^[.\s]+/, '');
-  return [...plain].slice(-MAX_NAME_CHARS).join('') || 'file';
+  const plain = [...name.replace(/[\p{C}\p{Zl}\p{Zp}/\\]/gu, '_')].slice(-MAX_NAME_CHARS).join('');
+  return plain.replace(/^(?=[.\s])/, '_') || 'file';
+}
+
+/* Only the lines at the end of a message are its files. Elsewhere such a line is text that somebody wrote or pasted. */
+function imagesNamedIn(text: string): { path: string; mediaType: ImageBlock['mediaType'] }[] {
+  const lines = text.split('\n');
+  const end = lines.findLastIndex((line) => line.trim() !== '' && !FILE_LINE.test(line));
+  return lines.slice(end + 1).flatMap((line) => {
+    const [, path = '', type = ''] = FILE_LINE.exec(line) ?? [];
+    return type.startsWith('image/') ? [{ path, mediaType: type as ImageBlock['mediaType'] }] : [];
+  });
 }
 
 export class Attachments {
@@ -28,7 +38,10 @@ export class Attachments {
     return path;
   }
 
-  /* A model that cannot take an image refuses the whole request, and would refuse every later turn. The second try has no images. */
+  /*
+   * A model that cannot take an image refuses the whole request, and would refuse every later turn. The second try has no images.
+   * When that fails too, the first error stands, because the engine shortens a conversation that was refused.
+   */
   async complete(provider: Provider, request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
     const images = await this.#imagesIn(request.messages);
     if (images.size === 0) return provider.complete(request, signal);
@@ -41,9 +54,11 @@ export class Attachments {
     });
     try {
       return await provider.complete(adding((found) => found), signal);
-    } catch (error) {
-      if (!(error instanceof RequestRejected)) throw error;
-      return provider.complete(adding(() => [{ type: 'text', text: 'The attached images could not be shown to you.' }]), signal);
+    } catch (refusal) {
+      if (!(refusal instanceof RequestRejected)) throw refusal;
+      return provider.complete(adding(() => [{ type: 'text', text: 'The attached images could not be shown to you.' }]), signal).catch(() => {
+        throw refusal;
+      });
     }
   }
 
@@ -53,14 +68,14 @@ export class Attachments {
     let { count, bytes } = IMAGE_BUDGET;
     for (const message of messages.toReversed()) {
       if (message.role !== 'user') continue;
-      const lines = message.content.flatMap((block) => (block.type === 'text' ? [...block.text.matchAll(IMAGE_LINE)] : []));
-      for (const [, path = '', mediaType] of lines.toReversed()) {
+      const named = message.content.flatMap((block) => (block.type === 'text' ? imagesNamedIn(block.text) : []));
+      for (const { path, mediaType } of named.toReversed()) {
         if (count === 0) return images;
         const file = await this.#workspace.read(path, bytes).catch(() => null);
         if (!file || file.truncated) continue;
         count -= 1;
         bytes -= file.bytes.length;
-        const image: ImageBlock = { type: 'image', mediaType: mediaType as ImageBlock['mediaType'], data: file.bytes.toString('base64') };
+        const image: ImageBlock = { type: 'image', mediaType, data: file.bytes.toString('base64') };
         images.set(message, [image, ...(images.get(message) ?? [])]);
       }
     }

@@ -37,9 +37,10 @@ describe.concurrent('files in a message', () => {
   it('keeps every name inside its folder and on one line', async ({ expect }) => {
     const { save } = await start();
     const nameOf = async (name: string) => (await save(name)).split('/').slice(2).join('/');
-    expect(await nameOf('../../.ssh/config')).toBe('_.._.ssh_config');
+    expect(await nameOf('../../.ssh/config')).toBe('_.._.._.ssh_config');
     expect(await nameOf('a\nb\u2028c\\d.txt')).toBe('a_b_c_d.txt');
-    expect(await nameOf('..')).toBe('file');
+    expect(await nameOf('..')).toBe('_..');
+    expect(await nameOf('.png')).toBe('_.png');
     expect(await nameOf(`${'é'.repeat(300)}.txt`)).toBe(`${'é'.repeat(56)}.txt`);
   });
 
@@ -65,13 +66,20 @@ describe.concurrent('files in a message', () => {
     expect(JSON.stringify(provider.requests.at(-1))).toContain(naming(first));
   });
 
-  it('leaves out other files and names that are not on a line of their own', async ({ expect }) => {
+  it('shows only the images named in the last lines of a message', async ({ expect }) => {
     const provider = new FakeProvider();
     const { api, save } = await start(provider);
-    const [image, pdf] = [await save('1.png'), await save('2.pdf')];
-    const session = await Session.create(api);
-    await session.send(`> ${naming(image)}\n\n${naming(pdf, 'application/pdf')}\nAttached file: ../token (image/png, 1 KB)`);
-    expect(imagesIn(provider.requests.at(-1))).toEqual([[]]);
+    const [image, pdf] = [naming(await save('1.png')), naming(await save('2.pdf'), 'application/pdf')];
+    const countIn = async (text: string) => {
+      const session = await Session.create(api);
+      await session.send(text);
+      return imagesIn(provider.requests.at(-1)).flat().length;
+    };
+    expect(await countIn(`Look\n\n${image}\n${pdf}\n`)).toBe(1);
+    expect(await countIn(`This log is odd:\n${image}\nWhat is it?`)).toBe(0);
+    expect(await countIn(`${image}\nWhat is it?\n\n${pdf}`)).toBe(0);
+    expect(await countIn(`> ${image}`)).toBe(0);
+    expect(await countIn(`${image}\nAttached file: ../token (image/png, 1 KB)`)).toBe(0);
   });
 
   it('drops the oldest images when there are more than ten', async ({ expect }) => {
@@ -97,6 +105,25 @@ describe.concurrent('files in a message', () => {
     const session = await Session.create(api);
     await session.send(naming(await save('1.png')));
     expect(JSON.stringify(fake.requests)).toContain('The attached images could not be shown to you.');
+  });
+
+  it('shortens a conversation that is refused with and without its images', async ({ expect }) => {
+    const fake = new FakeProvider();
+    let failures: Error[] = [];
+    const full: Provider = {
+      complete: async (request, signal) => {
+        const failure = failures.shift();
+        if (failure) throw failure;
+        return fake.complete(request, signal);
+      },
+    };
+    const { api, save } = await start(full);
+    const session = await Session.create(api);
+    await session.send('Hello');
+    failures = [new RequestRejected('prompt is too long'), new Error('the connection was lost')];
+    expect((await session.send(naming(await save('1.png')))).lastTurn).toMatchObject({ status: 'failed', reason: 'model call failed: prompt is too long' });
+    await session.send('And now?');
+    expect(JSON.stringify(fake.requests.at(-1))).toContain('Summary of the conversation so far');
   });
 
   it('tells Gemini about a GIF instead of sending it', async ({ expect }) => {

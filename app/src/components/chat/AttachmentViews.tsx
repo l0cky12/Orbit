@@ -20,7 +20,7 @@ const PendingFile = ({ file }: { file: CheckedFile }) =>
     : <FileTile file={{ ...file, size: sizeText(file.size) }} />;
 
 export function PendingFiles({ botId, files }: { botId: string; files: readonly CheckedFile[] }) {
-  const sending = useIsSending();
+  const sending = useIsSending(botId);
   return (
     <>
       {files.length > 0 && (
