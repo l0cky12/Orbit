@@ -6,10 +6,11 @@ import { useStore } from "../lib/store";
 import { troubleOf } from "../native/bridge";
 import { memoryService } from "./memories";
 import { announce, toast } from "./overlay-state";
-import { onTrouble, uiStorage, useItems, view, withTextBack } from "./session";
+import { onTrouble, savedToDisk, uiStorage, useItems, view, withTextBack } from "./session";
 
 export const interview = createInterview({
   storage: uiStorage,
+  written: () => savedToDisk("interview"),
   memory: memoryService,
   onSaid: (text) => announce(`${CHIEF_OF_STAFF.name}: ${text}`),
   onSaving(answer) {

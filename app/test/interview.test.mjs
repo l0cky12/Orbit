@@ -21,8 +21,8 @@ function computer() {
   };
 }
 
-async function launch({ storage, memory }, { isNew = false, onTrouble = () => {}, onSaving = () => {}, onRefused = () => {}, ...changed } = {}) {
-  const interview = createInterview({ storage: () => storage, memory: { ...memory, ...changed }, onSaid() {}, onSaving, onRefused, onTrouble });
+async function launch({ storage, memory }, { isNew = false, onTrouble = () => {}, onSaving = () => {}, onRefused = () => {}, written = async () => {}, ...changed } = {}) {
+  const interview = createInterview({ storage: () => storage, written, memory: { ...memory, ...changed }, onSaid() {}, onSaving, onRefused, onTrouble });
   if (isNew) interview.start();
   await interview.resume();
   return interview;
@@ -38,6 +38,7 @@ function slowMemory(disk) {
   return {
     addMemory: (fact) => new Promise((resolve) => waiting.push(() => resolve(disk.memory.addMemory(fact)))),
     async land() {
+      await new Promise(setImmediate);
       waiting.splice(0).forEach((save) => save());
       await new Promise(setImmediate);
     },
@@ -154,6 +155,48 @@ test("an answer that is still on its way when Orbit opens again is saved once, a
   assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]], ["user_profile", "Wants to be called", ANSWERS[1]]]);
 });
 
+test("an answer reaches the memory only after the disk knows that it is on its way", async () => {
+  const window = computer();
+  const disk = { ...computer(), memory: window.memory };
+  let flush;
+  const flushed = new Promise((resolve) => {
+    flush = () => resolve(disk.storage.setItem("interview", window.storage.getItem("interview")));
+  });
+  const interview = await launch(window, { isNew: true, written: () => flushed });
+  void interview.answer(ANSWERS[0]);
+  await new Promise(setImmediate);
+  assert.equal(interview.get().saving, true);
+  assert.deepEqual(await factsIn(window), []);
+
+  flush();
+  await new Promise(setImmediate);
+  assert.deepEqual(await factsIn(window), [["user_profile", "Name", ANSWERS[0]]]);
+  const reopened = await launch(disk);
+  assert.equal(reopened.get().question, 1);
+  assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
+});
+
+for (const [how, end] of [["lands", (save) => save()], ["is refused", (_save, refuse) => refuse(new Error("agentd is not running"))]]) {
+  test(`an answer that ${how} late leaves the next answer of another tab on its way`, async () => {
+    const disk = computer();
+    let finish;
+    const addMemory = () => new Promise((save, refuse) => {
+      finish = () => end(save, refuse);
+    });
+    const older = await launch(disk, { isNew: true, addMemory });
+    const newer = await launch(disk);
+    const late = older.answer(ANSWERS[0]);
+    await new Promise(setImmediate);
+    await newer.answer("Someone else");
+    void (await launch(disk, { addMemory: slowMemory(disk).addMemory })).answer(ANSWERS[1]);
+    finish();
+    await late;
+    const reopened = await launch(disk);
+    assert.equal(reopened.get().question, 2);
+    assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]], ["user_profile", "Wants to be called", ANSWERS[1]]]);
+  });
+}
+
 test("a tab that answers while another one is saving takes the answer of the other", async () => {
   const disk = computer();
   const slow = slowMemory(disk);
@@ -184,7 +227,7 @@ test("an interview that is gone on with twice at once sends the waiting answer o
   void (await launch(disk, { isNew: true, addMemory: slowMemory(disk).addMemory })).answer(ANSWERS[0]);
   const sent = [];
   const memory = { ...disk.memory, addMemory: (fact) => (sent.push(fact.text), disk.memory.addMemory(fact)) };
-  const interview = createInterview({ storage: () => disk.storage, memory, onSaid() {}, onSaving() {}, onRefused() {}, onTrouble() {} });
+  const interview = createInterview({ storage: () => disk.storage, written: async () => {}, memory, onSaid() {}, onSaving() {}, onRefused() {}, onTrouble() {} });
   await Promise.all([interview.resume(), interview.resume()]);
   assert.deepEqual(sent, [ANSWERS[0]]);
   assert.equal(interview.get().question, 1);

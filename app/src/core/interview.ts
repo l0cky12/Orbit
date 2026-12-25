@@ -45,6 +45,8 @@ const IDLE: Interview = { question: null, items: [], saving: false };
 
 export interface InterviewOptions {
   readonly storage: () => DocumentStorage;
+  /** Settles once the progress is out of this window, or cannot be saved. */
+  readonly written: () => Promise<unknown>;
   readonly memory: MemoryService;
   readonly onSaid: (text: string) => void;
   readonly onSaving: (answer: string) => void;
@@ -52,7 +54,7 @@ export interface InterviewOptions {
   readonly onTrouble: (trouble: StorageTrouble) => void;
 }
 
-export function createInterview({ storage, memory, onSaid, onSaving, onRefused, onTrouble }: InterviewOptions) {
+export function createInterview({ storage, written, memory, onSaid, onSaving, onRefused, onTrouble }: InterviewOptions) {
   const progress = openDocument<Progress>({
     storage, key: "interview", version: 1, parse: object<Progress>({ settled: number, remembers: flag }, { pending: text }), onTrouble,
   });
@@ -62,17 +64,22 @@ export function createInterview({ storage, memory, onSaid, onSaving, onRefused, 
 
   const line = (from: "bot" | "user", md: string): Item => ({ id: `${LINE}${said++}`, kind: "text", from, md });
 
-  /** Another tab can be further along, and an interview never goes back. */
-  function note(position: number, pending?: string) {
-    const known = progress.read();
-    const settled = Math.max(position, known?.settled ?? 0);
-    remembers ||= known?.remembers ?? false;
-    progress.write({ settled, remembers, ...(pending !== undefined && { pending }) });
-    return settled;
+  function known() {
+    const noted = progress.read();
+    remembers ||= noted?.remembers ?? false;
+    return noted;
   }
 
-  function goTo(position: number, lines: readonly Item[], pending?: string) {
-    const settled = note(position, pending);
+  /** Another tab can be further along. An interview never goes back, and an answer that the other tab is saving stays noted. */
+  function advanceTo(position: number) {
+    const noted = known();
+    const next = { ...(noted && noted.settled >= position ? noted : { settled: position }), remembers };
+    progress.write(next);
+    return next.settled;
+  }
+
+  function goTo(position: number, lines: readonly Item[]) {
+    const settled = advanceTo(position);
     const next = QUESTIONS[settled];
     const text = next?.ask ?? (remembers ? THANKS : SKIPPED);
     store.set({ question: next ? settled : null, items: [...store.get().items, ...lines, line("bot", text)], saving: false });
@@ -81,22 +88,26 @@ export function createInterview({ storage, memory, onSaid, onSaving, onRefused, 
 
   const isAsking = () => store.get().question !== null;
   const cutOff = () => {
-    const known = progress.read();
-    return isAsking() || !known || !QUESTIONS[known.settled] ? null : known;
+    const noted = known();
+    return isAsking() || !noted || !QUESTIONS[noted.settled] ? null : noted;
   };
 
-  /** The answer moves from the composer into the progress before it leaves for the memory, so it is never in both and never lost. */
+  /**
+   * The answer moves from the composer into the progress before it leaves for the memory, so it is never in both and never lost.
+   * It waits for the disk. A memory that is ahead of the disk would make the next launch ask again and save a second answer.
+   */
   async function save(question: number, answer: string) {
     const fact = QUESTIONS[question]?.fact;
     if (!fact) return;
     const shown = line("user", answer);
-    note(question, answer);
+    progress.write({ settled: question, remembers, pending: answer });
     store.set({ items: [...store.get().items, shown], saving: true });
     onSaving(answer);
+    await written();
     try {
       await memory.addMemory({ ...fact, text: answer });
     } catch (error) {
-      note(question);
+      if (known()?.settled === question) progress.write({ settled: question, remembers });
       store.set({ items: store.get().items.filter((item) => item !== shown), saving: false });
       onRefused(answer, error);
       return;
@@ -113,19 +124,20 @@ export function createInterview({ storage, memory, onSaid, onSaving, onRefused, 
     },
     /** Goes on with an interview that was cut off, and first saves the answer that was on its way. */
     async resume() {
-      const known = cutOff();
-      if (!known) return;
-      goTo(known.settled, [line("bot", known.settled > 0 || known.pending !== undefined ? RETURNING : GREETING)], known.pending);
-      if (known.pending !== undefined) await save(known.settled, known.pending);
+      const noted = cutOff();
+      if (!noted) return;
+      const { settled, pending } = noted;
+      goTo(settled, [line("bot", settled > 0 || pending !== undefined ? RETURNING : GREETING)]);
+      if (pending !== undefined) await save(settled, pending);
     },
     /** Another tab can have moved on, or be saving its own answer. Then this text stays in the composer, because it belongs to no open question. */
     async answer(text: string) {
       const { question, saving } = store.get();
       const answer = text.trim();
       if (question === null || saving || !answer) return;
-      const known = progress.read();
-      if (known && known.settled > question) goTo(known.settled, [], known.pending);
-      else await save(question, (known?.settled === question && known.pending) || answer);
+      const noted = known();
+      if (noted && noted.settled > question) goTo(noted.settled, []);
+      else await save(question, (noted?.settled === question && noted.pending) || answer);
     },
     skipQuestion() {
       const { question, saving } = store.get();
@@ -138,7 +150,7 @@ export function createInterview({ storage, memory, onSaid, onSaving, onRefused, 
     /** Stops asking without a word, because the conversation went on without the interview. */
     end() {
       if (!isAsking() && !cutOff()) return;
-      note(QUESTIONS.length);
+      advanceTo(QUESTIONS.length);
       store.set({ question: null, saving: false });
     },
     clear() {
