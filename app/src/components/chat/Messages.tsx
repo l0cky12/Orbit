@@ -1,4 +1,5 @@
 import { memo, useMemo, useState, type MouseEvent } from "react";
+import { splitMessage } from "../../core/attachments/files";
 import { vouchedUrls } from "../../core/links";
 import { timeLabel } from "../../core/text";
 import type { Item, NoteItem, TextItem } from "../../core/types";
@@ -9,6 +10,7 @@ import { core, useWorld } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { markdown } from "../markdown";
+import { SentFiles } from "./AttachmentViews";
 import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
 import { LinkCards, VouchedUrls } from "./LinkCards";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
@@ -158,6 +160,7 @@ export function Content({ item, botId }: { item: Said; botId: string }) {
 
 function Bubble({ item }: { item: TextItem }) {
   const author = useWorld((world) => world.bots.find(({ id }) => id === item.author));
+  const { text, files } = item.from === "user" ? splitMessage(item.md) : { text: item.md, files: [] };
   return (
     <>
       {author && (
@@ -167,7 +170,8 @@ function Bubble({ item }: { item: TextItem }) {
         </span>
       )}
       {item.replyTo && <span className="quote">{item.replyTo}</span>}
-      <div className="bubble" dangerouslySetInnerHTML={{ __html: markdown(item.md) }} />
+      {text && <div className="bubble" dangerouslySetInnerHTML={{ __html: markdown(text) }} />}
+      {files.length > 0 && <SentFiles files={files} />}
       {item.from === "bot" && <LinkCards md={item.md} />}
     </>
   );

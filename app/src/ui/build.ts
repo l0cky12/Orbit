@@ -10,7 +10,6 @@ const browser = {
   desktopSettings: false,
   openQuickChat: null as ((botId: string) => void) | null,
   notes: {
-    attach: "Attachments are simulated in this prototype",
     teach: "Recording a task arrives with the desktop build",
     newWindow: "Separate windows arrive with the desktop build",
   },
@@ -38,7 +37,6 @@ const desktop: typeof browser = {
   desktopSettings: true,
   openQuickChat: (botId) => void shell.showQuickChat(botId),
   notes: {
-    attach: "Attachments are not available yet",
     teach: "Recording a task is not available yet",
     newWindow: "Separate windows are not available yet",
   },

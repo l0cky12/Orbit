@@ -1,5 +1,6 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { suite } from "./checks.mjs";
@@ -1769,14 +1770,29 @@ function standInShell() {
     desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null, openAtLogin: false }),
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
+    "plugin:event|listen": ({ event, handler }) => void globalThis.shellEvents.set(event, callbacks.get(handler)),
   };
   globalThis.shellCallbacks = callbacks;
   globalThis.sent = [];
   globalThis.isTauri = true;
+  globalThis.shellEvents = new Map();
+  globalThis.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   globalThis.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "main" } },
     transformCallback: (run) => callbacks.set(callbacks.size + 1, run).size,
     unregisterCallback: () => {},
     invoke: async (command, args) => answers[command]?.(args) ?? null,
+  };
+}
+
+/** Runs after standInShell. Keeps the attachments it was asked to save. */
+function keepSaved() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.saved = [];
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command !== "save_attachment") return invoke(command, args);
+    globalThis.saved.push(args);
+    return `attachments/0a1b2c3d/${args.name}`;
   };
 }
 
@@ -3883,5 +3899,293 @@ for (const [name, size] of Object.entries({ "a wide window": {}, "a small window
     }
   }, size);
 
+const files = await mkdtemp(join(tmpdir(), "orbit-files-"));
+const fileAt = (name) => join(files, name);
+await writeFile(fileAt("report.pdf"), "%PDF-1.7\n");
+await writeFile(fileAt("main.rs"), "fn main() {}\n");
+await writeFile(fileAt("song.mp3"), "ID3\0\0\0");
+await writeFile(fileAt("huge.pdf"), "%PDF-1.7\n");
+await truncate(fileAt("huge.pdf"), 10_000_001);
+
+const drawing = (width, height) => `(() => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: ${width}, height: ${height} });
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#3b6ef5";
+  pen.fillRect(0, 0, ${width}, ${height});
+  pen.fillStyle = "#f5b83b";
+  pen.fillRect(${width} / 8, ${height} / 4, ${width} / 2, ${height} / 2);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+})()`;
+async function drawFile(t, name) {
+  const base64 = await t.evaluate(`${drawing(320, 200)}.then((blob) => blob.bytes()).then((bytes) => bytes.toBase64())`);
+  await writeFile(fileAt(name), base64, "base64");
+}
+async function drag(t, type, names, place = "#chat") {
+  const { x, y } = await t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
+  await t.call("Input.dispatchDragEvent", { type, x, y, data: { items: [], files: names.map(fileAt), dragOperationsMask: 1 } });
+}
+async function drop(t, names, place) {
+  await drag(t, "dragEnter", names, place);
+  await drag(t, "dragOver", names, place);
+  await drag(t, "drop", names, place);
+}
+async function paste(t) {
+  await t.click("#composer-input");
+  await t.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "v", modifiers: 2, windowsVirtualKeyCode: 86, commands: ["paste"] });
+}
+async function copy(t, items) {
+  const { targetInfo: { browserContextId } } = await t.call("Target.getTargetInfo");
+  await t.call("Browser.grantPermissions", { browserContextId, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+  await t.evaluate(`navigator.clipboard.write([new ClipboardItem(${items})])`);
+}
+const waiting = (t) => t.evaluate(`[...document.querySelectorAll(".pending-files li")].map((el) => el.querySelector("img")?.alt ?? el.innerText.replace("\\n", ", "))`);
+const waitsFor = (t, count) => t.until(`document.querySelectorAll(".pending-files li").length === ${count}`);
+const imageShows = (t, place) => t.until(`document.querySelector(${js(`${place} img`)})?.naturalWidth === 320`);
+
+const savedFiles = `new Promise((resolve, reject) => {
+  const opening = indexedDB.open("orbit-attachments");
+  opening.onerror = () => reject(opening.error);
+  opening.onsuccess = () => {
+    const all = opening.result.transaction("files").objectStore("files").getAll();
+    all.onsuccess = () => { opening.result.close(); resolve(all.result.map(atob)); };
+  };
+})`;
+
+check("files dropped on the chat wait above the composer, and are in the sent message after a reload", async (t) => {
+  await drawFile(t, "drawing.png");
+  await drag(t, "dragEnter", ["drawing.png"]);
+  await drag(t, "dragOver", ["drawing.png"]);
+  await t.until(`getComputedStyle(document.getElementById("chat"), "::after").content.includes("Drop files")`);
+  await drop(t, ["drawing.png", "report.pdf", "main.rs"]);
+  await waitsFor(t, 3);
+  equal(await has(t, "[data-dropping]"), false, "the drop area");
+  equal(await waiting(t), ["drawing.png", "report.pdf, PDF, 9 bytes", "main.rs, RS, 13 bytes"], "the waiting files");
+  await imageShows(t, ".pending-files");
+  await t.until(`document.getElementById("messages").lastElementChild.getBoundingClientRect().bottom <= document.querySelector(".pending-files").getBoundingClientRect().top`);
+  await t.send("Look at these");
+  await waitsFor(t, 0);
+  const isSent = async () => {
+    await t.see(".msg.from-user .bubble", "Look at these");
+    await imageShows(t, ".sent-files");
+    equal(await t.evaluate(`[...document.querySelectorAll(".sent-files .attached-file b")].map((el) => el.innerText)`), ["report.pdf", "main.rs"], "the sent files");
+    equal(await t.evaluate(`[...document.querySelectorAll(".bubble")].some((el) => el.innerText.includes("Attached file"))`), false, "a reference in a bubble");
+  };
+  await isSent();
+  await t.until(`document.querySelector("#composer[data-mode=idle]")`);
+  await t.wait(400);
+  await reload(t);
+  await isSent();
+  const kept = await t.evaluate(savedFiles);
+  equal(kept.filter((content) => content.length < 100).sort(), ["%PDF-1.7\n", "fn main() {}\n"], "the content of the sent files");
+});
+const holdSaving = (t) => t.evaluate(`(() => {
+  const open = indexedDB.open.bind(indexedDB);
+  indexedDB.open = (...asked) => {
+    const opening = {};
+    window.letSave = (fails) => {
+      const real = open(...asked);
+      real.onupgradeneeded = () => { opening.result = real.result; opening.onupgradeneeded(); };
+      real.onsuccess = () => {
+        if (fails) { opening.error = new Error("The disk is full."); opening.onerror(); }
+        else { opening.result = real.result; opening.onsuccess(); }
+      };
+      indexedDB.open = open;
+    };
+    return opening;
+  };
+})()`);
+const draftIs = (t, text) => t.until(`document.getElementById("composer-input").value === ${js(text)}`);
+const otherBot = (t) => t.evaluate(`[...document.querySelectorAll("#sidebar [data-bot]")].map((el) => el.dataset.bot).find((id) => id !== Orbit.state.selected)`);
+const holdReading = (t) => t.evaluate(`(() => {
+  const read = Blob.prototype.arrayBuffer;
+  const held = new Promise((resolve) => { window.letRead = resolve; });
+  Blob.prototype.arrayBuffer = async function () { await held; return read.call(this); };
+})()`);
+check("a file that cannot be saved is refused by name, and the draft stays", async (t) => {
+  await writeDraft(t, "Look at this");
+  await holdSaving(t);
+  await drop(t, ["main.rs"]);
+  await t.until("window.letSave");
+  await t.evaluate("letSave(true)");
+  await seesToast(t, "main.rs could not be saved. The disk is full.");
+  await waitsFor(t, 0);
+  await draftIs(t, "Look at this");
+});
+check("Send does nothing while a file is still being added", async (t) => {
+  await holdReading(t);
+  await drop(t, ["main.rs"]);
+  await t.send("Look at this");
+  await seesToast(t, "A file is still being added.");
+  await draftIs(t, "Look at this");
+  equal(await t.evaluate(`[...document.querySelectorAll(".msg.from-user")].some((el) => el.innerText.includes("Look at this"))`), false, "a message without its file");
+  await t.evaluate("letRead()");
+  await waitsFor(t, 1);
+  await t.click(".send-button");
+  await t.see(".sent-files", "main.rs");
+  await draftIs(t, "");
+  await waitsFor(t, 0);
+});
+check("Reset drops the waiting files, and a file that is still being added", async (t) => {
+  await drop(t, ["main.rs"]);
+  await waitsFor(t, 1);
+  await holdReading(t);
+  await drop(t, ["report.pdf", "main.rs"]);
+  await askForReset(t);
+  await t.click('.dialog-small [type="submit"]');
+  await waitsFor(t, 0);
+  await t.send("After the reset");
+  await t.until(`[...document.querySelectorAll(".msg.from-user")].some((el) => el.innerText.includes("After the reset"))`);
+  await t.evaluate("letRead()");
+  await t.wait(300);
+  equal(await waiting(t), [], "the waiting files");
+  await t.until(`${savedFiles}.then((saved) => saved.length === 0)`);
+});
+const pasteCopied = (t, name, type) => t.evaluate(`(() => {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", "copied words");
+  clipboardData.setData("text/html", "<b>copied words</b>");
+  clipboardData.items.add(new File(["fn main() {}"], ${js(name)}, { type: ${js(type)} }));
+  return document.getElementById("composer-input").dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+})()`);
+check("a picture that comes with copied text is left out, and a real file is not", async (t) => {
+  equal(await pasteCopied(t, "image.png", "image/png"), true, "the text is pasted");
+  equal(await pasteCopied(t, "photo.png", "image/png"), false, "the text is pasted");
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["photo.png, PNG, 12 bytes"], "the waiting files");
+});
+check("a pasted screenshot can be sent without text, and pasted text stays text", async (t) => {
+  await copy(t, `{ "image/png": ${drawing(320, 200)} }`);
+  await paste(t);
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["image.png"], "the waiting files");
+  await copy(t, `{ "text/plain": "plain words" }`);
+  await paste(t);
+  await t.until(`document.getElementById("composer-input").value === "plain words"`);
+  equal((await waiting(t)).length, 1, "the waiting files");
+  await t.evaluate(`document.getElementById("composer-input").select()`);
+  await t.key("Backspace");
+  await t.click(".send-button");
+  await imageShows(t, ".sent-files");
+  equal(await t.evaluate(`document.querySelector(".sent-files").previousElementSibling?.className ?? null`), null, "a bubble without text");
+});
+check("a file of a wrong type or over the limit is refused by name, and the others are kept", async (t) => {
+  await drop(t, ["song.mp3", "report.pdf"]);
+  await seesToast(t, "song.mp3 can't be attached. Use an image");
+  await waitsFor(t, 1);
+  await drop(t, ["huge.pdf"]);
+  await seesToast(t, "huge.pdf is too large");
+  await seesToast(t, "PDFs can be up to 10 MB");
+  equal(await waiting(t), ["report.pdf, PDF, 9 bytes"], "the waiting files");
+});
+check("a waiting file can be removed, stays with its Bot, and is not added outside the chat", async (t) => {
+  await drop(t, ["report.pdf", "main.rs"]);
+  await waitsFor(t, 2);
+  await t.click('[aria-label="Remove report.pdf"]');
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 13 bytes"], "the waiting files");
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  await t.until(`${savedFiles}.then((saved) => saved.length === 1 && saved[0].startsWith("fn main"))`);
+  const other = await otherBot(t);
+  const first = await t.evaluate("Orbit.state.selected");
+  await t.select_bot(other);
+  await waitsFor(t, 0);
+  await t.select_bot(first);
+  await waitsFor(t, 1);
+  await drop(t, ["report.pdf"], "#sidebar");
+  await t.wait(200);
+  equal((await waiting(t)).length, 1, "the waiting files");
+});
+const fromShell = (text) => [...Buffer.from(text)].map((byte) => String.fromCharCode(256 + byte)).join("");
+
+const tell = (t, event, payload) => t.evaluate(`shellEvents.get(${js(event)})?.({ event: ${js(event)}, id: 1, payload: ${js(payload)} })`);
+const middleOf = (t, place) => t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
+
+check("the desktop app takes the files that its shell read, and only over the chat", async (t) => {
+  await openDesktop(t, keepSaved);
+  const [chat, sidebar] = [await middleOf(t, "#chat"), await middleOf(t, "#sidebar")];
+  const isMarked = () => has(t, "#chat[data-dropping]");
+  await tell(t, "tauri://drag-enter", { paths: ["https://example.com/"], position: chat });
+  await tell(t, "tauri://drag-over", { position: chat });
+  equal(await isMarked(), false, "the drop area under a link");
+  await tell(t, "tauri://drag-enter", { paths: ["/tmp/main.rs"], position: sidebar });
+  equal(await isMarked(), false, "the drop area under a file over the sidebar");
+  await tell(t, "tauri://drag-over", { position: chat });
+  equal(await isMarked(), true, "the drop area under a file");
+  const file = { name: "main.rs", size: 7, data: fromShell("// \u00e9\r\n") };
+  await tell(t, "files-dropped", { ...sidebar, ids: [0] });
+  await tell(t, "file-read", { id: 0, ...file });
+  await tell(t, "files-dropped", { ...chat, ids: [1, 2, 3] });
+  await tell(t, "file-read", { id: 1, ...file });
+  await tell(t, "file-read", { id: 2, name: "folder", size: 1, data: null });
+  await tell(t, "file-read", { id: 3, name: "huge.pdf", size: 25_000_000, data: fromShell("%PDF-1.7\n") });
+  await seesToast(t, "folder could not be read. huge.pdf is too large (25.0 MB). PDFs can be up to 10 MB.");
+  equal([await isMarked(), await waiting(t)], [false, ["main.rs, RS, 7 bytes"]], "the drop area and the waiting files");
+  equal(await t.evaluate("saved"), [{ name: "main.rs", data: Buffer.from("// \u00e9\r\n").toString("base64") }], "the saved files");
+});
+check("a file that the shell still reads goes to the Bot it was dropped on, and that Bot's message waits for it", async (t) => {
+  await openDesktop(t, keepSaved);
+  const [first, other] = await t.evaluate(`["[aria-current]", ":not([aria-current])"].map((which) => document.querySelector("#sidebar [data-bot]" + which).dataset.bot)`);
+  const choose = (id) => t.click(`#sidebar [data-bot="${id}"]`);
+  await tell(t, "files-dropped", { ...await middleOf(t, "#chat"), ids: [7] });
+  await t.send("Look at this");
+  await seesToast(t, "A file is still being added.");
+  equal(await t.evaluate("sent"), [], "the sent messages");
+  await choose(other);
+  await tell(t, "file-read", { id: 7, name: "main.rs", size: 3, data: fromShell("// ") });
+  await t.until("saved.length === 1");
+  await t.wait(200);
+  equal(await waiting(t), [], "the waiting files of the other Bot");
+  await choose(first);
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 3 bytes"], "the waiting files");
+});
+check("the desktop app says that it cannot read copied files", async (t) => {
+  await openDesktop(t);
+  await t.evaluate(`(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/uri-list", "");
+    document.getElementById("composer-input").dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  })()`);
+  await seesToast(t, "Orbit can't read copied files here. Drop them on the chat instead.");
+});
+check("Quick Chat refuses a file and says where to attach it", async (t) => {
+  await beforeLoad(t, `(${standInShell})()`);
+  await t.open(`${page}?quick=panel`);
+  await t.until(`document.querySelector(".quick.is-panel")`);
+  await drop(t, ["main.rs"]);
+  await seesToast(t, "Attach them in the main Orbit window.");
+  await t.until(`shellEvents.has("files-dropped")`);
+  equal(await t.evaluate(`shellEvents.has("file-read")`), false, "Quick Chat gets the content of files that were dropped on the main window");
+  equal(await waiting(t), [], "the waiting files");
+});
+check("Enter picks a skill after a slash and keeps the waiting file, then sends both", async (t) => {
+  const before = await sentTexts(t);
+  await drop(t, ["main.rs"]);
+  await waitsFor(t, 1);
+  await retypeWithSlash(t, "/meet");
+  await slashMarks(t, "meeting-notes");
+  await t.key("Enter");
+  await t.gone(".slash-menu");
+  equal([(await sentTexts(t)).length, await waiting(t)], [before.length, ["main.rs, RS, 13 bytes"]], "the messages and the waiting files after a pick");
+  await t.type("what shipped?");
+  await t.key("Enter");
+  await waitsFor(t, 0);
+  await t.until(`document.querySelectorAll(".msg.from-user").length === ${before.length + 1}`);
+  const sent = (await sentTexts(t)).at(-1);
+  equal(["main.rs", "what shipped?"].every((part) => sent.includes(part)), true, `the file and the text in ${js(sent)}`);
+});
+check("Attach files in the plus menu opens the file picker", async (t) => {
+  await t.call("Page.setInterceptFileChooserDialog", { enabled: true });
+  const opened = t.once("Page.fileChooserOpened");
+  await t.act("composer-menu");
+  await t.pick("Attach files");
+  const { backendNodeId, mode } = await opened;
+  equal(mode, "selectMultiple", "the picker");
+  await t.call("DOM.setFileInputFiles", { backendNodeId, files: [fileAt("main.rs")] });
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 13 bytes"], "the waiting files");
+});
+
 await run(process.argv.slice(2));
 server.close();
+await rm(files, { recursive: true });

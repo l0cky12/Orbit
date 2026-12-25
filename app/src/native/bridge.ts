@@ -1,5 +1,6 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
@@ -18,6 +19,25 @@ export const isNative = isTauri() && !isDemo;
 
 export const QUICK_LAYOUTS = ["palette", "panel", "card", "strip"] as const;
 export type QuickLayout = (typeof QUICK_LAYOUTS)[number];
+
+/** Where the pointer is, in CSS pixels. */
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Files that somebody dropped. Each one arrives when the shell has read it. */
+interface FileDrop extends Point {
+  readonly files: readonly Promise<DroppedFile>[];
+}
+
+export interface DroppedFile {
+  readonly id: number;
+  readonly name: string;
+  readonly size: number;
+  /** One character for each byte, 256 above it, or null when the shell did not read the file. Above 10 MB, only the first bytes. */
+  readonly data: string | null;
+}
 
 /** In `snippet`, every second part is a match. */
 export type FoundMessages = {
@@ -181,6 +201,36 @@ function channelTo<T>(run: (message: T) => void) {
   return channel;
 }
 
+const arriving = new Map<number, (file: DroppedFile) => void>();
+let arrivals: Promise<unknown> | undefined;
+
+/** It keeps listening when the chat changes, because a file can arrive after that. Quick Chat stays out, because Tauri runs an event in each window that listens for its name. */
+const listenForArrivals = (target: string) =>
+  arrivals ??= params.quick !== null ? Promise.resolve() : listen<DroppedFile>("file-read", ({ payload }) => {
+    arriving.get(payload.id)?.(payload);
+    arriving.delete(payload.id);
+  }, { target });
+
+/** Files over this window. `over` gets null when they leave, and stays null for a dragged text or link. */
+export function listenForFiles(over: (at: Point | null) => void, drop: (drop: FileDrop) => void) {
+  const target = getCurrentWindow().label;
+  let hasFiles = false;
+  const move = (event: string) =>
+    listen<{ position: Point; paths?: string[] }>(event, ({ payload: { position, paths } }) => {
+      if (paths) hasFiles = paths.some((path) => path.startsWith("/"));
+      over(hasFiles ? position : null);
+    }, { target });
+  const listening = listenForArrivals(target).then(() => Promise.all([
+    move("tauri://drag-enter"),
+    move("tauri://drag-over"),
+    listen("tauri://drag-leave", () => over(null), { target }),
+    listen<Point & { readonly ids: readonly number[] }>("files-dropped", ({ payload: { x, y, ids } }) => {
+      drop({ x, y, files: ids.map((id) => new Promise((resolve) => arriving.set(id, resolve))) });
+    }, { target }),
+  ]));
+  return () => void listening.then((stops) => stops.forEach((stop) => stop()));
+}
+
 export const shell = {
   loadDocuments: () => invoke<Record<string, string>>("load_documents"),
   saveDocument: (key: string, text: string) => invoke<void>("save_document", { key, text }),
@@ -235,6 +285,7 @@ export const shell = {
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
   saveLibraryFile: (path: string) => invoke<string>("save_library_file", { path }),
+  saveAttachment: (name: string, data: string) => invoke<string>("save_attachment", { name, data }),
   deleteLibraryFile: (path: string) => invoke<void>("delete_library_file", { path }),
 
   previewLink: (url: string) => invoke<PreviewAnswer>("preview_link", { url }),
