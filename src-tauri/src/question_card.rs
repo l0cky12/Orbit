@@ -15,23 +15,20 @@ impl Client {
 
 /// The cards of a session that wait for an answer. Each answer starts one more turn.
 #[derive(Default)]
-pub(crate) struct PendingCards {
-    asked: HashSet<String>,
-    shown: HashSet<String>,
-}
+pub(crate) struct PendingCards(HashSet<String>);
 
 impl PendingCards {
     pub fn note(&mut self, event: &Value) {
-        let call_id = || event["callId"].as_str().unwrap_or_default().to_owned();
+        let id = |call: &Value| call["callId"].as_str().unwrap_or_default().to_owned();
         match event["kind"].as_str() {
-            Some("tool_call") if event["tool"] == "ask_question" => drop(self.asked.insert(call_id())),
-            Some("tool_result") if event["status"] == "ok" && self.asked.contains(&call_id()) => drop(self.shown.insert(call_id())),
-            Some("turn_started") => drop(self.shown.remove(event["card"]["callId"].as_str().unwrap_or_default())),
+            Some("tool_call") if event["tool"] == "ask_question" => drop(self.0.insert(id(event))),
+            Some("tool_result") if event["status"] != "ok" => drop(self.0.remove(&id(event))),
+            Some("turn_started") => drop(self.0.remove(&id(&event["card"]))),
             _ => {}
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.shown.is_empty()
+        self.0.is_empty()
     }
 }

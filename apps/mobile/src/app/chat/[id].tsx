@@ -89,7 +89,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           ref={list}
           data={transcript.entries}
           keyExtractor={({ id }) => id}
-          renderItem={({ item }) => <EntryRow entry={item} isDeciding={item.kind === 'question' ? status !== null || deciding.includes(item.card.callId) : deciding.includes(item.id)} onDecide={decide} onSettle={settle} onOpenActivity={openActivity} onOpenMenu={openMenu} />}
+          renderItem={({ item }) => <EntryRow entry={item} deciding={deciding} isRunning={status !== null} onDecide={decide} onSettle={settle} onOpenActivity={openActivity} onOpenMenu={openMenu} />}
           contentContainerStyle={[styles.list, { paddingTop: listTop + space.s }]}
           scrollIndicatorInsets={{ top: listTop }}
           keyboardDismissMode="interactive"

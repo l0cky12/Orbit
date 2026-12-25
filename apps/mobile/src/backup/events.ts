@@ -1,6 +1,7 @@
 import type { AgentEvent } from '../api/schema';
 import { field, oneLine, visible } from '../lib/calls';
-import { cardIn, plainQuestionsIn } from '../question-card/card';
+import { cardIn, plainQuestions } from '../question-card/card';
+import { addEvents, emptyTranscript } from '../state/transcript';
 import type { Item, ItemOf } from './items';
 
 const GAP_MS = 30 * 60_000;
@@ -56,7 +57,7 @@ const runOf = (callId: string) => `${callId}:run`;
 export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const items: Item[] = [];
   const places = new Map<string, number>();
-  const cards = plainQuestionsIn(events);
+  const cards = new Map(addEvents(emptyTranscript, events).entries.flatMap((entry) => (entry.kind === 'question' ? [[entry.card.callId, plainQuestions(entry.card)] as const] : [])));
   let lastAt = 0;
 
   const add = (item: Item) => void places.set(`${item.kind} ${item.id}`, items.push(item) - 1);

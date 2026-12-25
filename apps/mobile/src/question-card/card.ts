@@ -17,7 +17,6 @@ const Asked = z.object({ questions: z.array(Question).min(1) });
 export type QuestionCard = { callId: string; questions: readonly Question[]; settlement: Settlement | null };
 export type QuestionEntry = { kind: 'question'; id: string; text: string; card: QuestionCard };
 
-/** The card that a call asks for, or null for any other event. */
 export function cardIn(event: AgentEvent): QuestionCard | null {
   if (event.kind !== 'tool_call' || event.tool !== 'ask_question' || event.access === 'rejected') return null;
   const { data } = Asked.safeParse(event.input);
@@ -51,23 +50,8 @@ export const answerTo = ({ settlement }: QuestionCard, { id }: Question) =>
 
 const STATES = { answered: 'answered', dismissed: 'skipped' } as const;
 
-/** The cards that the user saw, each as one plain question for each step. Copies `plainQuestions` in app/src/core/question-card.ts for a backup. */
-export function plainQuestionsIn(events: readonly AgentEvent[]): ReadonlyMap<string, readonly Item[]> {
-  const cards = new Map<string, QuestionCard>();
-  for (const event of events) {
-    const card = cardIn(event);
-    if (card) cards.set(card.callId, card);
-    if (event.kind === 'tool_result' && event.status !== 'ok') cards.delete(event.callId);
-    if (event.kind === 'turn_started' && event.card) {
-      const { callId, ...settlement } = event.card;
-      const settled = cards.get(callId);
-      if (settled) cards.set(callId, { ...settled, settlement });
-    }
-  }
-  return new Map([...cards].map(([callId, card]) => [callId, plainQuestions(card)]));
-}
-
-const plainQuestions = (card: QuestionCard): Item[] =>
+/** Copies `plainQuestions` in app/src/core/question-card.ts for a backup. */
+export const plainQuestions = (card: QuestionCard): Item[] =>
   card.questions.map((question, index) => {
     const answer = answerTo(card, question);
     return {

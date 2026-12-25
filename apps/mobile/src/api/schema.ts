@@ -26,7 +26,7 @@ const call = { ...turn, callId: z.string() };
 
 const KnownEvent = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('session_created'), ...stamp, title: z.string() }),
-  z.object({ kind: z.literal('turn_started'), ...turn, text: z.string(), selection: optional(Choice), card: SettledCard.optional() }),
+  z.object({ kind: z.literal('turn_started'), ...turn, text: z.string(), selection: optional(Choice), card: SettledCard.optional().catch(undefined) }),
   z.object({ kind: z.literal('assistant_message'), ...turn, content: z.array(Block), model: z.string() }),
   z.object({ kind: z.literal('tool_call'), ...call, tool: z.string(), input: z.unknown(), access: z.enum(['safe', 'needs_approval', 'rejected']) }),
   z.object({ kind: z.literal('waiting_approval'), ...call, reason: z.string() }),

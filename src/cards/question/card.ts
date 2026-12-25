@@ -45,7 +45,6 @@ export type Answer = z.infer<typeof Answer>;
 export const Settlement = z.discriminatedUnion('state', [z.strictObject({ state: z.literal('answered'), answers: z.array(Answer).max(8) }), z.strictObject({ state: z.literal('dismissed') })]);
 export type Settlement = z.infer<typeof Settlement>;
 
-/** On the turn that a card started. */
 export type SettledCard = Settlement & { callId: string };
 
 export type QuestionCard = { callId: string; turnId: string; questions: Question[] } & ({ state: 'pending' } | Settlement);

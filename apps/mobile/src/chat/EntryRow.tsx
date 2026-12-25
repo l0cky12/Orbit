@@ -21,9 +21,9 @@ function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: str
   );
 }
 
-type Props = { entry: Entry; isDeciding: boolean; onDecide: Decide; onSettle: Settle; onOpenActivity: () => void; onOpenMenu: (entryId: string) => void };
+type Props = { entry: Entry; deciding: readonly string[]; isRunning: boolean; onDecide: Decide; onSettle: Settle; onOpenActivity: () => void; onOpenMenu: (entryId: string) => void };
 
-export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, onSettle, onOpenActivity, onOpenMenu }: Props) {
+export const EntryRow = memo(function EntryRow({ entry, deciding, isRunning, onDecide, onSettle, onOpenActivity, onOpenMenu }: Props) {
   const openMenu = () => onOpenMenu(entry.id);
   switch (entry.kind) {
     case 'user':
@@ -31,9 +31,9 @@ export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, on
     case 'assistant':
       return <Markdown text={entry.text} onLongPress={openMenu} />;
     case 'call':
-      return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={isDeciding} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
+      return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={deciding.includes(entry.id)} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
     case 'question':
-      return <QuestionCardView card={entry.card} isBusy={isDeciding} onSettle={onSettle} />;
+      return <QuestionCardView card={entry.card} isBusy={isRunning || deciding.includes(entry.card.callId)} onSettle={onSettle} />;
     case 'note':
       return (
         <Label variant="small" color={entry.tone === 'bad' ? 'danger' : 'textFaint'} selectable style={styles.note}>

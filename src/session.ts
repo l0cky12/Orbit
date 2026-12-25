@@ -16,7 +16,7 @@ export type Call = {
   started: boolean;
   finished: boolean;
 };
-export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; isAsking?: boolean };
+export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; isAsking: boolean };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
@@ -69,6 +69,7 @@ export function fold(events: AgentEvent[]): SessionState {
           turnId: event.turnId,
           calls: [],
           modelCalls: 0,
+          isAsking: false,
           precededBy: previousSeq,
           selection: event.selection ?? state.selection,
           scope: state.persona?.id ?? null,

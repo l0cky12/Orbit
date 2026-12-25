@@ -1,7 +1,7 @@
-import { placeQuestionCard } from "../components/question-card/place";
 import type { Settlement } from "../core/question-card";
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
 import type { IconName } from "../lib/icon-paths";
+import { placeQuestionCard } from "./question-card";
 
 interface EventBase {
   readonly seq: number;

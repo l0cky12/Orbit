@@ -1,6 +1,6 @@
-import { cardItem, questionsIn } from "../../core/question-card";
-import type { Item } from "../../core/types";
-import type { AgentEvent } from "../../native/events";
+import { cardItem, questionsIn } from "../core/question-card";
+import type { Item } from "../core/types";
+import type { AgentEvent } from "./events";
 
 /** Runs after the event has changed `items`. The card takes the place of its own tool call and of the message that carries the answer. */
 export function placeQuestionCard(items: Item[], event: AgentEvent) {

@@ -34,6 +34,11 @@ test.each<Settlement>([{ state: 'answered', answers }, { state: 'dismissed' }])(
   expect(transcript.entries[1]).toMatchObject({ kind: 'question', card: { settlement } });
 });
 
+test('a turn with a kind of card that this app does not know still shows its message', () => {
+  const transcript = addEvents(emptyTranscript, events({ kind: 'turn_started', text: 'Sent it', card: { callId: 'c9', state: 'sent' } }));
+  expect(transcript).toMatchObject({ turnId: 't1', entries: [{ kind: 'user', text: 'Sent it' }] });
+});
+
 test('a stopped or refused call leaves no card', () => {
   const kinds = (...bodies: Record<string, unknown>[]) => addEvents(emptyTranscript, events(...bodies)).entries.map(({ kind }) => kind);
   expect(kinds({ kind: 'turn_started', text: 'go' }, call, { kind: 'tool_result', callId: 'c1', status: 'cancelled', output: '' })).toEqual(['user']);
