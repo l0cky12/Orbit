@@ -61,6 +61,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 ### Fixed
 
 - A routine with an interval of zero is refused in the app ([#30])
+- `agentd` writes a backup of its database before an upgrade changes it, and a failed upgrade leaves the database as it was ([#76])
+- `agentd` leaves the database of a newer version as it is when it refuses it ([#76])
 
 ### Security
 
@@ -111,3 +113,4 @@ These changes are not on `main`. Some of them may move to a later version.
 [#51]: https://github.com/l0cky12/grok-bot-clone/pull/51
 [#65]: https://github.com/l0cky12/grok-bot-clone/pull/65
 [#70]: https://github.com/l0cky12/grok-bot-clone/pull/70
+[#76]: https://github.com/l0cky12/grok-bot-clone/pull/76

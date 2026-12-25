@@ -173,6 +173,10 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | The daemon proves its identity before a client sends the token | `GET /identity`, `agentctl` | `npx vitest run test/identity.test.ts`, `npx vitest run test/client-auth.test.ts` |
 | Secrets stay out of the model, storage and logs | `secrets.json` | `npx vitest run test/secret-redaction.test.ts` |
 | One daemon for each home, with private files | `AGENTD_HOME` | `npx vitest run test/daemon.test.ts -t "lets only one daemon use a home"`, `npx vitest run test/daemon.test.ts -t "keeps its files private and refuses a readable secrets file"` |
+| A short lock on the database makes the daemon wait | `agentd.sqlite` | `npx vitest run test/db.test.ts -t "waits for a short lock of another program"` |
+| A backup before the database is upgraded | `agentd.sqlite.v<version>-<time>.bak` | `npx vitest run test/db.test.ts -t "keeps the data, and leaves a private backup of the old version that includes the write-ahead log"` |
+| A failed upgrade changes nothing | `agentd.sqlite` | `npx vitest run test/db.test.ts -t "changes nothing when"` |
+| The database of a newer version is refused | `agentd.sqlite` | `npx vitest run test/db.test.ts -t "of a newer agentd"` |
 
 ### Command line checks
 
