@@ -2,6 +2,7 @@ import type { Bot, Item } from "../core/types";
 import { createStore, useStore } from "../lib/store";
 import { focusComposer, selectBot } from "../ui/actions";
 import { menuOpen } from "../ui/overlay-state";
+import { providers } from "../ui/models";
 import { params } from "../ui/params";
 import { core, currentBot, refreshSaved } from "../ui/session";
 import { QUICK_LAYOUTS, shell } from "./bridge";
@@ -51,7 +52,9 @@ export function onQuickKeyDown(event: KeyboardEvent) {
   run();
 }
 
+/** The window only hides between uses, and a provider can change in the meantime. */
 async function onOpened(botId: string | null) {
+  void providers.load();
   await refreshSaved();
   setTalking(botId !== null);
   const bot = botId ?? currentBot()?.id;

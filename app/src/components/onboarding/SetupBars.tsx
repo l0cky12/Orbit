@@ -12,17 +12,18 @@ export function useNoProvider(): boolean {
   const choice = useChoice();
   const reachable = useIsReachable();
   const none = overview !== null && lacksProvider(overview, choice);
+  const looksAgain = overview === null || none;
 
   useEffect(() => {
     if (reachable) void providers.load();
   }, [reachable]);
 
   useEffect(() => {
-    if (!none) return;
+    if (!reachable || !looksAgain) return;
     const check = () => void providers.load();
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
-  }, [none]);
+  }, [reachable, looksAgain]);
 
   return none;
 }
