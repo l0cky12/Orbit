@@ -29,7 +29,7 @@ use crate::{
     search::Found,
     search_path,
     shortcut::Shortcut,
-    skills::{Skill, SkillList, SkillText},
+    skills::{PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{self, Engine},
     windows::QUICK_CHAT,
@@ -57,6 +57,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         create_routine,
         create_skill,
         decide,
+        decide_pulled_skill,
         decide_run,
         delete_library_file,
         delete_memory,
@@ -79,9 +80,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         installed_version,
         list_library_files,
         list_memories,
+        list_pulled_skills,
         list_skills,
         list_tool_rules,
         load_documents,
+        load_pulled_skill,
         load_skill,
         login_status,
         looking_at,
@@ -92,6 +95,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         preview_link,
         provider_overview,
         reconnect_connector,
+        refresh_pulled_skills,
         remove_connector,
         remove_document,
         reset_conversations,
@@ -322,6 +326,26 @@ async fn save_skill(shell: State<'_, Shell>, slug: String, text: SkillText) -> A
 #[tauri::command]
 async fn delete_skill(shell: State<'_, Shell>, slug: String) -> Answer {
     shell.client.delete_skill(&slug).await
+}
+
+#[tauri::command]
+async fn list_pulled_skills(shell: State<'_, Shell>) -> Answer<PulledSkills> {
+    shell.client.pulled_skills().await
+}
+
+#[tauri::command]
+async fn refresh_pulled_skills(shell: State<'_, Shell>) -> Answer<PulledSkills> {
+    shell.client.refresh_pulled_skills().await
+}
+
+#[tauri::command]
+async fn load_pulled_skill(shell: State<'_, Shell>, id: String) -> Answer<SkillReview> {
+    shell.client.pulled_skill(&id).await
+}
+
+#[tauri::command]
+async fn decide_pulled_skill(shell: State<'_, Shell>, id: String, decision: SkillDecision) -> Answer<PulledSkills> {
+    shell.client.decide_pulled_skill(&id, decision).await
 }
 
 #[tauri::command]

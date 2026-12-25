@@ -12,7 +12,7 @@ use orbit_desktop::{
     follow::{Update, follow, follow_run},
     library::downloads_folder,
     routines::{Listing, Outcome, Run},
-    skills::SkillText,
+    skills::{SkillDecision, SkillText},
     store::Sessions,
 };
 use rustix::process::{Pid, Signal, kill_process, test_kill_process};
@@ -461,6 +461,67 @@ async fn a_skill_is_created_changed_and_deleted_on_disk() {
     client.delete_skill("weekly-report").await.unwrap();
     client.delete_skill("weekly-report").await.unwrap();
     assert!(!file.exists());
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_skill_waits_for_approval_and_a_refresh_finds_new_ones() {
+    let home = home();
+    let install = |slug: &str, name: &str| {
+        let folder = home.path().join(".claude/skills").join(slug);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("SKILL.md"), format!("---\nname: {name}\ndescription: Use for {name}.\n---\nDo {name}.\n")).unwrap();
+        folder
+    };
+    let folder = install("trip-plan", "trips");
+    fs::write(folder.join("packing.md"), "Pack light.").unwrap();
+    let script = home.path().join("elsewhere.js");
+    let (user_home, main) = (json!(home.path()), json!(built()));
+    let settings = json!(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME"]);
+    fs::write(
+        &script,
+        format!("process.env.HOME = {user_home};\nfor (const name of {settings}) delete process.env[name];\nimport({main});\n"),
+    )
+    .unwrap();
+    let mut shell = Shell::start(home.path(), Some(Launch::at(script)));
+    shell.connected().await;
+    let client = &shell.client;
+    let usable = async || serde_json::to_value(client.skills().await.unwrap()).unwrap()["skills"].clone();
+
+    let pulled = serde_json::to_value(client.pulled_skills().await.unwrap()).unwrap();
+    let id = pulled["skills"][0]["id"].as_str().unwrap();
+    assert_eq!(
+        pulled,
+        json!({
+            "skills": [{
+                "id": id, "slug": "trip-plan", "name": "trips", "description": "Use for trips.", "provider": "Claude Code",
+                "folder": folder, "state": "pending", "isUpdate": false,
+            }],
+            "broken": [],
+        })
+    );
+    assert_eq!(usable().await, json!([]));
+    assert_eq!(
+        serde_json::to_value(client.pulled_skill(id).await.unwrap()).unwrap(),
+        json!({
+            "source": "---\nname: trips\ndescription: Use for trips.\n---\nDo trips.\n",
+            "files": [{ "name": "packing.md", "text": "Pack light." }],
+        })
+    );
+
+    let approved = serde_json::to_value(client.decide_pulled_skill(id, SkillDecision::Approve).await.unwrap()).unwrap();
+    assert_eq!(approved["skills"][0]["state"], "approved");
+    let shown = json!([{ "slug": "trip-plan", "name": "trips", "description": "Use for trips.", "provider": "Claude Code" }]);
+    assert_eq!(usable().await, shown);
+    client.decide_pulled_skill(id, SkillDecision::Reject).await.unwrap();
+    assert_eq!(usable().await, json!([]));
+
+    install("weekly-report", "reports");
+    let refreshed = serde_json::to_value(client.refresh_pulled_skills().await.unwrap()).unwrap();
+    let states: Vec<_> = refreshed["skills"].as_array().unwrap().iter().map(|skill| (&skill["slug"], &skill["state"])).collect();
+    assert_eq!(states, [(&json!("trip-plan"), &json!("rejected")), (&json!("weekly-report"), &json!("pending"))]);
+    let gone = client.pulled_skill("missing").await.unwrap_err();
+    assert!(matches!(gone, ApiError::Missing(_)), "{gone:?}");
     shell.quit().await;
 }
 

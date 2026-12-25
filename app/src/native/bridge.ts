@@ -6,7 +6,7 @@ import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
-import type { Skill, SkillList, SkillText } from "../core/skills/types";
+import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
 import type { LocalEngine } from "../core/voice/config";
 import type { Hardware } from "../core/voice/recommend";
@@ -295,6 +295,10 @@ export const shell = {
   createSkill: (slug: string, text: SkillText) => invoke<Skill>("create_skill", { slug, text }),
   saveSkill: (slug: string, text: SkillText) => invoke<Skill>("save_skill", { slug, text }),
   deleteSkill: (slug: string) => invoke<void>("delete_skill", { slug }),
+  listPulledSkills: () => invoke<PulledSkills>("list_pulled_skills"),
+  refreshPulledSkills: () => invoke<PulledSkills>("refresh_pulled_skills"),
+  loadPulledSkill: (id: string) => invoke<SkillReview>("load_pulled_skill", { id }),
+  decidePulledSkill: (id: string, decision: SkillDecision) => invoke<PulledSkills>("decide_pulled_skill", { id, decision }),
 
   connectorOverview: () => invoke<ConnectorOverview>("connector_overview"),
   connectorCliLogin: (program: CliProgram) => invoke<CliLogin>("connector_cli_login", { program }),

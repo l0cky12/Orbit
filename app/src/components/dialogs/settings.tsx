@@ -5,6 +5,7 @@ import type { IconName } from "../../lib/icon-paths";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
 import { useView, useWorld, view } from "../../ui/session";
+import { pulledSkills } from "../../ui/skills";
 import { ACCENTS, LANGUAGES, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
 import { ConnectorsPage } from "../connectors/ConnectorsPage";
@@ -16,6 +17,7 @@ import { DesktopSections } from "./desktop-settings";
 import { Memory } from "./memory";
 import { Permissions } from "./permissions";
 import { Providers } from "./providers";
+import { PendingCount } from "./pulled-skills";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
 import { Skills } from "./skills";
@@ -197,6 +199,7 @@ function Settings({ first }: { first: Shown }) {
   const nav = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
   useEffect(() => nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ focusVisible: false }), []);
+  useEffect(() => void pulledSkills.load(), []);
   return (
     <>
       <nav className="settings-nav" aria-label="Settings" ref={nav}>
@@ -212,6 +215,7 @@ function Settings({ first }: { first: Shown }) {
           >
             <Icon name={icon} size={17} />
             {label}
+            {id === "skills" && <PendingCount />}
           </button>
         ))}
         <button className="pill is-quiet settings-invite" data-action="share" onClick={openShare}>
