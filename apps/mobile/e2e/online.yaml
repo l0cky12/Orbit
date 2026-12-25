@@ -4,7 +4,7 @@ appId: dev.l0cky12.orbit
 - extendedWaitUntil: { notVisible: '.*Cannot reach your computer.*', timeout: 60000 }
 - extendedWaitUntil: { visible: 'hello', timeout: 30000 }
 - takeScreenshot: 12-back-online
-- tapOn: 'are you there'
+- tapOn: 'are you there, Not sent'
 - tapOn: 'Send again'
 - extendedWaitUntil: { visible: 'ok', timeout: 30000 }
 - assertNotVisible: 'Not sent.*'

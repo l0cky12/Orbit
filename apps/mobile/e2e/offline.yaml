@@ -20,6 +20,11 @@ appId: dev.l0cky12.orbit
 - stopApp
 - launchApp
 - extendedWaitUntil: { visible: '.*Cannot reach your computer.*', timeout: 30000 }
-- assertVisible: 'are you there'
-- assertVisible: 'Not sent'
+- assertVisible: 'are you there, Not sent'
 - takeScreenshot: 11-unsent-after-restart
+- tapOn: 'are you there, Not sent'
+- extendedWaitUntil: { visible: 'Send again', timeout: 10000 }
+- assertVisible: 'are you there'
+- takeScreenshot: 11b-unsent-chat-after-restart
+- tapOn: 'Back'
+- extendedWaitUntil: { visible: 'are you there, Not sent', timeout: 10000 }
