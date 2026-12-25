@@ -3,6 +3,7 @@ const COMMANDS: &[&str] = &[
     "add_memory",
     "ask_about_screen",
     "cancel_connector_login",
+    "cancel_dictation",
     "cancel_install",
     "cancel_login",
     "capture_again",
@@ -22,9 +23,11 @@ const COMMANDS: &[&str] = &[
     "delete_routine",
     "delete_skill",
     "desktop_status",
+    "detect_hardware",
     "dismiss_point_and_chat",
     "export_approvals",
     "finish_connector_login",
+    "finish_dictation",
     "follow",
     "follow_routines",
     "follow_run",
@@ -58,6 +61,7 @@ const COMMANDS: &[&str] = &[
     "show_point_and_chat",
     "show_quick_chat",
     "start_connector_login",
+    "start_dictation",
     "start_install",
     "start_login",
     "stop_run",
@@ -66,6 +70,7 @@ const COMMANDS: &[&str] = &[
     "sync_desktop",
     "update_connector",
     "update_routine",
+    "voice_status",
 ];
 
 fn main() {

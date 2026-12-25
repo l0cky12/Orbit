@@ -1,0 +1,67 @@
+{
+  "engines": {
+    "base": { "runtime": "whisper", "program": "", "model": { "name": "ggml-base.bin" } },
+    "file": { "runtime": "whisper", "program": "/opt/whisper-cli", "model": { "file": "/models/mine.bin" } },
+    "server": { "runtime": "server", "address": "http://127.0.0.1:9000/v1/audio/transcriptions", "model": "mine" },
+    "speaches-turbo": {
+      "runtime": "server",
+      "address": "http://127.0.0.1:8000/v1/audio/transcriptions",
+      "model": "deepdml/faster-whisper-large-v3-turbo-ct2"
+    },
+    "moonshine-tiny": {
+      "runtime": "sherpa",
+      "program": "",
+      "kind": "moonshine",
+      "folder": "sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27",
+      "language": ""
+    },
+    "parakeet-v3": {
+      "runtime": "sherpa",
+      "program": "",
+      "kind": "transducer",
+      "folder": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+      "language": ""
+    },
+    "canary-180m": {
+      "runtime": "sherpa",
+      "program": "",
+      "kind": "canary",
+      "folder": "sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8",
+      "language": "de"
+    },
+    "sense-voice": {
+      "runtime": "sherpa",
+      "program": "",
+      "kind": "sense-voice",
+      "folder": "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09",
+      "language": ""
+    },
+    "parakeet-110m": {
+      "runtime": "sherpa",
+      "program": "",
+      "kind": "nemo-ctc",
+      "folder": "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
+      "language": ""
+    },
+    "distil-small": {
+      "runtime": "sherpa",
+      "program": "",
+      "kind": "whisper",
+      "folder": "sherpa-onnx-whisper-distil-small.en",
+      "language": ""
+    }
+  },
+  "hardware": {
+    "os": "linux",
+    "arch": "x86_64",
+    "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+    "cores": 2,
+    "memory": 128000,
+    "gpus": [
+      { "name": "NVIDIA GeForce RTX 5090", "vendor": "nvidia", "memory": 32607, "compute": 12.0 },
+      { "name": "NVIDIA GeForce RTX 5090", "vendor": "nvidia", "memory": 32607, "compute": 12.0 },
+      { "name": "NVIDIA GeForce RTX 5090", "vendor": "nvidia", "memory": 32607, "compute": 12.0 }
+    ],
+    "acceleration": "cuda"
+  }
+}
