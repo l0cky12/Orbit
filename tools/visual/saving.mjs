@@ -3063,6 +3063,7 @@ check("an imported copy cannot run what it holds, and is removed on its own", as
   await chooseFile(t, "pip.json", conversationFile("Pip", `<img src=x onerror="window.ran = true"><script>window.ran = true</script>`));
   await t.see(".import-preview", "1 will be added.");
   await t.act("confirm-import");
+  await t.see('.dialog-backup [data-action="view-copy"]', "View");
   await t.act("view-copy");
   await t.see(".imported-transcript", "<img src=x");
   equal(await t.evaluate(`[window.ran ?? false, document.querySelectorAll(".imported-transcript :is(img, script)").length]`), [false, 0], "what ran");
