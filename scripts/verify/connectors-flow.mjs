@@ -1,24 +1,14 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { json } from 'node:stream/consumers';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { launch } from '../../tools/visual/browser.mjs';
-import { call, daemonFlow, root, until } from './harness.mjs';
+import { call, daemonFlow, listen, root, servePage, until } from './harness.mjs';
 
 const token = 'verify-live-remote-token';
 const everything = join(root, 'node_modules/@modelcontextprotocol/server-everything/dist/index.js');
-
-async function listen(handle) {
-  const server = createServer((request, response) => {
-    handle(request, response).catch((error) => response.writeHead(500).end(error.message));
-  });
-  await once(server.listen(0, '127.0.0.1'), 'listening');
-  return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close().closeAllConnections() };
-}
 
 const startRemoteMcp = () =>
   listen(async (request, response) => {
@@ -30,20 +20,6 @@ const startRemoteMcp = () =>
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     await mcp.connect(transport);
     await transport.handleRequest(request, response, request.method === 'POST' ? await json(request) : undefined);
-  });
-
-// The page never holds agentd's token, so its server adds the token to each request.
-const servePage = (agent) =>
-  listen(async (request, response) => {
-    if (!request.url.startsWith('/v1/')) {
-      return response.writeHead(200, { 'content-type': 'text/html' }).end(readFileSync(join(root, 'app/dist/index.html')));
-    }
-    const answer = await fetch(`${agent.url}${request.url}`, {
-      method: request.method,
-      headers: { authorization: `Bearer ${readFileSync(join(agent.home, 'token'), 'utf8').trim()}` },
-      ...(request.method === 'GET' ? {} : { body: await new Response(request).text() }),
-    });
-    response.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text());
   });
 
 const answers = {

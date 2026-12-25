@@ -1,6 +1,7 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
@@ -309,6 +310,15 @@ export const shell = {
   startConnectorLogin: (name: string) => invoke<Connector>("start_connector_login", { name }),
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
   cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
+
+  byoClouds: () => invoke<readonly Cloud[]>("byo_clouds"),
+  saveCloudToken: (cloud: string, value: string) => invoke<void>("save_cloud_token", { cloud, value }),
+  deleteCloudToken: (cloud: string) => invoke<void>("delete_cloud_token", { cloud }),
+  createCloudBox: (cloud: string, spec: BoxSpec) => invoke<void>("create_cloud_box", { cloud, spec }),
+  startCloudBox: (cloud: string, name: string) => invoke<void>("start_cloud_box", { cloud, name }),
+  stopCloudBox: (cloud: string, name: string) => invoke<void>("stop_cloud_box", { cloud, name }),
+  destroyCloudBox: (cloud: string, name: string) => invoke<void>("destroy_cloud_box", { cloud, name }),
+  connectCloudBox: (cloud: string, name: string) => invoke<CloudBoxConnection>("connect_cloud_box", { cloud, name }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
   startGoogleLogin: (service: GoogleServiceId, account?: string) => invoke<GoogleOverview>("start_google_login", { service, account }),

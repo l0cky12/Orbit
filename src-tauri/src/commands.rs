@@ -13,6 +13,7 @@ use tauri::{
 use crate::{
     Followed, Shell,
     agentd::{self, ApiError, Decision, Link, Message},
+    byo_boxes::{Cloud, CloudBoxConnection},
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
@@ -43,6 +44,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         add_connector,
         add_memory,
         ask_about_screen,
+        byo_clouds,
         cancel_connector_login,
         cancel_dictation,
         cancel_google_login,
@@ -54,18 +56,22 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         check_connector,
         check_for_update,
         collect_diagnostics,
+        connect_cloud_box,
         connector_cli_login,
         connector_overview,
+        create_cloud_box,
         create_routine,
         create_skill,
         decide,
         decide_run,
+        delete_cloud_token,
         delete_library_file,
         delete_memory,
         delete_provider_key,
         delete_routine,
         delete_skill,
         desktop_status,
+        destroy_cloud_box,
         detect_hardware,
         dismiss_point_and_chat,
         export_approvals,
@@ -102,6 +108,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         reset_conversations,
         run_routine,
         save_attachment,
+        save_cloud_token,
         save_document,
         save_library_file,
         save_provider_key,
@@ -112,11 +119,13 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         set_tool_rule,
         show_point_and_chat,
         show_quick_chat,
+        start_cloud_box,
         start_connector_login,
         start_dictation,
         start_google_login,
         start_install,
         start_login,
+        stop_cloud_box,
         stop_run,
         stop_turn,
         submit_login_code,
@@ -383,6 +392,46 @@ async fn finish_connector_login(shell: State<'_, Shell>, name: String, callback_
 #[tauri::command]
 async fn cancel_connector_login(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
     shell.client.cancel_connector_login(&name).await
+}
+
+#[tauri::command]
+async fn byo_clouds(shell: State<'_, Shell>) -> Answer<Vec<Cloud>> {
+    shell.client.byo_clouds().await
+}
+
+#[tauri::command]
+async fn save_cloud_token(shell: State<'_, Shell>, cloud: String, value: String) -> Answer {
+    shell.client.save_cloud_token(&cloud, &value).await
+}
+
+#[tauri::command]
+async fn delete_cloud_token(shell: State<'_, Shell>, cloud: String) -> Answer {
+    shell.client.delete_cloud_token(&cloud).await
+}
+
+#[tauri::command]
+async fn create_cloud_box(shell: State<'_, Shell>, cloud: String, spec: Value) -> Answer {
+    shell.client.create_cloud_box(&cloud, spec).await
+}
+
+#[tauri::command]
+async fn start_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer {
+    shell.client.start_cloud_box(&cloud, &name).await
+}
+
+#[tauri::command]
+async fn stop_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer {
+    shell.client.stop_cloud_box(&cloud, &name).await
+}
+
+#[tauri::command]
+async fn destroy_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer {
+    shell.client.destroy_cloud_box(&cloud, &name).await
+}
+
+#[tauri::command]
+async fn connect_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer<CloudBoxConnection> {
+    shell.client.connect_cloud_box(&cloud, &name).await
 }
 
 #[tauri::command]
