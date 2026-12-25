@@ -1,5 +1,6 @@
 import { BARE_URL, domainOf, LINKED_URL, trimUrl } from "../core/links";
 import { escapeHtml as escape } from "../lib/html";
+import { artifactKind } from "./chat/artifact";
 import { iconMarkup } from "./Icon";
 
 const KEYWORDS =
@@ -46,10 +47,14 @@ function inline(text: string) {
 }
 
 const copyButton = () => `<button class="code-copy" data-action="copy-code">${iconMarkup("copy", 14)}<span>Copy</span></button>`;
+function previewButton(lang: string) {
+  const kind = artifactKind(lang);
+  return kind ? `<button class="code-copy" data-action="preview-code" data-kind="${kind}">${iconMarkup("expand", 14)}<span>Preview</span></button>` : "";
+}
 
 function codeBlock(lang: string, code: string, controls: boolean) {
   return `<figure class="code"><figcaption><span>${escape(lang || "text")}</span>
-    ${controls ? copyButton() : ""}</figcaption>
+    ${controls ? `<span class="code-actions">${previewButton(lang)}${copyButton()}</span>` : ""}</figcaption>
     <pre><code>${highlight(code)}</code></pre></figure>`;
 }
 
