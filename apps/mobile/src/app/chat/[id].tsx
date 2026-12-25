@@ -71,6 +71,8 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   };
   const openActivity = useCallback(() => setSheet('activity'), []);
   const top = insets.top + TOUCH + space.l;
+  const [bannerHeight, setBannerHeight] = useState(0);
+  const listTop = isOffline ? top + bannerHeight + space.s : top;
 
   return (
     <Sky>
@@ -80,8 +82,8 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           data={transcript.entries}
           keyExtractor={({ id }) => id}
           renderItem={({ item }) => <EntryRow entry={item} isDeciding={deciding.includes(item.id)} onDecide={decide} onOpenActivity={openActivity} />}
-          contentContainerStyle={[styles.list, { paddingTop: top + space.s }]}
-          scrollIndicatorInsets={{ top }}
+          contentContainerStyle={[styles.list, { paddingTop: listTop + space.s }]}
+          scrollIndicatorInsets={{ top: listTop }}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           onScrollBeginDrag={() => {
@@ -163,7 +165,11 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
         </Glass>
         <IconButton icon="list.bullet.rectangle" label="Activity" badge={callsOf(transcript).length} onPress={openActivity} />
       </View>
-      {reach.status === 'offline' && <OfflineBanner reach={reach} onRetry={connection.reconnect} style={[styles.banner, { top }]} />}
+      {reach.status === 'offline' && (
+        <View style={[styles.banner, { top }]} onLayout={({ nativeEvent }) => setBannerHeight(nativeEvent.layout.height)}>
+          <OfflineBanner reach={reach} onRetry={connection.reconnect} />
+        </View>
+      )}
 
       <ActivitySheet transcript={transcript} deciding={deciding} isStopping={stopping} isOpen={sheet === 'activity'} onClose={() => setSheet(null)} onDecide={decide} onStop={stop} />
       <ModelSheet

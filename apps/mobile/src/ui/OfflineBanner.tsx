@@ -1,4 +1,4 @@
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { Offline } from '../state/connection';
 import { Button } from './Button';
 import { Glass } from './Glass';
@@ -17,11 +17,11 @@ const SAYS = {
   },
 } satisfies Record<Offline['cause'], { title: string; text: string }>;
 
-export function OfflineBanner({ reach, onRetry, style }: { reach: Offline; onRetry: () => void; style?: StyleProp<ViewStyle> }) {
+export function OfflineBanner({ reach, onRetry }: { reach: Offline; onRetry: () => void }) {
   const theme = useTheme();
   const { title, text } = SAYS[reach.cause];
   return (
-    <Glass style={style}>
+    <Glass>
       <View accessibilityRole="alert" style={[styles.banner, { backgroundColor: theme.warnFill }]}>
         <View style={styles.head}>
           <Icon name="wifi.exclamationmark" size={20} color={theme.warn} />
