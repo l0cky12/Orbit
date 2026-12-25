@@ -2,14 +2,13 @@ import { fetch } from 'expo/fetch';
 import { getRandomBytes } from 'expo-crypto';
 import { addNetworkStateListener } from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import type { DaemonClient } from '../api/client';
 import { Selection } from '../api/schema';
 import { createChats } from './chat';
 import { createConnection, type Vault } from './connection';
 import { createStore } from './store';
-import { useStore } from './use-store';
 
 const options: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
@@ -39,6 +38,10 @@ async function restoreChoice() {
   }
 }
 
+/** Only the connection itself, so that screens do not render again on every check of whether the computer answers. */
+const currentOf = () => connection.store.get().current;
+const useCurrent = () => useSyncExternalStore(connection.store.subscribe, currentOf, currentOf);
+
 export function useConnection() {
   useEffect(() => {
     void Promise.all([connection.restore(), restoreChoice()]);
@@ -52,11 +55,11 @@ export function useConnection() {
       network.remove();
     };
   }, []);
-  return useStore(connection.store).current;
+  return useCurrent();
 }
 
 export function useClient(): DaemonClient {
-  const { current } = useStore(connection.store);
+  const current = useCurrent();
   if (current.status !== 'connected') throw new Error('this screen needs a connection');
   return current.client;
 }
