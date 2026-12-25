@@ -155,6 +155,18 @@ An open session follows the rules in [Memory and summaries](#memory-and-summarie
 - If you turn a connector off or disconnect it, the session writes a summary before its next message and then offers the current tools.
 - A connector that needs a new sign-in, or that the daemon cannot reach, keeps its tools. A call to one returns an error that says why. If the session writes a summary during that time, it loses those tools until a later summary.
 
+### When a connector counts as connected
+
+A connector is connected only after its server has listed its tools with the current sign-in.
+The servers of GitHub and Google check the token themselves. For Vercel and Tailscale, the daemon first asks the service, or the program on this computer, and lists the tools only if that works.
+If the service refuses the sign-in later, the connector asks for a new one. **Reconnect** repeats the check at once.
+
+### Sign-ins of programs
+
+A connector can use the sign-in of `gh`, `vercel`, or `tailscale` on this computer. The daemon saves only that choice, never a token.
+It asks `gh` for its token before each request and never writes it down. It runs `vercel api` and `tailscale status` for each call, and never sees a token of either one.
+It ignores variables such as `GH_TOKEN` and `VERCEL_TOKEN`, so only a sign-in that you made in the program itself counts.
+
 ### Keys and sign-ins
 
 The daemon stores the keys and tokens of connectors in `secrets.json`, next to your other secrets. It writes a temporary file with mode `0600` and renames it, so a crash cannot leave half a file.

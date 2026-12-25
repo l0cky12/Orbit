@@ -1,8 +1,9 @@
 import { useEffect } from "react";
+import type { Connector, Overview } from "../../core/connectors/types";
 import { createStore, useStore } from "../../lib/store";
 import { troubleOf } from "../../native/bridge";
 import { toast } from "../../ui/overlay-state";
-import { client, type Connector, type ConnectorsClient, type Overview } from "./client";
+import { client, type ConnectorsClient } from "./client";
 import { titleOf } from "./words";
 
 const BUSY_POLL_MS = 1_000;
@@ -14,20 +15,21 @@ interface Shown {
 }
 const shown = createStore<Shown>({ overview: null, trouble: null });
 
-let asked = 0;
-/** Only the newest answer is shown, so a slow poll cannot undo a change on the page. */
-async function refresh() {
-  if (!client) return;
-  const turn = ++asked;
-  const answer = await client.overview().then(
-    (overview) => ({ overview, trouble: null }),
-    (error: unknown) => ({ trouble: troubleOf(error) }),
-  );
-  if (turn === asked) shown.set(answer);
+let newest = Promise.resolve();
+/** Only the newest answer is shown, so a slow poll cannot undo a change on the page. An older call waits for it. */
+function refresh(): Promise<void> {
+  const mine: Promise<void> = client
+    .overview()
+    .then(
+      (overview) => ({ overview, trouble: null }),
+      (error: unknown) => ({ trouble: troubleOf(error) }),
+    )
+    .then((answer) => (mine === newest ? shown.set(answer) : newest));
+  newest = mine;
+  return mine;
 }
 
 export async function change<T>(run: (connected: ConnectorsClient) => Promise<T>): Promise<T> {
-  if (!client) throw new Error("Connectors are not available here");
   try {
     return await run(client);
   } finally {
@@ -40,19 +42,20 @@ export const changeOrTell = (run: (connected: ConnectorsClient) => Promise<unkno
 const isBusy = ({ status, login }: Connector) => status === "connecting" || login?.state === "pending";
 
 export function usePolling() {
+  const pause = useStore(shown, ({ overview }) => (overview?.connectors.some(isBusy) ? BUSY_POLL_MS : IDLE_POLL_MS));
   useEffect(() => {
     let timer = 0;
     let watching = true;
     const poll = async () => {
       await refresh();
-      if (watching) timer = window.setTimeout(poll, shown.get().overview?.connectors.some(isBusy) ? BUSY_POLL_MS : IDLE_POLL_MS);
+      if (watching) timer = window.setTimeout(poll, pause);
     };
     void poll();
     return () => {
       watching = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [pause]);
 }
 
 export const useOverview = () => useStore(shown, ({ overview }) => overview);

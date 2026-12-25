@@ -326,14 +326,15 @@ One sign-in runs for each program at a time. It ends after 15 minutes, on cancel
 | `src/mcp/store.ts` | The stored form of a connector, and its place in `secrets.json` |
 | `src/mcp/oauth.ts` | The sign-in and its renewal, with the OAuth functions of the MCP SDK |
 | `src/mcp/fetch.ts` | The size limit for an answer from a remote server |
-| `src/mcp/presets.ts` | GitHub and Google Workspace |
+| `src/mcp/presets.ts` | GitHub, Google Workspace, Vercel, and Tailscale |
+| `src/mcp/services.ts` | The tools for Vercel and Tailscale, as MCP servers inside the daemon |
+| `src/mcp/cli-logins.ts` | The sign-ins of `gh`, `vercel`, and `tailscale` on this computer |
 
-The page in `app/src/components/connectors/` uses the `ConnectorsClient` interface, which has two implementations.
+The page in `app/src/components/connectors/` uses the `ConnectorsClient` interface, which has three implementations.
+`client.ts` has the one for the desktop app. It calls the commands in `src-tauri/src/connectors.rs`, which pass each request to `agentd` and add its token. The page never sees that token, and the shell opens a sign-in page in the browser itself.
 `sample.ts` simulates connectors in a browser. It connects to nothing and keeps no key.
 `agentd.ts` calls the HTTP API, and the page uses it when the address has the `agentd` option.
 It sends no token, so a server on the same address has to add the token and pass the request on. `scripts/verify/connectors-flow.mjs` has one.
-
-The desktop app cannot manage connectors yet. The page may not call `agentd` directly, and the shell has no commands for connectors.
 
 ## Planned application
 

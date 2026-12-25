@@ -1,5 +1,6 @@
 pub mod agentd;
 mod commands;
+pub mod connectors;
 mod desktop;
 pub mod follow;
 mod hyprland;

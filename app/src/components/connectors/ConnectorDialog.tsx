@@ -1,21 +1,29 @@
+import type { Connector, ConnectorTool, ServerView } from "../../core/connectors/types";
 import { troubleOf } from "../../native/bridge";
 import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
 import { ask, Field, textIn } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import { Switch } from "../Switch";
-import type { Connector, ConnectorTool, ServerView } from "./client";
 import { EnableSwitch } from "./EnableSwitch";
-import { change, changeOrTell, titleFor, useConnector } from "./state";
-import { oauthOf, statusOf } from "./words";
+import { Secret } from "./Secret";
+import { change, changeOrTell, titleFor, useConnector, useTrouble } from "./state";
+import { oauthOf, statusOf, usesToken } from "./words";
 
-const addressOf = (server: ServerView) => (server.type === "http" ? server.url : [server.command, ...server.args].join(" "));
+const addressOf = (server: ServerView) => (server.type === "stdio" ? [server.command, ...server.args].join(" ") : server.url);
 
 function keysOf(server: ServerView): string {
   if (server.type === "stdio") return server.secretEnv.length ? `${server.secretEnv.join(", ")} saved` : "None";
   const { auth } = server;
-  if (auth.type === "none") return "None";
-  if (auth.type === "token") return `Token saved, sent as ${auth.header}`;
-  return auth.signedIn ? "Signed in" : "Not signed in";
+  switch (auth.type) {
+    case "none":
+      return "None";
+    case "token":
+      return "header" in auth ? `Token saved, sent as ${auth.header}` : "Token saved";
+    case "oauth":
+      return auth.signedIn ? "Signed in" : "Not signed in";
+    case "cli":
+      return `Uses the sign-in of ${auth.program} on this computer`;
+  }
 }
 
 const confirmDisconnect = (name: string) =>
@@ -66,6 +74,35 @@ function SignIn({ connector: { name, login, server } }: { connector: Connector }
   );
 }
 
+const reconnect = (name: string) =>
+  changeOrTell(async (client) => {
+    await client.reconnect(name);
+    toast(`Checking ${titleFor(name)} again`);
+  });
+
+const replaceToken = (name: string, form: HTMLFormElement) =>
+  changeOrTell(async (client) => {
+    await client.update(name, { token: textIn(new FormData(form), "token").trim() });
+    form.reset();
+    toast("Token replaced");
+  });
+
+const ReplaceToken = ({ name }: { name: string }) => (
+  <div className="connector-sign-in">
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        replaceToken(name, event.currentTarget);
+      }}
+    >
+      <Secret label="New token" name="token" />
+      <button className="pill is-quiet" data-action="replace-token">
+        Replace token
+      </button>
+    </form>
+  </div>
+);
+
 function Tools({ connector: { name, tools } }: { connector: Connector }) {
   const toggle = (tool: ConnectorTool) => changeOrTell((client) => client.update(name, { safe: { [tool.name]: !tool.safe } }));
   return (
@@ -85,22 +122,32 @@ function Tools({ connector: { name, tools } }: { connector: Connector }) {
 
 function ConnectorPage({ name }: { name: string }) {
   const connector = useConnector(name);
+  const trouble = useTrouble();
   if (!connector) return <p>This connector is no longer here.</p>;
-  const { server, error, enabled, tools } = connector;
+  const { server, status, error, enabled, tools } = connector;
   return (
     <div className="connector-page scrolls">
+      {trouble && <p className="connector-trouble" role="alert">{trouble}</p>}
       <Section>
         <Row label={statusOf(connector)} note={error ?? undefined}>
+          {enabled && (
+            <button className="pill is-quiet" data-action="reconnect" disabled={status === "connecting"} onClick={() => reconnect(name)}>
+              Reconnect
+            </button>
+          )}
           <EnableSwitch connector={connector} />
         </Row>
-        <Row label={server.type === "http" ? "Address" : "Command"} note={addressOf(server)}>
-          {null}
-        </Row>
+        {!(server.type === "service" && server.auth.type === "cli") && (
+          <Row label={server.type === "stdio" ? "Command" : "Address"} note={addressOf(server)}>
+            {null}
+          </Row>
+        )}
         <Row label="Keys" note={keysOf(server)}>
           {null}
         </Row>
       </Section>
       {enabled && oauthOf(server) && <SignIn connector={connector} />}
+      {usesToken(server) && <ReplaceToken name={name} />}
       {tools.length > 0 && <Tools connector={connector} />}
       <button className="pill is-danger connector-remove" data-action="disconnect" onClick={() => confirmDisconnect(name)}>
         Disconnect

@@ -1,0 +1,209 @@
+use std::{collections::BTreeMap, time::Duration};
+
+use reqwest::Method;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
+use url::{Host, Url};
+
+use crate::agentd::{ApiError, Client, path_of, understood};
+
+/// A sign-in asks several servers in turn, and a check of the command line tools runs each of them.
+const SLOW_WITHIN: Duration = Duration::from_secs(60);
+
+/// Only the fields named here reach the WebView, whatever else agentd answers.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectorOverview {
+    redirect_url: String,
+    presets: Vec<Preset>,
+    connectors: Vec<Connector>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Preset {
+    id: String,
+    label: String,
+    description: String,
+    setup: String,
+    setup_url: String,
+    fields: Vec<Field>,
+    cli: Option<PresetCli>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Field {
+    name: String,
+    label: String,
+    secret: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    options: Option<Vec<Choice>>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Choice {
+    value: String,
+    label: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct PresetCli {
+    program: String,
+    command: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Connector {
+    name: String,
+    preset: Option<String>,
+    enabled: bool,
+    server: Server,
+    status: Status,
+    error: Option<String>,
+    tool_count: Option<u32>,
+    tools: Vec<Tool>,
+    login: Option<SignIn>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "lowercase", rename_all_fields = "camelCase")]
+enum Server {
+    Stdio { command: String, args: Vec<String>, env: Vec<String>, secret_env: Vec<String> },
+    Http { url: String, auth: Auth },
+    Service { url: String, auth: Auth },
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "lowercase", rename_all_fields = "camelCase")]
+enum Auth {
+    None,
+    Token {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        header: Option<String>,
+        has_token: bool,
+    },
+    Oauth {
+        has_client: bool,
+        signed_in: bool,
+    },
+    Cli {
+        program: String,
+    },
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Status {
+    Disabled,
+    Connecting,
+    Connected,
+    NeedsSignIn,
+    Error,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Tool {
+    name: String,
+    description: String,
+    read_only: bool,
+    safe: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct SignIn {
+    state: SignInState,
+    #[serde(deserialize_with = "sign_in_page")]
+    url: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum SignInState {
+    Pending,
+    Failed,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum CliSignIn {
+    Missing,
+    SignedOut { error: String },
+    Failed { error: String },
+    Ready { account: String },
+}
+
+#[derive(Deserialize)]
+struct Changed {
+    connector: Connector,
+}
+
+#[derive(Deserialize)]
+struct CliSignIns {
+    logins: BTreeMap<String, CliSignIn>,
+}
+
+/// The app opens this link in the browser of the user. A server on this computer may sign in without https.
+fn sign_in_page<'de, D: Deserializer<'de>>(source: D) -> Result<Option<String>, D::Error> {
+    let link = Option::<String>::deserialize(source)?;
+    Ok(link.filter(|link| Url::parse(link).is_ok_and(|url| url.scheme() == "https" || (url.scheme() == "http" && is_local(&url)))))
+}
+
+fn is_local(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(name)) => name == "localhost",
+        Some(Host::Ipv4(address)) => address.is_loopback(),
+        Some(Host::Ipv6(address)) => address.is_loopback(),
+        None => false,
+    }
+}
+
+/// agentd checks what the page sends and refuses a field it does not know, so `connector` and `change` pass as they are.
+impl Client {
+    pub async fn connectors(&self) -> Result<ConnectorOverview, ApiError> {
+        understood(self.call(Method::GET, "/v1/connectors", None).await?)
+    }
+
+    pub async fn connector_cli_logins(&self) -> Result<BTreeMap<String, CliSignIn>, ApiError> {
+        let answer = self.call_within(SLOW_WITHIN, Method::GET, "/v1/connectors/cli", None).await?;
+        Ok(understood::<CliSignIns>(answer)?.logins)
+    }
+
+    pub async fn add_connector(&self, connector: Value) -> Result<Connector, ApiError> {
+        changed(self.call(Method::POST, "/v1/connectors", Some(connector)).await?)
+    }
+
+    pub async fn update_connector(&self, name: &str, change: Value) -> Result<Connector, ApiError> {
+        changed(self.call(Method::PATCH, &path_of(&["connectors", name]), Some(change)).await?)
+    }
+
+    pub async fn remove_connector(&self, name: &str) -> Result<(), ApiError> {
+        match self.call(Method::DELETE, &path_of(&["connectors", name]), None).await {
+            Ok(_) | Err(ApiError::Missing(_)) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub async fn reconnect_connector(&self, name: &str) -> Result<Connector, ApiError> {
+        changed(self.call(Method::POST, &path_of(&["connectors", name, "reconnect"]), Some(json!({}))).await?)
+    }
+
+    pub async fn start_connector_login(&self, name: &str) -> Result<Connector, ApiError> {
+        changed(self.call_within(SLOW_WITHIN, Method::POST, &path_of(&["connectors", name, "login"]), Some(json!({}))).await?)
+    }
+
+    pub async fn finish_connector_login(&self, name: &str, callback_url: &str) -> Result<Connector, ApiError> {
+        let body = json!({ "callbackUrl": callback_url });
+        changed(self.call_within(SLOW_WITHIN, Method::POST, &path_of(&["connectors", name, "login", "code"]), Some(body)).await?)
+    }
+
+    pub async fn cancel_connector_login(&self, name: &str) -> Result<Connector, ApiError> {
+        changed(self.call(Method::POST, &path_of(&["connectors", name, "login", "cancel"]), Some(json!({}))).await?)
+    }
+}
+
+fn changed(answer: Value) -> Result<Connector, ApiError> {
+    Ok(understood::<Changed>(answer)?.connector)
+}

@@ -8,6 +8,7 @@ import { Engine } from './engine.js';
 import { EventLog } from './events.js';
 import { createApi, listen } from './http.js';
 import { createLogger, errorMessage } from './logger.js';
+import { CliLogins } from './mcp/cli-logins.js';
 import { Connectors } from './mcp/connectors.js';
 import { presets, type Preset } from './mcp/presets.js';
 import { ConnectorStore } from './mcp/store.js';
@@ -27,7 +28,7 @@ const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
 
-type Override = { provider?: Provider; presets?: Preset[] };
+type Override = { provider?: Provider; presets?: Preset[]; cliFolders?: string[] };
 
 export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
   const config = loadConfig(home);
@@ -69,6 +70,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     log: logger,
     wasApproved: ({ sessionId, callId }) => callsOf(sessionId).some((call) => call.callId === callId && call.access === 'needs_approval'),
   });
+  const cliRunner = new CliRunner(config.home, override.cliFolders);
   const connectors = new Connectors({
     config,
     store: new ConnectorStore(config.home),
@@ -76,12 +78,13 @@ async function start(config: Config, override: Override, releases: (() => void)[
     secrets,
     log: logger,
     presets: override.presets ?? presets,
+    cliLogins: new CliLogins(cliRunner),
     hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
   });
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, skills, canRunCommands: problem === null }), mcp);
-  const providers = new Providers(config.provider, configs, keys, new CliRunner(config.home), override.provider);
+  const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const engine = new Engine({ log, tools, memory, skills, secrets, providers, limits: config, logger });
   const cron = new CronScheduler({
     db,

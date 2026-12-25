@@ -10,13 +10,16 @@ import { errorMessage, type Logger } from '../logger.js';
 import { checkBeforeSend, serverEnv, type ListedTool, type McpServers } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
-import { guarded } from './fetch.js';
+import { SIGN_IN_COMMANDS, type CliLogins } from './cli-logins.js';
+import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from './fetch.js';
 import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
 import { valuesSchema, type Preset } from './presets.js';
-import { ConnectorName, secretsOf, ServerInput, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TokenAuth } from './store.js';
+import { openService } from './services.js';
+import { ConnectorName, secretsOf, SecretText, ServerInput, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TokenAuth } from './store.js';
 
 const CALL_TIMEOUT_MS = 60_000;
 const STDIO_CONNECT_TIMEOUT_MS = 30_000;
+const CLI_CONNECT_TIMEOUT_MS = 30_000;
 const HTTP_CONNECT_TIMEOUT_MS = 15_000;
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
 const RENEW_BEFORE_MS = 60_000;
@@ -29,9 +32,10 @@ const CHANGED = 'the connector changed during this request; try again';
 
 export const AddConnector = z.union([
   z.strictObject({ preset: z.string(), values: z.record(z.string(), z.string()) }),
+  z.strictObject({ preset: z.string(), cli: z.literal(true) }),
   z.strictObject({ name: ConnectorName, server: ServerInput }),
 ]);
-export const UpdateConnector = z.strictObject({ enabled: z.boolean().optional(), safe: z.record(z.string(), z.boolean()).optional() });
+export const UpdateConnector = z.strictObject({ enabled: z.boolean().optional(), safe: z.record(z.string(), z.boolean()).optional(), token: SecretText.optional() });
 
 export class ConnectorProblem extends Error {
   readonly kind: 'missing' | 'conflict' | 'invalid' | 'unreachable';
@@ -59,32 +63,24 @@ function describe(error: unknown): string {
   return [errorMessage(error), cause].filter(Boolean).join(': ');
 }
 
-function withHeader(init: RequestInit | undefined, name: string, value: string): RequestInit {
-  const headers = new Headers(init?.headers);
-  headers.set(name, value);
-  return { ...init, headers };
-}
-
-function withTimeLimit(init: RequestInit): RequestInit {
-  const limit = AbortSignal.timeout(CALL_TIMEOUT_MS);
-  return { ...init, signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit };
-}
-
-async function sendWithoutRedirect(send: FetchLike, url: string | URL, init?: RequestInit): Promise<Response> {
-  const response = await send(url, { ...init, redirect: 'manual' });
-  const target = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
-  if (target === null) return response;
-  await response.body?.cancel();
-  const { origin, pathname } = new URL(target, url);
-  throw new Error(`the server moved to ${origin}${pathname}; add it again with that address`);
-}
-
 async function request(input: string | URL, init?: RequestInit): Promise<Response> {
   if (typeof init?.body === 'string' && isJSONRPCRequest(JSON.parse(init.body))) checkBeforeSend();
   return guarded(await fetch(input, init));
 }
 
+function connectTimeoutOf(server: ConnectorServer): number {
+  if (server.type === 'stdio') return STDIO_CONNECT_TIMEOUT_MS;
+  return server.auth.type === 'cli' ? CLI_CONNECT_TIMEOUT_MS : HTTP_CONNECT_TIMEOUT_MS;
+}
+
+function withToken(server: ConnectorServer, token: string): ConnectorServer {
+  if (server.type === 'service' && server.auth.type === 'token') return { ...server, auth: { ...server.auth, token } };
+  if (server.type === 'http' && server.auth.type === 'token') return { ...server, auth: { ...server.auth, token } };
+  throw new ConnectorProblem('conflict', 'this connector does not use a token');
+}
+
 const signInOf = (name: string) => `${name} sign-in`;
+const ghOf = (name: string) => `${name} gh`;
 const headerValue = ({ header, token }: TokenAuth) => (header.toLowerCase() === 'authorization' ? `Bearer ${token}` : token);
 
 function serverView(server: ConnectorServer) {
@@ -92,8 +88,12 @@ function serverView(server: ConnectorServer) {
     const { type, command, args, env, secretEnv } = server;
     return { type, command, args, env: Object.keys(env), secretEnv: Object.keys(secretEnv) };
   }
+  if (server.type === 'service') {
+    const { type, service, url, auth } = server;
+    return { type, url, auth: auth.type === 'token' ? { type: auth.type, hasToken: true } : { type: auth.type, program: service } };
+  }
   const { type, url, auth } = server;
-  if (auth.type === 'none') return { type, url, auth };
+  if (auth.type === 'none' || auth.type === 'cli') return { type, url, auth };
   if (auth.type === 'token') return { type, url, auth: { type: auth.type, header: auth.header, hasToken: true } };
   return { type, url, auth: { type: auth.type, hasClient: auth.ownClient, signedIn: auth.tokens !== undefined } };
 }
@@ -105,6 +105,8 @@ export class Connectors {
   readonly #secrets: Secrets;
   readonly #log: Logger;
   readonly #presets: Preset[];
+  readonly #cliLogins: CliLogins;
+  readonly #closing = new AbortController();
   readonly #hasOpenCall: (name: string) => boolean;
   readonly #live = new Map<string, Live>();
   readonly #logins = new Map<string, Login>();
@@ -112,13 +114,14 @@ export class Connectors {
   readonly #renewedAt = new Map<string, number[]>();
   #origin = '';
 
-  constructor(deps: { config: Config; store: ConnectorStore; mcp: McpServers; secrets: Secrets; log: Logger; presets: Preset[]; hasOpenCall(name: string): boolean }) {
+  constructor(deps: { config: Config; store: ConnectorStore; mcp: McpServers; secrets: Secrets; log: Logger; presets: Preset[]; cliLogins: CliLogins; hasOpenCall(name: string): boolean }) {
     this.#config = deps.config;
     this.#store = deps.store;
     this.#mcp = deps.mcp;
     this.#secrets = deps.secrets;
     this.#log = deps.log;
     this.#presets = deps.presets;
+    this.#cliLogins = deps.cliLogins;
     this.#hasOpenCall = deps.hasOpenCall;
     for (const [name, connector] of this.#store.entries()) this.#hide(name, secretsOf(connector));
   }
@@ -131,9 +134,13 @@ export class Connectors {
   overview() {
     return this.#secrets.redactDeep({
       redirectUrl: this.#redirectUrl,
-      presets: this.#presets.map(({ build: _, ...preset }) => preset),
+      presets: this.#presets.map(({ build: _, cli, ...preset }) => ({ ...preset, cli: cli ? { program: cli.program, command: SIGN_IN_COMMANDS[cli.program] } : null })),
       connectors: this.#store.entries().map(([name, connector]) => this.#view(name, connector)),
     });
+  }
+
+  async inspectCliLogins() {
+    return this.#secrets.redactDeep(await this.#cliLogins.inspectAll(this.#closing.signal));
   }
 
   view(name: string) {
@@ -141,7 +148,7 @@ export class Connectors {
   }
 
   add(input: z.infer<typeof AddConnector>) {
-    const { name, server, preset } = 'preset' in input ? this.#fromPreset(input.preset, input.values) : { ...input, preset: undefined };
+    const { name, server, preset } = 'preset' in input ? this.#fromPreset(input) : { ...input, preset: undefined };
     if (this.#isReserved(name)) throw new ConnectorProblem('conflict', `mcpServers in the config file already has a server named ${name}`);
     if (this.#hasOpenCall(name)) throw new ConnectorProblem('conflict', `a chat still has an open call to ${name}; answer it or stop that chat first`);
     const connector = { ...(preset !== undefined && { preset }), enabled: true, safeTools: [], server };
@@ -153,7 +160,7 @@ export class Connectors {
     return this.view(name);
   }
 
-  update(name: string, { enabled, safe = {} }: z.infer<typeof UpdateConnector>) {
+  update(name: string, { enabled, safe = {}, token }: z.infer<typeof UpdateConnector>) {
     const connector = this.#find(name);
     const readOnly = readOnlyNames(this.#live.get(name)?.tools ?? []);
     const safeTools = new Set(connector.safeTools);
@@ -162,10 +169,18 @@ export class Connectors {
       else if (readOnly.has(tool)) safeTools.add(tool);
       else if (!safeTools.has(tool)) throw new ConnectorProblem('invalid', 'only a tool that its server lists as read-only can run without asking');
     }
-    this.#store.put(name, { ...connector, enabled: enabled ?? connector.enabled, safeTools: [...safeTools] });
+    const next = { ...connector, enabled: enabled ?? connector.enabled, safeTools: [...safeTools], ...(token !== undefined && { server: withToken(connector.server, token) }) };
+    this.#hide(name, secretsOf(next));
+    this.#store.put(name, next);
     this.#mcp.withdraw(name, connector.safeTools.filter((tool) => !safeTools.has(tool)));
-    if (enabled === true && !connector.enabled) this.#connect(name);
     if (enabled === false) this.#disconnect(name);
+    else if (next.enabled && (!connector.enabled || token !== undefined)) this.#connect(name, connector.enabled);
+    return this.view(name);
+  }
+
+  reconnect(name: string) {
+    if (!this.#find(name).enabled) throw new ConnectorProblem('conflict', 'this connector is turned off; turn it on instead');
+    this.#connect(name, true);
     return this.view(name);
   }
 
@@ -223,6 +238,7 @@ export class Connectors {
   }
 
   async close(): Promise<void> {
+    this.#closing.abort(new Error('the daemon is stopping'));
     this.#logins.clear();
     const saving = Promise.allSettled([...this.#renewals.values()].map(({ done }) => done));
     await Promise.race([saving, sleep(MAX_SAVE_WAIT_MS, undefined, { ref: false })]);
@@ -251,10 +267,12 @@ export class Connectors {
     return { state: error === null ? 'pending' : 'failed', url: error === null ? (login.pending?.url ?? null) : null, error };
   }
 
-  #fromPreset(id: string, values: Record<string, string>) {
-    const preset = this.#presets.find((candidate) => candidate.id === id);
+  #fromPreset(input: { preset: string; values: Record<string, string> } | { preset: string; cli: true }) {
+    const preset = this.#presets.find(({ id }) => id === input.preset);
     if (!preset) throw new ConnectorProblem('missing', 'there is no such preset');
-    return { ...preset.build(valuesSchema(preset).parse(values)), preset: id };
+    if ('values' in input) return { ...preset.build(valuesSchema(preset).parse(input.values)), preset: preset.id };
+    if (!preset.cli) throw new ConnectorProblem('invalid', `${preset.label} cannot use the sign-in of a command-line tool`);
+    return { name: preset.cli.name, server: preset.cli.server, preset: preset.id };
   }
 
   #find(name: string): Connector {
@@ -286,9 +304,9 @@ export class Connectors {
     if (this.#isReserved(name)) return this.#fail(live, new Error(`mcpServers in the config file already has a server named ${name}`));
     this.#mcp[keepsCalls ? 'replace' : 'put'](name, {
       timeoutMs: CALL_TIMEOUT_MS,
-      connectTimeoutMs: server.type === 'stdio' ? STDIO_CONNECT_TIMEOUT_MS : HTTP_CONNECT_TIMEOUT_MS,
+      connectTimeoutMs: connectTimeoutOf(server),
       isSafe: (tool) => (live.tools === null || readOnlyNames(live.tools).has(tool)) && (this.#store.get(name)?.safeTools.includes(tool) ?? false),
-      open: () => (server.type === 'stdio' ? this.#openStdio(name, server) : this.#openHttp(name, server, live)),
+      open: () => this.#open(name, server, live),
       listed: (tools) => {
         Object.assign(live, { status: 'connected', error: null, tools });
         if (this.#isCurrent(name, live)) this.#dropUnsafe(name, tools);
@@ -319,6 +337,12 @@ export class Connectors {
     this.#log.info('MCP tools are no longer listed as read-only, so they ask again', { server: name, tools: withdrawn });
   }
 
+  #open(name: string, server: ConnectorServer, live: Live): Transport {
+    if (server.type === 'stdio') return this.#openStdio(name, server);
+    if (server.type === 'http') return this.#openHttp(name, server, live);
+    return openService(server, this.#cliLogins, (error) => this.#fail(live, error));
+  }
+
   #openStdio(name: string, { command, args, env, secretEnv }: StdioServer): Transport {
     const { home, workspace } = this.#config;
     return new StdioClientTransport({ command, args, env: { ...serverEnv(workspace), ...env, ...secretEnv, ...ownerEnv(home, `mcp:${name}`) }, cwd: home, stderr: 'pipe' });
@@ -327,6 +351,7 @@ export class Connectors {
   #openHttp(name: string, { url, auth }: HttpServer, live: Live): Transport {
     const send: FetchLike = async (input, init) => {
       if (auth.type === 'oauth') return this.#sendSignedIn(name, live, input, init);
+      if (auth.type === 'cli') return this.#sendAsGh(name, input, init);
       const response = await request(input, auth.type === 'token' ? withHeader(init, auth.header, headerValue(auth)) : init);
       if (response.status !== 401) return response;
       if (auth.type === 'none') throw new Error('the server needs a sign-in, so add it again with a token or OAuth');
@@ -334,11 +359,20 @@ export class Connectors {
     };
     return new StreamableHTTPClientTransport(new URL(url), {
       fetch: (input, init) =>
-        sendWithoutRedirect(send, input, init?.method === 'POST' ? withTimeLimit(init) : init).catch((error: unknown) => {
+        sendWithoutRedirect(send, input, init?.method === 'POST' ? withTimeLimit(init, CALL_TIMEOUT_MS) : init).catch((error: unknown) => {
           if (error instanceof SignInNeeded) this.#fail(live, error);
           throw error;
         }),
     }) as Transport;
+  }
+
+  async #sendAsGh(name: string, input: string | URL, init?: RequestInit): Promise<Response> {
+    const token = await this.#cliLogins.githubToken(init?.signal ?? this.#closing.signal);
+    this.#hide(ghOf(name), [token]);
+    const response = await request(input, withHeader(init, 'Authorization', `Bearer ${token}`));
+    if (response.status !== 401) return response;
+    await response.body?.cancel();
+    throw new SignInNeeded(`GitHub refused the sign-in of gh; run "${SIGN_IN_COMMANDS.gh}" in a terminal, then reconnect`);
   }
 
   async #sendSignedIn(name: string, live: Live, input: string | URL, init?: RequestInit): Promise<Response> {

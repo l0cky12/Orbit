@@ -1,7 +1,10 @@
 import { z } from 'zod';
+import type { CliProgram } from './cli-logins.js';
 import { oauth, SecretText, type ConnectorServer } from './store.js';
 
 type Field = { name: string; label: string; secret: boolean; options?: { value: string; label: string }[] };
+
+type Built = { name: string; server: ConnectorServer };
 
 export type Preset = {
   id: string;
@@ -10,8 +13,13 @@ export type Preset = {
   setup: string;
   setupUrl: string;
   fields: Field[];
-  build(values: Record<string, string>): { name: string; server: ConnectorServer };
+  build(values: Record<string, string>): Built;
+  cli?: { program: CliProgram } & Built;
 };
+
+const GITHUB_URL = 'https://api.githubcopilot.com/mcp/';
+const VERCEL_URL = 'https://api.vercel.com';
+const TAILSCALE_URL = 'https://api.tailscale.com/api/v2';
 
 const googleServices = [
   { value: 'gmail', label: 'Gmail', host: 'gmailmcp', scopes: ['gmail.readonly', 'gmail.compose', 'gmail.modify'] },
@@ -34,14 +42,15 @@ export const presets: Preset[] = [
     fields: [{ name: 'token', label: 'Personal access token', secret: true }],
     build: ({ token = '' }) => ({
       name: 'github',
-      server: { type: 'http', url: 'https://api.githubcopilot.com/mcp/', auth: { type: 'token', header: 'Authorization', token } },
+      server: { type: 'http', url: GITHUB_URL, auth: { type: 'token', header: 'Authorization', token } },
     }),
+    cli: { program: 'gh', name: 'github', server: { type: 'http', url: GITHUB_URL, auth: { type: 'cli', program: 'gh' } } },
   },
   {
     id: 'google-workspace',
     label: 'Google Workspace',
     description: 'Gmail, Drive or Calendar, through the servers that Google hosts. Each app signs in on its own.',
-    setup: 'Create an OAuth client for a web application in the Google Cloud console and add the redirect address below to it.',
+    setup: 'In the Google Cloud console, turn on the API and the MCP service of the app. Then create an OAuth client for a web application, mark it for use by an AI-powered agent, and add the redirect address below to it.',
     setupUrl: 'https://developers.google.com/workspace/guides/configure-mcp-servers',
     fields: [
       { name: 'service', label: 'App', secret: false, options: googleServices.map(({ value, label }) => ({ value, label })) },
@@ -65,6 +74,26 @@ export const presets: Preset[] = [
         },
       };
     },
+  },
+  {
+    id: 'vercel',
+    label: 'Vercel',
+    description: 'Teams, projects, deployments and build logs. Orbit can only read them.',
+    setup: 'Create an access token on Vercel. Its scope decides which teams Orbit can reach.',
+    setupUrl: 'https://vercel.com/account/settings/tokens',
+    fields: [{ name: 'token', label: 'Access token', secret: true }],
+    build: ({ token = '' }) => ({ name: 'vercel', server: { type: 'service', service: 'vercel', url: VERCEL_URL, auth: { type: 'token', token } } }),
+    cli: { program: 'vercel', name: 'vercel', server: { type: 'service', service: 'vercel', url: VERCEL_URL, auth: { type: 'cli' } } },
+  },
+  {
+    id: 'tailscale',
+    label: 'Tailscale',
+    description: 'The devices in your tailnet. Orbit can only read them.',
+    setup: 'Create an API access token on Tailscale. It stops working after at most 90 days, and then you replace it here.',
+    setupUrl: 'https://login.tailscale.com/admin/settings/keys',
+    fields: [{ name: 'token', label: 'API access token', secret: true }],
+    build: ({ token = '' }) => ({ name: 'tailscale', server: { type: 'service', service: 'tailscale', url: TAILSCALE_URL, auth: { type: 'token', token } } }),
+    cli: { program: 'tailscale', name: 'tailscale', server: { type: 'service', service: 'tailscale', url: TAILSCALE_URL, auth: { type: 'cli' } } },
   },
 ];
 

@@ -235,9 +235,11 @@ function routes({ engine, providers, log, cron, routines, memory, skills, connec
       },
     ],
     ['GET', '/v1/connectors', () => ok(connectors.overview())],
+    ['GET', '/v1/connectors/cli', async () => ok({ logins: await connectors.inspectCliLogins() })],
     ['POST', '/v1/connectors', async (request) => ok({ connector: connectors.add(await request.body(AddConnector)) }, 201)],
     ['PATCH', '/v1/connectors/:name', async (request) => ok({ connector: connectors.update(param(request, 'name'), await request.body(UpdateConnector)) })],
     ['DELETE', '/v1/connectors/:name', (request) => removed(connectors.remove(param(request, 'name')), 'connector')],
+    ['POST', '/v1/connectors/:name/reconnect', (request) => ok({ connector: connectors.reconnect(param(request, 'name')) }, 202)],
     ['POST', '/v1/connectors/:name/login', async (request) => ok({ connector: await connectors.startLogin(param(request, 'name')) }, 202)],
     [
       'POST',
