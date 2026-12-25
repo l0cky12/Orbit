@@ -73,7 +73,11 @@ export const freshBot = (id: string, { name, shape, color }: Look): Bot => ({
 
 export const withNewBot = ([first, ...rest]: readonly Bot[], bot: Bot): readonly Bot[] => (first ? [first, bot, ...rest] : [bot]);
 
-export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }): Mock {
+export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
+  saved: SavedCopy;
+  delay: number;
+  resetWorld?: () => SavedWorld;
+}): Mock {
   let world = EMPTY;
   let loaded = false;
   let viewing = "";
@@ -289,7 +293,7 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
       }, delay);
     },
     reset() {
-      startWith(sampleWithRuns());
+      startWith(resetWorld());
       save();
       forgetFiles().catch((error) => console.warn("Orbit could not delete the attached files.", error));
     },

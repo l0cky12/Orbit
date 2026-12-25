@@ -87,6 +87,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         looking_at,
         notify,
         open_main,
+        open_provider_settings,
         preview_library_file,
         preview_link,
         provider_overview,
@@ -510,6 +511,13 @@ async fn dismiss_point_and_chat(window: WebviewWindow) -> Answer {
 async fn open_main(window: WebviewWindow, shell: State<'_, Shell>, bot_id: String) -> Answer {
     let _ = window.hide();
     let _ = shell.actions.send(Action::Main(Some(bot_id)));
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_provider_settings(window: WebviewWindow, shell: State<'_, Shell>) -> Answer {
+    let _ = window.hide();
+    let _ = shell.actions.send(Action::ProviderSettings);
     Ok(())
 }
 

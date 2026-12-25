@@ -13,7 +13,8 @@ await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const page = `http://127.0.0.1:${server.address().port}/`;
 const { check, run } = suite(page);
 
-const SAVED_THEME = { query: "" };
+const SAVED_THEME = { query: "demo" };
+const installed = `${page}?theme=dark`;
 const OPEN_DIALOG = "dialog[open]:not(.is-closing)";
 const UPDATE = "Updates arrive with the packaged app";
 const UNSAVED = "Changes are not being saved in this window";
@@ -485,8 +486,8 @@ check("the desktop app keeps density and accent after a restart", async (t) => {
   await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.density === "compact"`);
   await openDesktopSettings(t);
   await t.key("Escape");
-  const look = `[document.documentElement.dataset.density, document.querySelector("#sidebar .row").getBoundingClientRect().height, getComputedStyle(document.querySelector(".composer-button.is-fill")).backgroundColor]`;
-  equal(await t.evaluate(look), ["compact", 44, TEAL], "after a restart");
+  const look = `[document.documentElement.dataset.density, getComputedStyle(document.querySelector("#sidebar")).getPropertyValue("--row-height"), getComputedStyle(document.querySelector(".composer-button.is-fill")).backgroundColor]`;
+  equal(await t.evaluate(look), ["compact", "44px", TEAL], "after a restart");
 });
 check("settings saved before density existed open as Cozy, with their theme and accent", async (t) => {
   await t.key(",", { ctrl: true });
@@ -613,7 +614,7 @@ check("a saved choice of a Bot that is gone opens another Bot", async (t) => {
 check("opening a link to a Bot that is gone saves nothing", async (t) => {
   await t.select_bot("quill");
   const before = await stored(t, "orbit");
-  await t.open(`${page}?bot=gone&theme=light&slow=300`);
+  await t.open(`${page}?demo&bot=gone&theme=light&slow=300`);
   await t.until(`document.querySelector(".msg")`);
   equal(await stored(t, "orbit"), before, "saved data");
   await rename(t, "Marla");
@@ -688,11 +689,11 @@ async function writeDraft(t, text) {
   await t.click("#composer-input");
   await t.type(text);
 }
-async function askForReset(t) {
+async function askForReset(t, row = "Sample data", title = "Go back to the sample data?") {
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="account"]');
-  await t.mark(`[...document.querySelectorAll("dialog[open] .setting-row")].find((el) => el.innerText.includes("Sample data"))?.querySelector("button")`);
-  await t.see(".dialog-small", "Go back to the sample data?");
+  await t.mark(`[...document.querySelectorAll("dialog[open] .setting-row")].find((el) => el.innerText.includes(${js(row)}))?.querySelector("button")`);
+  await t.see(".dialog-small", title);
 }
 const ACTIONS = {
   "sending a message": (t) => t.key("Enter"),
@@ -1058,7 +1059,7 @@ check("Settings can put the sample back, and Cancel changes nothing", async (t) 
   await isSample();
 });
 
-const SLOW = { query: "theme=dark&slow=800" };
+const SLOW = { query: "theme=dark&demo&slow=800" };
 check("opening shows a loading state, then the conversation, then its messages", async (t) => {
   await t.see('[role="status"]', "Opening Orbit");
   await t.see('#chat [role="status"]', "Loading conversation");
@@ -1805,10 +1806,36 @@ function heldSkills() {
 }
 async function openDesktop(t, ...parts) {
   await beforeLoad(t, [standInShell, ...parts].map((part) => `(${part})();`).join(" "));
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
   await t.key("Escape");
   await t.gone("dialog[open]");
+}
+/** Saves the sample world as an Orbit from before the Chief of Staff did. */
+async function useOrbit(t) {
+  await botMenu(t, "pip", "Mark as unread");
+  await t.until(`JSON.parse(localStorage.getItem("orbit"))?.value.world?.bots`);
+}
+function usedOrbit() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command === "load_documents" ? { orbit: localStorage.getItem("orbit") } : invoke(command, args));
+}
+async function openUsedDesktop(t, ...parts) {
+  await useOrbit(t);
+  await beforeLoad(t, [standInShell, usedOrbit, ...parts].map((part) => `(${part})();`).join(" "));
+  await t.open(installed);
+  await t.until(`document.querySelector('#sidebar [data-bot="pip"]')`);
+}
+/** Runs after usedOrbit. The Bots have no messages and no files on this computer. */
+function withoutHistory() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    const answer = await invoke(command, args);
+    if (command !== "load_documents") return answer;
+    const saved = JSON.parse(answer.orbit);
+    Object.assign(saved.value.world, { conversations: {}, library: {} });
+    return { orbit: JSON.stringify(saved) };
+  };
 }
 const openHeldSkills = (t) => openDesktop(t, heldSkills);
 /** Runs after standInShell. The user has a server of their own, and the agentd that answers is too old to install a CLI. */
@@ -1921,7 +1948,7 @@ const jumpedInView = (id = "t7") => `(() => {
 })()`;
 
 check("the desktop palette shows what agentd found and opens the conversation at that message", async (t) => {
-  await openDesktop(t, standInSearch);
+  await openUsedDesktop(t, withoutHistory, standInSearch);
   await openPalette(t, "harbor");
   await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
   equal(await t.evaluate("finder.asked.at(-1).query"), "harbor", "the query");
@@ -1939,7 +1966,7 @@ check("the desktop palette shows what agentd found and opens the conversation at
 });
 
 check("a message that agentd finds before the window has it is opened when it arrives", async (t) => {
-  await openDesktop(t, standInSearch);
+  await openUsedDesktop(t, withoutHistory, standInSearch);
   await t.evaluate("finder.arrive(); finder.seqs = [61]");
   await openPalette(t, "harbor");
   await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
@@ -1951,7 +1978,7 @@ check("a message that agentd finds before the window has it is opened when it ar
 });
 
 check("the desktop palette marks the best message when agentd answers", async (t) => {
-  await openDesktop(t, standInSearch);
+  await openUsedDesktop(t, withoutHistory, standInSearch);
   await t.evaluate("finder.arrive(); finder.seqs = [7, 1]");
   await openPalette(t, "harbor");
   await t.until(`${messageRows}.length === 2`);
@@ -1970,7 +1997,7 @@ check("the conversation opened from a search result is open after a reload", asy
 });
 
 check("the desktop palette searches the loaded conversations while agentd does not answer", async (t) => {
-  await openDesktop(t, standInSearch);
+  await openUsedDesktop(t, withoutHistory, standInSearch);
   await t.evaluate("finder.arrive(); finder.down = true");
   await openPalette(t, "arbor");
   await t.until("finder.asked.length > 0");
@@ -1979,7 +2006,7 @@ check("the desktop palette searches the loaded conversations while agentd does n
 });
 
 check("the desktop palette drops an old answer when agentd stops answering", async (t) => {
-  await openDesktop(t, standInSearch);
+  await openUsedDesktop(t, withoutHistory, standInSearch);
   await t.evaluate("finder.arrive()");
   await openPalette(t, "harbor");
   await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
@@ -2104,7 +2131,7 @@ check("Escape closes the skills after a slash and keeps the text, and a path doe
 });
 
 check("the skills after a slash say when they load, cannot be read or are missing", async (t) => {
-  await openHeldSkills(t);
+  await openUsedDesktop(t, heldSkills);
   await retypeWithSlash(t, "/");
   await t.see('.slash-menu [role="status"]', "Loading skills");
   await t.key("Enter");
@@ -2231,7 +2258,7 @@ function longHistory() {
 }
 
 check("a filter on the desktop reads older runs before it says that nothing matches", async (t) => {
-  await openDesktop(t, longHistory);
+  await openUsedDesktop(t, longHistory);
   await t.click('#sidebar [data-bot="pip"]');
   await t.until(`document.querySelectorAll(".log-entry").length === 6`);
   await t.until("runReads.length === 6");
@@ -2305,7 +2332,7 @@ const shoot = async (t, name) => {
 const runRows = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((el) =>
   [el.dataset.outcome, el.querySelector(".run-trigger").innerText, el.querySelector(".run-outcome").innerText, el.querySelector(".run-summary").innerText])`);
 async function openTimeline(t) {
-  await openDesktop(t, routineTimeline);
+  await openUsedDesktop(t, routineTimeline);
   await t.click('#sidebar [data-bot="pip"]');
   await t.act("open-routines");
   await t.until(`document.querySelectorAll(".run").length > 0`);
@@ -2359,7 +2386,7 @@ check("Run now says so when a run is still going, and a paused routine says it w
 
 check("the Activity log says when it cannot read activity", async (t) => {
   const away = { state: "unavailable", reason: "agentd stopped." };
-  await openDesktop(t, agentdSwitch, longHistory, pipChat);
+  await openUsedDesktop(t, agentdSwitch, longHistory, pipChat);
   await t.see(".log-none", "No activity yet");
   await t.evaluate(`setAgentd(${js(away)})`);
   await t.see(".log-none", "Orbit is not connected");
@@ -2492,10 +2519,10 @@ check("the API key rows show what agentd uses and how to set up a key", async (t
   equal(await has(t, ".key-steps input"), false, "a field that cannot save");
 });
 
-async function openMemory(t) {
+async function openMemory(t, fact = "Prefers short answers") {
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="memory"]');
-  await t.see(OPEN_DIALOG, "Prefers short answers");
+  await t.see(OPEN_DIALOG, fact);
 }
 const savedFacts = (t) => t.evaluate(`[...document.querySelectorAll("[data-memory] b")].map((el) => el.innerText)`);
 const factsBecome = (t, wanted) => t.until(`JSON.stringify([...document.querySelectorAll("[data-memory] b")].map((el) => el.innerText)) === ${js(JSON.stringify(wanted))}`);
@@ -2660,7 +2687,7 @@ function standInWorkspace() {
 }
 async function openWorkspaceLibrary(t) {
   await beforeLoad(t, `(${standInShell})(); (${standInWorkspace})();`);
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
   await t.key("Escape");
   await t.gone("dialog[open]");
@@ -2725,7 +2752,6 @@ check("the desktop Library shows the files that a turn left behind", async (t) =
   await t.until(`${libraryRows} === "notes/plan.md"`);
 });
 
-/** Runs after standInShell. It keeps the documents over a reload, and agentd uses OpenAI without a key. */
 function freshInstall() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   const openai = (configured) => ({
@@ -2733,12 +2759,43 @@ function freshInstall() {
     key: { name: "OPENAI_API_KEY", configured, source: configured ? "secrets.json" : null, shadowedBy: null },
     models: [], modelsProblem: null,
   });
-  let hasKey = false;
+  let hasKey = localStorage.getItem("test:key") !== null;
+  const signedOut = (cli) => ({
+    ...cli,
+    ...(localStorage.getItem("test:signed-out") && { signedIn: false }),
+    ...(localStorage.getItem("test:no-models") && { models: [] }),
+  });
+  const memories = () => JSON.parse(localStorage.getItem("test:memories") ?? "[]");
   globalThis.savedKeys = [];
+  globalThis.failsOverview = localStorage.getItem("test:fails-overview") !== null;
+  globalThis.overviewGate = Promise.resolve();
+  globalThis.holdOverview = () => {
+    globalThis.overviewGate = new Promise((resolve) => {
+      globalThis.releaseOverview = resolve;
+    });
+  };
   const answers = {
     load_documents: () => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("shell:")).map(([key, text]) => [key.slice(6), text])),
-    save_document: ({ key, text }) => localStorage.setItem(`shell:${key}`, text),
-    provider_overview: async () => ({ ...(await invoke("provider_overview")), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey)] }),
+    save_document: ({ key, text }) => {
+      if (globalThis.refusesDocuments) throw { kind: "refused", message: "The disk is full" };
+      localStorage.setItem(`shell:${key}`, text);
+    },
+    provider_overview: async () => {
+      if (globalThis.failsOverview) throw { kind: "refused", message: "agentd did not answer" };
+      await globalThis.overviewGate;
+      const overview = await invoke("provider_overview");
+      return { ...overview, cli: overview.cli.map(signedOut), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey), { provider: "ollama", key: null, problem: null, models: [], modelsProblem: null }] };
+    },
+    list_memories: memories,
+    add_memory: async ({ memory }) => {
+      if (globalThis.refusesMemories) throw { kind: "refused", message: "agentd is not running" };
+      const known = memories().find(({ subject, text }) => subject === memory.subject && text === memory.text);
+      const added = known ?? { ...memory, id: Math.max(0, ...memories().map(({ id }) => id)) + 1, createdAt: new Date().toISOString() };
+      if (!known) localStorage.setItem("test:memories", JSON.stringify([...memories(), added]));
+      if (globalThis.keepsQuiet) await new Promise(() => {});
+      return added;
+    },
+    delete_memory: ({ memoryId }) => localStorage.setItem("test:memories", JSON.stringify(memories().filter(({ id }) => id !== memoryId))),
     save_provider_key: (request) => {
       hasKey = true;
       globalThis.savedKeys.push(request);
@@ -2747,11 +2804,53 @@ function freshInstall() {
   };
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) : invoke(command, args));
 }
+/** Runs after standInShell. The conversation of the Chief of Staff gets a message that this window did not send. */
+function chiefChat() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "follow" && args.botId === "chief-of-staff") {
+      let index = 0;
+      const tell = (event) => {
+        index++;
+        shellCallbacks.get(args.updates.id)({
+          index, message: { kind: "events", events: [{ seq: index, at: new Date().toISOString(), turnId: "quick-1", ...event }] },
+        });
+      };
+      globalThis.chiefHears = (text) => tell({ kind: "turn_started", text });
+      globalThis.chiefIsDone = () => tell({ kind: "turn_ended", status: "completed", reason: "" });
+    }
+    return invoke(command, args);
+  };
+}
 const WIZARD = ".dialog-onboarding[open]";
 const FLAG = "shell:onboarding_completed";
 async function firstLaunch(t) {
   await beforeLoad(t, `(${standInShell})(); (${freshInstall})();`);
-  await t.open(t.url);
+  await t.open(installed);
+}
+async function withoutProvider(t) {
+  await beforeLoad(t, `localStorage.setItem("test:signed-out", "true")`);
+  await firstLaunch(t);
+}
+async function closeWizard(t) {
+  await t.see(WIZARD, "Welcome to Orbit");
+  await t.key("Escape");
+  await t.gone(WIZARD);
+}
+async function listedBots(t) {
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
+  return t.evaluate(`[...document.querySelectorAll("#sidebar [data-bot]")].map((el) => el.dataset.bot).sort()`);
+}
+const savedBots = async (t, key) => JSON.parse(await stored(t, key)).value.world.bots.map(({ id }) => id).sort();
+const remembered = async (t) => JSON.parse((await stored(t, "test:memories")) ?? "[]").map(({ subject, text }) => [subject, text]);
+const NOTICE = "#no-provider";
+const INTERVIEW = "#interview-bar";
+const chosenModel = (t) => t.evaluate(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.model ?? null`);
+async function sendsWith(t, text, provider) {
+  await t.evaluate("sent.length = 0");
+  await t.send(text);
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("sent[0].selection?.provider ?? null"), provider, `the provider that got ${text}`);
 }
 /** The page that is asked while it goes away cannot answer, so only the next one counts. */
 async function goes(t, action, selector) {
@@ -2772,12 +2871,12 @@ check("the desktop app opens the setup wizard until it is closed once", async (t
   await firstLaunch(t);
   await t.see(WIZARD, "Welcome to Orbit");
   equal(await t.evaluate(`document.activeElement.innerText`), "Welcome to Orbit", "focus");
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(WIZARD, "Welcome to Orbit");
   await t.key("Escape");
   await t.gone(WIZARD);
   await t.until(`JSON.parse(localStorage.getItem(${js(FLAG)}))?.value === true`);
-  await t.open(t.url);
+  await t.open(installed);
   await settledWithoutWizard(t, "wizard after it was closed");
 });
 check("the setup wizard stays away from an Orbit that was used before", async (t) => {
@@ -2786,6 +2885,442 @@ check("the setup wizard stays away from an Orbit that was used before", async (t
   await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
   await firstLaunch(t);
   await settledWithoutWizard(t, "wizard for a known user");
+});
+check("an Orbit from before the Chief of Staff keeps every Bot and is not interviewed", async (t) => {
+  await useOrbit(t);
+  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  const before = await savedBots(t, "orbit");
+  equal([before.length, before.includes("chief-of-staff")], [8, false], "the old Bots");
+  await firstLaunch(t);
+  await settledWithoutWizard(t, "wizard for a known user");
+  equal(await listedBots(t), before, "the Bots after the update");
+  equal(await has(t, INTERVIEW), false, "interview for a known user");
+  await botMenu(t, "tally", "Mark as unread");
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world.bots.find(({ id }) => id === "tally").unread`);
+  equal(await savedBots(t, "shell:orbit"), before, "the saved Bots");
+});
+check("a new Orbit has only the Chief of Staff, whose interview goes on after a restart and ends in the memory", async (t) => {
+  await withoutProvider(t);
+  equal(await listedBots(t), ["chief-of-staff"], "the Bots");
+  await t.see("#pinned", "Chief of Staff");
+  await closeWizard(t);
+  await t.see(".msg", "What's your name?");
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 4");
+  await t.open(installed);
+  await t.see(".msg", "What would you like to be called?");
+  await t.send("Ada");
+  await t.see(INTERVIEW, "Question 3 of 4");
+  await t.act("skip-question");
+  await t.see(INTERVIEW, "Question 4 of 4");
+  await t.evaluate(`refusesMemories = true`);
+  await t.send("I work in the mornings");
+  await seesToast(t, "agentd is not running");
+  equal(await composer(t), "I work in the mornings", "the answer that was not saved");
+  await t.evaluate(`refusesMemories = false`);
+  await t.key("Enter");
+  await t.gone(INTERVIEW);
+  const facts = [["Name", "Ada Example"], ["Wants to be called", "Ada"], ["Good to know", "I work in the mornings"]];
+  equal(await remembered(t), facts, "the memory");
+  equal(await t.evaluate("sent"), [], "messages that reached agentd");
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after the interview");
+  equal([await has(t, INTERVIEW), await listedBots(t)], [false, ["chief-of-staff"]], "interview after a restart");
+  equal(await remembered(t), facts, "the memory after a restart");
+});
+check("a skipped interview gives the composer back and does not return", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.send("Hello");
+  await t.until("sent.length === 1");
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a skipped interview");
+  equal([await has(t, INTERVIEW), await remembered(t)], [false, []], "after a restart");
+});
+check("an answer that was on its way when Orbit closed is saved once and leaves the composer empty", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.evaluate("keepsQuiet = true");
+  await t.send("Ada Example");
+  await t.see(".msg", "Ada Example");
+  await t.until(`localStorage.getItem("test:memories")`);
+  equal([await composer(t), await has(t, INTERVIEW)], ["", true], "while the answer is on its way");
+  await t.open(installed);
+  await t.see(INTERVIEW, "Question 2 of 4");
+  equal([await composer(t), await remembered(t)], ["", [["Name", "Ada Example"]]], "after a restart");
+});
+check("skipping the interview works while an answer is still being saved", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.evaluate("keepsQuiet = true");
+  await t.send("Ada Example");
+  await t.until(`localStorage.getItem("test:memories")`);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a skipped interview");
+  equal([await has(t, INTERVIEW), await remembered(t)], [false, [["Name", "Ada Example"]]], "after a restart");
+});
+check("saved preferences without saved Bots do not bring the sample Bots back", async (t) => {
+  await useOrbit(t);
+  await t.evaluate(`{ const { value: { world: _world, ...value }, ...rest } = JSON.parse(localStorage.getItem("orbit")); localStorage.setItem("shell:orbit", JSON.stringify({ ...rest, value })); }`);
+  await firstLaunch(t);
+  await settledWithoutWizard(t, "wizard for a known user");
+  equal(await listedBots(t), ["chief-of-staff"], "the Bots");
+});
+check("a notice leads to Provider settings until a provider is set up", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.see(NOTICE, "No provider set up");
+  await t.until(`localStorage.getItem("shell:orbit")`);
+  equal(await chosenModel(t), null, "a model that nobody chose");
+  await t.act("open-providers");
+  await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+  await t.evaluate(`localStorage.removeItem("test:signed-out")`);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.evaluate(`window.dispatchEvent(new Event("focus"))`);
+  await t.gone(NOTICE);
+});
+check("the notice comes when the user returns to an Orbit whose CLI signed out", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.wait(300);
+  equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
+  await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); window.dispatchEvent(new Event("focus")); }`);
+  await t.see(NOTICE, "No provider set up");
+});
+check("an answer that the disk refuses goes back to the composer and not to the memory", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.evaluate("refusesDocuments = true");
+  await t.send("Ada Example");
+  await seesToast(t, "Orbit could not save your answer on this computer");
+  equal([await composer(t), await remembered(t)], ["Ada Example", []], "the composer and the memory");
+  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.evaluate("refusesDocuments = false");
+  await t.key("Enter");
+  await t.see(INTERVIEW, "Question 2 of 4");
+  equal(await remembered(t), [["Name", "Ada Example"]], "the memory");
+});
+check("a new Orbit in a browser keeps the interview's answers after a reload and shows the notice", async (t) => {
+  const plain = new URL("/", t.url).href;
+  await t.evaluate(`localStorage.clear()`);
+  await t.open(plain);
+  await t.see(NOTICE, "No provider set up");
+  await t.see(".msg", "What's your name?");
+  equal(await has(t, ".msg .msg-actions"), false, "controls on a line of the interview");
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 4");
+  await t.open(plain);
+  await t.see(".msg", "What would you like to be called?");
+  await openMemory(t, "Ada Example");
+  await factsBecome(t, ["Ada Example"]);
+});
+check("a signed-in CLI is used at once, without a notice", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.send("Hello");
+  await t.until("sent.length === 1");
+  equal((await t.evaluate("sent[0].selection")).provider, "claude-cli", "the provider");
+  equal(await has(t, NOTICE), false, "notice");
+});
+check("a signed-in CLI that lists no model leaves the notice", async (t) => {
+  await t.evaluate(`localStorage.setItem("test:no-models", "true")`);
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.see(NOTICE, "No provider set up");
+});
+check("a new Orbit follows the providers until the user picks a model", async (t) => {
+  await t.evaluate(`localStorage.setItem("test:key", "true"); localStorage.setItem("test:signed-out", "true")`);
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await sendsWith(t, "Hello", null);
+  await t.evaluate(`localStorage.removeItem("test:key"); localStorage.removeItem("test:signed-out")`);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a restart");
+  await sendsWith(t, "Hello again", "claude-cli");
+  equal(await chosenModel(t), null, "a model that nobody chose");
+  await openPicker(t);
+  await press(t, '[data-shelf="anthropic"]');
+  await press(t, model("claude-cli:sonnet"));
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.model?.model === "sonnet"`);
+  await t.evaluate(`localStorage.setItem("test:key", "true")`);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a choice");
+  await sendsWith(t, "And now", "claude-cli");
+});
+check("a Bot's own model comes before the one that a new Orbit picks, and after the one that the user picks", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await sendsWith(t, "Hello", "claude-cli");
+  await t.evaluate(`{
+    const saved = JSON.parse(localStorage.getItem("shell:orbit"));
+    saved.value.world.bots[0].selection = { provider: "gemini", model: "gemini-sample" };
+    localStorage.setItem("shell:orbit", JSON.stringify(saved));
+  }`);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a restart");
+  await sendsWith(t, "Hello again", "gemini");
+  await openPicker(t);
+  await press(t, '[data-shelf="anthropic"]');
+  await press(t, model("claude-cli:sonnet"));
+  await sendsWith(t, "And now", "claude-cli");
+});
+check("Start over in an Orbit from before the Chief of Staff lets the Chief use a signed-in CLI", async (t) => {
+  await useOrbit(t);
+  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  await firstLaunch(t);
+  await settledWithoutWizard(t, "wizard for a known user");
+  await sendsWith(t, "Hello", null);
+  await askForReset(t, "Start over", "Start over?");
+  await t.click('.dialog-small [type="submit"]');
+  await t.gone(".dialog-small");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  equal(await listedBots(t), ["chief-of-staff"], "the Bots");
+  await sendsWith(t, "Hello again", "claude-cli");
+});
+check("Quick Chat sends to a CLI that signed in after the notice showed", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await t.open(`${page}?theme=dark&quick=panel`);
+  await t.see(NOTICE, "No provider set up");
+  await t.evaluate(`localStorage.removeItem("test:signed-out")`);
+  await sendsWith(t, "Hello", "claude-cli");
+  await t.gone(NOTICE);
+});
+check("every Quick Chat window has room for the notice", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 4");
+  const windows = { palette: [680, 420], panel: [400, 680], card: [380, 460], strip: [920, 220] };
+  for (const [layout, [width, height]] of Object.entries(windows)) {
+    await t.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await t.open(`${page}?theme=dark&quick=${layout}`);
+    await t.see(`.quick.is-${layout} ${NOTICE}`, "Open Provider settings");
+    const hidden = `["#no-provider", "#composer-input"].filter((part) => { const box = document.querySelector(part).getBoundingClientRect(); return box.top < 0 || box.left < 0 || box.right > innerWidth || box.bottom > innerHeight; })`;
+    equal(await t.evaluate(hidden), [], `parts outside ${layout}`);
+  }
+});
+check("a message from another window ends the interview, and the next text goes to the Bot", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${chiefChat})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.evaluate(`chiefHears("Hello from Quick Chat")`);
+  await t.see(".msg", "Hello from Quick Chat");
+  await t.gone(INTERVIEW);
+  await t.send("What is on today?");
+  await t.until("sent.length === 1");
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a restart");
+  equal([await has(t, INTERVIEW), await remembered(t)], [false, []], "after a restart");
+});
+check("the interview goes on after Orbit lost and found its connection", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${agentdSwitch})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.evaluate(`setAgentd({ state: "unavailable", reason: "agentd stopped." })`);
+  await t.see("#chat", "Orbit is not connected");
+  await t.evaluate(`setAgentd({ state: "connected", url: "http://127.0.0.1" })`);
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 4");
+  equal(await remembered(t), [["Name", "Ada Example"]], "the memory");
+});
+const FIRST = ".msg:has([data-action=reply])";
+const SIGN_IN = `localStorage.removeItem("test:signed-out")`;
+const HELD = "Not sent. Set up a provider in Provider settings first.";
+/** A Chief of Staff who heard "First" and has no provider, so every message waits for a look at the providers. */
+async function waitsForProviders(t) {
+  await beforeLoad(t, `localStorage.setItem("test:signed-out", "true"); (${standInShell})(); (${freshInstall})(); (${chiefChat})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.see(NOTICE, "No provider set up");
+  await t.evaluate(`{ chiefHears("First"); chiefIsDone(); }`);
+  await t.see(".msg", "First");
+  await t.gone(INTERVIEW);
+  await t.evaluate("holdOverview()");
+}
+check("a message that waits for the providers never takes a reply that was chosen later", async (t) => {
+  await waitsForProviders(t);
+  await t.send("Hello");
+  await t.evaluate(`document.querySelector('${FIRST} [data-action="reply"]').click()`);
+  await t.until(`document.querySelector('[data-action="reply-cancel"]')`);
+  await t.evaluate("releaseOverview()");
+  await t.wait(300);
+  equal([await t.evaluate("sent.length"), await composer(t)], [0, "Hello"], "while the message changed");
+  await t.evaluate(SIGN_IN);
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+});
+check("Send again twice while Orbit looks at the providers sends once", async (t) => {
+  await waitsForProviders(t);
+  for (let times = 0; times < 2; times++) {
+    await t.click(FIRST, "right");
+    await t.pick("Send again");
+  }
+  await t.evaluate(SIGN_IN);
+  await t.evaluate("releaseOverview()");
+  await t.until("sent.length > 0");
+  await t.wait(300);
+  equal(await t.evaluate("sent.length"), 1, "messages that reached agentd");
+});
+check("a message that is sent at once replaces the one that waited for the providers", async (t) => {
+  await waitsForProviders(t);
+  await t.click(FIRST, "right");
+  await t.pick("Send again");
+  await t.act("model-picker");
+  await press(t, '[data-shelf="anthropic"]');
+  await press(t, model("claude-cli:sonnet"));
+  await t.click(FIRST, "right");
+  await t.pick("Send again");
+  await t.until("sent.length === 1");
+  await t.evaluate("releaseOverview()");
+  await t.wait(300);
+  equal(await t.evaluate("sent.length"), 1, "messages that reached agentd");
+});
+check("a message without a provider stays in the composer until a provider is set up", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.see(NOTICE, "No provider set up");
+  await t.send("Hello");
+  await seesToast(t, HELD);
+  equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], "messages that reached agentd, and the composer");
+  await t.evaluate(SIGN_IN);
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  equal([await t.evaluate("sent[0].selection.provider"), await composer(t)], ["claude-cli", ""], "the provider, and the composer");
+});
+check("Send again without a provider sends nothing", async (t) => {
+  await waitsForProviders(t);
+  await t.evaluate("releaseOverview()");
+  await t.click(FIRST, "right");
+  await t.pick("Send again");
+  await seesToast(t, HELD);
+  equal(await t.evaluate("sent"), [], "messages that reached agentd");
+});
+check("a message goes out when Orbit can no longer look at the providers", async (t) => {
+  await waitsForProviders(t);
+  await t.evaluate("releaseOverview()");
+  await t.evaluate("failsOverview = true");
+  await t.send("Hello");
+  await t.until("sent.length === 1");
+  equal(await composer(t), "", "the composer");
+});
+check("every Quick Chat window keeps a message that has no provider", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  for (const layout of ["palette", "panel", "card", "strip"]) {
+    await t.open(`${page}?theme=dark&quick=${layout}`);
+    await t.see(NOTICE, "No provider set up");
+    await t.send("Hello");
+    await seesToast(t, HELD);
+    equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], `messages that reached agentd, and the composer of ${layout}`);
+    await t.evaluate(`document.getElementById("composer-input").select()`);
+  }
+});
+check("a new Orbit in a browser gives no simulated reply without a provider", async (t) => {
+  await t.evaluate(`localStorage.clear()`);
+  await t.open(new URL("/", t.url).href);
+  await t.see(NOTICE, "No provider set up");
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.send("Hello");
+  await seesToast(t, HELD);
+  await t.wait(1500);
+  equal([await composer(t), await has(t, FIRST)], ["Hello", false], "the composer, and messages in the chat");
+});
+/** Runs after freshInstall. The captured screen is one pixel, and every question about it is recorded. */
+function capturedScreen() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  globalThis.asked = [];
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "captured_picture") return Uint8Array.from(atob(pixel), (byte) => byte.charCodeAt(0)).buffer;
+    if (command === "ask_about_screen") return void globalThis.asked.push(args.question);
+    return invoke(command, args);
+  };
+}
+check("Point & Chat asks nothing until a provider is set up", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.picksModel`);
+  await beforeLoad(t, `(${capturedScreen})();`);
+  await t.open(`${page}?theme=dark&point=screen`);
+  await t.see(".pac", "");
+  await t.type("Where do I export?");
+  await t.key("Enter");
+  await t.see(".pac-trouble", HELD);
+  equal(await t.evaluate("asked"), [], "questions that reached agentd");
+  await t.evaluate(SIGN_IN);
+  await t.click('[aria-label="Question about your screen"]');
+  await t.key("Enter");
+  await t.until("asked.length > 0");
+  equal(await t.evaluate("asked[0].selection.provider"), "claude-cli", "the provider");
+});
+check("coming back to Orbit looks at the providers again after the first look failed", async (t) => {
+  await t.evaluate(`localStorage.setItem("test:fails-overview", "true")`);
+  await withoutProvider(t);
+  await closeWizard(t);
+  equal(await has(t, NOTICE), false, "notice before anything is known");
+  await t.evaluate(`failsOverview = false; window.dispatchEvent(new Event("focus"))`);
+  await t.see(NOTICE, "No provider set up");
+});
+function quickSwitch() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    const tell = () => shellCallbacks.get(args.handler)({ event: args.event, id: 1, payload: null });
+    if (command === "plugin:event|listen" && args.event === "quick-chat-opened") globalThis.openQuickChat = tell;
+    if (command === "plugin:event|listen" && args.event === "provider-settings-opened") globalThis.openProviderSettings = tell;
+    if (command === "open_provider_settings") return void (globalThis.askedForSettings = true);
+    return invoke(command, args);
+  };
+}
+check("Quick Chat looks at the providers each time it opens", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${quickSwitch})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await t.open(`${page}?theme=dark&quick=panel`);
+  await t.until(`document.querySelector("#composer-input") && globalThis.openQuickChat`);
+  await t.wait(300);
+  equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
+  await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); openQuickChat(); }`);
+  await t.see(NOTICE, "No provider set up");
+});
+check("the notice in Quick Chat leads to the Provider settings of the main window", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await beforeLoad(t, `(${quickSwitch})();`);
+  await t.open(`${page}?theme=dark&quick=panel`);
+  await t.act("open-providers");
+  await t.until("globalThis.askedForSettings");
+  await t.open(installed);
+  await t.see(NOTICE, "No provider set up");
+  await t.until("globalThis.openProviderSettings");
+  for (let times = 0; times < 2; times++) {
+    await t.evaluate("openProviderSettings()");
+    await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+  }
+  equal(await t.evaluate(`document.querySelectorAll("dialog[open]").length`), 1, "open dialogs");
 });
 check("the setup wizard connects a signed-in CLI, and the next message uses it", async (t) => {
   await firstLaunch(t);
@@ -2797,6 +3332,7 @@ check("the setup wizard connects a signed-in CLI, and the next message uses it",
   await t.act("onboarding-done");
   await t.gone(WIZARD);
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  await t.act("skip-interview");
   await t.type("Hello");
   await t.key("Enter");
   await t.until("sent.length === 1");
@@ -2815,7 +3351,7 @@ check("the setup wizard saves an API key, uses it and never keeps it", async (t)
   equal(await t.evaluate(`JSON.stringify({ ...localStorage }).includes("fake-key") || document.documentElement.innerHTML.includes("fake-key-for-tests-only")`), false, "the key is still here");
 });
 check("the setup wizard says so when no model is ready", async (t) => {
-  await firstLaunch(t);
+  await withoutProvider(t);
   await t.see(WIZARD, "Use an API key instead");
   await t.act("onboarding-next");
   await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Not ready");
@@ -2867,7 +3403,7 @@ function desktopSettings() {
 const TELEMETRY = `${OPEN_DIALOG} [data-toggle="telemetry"]`;
 const savedTelemetry = async (t) => JSON.parse((await stored(t, "shell:orbit")) ?? "null")?.value.view.prefs.telemetryId ?? null;
 async function openDesktopSettings(t) {
-  await t.open(t.url);
+  await t.open(installed);
   await t.until(`document.querySelector("#sidebar [data-bot]")`);
   await t.key(",", { ctrl: true });
   await t.until(`document.querySelector(${js(TELEMETRY)})`);
@@ -2933,7 +3469,8 @@ function updaterShell() {
 }
 const RELEASE = { version: "0.3.0", date: "2026-12-20T10:00:00Z", notes: "Faster start.\n\n- The tray remembers its place\n- <img src=x onerror=alert(1)> stays text" };
 async function openUpdates(t) {
-  await reload(t);
+  await t.open(installed);
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
   await t.key(",", { ctrl: true });
   await t.see(OPEN_DIALOG, "Installed version");
 }
@@ -3023,7 +3560,7 @@ const UNAVAILABLE = { state: "unavailable", reason: "agentd stopped" };
 const textOf = (t, selector) => t.evaluate(`document.querySelector(${js(selector)}).innerText`);
 async function openComputerView(t, report, agentd) {
   await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(agentd)});`);
-  await reload(t);
+  await t.open(installed);
   await t.act("open-computer");
 }
 check("the computer view shows this computer and a running agentd, and Refresh checks again", async (t) => {
@@ -3140,7 +3677,7 @@ async function pickVoice(t, name, label) {
 }
 async function desktopVoice(t) {
   await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${localVoice})();`);
-  await t.open(t.url);
+  await t.open(installed);
   await openVoice(t);
 }
 async function useLocalVoice(t) {
@@ -3162,7 +3699,7 @@ check("the Voice page keeps the engine, the model and the paths after a reload",
   await press(t, '[name="whisperPath"]');
   await t.type("/opt/whisper-cli");
   await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.voice?.whisperPath === "/opt/whisper-cli"`);
-  await t.open(t.url);
+  await t.open(installed);
   await openVoice(t);
   const typed = (name) => t.evaluate(`document.querySelector('[name="${name}"]').value`);
   equal([await typed("modelPath"), await typed("whisperPath")], ["/models/mine.bin", "/opt/whisper-cli"], "the paths");
@@ -3305,6 +3842,8 @@ check("a local dictation lands after the words that are already in the composer"
   await t.until(`${DRAFT} === "Note: Hello from my microphone. Thanks Hello from my microphone"`);
 });
 check("a cancelled local dictation leaves the draft alone, also while it is written", async (t) => {
+  await useOrbit(t);
+  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
   await useLocalVoice(t);
   await t.act("dictate");
   await hearsVoice(t);
@@ -3409,7 +3948,7 @@ check("the browser preview shows the setup wizard only when the address asks for
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
 });
 
-const POINT = { query: "theme=dark&point=screen" };
+const POINT = { query: "theme=dark&demo&point=screen" };
 const askAboutScreen = async (t) => {
   await t.type("Where do I export?");
   await t.key("Enter");
@@ -3551,6 +4090,7 @@ check("an imported copy cannot run what it holds, and is removed on its own", as
   await chooseFile(t, "pip.json", conversationFile("Pip", `<img src=x onerror="window.ran = true"><script>window.ran = true</script>`));
   await t.see(".import-preview", "1 will be added.");
   await t.act("confirm-import");
+  await t.see('.dialog-backup [data-action="view-copy"]', "View");
   await t.act("view-copy");
   await t.see(".imported-transcript", "<img src=x");
   equal(await t.evaluate(`[window.ran ?? false, document.querySelectorAll(".imported-transcript :is(img, script)").length]`), [false, 0], "what ran");
@@ -3683,7 +4223,7 @@ function heldConversations() {
 }
 async function openDesktopBackup(t, shell) {
   await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${shell})();`);
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(WIZARD, "Welcome to Orbit");
   await t.key("Escape");
   await t.gone("dialog[open]");
@@ -4123,7 +4663,7 @@ check("the desktop app takes the files that its shell read, and only over the ch
   equal(await t.evaluate("saved"), [{ name: "main.rs", data: Buffer.from("// \u00e9\r\n").toString("base64") }], "the saved files");
 });
 check("a file that the shell still reads goes to the Bot it was dropped on, and that Bot's message waits for it", async (t) => {
-  await openDesktop(t, keepSaved);
+  await openUsedDesktop(t, keepSaved);
   const [first, other] = await t.evaluate(`["[aria-current]", ":not([aria-current])"].map((which) => document.querySelector("#sidebar [data-bot]" + which).dataset.bot)`);
   const choose = (id) => t.click(`#sidebar [data-bot="${id}"]`);
   await tell(t, "files-dropped", { ...await middleOf(t, "#chat"), ids: [7] });
@@ -4173,6 +4713,40 @@ check("Enter picks a skill after a slash and keeps the waiting file, then sends 
   await t.until(`document.querySelectorAll(".msg.from-user").length === ${before.length + 1}`);
   const sent = (await sentTexts(t)).at(-1);
   equal(["main.rs", "what shipped?"].every((part) => sent.includes(part)), true, `the file and the text in ${js(sent)}`);
+});
+async function attachInDesktop(t) {
+  await t.until(`shellEvents.has("files-dropped") && shellEvents.has("file-read")`);
+  await tell(t, "files-dropped", { ...await middleOf(t, "#chat"), ids: [1] });
+  await tell(t, "file-read", { id: 1, name: "main.rs", size: 3, data: fromShell("// ") });
+  await waitsFor(t, 1);
+}
+check("a waiting file stays with its message until a provider is set up", async (t) => {
+  await withoutProvider(t);
+  await t.evaluate(`(${keepSaved})()`);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await attachInDesktop(t);
+  await t.send("Look at this");
+  await seesToast(t, HELD);
+  equal([await composer(t), await waiting(t), await t.evaluate("sent.length")], ["Look at this", ["main.rs, RS, 3 bytes"], 0], "the composer, the waiting files and the sent messages");
+  await t.evaluate(SIGN_IN);
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  await waitsFor(t, 0);
+  equal(await t.evaluate(`["Look at this", "main.rs"].every((part) => sent[0].text.includes(part))`), true, "the text and the file in the message");
+});
+check("an answer to the interview leaves the waiting file out of the memory", async (t) => {
+  await firstLaunch(t);
+  await t.evaluate(`(${keepSaved})()`);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 4");
+  await attachInDesktop(t);
+  await t.click(".send-button");
+  await seesToast(t, "Type an answer first.");
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 4");
+  equal([await remembered(t), await waiting(t)], [[["Name", "Ada Example"]], ["main.rs, RS, 3 bytes"]], "the memory and the waiting files");
 });
 check("Attach files in the plus menu opens the file picker", async (t) => {
   await t.call("Page.setInterceptFileChooserDialog", { enabled: true });

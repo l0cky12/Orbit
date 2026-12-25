@@ -12,7 +12,11 @@ const at = (hour) => new Date(Date.UTC(2026, 11, 1, hour)).toISOString();
 const routine = { id: "news", botId: "pip", title: "Read the news", prompt: "Read", schedule: { kind: "interval", everySeconds: 86400 }, paused: false };
 const run = (n, outcome) => ({ id: `turn-${n}`, routineId: "news", sessionId: `run-${n}`, startedAt: at(n), outcome });
 
+const documents = {};
 const { events, setFocus, notices, follows, list } = standInDesktop();
+const { roster } = await load("/src/native/core.ts");
+const { firstView } = await load("/src/ui/state.ts");
+documents.orbit = JSON.stringify({ version: 1, value: { world: roster(), view: firstView } });
 const { runMainWindow } = await load("/src/native/desktop.ts");
 const { core, currentBot, native, view } = await load("/src/ui/session.ts");
 const { overlays } = await load("/src/ui/overlay-state.ts");
@@ -35,7 +39,7 @@ function standInDesktop() {
     return (message) => callbacks.get(id)({ index: index++, message });
   };
   const answers = {
-    load_documents: () => ({}),
+    load_documents: () => documents,
     desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null }),
     "plugin:event|listen": ({ event, handler }) => void events.set(event, (payload) => callbacks.get(handler)({ event, id: 1, payload })),
     follow({ botId, updates }) {

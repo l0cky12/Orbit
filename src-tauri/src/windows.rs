@@ -85,6 +85,11 @@ pub fn open_main<R: Runtime>(app: &AppHandle<R>, bot: Option<&str>) -> tauri::Re
     window.set_focus()
 }
 
+pub fn open_provider_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    app.emit_to(MAIN, "provider-settings-opened", ())?;
+    open_main(app, None)
+}
+
 /// X11 reads the minimized state before the window appears, and Wayland only accepts it afterwards.
 pub fn show_minimized<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window(MAIN) else { return Ok(()) };

@@ -34,5 +34,6 @@ pub enum Action {
     TogglePointAndChat,
     AtLogin,
     Main(Option<String>),
+    ProviderSettings,
     Quit,
 }

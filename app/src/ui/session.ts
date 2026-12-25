@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { CHIEF_OF_STAFF, freshWorld } from "../core/fresh";
 import { createMock, type Mock, type SavedCopy } from "../core/mock";
 import { parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
@@ -10,16 +11,16 @@ import { isNative, shell, troubleOf } from "../native/bridge";
 import { createNative, type News, withoutMessage } from "../native/core";
 import { openShellStorage } from "../native/documents";
 import { announce, toast } from "./overlay-state";
-import { params } from "./params";
+import { params, showsSample } from "./params";
 import { firstView, freshChat, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
 
 const TROUBLE = {
-  unreadable: "Saved data could not be read. Orbit opened the sample and kept the old copy.",
+  unreadable: "Saved data could not be read. Orbit started over and kept the old copy.",
   unsaved: "Changes are not being saved in this window",
 } satisfies Record<StorageTrouble, string>;
 
 const reported = new Set<StorageTrouble>();
-const onTrouble = (trouble: StorageTrouble) => {
+export const onTrouble = (trouble: StorageTrouble) => {
   if (!reported.has(trouble)) toast(TROUBLE[trouble]);
   reported.add(trouble);
 };
@@ -47,7 +48,7 @@ const orbit = params.frozen
 const saved = orbit.read();
 export const hadSavedData = saved !== null;
 
-let world = saved?.world;
+let world = saved?.world ?? (showsSample ? undefined : freshWorld());
 const savedCopy: SavedCopy = {
   read: () => world,
   write(next) {
@@ -65,15 +66,21 @@ export function onTurnEnded(listener: () => void) {
   return () => void turnListeners.delete(listener);
 }
 
+/** Text that was refused goes above what the user wrote since. */
+export function withTextBack(botId: string, text: string): Pick<View, "drafts"> {
+  const { drafts } = view.get();
+  const draft = drafts[botId];
+  return { drafts: { ...drafts, [botId]: draft ? `${text}\n${draft}` : text } };
+}
+
 export const native = isNative
   ? createNative({
       shell,
       saved: savedCopy,
       onRefused({ botId, text, replyTo }, error) {
-        const { drafts, replyTo: newer } = view.get();
-        const draft = drafts[botId];
+        const { replyTo: newer } = view.get();
         view.set({
-          drafts: { ...drafts, [botId]: draft ? `${text}\n${draft}` : text },
+          ...withTextBack(botId, text),
           ...(replyTo && !newer && currentBot()?.id === botId && { replyTo }),
         });
         toast(troubleOf(error));
@@ -94,9 +101,12 @@ export const native = isNative
     })
   : null;
 
-export const core: Mock = native ?? createMock({ saved: savedCopy, delay: params.slow });
+export const core: Mock = native ?? createMock({ saved: savedCopy, delay: params.slow, ...(!showsSample && { resetWorld: freshWorld }) });
 
-const savedView = saved?.view ?? firstView;
+export const startView: SavedView = showsSample ? firstView : {
+  ...firstView, selected: CHIEF_OF_STAFF.id, prefs: { ...firstView.prefs, picksModel: true },
+};
+const savedView = saved?.view ?? startView;
 export const view = createStore<View>({
   ...savedView,
   ...freshChat,
@@ -126,8 +136,10 @@ export async function refreshSaved() {
   await shellStorage?.refresh();
   const next = orbit.read();
   if (!next) return;
-  world = next.world;
-  if (world) native?.adopt(world);
+  if (next.world) {
+    world = next.world;
+    native?.adopt(world);
+  }
   const { theme, prefs } = next.view;
   view.set({ theme, prefs });
 }
@@ -189,6 +201,8 @@ export const useWorld = <S>(select: (world: World) => S): S => useStore({ get: c
 export const useView = <S>(select: (value: View) => S): S => useStore(view, select);
 
 const pick = (bots: readonly Bot[], selected: string) => bots.find((bot) => bot.id === selected) ?? bots[0];
+
+export const hasChief = () => core.snapshot().bots.some(({ id }) => id === CHIEF_OF_STAFF.id);
 
 export const currentBot = () => pick(core.snapshot().bots, view.get().selected);
 

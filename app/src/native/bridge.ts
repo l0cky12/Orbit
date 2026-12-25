@@ -321,6 +321,7 @@ export const shell = {
   hideQuickChat: () => invoke<void>("hide_quick_chat"),
   lookingAt: (botId: string) => invoke<void>("looking_at", { botId }),
   openMain: (botId: string) => invoke<void>("open_main", { botId }),
+  openProviderSettings: () => invoke<void>("open_provider_settings"),
 
   capturedRegion: () => invoke<Region | null>("captured_region"),
   capturedPicture: () => invoke<ArrayBuffer>("captured_picture"),
@@ -333,6 +334,7 @@ export const shell = {
   onDesktopChanged: (run: () => void) => listen("desktop-changed", run),
   onQuickChatOpened: (run: (botId: string | null) => void) => listen<string | null>("quick-chat-opened", ({ payload }) => run(payload)),
   onBotOpened: (run: (threadId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
+  onProviderSettingsOpened: (run: () => void) => listen("provider-settings-opened", run),
   onMainHidden: (run: () => void) => listen("main-hidden", run),
 };
 export type Shell = typeof shell;

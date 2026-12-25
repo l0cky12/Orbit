@@ -99,6 +99,13 @@ export const sampleOverview: Overview = {
   ],
 };
 
+/** The browser preview outside the demo, where nobody has signed in yet. */
+export const signedOutOverview: Overview = {
+  ...sampleOverview,
+  api: sampleOverview.api?.map(({ provider, key }) => api(provider, key && { ...key, configured: false, source: null })) ?? [],
+  cli: sampleOverview.cli.map((cli) => ({ ...cli, signedIn: false })),
+};
+
 const LOGIN_PAGE = "https://example.com/orbit-sample-sign-in";
 const DEVICE_CHECKS = 5;
 const INSTALL_CHECKS = 5;
@@ -121,8 +128,8 @@ interface SampleProviders extends ProviderService {
 
 const savesNoKey = () => Promise.reject(new Error("The browser preview saves no keys"));
 
-export function createSampleProviders(): SampleProviders {
-  let overview = sampleOverview;
+export function createSampleProviders(first = sampleOverview): SampleProviders {
+  let overview = first;
   const checks = new Map<Cli, number>();
   const installs = new Map<Cli, number>();
 

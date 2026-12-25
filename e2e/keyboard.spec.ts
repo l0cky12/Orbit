@@ -172,7 +172,7 @@ test.describe("Orbit keyboard navigation", () => {
   });
 
   test("arrow keys move through the routines of a Bot, and Enter opens one", async ({ page }) => {
-    await openApp(page, "/?bot=pip");
+    await openApp(page, "/?demo&bot=pip");
     await page.locator('[data-action="open-routines"]').click();
     const dialog = page.getByRole("dialog", { name: "Routines" });
     const routines = dialog.getByRole("navigation", { name: "Routines" }).locator("[data-page]");
@@ -256,7 +256,7 @@ test.describe("Orbit keyboard navigation", () => {
     { menu: "the approval menu", trigger: "More allow options" },
   ]) {
     test(`arrow keys enter ${menu}, and Escape gives focus back to its button`, async ({ page }) => {
-      await openApp(page, "/?bot=sprocket");
+      await openApp(page, "/?demo&bot=sprocket");
       const button = page.getByRole("button", { name: trigger, exact: true }).first();
       await button.focus();
       await page.keyboard.press("Enter");

@@ -53,11 +53,11 @@ test.describe("Orbit search", () => {
 
   test("a message search result opens its conversation scrolled to the message", async ({ page }) => {
     const target = page.locator(".msg", { hasText: "yesterday's high tide after midnight" });
-    await openApp(page, "/?bot=sprocket");
+    await openApp(page, "/?demo&bot=sprocket");
     await expect(target).toHaveCount(1);
     await expect(target).not.toBeInViewport();
 
-    await openApp(page, "/?bot=marlow");
+    await openApp(page, "/?demo&bot=marlow");
     await page.keyboard.press("Control+k");
     const palette = page.getByRole("dialog", { name: "Search" });
     await palette.getByRole("combobox", { name: "Search" }).fill("yesterday's high tide");

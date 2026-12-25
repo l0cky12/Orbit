@@ -14,7 +14,7 @@ async function exportConversation(page: Page, bot: string, format: "Markdown" | 
 
 test.describe("Orbit export", () => {
   test("exports a conversation as Markdown", async ({ page }) => {
-    await openApp(page, "/?bot=marlow");
+    await openApp(page, "/?demo&bot=marlow");
     const firstUserMessage = (await page.locator(".msg.from-user .bubble").first().innerText()).trim();
     const { name, text } = await exportConversation(page, "marlow", "Markdown");
 
@@ -28,7 +28,7 @@ test.describe("Orbit export", () => {
   });
 
   test("exports a conversation as JSON", async ({ page }) => {
-    await openApp(page, "/?bot=marlow");
+    await openApp(page, "/?demo&bot=marlow");
     const firstUserMessage = (await page.locator(".msg.from-user .bubble").first().innerText()).trim();
     const { name, text } = await exportConversation(page, "marlow", "JSON");
 
@@ -41,7 +41,7 @@ test.describe("Orbit export", () => {
   });
 
   test("exports another Bot's conversation with its own name and its approval outcome", async ({ page }) => {
-    await openApp(page, "/?bot=sprocket");
+    await openApp(page, "/?demo&bot=sprocket");
     await page.getByRole("region", { name: "Approval request" }).getByRole("button", { name: "Deny" }).click();
     await expect(page.locator(".card.receipt .receipt-note")).toHaveText("Denied · Pull requests in tidepool");
 

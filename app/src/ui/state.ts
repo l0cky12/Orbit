@@ -53,6 +53,8 @@ export interface Prefs {
   readonly writes: boolean;
   readonly quickLayout?: QuickLayout;
   readonly model?: ModelChoice;
+  /** A new Orbit picks the model from the providers it finds, until the user picks one. An Orbit from before this has no such note, and follows agentd. */
+  readonly picksModel?: boolean;
   readonly favorites?: readonly string[];
   readonly voice?: VoiceConfig;
   /** The keys of the models that the picker leaves out. */
@@ -148,6 +150,7 @@ export const parseView: Parse<SavedView> = object<SavedView>({
   }, {
     quickLayout: oneOf(QUICK_LAYOUTS),
     model: object<ModelChoice>({ provider: text, model: text, name: text }, { effort: oneOf(EFFORTS) }),
+    picksModel: flag,
     favorites: list(text),
     voice: parseVoice,
     disabledModels: list(text),
