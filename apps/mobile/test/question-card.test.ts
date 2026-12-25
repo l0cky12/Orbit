@@ -62,6 +62,7 @@ test('a single choice holds one answer, and several choices keep their custom te
   expect(pickOf(withOption(typed, single, 'b'), single)).toEqual({ optionIds: ['b'] });
   expect(answersIn(withOption(withCustom(withOption(withOption(NEW_DRAFT, multiple, 'a'), multiple, 'b'), multiple, ' Mine '), multiple, 'a'), [multiple])).toEqual([{ questionId: 'q', optionIds: ['b'], custom: 'Mine' }]);
   expect(isAnswered(pickOf(withCustom(NEW_DRAFT, single, '  '), single))).toBe(false);
+  expect(isAnswered(pickOf(NEW_DRAFT, { ...single, id: 'constructor' }))).toBe(false);
 });
 
 test('two quick taps send one answer', async () => {

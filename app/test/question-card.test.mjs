@@ -50,7 +50,7 @@ test("a rule that asks first shows the approval and then the card", () => {
 test("a single choice replaces the last one, and custom text replaces the option", () => {
   const [when, parts] = questions;
   const custom = { ...when, allowCustom: true };
-  const new_ = { step: 0, picks: {} };
+  const new_ = { step: 0, picks: new Map() };
   const later = withOption(withOption(new_, custom, "now"), custom, "later");
   assert.deepEqual(pickOf(later, custom), { optionIds: ["later"] });
   const typed = withCustom(later, custom, "Tomorrow");
@@ -59,6 +59,7 @@ test("a single choice replaces the last one, and custom text replaces the option
   const both = withCustom(withOption(withOption(withOption(new_, parts, "a"), parts, "b"), parts, "a"), parts, " C ");
   assert.deepEqual(answersIn(both, [parts]), [{ questionId: "parts", optionIds: ["b"], custom: "C" }]);
   assert.equal(isAnswered(pickOf(withCustom(new_, parts, "  "), parts)), false);
+  assert.equal(isAnswered(pickOf(new_, { ...parts, id: "constructor" })), false);
 });
 
 test("an export holds one plain question for each step, which Orbit can read again", () => {

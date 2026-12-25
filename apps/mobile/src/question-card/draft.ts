@@ -3,18 +3,18 @@ import { createStore } from '../state/store';
 import type { Question } from './card';
 
 type Pick = Omit<Answer, 'questionId'>;
-export type Draft = { step: number; picks: Readonly<Record<string, Pick>> };
+export type Draft = { step: number; picks: ReadonlyMap<string, Pick> };
 
 const NOTHING: Pick = { optionIds: [] };
-export const NEW_DRAFT: Draft = { step: 0, picks: {} };
+export const NEW_DRAFT: Draft = { step: 0, picks: new Map() };
 
 /** Outside the component, because the list unmounts a card that is scrolled away. */
 export const drafts = createStore<Readonly<Record<string, Draft>>>({});
 
-export const pickOf = ({ picks }: Draft, { id }: Question): Pick => picks[id] ?? NOTHING;
+export const pickOf = ({ picks }: Draft, { id }: Question): Pick => picks.get(id) ?? NOTHING;
 export const isAnswered = ({ optionIds, custom = '' }: Pick): boolean => optionIds.length > 0 || custom.trim() !== '';
 
-const withPick = (draft: Draft, { id }: Question, pick: Pick): Draft => ({ ...draft, picks: { ...draft.picks, [id]: pick } });
+const withPick = (draft: Draft, { id }: Question, pick: Pick): Draft => ({ ...draft, picks: new Map([...draft.picks, [id, pick]]) });
 
 export function withOption(draft: Draft, question: Question, optionId: string): Draft {
   if (question.select === 'single') return withPick(draft, question, { optionIds: [optionId] });

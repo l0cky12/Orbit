@@ -294,9 +294,11 @@ A session has a `status` of `idle`, `running`, or `waiting_approval`. A `decisio
 
 A question card has a `state` of `pending`, `answered`, or `dismissed`. An option has a `style` of `default`, `primary`, or `danger`, and `select` is `single` or `multiple`.
 An answer is `{questionId, optionIds?, custom?}`. Send one for each question. `custom` is text of up to 2,000 characters, for a question with `allowCustom`.
+An `id` is 1 to 64 letters, digits, `_`, or `-`.
 `ask_question` ends the turn. The answer starts the next turn, and its `turn_started` event has the settled card in `card`.
 The first answer counts. A later one changes nothing and gets the settled card back.
 While the session works on another message, the answer is refused with 409.
+A routine's run that asks a question is `completed`, so the routine keeps its schedule while the card waits.
 
 These errors have a specific meaning:
 

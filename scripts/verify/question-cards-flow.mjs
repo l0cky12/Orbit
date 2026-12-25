@@ -104,7 +104,7 @@ async function useTab(tab, { agent, step, folder, page, session }) {
     await tab.evaluate(`(() => { const option = document.querySelector('[data-option="postgres"]'); option.click(); option.click(); })()`);
     await card('answered');
     const turn = await lastTurn();
-    assert.equal(turn[0].text, 'Which database should the harbor log use?\nAnswer: Postgres');
+    assert.equal(turn[0].text, 'You asked: "Which database should the harbor log use?"\nI picked: "Postgres"');
     assert.deepEqual(turn.map(({ kind }) => kind).slice(-2), ['assistant_message', 'turn_ended']);
     const [settled] = await cards();
     assert.deepEqual([settled.state, settled.answers], ['answered', [{ questionId: 'database', optionIds: ['postgres'] }]]);
@@ -126,7 +126,7 @@ async function useTab(tab, { agent, step, folder, page, session }) {
     assert.equal((await cards()).at(-1).state, 'pending');
     await press('[data-action="question-next"]');
     await card('answered', 2);
-    assert.equal((await lastTurn())[0].text, 'When should the report go out?\nAnswer: Friday afternoon\n\nWhat belongs in it?\nAnswer: Arrivals, Other: Tide times');
+    assert.equal((await lastTurn())[0].text, 'You asked: "When should the report go out?"\nI picked: "Friday afternoon"\n\nYou asked: "What belongs in it?"\nI picked: "Arrivals"\nI wrote: Tide times');
     await both('4-steps-answered');
   });
   await step('Skip tells the Bot that the card was dismissed', async () => {
@@ -134,7 +134,7 @@ async function useTab(tab, { agent, step, folder, page, session }) {
     await isReady();
     await press('[data-action="skip-question"]');
     await card('skipped');
-    assert.match((await lastTurn())[0].text, /I dismissed this question without an answer/);
+    assert.match((await lastTurn())[0].text, /^I dismissed your card without an answer/);
     await shoot('5-dismissed-dark');
   });
   await step('every card is the same after agentd restarts', async () => {

@@ -33,16 +33,18 @@ function Letter({ at, fill, ink }: { at: number; fill: string; ink: string }) {
   );
 }
 
-type Props = { card: QuestionCard; isBusy: boolean; onSettle: Settle };
+type Props = { sessionId: string | null; card: QuestionCard; isBusy: boolean; onSettle: Settle };
 
-export function QuestionCardView({ card, isBusy, onSettle }: Props) {
-  return card.settlement ? <Settled card={card} isDismissed={card.settlement.state === 'dismissed'} /> : <Open card={card} isBusy={isBusy} onSettle={onSettle} />;
+export function QuestionCardView({ card, ...rest }: Props) {
+  return card.settlement ? <Settled card={card} isDismissed={card.settlement.state === 'dismissed'} /> : <Open card={card} {...rest} />;
 }
 
-function Open({ card: { callId, questions }, isBusy, onSettle }: Props) {
+function Open({ sessionId, card: { callId, questions }, isBusy, onSettle }: Props) {
   const theme = useTheme();
-  const draft = useStore(drafts)[callId] ?? NEW_DRAFT;
-  const save = (next: Draft) => drafts.set({ [callId]: next });
+  /** Call ids repeat from one session to the next. */
+  const key = `${sessionId} ${callId}`;
+  const draft = useStore(drafts)[key] ?? NEW_DRAFT;
+  const save = (next: Draft) => drafts.set({ [key]: next });
   const question = questions[draft.step];
   if (!question) return null;
   const isMultiple = question.select === 'multiple';

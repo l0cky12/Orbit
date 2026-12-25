@@ -3,7 +3,7 @@ import type { AgentEvent } from '../../events.js';
 
 export const ASK_QUESTION = 'ask_question';
 
-const Id = z.string().trim().min(1).max(64);
+const Id = z.string().regex(/^[\w-]{1,64}$/, 'must be 1 to 64 letters, digits, _ or -');
 const Label = z.string().trim().min(1).max(200);
 
 const Option = z.strictObject({
@@ -73,14 +73,20 @@ export function checkedSettlement(questions: Question[], given: Settlement): Set
   return { state: 'answered', answers: questions.map((question) => checkedAnswer(question, given.answers)) };
 }
 
-/** The message that starts the Bot's next turn. It repeats the questions, because a summary can replace the card before the Bot reads the answer. */
+const quoted = (text: string) => JSON.stringify(text);
+
+/**
+ * The message that starts the Bot's next turn. It repeats the questions, because a summary can replace the card before the Bot reads the answer.
+ * It quotes them as the Bot's own words, because the model follows what the user says and only the picks are the user's.
+ */
 export function messageOf(questions: Question[], settlement: Settlement): string {
-  if (settlement.state === 'dismissed') return `${questions.map(({ prompt }) => prompt).join('\n')}\n\nI dismissed ${questions.length > 1 ? 'these questions' : 'this question'} without an answer.`;
+  const asked = ({ prompt }: Question) => `You asked: ${quoted(prompt)}`;
+  if (settlement.state === 'dismissed') return `I dismissed your card without an answer.\n${questions.map(asked).join('\n')}`;
   return questions
-    .map(({ id, prompt, options }) => {
-      const answer = settlement.answers.find(({ questionId }) => questionId === id);
-      const picked = options.flatMap((option) => (answer?.optionIds.includes(option.id) ? [option.label] : []));
-      return `${prompt}\nAnswer: ${[...picked, ...(answer?.custom === undefined ? [] : [`Other: ${answer.custom}`])].join(', ')}`;
+    .map((question) => {
+      const answer = settlement.answers.find(({ questionId }) => questionId === question.id);
+      const picked = question.options.flatMap(({ id, label }) => (answer?.optionIds.includes(id) ? [quoted(label)] : []));
+      return [asked(question), ...(picked.length > 0 ? [`I picked: ${picked.join(', ')}`] : []), ...(answer?.custom === undefined ? [] : [`I wrote: ${answer.custom}`])].join('\n');
     })
     .join('\n\n');
 }

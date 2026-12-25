@@ -81,7 +81,7 @@ test('a question card goes to the Bot once, and is still answered in a chat that
   chat.pause();
   expect(chat.store.get().problem).toBeNull();
   const started = (await client.events(id, 0)).flatMap((event) => (event.kind === 'turn_started' ? [event.text] : []));
-  expect(started.slice(1)).toEqual(['Which tea?\nAnswer: Green']);
+  expect(started.slice(1)).toEqual(['You asked: "Which tea?"\nI picked: "Green"']);
 
   const later = createChat({ client, sessionId: id, unsent: createUnsent(memoryVault()) });
   later.resume();

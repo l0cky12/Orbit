@@ -56,6 +56,7 @@ describe('asking', () => {
     ['two questions with one id', [database, database], 'two questions have the id database'],
     ['two options with one id', [{ ...database, options: [{ id: 'a', label: 'A' }, { id: 'a', label: 'B' }] }], 'two options have the id a'],
     ['two options with one label', [{ ...database, options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'A' }] }], 'two options have the label A'],
+    ['an id with spaces, which a client would send back unchanged', [{ ...database, id: ' database ' }], 'letters, digits'],
     ['a style that does not exist', [{ ...database, options: [{ id: 'a', label: 'A', style: 'loud' }] }], 'style'],
     ['no question', [], 'questions'],
   ])('tells the model about %s, and shows no card', async (_, questions, problem) => {
@@ -68,14 +69,14 @@ describe('asking', () => {
 
 describe('settling', () => {
   it.each<[string, unknown[], Answer[], string]>([
-    ['one option', [database], [{ questionId: 'database', optionIds: ['postgres'] }], 'Which database should I use?\nAnswer: Postgres'],
-    ['several options, in the order of the card', [features], [{ questionId: 'features', optionIds: ['export', 'search'] }], 'Which features do you want?\nAnswer: Search, Export'],
-    ['custom text', [{ ...database, allowCustom: true }], [{ questionId: 'database', optionIds: [], custom: 'DuckDB' }], 'Which database should I use?\nAnswer: Other: DuckDB'],
+    ['one option', [database], [{ questionId: 'database', optionIds: ['postgres'] }], 'You asked: "Which database should I use?"\nI picked: "Postgres"'],
+    ['several options, in the order of the card', [features], [{ questionId: 'features', optionIds: ['export', 'search'] }], 'You asked: "Which features do you want?"\nI picked: "Search", "Export"'],
+    ['custom text', [{ ...database, allowCustom: true }], [{ questionId: 'database', optionIds: [], custom: 'DuckDB' }], 'You asked: "Which database should I use?"\nI wrote: DuckDB'],
     [
       'every step at once',
       [database, features],
       [{ questionId: 'features', optionIds: ['search'], custom: 'Dark mode' }, { questionId: 'database', optionIds: ['sqlite'] }],
-      'Which database should I use?\nAnswer: SQLite\n\nWhich features do you want?\nAnswer: Search, Other: Dark mode',
+      'You asked: "Which database should I use?"\nI picked: "SQLite"\n\nYou asked: "Which features do you want?"\nI picked: "Search"\nI wrote: Dark mode',
     ],
   ])('gives the next turn %s', async (_, questions, answers, message) => {
     const { session, answer } = await ask(questions);
@@ -90,7 +91,7 @@ describe('settling', () => {
     const { session, settle } = await ask([database, features]);
     expect(await settle({ state: 'dismissed' })).toMatchObject({ result: 'settled', card: { state: 'dismissed' } });
     await session.settled();
-    expect(heard()).toContain('I dismissed these questions without an answer.');
+    expect(heard()).toBe('I dismissed your card without an answer.\nYou asked: "Which database should I use?"\nYou asked: "Which features do you want?"');
     expect(await cardsOf(session)).toMatchObject([{ state: 'dismissed' }]);
   });
 
@@ -138,7 +139,7 @@ describe('settling', () => {
     expect(await cardsOf(session)).toMatchObject([{ state: 'pending' }]);
     await answer({ questionId: 'database', optionIds: ['sqlite'] });
     await session.settled();
-    expect(heard()).toContain('Answer: SQLite');
+    expect(heard()).toContain('I picked: "SQLite"');
   });
 
   it('refuses an answer while the Bot works, and takes it afterwards', async () => {
