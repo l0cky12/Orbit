@@ -1,7 +1,7 @@
 import { openSettings } from "../components/dialogs/settings";
 import { openRoutines } from "../components/routines/Routines";
 import { createStore, useStore } from "../lib/store";
-import { selectBot } from "../ui/actions";
+import { cancelDictation, selectBot } from "../ui/actions";
 import { closeDialog, toast, topDialog } from "../ui/overlay-state";
 import { core, currentBot, native, onNews, view } from "../ui/session";
 import { isNative, shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
@@ -146,5 +146,6 @@ export async function runMainWindow() {
   });
   await shell.onBotOpened(openThread);
   await shell.onProviderSettingsOpened(showProviderSettings);
+  await shell.onMainHidden(cancelDictation);
   await watchStatus();
 }

@@ -2,6 +2,8 @@ import { flag, list, object, oneOf, record, text, type Parse } from "../lib/pars
 import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
 import { EFFORTS, type ModelChoice } from "../core/providers/types";
 import type { Color } from "../core/types";
+import { parseVoice, type VoiceConfig } from "../core/voice/config";
+import type { DictationPhase } from "../native/dictation";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -54,6 +56,7 @@ export interface Prefs {
   /** A new Orbit picks the model from the providers it finds, until the user picks one. An Orbit from before this has no such note, and follows agentd. */
   readonly picksModel?: boolean;
   readonly favorites?: readonly string[];
+  readonly voice?: VoiceConfig;
   /** The keys of the models that the picker leaves out. */
   readonly disabledModels?: readonly string[];
   readonly selector?: (typeof SELECTORS)[number];
@@ -88,7 +91,7 @@ export interface View extends SavedView {
   readonly expandedGroups: Readonly<Record<string, boolean>>;
   readonly find: Find | null;
   readonly replyTo: string | null;
-  readonly recording: boolean;
+  readonly recording: "simulated" | DictationPhase | null;
   readonly voiceChat: boolean;
   readonly voiceMuted: boolean;
   readonly reading: { readonly id: string; readonly paused: boolean } | null;
@@ -120,7 +123,7 @@ export const freshChat = {
   expandedGroups: {},
   find: null,
   replyTo: null,
-  recording: false,
+  recording: null,
   voiceChat: false,
   voiceMuted: false,
   reading: null,
@@ -149,6 +152,7 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     model: object<ModelChoice>({ provider: text, model: text, name: text }, { effort: oneOf(EFFORTS) }),
     picksModel: flag,
     favorites: list(text),
+    voice: parseVoice,
     disabledModels: list(text),
     selector: oneOf(SELECTORS),
     telemetryId: text,
