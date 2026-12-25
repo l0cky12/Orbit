@@ -28,6 +28,9 @@ export default function RootLayout() {
           <Stack.Screen name="skill/[slug]" />
           <Stack.Screen name="library/index" />
           <Stack.Screen name="library/file" />
+          <Stack.Screen name="backup/index" />
+          <Stack.Screen name="backup/export" />
+          <Stack.Screen name="backup/[id]" />
           <Stack.Screen name="connection" options={{ presentation: 'modal' }} />
         </Stack.Protected>
         <Stack.Protected guard={status === 'none'}>

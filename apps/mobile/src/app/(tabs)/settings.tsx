@@ -75,6 +75,7 @@ export default function Settings() {
       </Card>
       <Card>
         <Row icon="folder" title="Library" detail="The files in the workspace on your computer" onPress={() => router.push('/library')} />
+        <Row icon="externaldrive" title="Backup and import" detail="Save your chats, or open saved ones" onPress={() => router.push('/backup')} />
       </Card>
       <Card style={styles.card}>
         <Label variant="heading">About</Label>
