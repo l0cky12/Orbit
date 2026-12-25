@@ -1,0 +1,84 @@
+use std::time::Duration;
+
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::{
+    agentd::{ApiError, Client, path_of, understood},
+    connectors::sign_in_page,
+};
+
+/// The last removal of an account waits for Google to revoke its sign-in.
+const REMOVED_WITHIN: Duration = Duration::from_secs(30);
+
+/// Only the fields named here reach the WebView, whatever else agentd answers.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct GoogleOverview {
+    configured: bool,
+    services: Vec<Service>,
+    login: Option<SignIn>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Service {
+    id: String,
+    label: String,
+    description: String,
+    accounts: Vec<Account>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Account {
+    id: String,
+    email: String,
+    problem: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct SignIn {
+    service: String,
+    account: Option<String>,
+    state: SignInState,
+    #[serde(deserialize_with = "sign_in_page")]
+    url: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum SignInState {
+    Pending,
+    Failed,
+}
+
+impl GoogleOverview {
+    pub fn sign_in_url(&self) -> Option<&str> {
+        self.login.as_ref()?.url.as_deref()
+    }
+}
+
+impl Client {
+    pub async fn google(&self) -> Result<GoogleOverview, ApiError> {
+        understood(self.call(Method::GET, "/v1/google", None).await?)
+    }
+
+    pub async fn start_google_login(&self, service: &str, account: Option<&str>) -> Result<GoogleOverview, ApiError> {
+        let mut body = json!({ "service": service });
+        if let Some(account) = account {
+            body["account"] = json!(account);
+        }
+        understood(self.call(Method::POST, "/v1/google/login", Some(body)).await?)
+    }
+
+    pub async fn cancel_google_login(&self) -> Result<GoogleOverview, ApiError> {
+        understood(self.call(Method::POST, "/v1/google/login/cancel", Some(json!({}))).await?)
+    }
+
+    pub async fn remove_google_account(&self, service: &str, account: &str) -> Result<(), ApiError> {
+        match self.call_within(REMOVED_WITHIN, Method::DELETE, &path_of(&["google", service, "accounts", account]), None).await {
+            Ok(_) | Err(ApiError::Missing(_)) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+}

@@ -76,6 +76,7 @@ const ConfigFile = z.strictObject({
   memoryTokenBudget: z.number().int().positive().default(8_000),
   commandTimeoutMs: z.number().int().positive().default(60_000),
   outputLimitBytes: z.number().int().positive().default(32_768),
+  googleKeepAliveDays: z.number().int().min(0).max(150).default(30),
   mcpServers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), McpServerConfig).default({}),
 });
 
