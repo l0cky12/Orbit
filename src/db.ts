@@ -84,8 +84,16 @@ function describeMemories(db: Db): void {
   db.exec('CREATE UNIQUE INDEX one_memory_per_fact ON memories (fact_key)');
 }
 
+function scopeMemories(db: Db): void {
+  db.exec(`
+    ALTER TABLE memories ADD COLUMN scope TEXT;
+    DROP INDEX one_memory_per_fact;
+    CREATE UNIQUE INDEX one_memory_per_fact_in_scope ON memories (COALESCE(scope, ''), fact_key);
+  `);
+}
+
 // SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
-const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [describeMemories];
+const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [describeMemories, scopeMemories];
 
 function migrate(db: Db): void {
   db.transaction(() => {
