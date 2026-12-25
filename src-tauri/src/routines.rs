@@ -58,6 +58,13 @@ pub enum Outcome {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trigger {
+    Schedule,
+    Manual,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
@@ -66,6 +73,11 @@ pub struct Run {
     pub session_id: String,
     pub started_at: String,
     pub outcome: Outcome,
+    pub trigger: Trigger,
+    pub reason: String,
+    /// An agentd from before this field leaves it out.
+    #[serde(default)]
+    pub reply: String,
 }
 
 /// Every routine that agentd has, and their latest runs with the newest first.
@@ -167,5 +179,33 @@ impl Client {
         self.decide_in(session, call_id, decision).await?;
         self.routines_changed.notify_one();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_run_keeps_how_it_started_and_why_it_ended() {
+        let answer = json!({
+            "id": "turn-1", "routineId": "r1", "trigger": "schedule", "scheduledFor": "2030-01-01T10:05:00.000Z",
+            "startedAt": "2030-01-01T10:05:00.000Z", "sessionId": "s1", "outcome": "failed", "reason": "model call failed", "reply": "Tide is high",
+        });
+        let run: Run = serde_json::from_value(answer).unwrap();
+        assert_eq!((run.trigger, run.reason.as_str(), run.reply.as_str()), (Trigger::Schedule, "model call failed", "Tide is high"));
+        assert_eq!(serde_json::to_value(&run).unwrap()["trigger"], "schedule");
+    }
+
+    #[test]
+    fn a_run_from_an_older_agentd_has_no_reply() {
+        let answer = json!({
+            "id": "turn-1", "routineId": "r1", "trigger": "manual", "scheduledFor": null,
+            "startedAt": "2030-01-01T10:05:00.000Z", "sessionId": "s1", "outcome": "running", "reason": "",
+        });
+        let run: Run = serde_json::from_value(answer).unwrap();
+        assert_eq!((run.trigger, run.reply.as_str()), (Trigger::Manual, ""));
     }
 }

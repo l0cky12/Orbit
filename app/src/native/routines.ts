@@ -1,6 +1,6 @@
 import type { MockWorld } from "../core/mock";
-import type { Routine } from "../core/types";
-import type { AgentRoutine, Listing, RoutineChange, Schedule } from "./bridge";
+import type { Bot, Routine, World } from "../core/types";
+import type { AgentRoutine, AgentRun, Listing, RoutineChange, Schedule } from "./bridge";
 import { parseWhen, whenText } from "./schedule";
 
 type Wanted = Omit<Routine, "id">;
@@ -22,13 +22,26 @@ export function placeListing({ bots, conversations }: MockWorld, { routines, run
         .filter((routine) => ownerOf(routine) === bot.id)
         .map(({ id, title, schedule, paused }) => ({ id, title, when: whenText(schedule), on: !paused })),
     })),
-    runs: runs.toReversed().map(({ sessionId, routineId, startedAt, outcome }) => ({
-      id: sessionId, routineId, startedAt: Date.parse(startedAt), outcome,
+    runs: runs.toReversed().map(({ sessionId, routineId, startedAt, outcome, trigger, reason, reply }) => ({
+      id: sessionId, routineId, startedAt: Date.parse(startedAt), outcome, trigger, reason, reply,
     })),
     conversations: Object.fromEntries(
       [...ids, ...runs.map(({ sessionId }) => sessionId)].map((id) => [id, conversations[id] ?? []]),
     ),
   };
+}
+
+export function changedRuns(before: Listing, { runs }: Listing): readonly AgentRun[] {
+  const known = new Map(before.runs.map(({ sessionId, outcome }) => [sessionId, outcome]));
+  return runs.filter(({ sessionId, outcome }) => known.get(sessionId) !== outcome);
+}
+
+export function placeOfRun({ bots, runs }: Pick<World, "bots" | "runs">, id: string): { readonly bot: Bot; readonly routine: Routine } | undefined {
+  const run = runs.find((each) => each.id === id);
+  for (const bot of bots) {
+    const routine = bot.routines.find((each) => each.id === run?.routineId);
+    if (routine) return { bot, routine };
+  }
 }
 
 function scheduleOf(when: string): Schedule {
