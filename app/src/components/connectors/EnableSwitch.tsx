@@ -1,5 +1,5 @@
+import type { Connector } from "../../core/connectors/types";
 import { Switch } from "../Switch";
-import type { Connector } from "./client";
 import { changeOrTell } from "./state";
 
 export const EnableSwitch = ({ connector: { name, enabled } }: { connector: Connector }) => (

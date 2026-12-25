@@ -1,5 +1,6 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
@@ -48,6 +49,9 @@ export interface AgentRun {
   readonly sessionId: string;
   readonly startedAt: string;
   readonly outcome: RoutineRun["outcome"];
+  readonly trigger: NonNullable<RoutineRun["trigger"]>;
+  readonly reason: string;
+  readonly reply: string;
 }
 
 export interface Listing {
@@ -78,7 +82,7 @@ export interface Region {
 }
 
 export interface Notice {
-  readonly botId: string;
+  readonly threadId: string;
   readonly title: string;
   readonly body: string;
   readonly sound: boolean;
@@ -125,7 +129,7 @@ export const shell = {
   removeDocument: (key: string) => invoke<void>("remove_document", { key }),
 
   follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => invoke<void>("follow", { botId, updates: channelTo(onUpdate) }),
-  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; selection?: Selection }) =>
+  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection }) =>
     invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
@@ -167,6 +171,16 @@ export const shell = {
   saveSkill: (slug: string, text: SkillText) => invoke<Skill>("save_skill", { slug, text }),
   deleteSkill: (slug: string) => invoke<void>("delete_skill", { slug }),
 
+  connectorOverview: () => invoke<ConnectorOverview>("connector_overview"),
+  connectorCliLogin: (program: CliProgram) => invoke<CliLogin>("connector_cli_login", { program }),
+  addConnector: (connector: NewConnector) => invoke<Connector>("add_connector", { connector }),
+  updateConnector: (name: string, change: ConnectorChange) => invoke<Connector>("update_connector", { name, change }),
+  reconnectConnector: (name: string) => invoke<Connector>("reconnect_connector", { name }),
+  removeConnector: (name: string) => invoke<void>("remove_connector", { name }),
+  startConnectorLogin: (name: string) => invoke<Connector>("start_connector_login", { name }),
+  finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
+  cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
+
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),
   notify: (notice: Notice) => invoke<void>("notify", { notice }),
@@ -185,6 +199,6 @@ export const shell = {
 
   onDesktopChanged: (run: () => void) => listen("desktop-changed", run),
   onQuickChatOpened: (run: (botId: string | null) => void) => listen<string | null>("quick-chat-opened", ({ payload }) => run(payload)),
-  onBotOpened: (run: (botId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
+  onBotOpened: (run: (threadId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
 };
 export type Shell = typeof shell;

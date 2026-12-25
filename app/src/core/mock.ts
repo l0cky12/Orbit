@@ -405,7 +405,6 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
       });
       void run(id, runScript(routine));
     },
-    wakeComputer: (botId) => editBot(botId, (bot) => ({ ...bot, computer: { state: "awake", label: "Idle desktop" } })),
     setApp: ({ name, on }) => update({ apps: world.apps.map((app) => (app.name === name ? { ...app, on } : app)) }),
     removeLibraryItem: ({ botId, name }) =>
       update({ library: { ...world.library, [botId]: (world.library[botId] ?? []).filter((item) => item.name !== name) } }),

@@ -1,12 +1,13 @@
+import type { Connector, Preset } from "../../core/connectors/types";
 import { Icon } from "../Icon";
 import { Row, Section } from "../dialogs/setting-rows";
 import "./connectors.css";
-import { client, isSimulated, type Connector, type Preset } from "./client";
+import { isSimulated } from "./client";
 import { openConnector } from "./ConnectorDialog";
 import { EnableSwitch } from "./EnableSwitch";
 import { openCustom, openPreset } from "./ConnectorForm";
 import { useOverview, usePolling, useTrouble } from "./state";
-import { iconOf, statusOf, titleOf } from "./words";
+import { iconOf, summaryOf, titleOf } from "./words";
 
 const Tile = ({ preset }: { preset: string | null }) => (
   <i className="app-tile">
@@ -17,7 +18,7 @@ const Tile = ({ preset }: { preset: string | null }) => (
 function ConnectorRow({ connector, presets }: { connector: Connector; presets: readonly Preset[] }) {
   const { name, preset } = connector;
   return (
-    <Row label={titleOf(connector, presets)} note={statusOf(connector)} lead={<Tile preset={preset} />}>
+    <Row label={titleOf(connector, presets)} note={summaryOf(connector)} lead={<Tile preset={preset} />}>
       <button className="pill is-quiet" data-connector={name} aria-label={`Manage ${name}`} onClick={() => openConnector(name)}>
         Manage
       </button>
@@ -36,7 +37,7 @@ function PresetRow({ preset, connected }: { preset: Preset; connected: boolean }
   );
 }
 
-function Connectors() {
+export function ConnectorsPage() {
   usePolling();
   const overview = useOverview();
   const trouble = useTrouble();
@@ -65,14 +66,3 @@ function Connectors() {
     </>
   );
 }
-
-export const ConnectorsPage = () =>
-  client ? (
-    <Connectors />
-  ) : (
-    <Section>
-      <Row label="Not available in this window yet" note="The desktop app cannot manage connectors yet. agentd already can, through /v1/connectors.">
-        {null}
-      </Row>
-    </Section>
-  );

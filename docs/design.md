@@ -98,7 +98,9 @@ The daemon refuses a new fact when the memory would go over `memoryTokenBudget`.
 A search ranks facts by the number of words found, then the whole phrase, then a match in the subject, then the newest change. It uses no model, so the same search always gives the same order.
 
 Two facts are the same if their text and subject differ only in capitals, spaces, or the punctuation at the end. The daemon keeps one of them and updates its category and time.
-The database stores its version in `user_version`. At startup, the daemon applies the missing changes in one transaction, so a crash leaves the old version whole. It refuses a database from a newer version.
+The database stores its version in `user_version`. At startup, the daemon applies the missing changes in one transaction, so a crash or an error leaves the old version whole. It refuses a database from a newer version, and leaves the database and its write-ahead log as they are.
+Before it changes a database that has tables, the daemon writes a copy of the old version next to it, and does not upgrade without that copy. If saving the upgrade fails and the daemon cannot tell which version is on the disk, the error names the copy. It keeps the three newest copies. An upgrade that was cut off can leave a fourth until the next one, and a copy that the daemon cannot delete stays. A copy still contains facts and conversations that you delete later.
+If another program has locked the database, the daemon waits up to five seconds for each lock. It answers no other request during that time, so the limit is lower than the ten seconds that Orbit waits for an answer.
 
 A tool or MCP server that you add reaches an open session at its next summary. A session from before `memory_write` therefore keeps `remember` until then, and `remember` still works. If `run_command` or a whole MCP server is gone, the session writes a summary before its next message and offers the current tools. If a server only renames or removes one of its tools, an open session offers the old tool until its next summary, and a call to it fails. It does not edit the old tool list, because Claude ties its thinking blocks to the tools it was offered.
 
@@ -141,7 +143,7 @@ Every tool of a connector asks first, until you let that one tool run without as
 You can do that only for a tool that its server lists with `readOnlyHint`. The hint alone changes nothing, because a server could call a write read-only.
 So a server cannot turn off an approval by itself. It can still lie to you, so allow tools only on servers that you trust.
 If a server later lists such a tool without the hint, or stops listing it, the tool asks again. The daemon forgets your choice and logs that. It reads the list again after each new connection and when the server reports a change. If a call started without asking but is not sent yet, the daemon does not send it. The same is true if you make the tool ask again, or if the server reports a change to a list that the daemon already read. This stays true for that call even if you allow the tool again. A call that you approved yourself is still sent.
-If you replace a connector, all of its tools ask again. You cannot replace one while a chat has an open call to it, so your approval does not reach the new server.
+If you replace a connector, all of its tools ask again. You cannot replace one, or its token, while a chat has an open call to it, so your approval does not reach a new server or another account.
 The daemon does not check this for `mcpServers`. An approval names a tool, not a server. If you give a name in the config file to another server while an approval waits, the approval counts for the new server.
 
 `safeTools` in the configuration works as before. You wrote it by hand, so the daemon does not compare it with the hint.
@@ -154,6 +156,18 @@ An open session follows the rules in [Memory and summaries](#memory-and-summarie
 - New tools reach it at its next summary.
 - If you turn a connector off or disconnect it, the session writes a summary before its next message and then offers the current tools.
 - A connector that needs a new sign-in, or that the daemon cannot reach, keeps its tools. A call to one returns an error that says why. If the session writes a summary during that time, it loses those tools until a later summary.
+
+### When a connector counts as connected
+
+A connector is connected only after its server has listed its tools with the current sign-in.
+The servers of GitHub and Google check the token themselves. For Vercel and Tailscale, the daemon first asks the service, or the program on this computer, and lists the tools only if that works.
+If the service refuses the sign-in later, the connector asks for a new one. **Reconnect** repeats the check at once.
+
+### Sign-ins of programs
+
+A connector can use the sign-in of `gh`, `vercel`, or `tailscale` on this computer. The daemon saves only that choice, never a token.
+It asks `gh` for its token before each request and never writes it down. It runs `vercel api` and `tailscale status` for each call, and never sees a token of either one.
+It ignores variables such as `GH_TOKEN` and `VERCEL_TOKEN`, so only a sign-in that you made in the program itself counts.
 
 ### Keys and sign-ins
 

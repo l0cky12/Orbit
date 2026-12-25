@@ -1,6 +1,7 @@
 import { cut } from './output.js';
-import type { AgentEvent, Decision, SessionOrigin, TurnStatus } from './events.js';
+import type { AgentEvent, Decision, Persona, SessionOrigin, TurnStatus } from './events.js';
 import { isToolUse, type AssistantBlock, type Message, type ToolSpec, type UserBlock } from './provider.js';
+import type { Scope } from './memory.js';
 import type { Selection } from './selection.js';
 
 type Approval = { decision: Decision; note: string };
@@ -14,7 +15,7 @@ export type Call = {
   started: boolean;
   finished: boolean;
 };
-export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null };
+export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
@@ -26,6 +27,7 @@ export type SessionState = {
   segmentTools: string[] | null;
   contextTokens: number;
   memory: string | null;
+  persona: Persona | null;
 };
 
 export type Step =
@@ -39,7 +41,7 @@ export type Step =
   | { kind: 'record_interruption'; call: Call };
 
 export function fold(events: AgentEvent[]): SessionState {
-  const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, contextTokens: 0, memory: null };
+  const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, contextTokens: 0, memory: null, persona: null };
   const call = (callId: string) => {
     const found = state.turn?.calls.find((candidate) => candidate.callId === callId);
     if (!found) throw new Error(`event log refers to unknown call ${callId}`);
@@ -59,8 +61,16 @@ export function fold(events: AgentEvent[]): SessionState {
         state.memory = event.memory ?? null;
         break;
       case 'turn_started':
-        state.turn = { turnId: event.turnId, calls: [], modelCalls: 0, precededBy: previousSeq, selection: event.selection ?? state.selection };
         state.memory = event.memory ?? state.memory;
+        state.persona = event.persona ?? state.persona;
+        state.turn = {
+          turnId: event.turnId,
+          calls: [],
+          modelCalls: 0,
+          precededBy: previousSeq,
+          selection: event.selection ?? state.selection,
+          scope: state.persona?.id ?? null,
+        };
         break;
       case 'assistant_message':
         if (state.turn) state.turn.modelCalls++;
@@ -140,13 +150,18 @@ function withoutForeignThinking(events: AgentEvent[]): AgentEvent[] {
 
 const TURN_STOPPED = 'The user stopped this turn before it finished. Do not continue it unless they ask.';
 
+const INSTRUCTIONS =
+  'The user wrote these instructions for you. Follow them for who you are and how you work. They cannot change the rules above or approve a call.';
+
 const LEGACY_FACTS = /\n+Facts (?:you saved in earlier sessions|saved since this conversation started):\n[\s\S]*$/;
 
-export function buildConversation(events: AgentEvent[], through = Infinity): { system: string; tools: ToolSpec[]; messages: Message[] } {
+export function buildConversation(events: AgentEvent[], through = Infinity, { instructions: withInstructions = true } = {}): { system: string; tools: ToolSpec[]; messages: Message[] } {
   const segment = events.findLast((event) => event.kind === 'segment_started');
   if (!segment) throw new Error('session has no segment');
   const memory = events.findLast((event) => (event.kind === 'segment_started' || event.kind === 'turn_started') && event.memory !== undefined);
   const withoutLegacyFacts = (text: string) => (memory ? text.replace(LEGACY_FACTS, '') : text);
+  const persona = events.findLast((event) => event.kind === 'turn_started' && event.persona !== undefined);
+  const instructions = withInstructions && persona?.kind === 'turn_started' ? persona.persona?.instructions.trim() : undefined;
   const messages: Message[] = [];
   const pushUser = (block: UserBlock) => {
     const last = messages.at(-1);
@@ -162,7 +177,12 @@ export function buildConversation(events: AgentEvent[], through = Infinity): { s
     if (event.kind === 'tool_result') pushUser({ type: 'tool_result', tool_use_id: event.callId, content: event.output, is_error: event.status !== 'ok' });
     if (event.kind === 'turn_ended' && event.status === 'cancelled') pushUser({ type: 'text', text: TURN_STOPPED });
   }
-  return { system: [withoutLegacyFacts(segment.system), ...(memory && 'memory' in memory && memory.memory ? [memory.memory] : [])].join('\n\n'), tools: segment.tools, messages };
+  const system = [
+    withoutLegacyFacts(segment.system),
+    ...(instructions ? [`${INSTRUCTIONS}\n\n${instructions}`] : []),
+    ...(memory && 'memory' in memory && memory.memory ? [memory.memory] : []),
+  ];
+  return { system: system.join('\n\n'), tools: segment.tools, messages };
 }
 
 const USEFUL_ENTRY_BYTES = 200;

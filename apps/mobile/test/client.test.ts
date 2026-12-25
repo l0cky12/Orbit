@@ -131,3 +131,18 @@ test('drops a stream that goes silent', async () => {
   await vi.advanceTimersByTimeAsync(40_000);
   await ended;
 });
+
+test('creates, changes and deletes a routine', async () => {
+  const made = { title: 'Plan', prompt: 'Plan the day', schedule: { kind: 'interval' as const, everySeconds: 3_600 } };
+  const routine = { id: 'r/1', ...made, paused: false, nextRunAt: at, createdAt: at };
+  const { fetch, sent } = fakeFetch(({ method }) => json(method === 'DELETE' ? { removed: 'r/1' } : routine));
+  const client = clientWith(fetch);
+  expect(await client.createRoutine(made)).toMatchObject(made);
+  expect(await client.updateRoutine('r/1', { title: 'Plan' })).toMatchObject({ id: 'r/1' });
+  await client.removeRoutine('r/1');
+  expect(sent.map(({ method, url, body }) => [method, url, body])).toEqual([
+    ['POST', 'http://box:7718/v1/routines', made],
+    ['PATCH', 'http://box:7718/v1/routines/r%2F1', { title: 'Plan' }],
+    ['DELETE', 'http://box:7718/v1/routines/r%2F1', undefined],
+  ]);
+});
