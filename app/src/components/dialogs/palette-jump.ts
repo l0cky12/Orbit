@@ -1,5 +1,6 @@
 import { plainText } from "../../core/text";
 import type { Bot, Item, World } from "../../core/types";
+import type { FoundMessages } from "../../native/bridge";
 import { scroller } from "../chat/scrolling";
 
 export const MESSAGE_LIMIT = 20;
@@ -34,6 +35,15 @@ export function snippet(text: string, query: string): readonly string[] {
   const at = Math.max(0, text.search(match) - LEAD);
   return ((at ? "…" : "") + text.slice(at, at + query.length + SNIPPET)).split(match);
 }
+
+const withoutMarkdown = (part: string) => oneLine(part.replace(/```\w*\n?|[*_`#>|]/g, ""));
+
+/* `addEvents` in native/events.ts names a message after the number of its event. */
+export const foundInAgentd = ({ hits }: FoundMessages, bots: readonly Bot[]) =>
+  hits.flatMap(({ botId, seq, snippet }) => {
+    const bot = bots.find(({ id }) => id === botId);
+    return bot ? [{ bot, itemId: `t${seq}`, parts: snippet.map(withoutMarkdown) }] : [];
+  });
 
 const COVERED = { top: 120, bottom: 130 };
 const HIGHLIGHT_MS = 2000;

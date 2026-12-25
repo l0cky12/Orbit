@@ -19,6 +19,7 @@ use crate::{
     point_and_chat::{self, Question, Region},
     providers::{ApiProvider, Cli, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
+    search::Found,
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
     windows::QUICK_CHAT,
@@ -69,6 +70,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_library_file,
         save_provider_key,
         save_skill,
+        search_messages,
         send_message,
         show_point_and_chat,
         show_quick_chat,
@@ -167,6 +169,11 @@ async fn add_memory(shell: State<'_, Shell>, memory: NewMemory) -> Answer<Memory
 #[tauri::command]
 async fn delete_memory(shell: State<'_, Shell>, memory_id: u64) -> Answer {
     shell.client.delete_memory(memory_id).await
+}
+
+#[tauri::command]
+async fn search_messages(shell: State<'_, Shell>, query: String, bot_ids: Vec<String>) -> Answer<Found> {
+    shell.client.search_messages(&query, &bot_ids).await
 }
 
 #[tauri::command]
