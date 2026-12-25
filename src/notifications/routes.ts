@@ -5,7 +5,7 @@ import type { Notifications } from './notifications.js';
 import { Registration } from './registration.js';
 
 const DeviceId = z.uuid();
-const Collect = z.strictObject({ after: z.number().int().nonnegative().default(0) });
+const Collect = z.strictObject({ shown: z.array(z.string().max(100)).max(100).default([]) });
 
 function known<T>(found: T | null, what: string): T {
   if (found === null) throw new HttpError(404, `there is no such ${what}`);
@@ -30,7 +30,7 @@ const routes = (notifications: Notifications): Route[] => [
   [
     'POST',
     '/v1/notifications/devices/:id/collect',
-    async (request) => ok({ waiting: known(notifications.collect(param(request, 'id'), (await request.body(Collect)).after), 'device') }),
+    async (request) => ok({ waiting: known(notifications.collect(param(request, 'id'), (await request.body(Collect)).shown), 'device') }),
   ],
 ];
 

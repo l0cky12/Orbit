@@ -15,8 +15,8 @@ const DAY_MINUTES = 1_440;
 export type Channel = 'apns' | 'webhook' | 'local';
 export type DeviceView = Omit<Registration, 'apnsToken'> & { id: string; hasApnsToken: boolean; channel: Channel };
 export type BotView = { id: string; name: string; sessionId: string };
-type Sender = { channel: Channel; send(message: Message, signal: AbortSignal): Promise<void> };
-type Entry = { id: string; number: number };
+type Send = (message: Message, signal: AbortSignal) => Promise<void>;
+const PUSH_CHANNELS = ['apns', 'webhook'] as const;
 
 /* One row for each Bot, with its newest session. SQLite takes the other columns from the row that has the MAX. `botOf` in alerts.ts must agree. */
 const BOTS = `
@@ -33,6 +33,9 @@ const BOTS = `
     FROM events AS created WHERE created.kind = 'session_created'
   )`;
 type BotRow = { id: string; title: string; sessionId: string };
+
+const isSilent = ({ mutedBots, quietHours }: Device, { kind, bot }: Alert, at = new Date()) =>
+  kind !== 'test' && (mutedBots.includes(bot.id) || (quietHours !== null && isQuiet(quietHours, at)));
 
 export class Notifications {
   readonly #db: Db;
@@ -77,17 +80,16 @@ export class Notifications {
   }
 
   /**
-   * The messages after number `after` that no push channel took. The phone names the last one it showed, so a lost answer loses no message.
+   * The messages that no push channel took. The phone names the ones it showed, so a lost answer loses no message.
    * The phone can ask hours after the event, so the settings of this moment count: quiet hours hold the messages back, and a mute drops them.
    */
-  collect(id: string, after: number): { number: number; message: Message }[] | null {
-    this.#devices.dropWaiting(id, ({ number, alert }) => number <= after || this.#isSettled(alert) || (this.#devices.get(id)?.mutedBots.includes(alert.bot.id) ?? false));
+  collect(id: string, shown: readonly string[] = []): { entry: string; message: Message }[] | null {
+    this.#devices.dropWaiting(id, ({ entry, alert }) => shown.includes(entry) || this.#isSettled(alert) || (this.#devices.get(id)?.mutedBots.includes(alert.bot.id) ?? false));
     const device = this.#devices.get(id);
     if (!device) return null;
-    const isHeld = device.quietHours !== null && isQuiet(device.quietHours, new Date());
     return device.waiting
-      .filter(({ number, alert }) => !this.#sending.has(keyOf({ id, number })) && (!isHeld || alert.kind === 'test'))
-      .map(({ number, alert }) => ({ number, message: messageOf(alert, device.showPreview) }));
+      .filter(({ entry, alert }) => !this.#sending.has(entry) && !isSilent(device, alert))
+      .map(({ entry, alert }) => ({ entry, message: messageOf(alert, device.showPreview) }));
   }
 
   bots = (): BotView[] => this.#db.prepare<[], BotRow>(`${BOTS} GROUP BY id ORDER BY lastSeq DESC LIMIT ${LISTED_BOTS}`).all().map(this.#toBot);
@@ -122,56 +124,57 @@ export class Notifications {
     const alert = alertFor(event, () => this.#log.read(event.sessionId).filter(({ seq }) => seq <= event.seq));
     if (!alert) return;
     for (const device of this.#devices.all()) {
-      const isSilent = device.mutedBots.includes(alert.bot.id) || (device.quietHours !== null && isQuiet(device.quietHours, new Date(event.at)));
-      if (!isSilent) this.#deliver(device, alert).catch((error: unknown) => this.#logger.error('a notification could not be saved', { error: errorMessage(error) }));
+      if (!isSilent(device, alert, new Date(event.at))) this.#deliver(device, alert).catch((error: unknown) => this.#logger.error('a notification could not be saved', { error: errorMessage(error) }));
     }
   }
 
   /** Saves the alert before it is sent, so that a stop or a crash in between leaves it for the phone to collect. */
-  async #deliver(device: Device, alert: Alert): Promise<Channel> {
-    const entry = { id: device.id, number: this.#devices.queue(device, alert) };
-    if (this.#senders(device).length === 0) return 'local';
-    this.#sending.add(keyOf(entry));
-    const earlier = this.#lastSend.get(device.id);
-    const sent = Promise.resolve(earlier).then(() => this.#push(entry, alert));
-    this.#lastSend.set(device.id, sent.catch(() => {}));
+  async #deliver({ id }: Device, alert: Alert): Promise<Channel> {
+    const entry = this.#devices.queue(id, alert);
+    this.#sending.add(entry);
+    const sent = Promise.resolve(this.#lastSend.get(id)).then(() => this.#push(id, entry));
+    this.#lastSend.set(id, sent.catch(() => {}));
     try {
       return await sent;
     } finally {
-      this.#sending.delete(keyOf(entry));
+      this.#sending.delete(entry);
     }
   }
 
-  async #push({ id, number }: Entry, alert: Alert): Promise<Channel> {
-    const device = this.#devices.get(id);
-    if (!device?.waiting.some((entry) => entry.number === number)) return 'local';
-    for (const { channel, send } of this.#senders(device)) {
-      if (this.#closing.signal.aborted) break;
+  /** Reads the settings again before each channel, because an earlier send can take seconds, and the user can change them meanwhile. */
+  async #push(id: string, entry: string): Promise<Channel> {
+    for (const channel of PUSH_CHANNELS) {
+      const device = this.#devices.get(id);
+      const alert = device?.waiting.find((other) => other.entry === entry)?.alert;
+      if (!device || !alert || isSilent(device, alert) || this.#closing.signal.aborted) break;
+      const send = this.#senders(device)[channel];
+      if (!send) continue;
       try {
         await send(messageOf(alert, device.showPreview), this.#closing.signal);
-        this.#devices.dropWaiting(id, (entry) => entry.number === number);
-        return channel;
       } catch (error) {
         this.#logger.error('a notification could not be sent over this channel', { channel, error: errorMessage(error) });
         if (error instanceof DeadToken && device.apnsToken) this.#devices.forgetToken(id, device.apnsToken);
+        continue;
       }
+      this.#devices.dropWaiting(id, (other) => other.entry === entry);
+      return channel;
     }
     return 'local';
   }
 
-  #senders({ apnsToken, webhook, quietHours }: Device): Sender[] {
+  #senders({ apnsToken, webhook, quietHours }: Device): Partial<Record<Channel, Send>> {
     const apns = this.#apns;
     /* Apple keeps a push for a phone that is off. It must not arrive once quiet hours begin. */
     const expiresAt = () => new Date(Date.now() + (quietHours ? minutesUntilQuiet(quietHours, new Date()) : DAY_MINUTES) * 60_000);
-    return [
-      ...(apns && apnsToken ? [{ channel: 'apns' as const, send: (message: Message, signal: AbortSignal) => apns.send(apnsToken, message, expiresAt(), signal) }] : []),
-      ...(webhook ? [{ channel: 'webhook' as const, send: (message: Message, signal: AbortSignal) => sendToWebhook(webhook, message, signal) }] : []),
-    ];
+    return {
+      ...(apns && apnsToken && { apns: (message: Message, signal: AbortSignal) => apns.send(apnsToken, message, expiresAt(), signal) }),
+      ...(webhook && { webhook: (message: Message, signal: AbortSignal) => sendToWebhook(webhook, message, signal) }),
+    };
   }
 
   #view = (device: Device): DeviceView => {
     const { id, apnsToken, webhook, mutedBots, quietHours, showPreview } = device;
-    return { id, webhook, mutedBots, quietHours, showPreview, hasApnsToken: apnsToken !== null, channel: this.#senders(device)[0]?.channel ?? 'local' };
+    return { id, webhook, mutedBots, quietHours, showPreview, hasApnsToken: apnsToken !== null, channel: PUSH_CHANNELS.find((channel) => this.#senders(device)[channel]) ?? 'local' };
   };
 
   #toBot = ({ id, title, sessionId }: BotRow): BotView => ({ id, name: this.#secrets.redact(withoutPrefix(title)), sessionId });
@@ -185,5 +188,3 @@ export class Notifications {
     return this.#db.prepare<[], { seq: number }>('SELECT COALESCE(MAX(seq), 0) AS seq FROM events').get()?.seq ?? 0;
   }
 }
-
-const keyOf = ({ id, number }: Entry) => `${id} ${number}`;

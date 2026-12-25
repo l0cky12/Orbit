@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -7,9 +8,9 @@ import { Registration, topicOf } from './registration.js';
 
 const MAX_WAITING = 50;
 
-const Waiting = z.strictObject({ number: z.number().int().positive(), alert: Alert });
+const Waiting = z.strictObject({ entry: z.string(), alert: Alert });
 export type Waiting = z.infer<typeof Waiting>;
-const Device = Registration.extend({ id: z.string(), lastNumber: z.number().int().nonnegative(), waiting: z.array(Waiting) });
+const Device = Registration.extend({ id: z.string(), waiting: z.array(Waiting) });
 export type Device = z.infer<typeof Device>;
 const DevicesFile = z.strictObject({ devices: z.array(Device) });
 
@@ -30,8 +31,7 @@ export class Devices {
 
   /** An iPhone that lost its id registers again with the same target, so the new entry replaces the old one and no alert comes twice. */
   register(id: string, registration: Registration): Device {
-    const { lastNumber = 0, waiting = [] } = this.get(id) ?? {};
-    const device = { ...registration, id, lastNumber, waiting };
+    const device = { ...registration, id, waiting: this.get(id)?.waiting ?? [] };
     const { apnsToken, webhook } = device;
     const others = this.#devices.filter((other) => other.id !== id && !(apnsToken && other.apnsToken === apnsToken) && !(webhook && other.webhook === webhook));
     this.#save([...others, device]);
@@ -48,18 +48,18 @@ export class Devices {
     this.#change(id, (device) => (device.apnsToken === token ? { ...device, apnsToken: null } : device));
   }
 
-  /** Returns the number of the new entry. A later alert about the same chat or card replaces the earlier one. */
-  queue({ id }: Device, alert: Alert): number {
-    const number = (this.get(id)?.lastNumber ?? 0) + 1;
+  /** Returns the id of the new entry. A later alert about the same chat or card replaces the earlier one. */
+  queue(id: string, alert: Alert): string {
+    const entry = randomUUID();
     this.#change(id, (device) => {
-      const waiting = [...device.waiting.filter((other) => collapseIdOf(other.alert) !== collapseIdOf(alert)), { number, alert }];
-      return { ...device, lastNumber: number, waiting: waiting.slice(-MAX_WAITING) };
+      const waiting = [...device.waiting.filter((other) => collapseIdOf(other.alert) !== collapseIdOf(alert)), { entry, alert }];
+      return { ...device, waiting: waiting.slice(-MAX_WAITING) };
     });
-    return number;
+    return entry;
   }
 
   dropWaiting(id: string, isDone: (waiting: Waiting) => boolean): void {
-    this.#change(id, (device) => (device.waiting.some(isDone) ? { ...device, waiting: device.waiting.filter((entry) => !isDone(entry)) } : device));
+    this.#change(id, (device) => (device.waiting.some(isDone) ? { ...device, waiting: device.waiting.filter((other) => !isDone(other)) } : device));
   }
 
   #change(id: string, change: (device: Device) => Device): void {

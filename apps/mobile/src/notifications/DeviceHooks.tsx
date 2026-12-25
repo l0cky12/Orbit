@@ -16,6 +16,7 @@ const POLL_MS = 15_000;
 /** iOS can start the app for the background task while the phone is locked. The saved connection cannot be read then, and looks as if there were none. */
 let mayBeLocked = AppState.currentState !== 'active';
 let isEmptying = false;
+const isUnsent = (chat: string) => chat in connection.unsent.store.get().byChat;
 
 export function DeviceHooks() {
   const { current } = useStore(connection.store);
@@ -31,12 +32,13 @@ export function DeviceHooks() {
 
   useEffect(() => {
     if (!mayBeLocked) return;
-    const front = AppState.addEventListener('change', (next) => {
-      if (next !== 'active') return;
-      front.remove();
+    const onFront = () => {
+      if (!mayBeLocked || AppState.currentState !== 'active') return;
       mayBeLocked = false;
       if (connection.store.get().current.status === 'none') void connection.restore();
-    });
+    };
+    const front = AppState.addEventListener('change', onFront);
+    onFront();
     return () => front.remove();
   }, []);
 
@@ -66,11 +68,11 @@ function Connected({ client, token }: { client: DaemonClient; token: string }) {
     isEmptying = true;
     try {
       const api = notificationsApi(client);
-      const { sent, waiting } = await emptyInbox({ inbox, client, findBot: (id) => findChat(api, 'bot', id), chats, selection: lastChoice.get().selection });
+      const { sent, waiting } = await emptyInbox({ inbox, client, findBot: (id) => findChat(api, 'bot', id), chats, isUnsent, selection: lastChoice.get().selection });
       if (sent !== null) {
         const target = pathOf({ kind: 'chat', id: sent });
         /* A chat that is already on the screen does not show a message that another copy of it could not send. */
-        if (sent in connection.unsent.store.get().byChat) router.push(target as Href);
+        if (isUnsent(sent)) router.push(target as Href);
         else open(target);
       }
       if (waiting !== null && waiting !== announced.current) Alert.alert('Orbit sends it later', 'This chat is still busy with an earlier message, or could not send it. Keep Orbit open, and your new message follows.');

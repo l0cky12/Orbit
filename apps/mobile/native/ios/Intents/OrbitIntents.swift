@@ -15,7 +15,9 @@ struct OrbitBot: AppEntity, Decodable {
 
 struct OrbitBotQuery: EntityStringQuery {
   func entities(for identifiers: [String]) async throws -> [OrbitBot] {
-    OrbitInbox.bots().filter { identifiers.contains($0.id) }
+    // The list has only the latest Bots. The computer still knows an older one that a shortcut names.
+    let bots = OrbitInbox.bots()
+    return identifiers.map { id in bots.first { $0.id == id } ?? OrbitBot(id: id, name: "An older chat") }
   }
 
   func entities(matching string: String) async throws -> [OrbitBot] {

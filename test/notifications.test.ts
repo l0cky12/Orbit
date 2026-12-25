@@ -18,7 +18,7 @@ import { Secrets } from '../src/secrets.js';
 import { call, closeLater, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until } from './helpers.js';
 
 type Published = { topic: string; title: string; message: string; click: string; priority: number };
-type Collected = { waiting: { number: number; message: { kind: string; body: string; link: string } }[] };
+type Collected = { waiting: { entry: string; message: { kind: string; body: string; link: string } }[] };
 
 const TOPIC = 'orbit-0123456789abcdef';
 const APNS_TOKEN = 'ab'.repeat(32);
@@ -32,6 +32,13 @@ async function listening(handler: RequestListener): Promise<string> {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
+/** Answers nothing until the test calls the next answer. */
+async function slowNtfy() {
+  const answers: ((status: number) => void)[] = [];
+  const url = await listening((_request, response) => void answers.push((status) => void response.writeHead(status).end()));
+  return { answers, topic: `${url}/${TOPIC}` };
+}
+
 async function fakeNtfy(status = 200) {
   const published: Published[] = [];
   const url = await listening((request, response) => {
@@ -43,11 +50,12 @@ async function fakeNtfy(status = 200) {
   return { published, url, topic: `${url}/${TOPIC}` };
 }
 
-async function fakeApns(answer: { status: number; reason?: string } = { status: 200 }) {
+async function fakeApns(answer: { status: number; reason?: string } = { status: 200 }, beforeAnswer = () => {}) {
   const pushed: { headers: IncomingHttpHeaders; body: { aps: { alert: { title: string; body: string } }; body: { link: string } } }[] = [];
   const server = createHttp2Server().on('stream', (stream, headers) => {
     void json(stream).then((body) => {
       pushed.push({ headers, body: body as (typeof pushed)[number]['body'] });
+      beforeAnswer();
       stream.respond({ ':status': answer.status });
       stream.end(answer.reason ? JSON.stringify({ reason: answer.reason }) : '');
     });
@@ -78,7 +86,7 @@ function openNotifications(apns: Apns | null) {
     return id;
   };
   const register = (more: Partial<Registration>, id: string = randomUUID()) => notifications.register(id, Registration.parse(more));
-  return { log, notifications, say, create, register };
+  return { home, log, notifications, say, create, register };
 }
 
 const put = (api: ApiClient, id: string, body: object) => api.call<{ device: DeviceView }>('PUT', `/v1/notifications/devices/${id}`, body);
@@ -174,8 +182,8 @@ describe.concurrent('quiet hours', () => {
     const quiet = register({ quietHours: quietNow() });
     const awake = register({ quietHours: quietLater() });
     say(create('Chat'));
-    await until('the message', () => notifications.collect(awake.id, 0)?.length);
-    expect(notifications.collect(quiet.id, 0)).toEqual([]);
+    await until('the message', () => notifications.collect(awake.id)?.length);
+    expect(notifications.collect(quiet.id)).toEqual([]);
   });
 });
 
@@ -205,7 +213,7 @@ describe.concurrent('dispatch', () => {
     const { notifications, say, create, register } = openNotifications(null);
     const { id } = register({ showPreview: true });
     say(create('Garden'), `Water the roses. ${'x'.repeat(400)}`);
-    const [entry] = await until('the message', () => (notifications.collect(id, 0)?.length ? notifications.collect(id, 0) : null));
+    const [entry] = await until('the message', () => (notifications.collect(id)?.length ? notifications.collect(id) : null));
     expect(entry?.message.title).toBe('Garden');
     expect(entry?.message.body).toMatch(/^Water the roses\. x+…$/);
     expect(entry?.message.body).toHaveLength(240);
@@ -243,14 +251,14 @@ describe.concurrent('dispatch', () => {
     const chat = create('Chat');
     say(chat);
     const [push] = await until('the push', () => pushed.length > 0 && pushed);
-    await until('the local message', () => notifications.collect(withoutToken.id, 0)?.length);
+    await until('the local message', () => notifications.collect(withoutToken.id)?.length);
     expect(push?.body).toEqual({ aps: { alert: { title: 'Orbit', body: 'A Bot replied' }, sound: 'default' }, body: { link: `orbit://chat/${chat}`, sessionId: chat } });
     expect(push?.headers).toMatchObject({ ':path': `/3/device/${APNS_TOKEN}`, 'apns-topic': 'dev.l0cky12.orbit', 'apns-push-type': 'alert' });
     const [header = '', claims = '', signature = ''] = String(push?.headers.authorization).replace('bearer ', '').split('.');
     expect(verify('sha256', Buffer.from(`${header}.${claims}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url'))).toBe(true);
     expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toMatchObject({ iss: 'TEAMID1234' });
     expect(ntfy.published).toEqual([]);
-    expect(notifications.collect(phone.id, 0)).toEqual([]);
+    expect(notifications.collect(phone.id)).toEqual([]);
   });
 
   it('falls back from APNs to the webhook, and drops a token that Apple no longer knows', async ({ expect }) => {
@@ -284,7 +292,7 @@ describe.concurrent('dispatch', () => {
     const { api } = await startInProcess(makeHome());
     const id = randomUUID();
     await put(api, id, {});
-    const collect = async (after = 0) => (await api.call<Collected>('POST', `/v1/notifications/devices/${id}/collect`, { after })).waiting;
+    const collect = async (...shown: string[]) => (await api.call<Collected>('POST', `/v1/notifications/devices/${id}/collect`, { shown })).waiting;
     const session = await Session.create(api);
     await session.send(call('write_file', { path: 'a.md', content: 'a' }));
     const [card] = await until('the card', async () => {
@@ -299,7 +307,7 @@ describe.concurrent('dispatch', () => {
       return waiting.some(({ message }) => message.kind === 'reply') && waiting;
     });
     expect(more).toEqual([]);
-    expect(await collect(reply?.number)).toEqual([]);
+    expect(await collect(reply?.entry ?? '')).toEqual([]);
   });
 
   it('holds waiting messages back during quiet hours, and applies a later mute and preview setting to them', async ({ expect }) => {
@@ -308,28 +316,103 @@ describe.concurrent('dispatch', () => {
     const { id } = register({ showPreview: true });
     say(chat, 'the code is tulip');
     say(muted);
-    await until('both messages', () => notifications.collect(id, 0)?.length === 2);
+    await until('both messages', () => notifications.collect(id)?.length === 2);
     register({ quietHours: quietNow(), mutedBots: [muted] }, id);
-    expect(notifications.collect(id, 0)).toEqual([]);
+    expect(notifications.collect(id)).toEqual([]);
     register({ mutedBots: [muted] }, id);
-    expect(notifications.collect(id, 0)).toMatchObject([{ message: { sessionId: chat, body: 'A Bot replied' } }]);
+    expect(notifications.collect(id)).toMatchObject([{ message: { sessionId: chat, body: 'A Bot replied' } }]);
   });
 
   it('keeps the newest reply when an older one fails later', async ({ expect }) => {
-    const answers: (() => void)[] = [];
-    const url = await listening((_request, response) => void answers.push(() => void response.writeHead(500).end()));
+    const { answers, topic } = await slowNtfy();
     const { notifications, say, create, register } = openNotifications(null);
-    const { id } = register({ webhook: `${url}/${TOPIC}`, showPreview: true });
+    const { id } = register({ webhook: topic, showPreview: true });
     const chat = create('Chat');
     say(chat, 'older');
     await until('the first request', () => answers.length === 1);
     say(chat, 'newer');
     await sleep(50);
-    expect(notifications.collect(id, 0)).toEqual([]);
-    answers[0]?.();
+    expect(notifications.collect(id)).toEqual([]);
+    answers[0]?.(500);
     await until('the second request', () => answers.length === 2);
-    answers[1]?.();
-    expect(await until('the message', () => (notifications.collect(id, 0)?.length ? notifications.collect(id, 0) : null))).toMatchObject([{ message: { body: 'newer' } }]);
+    answers[1]?.(500);
+    expect(await until('the message', () => (notifications.collect(id)?.length ? notifications.collect(id) : null))).toMatchObject([{ message: { body: 'newer' } }]);
+  });
+
+  it('shows a test during quiet hours, and still has the held reply after them', async ({ expect }) => {
+    const { notifications, say, create, register } = openNotifications(null);
+    const { id } = register({});
+    say(create('Chat'));
+    await until('the reply', () => notifications.collect(id)?.length);
+    register({ quietHours: quietNow() }, id);
+    await notifications.test(id);
+    const [test] = notifications.collect(id) ?? [];
+    expect(test?.message.kind).toBe('test');
+    expect(notifications.collect(id, [test?.entry ?? ''])).toEqual([]);
+    register({}, id);
+    expect(notifications.collect(id)).toMatchObject([{ message: { kind: 'reply' } }]);
+  });
+
+  it.for([
+    ['a mute', (bot: string) => ({ mutedBots: [bot] })],
+    ['quiet hours', () => ({ quietHours: quietNow() })],
+  ] as const)('applies %s to a push that waits behind a slow one', async ([, change], { expect }) => {
+    const { answers, topic } = await slowNtfy();
+    const { notifications, say, create, register } = openNotifications(null);
+    const { id } = register({ webhook: topic });
+    const [first, second] = [create('First'), create('Second')];
+    say(first);
+    await until('the first request', () => answers.length === 1);
+    say(second);
+    await sleep(20);
+    register({ webhook: topic, ...change(second) }, id);
+    answers[0]?.(200);
+    await sleep(100);
+    expect(answers).toHaveLength(1);
+    expect(notifications.collect(id)).toEqual([]);
+  });
+
+  it('sends nothing more over the next channel once the phone turned notifications off', async ({ expect }) => {
+    const ntfy = await fakeNtfy();
+    let turnOff = () => {};
+    const { apns, pushed } = await fakeApns({ status: 500 }, () => turnOff());
+    const { notifications, say, create, register } = openNotifications(apns);
+    const { id } = register({ apnsToken: APNS_TOKEN, webhook: ntfy.topic });
+    turnOff = () => void notifications.remove(id);
+    say(create('Chat'));
+    await until('the push', () => pushed.length === 1);
+    await sleep(100);
+    expect(ntfy.published).toEqual([]);
+  });
+
+  it('does not let an old push remove the alert of a phone that registered again', async ({ expect }) => {
+    const { answers, topic } = await slowNtfy();
+    const { notifications, say, create, register } = openNotifications(null);
+    const { id } = register({ webhook: topic });
+    say(create('Old'));
+    await until('the old request', () => answers.length === 1);
+    notifications.remove(id);
+    register({}, id);
+    say(create('New'));
+    await sleep(20);
+    answers[0]?.(200);
+    expect(await until('the new alert', () => notifications.collect(id)?.length)).toBe(1);
+    await sleep(50);
+    expect(notifications.collect(id)).toHaveLength(1);
+  });
+
+  it('does not send a second time when the first send worked but could not be saved', async ({ expect }) => {
+    const ntfy = await fakeNtfy();
+    let breakDisk = () => {};
+    const { apns, pushed } = await fakeApns({ status: 200 }, () => breakDisk());
+    const { home, say, create, register } = openNotifications(apns);
+    register({ apnsToken: APNS_TOKEN, webhook: ntfy.topic });
+    breakDisk = () => chmodSync(home.path, 0o500);
+    say(create('Chat'));
+    await until('the push', () => pushed.length === 1);
+    await sleep(100);
+    chmodSync(home.path, 0o700);
+    expect(ntfy.published).toEqual([]);
   });
 
   it('keeps a message that was on its way when the daemon stopped', async ({ expect }) => {
@@ -357,7 +440,7 @@ describe.concurrent('dispatch', () => {
         { kind: 'waiting_approval', turnId: 't', callId: 'call:0', reason: 'writes a file' },
       ]);
     }
-    const waiting = await until('both cards', () => (notifications.collect(id, 0)?.length === 2 ? notifications.collect(id, 0) : null));
+    const waiting = await until('both cards', () => (notifications.collect(id)?.length === 2 ? notifications.collect(id) : null));
     const cards = (waiting ?? []).map(({ message }) => notifications.card(decodeURIComponent(message.link.replace('orbit://card/', ''))));
     expect(cards).toEqual(chats.map((sessionId) => ({ sessionId })));
   });
@@ -394,6 +477,6 @@ describe.concurrent('dispatch', () => {
     const chat = create('Chat');
     await until('the failed read', () => broken.mock.calls.length > 0);
     say(chat);
-    expect(await until('the next message', () => notifications.collect(id, 0)?.length)).toBe(1);
+    expect(await until('the next message', () => notifications.collect(id)?.length)).toBe(1);
   });
 });

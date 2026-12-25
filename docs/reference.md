@@ -369,7 +369,7 @@ The daemon tries these channels in order, and takes the next one when a channel 
 | `PUT /v1/notifications/devices/:id` | `{apnsToken?, webhook?, mutedBots?, quietHours?, showPreview?}`. `:id` is a UUID that the phone makes. `quietHours` is `{start, end, timezone}`. A missing field goes back to its default. | `{device}`, with the `channel` it uses |
 | `DELETE /v1/notifications/devices/:id` | | `{removed}` |
 | `POST /v1/notifications/devices/:id/test` | | `{channel}`. Ignores mutes and quiet hours. |
-| `POST /v1/notifications/devices/:id/collect` | `{after?}`, the number of the last message that the phone showed | `{waiting}`, without the cards that were decided |
+| `POST /v1/notifications/devices/:id/collect` | `{shown?}`, the `entry` ids of the messages that the phone showed | `{waiting}`, without the cards that were decided |
 | `GET /v1/notifications/bots` | | `{bots}`, the 200 that were active last, each with its newest `sessionId` |
 | `GET /v1/notifications/bots/:id` | | One Bot |
 | `GET /v1/notifications/cards/:id` | | `{sessionId}`. `:id` is `<sessionId>.<callId>`, as in `orbit://card/<id>`. |

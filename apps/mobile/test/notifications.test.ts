@@ -11,7 +11,7 @@ const message = (body: string): Message => ({ title: 'Orbit', body, link: 'orbit
 function setup({ allowed = true, token = null as string | null } = {}) {
   const devices = new Map<string, Device>();
   const registered: Registration[] = [];
-  let waiting: { number: number; message: Message }[] = [];
+  let waiting: { entry: string; message: Message }[] = [];
   const shown: string[] = [];
   const watching = { current: false };
   const computer = { answers: true };
@@ -30,9 +30,10 @@ function setup({ allowed = true, token = null as string | null } = {}) {
       if (!devices.delete(id)) throw missing();
     },
     test: async () => 'local',
-    async collect(id, after) {
+    async collect(id, confirmed) {
       if (!devices.has(id)) throw missing();
-      return waiting.filter(({ number }) => number > after);
+      waiting = waiting.filter(({ entry }) => !confirmed.includes(entry));
+      return waiting;
     },
     bots: async () => [],
     bot: async () => Promise.reject(missing()),
@@ -78,30 +79,17 @@ test('sends the push token with every change, and keeps the other settings', asy
 test('shows each waiting message once, also when the timer and the background task run together', async () => {
   const { alerts, shown, setWaiting } = setup();
   await alerts.turnOn(link);
-  setWaiting([{ number: 1, message: message('one') }, { number: 2, message: message('two') }]);
+  setWaiting([{ entry: '1', message: message('one') }, { entry: '2', message: message('two') }]);
   expect(await Promise.all([alerts.collect(), alerts.collect()])).toEqual([2, 0]);
   expect(shown).toEqual(['one', 'two']);
-});
-
-test('starts to count again when the computer lost its list of phones', async () => {
-  const { alerts, devices, shown, setWaiting } = setup();
-  await alerts.turnOn(link);
-  setWaiting([{ number: 9, message: message('before') }]);
-  await alerts.collect();
-  devices.clear();
-  expect(await alerts.collect()).toBe(0);
-  await alerts.refresh(link);
-  setWaiting([{ number: 1, message: message('after') }]);
-  await alerts.collect();
-  expect(shown).toEqual(['before', 'after']);
 });
 
 test('does not show a message again when a later one fails', async () => {
   const { alerts, shown, setWaiting } = setup();
   await alerts.turnOn(link);
-  setWaiting([{ number: 1, message: message('one') }, { number: 2, message: message('broken') }]);
+  setWaiting([{ entry: '1', message: message('one') }, { entry: '2', message: message('broken') }]);
   await expect(alerts.collect()).rejects.toThrow('iOS refused it');
-  setWaiting([{ number: 1, message: message('one') }, { number: 3, message: message('three') }]);
+  setWaiting([{ entry: '1', message: message('one') }, { entry: '3', message: message('three') }]);
   await alerts.collect();
   expect(shown).toEqual(['one', 'three']);
 });

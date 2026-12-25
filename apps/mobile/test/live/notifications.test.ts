@@ -84,7 +84,7 @@ test('an image from the share sheet reaches the chat of the Bot', async () => {
   const files = new Map([['1.json', JSON.stringify({ text: 'What is this?', botId: id, image: '1.jpg' })]]);
   const inbox = { names: () => [...files.keys()], read: async (name: string) => files.get(name) ?? '', image: async () => ({ data, bytes: 3_000 }), remove: (name: string) => void files.delete(name) };
   const api = notificationsApi(client);
-  expect(await emptyInbox({ inbox, client, findBot: (bot) => findChat(api, 'bot', bot), chats: createChats(createUnsent(memoryVault())), selection: null })).toEqual({ sent: id, waiting: null });
+  expect(await emptyInbox({ inbox, client, findBot: (bot) => findChat(api, 'bot', bot), chats: createChats(createUnsent(memoryVault())), isUnsent: () => false, selection: null })).toEqual({ sent: id, waiting: null });
   const asked = (await client.events(id, 0)).find((event) => event.kind === 'turn_started');
   const [, path = ''] = /^Attached file: (\S+) \(image\/jpeg, 3 KB\)$/m.exec(asked?.kind === 'turn_started' ? asked.text : '') ?? [];
   expect(readFileSync(join(home, 'workspace', path)).toString('base64')).toBe(data);

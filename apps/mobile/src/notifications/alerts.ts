@@ -5,7 +5,7 @@ import type { Device, Message, NotificationSettings, NotificationsApi } from './
 
 const SAVED_AS = 'orbit.notifications';
 /** The background task runs without the app's own connection, which the phone cannot read while it is locked. So this entry has a copy. */
-const Saved = z.object({ deviceId: z.string(), url: z.string(), token: z.string(), shown: z.number().int() });
+const Saved = z.object({ deviceId: z.string(), url: z.string(), token: z.string(), shown: z.array(z.string()) });
 type Saved = z.infer<typeof Saved>;
 export type Computer = Pick<Saved, 'url' | 'token'>;
 
@@ -55,8 +55,7 @@ export function createAlerts({ vault, phone, api, newId }: { vault: Vault; phone
     const device = await api(saved).register(saved.deviceId, { webhook, mutedBots, quietHours, showPreview, ...change, apnsToken: await phone.pushToken() });
     const before = await read();
     if (!known && before && before.url !== saved.url) await removeFrom(before).catch(() => {});
-    /* A computer that does not know this phone counts its messages from 1 again. */
-    await save({ ...saved, shown: known ? saved.shown : 0 });
+    await save(saved);
     return device;
   }
 
@@ -70,7 +69,7 @@ export function createAlerts({ vault, phone, api, newId }: { vault: Vault; phone
     turnOn: (computer: Computer) =>
       inTurn(async () => {
         if (!(await phone.allow())) return null;
-        const device = await register({ ...((await read()) ?? { deviceId: newId(), shown: 0 }), ...computer });
+        const device = await register({ ...((await read()) ?? { deviceId: newId(), shown: [] }), ...computer });
         await phone.watch();
         return device;
       }),
@@ -115,9 +114,12 @@ export function createAlerts({ vault, phone, api, newId }: { vault: Vault; phone
             if (isMissing(error)) return [];
             throw error;
           });
-        for (const { number, message } of waiting) {
+        /* The computer has dropped the ones from last time by now. */
+        const shown: string[] = [];
+        for (const { entry, message } of waiting) {
           await phone.show(message);
-          await save({ ...saved, shown: number });
+          shown.push(entry);
+          await save({ ...saved, shown });
         }
         return waiting.length;
       }),
