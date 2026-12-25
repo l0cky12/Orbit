@@ -205,12 +205,15 @@ The Chief of Staff of a new Orbit asks four short questions, one at a time.
 `core/interview.ts` holds the questions. They are scripted, so the interview works before a provider is set up.
 Each answer becomes a fact in the memory of `agentd`, which every later conversation can use.
 The interview keeps only its position, in a document under the key `interview`, so it goes on after a restart and does not ask an answered question again.
-Orbit can close after an answer is saved and before the position is. When the interview goes on, it therefore reads the memory and passes over each question that already has a fact. It never deletes a fact.
-The user can skip one question or the whole interview. An Orbit that already has saved data is never interviewed.
+Orbit can close after an answer is saved and before the position is. When the interview goes on, it therefore reads the memory and passes over each question that already has a fact.
+An answer reads the memory first, too. When the question already has a fact, the interview keeps that fact, says so, and goes on. It never deletes a fact.
+The position never goes back, so an older tab cannot bring back an interview that was skipped in another one.
+The user can skip one question or the whole interview. The first real message to the Chief of Staff, for example from Quick Chat, ends the interview. An Orbit that already has saved data is never interviewed.
 
-`components/onboarding/SetupBars.tsx` shows "No provider set up" above the composer while no provider can answer, with a button that opens the Provider settings.
-An installed CLI counts unless it is signed out. Of the API providers, only the one that `agentd` is set to use counts, because a key for another provider answers no message.
-A new desktop Orbit chooses the first model of a signed-in CLI by itself. It never chooses a provider that is not ready.
+`components/onboarding/SetupBars.tsx` shows "No provider set up" above the composer while no provider can answer, with a button that opens the Provider settings. Quick Chat shows the same notice, and its button opens the main window.
+A signed-in CLI counts. A CLI that does not say whether it is signed in counts only when the next message goes to it. Of the API providers, only the one that `agentd` is set to use counts, because a key for another provider answers no message.
+A new desktop Orbit chooses its first model by itself: the configured model when its provider is ready, or else the first model of a signed-in CLI. It never chooses a provider that is not ready.
+It does so once, and `modelSettled` in the preferences notes that. Start over clears the preferences, so the choice is made again.
 
 ### Interface to shell
 
