@@ -119,11 +119,11 @@
   --bot-red: #f9323f;
   --bot-red-fill: #c9232f;
   --bot-orange: #ff6712;
-  --bot-orange-fill: #cf520b;
+  --bot-orange-fill: #c04c0a;
   --bot-amber: #fa9716;
-  --bot-amber-fill: #b06405;
+  --bot-amber-fill: #aa6105;
   --bot-green: #14c16f;
-  --bot-green-fill: #0d944c;
+  --bot-green-fill: #0a8745;
   --bot-teal: #12b8a6;
   --bot-teal-fill: #0b8478;
   --bot-blue: #1d84ff;
@@ -298,4 +298,16 @@
   --chat-column: 960px;
   --identity-height: 40px;
   --section-gap: 19.5px;
+}
+
+:root[data-density="compact"] {
+  --row-height: 44px;
+  --row-gap: 2px;
+  --row-avatar: 30px;
+  --library-row: 48px;
+  --bubble-pad-y: 4px;
+  --stack-gap: 6px;
+  --turn-gap: 10px;
+  --chat-line: 20px;
+  --option-height: 34px;
 }

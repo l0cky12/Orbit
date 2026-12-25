@@ -1,6 +1,7 @@
 import { flag, list, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
 import { EFFORTS, type ModelChoice } from "../core/providers/types";
+import type { Color } from "../core/types";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -8,7 +9,12 @@ export type Theme = (typeof THEMES)[number];
 /** The three looks of the composer's model selector. One of them stays, so remove this list with the other two. */
 export const SELECTORS = ["a", "b", "c"] as const;
 
-export const ACCENTS = ["Bot color", "Blue", "Green", "Purple"] as const;
+export const ACCENTS = ["Bot color", "Red", "Orange", "Amber", "Green", "Teal", "Blue", "Purple", "Pink"] as const satisfies readonly ("Bot color" | Capitalize<Color>)[];
+export type Accent = (typeof ACCENTS)[number];
+
+export const DENSITIES = ["cozy", "compact"] as const;
+export type Density = (typeof DENSITIES)[number];
+
 export const LANGUAGES = ["Follow system", "English", "Español", "Français", "Deutsch"] as const;
 
 export const SORT = {
@@ -29,7 +35,8 @@ export interface Sort {
 }
 
 export interface Prefs {
-  readonly accent: (typeof ACCENTS)[number];
+  readonly accent: Accent;
+  readonly density: Density;
   readonly language: (typeof LANGUAGES)[number];
   readonly spelling: boolean;
   readonly modifierSend: boolean;
@@ -95,7 +102,7 @@ export const firstView: SavedView = {
   drafts: {},
   hiddenSuggestions: [],
   prefs: {
-    accent: "Bot color", language: "Follow system", spelling: true, modifierSend: false, chatShortcut: true, login: true,
+    accent: "Bot color", density: "cozy", language: "Follow system", spelling: true, modifierSend: false, chatShortcut: true, login: true,
     voiceOnPoint: false, tray: true, notify: true, sound: false, autoUpdate: true, reads: true, writes: false,
   },
 };
@@ -121,6 +128,8 @@ export const savedPart = ({
   theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs,
 }: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs });
 
+const parseDensity: Parse<Density> = (input, path) => (input === undefined ? firstView.prefs.density : oneOf(DENSITIES)(input, path));
+
 export const parseView: Parse<SavedView> = object<SavedView>({
   theme: oneOf(THEMES),
   compact: flag,
@@ -131,7 +140,7 @@ export const parseView: Parse<SavedView> = object<SavedView>({
   drafts: record(text),
   hiddenSuggestions: list(text),
   prefs: object<Prefs>({
-    accent: oneOf(ACCENTS), language: oneOf(LANGUAGES), spelling: flag, modifierSend: flag, chatShortcut: flag, login: flag,
+    accent: oneOf(ACCENTS), density: parseDensity, language: oneOf(LANGUAGES), spelling: flag, modifierSend: flag, chatShortcut: flag, login: flag,
     voiceOnPoint: flag, tray: flag, notify: flag, sound: flag, autoUpdate: flag, reads: flag, writes: flag,
   }, {
     quickLayout: oneOf(QUICK_LAYOUTS),
