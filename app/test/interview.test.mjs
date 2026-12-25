@@ -297,6 +297,18 @@ test("skipping the interview while an answer is saved ends it at once and keeps 
   assert.deepEqual((await launch(disk)).get().items, []);
 });
 
+test("skipping the interview in one tab keeps the answer that another tab is saving", async () => {
+  const disk = computer();
+  const first = await launch(disk, { isNew: true, addMemory: () => new Promise(() => {}) });
+  const second = await launch(disk);
+  void first.answer(ANSWERS[0]);
+  second.skipAll();
+
+  const reopened = await launch(disk);
+  assert.equal(reopened.get().question, null);
+  assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
+});
+
 test("an interview that was skipped while an answer was saved does not return when Orbit closes before the answer lands", async () => {
   const disk = computer();
   const interview = await launch(disk, { isNew: true, addMemory: () => new Promise(() => {}) });

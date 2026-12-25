@@ -162,9 +162,7 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
       if (question !== null && !saving) goTo(question + 1, []);
     },
     skipAll() {
-      const { question, saving } = store.get();
-      if (question === null) return;
-      if (!saving) return goTo(QUESTIONS.length, []);
+      if (!isAsking()) return;
       close();
       const text = lastWords();
       store.set({ items: [...store.get().items, line("bot", text)] });
