@@ -66,15 +66,21 @@ export function onTurnEnded(listener: () => void) {
   return () => void turnListeners.delete(listener);
 }
 
+/** Text that was refused goes above what the user wrote since. */
+export function withTextBack(botId: string, text: string): Pick<View, "drafts"> {
+  const { drafts } = view.get();
+  const draft = drafts[botId];
+  return { drafts: { ...drafts, [botId]: draft ? `${text}\n${draft}` : text } };
+}
+
 export const native = isNative
   ? createNative({
       shell,
       saved: savedCopy,
       onRefused({ botId, text, replyTo }, error) {
-        const { drafts, replyTo: newer } = view.get();
-        const draft = drafts[botId];
+        const { replyTo: newer } = view.get();
         view.set({
-          drafts: { ...drafts, [botId]: draft ? `${text}\n${draft}` : text },
+          ...withTextBack(botId, text),
           ...(replyTo && !newer && currentBot()?.id === botId && { replyTo }),
         });
         toast(troubleOf(error));

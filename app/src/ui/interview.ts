@@ -3,14 +3,23 @@ import { CHIEF_OF_STAFF } from "../core/fresh";
 import { createInterview } from "../core/interview";
 import type { Item } from "../core/types";
 import { useStore } from "../lib/store";
+import { troubleOf } from "../native/bridge";
 import { memoryService } from "./memories";
-import { announce } from "./overlay-state";
-import { onTrouble, uiStorage, useItems } from "./session";
+import { announce, toast } from "./overlay-state";
+import { onTrouble, uiStorage, useItems, view, withTextBack } from "./session";
 
 export const interview = createInterview({
   storage: uiStorage,
   memory: memoryService,
   onSaid: (text) => announce(`${CHIEF_OF_STAFF.name}: ${text}`),
+  onSaving(answer) {
+    const { drafts } = view.get();
+    if (drafts[CHIEF_OF_STAFF.id]?.trim() === answer) view.set({ drafts: { ...drafts, [CHIEF_OF_STAFF.id]: "" } });
+  },
+  onRefused(answer, error) {
+    view.set(withTextBack(CHIEF_OF_STAFF.id, answer));
+    toast(troubleOf(error));
+  },
   onTrouble,
 });
 

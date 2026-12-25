@@ -46,18 +46,10 @@ function send(message: { readonly botId: string; readonly text: string; readonly
   core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
 
-async function answerInterview(botId: string, text: string) {
-  try {
-    if (await interview.answer(text) && view.get().drafts[botId] === text) view.set(patchDrafts(botId, ""));
-  } catch (error) {
-    toast(troubleOf(error));
-  }
-}
-
 export function sendMessage(text: string) {
   const bot = currentBot();
   if (!bot || !text.trim() || !isReady(bot.id)) return;
-  if (isInterviewing(bot.id)) return void answerInterview(bot.id, text);
+  if (isInterviewing(bot.id)) return void interview.answer(text);
   const { replyTo } = view.get();
   send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
   view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
