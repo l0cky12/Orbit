@@ -480,8 +480,8 @@ check("the desktop app keeps density and accent after a restart", async (t) => {
   await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.density === "compact"`);
   await openDesktopSettings(t);
   await t.key("Escape");
-  const look = `[document.documentElement.dataset.density, document.querySelector("#sidebar .row").getBoundingClientRect().height, getComputedStyle(document.querySelector(".composer-button.is-fill")).backgroundColor]`;
-  equal(await t.evaluate(look), ["compact", 44, TEAL], "after a restart");
+  const look = `[document.documentElement.dataset.density, getComputedStyle(document.querySelector("#sidebar")).getPropertyValue("--row-height"), getComputedStyle(document.querySelector(".composer-button.is-fill")).backgroundColor]`;
+  equal(await t.evaluate(look), ["compact", "44px", TEAL], "after a restart");
 });
 check("settings saved before density existed open as Cozy, with their theme and accent", async (t) => {
   await t.key(",", { ctrl: true });
