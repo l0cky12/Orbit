@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answers, emit, focus, openWindow, settled } from "./shell.mjs";
+import { answers, emit, focus, openUsedWindow, settled } from "./shell.mjs";
 import { load } from "./vite.mjs";
 
 const ready = ({ updates }) => updates.onmessage({ kind: "opening", lastSeq: 0 });
 answers.follow = ready;
-openWindow("?quick=palette");
+await openUsedWindow("?quick=palette");
 
 const { core, currentBot, start, view } = await load("/src/ui/session.ts");
 const { savedPart } = await load("/src/ui/state.ts");

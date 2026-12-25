@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answers, focus, openWindow, settled } from "./shell.mjs";
+import { answers, focus, openUsedWindow, settled } from "./shell.mjs";
 import { load } from "./vite.mjs";
 
 const follows = new Map();
 const sent = [];
 answers.follow = ({ botId, updates }) => void follows.set(botId, updates);
 answers.sync_desktop = ({ desktop }) => void sent.push(desktop);
-openWindow("");
+await openUsedWindow("");
 
 const { core, currentBot, start } = await load("/src/ui/session.ts");
 const { selectBot } = await load("/src/ui/actions.ts");

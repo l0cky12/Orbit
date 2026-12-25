@@ -14,3 +14,5 @@ export const params = {
   onboarding: query.has("onboarding"),
   slow: Number.isFinite(ms) && ms > 0 ? ms : 0,
 } as const;
+
+export const showsSample = params.demo || params.frozen;

@@ -43,7 +43,8 @@ test.describe("Orbit smoke", () => {
   test("switches models from the chat bar picker", async ({ page }) => {
     await openApp(page);
     const trigger = page.locator('[data-action="model-picker"]');
-    await expect(trigger).toHaveAttribute("aria-label", "Model: Default model");
+    await expect(trigger).toHaveAttribute("aria-label", /^Model: /);
+    await expect(trigger).not.toHaveAttribute("aria-label", /Sonnet/);
     await trigger.click();
     const picker = page.getByRole("dialog", { name: "Choose a model" });
     await expect(picker).toBeVisible();

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { launch } from '../../tools/visual/browser.mjs';
 import { root, until } from './harness.mjs';
 
-const page = `${pathToFileURL(join(root, 'app/dist/index.html'))}?theme=dark`;
+const page = `${pathToFileURL(join(root, 'app/dist/index.html'))}?theme=dark&demo`;
 
 const finishAnimations = `Promise.allSettled(document.getAnimations()
   .filter((animation) => animation.effect.getComputedTiming().endTime < Infinity)

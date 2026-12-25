@@ -1,3 +1,5 @@
+import { load } from "./vite.mjs";
+
 export const page = { focused: false };
 export const answers = {
   load_documents: () => ({}),
@@ -27,7 +29,7 @@ function store(key, newValue) {
   windowEvents.dispatchEvent(Object.assign(new Event("storage"), { key, newValue }));
 }
 
-export function openWindow(search) {
+function openWindow(search) {
   Object.assign(globalThis, {
     isTauri: true,
     localStorage: { setItem: store, removeItem: (key) => store(key, null) },
@@ -43,4 +45,13 @@ export function openWindow(search) {
     },
   });
   globalThis.window = globalThis;
+}
+
+/** A fresh install has one Bot, so a test that needs more starts from a saved profile with the sample Bots. */
+export async function openUsedWindow(search) {
+  openWindow(search);
+  const { sampleWithRuns } = await load("/src/core/sample.ts");
+  const { firstView } = await load("/src/ui/state.ts");
+  const orbit = JSON.stringify({ version: 1, value: { world: sampleWithRuns(), view: firstView } });
+  answers.load_documents = () => ({ orbit });
 }

@@ -3,6 +3,7 @@ import type { Bot, Item } from "../core/types";
 import { createStore, useStore } from "../lib/store";
 import { focusComposer, selectBot } from "../ui/actions";
 import { menuOpen } from "../ui/overlay-state";
+import { providers } from "../ui/models";
 import { params } from "../ui/params";
 import { core, currentBot, refreshSaved, view } from "../ui/session";
 import { QUICK_LAYOUTS, shell } from "./bridge";
@@ -76,6 +77,8 @@ let lastOpening = Promise.resolve();
 
 /** Two reads of the disk can finish in either order, so each opening waits for the one before it. */
 function onOpened(botId: string | null) {
+  /** The window only hides between uses, and a provider can change in the meantime. */
+  void providers.load();
   const opening = ++openings;
   const isNewest = () => opening === openings;
   const open = async () => {

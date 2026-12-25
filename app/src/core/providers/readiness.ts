@@ -1,0 +1,59 @@
+import { enabledOf, modelsOf, needsSignIn, type Model } from "./catalog";
+import type { CliStatus, Overview, Selection } from "./types";
+
+export type Readiness =
+  | { readonly state: "ready" }
+  | { readonly state: "missing" | "unknown"; readonly reason: string };
+
+const READY: Readiness = { state: "ready" };
+
+function cliReadiness(cli: CliStatus): Readiness {
+  const { name, path, signedIn } = cli;
+  if (!path) return { state: "missing", reason: `${name} is not installed.` };
+  if (signedIn === null) return { state: "unknown", reason: `${name} did not say whether it is signed in.` };
+  return needsSignIn(cli) ? { state: "missing", reason: `${name} is signed out.` } : READY;
+}
+
+/** Whether a message that goes to this provider can be answered, as far as agentd can tell without sending one. */
+export function readinessOf(provider: string, { api, cli }: Overview): Readiness {
+  const tool = cli.find((each) => each.provider === provider);
+  if (tool) return cliReadiness(tool);
+  const entry = api?.find((each) => each.provider === provider);
+  if (!entry) return { state: "unknown", reason: "agentd did not report on this provider." };
+  if (entry.problem) return { state: "missing", reason: entry.problem };
+  if (entry.key && !entry.key.configured) return { state: "unknown", reason: `${entry.key.name} is not set.` };
+  return READY;
+}
+
+const isSilentCli = (provider: string, { cli }: Overview) =>
+  cli.some((each) => each.provider === provider && cliReadiness(each).state === "unknown");
+
+const firstOf = (overview: Overview, disabled?: readonly string[]) =>
+  [...overview.cli, ...(overview.api ?? [])].flatMap((entry) => firstModelOf(entry, overview, disabled) ?? [])[0];
+
+/**
+ * A provider that is ready counts once it lists a model, because an API with a rejected key and a server that is off list none.
+ * The provider that gets the next message counts without a list, and there a CLI that does not say whether it is signed in gets the benefit of the doubt.
+ */
+export function lacksProvider(overview: Overview, choice?: Selection): boolean {
+  const next = choice?.provider ?? overview.configured.provider;
+  return readinessOf(next, overview).state !== "ready" && !isSilentCli(next, overview) && !firstOf(overview);
+}
+
+/** The model that a provider which is ready starts with. The configured one wins, because somebody chose it. */
+export function firstModelOf({ provider }: { readonly provider: string }, overview: Overview, disabled: readonly string[] = []): Model | undefined {
+  if (readinessOf(provider, overview).state !== "ready") return undefined;
+  const models = enabledOf(modelsOf(overview), disabled).filter((model) => model.provider === provider);
+  return models.find(({ isConfigured }) => isConfigured) ?? models[0];
+}
+
+/**
+ * What a new Orbit starts with: the configured model when it can answer, or else the first model of a CLI, or else of an API.
+ * Nothing yet while the configured CLI is silent. A model that is turned off is the last resort.
+ */
+export function startingModel(overview: Overview, disabled?: readonly string[]): Model | undefined {
+  const { provider } = overview.configured;
+  if (readinessOf(provider, overview).state === "ready") return firstModelOf({ provider }, overview);
+  if (isSilentCli(provider, overview)) return undefined;
+  return firstOf(overview, disabled) ?? firstOf(overview);
+}

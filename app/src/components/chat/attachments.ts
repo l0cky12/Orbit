@@ -6,6 +6,7 @@ import { useStore } from "../../lib/store";
 import { isNative, listenForFiles, shell, troubleOf, type DroppedFile } from "../../native/bridge";
 import { isMainWindow } from "../../native/documents";
 import { focusComposer, isReady, sendMessage } from "../../ui/actions";
+import { isInterviewing } from "../../ui/interview";
 import { toast } from "../../ui/overlay-state";
 import { scroller } from "./scrolling";
 
@@ -73,8 +74,12 @@ export function removeFile(botId: string, saved: SavedFile) {
 export function sendWithFiles(botId: string, draft: string) {
   if (adding.has(botId)) return toast("A file is still being added. Send the message again in a moment.");
   if (!isReady(botId)) return;
-  sendMessage(messageWith(draft, pendingFor(botId)));
-  setPending(botId, []);
+  const files = pendingFor(botId);
+  if (isInterviewing(botId)) {
+    if (files.length && !draft.trim()) toast("Type an answer first. The files stay here until the questions are done.");
+    return sendMessage(draft);
+  }
+  sendMessage(messageWith(draft, files), { isUnchanged: () => pendingFor(botId) === files, onSent: () => setPending(botId, []) });
 }
 
 export async function loadImage({ path, type }: SentFile): Promise<string | null> {

@@ -47,6 +47,7 @@ const COMMANDS: &[&str] = &[
     "looking_at",
     "notify",
     "open_main",
+    "open_provider_settings",
     "preview_library_file",
     "provider_overview",
     "reconnect_connector",

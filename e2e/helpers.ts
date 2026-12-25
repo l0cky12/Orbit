@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 
 export const SAMPLE_BOT = "Marlow";
 
-export async function openApp(page: Page, path = "/") {
+export async function openApp(page: Page, path = "/?demo") {
   await page.goto(path);
   await expect(page.locator("#composer-input")).toBeVisible();
   await expect(page.locator("#sidebar")).toBeVisible();

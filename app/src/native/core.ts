@@ -1,4 +1,5 @@
 import { OFFLINE_NOTE } from "../core/activity";
+import { appsOff, freshWorld } from "../core/fresh";
 import { createMock, freshBot, withNewBot, type Mock, type SavedCopy } from "../core/mock";
 import { isActive } from "../core/routines";
 import { sample } from "../core/sample";
@@ -62,14 +63,13 @@ const RUN_NEWS: { readonly [outcome in AgentRun["outcome"]]?: News["kind"] } = {
 };
 
 export function roster(): SavedWorld {
-  const { bots, apps } = sample();
   return {
-    bots: bots.map(({ unread: _unread, resting: _resting, shared: _shared, ...bot }) => ({
+    bots: sample().bots.map(({ unread: _unread, resting: _resting, shared: _shared, ...bot }) => ({
       ...bot, preview: "", routines: [], tasks: [], computer: { state: "asleep" },
     })),
     conversations: {},
     library: {},
-    apps: apps.map((app) => ({ ...app, on: false })),
+    apps: appsOff(),
   };
 }
 
@@ -270,7 +270,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         links.clear();
         deleted.clear();
         listing = listing && withRoutines(listing, ({ botId }) => botId === null);
-        mock.replace({ ...roster(), runs: [] });
+        mock.replace({ ...freshWorld(), runs: [] });
         followAll();
         showListing();
         if (listingFollower) followRoutines();

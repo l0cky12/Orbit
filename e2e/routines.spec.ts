@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { openApp } from "./helpers";
 
 async function openRoutines(page: Page, bot: string) {
-  await openApp(page, `/?bot=${bot}`);
+  await openApp(page, `/?demo&bot=${bot}`);
   await page.locator('[data-action="open-routines"]').click();
   const dialog = page.getByRole("dialog", { name: "Routines" });
   await expect(dialog).toBeVisible();
@@ -48,7 +48,9 @@ test.describe("Orbit routines", () => {
 
     const runs = dialog.locator("[data-run]");
     await expect(runs).toHaveCount(1);
-    await expect(dialog.getByRole("button", { name: "Run now" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Run now" }).click();
+    await expect(dialog.locator('.routine-notice[data-notice="busy"]')).toContainText("The last run is still going");
+    await expect(runs).toHaveCount(1);
     await expect(runs.first().locator('[data-action="toggle-run"] [role="status"]')).toHaveText("Waiting for your approval");
     await expect(runs.first().locator(".run-items")).toContainText('Save the notes from "Morning brief"?');
   });
@@ -67,7 +69,7 @@ test.describe("Orbit routines", () => {
   });
 
   test("offers only Add for a Bot without routines", async ({ page }) => {
-    await openApp(page, "/?bot=marlow");
+    await openApp(page, "/?demo&bot=marlow");
     await expect(page.locator('[data-action="add-routine"]')).toBeVisible();
     await expect(page.locator('[data-action="open-routines"]')).toHaveCount(0);
     await expect(page.locator(".routine[data-routine]")).toHaveCount(0);

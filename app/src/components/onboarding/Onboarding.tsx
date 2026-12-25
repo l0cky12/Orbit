@@ -1,9 +1,13 @@
 import { useEffect } from "react";
+import { OFFLINE_NOTE } from "../../core/activity";
+import { CHIEF_OF_STAFF } from "../../core/fresh";
 import { isDemo, isNative } from "../../native/bridge";
+import { useIsReachable } from "../../native/desktop";
 import { focusComposer } from "../../ui/actions";
 import { closeDialog, openDialog, overlays } from "../../ui/overlay-state";
-import { params } from "../../ui/params";
-import { hadSavedData, uiStorage } from "../../ui/session";
+import { interview, useQuestion } from "../../ui/interview";
+import { params, showsSample } from "../../ui/params";
+import { hadSavedData, hasChief, uiStorage, useItems } from "../../ui/session";
 import { createFirstRun } from "./first-run";
 import "./onboarding.css";
 import { Wizard } from "./Wizard";
@@ -34,13 +38,30 @@ export function openOnboarding() {
   });
 }
 
-/** The browser preview is a demo already, so only the desktop app opens the wizard by itself. */
-export function Onboarding() {
+/** Quick Chat can write to the Chief of Staff during the interview. From then on, typed text is meant for that conversation. */
+function useInterviewEnd() {
+  const hasMessages = useItems(CHIEF_OF_STAFF.id).some(({ id }) => id !== OFFLINE_NOTE);
+  const isAsking = useQuestion(CHIEF_OF_STAFF.id) !== null;
   useEffect(() => {
-    if (!params.onboarding && !(isNative && firstRun.begin())) return;
+    if (hasMessages) interview.end();
+  }, [hasMessages, isAsking]);
+}
+
+/** Only the desktop app opens the wizard by itself, because the browser preview has nothing to set up. */
+export function Onboarding() {
+  const reachable = useIsReachable();
+  useInterviewEnd();
+  useEffect(() => {
+    const isFirstRun = isNative && firstRun.begin();
+    const isNew = isNative ? isFirstRun : !hadSavedData;
+    if (isNew && !showsSample && hasChief()) interview.start();
+    if (!params.onboarding && !isFirstRun) return;
     const timer = setTimeout(openOnboarding);
     return () => clearTimeout(timer);
   }, []);
+  useEffect(() => {
+    if (reachable && !showsSample && hasChief()) void interview.resume();
+  }, [reachable]);
   if (!isDemo) return null;
   return (
     <div className="demo-bar" role="note">

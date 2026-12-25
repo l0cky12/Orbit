@@ -11,7 +11,7 @@ import { keyBrands, KeyForm } from "../dialogs/provider-keys";
 import { Chip, ProviderRow, type Tone } from "../dialogs/provider-row";
 import { useLiveProviders } from "../dialogs/providers";
 import { PickerTrigger } from "../models/PickerTrigger";
-import { firstModelOf, readinessOf, type Readiness } from "./readiness";
+import { firstModelOf, readinessOf, type Readiness } from "../../core/providers/readiness";
 
 const SANDBOX_TEST = "bwrap --ro-bind / / --unshare-all true && echo Sandbox ready";
 

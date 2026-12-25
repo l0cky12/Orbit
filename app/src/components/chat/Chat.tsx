@@ -2,10 +2,12 @@ import type { MouseEvent } from "react";
 import type { Bot, Item } from "../../core/types";
 import { firstLine } from "../../core/text";
 import { copyText } from "../../ui/actions";
-import { useItems, useStatus, useView, useWorld, view } from "../../ui/session";
+import { useChatItems } from "../../ui/interview";
+import { useStatus, useView, useWorld, view } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { Icon } from "../Icon";
 import { Loading } from "../Loading";
+import { SetupBars, useSetup } from "../onboarding/SetupBars";
 import { Composer, type ComposerMode } from "./Composer";
 import { Find } from "./Find";
 import { Head } from "./Head";
@@ -41,14 +43,15 @@ export function Transcript({ bot, items }: { bot: Bot; items: readonly Item[] })
 
 export function Chat({ bot }: { bot: Bot }) {
   const fill = useFill(bot);
-  const items = useItems(bot.id);
+  const items = useChatItems(bot.id);
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
   const status = useStatus(bot.id);
   const mode = useView((v): ComposerMode => (v.voiceChat ? "voice" : v.recording ? "dictate" : "idle"));
   const replyId = useView((v) => v.replyTo);
   const target = items.find(({ id }) => id === replyId);
+  const setup = useSetup(bot);
 
-  useScrolling({ botId: bot.id, items, ready, status, dockKey: `${mode} ${target?.id}` });
+  useScrolling({ botId: bot.id, items, ready, status, dockKey: `${mode} ${target?.id} ${setup.noProvider} ${setup.question !== null}` });
   const matches = useMatches(items);
   useReading();
 
@@ -59,6 +62,7 @@ export function Chat({ bot }: { bot: Bot }) {
       <Transcript bot={bot} items={items} />
       <div className="dock" id="dock">
         <StatusLine bot={bot} />
+        <SetupBars {...setup} />
         <div className="reply-bar" id="reply-bar" hidden={!target}>
           {target && (
             <>

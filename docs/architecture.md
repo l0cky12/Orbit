@@ -72,7 +72,7 @@ In a browser the Bots are simulated, and the app makes no network requests unles
 
 | Folder in `app/src/` | Contents |
 | --- | --- |
-| `core/` | The Bots and everything they own: types, sample data, reply scripts, and the simulated core |
+| `core/` | The Bots and everything they own: types, the first Bot, sample data, reply scripts, the interview, and the simulated core |
 | `native/` | The connection to the desktop app, and the Quick Chat window |
 | `ui/` | Interface state, user actions, shortcuts, and menu and dialog state |
 | `components/` | The React components |
@@ -94,8 +94,8 @@ React then leaves every other component alone, which keeps the avatars moving wh
 
 ### Saved data
 
-In a browser, the app keeps one document in the local storage, under the key `orbit`.
-The document has two parts.
+In a browser, the app keeps the `orbit` document in the local storage, next to one for the interview and one for the memory.
+The `orbit` document has two parts.
 
 | Part | Contents |
 | --- | --- |
@@ -103,7 +103,11 @@ The document has two parts.
 | `view` | Theme, panes, selected Bot, drafts, and settings |
 
 Opening Orbit saves nothing until something changes, even when the address names a Bot that is gone.
-The document has no `world` until something in that part changes, and the app then opens the sample data.
+The document has no `world` until something in that part changes.
+
+A new Orbit has no document, and it opens with one Bot, the Chief of Staff in `core/fresh.ts`.
+With `?demo` or `?freeze` in the address it opens the sample data instead, and the offline demo of the desktop app does the same.
+A document from an older Orbit opens with the Bots that it holds. If it has no `world`, the app opens the Bots which that Orbit showed.
 
 `ui/session.ts` collects the changes of one action and writes the whole document once.
 A reload never finds half of what the user did, such as an empty message field without the message that was sent from it.
@@ -114,7 +118,7 @@ The next change tries again and saves everything that is new since then.
 
 The document has a version number.
 `core/saved.ts` and `ui/state.ts` check every field when the document is read.
-If the document cannot be read, the app copies it to `orbit.unreadable`, opens the sample data, and shows a notice.
+If the document cannot be read, the app copies it to `orbit.unreadable`, starts over, and shows a notice.
 If that key is taken, the app adds a number, such as `orbit.unreadable-2`, so an earlier copy is never replaced.
 If there is no room for the copy, the app leaves the document in place and saves nothing over it.
 
@@ -195,11 +199,32 @@ agentd (src/)
 The interface never talks to `agentd`, the file system, or the desktop directly.
 The shell holds the token of `agentd`, and the page cannot read it.
 
+### First run
+
+The Chief of Staff of a new Orbit asks four short questions, one at a time.
+`core/interview.ts` holds the questions. They are scripted, so the interview works before a provider is set up.
+Each answer becomes a fact in the memory of `agentd`, which every later conversation can use.
+The interview keeps its position in a document under the key `interview`, so it goes on after a restart and does not ask an answered question again.
+The document also holds an answer while that answer is on its way to the memory. The answer waits until the document is on the disk, because a memory that is ahead of the document would make the next start ask again. When Orbit closes before the answer is confirmed, the interview sends the same answer again, and `agentd` keeps one copy of it. An answer that the disk, the browser storage or the memory refuses goes back to the composer.
+Before it saves an answer, the interview reads the document again. When another tab went further or skipped the interview, it follows that tab, saves nothing, and leaves the text in the composer.
+When another tab is still saving an answer to the same question, that answer settles the question, even if the user skips it here.
+The user can skip one question or the whole interview. The first real message to the Chief of Staff, for example from Quick Chat, ends the interview. An answer that is on its way when the interview ends or is skipped is still saved, and the next launch asks nothing more. An Orbit that already has saved data is never interviewed.
+
+`components/onboarding/SetupBars.tsx` shows "No provider set up" above the composer while no provider can answer, with a button that opens the Provider settings. Quick Chat shows the same notice, and its button opens the Provider settings in the main window.
+A signed-in CLI that lists a model counts. A CLI that does not say whether it is signed in counts only when the next message goes to it. An API provider with a key, or a local server that needs none, counts when it lists a model or gets the next message. A rejected key and a server that is off list no model.
+A new Orbit picks its model by itself: the configured model when its provider is ready, or else the first model of a signed-in CLI, or else the first model of an API provider. It never picks a provider that is not ready, and it picks a model that is turned off only when no other one is left.
+A Bot's own model comes before the one that Orbit picks. A model that the user picks in the chat bar comes before both.
+`picksModel` in the preferences marks such an Orbit. The pick itself is not saved. `ui/models.ts` works it out from the latest look at the providers, so the picker, the notice and every message agree in each window.
+A message that has no ready provider makes Orbit look at the providers once more before it sends. When there is still none, Orbit sends nothing, says so, and keeps the text in the composer. Point & Chat follows the same rule. When that look fails, Orbit cannot tell, so it sends the message. A user who picks a model by hand can always send.
+Only the last message for a Bot is sent, whether it waited or not.
+Quick Chat looks at the providers each time it opens. The main window looks each time it gets the focus.
+The mark goes away when the user picks a model, and Start over sets it again. An Orbit from before this version has no mark and keeps the model it had.
+
 ### Interface to shell
 
 `app/src/native/` is the only part of the interface that calls Tauri.
 `native/core.ts` implements the `Core` interface that the components already used.
-In a browser, `core/mock.ts` still answers with simulated replies, and `core/skills/sample.ts` keeps the skills in memory until a reload.
+In a browser, `core/mock.ts` still answers with simulated replies, `core/providers/sample.ts` simulates the sign-in to a provider, and `core/skills/sample.ts` keeps the skills in memory until a reload.
 `app/src/ui/build.ts` lists where the shared components differ between the two, such as voice chat, allow rules, and wording.
 
 Tauri's documentation says that events do not suit large or fast streams, and that channels are ordered and built for streaming.

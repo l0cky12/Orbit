@@ -1,12 +1,15 @@
 import { useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { choose, type Model } from "../core/providers/catalog";
-import { createSampleProviders } from "../core/providers/sample";
+import { lacksProvider, startingModel } from "../core/providers/readiness";
+import { createSampleProviders, sampleOverview, signedOutOverview } from "../core/providers/sample";
 import { createProviders } from "../core/providers/store";
-import type { Effort } from "../core/providers/types";
+import type { Effort, ModelChoice, Overview, Selection } from "../core/providers/types";
+import { showsSample } from "./params";
 import { useView, view } from "./session";
+import type { Prefs } from "./state";
 
-export const sampleProviders = createSampleProviders();
+export const sampleProviders = createSampleProviders(showsSample ? sampleOverview : signedOutOverview);
 export const providers = createProviders(isNative ? shell : sampleProviders, troubleOf);
 
 export const useProviders = () => useStore(providers, (state) => state);
@@ -14,10 +17,33 @@ export const useProviders = () => useStore(providers, (state) => state);
 const NONE: readonly string[] = [];
 export const useFavorites = () => useView((v) => v.prefs.favorites ?? NONE);
 export const useDisabledModels = () => useView((v) => v.prefs.disabledModels ?? NONE);
-export const useChoice = () => useView((v) => v.prefs.model);
+
+/** The one answer to which model comes next, for the picker, the notice and every message. */
+function choiceOf({ picksModel, model, disabledModels }: Prefs, overview: Overview | null): ModelChoice | undefined {
+  const first = picksModel && overview ? startingModel(overview, disabledModels) : undefined;
+  return first ? choose(first, null) ?? undefined : model;
+}
+
+export const useChoice = () => choiceOf(useView((v) => v.prefs), useProviders().overview);
+/** A Bot's own model comes before the one that Orbit picks, but not before the one that the user picked. */
+export const currentChoice = (own?: Selection) =>
+  own && view.get().prefs.picksModel ? undefined : choiceOf(view.get().prefs, providers.get().overview);
+
+/** Whether Orbit has to look at the providers, perhaps again, before it can pick a model that answers. */
+export function needsProviders(own?: Selection): boolean {
+  const { overview } = providers.get();
+  return view.get().prefs.picksModel === true && (!overview || lacksProvider(overview, own));
+}
+
+export const NO_PROVIDER = "Not sent. Set up a provider in Provider settings first.";
+/** Whether the last look at the providers worked and found none that answers. agentd would then try its default, which nobody set up. */
+export function hasNoProvider(own?: Selection): boolean {
+  const { overview, trouble } = providers.get();
+  return overview !== null && trouble === null && needsProviders(own);
+}
 
 export function chooseModel(model: Model, wanted: Effort | null) {
-  const { model: _before, ...prefs } = view.get().prefs;
+  const { model: _before, picksModel: _until, ...prefs } = view.get().prefs;
   const choice = choose(model, wanted);
   view.set({ prefs: { ...prefs, ...(choice && { model: choice }) } });
 }

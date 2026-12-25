@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 const { createFirstRun } = await load("/src/components/onboarding/first-run.ts");
-const { firstModelOf, readinessOf } = await load("/src/components/onboarding/readiness.ts");
-const { sampleOverview } = await load("/src/core/providers/sample.ts");
+const { firstModelOf, lacksProvider, readinessOf, startingModel } = await load("/src/core/providers/readiness.ts");
+const { sampleOverview, signedOutOverview } = await load("/src/core/providers/sample.ts");
 
 const memory = () => {
   const texts = new Map();
@@ -15,7 +15,10 @@ const launch = (storage, hasSavedData = false) => createFirstRun({ storage: () =
 const [claude, codex] = sampleOverview.cli;
 const key = { name: "OPENAI_API_KEY", configured: true, source: "secrets.json", shadowedBy: null };
 const overviewOf = (change) => ({ ...sampleOverview, configured: { provider: "openai", model: "gpt-sample", effort: null }, ...change });
-const withApi = (entry) => overviewOf({ api: [{ provider: "openai", key, problem: null, ...entry }] });
+const apiOf = (provider, change = {}) => ({ provider, key, problem: null, models: [], modelsProblem: null, ...change });
+const withApi = (entry) => overviewOf({ api: [apiOf("openai", entry)] });
+const listed = [{ id: "some-model", name: "Some model", efforts: [], defaultEffort: null }];
+const noKey = { key: { ...key, configured: false }, problem: "openai has no API key" };
 
 test("the wizard shows on the first launch and not after it was completed", () => {
   const storage = memory();
@@ -73,4 +76,73 @@ test("a signed-in CLI starts with the configured model, or else with its first o
   assert.equal(firstModelOf(codex, sampleOverview), undefined);
   const silent = { ...claude, models: [] };
   assert.equal(firstModelOf(silent, overviewOf({ cli: [silent] })), undefined);
+});
+
+test("no provider is set up until a CLI is signed in or an API provider has its key", () => {
+  const signedOut = sampleOverview.cli.map((cli) => ({ ...cli, signedIn: false }));
+  const none = { cli: signedOut, api: undefined };
+  assert.equal(lacksProvider(overviewOf(none)), true);
+  assert.equal(lacksProvider(overviewOf({ ...none, cli: signedOut.map((cli) => ({ ...cli, path: null, signedIn: null })) })), true);
+  assert.equal(lacksProvider({ ...withApi({ problem: "openai has no API key" }), cli: signedOut }), true);
+  assert.equal(lacksProvider({ ...withApi({}), cli: signedOut }), false);
+  assert.equal(lacksProvider(overviewOf({ ...none, cli: [{ ...claude, signedIn: true }] })), false);
+});
+
+test("a signed-in CLI without a model leaves the notice, unless agentd is set to use it", () => {
+  const empty = { cli: [{ ...claude, signedIn: true, models: [] }], api: undefined };
+  assert.equal(lacksProvider(overviewOf(empty)), true);
+  assert.equal(startingModel(overviewOf(empty)), undefined);
+  assert.equal(lacksProvider(overviewOf({ ...empty, configured: { provider: "claude-cli", model: "opus", effort: null } })), false);
+});
+
+test("a key for a provider that agentd is not set to use counts once that provider lists a model", () => {
+  const withGemini = (change) => overviewOf({ cli: [], api: [apiOf("openai", noKey), apiOf("gemini", change)] });
+  assert.equal(lacksProvider(withGemini({ models: listed })), false);
+  assert.equal(lacksProvider(withGemini({ modelsProblem: "Gemini did not accept the API key." })), true);
+  assert.equal(lacksProvider(withGemini({ models: listed, key: noKey.key })), true);
+});
+
+test("a server that needs no key counts when it lists a model or gets the next message", () => {
+  const stock = overviewOf({ cli: [], api: [apiOf("ollama", { key: null })] });
+  assert.equal(lacksProvider(stock), true);
+  assert.equal(lacksProvider({ ...stock, api: [apiOf("ollama", { key: null, models: listed })] }), false);
+  assert.equal(lacksProvider({ ...stock, configured: { provider: "ollama", model: "llama", effort: null } }), false);
+  assert.equal(lacksProvider(stock, { provider: "ollama", model: "llama" }), false);
+});
+
+test("a CLI that does not say whether it is signed in counts only when chat uses it", () => {
+  const silent = { cli: [{ ...claude, signedIn: null }], api: undefined };
+  const configured = overviewOf({ ...silent, configured: { provider: "claude-cli", model: "opus", effort: null } });
+  assert.equal(lacksProvider(configured), false);
+  assert.equal(lacksProvider(overviewOf(silent)), true);
+  assert.equal(lacksProvider(overviewOf(silent), { provider: "claude-cli", model: "opus" }), false);
+});
+
+test("a new Orbit starts with the configured model when it can answer, or else with a signed-in CLI, or else with an API", () => {
+  const signedIn = { ...claude, signedIn: true };
+  const startsWith = (overview) => startingModel(overview)?.provider;
+  assert.equal(startsWith({ ...withApi({}), cli: [signedIn] }), "openai");
+  assert.equal(startsWith({ ...withApi({ problem: "openai has no API key" }), cli: [signedIn] }), "claude-cli");
+  assert.equal(startsWith({ ...withApi({ problem: "openai has no API key" }), cli: [{ ...claude, signedIn: false }] }), undefined);
+  const withGemini = overviewOf({ api: [apiOf("openai", noKey), apiOf("gemini", { models: listed })] });
+  assert.equal(startsWith({ ...withGemini, cli: [signedIn] }), "claude-cli");
+  assert.equal(startsWith({ ...withGemini, cli: [] }), "gemini");
+});
+
+test("a new Orbit starts with a model that is turned off only when no other one answers", () => {
+  const overview = overviewOf({ cli: [{ ...claude, signedIn: true }], api: [apiOf("openai", noKey)] });
+  const [first, second] = claude.models;
+  assert.equal(startingModel(overview, [`claude-cli:${first.id}`]).name, second.name);
+  assert.equal(startingModel(overview, claude.models.map(({ id }) => `claude-cli:${id}`)).name, first.name);
+});
+
+test("the browser preview outside the demo has no provider", () => {
+  assert.equal(lacksProvider(signedOutOverview), true);
+  assert.equal(startingModel(signedOutOverview), undefined);
+});
+
+test("a new Orbit does not pass over a configured CLI that is silent about its sign-in", () => {
+  const cli = [{ ...claude, signedIn: null }, { ...codex, path: "/usr/bin/codex", signedIn: true, models: claude.models }];
+  const overview = overviewOf({ cli, api: undefined, configured: { provider: "claude-cli", model: "opus", effort: null } });
+  assert.equal(startingModel(overview), undefined);
 });
