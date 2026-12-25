@@ -84,9 +84,10 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
 
   /** An interview that ended in any tab asks nothing more in this one. */
   function goTo(position: number, lines: readonly Item[]) {
-    const settled = advanceTo(position);
+    known();
     if (ended) close();
-    const next = ended ? undefined : QUESTIONS[settled];
+    const settled = ended ? QUESTIONS.length : advanceTo(position);
+    const next = QUESTIONS[settled];
     const text = next?.ask ?? lastWords();
     store.set({ question: next ? settled : null, items: [...store.get().items, ...lines, line("bot", text)], saving: false });
     onSaid(text);
@@ -130,10 +131,24 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
       return;
     }
     remembers = true;
-    if (isAsking()) return goTo(question + 1, []);
     advanceTo(question + 1);
+    if (isAsking()) return goTo(question + 1, []);
     store.set({ saving: false });
     close();
+  }
+
+  /**
+   * Another tab can have moved on or ended the interview. Then this answer belongs to no open question and stays in the composer.
+   * An answer that is already on its way settles the question, whatever the user does here.
+   */
+  async function settle(answer?: string) {
+    const { question, saving } = store.get();
+    if (question === null || saving) return;
+    const noted = known();
+    if (ended || (noted && noted.settled > question)) return goTo(question, []);
+    const settling = (noted?.settled === question ? noted.pending : undefined) ?? answer;
+    if (settling === undefined) goTo(question + 1, []);
+    else await save(question, settling);
   }
 
   return {
@@ -150,18 +165,12 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
       if (!ended) goTo(settled, [line("bot", settled > 0 || pending !== undefined ? RETURNING : GREETING)]);
       if (pending !== undefined) await save(settled, pending);
     },
-    /** Another tab can have moved on, or be saving its own answer. Then this text stays in the composer, because it belongs to no open question. */
     async answer(text: string) {
-      const { question, saving } = store.get();
       const answer = text.trim();
-      if (question === null || saving || !answer) return;
-      const noted = known();
-      if (noted && noted.settled > question) goTo(noted.settled, []);
-      else await save(question, (noted?.settled === question && noted.pending) || answer);
+      if (answer) await settle(answer);
     },
     skipQuestion() {
-      const { question, saving } = store.get();
-      if (question !== null && !saving) goTo(question + 1, []);
+      void settle();
     },
     skipAll() {
       if (!isAsking()) return;

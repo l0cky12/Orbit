@@ -334,6 +334,32 @@ test("an interview that ended in one tab asks nothing more in another", async ()
   }
 });
 
+test("an answer on its way outlives whatever another tab does, and never holds that tab up once the interview ended", async () => {
+  const steps = {
+    "skips the question": (other) => other.skipQuestion(),
+    "starts over": (other) => other.clear(),
+    "sends a message": (other) => other.answer("What is on today?"),
+    "skips the interview": (other) => other.skipAll(),
+  };
+  for (const ended of [true, false]) {
+    for (const [name, step] of Object.entries(steps)) {
+      const disk = computer();
+      const never = { addMemory: () => new Promise(() => {}) };
+      const taken = [];
+      const other = await launch(disk, { isNew: true, ...never, onSaving: (answer) => taken.push(answer) });
+      const saving = await launch(disk, never);
+      void saving.answer(ANSWERS[0]);
+      if (ended) saving.skipAll();
+      void step(other);
+      const about = `${name}, ended: ${ended}`;
+      if (ended) assert.deepEqual([other.get().question, other.get().saving, taken], [null, false, []], about);
+
+      await launch(disk);
+      assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]], about);
+    }
+  }
+});
+
 test("an interview that was skipped while an answer was saved does not return when Orbit closes before the answer lands", async () => {
   const disk = computer();
   const interview = await launch(disk, { isNew: true, addMemory: () => new Promise(() => {}) });
