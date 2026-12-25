@@ -279,6 +279,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/providers/:provider/install` | | The installation, or `null` if none has started |
 | `POST /v1/providers/:provider/install` | | 202 and the installation |
 | `POST /v1/providers/:provider/install/cancel` | | The installation |
+| `GET /v1/speech-providers` | | `{providers}`. Each entry has `id`, `name`, `model`, and `key`, which says where the key comes from and never contains it. |
+| `PUT /v1/speech-providers/:provider/key` | `{value}` | The entry of the provider. OpenAI and xAI share the key with their chat models. |
+| `DELETE /v1/speech-providers/:provider/key` | | The entry of the provider |
+| `POST /v1/transcriptions` | `{provider, sound}`. `sound` is a WAV file in Base64. | `{text}`, which is empty when the provider heard no words. The status is 502, with the reason, when the provider refuses, cannot be reached, or sends an answer without a text field. |
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |

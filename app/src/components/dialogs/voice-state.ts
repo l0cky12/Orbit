@@ -1,65 +1,44 @@
 import { useCallback, useEffect, useState } from "react";
-import { firstVoice, type LocalEngine, type VoiceConfig } from "../../core/voice/config";
-import type { Hardware } from "../../core/voice/recommend";
+import type { SpeechEngine } from "../../core/voice/config";
 import { shell, troubleOf, type VoiceStatus } from "../../native/bridge";
-import { view } from "../../ui/session";
-import { setPref } from "./setting-rows";
 
 const TYPING_PAUSE_MS = 250;
 
-export const changeVoice = (next: Partial<VoiceConfig>) => setPref("voice", { ...(view.get().prefs.voice ?? firstVoice), ...next });
+type Answer<T> = { readonly value: T } | { readonly trouble: string };
 
-interface Answer {
-  readonly model: string;
-  readonly engine: string;
-  readonly status: VoiceStatus | null;
-  readonly trouble: string | null;
-}
-
-/** The last steps of the same model stay while it is checked again, so the field being typed in does not move. */
-export function useVoiceStatus(model: string, engine: LocalEngine) {
-  const [answer, setAnswer] = useState<Answer | null>(null);
-  const [installed, setInstalled] = useState<readonly string[]>([]);
+/** Reads again when the window gets the focus back. Null until the first answer. */
+export function useAnswer<T>(ask: () => Promise<T>) {
+  const [answer, setAnswer] = useState<Answer<T> | null>(null);
   const [round, setRound] = useState(0);
-  const checkAgain = useCallback(() => setRound((last) => last + 1), []);
-  const key = JSON.stringify(engine);
+  const askAgain = useCallback(() => setRound((last) => last + 1), []);
   useEffect(() => {
     let current = true;
-    const wait = setTimeout(async () => {
-      try {
-        const status = await shell.voiceStatus(JSON.parse(key) as LocalEngine);
-        if (!current) return;
-        setAnswer({ model, engine: key, status, trouble: null });
-        setInstalled(status.installed);
-      } catch (error) {
-        if (current) setAnswer({ model, engine: key, status: null, trouble: troubleOf(error) });
-      }
-    }, TYPING_PAUSE_MS);
+    const settle = (next: Answer<T>) => current && setAnswer(next);
+    ask().then((value) => settle({ value }), (error: unknown) => settle({ trouble: troubleOf(error) }));
     return () => {
       current = false;
-      clearTimeout(wait);
     };
-  }, [model, key, round]);
+  }, [ask, round]);
   useEffect(() => {
-    window.addEventListener("focus", checkAgain);
-    return () => window.removeEventListener("focus", checkAgain);
-  }, [checkAgain]);
-  const last = answer?.model === model ? answer : null;
-  const isChecking = last?.engine !== key;
-  return { status: last?.status ?? null, trouble: isChecking ? null : last.trouble, isChecking, installed, checkAgain };
+    window.addEventListener("focus", askAgain);
+    return () => window.removeEventListener("focus", askAgain);
+  }, [askAgain]);
+  return { value: answer && "value" in answer ? answer.value : null, trouble: answer && "trouble" in answer ? answer.trouble : null, askAgain };
 }
 
-export type Computer = { readonly hardware: Hardware } | { readonly trouble: string };
-
-export function useHardware() {
-  const [computer, setComputer] = useState<Computer | null>(null);
+/** The status with the engine it belongs to, because an answer can arrive after another choice. */
+export function useVoiceStatus(engine: SpeechEngine) {
+  const key = JSON.stringify(engine);
+  const ask = useCallback(async () => {
+    const status: VoiceStatus = await shell.voiceStatus(JSON.parse(key) as SpeechEngine);
+    return { key, status };
+  }, [key]);
+  const [settled, setSettled] = useState(() => ask);
   useEffect(() => {
-    let current = true;
-    const settle = (next: Computer) => current && setComputer(next);
-    shell.detectHardware().then((hardware) => settle({ hardware }), (error: unknown) => settle({ trouble: troubleOf(error) }));
-    return () => {
-      current = false;
-    };
-  }, []);
-  return computer;
+    const wait = setTimeout(() => setSettled(() => ask), TYPING_PAUSE_MS);
+    return () => clearTimeout(wait);
+  }, [ask]);
+  const { value, trouble, askAgain } = useAnswer(settled);
+  const isChecking = settled !== ask || (!trouble && value?.key !== key);
+  return { status: value?.status ?? null, trouble: isChecking ? null : trouble, isChecking, askAgain };
 }

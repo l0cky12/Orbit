@@ -31,13 +31,14 @@ import { Secrets } from './secrets.js';
 import { fold } from './session.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
+import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
 import { Workspace } from './workspace.js';
 
 const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
 
-type Override = { provider?: Provider; presets?: Preset[]; cliFolders?: string[]; google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> } };
+type Override = { provider?: Provider; presets?: Preset[]; cliFolders?: string[]; speechFetch?: typeof fetch; google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> } };
 
 export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
   const config = loadConfig(home);
@@ -59,11 +60,12 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const token = loadOrCreateToken(config.home);
   const stored = loadSecrets(config.home);
   const configs = providerConfigs(config);
-  const keyNames = [...configs.map(savedKeyName), CLIENT_ID_NAME, CLIENT_SECRET_NAME];
+  const keyOwners = [...configs, ...SPEECH_KEY_OWNERS];
+  const keyNames = [...keyOwners.map(savedKeyName), CLIENT_ID_NAME, CLIENT_SECRET_NAME];
   const googleClient = findClient(stored);
   const injectable = Object.fromEntries(Object.entries(stored).filter(([name]) => !keyNames.includes(name)));
   const secrets = new Secrets(injectable, { DAEMON_TOKEN: token, ...(googleClient && { [CLIENT_SECRET_NAME]: googleClient.secret }) });
-  const keys = new ApiKeys(config.home, stored, secrets, configs);
+  const keys = new ApiKeys(config.home, stored, secrets, keyOwners);
   const logger = createLogger(secrets.redactDeep);
   const orphans = killOwned(config.home);
   if (orphans > 0) logger.info('killed processes left by an earlier run', { count: orphans });
@@ -125,7 +127,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const routines = new Routines({ db, engine, secrets, logger });
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
-  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), byoBoxes, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);

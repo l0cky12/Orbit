@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { loadSecrets, saveSecrets, type ProviderConfig } from './config.js';
+import { loadSecrets, saveSecrets } from './config.js';
 import type { ApiKey } from './provider.js';
 import { MIN_SECRET_LENGTH, type Secrets } from './secrets.js';
 
@@ -16,12 +16,14 @@ export const ApiKeyValue = z
 
 export const noKey = (provider: string, name: string) => `${provider} has no API key: set ${name} in the daemon environment or in secrets.json`;
 
-export function savedKeyName(config: ProviderConfig): string | undefined {
+export type KeyOwner = { kind: string; apiKeyName?: string | undefined };
+
+export function savedKeyName(config: KeyOwner): string | undefined {
   if (config.kind === 'anthropic') return ANTHROPIC_KEY_NAME;
-  return 'apiKeyName' in config ? config.apiKeyName : undefined;
+  return config.apiKeyName;
 }
 
-function environmentKeys(config: ProviderConfig): ApiKey[] {
+function environmentKeys(config: KeyOwner): ApiKey[] {
   const name = savedKeyName(config);
   if (name === undefined) return [];
   const { ANTHROPIC_CUSTOM_HEADERS, ANTHROPIC_AUTH_TOKEN, [name]: value } = process.env;
@@ -37,7 +39,7 @@ export class ApiKeys {
   readonly #secrets: Secrets;
   readonly #saved: Map<string, string>;
 
-  constructor(home: string, stored: Record<string, string>, secrets: Secrets, configs: ProviderConfig[]) {
+  constructor(home: string, stored: Record<string, string>, secrets: Secrets, configs: KeyOwner[]) {
     this.#home = home;
     this.#secrets = secrets;
     const names = configs.map(savedKeyName);
@@ -48,14 +50,14 @@ export class ApiKeys {
     }
   }
 
-  find(config: ProviderConfig): FoundKey | undefined {
+  find(config: KeyOwner): FoundKey | undefined {
     const found = this.#locate(config);
     const problem = found && ApiKeyValue.safeParse(found.value).error?.issues[0]?.message;
     if (problem) throw new Error(`the API key of ${config.kind} in ${found.name} ${problem}`);
     return found;
   }
 
-  status(config: ProviderConfig): KeyStatus | null {
+  status(config: KeyOwner): KeyStatus | null {
     const name = savedKeyName(config);
     if (name === undefined) return null;
     const found = this.#locate(config);
@@ -75,7 +77,7 @@ export class ApiKeys {
     this.#saved.delete(name);
   }
 
-  #locate(config: ProviderConfig): FoundKey | undefined {
+  #locate(config: KeyOwner): FoundKey | undefined {
     const [fromEnvironment] = environmentKeys(config);
     if (fromEnvironment) return { ...fromEnvironment, source: 'environment' };
     const name = savedKeyName(config);
