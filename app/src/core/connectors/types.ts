@@ -55,6 +55,19 @@ export interface Connector {
   readonly toolCount: number | null;
   readonly tools: readonly ConnectorTool[];
   readonly login: { readonly state: "pending" | "failed"; readonly url: string | null; readonly error: string | null } | null;
+  readonly health: ConnectorHealth;
+}
+
+export interface ToolError {
+  readonly at: string;
+  readonly tool: string;
+  readonly message: string;
+}
+
+export interface ConnectorHealth {
+  readonly checkedAt: string | null;
+  readonly latencyMs: number | null;
+  readonly toolErrors: readonly ToolError[];
 }
 
 export interface Overview {

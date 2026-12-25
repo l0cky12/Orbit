@@ -1,6 +1,6 @@
 # Orbit for iPhone
 
-This app is a remote control for the Orbit that runs on your computer. You can chat, approve or stop what Orbit does, create, edit and start routines, look through its memory, and read, search, and edit its skills. The work still happens on your computer.
+This app is a remote control for the Orbit that runs on your computer. You can chat, approve or stop what Orbit does, create, edit and start routines, look through its memory, read, search, and edit its skills, open the files it wrote, and back up your chats. The work still happens on your computer.
 
 You do not need a Mac or a paid Apple Developer account.
 
@@ -116,7 +116,30 @@ npx eas-cli@latest submit --platform ios --latest
 - If your Orbit is too old to save a memory from the app, the app offers to do it in a chat instead.
 - Skills need an Orbit that has them. If yours is too old, the **Skills** tab asks you to update Orbit on your computer.
 - If a skill changes on the computer while you edit it on the phone, the last save wins.
+- **Settings > Library** shows the files in the workspace of your Orbit. It needs an Orbit that has the Library. If yours is too old, the screen asks you to update Orbit on your computer.
+- Orbit lists only the 50 latest chats, so a backup has at most those. The backup does not include imported copies.
 - The address and token are in the iPhone keychain, on this device only. **Settings > Disconnect** deletes them.
+
+## Backup and import
+
+**Settings > Backup and import** opens the iOS share sheet for each file, so you choose where it goes.
+
+- **Back up all chats** writes one JSON file in the format of the desktop app (`orbit-workspace`, version 1). The desktop app can import it.
+- **Export one chat as a web page** writes one HTML file that loads nothing from the network and runs no scripts. Orbit cannot import it.
+- **Choose file** opens a JSON file of up to 50 MB from this app or the desktop app. It shows each conversation before it saves anything. The imported conversations are read-only copies on this phone. The app never sends them to your computer, and deleting the app deletes them.
+
+The desktop format stores what the desktop app draws, not the events that `agentd` saves. The app turns the events into those items in `src/backup/events.ts`, with the same result as the desktop app. A test compares the two:
+
+| Events | Item in the file |
+|---|---|
+| The chat | A conversation whose Bot has the id and title of the chat |
+| `turn_started`, `assistant_message` | `text`. A quote at the start of your message becomes `replyTo` |
+| `tool_call` and its result | `tool`, with the start of the output as its step |
+| `tool_call` that needs approval, `waiting_approval`, `approval_decided` | `approval`, and a `tool` after it if you allowed the call |
+| `turn_ended` that failed or stopped | `note` |
+| A gap of more than 30 minutes | `time` |
+
+The desktop app also has items that no chat on the phone makes, such as questions, drafts, and images. The app keeps them when it imports a file, and shows them as text.
 
 ## Network security
 
@@ -129,7 +152,7 @@ npx eas-cli@latest submit --platform ios --latest
 
 ```sh
 npm run typecheck
-npm test                 # API client, state, and relay
+npm test                 # API client, state, relay, Library, and backup
 npm run test:live        # the same code against a real daemon; run `npm ci && npm run build` in the root first
 npm run export:ios       # the JavaScript bundle for iOS
 ```

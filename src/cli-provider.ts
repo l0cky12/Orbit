@@ -1,13 +1,22 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
 import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
 import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
-import { nativeEffort, type CliKind, type Effort, type NativeEffort } from './selection.js';
+import { ModelName, nativeEffort, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
 
 export type LoginMethod = 'browser' | 'device';
-export type CliModel = { id: string; name: string; efforts: Effort[]; defaultEffort: Effort | null };
 type Choice = { model?: string | undefined; effort?: Effort | undefined };
-type TurnArgs = { instructionsFile: string; schemaFile: string; imageFile: string | undefined; schema: string; model: string | undefined; effort: NativeEffort | undefined };
+type TurnArgs = {
+  instructionsFile: string;
+  schemaFile: string;
+  schema: string;
+  image: (ImageBlock & { file: string }) | undefined;
+  model: string | undefined;
+  effort: NativeEffort | undefined;
+};
+export type Query = (args: string[], input?: string) => Promise<CommandResult>;
 
 const Answer = z.object({ text: z.string(), tool_calls: z.array(z.object({ name: z.string(), input: z.string() })) });
 type CliReply = { answer: unknown; failure?: string | undefined; refused?: boolean; outputTokens: number; model?: string | undefined };
@@ -16,20 +25,29 @@ export type CliTool = {
   kind: CliKind;
   name: string;
   program: string;
-  /** Rejects when a turn must not start. */
-  checkBeforeTurn?(run: (args: string[]) => Promise<CommandResult>): Promise<void>;
+  /** What npm installs. */
+  package: string;
+  /** Says why this version of the program must not run, from its answer to `--version`. */
+  versionProblem?(answer: CommandResult): string | null;
+  /** Keeps the user's own tools, hooks and servers out of every call except the sign-in. */
+  isolate?(folder: string): Record<string, string>;
   statusArgs: string[];
   isSignedIn(result: CommandResult): boolean | null;
+  /** Some of its models need no account. */
+  worksSignedOut?: boolean;
   login: { args: Partial<Record<LoginMethod, string[]>>; domains: string[]; acceptsCode: boolean };
-  models(run: (args: string[]) => Promise<CommandResult>): Promise<CliModel[]>;
+  models(query: Query, folder: string): Promise<ListedModel[]>;
+  /** Tells that a saved name such as `opus` means this listed model. */
+  isAlias?(saved: string, id: string): boolean;
+  configFiles?(instructions: string, schema: string): Record<string, string>;
   turnArgs(turn: TurnArgs): string[];
   inputWithImage?(transcript: string, image: ImageBlock): string;
-  readTurn(stdout: string): CliReply;
+  readTurn(stdout: string, stderr: string): CliReply;
 };
-export type CliStatus = { provider: CliKind; name: string; path: string | null; version: string | null; signedIn: boolean | null; models: CliModel[] };
+export type CliStatus = { provider: CliKind; name: string; path: string | null; version: string | null; signedIn: boolean | null; models: ListedModel[]; problem: string | null };
 
 const TURN_TIMEOUT_MS = 30 * 60_000;
-const QUERY_TIMEOUT_MS = 10_000;
+const QUERY_TIMEOUT_MS = 20_000;
 const TOO_LONG = /prompt is too long|context[_ ](window|length)|maximum context/i;
 const TOKEN_LIKE = /\b(?:sk|sess|rt|at)-[\w-]{8,}|eyJ[\w.-]+|[\w+/=-]{32,}/g;
 const SCHEMA = JSON.stringify({
@@ -79,26 +97,45 @@ function describeEnd({ outcome }: CommandResult): string {
   return outcome.code === 0 ? 'gave no usable reply' : `stopped with exit code ${outcome.code}`;
 }
 
-const query = (tool: CliTool, runner: CliRunner, signal: AbortSignal) => (args: string[]) =>
-  runner.run(tool.program, args, { timeoutMs: QUERY_TIMEOUT_MS, signal });
+const queryIn =
+  (tool: CliTool, runner: CliRunner, folder: string, signal: AbortSignal): Query =>
+  (args, input = '') =>
+    runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: QUERY_TIMEOUT_MS, signal });
+
+/** Two answers can come from one command, and it needs to run only once. */
+function askedOnce(query: Query): Query {
+  const answers = new Map<string, Promise<CommandResult>>();
+  return (args, input) => {
+    const question = JSON.stringify([args, input]);
+    const answer = answers.get(question) ?? query(args, input);
+    answers.set(question, answer);
+    return answer;
+  };
+}
+
+export const loginMethods = ({ login }: CliTool) => (['browser', 'device'] as const).filter((method) => login.args[method]);
+const loginCommand = ({ program, login }: CliTool) => [program, ...(login.args.browser ?? login.args.device ?? [])].join(' ');
 
 export async function readStatus(tool: CliTool, runner: CliRunner): Promise<CliStatus> {
   const path = runner.find(tool.program);
-  const found = { provider: tool.kind, name: tool.name, path };
-  if (path === null) return { ...found, version: null, signedIn: null, models: [] };
-  const run = query(tool, runner, new AbortController().signal);
-  const [version, signedIn, models] = await Promise.all([
-    run(['--version']).then(({ stdout }) => /\d+\.\d+\.\d+\S*/.exec(stdout.bytes.toString())?.[0] ?? null, () => null),
-    run(tool.statusArgs).then(tool.isSignedIn, () => null),
-    tool.models(run).catch(() => []),
-  ]);
-  return { ...found, version, signedIn, models };
+  const found = { provider: tool.kind, name: tool.name, path, version: null, signedIn: null, models: [], problem: null };
+  if (path === null) return found;
+  return runner.withFolder(async (folder) => {
+    const query = askedOnce(queryIn(tool, runner, folder, new AbortController().signal));
+    const answer = await query(['--version']).catch(() => null);
+    const version = /\d+\.\d+\.\d+\S*/.exec(answer?.stdout.bytes.toString() ?? '')?.[0] ?? null;
+    const problem = answer && tool.versionProblem?.(answer);
+    if (problem) return { ...found, version, problem: `${tool.name} cannot be used: ${problem}` };
+    const [signedIn, models] = await Promise.all([query(tool.statusArgs).then(tool.isSignedIn, () => null), tool.models(query, folder).catch(() => [])]);
+    return { ...found, version, signedIn, models: models.filter(({ id }) => ModelName.safeParse(id).success) };
+  });
 }
 
 export class CliProvider implements Provider {
   readonly #tool: CliTool;
   readonly #runner: CliRunner;
   readonly #choice: Choice;
+  #effort: NativeEffort | undefined;
 
   constructor(tool: CliTool, runner: CliRunner, choice: Choice) {
     this.#tool = tool;
@@ -106,31 +143,41 @@ export class CliProvider implements Provider {
     this.#choice = choice;
   }
 
-  async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
-    await this.#tool.checkBeforeTurn?.(query(this.#tool, this.#runner, signal));
+  complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+    return this.#runner.withFolder((folder) => this.#completeIn(folder, request, signal));
+  }
+
+  async #completeIn(folder: string, request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+    const tool = this.#tool;
+    const query = queryIn(tool, this.#runner, folder, signal);
+    const problem = tool.versionProblem?.(await query(['--version']));
+    if (problem) throw new Error(`${tool.name} was not started: ${problem}`);
     const instructions = renderInstructions(request);
     const transcript = request.messages.flatMap(renderMessage).map((line) => `${JSON.stringify(line)}\n`).join('');
-    const image = request.messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
-    const imageName = image && `screen.${image.mediaType.slice('image/'.length)}`;
-    const files = { 'instructions.md': instructions, 'schema.json': SCHEMA, ...(image && imageName && { [imageName]: Buffer.from(image.data, 'base64') }) };
-    const input = (image && this.#tool.inputWithImage?.(transcript, image)) ?? transcript;
-    const effort = await this.#supportedEffort(signal);
-    const result = await this.#runner.withFiles(files, (path) => {
-      const args = this.#tool.turnArgs({
-        ...{ instructionsFile: path('instructions.md'), schemaFile: path('schema.json'), imageFile: imageName && path(imageName) },
-        ...{ schema: SCHEMA, model: this.#choice.model, effort },
-      });
-      return this.#runner.run(this.#tool.program, args, { feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
+    this.#effort ??= await this.#supportedEffort(query, folder);
+    const write = (name: string, content: string | Buffer) => {
+      const file = join(folder, name);
+      writeFileSync(file, content, { mode: 0o600 });
+      return file;
+    };
+    const lastImage = request.messages.flatMap(({ content }) => content.filter((block) => block.type === 'image')).at(-1);
+    const image = lastImage && { ...lastImage, file: write(`screen.${lastImage.mediaType.slice('image/'.length)}`, Buffer.from(lastImage.data, 'base64')) };
+    for (const [name, content] of Object.entries(tool.configFiles?.(instructions, SCHEMA) ?? {})) write(name, content);
+    const args = tool.turnArgs({
+      ...{ instructionsFile: write('instructions.md', instructions), schemaFile: write('schema.json', SCHEMA), schema: SCHEMA },
+      ...{ image, model: this.#choice.model, effort: this.#effort },
     });
+    const input = (image && tool.inputWithImage?.(transcript, image)) ?? transcript;
+    const result = await this.#runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
     signal.throwIfAborted();
-    const turn = this.#tool.readTurn(result.stdout.bytes.toString());
+    const turn = tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString());
     const reply = {
       usage: { contextTokens: estimateTokens(instructions + transcript), outputTokens: turn.outputTokens },
-      model: turn.model ?? this.#choice.model ?? this.#tool.kind,
+      model: turn.model ?? this.#choice.model ?? tool.kind,
     };
     if (turn.refused) return { ...reply, content: [], stopReason: 'refusal', stopDetail: 'refusal' };
     const answer = Answer.safeParse(turn.answer).data;
-    if (!answer || turn.failure !== undefined || result.outcome.kind !== 'exited' || result.outcome.code !== 0) throw await this.#explain(result, turn.failure, signal);
+    if (!answer || turn.failure !== undefined || result.outcome.kind !== 'exited' || result.outcome.code !== 0) throw await this.#explain(result, turn.failure, query);
     const calls = request.allowTools ? answer.tool_calls : [];
     const stopReason = calls.length > 0 ? 'tool_use' : 'end_turn';
     return {
@@ -144,21 +191,20 @@ export class CliProvider implements Provider {
     };
   }
 
-  async #supportedEffort(signal: AbortSignal): Promise<NativeEffort | undefined> {
+  async #supportedEffort(query: Query, folder: string): Promise<NativeEffort | undefined> {
     const { model, effort } = this.#choice;
     if (effort === undefined) return undefined;
-    const models = await this.#tool.models(query(this.#tool, this.#runner, signal));
-    const chosen = models.filter(({ id }) => id === model);
+    const models = await this.#tool.models(query, folder);
+    const chosen = models.filter(({ id }) => id === model || (model !== undefined && this.#tool.isAlias?.(model, id)));
     const candidates = chosen.length > 0 ? chosen : models;
     return candidates.length > 0 && candidates.every(({ efforts }) => efforts.includes(effort)) ? nativeEffort(effort) : undefined;
   }
 
-  async #explain(result: CommandResult, failure: string | undefined, signal: AbortSignal): Promise<Error> {
-    const { name, program, statusArgs, login } = this.#tool;
+  async #explain(result: CommandResult, failure: string | undefined, query: Query): Promise<Error> {
+    const { name, statusArgs, worksSignedOut } = this.#tool;
     const message = `${name} ${describeEnd(result)}${failure ? `: ${scrub(failure)}` : ''}`;
     if (failure && TOO_LONG.test(failure)) return new RequestRejected(message);
-    const status = await query(this.#tool, this.#runner, signal)(statusArgs);
-    if (this.#tool.isSignedIn(status) !== false) return new Error(message);
-    return new Error(`${name} is not signed in: sign in from Settings, or run ${[program, ...(login.args.browser ?? [])].join(' ')}`);
+    if (worksSignedOut || this.#tool.isSignedIn(await query(statusArgs)) !== false) return new Error(message);
+    return new Error(`${name} is not signed in: sign in from Settings, or run ${loginCommand(this.#tool)}`);
   }
 }

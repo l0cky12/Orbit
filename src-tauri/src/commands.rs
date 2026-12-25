@@ -19,7 +19,8 @@ use crate::{
     memories::{Memory, NewMemory},
     notify::Notice,
     point_and_chat::{self, Question, Region},
-    providers::{ApiProvider, Cli, Login, LoginMethod, Overview, Selection},
+    policies::{HistoryFormat, Rule, ToolRule},
+    providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
@@ -34,10 +35,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         add_memory,
         ask_about_screen,
         cancel_connector_login,
+        cancel_install,
         cancel_login,
         capture_again,
         captured_picture,
         captured_region,
+        check_connector,
         collect_diagnostics,
         connector_cli_login,
         connector_overview,
@@ -52,15 +55,18 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_skill,
         desktop_status,
         dismiss_point_and_chat,
+        export_approvals,
         finish_connector_login,
         follow,
         follow_routines,
         follow_run,
         forget_bot,
         hide_quick_chat,
+        install_status,
         list_library_files,
         list_memories,
         list_skills,
+        list_tool_rules,
         load_documents,
         load_skill,
         login_status,
@@ -80,9 +86,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_provider_key,
         save_skill,
         send_message,
+        set_open_at_login,
+        set_tool_rule,
         show_point_and_chat,
         show_quick_chat,
         start_connector_login,
+        start_install,
         start_login,
         stop_run,
         stop_turn,
@@ -179,6 +188,21 @@ async fn add_memory(shell: State<'_, Shell>, memory: NewMemory) -> Answer<Memory
 #[tauri::command]
 async fn delete_memory(shell: State<'_, Shell>, memory_id: u64) -> Answer {
     shell.client.delete_memory(memory_id).await
+}
+
+#[tauri::command]
+async fn list_tool_rules(shell: State<'_, Shell>) -> Answer<Vec<ToolRule>> {
+    shell.client.tool_rules().await
+}
+
+#[tauri::command]
+async fn set_tool_rule(shell: State<'_, Shell>, name: String, rule: Option<Rule>) -> Answer {
+    shell.client.set_tool_rule(&name, rule).await
+}
+
+#[tauri::command]
+async fn export_approvals(shell: State<'_, Shell>, format: HistoryFormat) -> Answer<String> {
+    shell.client.export_approvals(format).await
 }
 
 #[tauri::command]
@@ -302,6 +326,11 @@ async fn reconnect_connector(shell: State<'_, Shell>, name: String) -> Answer<Co
 }
 
 #[tauri::command]
+async fn check_connector(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
+    shell.client.check_connector(&name).await
+}
+
+#[tauri::command]
 async fn start_connector_login(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
     shell.client.start_connector_login(&name).await
 }
@@ -334,6 +363,21 @@ async fn submit_login_code(shell: State<'_, Shell>, provider: Cli, code: String)
 #[tauri::command]
 async fn cancel_login(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Login>> {
     shell.client.cancel_login(provider).await
+}
+
+#[tauri::command]
+async fn install_status(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Install>> {
+    shell.client.install(provider).await
+}
+
+#[tauri::command]
+async fn start_install(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Install>> {
+    shell.client.start_install(provider).await
+}
+
+#[tauri::command]
+async fn cancel_install(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Install>> {
+    shell.client.cancel_install(provider).await
 }
 
 #[tauri::command]
@@ -457,6 +501,7 @@ struct Status {
     tray_shown: bool,
     notifications: Option<String>,
     hyprland: Option<Report>,
+    open_at_login: Option<bool>,
 }
 
 #[tauri::command]
@@ -476,5 +521,11 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
     let (notifications, hyprland) = tokio::join!(shell.notifier.server(), hyprland);
     let shortcut = shell.shortcut.borrow().clone();
     let tray_shown = *shell.tray.borrow();
-    Ok(Status { agentd, shortcut, tray_shown, notifications, hyprland })
+    let open_at_login = shell.autostart.is_on().inspect_err(|error| eprintln!("orbit: {error}")).ok();
+    Ok(Status { agentd, shortcut, tray_shown, notifications, hyprland, open_at_login })
+}
+
+#[tauri::command]
+async fn set_open_at_login(shell: State<'_, Shell>, on: bool) -> Answer {
+    Ok(shell.autostart.set(on)?)
 }

@@ -31,6 +31,7 @@ pub enum Action {
     ToggleQuickChat,
     QuickChat(String),
     TogglePointAndChat,
+    AtLogin,
     Main(Option<String>),
     Quit,
 }
