@@ -28,6 +28,7 @@ const SKIPPED = "No problem. You can tell me about yourself at any time, or add 
 interface Progress {
   readonly settled: number;
   readonly remembers: boolean;
+  readonly ended: boolean;
   readonly pending?: string;
 }
 
@@ -56,25 +57,27 @@ export interface InterviewOptions {
 
 export function createInterview({ storage, written, memory, onSaid, onSaving, onRefused, onTrouble }: InterviewOptions) {
   const progress = openDocument<Progress>({
-    storage, key: "interview", version: 1, parse: object<Progress>({ settled: number, remembers: flag }, { pending: text }), onTrouble,
+    storage, key: "interview", version: 1, parse: object<Progress>({ settled: number, remembers: flag, ended: flag }, { pending: text }), onTrouble,
   });
   const store = createStore<Interview>(IDLE);
   let remembers = false;
   let ended = false;
   let said = 0;
 
+  const lastWords = () => (remembers ? THANKS : SKIPPED);
   const line = (from: "bot" | "user", md: string): Item => ({ id: `${LINE}${said++}`, kind: "text", from, md });
 
   function known() {
     const noted = progress.read();
     remembers ||= noted?.remembers ?? false;
+    ended ||= noted?.ended ?? false;
     return noted;
   }
 
   /** Another tab can be further along. An interview never goes back, and an answer that the other tab is saving stays noted. */
   function advanceTo(position: number) {
     const noted = known();
-    const next = { ...(noted && noted.settled >= position ? noted : { settled: position }), remembers };
+    const next = { ...(noted && noted.settled >= position ? noted : { settled: position }), remembers, ended };
     progress.write(next);
     return next.settled;
   }
@@ -82,7 +85,7 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
   function goTo(position: number, lines: readonly Item[]) {
     const settled = advanceTo(position);
     const next = QUESTIONS[settled];
-    const text = next?.ask ?? (remembers ? THANKS : SKIPPED);
+    const text = next?.ask ?? lastWords();
     store.set({ question: next ? settled : null, items: [...store.get().items, ...lines, line("bot", text)], saving: false });
     onSaid(text);
   }
@@ -93,9 +96,12 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
     return isAsking() || store.get().saving || !noted || !QUESTIONS[noted.settled] ? null : noted;
   };
 
-  /** An answer that is still on its way stays noted until it is saved. */
+  /** An answer that is still on its way stays noted until it is saved, and the next launch asks nothing more. */
   function close() {
-    if (known()?.pending === undefined) advanceTo(QUESTIONS.length);
+    ended = true;
+    const noted = known();
+    if (noted?.pending === undefined) advanceTo(QUESTIONS.length);
+    else progress.write({ ...noted, ended });
     store.set({ question: null });
   }
 
@@ -108,14 +114,14 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
     const fact = QUESTIONS[question]?.fact;
     if (!fact) return;
     const shown = line("user", answer);
-    const noted = progress.write({ settled: question, remembers, pending: answer });
+    const noted = progress.write({ settled: question, remembers, ended, pending: answer });
     store.set({ items: ended ? store.get().items : [...store.get().items, shown], saving: true });
     onSaving(answer);
     try {
       if (!noted || !(await written())) throw new Error("Orbit could not save your answer on this computer");
       await memory.addMemory({ ...fact, text: answer });
     } catch (error) {
-      if (known()?.settled === question) progress.write({ settled: question, remembers });
+      if (known()?.settled === question) progress.write({ settled: question, remembers, ended });
       store.set({ items: store.get().items.filter((item) => item !== shown), saving: false });
       if (ended) close();
       onRefused(answer, error);
@@ -157,13 +163,16 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
     },
     skipAll() {
       const { question, saving } = store.get();
-      if (question !== null && !saving) goTo(QUESTIONS.length, []);
+      if (question === null) return;
+      if (!saving) return goTo(QUESTIONS.length, []);
+      close();
+      const text = lastWords();
+      store.set({ items: [...store.get().items, line("bot", text)] });
+      onSaid(text);
     },
     /** Stops asking without a word, because the conversation went on without the interview. */
     end() {
-      if (!isAsking() && !cutOff()) return;
-      ended = true;
-      close();
+      if (isAsking() || cutOff()) close();
     },
     clear() {
       const { question, saving } = store.get();

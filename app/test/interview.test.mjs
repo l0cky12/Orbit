@@ -123,7 +123,7 @@ test("an answer is shown at once, and nothing else counts until it is saved", as
   void interview.answer(ANSWERS[0]);
   assert.equal(lastLine(interview), ANSWERS[0]);
   await interview.answer("Someone else");
-  interview.skipAll();
+  interview.skipQuestion();
   await slow.land();
   assert.equal(interview.get().question, 1);
   assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
@@ -280,6 +280,32 @@ test("an answer on its way when the interview ends is saved by the next launch, 
   assert.deepEqual([reopened.get().question, reopened.get().items, reopened.get().saving], [null, [], false]);
   assert.equal(disk.written().includes(ANSWERS[0]), false);
   assert.deepEqual((await launch(disk)).get().items, []);
+});
+
+test("skipping the interview while an answer is saved ends it at once and keeps the answer", async () => {
+  const disk = computer();
+  const slow = slowMemory(disk);
+  const interview = await launch(disk, { isNew: true, addMemory: slow.addMemory });
+  void interview.answer(ANSWERS[0]);
+  interview.skipAll();
+  assert.equal(interview.get().question, null);
+  assert.match(lastLine(interview), /What can I help you with/);
+  await slow.land();
+  assert.equal(interview.get().question, null);
+  assert.match(lastLine(interview), /What can I help you with/);
+  assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
+  assert.deepEqual((await launch(disk)).get().items, []);
+});
+
+test("an interview that was skipped while an answer was saved does not return when Orbit closes before the answer lands", async () => {
+  const disk = computer();
+  const interview = await launch(disk, { isNew: true, addMemory: () => new Promise(() => {}) });
+  void interview.answer(ANSWERS[0]);
+  interview.skipAll();
+
+  const reopened = await launch(disk);
+  assert.deepEqual([reopened.get().question, reopened.get().items], [null, []]);
+  assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
 });
 
 test("an answer that is refused after the interview ended is given back, and its question does not return", async () => {
