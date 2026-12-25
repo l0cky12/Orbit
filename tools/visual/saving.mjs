@@ -2361,6 +2361,18 @@ check("an answer that was on its way when Orbit closed is saved once and leaves 
   await t.see(INTERVIEW, "Question 2 of 4");
   equal([await composer(t), await remembered(t)], ["", [["Name", "Ada Example"]]], "after a restart");
 });
+check("skipping the interview works while an answer is still being saved", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.evaluate("keepsQuiet = true");
+  await t.send("Ada Example");
+  await t.until(`localStorage.getItem("test:memories")`);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a skipped interview");
+  equal([await has(t, INTERVIEW), await remembered(t)], [false, [["Name", "Ada Example"]]], "after a restart");
+});
 check("saved preferences without saved Bots do not bring the sample Bots back", async (t) => {
   await useOrbit(t);
   await t.evaluate(`{ const { value: { world: _world, ...value }, ...rest } = JSON.parse(localStorage.getItem("orbit")); localStorage.setItem("shell:orbit", JSON.stringify({ ...rest, value })); }`);
@@ -2591,6 +2603,14 @@ check("Send again without a provider sends nothing", async (t) => {
   await t.pick("Send again");
   await seesToast(t, HELD);
   equal(await t.evaluate("sent"), [], "messages that reached agentd");
+});
+check("a message goes out when Orbit can no longer look at the providers", async (t) => {
+  await waitsForProviders(t);
+  await t.evaluate("releaseOverview()");
+  await t.evaluate("failsOverview = true");
+  await t.send("Hello");
+  await t.until("sent.length === 1");
+  equal(await composer(t), "", "the composer");
 });
 check("every Quick Chat window keeps a message that has no provider", async (t) => {
   await withoutProvider(t);
