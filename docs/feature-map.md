@@ -71,7 +71,10 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Connect a local server or a remote one | `POST /v1/connectors` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "reaches a remote server, lists its tools and runs one from chat"` |
-| Presets for GitHub and Google Workspace | `GET /v1/connectors`, `POST /v1/connectors` | `npx vitest run test/connectors.test.ts -t "build the server of each provider"`, `npx vitest run test/connectors.test.ts -t "connect with the values that the user gives"` |
+| Presets for GitHub, Google Workspace, Vercel, and Tailscale | `GET /v1/connectors`, `POST /v1/connectors` | `npx vitest run test/connector-accounts.test.ts`, `npx vitest run test/connectors.test.ts -t "build the server of each provider"`, `npx vitest run test/connectors.test.ts -t "connect with the values that the user gives"` |
+| Use the sign-in of `gh`, `vercel`, or `tailscale` | `GET /v1/connectors/cli/:program`, `POST /v1/connectors` | `npm run verify:live -- connectors`, `npx vitest run test/connector-accounts.test.ts -t "reports the sign-in of every tool, and never its token"` |
+| Connect again after a failure | `POST /v1/connectors/:name/reconnect` | `npm run verify:live -- connectors`, `npx vitest run test/connector-accounts.test.ts -t "is refused for a connector that is off or unknown, and a token for one that uses none"` |
+| Replace a token that a service refuses | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors` |
 | See the status and the number of tools | `GET /v1/connectors` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "reports a server that it cannot reach or start, and keeps running"` |
 | Sign in with OAuth | `POST /v1/connectors/:name/login`, `GET /oauth/callback` | `npx vitest run test/connectors.test.ts -t "registers, signs in through the browser callback and connects"` |
 | Paste the address of a sign-in | `POST /v1/connectors/:name/login/code` | `npx vitest run test/connectors.test.ts -t "finishes from a pasted address when the browser cannot reach the daemon"` |
@@ -173,6 +176,10 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | The daemon proves its identity before a client sends the token | `GET /identity`, `agentctl` | `npx vitest run test/identity.test.ts`, `npx vitest run test/client-auth.test.ts` |
 | Secrets stay out of the model, storage and logs | `secrets.json` | `npx vitest run test/secret-redaction.test.ts` |
 | One daemon for each home, with private files | `AGENTD_HOME` | `npx vitest run test/daemon.test.ts -t "lets only one daemon use a home"`, `npx vitest run test/daemon.test.ts -t "keeps its files private and refuses a readable secrets file"` |
+| A short lock on the database makes the daemon wait | `agentd.sqlite` | `npx vitest run test/db.test.ts -t "waits for a short lock of another program"` |
+| A backup before the database is upgraded | `agentd.sqlite.v<version>-<time>.bak` | `npx vitest run test/db.test.ts -t "keeps the data, and leaves a private backup of the old version that includes the write-ahead log"` |
+| A failed upgrade changes nothing | `agentd.sqlite` | `npx vitest run test/db.test.ts -t "changes nothing when"` |
+| The database of a newer version is refused | `agentd.sqlite` | `npx vitest run test/db.test.ts -t "of a newer agentd"` |
 
 ### Command line checks
 
@@ -277,6 +284,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Orbit is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
+| See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
 | Choose whether to send crash and health reports | Settings | `node tools/visual/saving.mjs "crash and health reports are off until the user turns them on"` |
 | Add, search and delete saved facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page adds, finds and deletes a fact"` |
 | Show one category of facts | Settings, Memory | `node tools/visual/saving.mjs "the Memory page shows one category at a time"` |
