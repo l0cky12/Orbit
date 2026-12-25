@@ -211,6 +211,14 @@ describe.concurrent('a turn on a CLI subscription', () => {
     expect(second?.prompt).toContain(`The image ${path} could not be shown to you.`);
   });
 
+  it('answers on Grok when the message has an attached image, although Grok cannot take one', async ({ expect }) => {
+    const { stubs, daemon } = await start({ kind: 'grok-cli' }, { grok: { replies: [says('I cannot see it')] } });
+    const { path } = await daemon.api.call<{ path: string }>('POST', '/v1/attachments', { name: 'shot.png', data: 'AAAA' });
+    const { lastTurn } = await (await createSession(daemon.api)).send(`Attached file: ${path} (image/png, 3 bytes)`);
+    expect(lastTurn).toMatchObject({ status: 'completed' });
+    expect(stubs.recorded('grok').map(({ prompt }) => prompt)).toEqual([expect.stringContaining(`The image ${path} could not be shown to you.`)]);
+  });
+
   it('says in the transcript which images are not shown, because a CLI gets only the newest', async ({ expect }) => {
     const home = makeHome();
     const stubs = installStubs(home, { codex: { replies: [says('two cats')] } });
