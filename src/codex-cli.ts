@@ -51,18 +51,18 @@ export const codexCli: CliTool = {
   kind: 'codex-cli',
   name: 'Codex',
   program: 'codex',
-  async checkBeforeTurn(run) {
-    const { outcome, stdout } = await run(['--version']);
+  package: `@openai/codex@${TESTED_VERSIONS.at(-1)}`,
+  versionProblem({ outcome, stdout }) {
     const version = /^codex-cli (\d+\.\d+\.\d+\S*)$/.exec(stdout.bytes.toString().trim())?.[1];
     const tested = `agentd works only with the versions it was tested with (${TESTED_VERSIONS.join(', ')})`;
-    if (outcome.kind !== 'exited' || outcome.code !== 0 || version === undefined) throw new Error(`Codex was not started: it did not report its version, and ${tested}`);
-    if (!TESTED_VERSIONS.includes(version)) throw new Error(`Codex was not started: this is version ${version.slice(0, 40)}, and ${tested}. Install one of these versions, or update Orbit`);
+    if (outcome.kind !== 'exited' || outcome.code !== 0 || version === undefined) return `it did not report its version, and ${tested}`;
+    return TESTED_VERSIONS.includes(version) ? null : `this is version ${version.slice(0, 40)}, and ${tested}. Install one of these versions, or update Orbit`;
   },
   statusArgs: ['login', 'status'],
   isSignedIn: ({ outcome }) => (outcome.kind === 'exited' ? outcome.code === 0 : null),
   login: { args: { browser: ['login'], device: ['login', '--device-auth'] }, domains: ['openai.com', 'chatgpt.com'], acceptsCode: false },
-  async models(run) {
-    const { stdout } = await run(['debug', 'models']);
+  async models(query) {
+    const { stdout } = await query(['debug', 'models']);
     const listed = Catalogue.safeParse(parseJson(stdout.bytes.toString())).data?.models.filter(({ visibility }) => visibility === 'list') ?? [];
     return listed.map((model) => ({
       id: model.slug,
@@ -71,12 +71,12 @@ export const codexCli: CliTool = {
       defaultEffort: publicEffort(model.default_reasoning_level) ?? null,
     }));
   },
-  turnArgs: ({ instructionsFile, schemaFile, imageFile, model, effort }) => [
+  turnArgs: ({ instructionsFile, schemaFile, image, model, effort }) => [
     ...['exec', '--json', '--output-schema', schemaFile, '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--color', 'never'],
     ...[...SETTINGS, `model_instructions_file=${JSON.stringify(instructionsFile)}`].flatMap((setting) => ['-c', setting]),
     ...(model === undefined ? [] : ['-m', model]),
     ...(effort === undefined ? [] : ['-c', `model_reasoning_effort="${effort}"`]),
-    ...(imageFile === undefined ? [] : [`--image=${imageFile}`]),
+    ...(image ? [`--image=${image.file}`] : []),
     '-',
   ],
   readTurn(stdout) {

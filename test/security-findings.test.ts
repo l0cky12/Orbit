@@ -167,7 +167,7 @@ describe('closed findings', () => {
   });
 
   it('L6: Codex gets a hook that refuses each of its own tools before the tool runs', async ({ expect }) => {
-    const args = codexCli.turnArgs({ instructionsFile: 'instructions.md', schemaFile: 'schema.json', imageFile: undefined, schema: '{}', model: undefined, effort: undefined });
+    const args = codexCli.turnArgs({ instructionsFile: 'instructions.md', schemaFile: 'schema.json', image: undefined, schema: '{}', model: undefined, effort: undefined });
     const settings = args.filter((_, index) => args[index - 1] === '-c');
     const command = /^hooks\.PreToolUse=\[\{matcher="\*",hooks=\[\{type="command",command="([^"]+)"\}\]\}\]$/.exec(settings.find((setting) => setting.startsWith('hooks.PreToolUse=')) ?? '')?.[1] ?? '';
     await expect(promisify(execFile)('sh', ['-c', command])).rejects.toMatchObject({ code: 2, stderr: 'agentd runs the tools\n' });

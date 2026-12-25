@@ -14,6 +14,7 @@ import { presets, type Preset } from '../src/mcp/presets.js';
 import { Secrets } from '../src/secrets.js';
 import { call, makeHome, mcpProcesses, root, runCli, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
 import { MockHttpMcp, STRAY_TOKEN } from './mock-http-mcp.js';
+import { startServer } from './model-server.js';
 
 type View = ReturnType<Connectors['view']>;
 type Overview = ReturnType<Connectors['overview']>;
@@ -1136,7 +1137,8 @@ describe.concurrent('secrets', () => {
 
   it('keeps connectors when a provider key changes, and the provider key when a connector changes', async ({ expect }) => {
     const providerKey = 'dummy-provider-key-41d7';
-    const home = makeHome({}, { OTHER_SECRET: 'dummy-other-secret' });
+    const server = await startServer();
+    const home = makeHome({ providers: [{ kind: 'openai', baseURL: server.url }] }, { OTHER_SECRET: 'dummy-other-secret' });
     const { api, daemon } = await startInProcess(home);
     const names = () => Object.keys(JSON.parse(saved(home)) as object).sort();
     await add(api, { name: 'notes', server: stdio() });
