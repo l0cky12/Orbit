@@ -126,7 +126,6 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
             )}
           </Pressable>
         )}
-        <Toast text={notice} />
         <Composer
           text={text}
           onChangeText={setText}
@@ -162,6 +161,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
         </Glass>
         <IconButton icon="list.bullet.rectangle" label="Activity" badge={callsOf(transcript).length} onPress={openActivity} />
       </View>
+      {notice !== null && <Toast text={notice} top={top} />}
 
       <ActivitySheet transcript={transcript} deciding={deciding} isStopping={stopping} isOpen={sheet === 'activity'} onClose={() => setSheet(null)} onDecide={decide} onStop={stop} />
       <ModelSheet
