@@ -17,11 +17,14 @@ export interface Outcome<T extends Fact> {
 
 export const factCount = (count: number) => `${count} fact${count === 1 ? "" : "s"}`;
 
+const NAMED_FAILURES = 3;
+
 /** Null when every fact went through, so there is nothing to keep on screen. */
 export function troubleIn({ done, failed }: Outcome<Fact>, verb: string): string | null {
   if (!failed.length) return null;
-  const why = failed.map(({ fact, trouble }) => `"${fact.text}": ${trouble}`).join("; ");
-  return `${verb} ${done} of ${factCount(done + failed.length)}. Not ${verb.toLowerCase()}: ${why}`;
+  const named = failed.slice(0, NAMED_FAILURES).map(({ fact, trouble }) => `"${fact.text}": ${trouble}`);
+  const more = failed.length > NAMED_FAILURES ? [`${failed.length - NAMED_FAILURES} more`] : [];
+  return `${verb} ${done} of ${factCount(done + failed.length)}. Not ${verb.toLowerCase()}: ${[...named, ...more].join("; ")}`;
 }
 
 export const doneIn = ({ done }: Outcome<Fact>, verb: string) => `${verb} ${factCount(done)}`;

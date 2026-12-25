@@ -67,15 +67,8 @@ const askDelete = ({ id, text }: SavedMemory) =>
       ),
   });
 
-
-const askDeleteMany = (doomed: readonly SavedMemory[], text: string, then: (outcome: Outcome<SavedMemory>) => void) =>
-  ask({
-    title: `Delete ${factCount(doomed.length)}?`,
-    text,
-    confirm: `Delete ${factCount(doomed.length)}`,
-    danger: true,
-    onSubmit: () => void memories.removeMany(doomed).then(then),
-  });
+const askDeleteMany = (count: number, text: string, onSubmit: () => void) =>
+  ask({ title: `Delete ${factCount(count)}?`, text, confirm: `Delete ${factCount(count)}`, danger: true, onSubmit });
 
 const dayOf = (at: string) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
@@ -108,7 +101,14 @@ function FactText({ memory, scopeOf }: { memory: SavedMemory; scopeOf: ScopeName
   );
 }
 
-function DuplicateGroup({ group, scopeOf, onKeep }: { group: readonly SavedMemory[]; scopeOf: ScopeName; onKeep: (kept: SavedMemory) => void }) {
+interface GroupProps {
+  group: readonly SavedMemory[];
+  scopeOf: ScopeName;
+  busy: boolean;
+  onKeep: (kept: SavedMemory) => void;
+}
+
+function DuplicateGroup({ group, scopeOf, busy, onKeep }: GroupProps) {
   const [keep, setKeep] = useState(group[0]?.id);
   const kept = group.find(({ id }) => id === keep);
   return (
@@ -120,7 +120,7 @@ function DuplicateGroup({ group, scopeOf, onKeep }: { group: readonly SavedMemor
         </label>
       ))}
       <Row label="Keep the chosen fact">
-        <button className="pill is-danger" data-memory-tool="keep-one" disabled={!kept} onClick={() => kept && onKeep(kept)}>
+        <button className="pill is-danger" data-memory-tool="keep-one" disabled={busy || !kept} onClick={() => kept && onKeep(kept)}>
           Delete {factCount(group.length - 1)}
         </button>
       </Row>
@@ -138,11 +138,12 @@ const entryNote = (entry: ImportEntry) =>
 interface PreviewProps {
   name: string;
   entries: readonly ImportEntry[];
+  busy: boolean;
   onImport: () => void;
   onCancel: () => void;
 }
 
-function ImportPreview({ name, entries, onImport, onCancel }: PreviewProps) {
+function ImportPreview({ name, entries, busy, onImport, onCancel }: PreviewProps) {
   const count = countEntries(entries);
   return (
     <div className="setting-card" data-import-preview>
@@ -158,8 +159,8 @@ function ImportPreview({ name, entries, onImport, onCancel }: PreviewProps) {
         </div>
       ))}
       <footer className="dialog-actions">
-        <button className="pill is-quiet" onClick={onCancel}>Cancel</button>
-        <button className="pill is-solid" data-memory-tool="import-new" disabled={!count.new} onClick={onImport}>
+        <button className="pill is-quiet" disabled={busy} onClick={onCancel}>Cancel</button>
+        <button className="pill is-solid" data-memory-tool="import-new" disabled={busy || !count.new} onClick={onImport}>
           Import {factCount(count.new)}
         </button>
       </footer>
@@ -173,6 +174,7 @@ export function Memory() {
   const [category, setCategory] = useState<MemoryCategory | null>(null);
   const [mode, setMode] = useState<Mode>(LIST);
   const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => void memories.search(""), []);
   const shown = found?.filter((memory) => !category || memory.category === category) ?? null;
@@ -189,6 +191,14 @@ export function Memory() {
     if (outcome.done) toast(doneIn(outcome, verb));
     setNotice(troubleIn(outcome, verb));
   };
+  async function bulk<T extends Pick<SavedMemory, "text">>(work: () => Promise<Outcome<T>>, then: (outcome: Outcome<T>) => void) {
+    setBusy(true);
+    try {
+      then(await work());
+    } finally {
+      setBusy(false);
+    }
+  }
   const findDuplicates = () =>
     memories.everything().then(
       (all) => setMode({ kind: "duplicates", groups: duplicateGroups(all) }),
@@ -201,18 +211,18 @@ export function Memory() {
     select(next);
   };
   const deletePicked = () =>
-    askDeleteMany(picked, "This can't be undone.", (outcome) => {
-      select(outcome.failed.map(({ fact }) => fact.id));
-      report(outcome, "Deleted");
-    });
+    askDeleteMany(picked.length, "This can't be undone.", () =>
+      void bulk(() => memories.removeMany(picked), (outcome) => {
+        select(outcome.failed.map(({ fact }) => fact.id));
+        report(outcome, "Deleted");
+      }),
+    );
   const keepOnly = (group: readonly SavedMemory[], kept: SavedMemory) =>
-    askDeleteMany(
-      group.filter(({ id }) => id !== kept.id),
-      `Keeps "${kept.text}".`,
-      (outcome) => {
+    askDeleteMany(group.length - 1, `Keeps "${kept.text}".`, () =>
+      void bulk(() => memories.removeMany(group.filter(({ id }) => id !== kept.id)), (outcome) => {
         report(outcome, "Deleted");
         void findDuplicates();
-      },
+      }),
     );
   async function preview(upload: File) {
     try {
@@ -224,7 +234,7 @@ export function Memory() {
     }
   }
   const importNew = (entries: readonly ImportEntry[]) =>
-    void memories.addMany(entries.flatMap((entry) => (entry.state === "new" ? [entry.fact] : []))).then((outcome) => {
+    void bulk(() => memories.addMany(entries.flatMap((entry) => (entry.state === "new" ? [entry.fact] : []))), (outcome) => {
       setMode(LIST);
       report(outcome, "Imported");
     });
@@ -250,15 +260,15 @@ export function Memory() {
           <>
             <div className="memory-tools">
               <p role="status">{groupCount(mode.groups.length)} {DUPLICATE_RULE}</p>
-              <button className="pill is-quiet" data-memory-tool="done" onClick={() => show(LIST)}>Done</button>
+              <button className="pill is-quiet" data-memory-tool="done" disabled={busy} onClick={() => show(LIST)}>Done</button>
             </div>
             {problemLine}
             {mode.groups.map((group) => (
-              <DuplicateGroup key={group.map(({ id }) => id).join()} group={group} scopeOf={scopeOf} onKeep={(kept) => keepOnly(group, kept)} />
+              <DuplicateGroup key={group.map(({ id }) => id).join()} group={group} scopeOf={scopeOf} busy={busy} onKeep={(kept) => keepOnly(group, kept)} />
             ))}
           </>
         ) : mode.kind === "import" ? (
-          <ImportPreview name={mode.name} entries={mode.entries} onImport={() => importNew(mode.entries)} onCancel={() => show(LIST)} />
+          <ImportPreview name={mode.name} entries={mode.entries} busy={busy} onImport={() => importNew(mode.entries)} onCancel={() => show(LIST)} />
         ) : (
           <>
             <div className="memory-search">
@@ -275,10 +285,10 @@ export function Memory() {
                   Select all shown
                 </label>
                 <span role="status">{picked.length} selected</span>
-                <button className="pill is-danger" data-memory-tool="delete-selected" disabled={!picked.length} onClick={deletePicked}>
+                <button className="pill is-danger" data-memory-tool="delete-selected" disabled={busy || !picked.length} onClick={deletePicked}>
                   Delete selected
                 </button>
-                <button className="pill is-quiet" data-memory-tool="done" onClick={() => show(LIST)}>Done</button>
+                <button className="pill is-quiet" data-memory-tool="done" disabled={busy} onClick={() => show(LIST)}>Done</button>
               </div>
             ) : (
               <div className="memory-tools">

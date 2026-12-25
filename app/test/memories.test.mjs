@@ -241,3 +241,36 @@ test("a file that is too large or not text is refused before it is read as JSON"
   const read = await readMemoryFile(new Blob([exported([{ text: "Likes tea", category: "world" }])]), []);
   assert.deepEqual(countEntries(read.entries), { new: 1, duplicate: 0, invalid: 0 });
 });
+
+test("a fact that adds a negation, or has no words, is never a near-duplicate", () => {
+  const facts = [memory(1, "Is vegetarian"), memory(2, "Is not vegetarian"), memory(3, "Doesn't like tea at all"), memory(4, "Does like tea at all"), memory(5, "🙂"), memory(6, "👍")];
+  assert.deepEqual(duplicateGroups(facts), []);
+});
+
+test("a group lists a fact every Bot reads first, so the default keeps it", () => {
+  const facts = [memory(1, "Prefers short answers"), memory(2, "prefers short answers!", { scope: "pip" }), memory(3, "Prefers short answers.", { scope: "pip" })];
+  assert.deepEqual(idsOf(duplicateGroups(facts)), [[1, 3, 2]]);
+});
+
+test("an import skips only a fact that is the same after folding, so a reworded fact is offered", () => {
+  const saved = [memory(1, "Is available on Fridays"), memory(2, "Prefers short answers with the result first")];
+  const read = previewImport(
+    exported([
+      { text: "Is not available on Fridays", category: "world" },
+      { text: "Prefers short answers, result first", category: "world" },
+      { text: "is available on fridays.", category: "world" },
+      { text: "🙂", category: "world" },
+      { text: "👍", category: "world" },
+    ]),
+    saved,
+  );
+  assert.deepEqual(read.entries.map(({ state }) => state), ["new", "new", "duplicate", "new", "new"]);
+});
+
+test("a bulk result names three failures and counts the rest", () => {
+  const failed = ["a", "b", "c", "d", "e"].map((text) => ({ fact: { text }, trouble: "memory is full" }));
+  assert.equal(
+    troubleIn({ done: 1, failed }, "Imported"),
+    'Imported 1 of 6 facts. Not imported: "a": memory is full; "b": memory is full; "c": memory is full; 2 more',
+  );
+});
