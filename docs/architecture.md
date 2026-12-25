@@ -106,7 +106,7 @@ Opening Orbit saves nothing until something changes, even when the address names
 The document has no `world` until something in that part changes.
 
 A new Orbit has no document, and it opens with one Bot, the Chief of Staff in `core/fresh.ts`.
-With `?demo` or `?frozen` in the address it opens the sample data instead, and the offline demo of the desktop app does the same.
+With `?demo` or `?freeze` in the address it opens the sample data instead, and the offline demo of the desktop app does the same.
 A document from an older Orbit opens with the Bots that it holds. If it has no `world`, the app opens the Bots which that Orbit showed.
 
 `ui/session.ts` collects the changes of one action and writes the whole document once.
@@ -205,11 +205,11 @@ The Chief of Staff of a new Orbit asks four short questions, one at a time.
 `core/interview.ts` holds the questions. They are scripted, so the interview works before a provider is set up.
 Each answer becomes a fact in the memory of `agentd`, which every later conversation can use.
 The interview keeps only its position, in a document under the key `interview`, so it goes on after a restart and does not ask an answered question again.
-Before it saves an answer, it notes which facts about the same subject exist. If Orbit closes during the save, the next answer replaces the one that was cut off.
+Orbit can close after an answer is saved and before the position is. When the interview goes on, it therefore reads the memory and passes over each question that already has a fact. It never deletes a fact.
 The user can skip one question or the whole interview. An Orbit that already has saved data is never interviewed.
 
 `components/onboarding/SetupBars.tsx` shows "No provider set up" above the composer while no provider can answer, with a button that opens the Provider settings.
-`agentd` always lists Ollama, which needs no key, so a provider without a key counts only when `agentd` is set to use it.
+An installed CLI counts unless it is signed out. Of the API providers, only the one that `agentd` is set to use counts, because a key for another provider answers no message.
 A new desktop Orbit chooses the first model of a signed-in CLI by itself. It never chooses a provider that is not ready.
 
 ### Interface to shell
