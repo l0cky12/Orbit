@@ -46,7 +46,9 @@
   "knip": {
     "ignoreExportsUsedInFile": true,
     "ignoreBinaries": [
-      "bwrap"
+      "bwrap",
+      "go",
+      "xdg-open"
     ],
     "ignoreDependencies": [
       "tsx"
