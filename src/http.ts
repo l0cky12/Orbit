@@ -72,7 +72,7 @@ const SetRule = z.strictObject({ rule: Rule });
 const HistoryFormat = z.object({ format: z.enum(['json', 'csv']).default('json') });
 const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
 
-class HttpError extends Error {
+export class HttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
     super(message);
@@ -103,11 +103,11 @@ export type ApiDeps = {
 };
 type Reply = { status: number; body: unknown } | { content: FileContent };
 type Request = { params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
-type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
+export type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
-const ok = (body: unknown, status = 200): Reply => ({ status, body });
+export const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const filePath = (request: Request) => FilePath.parse(Object.fromEntries(request.url.searchParams)).path;
-const param = (request: Request, name: string) => request.params[name] ?? '';
+export const param = (request: Request, name: string) => request.params[name] ?? '';
 
 async function readBody(incoming: IncomingMessage, maxBytes: number): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -641,8 +641,14 @@ export function createApi(deps: ApiDeps): Server {
     });
   });
   server.keepAliveTimeout = KEEP_ALIVE_MS;
+  tables.set(server, table);
   return server;
 }
+
+const tables = new WeakMap<Server, Route[]>();
+
+/** For a feature that keeps its routes in its own folder. */
+export const addRoutes = (server: Server, more: Route[]) => void tables.get(server)?.push(...more);
 
 async function sendFile(response: ServerResponse, { size, stream }: FileContent): Promise<void> {
   response.writeHead(200, { 'content-length': size, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });

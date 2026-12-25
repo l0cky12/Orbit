@@ -72,6 +72,7 @@ The model sees only the name of a secret. `agentd` fills in the value when an ap
 ### What is not protected
 
 - An MCP server is a program that you add. It runs as your user, outside the sandbox. Add only servers that you trust.
+- A notification to an iPhone passes through Apple or the ntfy server that you chose. It carries the text of a chat only if you turn that on, and whoever knows an ntfy topic can read what is sent there.
 - An approved command can use the network, which includes services on your own computer. A change that turns the network off by default is in progress.
 - An approved command has a time limit, but no limit on memory or processes. That change is in progress too.
 - MCP servers start in the workspace. A file that an approved command leaves there can change what a server does outside the sandbox.
