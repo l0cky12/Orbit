@@ -78,7 +78,7 @@ export const CLOUDS: Record<CloudId, Cloud> = {
     tokenHelp: 'Create an organization token on Fly.io. A deploy token for one app cannot create boxes.',
     needsTailscaleKey: false,
     wakesOnConnect: true,
-    stoppedCost: 'No compute cost while asleep. The disk costs about $1.80 a month.',
+    stoppedCost: 'No compute cost while asleep. Storage costs about $1.80 a month.',
     priceNote: 'The box sleeps when nobody is connected, even if a Bot is still working, and wakes when you open it. Prices are for Ashburn in December 2026. Other regions can cost up to 30% more.',
     connectHelp: 'The box can need a minute to wake up.',
     regions: [
@@ -91,8 +91,8 @@ export const CLOUDS: Record<CloudId, Cloud> = {
       { id: 'syd', label: 'Sydney, Australia' },
     ],
     sizes: [
-      { id: '1x-1gb', label: '1 shared CPU, 1 GB', price: '$0.009 an hour awake, at most $6.70 a month, plus about $1.80 for the disk' },
-      { id: '2x-2gb', label: '2 shared CPUs, 2 GB', price: '$0.019 an hour awake, at most $13.39 a month, plus about $1.80 for the disk' },
+      { id: '1x-1gb', label: '1 shared CPU, 1 GB', price: '$0.009 an hour awake, at most $6.70 a month, plus $1.50 for the disk' },
+      { id: '2x-2gb', label: '2 shared CPUs, 2 GB', price: '$0.019 an hour awake, at most $13.39 a month, plus $1.50 for the disk' },
     ],
   },
   hetzner: {

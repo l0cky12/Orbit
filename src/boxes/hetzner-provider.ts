@@ -20,6 +20,7 @@ const PORT = 7720;
 const FIREWALL = 'orbit-box';
 const BOX_LABEL = 'orbit-box';
 const HOST_LABEL = 'orbit-host';
+const HOST = /^orbit-box-(.+)-[0-9a-f]{8}$/;
 
 const STATES: Record<string, BoxState> = {
   initializing: 'starting',
@@ -35,14 +36,12 @@ const STATES: Record<string, BoxState> = {
 const Anything = z.unknown();
 const Server = z.object({
   id: z.number(),
-  name: z.string(),
   status: z.string(),
   labels: z.record(z.string(), z.string()),
   server_type: z.object({ name: z.string() }),
   location: z.object({ name: z.string() }),
 });
 type Server = z.infer<typeof Server>;
-const serverNameOf = (box: string) => `orbit-box-${box}`;
 const Servers = z.object({ servers: z.array(Server) });
 const OneServer = z.object({ server: Server });
 const Firewalls = z.object({ firewalls: z.array(z.object({ id: z.number() })) });
@@ -135,7 +134,7 @@ export class HetznerProvider implements ByoBoxProvider {
     const token = await this.#tokens.create(name);
     const request = this.#api.call('POST', '/servers', OneServer, {
       /* Hetzner refuses a second server with the same name, so a repeated request cannot create two. */
-      name: serverNameOf(name),
+      name: `orbit-box-${name}`,
       server_type: size,
       location: region,
       image: 'debian-13',
@@ -182,11 +181,11 @@ export class HetznerProvider implements ByoBoxProvider {
     return connectionTo(`http://${server.labels[HOST_LABEL]}:${PORT}`, await this.#tokens.get(name));
   }
 
-  /** Orbit gives a server its name and both labels, so a server of the user with only some of them is never touched. */
+  /** Both labels together show that Orbit made the server. Its name does not count, because the user can change it. */
   async #servers(name?: string): Promise<Server[]> {
     const selector = name === undefined ? BOX_LABEL : `${BOX_LABEL}=${name}`;
     const { servers } = await this.#api.call('GET', `/servers?label_selector=${encodeURIComponent(selector)}&per_page=50`, Servers);
-    return servers.filter((server) => server.name === serverNameOf(server.labels[BOX_LABEL] ?? '') && server.labels[HOST_LABEL]?.startsWith(`${server.name}-`));
+    return servers.filter(({ labels }) => HOST.exec(labels[HOST_LABEL] ?? '')?.[1] === labels[BOX_LABEL]);
   }
 
   async #server(name: string): Promise<Server> {

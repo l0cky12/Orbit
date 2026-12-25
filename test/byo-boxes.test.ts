@@ -255,6 +255,16 @@ describe('Hetzner', () => {
     expect(clouds.firewalls).toHaveLength(1);
   });
 
+  it('still controls and destroys a server that the user renamed', async () => {
+    const { boxes, clouds, provider } = await signedIn('hetzner');
+    await boxes.create('hetzner', SPECS.hetzner);
+    for (const server of clouds.servers) server.name = 'renamed-in-the-console';
+    await provider.status('dev');
+    expect((await provider.connectUrl('dev')).phone.address).toMatch(/^http:\/\/orbit-box-dev-/);
+    await boxes.destroy('hetzner', 'dev');
+    expect(clouds.servers).toEqual([]);
+  });
+
   it('never touches a server that only has the label of a box', async () => {
     const { clouds, provider } = await signedIn('hetzner');
     clouds.servers.push({ id: 9, name: 'my-website', status: 'running', labels: { 'orbit-box': 'dev' }, server_type: { name: 'cx23' }, location: { name: 'nbg1' }, userData: '', firewalls: [] });

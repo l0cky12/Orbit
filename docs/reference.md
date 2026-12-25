@@ -193,7 +193,7 @@ A box is a Debian 13 computer with `agentd` and a desktop, which runs in your ow
 | Runs on | One Machine with a 10 GB volume | One Debian 13 server with Docker |
 | Reached at | `https://<app>.fly.dev` | Port 7720 in your tailnet. The firewall of the server accepts nothing from the internet. |
 | When nobody is connected | It sleeps, even if a Bot is still working. Opening it wakes it. | It keeps running. |
-| Cost when stopped | The disk, about $1.80 a month | The same as when it runs |
+| Cost when stopped | Storage, about $1.80 a month | The same as when it runs |
 
 The daemon keeps the cloud tokens, and a key for each box, in the Secret Service of the computer. Without one, it keeps them in its own encrypted file, and the key of that file is on the same disk. It never writes them in plain text, and never shows a cloud token again.
 Only the computer that created a box has its key, so only that computer can connect to it. A computer with the same cloud token can still list, start, stop, and destroy it.

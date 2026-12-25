@@ -4,11 +4,11 @@ const CLOUDS: readonly Cloud[] = [
   {
     id: "fly", label: "Fly.io", tokenUrl: "https://fly.io/dashboard/personal/tokens", needsTailscaleKey: false, wakesOnConnect: true,
     tokenHelp: "Create an organization token on Fly.io.",
-    stoppedCost: "No compute cost while asleep. The disk costs about $1.80 a month.",
+    stoppedCost: "No compute cost while asleep. Storage costs about $1.80 a month.",
     priceNote: "The box sleeps when nobody is connected, and wakes when you open it.",
     connectHelp: "The box can need a minute to wake up.",
     regions: [{ id: "iad", label: "Ashburn, US" }, { id: "fra", label: "Frankfurt, Germany" }],
-    sizes: [{ id: "2x-2gb", label: "2 shared CPUs, 2 GB", price: "$0.019 an hour awake, at most $13.39 a month, plus about $1.80 for the disk" }],
+    sizes: [{ id: "2x-2gb", label: "2 shared CPUs, 2 GB", price: "$0.019 an hour awake, at most $13.39 a month, plus $1.50 for the disk" }],
     status: { state: "no_token" },
   },
   {
