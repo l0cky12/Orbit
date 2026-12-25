@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
 import { ModelName } from './selection.js';
 
@@ -98,20 +98,32 @@ export function isInside(root: string, path: string): boolean {
   return rel === '' || (rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel));
 }
 
-export function loadConfig(home: string): Config {
-  mkdirSync(home, { recursive: true, mode: 0o700 });
-  chmodSync(home, 0o700);
+/** The path that `path` has, or will have once it is created, with every symbolic link that exists followed. */
+function realPath(path: string): string {
+  if (existsSync(path)) return realpathSync(path);
+  const parent = dirname(path);
+  return parent === path ? path : join(realPath(parent), basename(path));
+}
+
+/** Checks config.json as agentd does when it starts, and creates nothing. */
+export function readConfigFile(home: string): Config {
   const path = join(home, 'config.json');
   const { workspace, ...file } = ConfigFile.parse(existsSync(path) ? readJson(path) : {});
   const kinds = [file.provider, ...file.providers].map(({ kind }) => kind);
   const repeated = kinds.find((kind, index) => kinds.indexOf(kind) !== index);
   if (repeated) throw new Error(`${path} has more than one entry for the provider ${repeated}`);
-  const directory = resolve(home, workspace ?? 'workspace');
-  mkdirSync(directory, { recursive: true });
-  const config = { ...file, home: realpathSync(home), workspace: realpathSync(directory) };
+  const config = { ...file, home: realPath(home), workspace: realPath(resolve(home, workspace ?? 'workspace')) };
   if (isInside(config.workspace, config.home)) throw new Error(`the workspace ${config.workspace} must not contain the daemon home ${config.home}`);
   if (isInside(join(config.home, 'cli'), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${join(config.home, 'cli')}, which agentd empties when it starts`);
   if (isInside(mcpFolder(config.home), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${mcpFolder(config.home)}, where MCP servers start`);
+  return config;
+}
+
+export function loadConfig(home: string): Config {
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  chmodSync(home, 0o700);
+  const config = readConfigFile(home);
+  mkdirSync(config.workspace, { recursive: true });
   return config;
 }
 
