@@ -38,7 +38,7 @@ use tokio::{
 
 use crate::{
     agentd::{Client, Launch, Link},
-    attachments::FileDrop,
+    attachments::send_drop,
     autostart::Autostart,
     desktop::{Action, Desktop},
     hyprland::Hyprland,
@@ -267,10 +267,7 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
             let _ = window.hide();
         }
         (MAIN | QUICK_CHAT, WindowEvent::DragDrop(DragDropEvent::Drop { paths, position })) => {
-            let (window, paths, position) = (window.clone(), paths.clone(), *position);
-            async_runtime::spawn_blocking(move || {
-                let _ = window.emit_to(window.label(), "files-dropped", FileDrop::read(position, &paths));
-            });
+            send_drop(window, *position, paths);
         }
         (label, WindowEvent::Destroyed) => {
             if label == POINT_AND_CHAT {

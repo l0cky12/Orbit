@@ -27,10 +27,12 @@ function deleteCopy({ path, file }: SavedFile) {
   deleting.catch((error) => toast(`The copy of ${file.name} was not deleted. ${troubleOf(error)}`));
 }
 
-async function addFiles(botId: string, chosen: readonly ChosenFile[], resets: number) {
+type Chosen = readonly (ChosenFile | Promise<ChosenFile>)[];
+
+async function addFiles(botId: string, chosen: Chosen, resets: number) {
   const isReset = () => pending.get().resets !== resets;
   const problems: string[] = [];
-  for (const file of chosen) {
+  for await (const file of chosen) {
     if (pendingFor(botId).length >= MAX_FILES) {
       problems.push(`${file.name} was left out. A message can have up to ${MAX_FILES} files.`);
       continue;
@@ -53,7 +55,7 @@ async function addFiles(botId: string, chosen: readonly ChosenFile[], resets: nu
   if (problems.length) toast(problems.join(" "));
 }
 
-export async function attachFiles(botId: string, chosen: readonly ChosenFile[]) {
+export async function attachFiles(botId: string, chosen: Chosen) {
   if (!isMainWindow) return toast("Quick Chat can't take files yet. Attach them in the main Orbit window.");
   const { resets } = pending.get();
   const work = (adding.get(botId) ?? Promise.resolve()).then(() => addFiles(botId, chosen, resets));
@@ -120,7 +122,7 @@ export function useFileDrop(botId: string) {
     const chat = () => document.getElementById("chat");
     const mark = (isOver: boolean) => chat()?.toggleAttribute("data-dropping", isOver);
     const isInChat = (place: EventTarget | null) => place instanceof Node && chat()?.contains(place) === true;
-    const add = (files: readonly ChosenFile[]) => void attachFiles(botId, files).then(focusComposer);
+    const add = (files: Chosen) => void attachFiles(botId, files).then(focusComposer);
     const take = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return null;
       event.preventDefault();
@@ -144,7 +146,7 @@ export function useFileDrop(botId: string) {
     const isAtChat = ({ x, y }: { readonly x: number; readonly y: number }) => isInChat(document.elementFromPoint(x, y));
     const stop = isNative && listenForFiles((at) => mark(at !== null && isAtChat(at)), (drop) => {
       mark(false);
-      if (drop.files.length && isAtChat(drop)) add(drop.files.map(fromShell));
+      if (drop.files.length && isAtChat(drop)) add(drop.files.map((file) => file.then(fromShell)));
     });
     return () => {
       mark(false);

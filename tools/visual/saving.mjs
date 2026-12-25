@@ -3343,25 +3343,47 @@ check("a waiting file can be removed, stays with its Bot, and is not added outsi
 });
 const fromShell = (text) => [...Buffer.from(text)].map((byte) => String.fromCharCode(256 + byte)).join("");
 
+const tell = (t, event, payload) => t.evaluate(`shellEvents.get(${js(event)})?.({ event: ${js(event)}, id: 1, payload: ${js(payload)} })`);
+const middleOf = (t, place) => t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
+
 check("the desktop app takes the files that its shell read, and only over the chat", async (t) => {
   await openDesktop(t, keepSaved);
-  const tell = (event, payload) => t.evaluate(`shellEvents.get(${js(event)})({ event: ${js(event)}, id: 1, payload: ${js(payload)} })`);
-  const middle = (place) => t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
-  const [chat, sidebar] = [await middle("#chat"), await middle("#sidebar")];
+  const [chat, sidebar] = [await middleOf(t, "#chat"), await middleOf(t, "#sidebar")];
   const isMarked = () => has(t, "#chat[data-dropping]");
-  await tell("tauri://drag-enter", { paths: ["https://example.com/"], position: chat });
-  await tell("tauri://drag-over", { position: chat });
+  await tell(t, "tauri://drag-enter", { paths: ["https://example.com/"], position: chat });
+  await tell(t, "tauri://drag-over", { position: chat });
   equal(await isMarked(), false, "the drop area under a link");
-  await tell("tauri://drag-enter", { paths: ["/tmp/main.rs"], position: sidebar });
+  await tell(t, "tauri://drag-enter", { paths: ["/tmp/main.rs"], position: sidebar });
   equal(await isMarked(), false, "the drop area under a file over the sidebar");
-  await tell("tauri://drag-over", { position: chat });
+  await tell(t, "tauri://drag-over", { position: chat });
   equal(await isMarked(), true, "the drop area under a file");
   const file = { name: "main.rs", size: 7, data: fromShell("// \u00e9\r\n") };
-  await tell("files-dropped", { ...sidebar, files: [file] });
-  await tell("files-dropped", { ...chat, files: [file, { name: "folder", size: 1, data: null }, { name: "huge.pdf", size: 25_000_000, data: fromShell("%PDF-1.7\n") }] });
+  await tell(t, "files-dropped", { ...sidebar, ids: [0] });
+  await tell(t, "file-read", { id: 0, ...file });
+  await tell(t, "files-dropped", { ...chat, ids: [1, 2, 3] });
+  await tell(t, "file-read", { id: 1, ...file });
+  await tell(t, "file-read", { id: 2, name: "folder", size: 1, data: null });
+  await tell(t, "file-read", { id: 3, name: "huge.pdf", size: 25_000_000, data: fromShell("%PDF-1.7\n") });
   await seesToast(t, "folder could not be read. huge.pdf is too large (25.0 MB). PDFs can be up to 10 MB.");
   equal([await isMarked(), await waiting(t)], [false, ["main.rs, RS, 7 bytes"]], "the drop area and the waiting files");
   equal(await t.evaluate("saved"), [{ name: "main.rs", data: Buffer.from("// \u00e9\r\n").toString("base64") }], "the saved files");
+});
+check("a file that the shell still reads goes to the Bot it was dropped on, and that Bot's message waits for it", async (t) => {
+  await openDesktop(t, keepSaved);
+  const [first, other] = await t.evaluate(`["[aria-current]", ":not([aria-current])"].map((which) => document.querySelector("#sidebar [data-bot]" + which).dataset.bot)`);
+  const choose = (id) => t.click(`#sidebar [data-bot="${id}"]`);
+  await tell(t, "files-dropped", { ...await middleOf(t, "#chat"), ids: [7] });
+  await t.send("Look at this");
+  await seesToast(t, "A file is still being added.");
+  equal(await t.evaluate("sent"), [], "the sent messages");
+  await choose(other);
+  await tell(t, "file-read", { id: 7, name: "main.rs", size: 3, data: fromShell("// ") });
+  await t.until("saved.length === 1");
+  await t.wait(200);
+  equal(await waiting(t), [], "the waiting files of the other Bot");
+  await choose(first);
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 3 bytes"], "the waiting files");
 });
 check("the desktop app says that it cannot read copied files", async (t) => {
   await openDesktop(t);
@@ -3378,6 +3400,8 @@ check("Quick Chat refuses a file and says where to attach it", async (t) => {
   await t.until(`document.querySelector(".quick.is-panel")`);
   await drop(t, ["main.rs"]);
   await seesToast(t, "Attach them in the main Orbit window.");
+  await t.until(`shellEvents.has("files-dropped")`);
+  equal(await t.evaluate(`shellEvents.has("file-read")`), false, "Quick Chat gets the content of files that were dropped on the main window");
   equal(await waiting(t), [], "the waiting files");
 });
 check("Attach files in the plus menu opens the file picker", async (t) => {
