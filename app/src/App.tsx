@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ComponentType } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { AvatarSheen } from "./components/Avatar";
 import { Chat } from "./components/chat/Chat";
 import { Details } from "./components/details/Details";
@@ -37,10 +37,28 @@ function useSidebarFocus({ single, compact, sidebarOpen }: ReturnType<typeof use
   }, [single, compact, sidebarOpen]);
 }
 
+/** Closing the details pane around the focus gives it back to the control that had it before the pane opened. */
+function useDetailsFocus(open: boolean) {
+  const was = useRef(open);
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (open === was.current) return;
+    was.current = open;
+    const here = document.activeElement;
+    if (open) {
+      opener.current = here instanceof HTMLElement && here !== document.body && !here.closest("#details") ? here : null;
+      return;
+    }
+    if (!here?.closest("#details")) return;
+    (opener.current?.isConnected ? opener.current : document.getElementById("identity"))?.focus();
+  }, [open]);
+}
+
 function Panes({ bot }: { bot: Bot }) {
   const layout = useLayout();
   const { narrow, rail, single, compact, detailsOpen, sidebarOpen } = layout;
   useSidebarFocus(layout);
+  useDetailsFocus(detailsOpen);
   const [starting, setStarting] = useState(true);
   useEffect(() => {
     const frame = requestAnimationFrame(() => setStarting(false));
