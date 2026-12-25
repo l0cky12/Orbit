@@ -88,6 +88,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         notify,
         open_main,
         open_provider_settings,
+        open_session,
         preview_library_file,
         preview_link,
         provider_overview,
@@ -268,6 +269,11 @@ async fn stop_run(shell: State<'_, Shell>, session_id: String, turn_id: String) 
 #[tauri::command]
 async fn decide_run(shell: State<'_, Shell>, session_id: String, call_id: String, allow: bool) -> Answer {
     shell.client.decide_run(&session_id, &call_id, decision(allow)).await
+}
+
+#[tauri::command]
+async fn open_session(shell: State<'_, Shell>, bot_id: String, bot_name: String) -> Answer {
+    shell.client.open_session(&bot_id, &bot_name).await
 }
 
 #[tauri::command]

@@ -48,6 +48,7 @@ const COMMANDS: &[&str] = &[
     "notify",
     "open_main",
     "open_provider_settings",
+    "open_session",
     "preview_library_file",
     "preview_link",
     "provider_overview",
