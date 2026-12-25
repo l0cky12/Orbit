@@ -1,8 +1,11 @@
+import { openRoutines } from "../components/routines/Routines";
 import { createStore, useStore } from "../lib/store";
 import { selectBot } from "../ui/actions";
-import { toast } from "../ui/overlay-state";
+import { closeDialog, toast, topDialog } from "../ui/overlay-state";
 import { core, currentBot, native, onNews, view } from "../ui/session";
 import { shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
+import type { News } from "./core";
+import { placeOfRun } from "./routines";
 
 const desktop = createStore<{ readonly status: DesktopStatus | null }>({ status: null });
 export const useDesktopStatus = () => useStore(desktop, ({ status }) => status);
@@ -51,22 +54,51 @@ function syncDesktop() {
 
 const TITLE = {
   reply: (name: string) => name,
+  finished: (name: string) => `${name} finished`,
   approval: (name: string) => `${name} needs your answer`,
   failure: (name: string) => `${name} could not finish`,
 };
 
+const onScreen = ({ bot, run }: News) =>
+  run ? Boolean(topDialog()?.querySelector(`[data-run="${CSS.escape(run.id)}"] [aria-expanded="true"]`)) : currentBot()?.id === bot.id;
+
+function openThread(id: string) {
+  const world = core.snapshot();
+  const place = placeOfRun(world, id);
+  if (!place && !world.bots.some((bot) => bot.id === id)) return toast("That conversation is no longer in Orbit");
+  if (topDialog()?.classList.contains("dialog-routines")) closeDialog();
+  if (place) openRoutines(place.bot.id, place.routine.id, id);
+  else selectBot(id);
+}
+
+function markMissedReplies() {
+  let missed = "";
+  onNews(({ bot, run }) => {
+    if (run || bot.unread || document.hasFocus() || currentBot()?.id !== bot.id) return;
+    missed = bot.id;
+    core.updateBot({ botId: bot.id, patch: { unread: true } });
+  });
+  window.addEventListener("focus", () => {
+    if (missed && currentBot()?.id === missed) core.updateBot({ botId: missed, patch: { unread: false } });
+    missed = "";
+  });
+}
+
 export async function runMainWindow() {
   syncDesktop();
   native?.followRoutines();
+  markMissedReplies();
   let failed = false;
-  onNews(({ kind, bot, text }) => {
+  onNews((news) => {
+    const { kind, bot, text, run } = news;
     const { notify, sound } = view.get().prefs;
-    if (!notify || (document.hasFocus() && currentBot()?.id === bot.id)) return;
-    shell.notify({ botId: bot.id, title: TITLE[kind](bot.name), body: text, sound }).catch((error: unknown) => {
+    if (!notify || (document.hasFocus() && onScreen(news))) return;
+    const title = TITLE[kind](run?.routine.title ?? bot.name);
+    shell.notify({ threadId: run?.id ?? bot.id, title, body: text, sound }).catch((error: unknown) => {
       if (!failed) toast(`Notifications do not work here. ${troubleOf(error)}`);
       failed = true;
     });
   });
-  await shell.onBotOpened(selectBot);
+  await shell.onBotOpened(openThread);
   await watchStatus();
 }
