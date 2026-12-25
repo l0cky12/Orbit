@@ -5,6 +5,7 @@ mod desktop;
 pub mod follow;
 mod hyprland;
 pub mod library;
+pub mod link_preview;
 pub mod memories;
 mod notify;
 mod point_and_chat;

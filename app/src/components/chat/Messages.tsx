@@ -9,6 +9,7 @@ import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { markdown } from "../markdown";
 import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
+import { LinkCards } from "./LinkCards";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 
 const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
@@ -161,6 +162,7 @@ function Bubble({ item }: { item: TextItem }) {
       )}
       {item.replyTo && <span className="quote">{item.replyTo}</span>}
       <div className="bubble" dangerouslySetInnerHTML={{ __html: markdown(item.md) }} />
+      {item.from === "bot" && <LinkCards md={item.md} />}
     </>
   );
 }

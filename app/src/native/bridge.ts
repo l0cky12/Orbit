@@ -2,6 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
+import type { PreviewAnswer } from "../core/links";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
@@ -161,6 +162,8 @@ export const shell = {
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
   saveLibraryFile: (path: string) => invoke<string>("save_library_file", { path }),
   deleteLibraryFile: (path: string) => invoke<void>("delete_library_file", { path }),
+
+  previewLink: (url: string) => invoke<PreviewAnswer>("preview_link", { url }),
 
   listSkills: () => invoke<SkillList>("list_skills"),
   loadSkill: (slug: string) => invoke<Skill>("load_skill", { slug }),

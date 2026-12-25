@@ -168,6 +168,14 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Keys come from the environment or a file | `secrets.json`, `GET /v1/providers` | `npx vitest run test/api-keys.test.ts -t "uses the environment first and says that it shadows a saved key"` |
 | Save, replace or delete an API key without a restart | `PUT /v1/providers/:provider/key`, `DELETE /v1/providers/:provider/key` | `npx vitest run test/api-keys.test.ts -t "saves, updates and deletes the key of"` |
 
+### Link previews
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Preview a link with its title, domain and description | `GET /v1/link-preview` | `npx vitest run test/link-preview.test.ts -t "reads the title, domain and description of a page"`, `npx vitest run test/link-preview.test.ts -t "answers on GET /v1/link-preview and refuses the daemon host itself"`, `npx vitest run test/link-preview.test.ts -t "keeps an answer for a while and asks again after that"` |
+| A link preview never reaches a private address | `GET /v1/link-preview` | `npx vitest run test/link-preview.test.ts -t "refuses private and loopback addresses without connecting"`, `npx vitest run test/link-preview.test.ts -t "refuses localhost and any name that resolves to a private address"`, `npx vitest run test/link-preview.test.ts -t "refuses a redirect to a private address"` |
+| A link preview has limits on scheme, size, time and content | `GET /v1/link-preview` | `npx vitest run test/link-preview.test.ts -t "refuses every scheme but http and https, and addresses with credentials"`, `npx vitest run test/link-preview.test.ts -t "refuses a body larger than the limit"`, `npx vitest run test/link-preview.test.ts -t "gives up on a server that does not answer in time"`, `npx vitest run test/link-preview.test.ts -t "parses only HTML that is not compressed and was found"`, `npx vitest run test/link-preview.test.ts -t "sends no cookies or credentials, also after a redirect that sets a cookie"` |
+
 ### Safety of the daemon
 
 | Feature | Reached through | Check |

@@ -8,6 +8,7 @@ import { Engine } from './engine.js';
 import { EventLog } from './events.js';
 import { createApi, listen } from './http.js';
 import { Library } from './library.js';
+import { LinkPreviews } from './link-preview.js';
 import { createLogger, errorMessage } from './logger.js';
 import { CliAccounts } from './mcp/cli-accounts.js';
 import { Connectors } from './mcp/connectors.js';
@@ -100,7 +101,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, routines, memory, skills, library: new Library(workspace), connectors, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, skills, library: new Library(workspace), connectors, linkPreviews: new LinkPreviews(), token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
