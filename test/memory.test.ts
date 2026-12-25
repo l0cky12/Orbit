@@ -77,6 +77,30 @@ describe('the memory migration', () => {
     expect(new MemoryStore(closeLater(openDatabase(path)), new Secrets({}), 8_000).list()).toHaveLength(1);
   });
 
+  it('keeps every fact of a version 1 database and shares it with every Bot', ({ expect }) => {
+    const { path, old } = makeOldDatabase([]);
+    old.exec(`
+      ALTER TABLE memories ADD COLUMN category TEXT NOT NULL DEFAULT 'world';
+      ALTER TABLE memories ADD COLUMN subject TEXT;
+      ALTER TABLE memories ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
+      ALTER TABLE memories ADD COLUMN fact_key TEXT NOT NULL DEFAULT '';
+      CREATE UNIQUE INDEX one_memory_per_fact ON memories (fact_key);
+      INSERT INTO memories (id, text, session_id, call_id, created_at, category, subject, updated_at, fact_key)
+        VALUES (7, 'ships in May', 's', '1', '2026-01-01T00:00:00.000Z', 'workstream', 'Orbit', '2026-02-01T00:00:00.000Z', '["ships in may","orbit"]');
+    `);
+    old.pragma('user_version = 1');
+    old.close();
+    const db = closeLater(openDatabase(path));
+    const store = new MemoryStore(db, new Secrets({}), 8_000);
+    expect(versionOf(db)).toBe(2);
+    expect(store.list()).toEqual([
+      { id: 7, text: 'ships in May', category: 'workstream', subject: 'Orbit', scope: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-02-01T00:00:00.000Z' },
+    ]);
+    expect(store.section('bot-pip')).toContain('ships in May');
+    store.save({ text: 'likes maps' }, { ...nextSource(), scope: 'bot-pip' });
+    expect(store.save({ text: 'likes maps' }, { ...nextSource(), scope: 'bot-marlow' }).isNew).toBe(true);
+  });
+
   it('refuses a database from a newer agentd', ({ expect }) => {
     const path = databasePath();
     const db = openDatabase(path);

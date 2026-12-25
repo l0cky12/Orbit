@@ -39,8 +39,8 @@ export class MemoryStore {
   }
 
   list(reader: Reader = ALL_SCOPES): Memory[] {
-    const all = this.#secrets.redactDeep(this.#db.prepare<[], Memory>(`SELECT ${COLUMNS} FROM memories ORDER BY id`).all());
-    return reader === ALL_SCOPES ? all : all.filter((memory) => memory.scope === null || memory.scope === reader);
+    const all = this.#db.prepare<[], Memory>(`SELECT ${COLUMNS} FROM memories ORDER BY id`).all();
+    return this.#secrets.redactDeep(reader === ALL_SCOPES ? all : all.filter((memory) => memory.scope === null || memory.scope === reader));
   }
 
   search({ query = '', category, subject }: MemoryFilter, reader: Reader): Memory[] {
@@ -77,6 +77,7 @@ export class MemoryStore {
         .prepare<[string, Scope], { id: number }>('SELECT id FROM memories WHERE fact_key = ? AND (scope IS NULL OR scope = ?) ORDER BY scope IS NULL LIMIT 1')
         .get(key, source.scope);
       const now = new Date().toISOString();
+      if (source.scope === null) this.#db.prepare('DELETE FROM memories WHERE fact_key = ? AND scope IS NOT NULL').run(key);
       if (existing) {
         this.#db.prepare('UPDATE memories SET category = COALESCE(?, category), updated_at = ? WHERE id = ?').run(given.category ?? null, now, existing.id);
         return { memory: this.#get(existing.id), isNew: false };

@@ -78,6 +78,27 @@ describe('Bot instructions', () => {
     expect(provider.requests.at(-1)?.system).toContain(PIP.instructions);
   });
 
+  it('stay with the Bot that a session began with', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const pip = await Session.create(api);
+    await sendAs(api, pip, 'hello', PIP);
+    await expect(api.call('POST', `/v1/sessions/${pip.id}/messages`, { text: 'hi', persona: MARLOW })).rejects.toThrow(/belongs to another Bot/);
+    expect((await pip.events()).filter((event) => event.kind === 'turn_started')).toHaveLength(1);
+  });
+
+  it('are left out of the request that summarizes a long conversation', async ({ expect }) => {
+    const provider = new FakeProvider();
+    const { api } = await startInProcess(makeHome({ compactAtTokens: 1_500 }), provider);
+    const pip = await Session.create(api);
+    const terse = { ...PIP, instructions: 'Always answer in one word.' };
+    await sendAs(api, pip, `the launch code word is heron ${'filler '.repeat(1_500)}`, terse);
+    await sendAs(api, pip, 'recall heron', terse);
+    const summaries = provider.requests.filter((request) => !request.allowTools);
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]?.system).not.toContain(terse.instructions);
+    expect(provider.requests.at(-1)?.system).toContain(terse.instructions);
+  });
+
   it('refuse instructions that are too long', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const pip = await Session.create(api);
@@ -145,5 +166,19 @@ describe('Bot memory scopes', () => {
     ]);
     expect(store.section(null)).not.toContain('likes maps');
     expect(store.section(PIP.id).match(/likes maps/g)).toHaveLength(1);
+  });
+
+  it('turn private copies of a fact into one shared fact when the fact is shared later', ({ expect }) => {
+    const db = openDatabase(join(makeHome().path, 'agentd.sqlite'));
+    onFileFinished(async () => void db.close());
+    const store = new MemoryStore(db, new Secrets({}), 8_000);
+    const source = (scope: string | null, callId: string) => ({ sessionId: 's', callId, scope });
+
+    store.save({ text: 'Ada likes tea', subject: 'Ada' }, source(PIP.id, '1'));
+    store.save({ text: 'Ada likes tea', subject: 'Ada' }, source(MARLOW.id, '2'));
+    store.save({ text: 'Ada likes tea', subject: 'Ada' }, source(null, '3'));
+    expect(store.list().map(({ scope }) => scope)).toEqual([null]);
+    expect(store.find({ text: 'Ada likes tea', subject: 'Ada' }, PIP.id).scope).toBeNull();
+    expect(store.section(PIP.id).match(/Ada likes tea/g)).toHaveLength(1);
   });
 });

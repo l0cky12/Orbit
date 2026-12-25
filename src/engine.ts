@@ -23,7 +23,7 @@ export type SessionView = {
   lastSeq: number;
   approvals: PendingApproval[];
 };
-export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session';
+export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session' | 'other_bot';
 export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call';
 export type StopResult = 'stopped' | 'not_running';
 
@@ -146,6 +146,7 @@ export class Engine {
       if (events.some((event) => event.kind === 'turn_started' && event.turnId === turnId)) return 'duplicate';
       const state = fold(events);
       if (state.turn) return 'busy';
+      if (persona && state.persona && persona.id !== state.persona.id) return 'other_bot';
       const memory = this.#memory.section((persona ?? state.persona)?.id ?? null);
       const changed = state.segmentTools !== null && memory !== state.memory;
       const newPersona = persona !== undefined && !isDeepStrictEqual(persona, state.persona);
@@ -263,7 +264,7 @@ export class Engine {
   }
 
   async #summarize(provider: Provider, events: AgentEvent[], through: number, signal: AbortSignal): Promise<string> {
-    const conversation = buildConversation(events, through);
+    const conversation = buildConversation(events, through, { instructions: false });
     const ask = (messages: Message[], text: string) => {
       const last = messages.at(-1);
       const request = { type: 'text' as const, text };

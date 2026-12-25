@@ -1,6 +1,7 @@
 import { cut } from './output.js';
 import type { AgentEvent, Decision, Persona, SessionOrigin, TurnStatus } from './events.js';
 import { isToolUse, type AssistantBlock, type Message, type ToolSpec, type UserBlock } from './provider.js';
+import type { Scope } from './memory.js';
 import type { Selection } from './selection.js';
 
 type Approval = { decision: Decision; note: string };
@@ -14,8 +15,7 @@ export type Call = {
   started: boolean;
   finished: boolean;
 };
-/** `scope` is the memory scope of the Bot that the session belongs to. Null is the shared scope. */
-export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: string | null };
+export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
@@ -155,13 +155,13 @@ const INSTRUCTIONS =
 
 const LEGACY_FACTS = /\n+Facts (?:you saved in earlier sessions|saved since this conversation started):\n[\s\S]*$/;
 
-export function buildConversation(events: AgentEvent[], through = Infinity): { system: string; tools: ToolSpec[]; messages: Message[] } {
+export function buildConversation(events: AgentEvent[], through = Infinity, { instructions: withInstructions = true } = {}): { system: string; tools: ToolSpec[]; messages: Message[] } {
   const segment = events.findLast((event) => event.kind === 'segment_started');
   if (!segment) throw new Error('session has no segment');
   const memory = events.findLast((event) => (event.kind === 'segment_started' || event.kind === 'turn_started') && event.memory !== undefined);
   const withoutLegacyFacts = (text: string) => (memory ? text.replace(LEGACY_FACTS, '') : text);
   const persona = events.findLast((event) => event.kind === 'turn_started' && event.persona !== undefined);
-  const instructions = persona?.kind === 'turn_started' ? persona.persona?.instructions.trim() : undefined;
+  const instructions = withInstructions && persona?.kind === 'turn_started' ? persona.persona?.instructions.trim() : undefined;
   const messages: Message[] = [];
   const pushUser = (block: UserBlock) => {
     const last = messages.at(-1);
