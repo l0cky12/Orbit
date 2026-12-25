@@ -143,7 +143,7 @@ Every tool of a connector asks first, until you let that one tool run without as
 You can do that only for a tool that its server lists with `readOnlyHint`. The hint alone changes nothing, because a server could call a write read-only.
 So a server cannot turn off an approval by itself. It can still lie to you, so allow tools only on servers that you trust.
 If a server later lists such a tool without the hint, or stops listing it, the tool asks again. The daemon forgets your choice and logs that. It reads the list again after each new connection and when the server reports a change. If a call started without asking but is not sent yet, the daemon does not send it. The same is true if you make the tool ask again, or if the server reports a change to a list that the daemon already read. This stays true for that call even if you allow the tool again. A call that you approved yourself is still sent.
-If you replace a connector, all of its tools ask again. You cannot replace one while a chat has an open call to it, so your approval does not reach the new server.
+If you replace a connector, all of its tools ask again. You cannot replace one, or its token, while a chat has an open call to it, so your approval does not reach a new server or another account.
 The daemon does not check this for `mcpServers`. An approval names a tool, not a server. If you give a name in the config file to another server while an approval waits, the approval counts for the new server.
 
 `safeTools` in the configuration works as before. You wrote it by hand, so the daemon does not compare it with the hint.
@@ -156,6 +156,18 @@ An open session follows the rules in [Memory and summaries](#memory-and-summarie
 - New tools reach it at its next summary.
 - If you turn a connector off or disconnect it, the session writes a summary before its next message and then offers the current tools.
 - A connector that needs a new sign-in, or that the daemon cannot reach, keeps its tools. A call to one returns an error that says why. If the session writes a summary during that time, it loses those tools until a later summary.
+
+### When a connector counts as connected
+
+A connector is connected only after its server has listed its tools with the current sign-in.
+The servers of GitHub and Google check the token themselves. For Vercel and Tailscale, the daemon first asks the service, or the program on this computer, and lists the tools only if that works.
+If the service refuses the sign-in later, the connector asks for a new one. **Reconnect** repeats the check at once.
+
+### Sign-ins of programs
+
+A connector can use the sign-in of `gh`, `vercel`, or `tailscale` on this computer. The daemon saves only that choice, never a token.
+It asks `gh` for its token before each request and never writes it down. It runs `vercel api` and `tailscale status` for each call, and never sees a token of either one.
+It ignores variables such as `GH_TOKEN` and `VERCEL_TOKEN`, so only a sign-in that you made in the program itself counts.
 
 ### Keys and sign-ins
 
