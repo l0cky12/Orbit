@@ -1,7 +1,17 @@
 import { createHmac, randomBytes as nodeRandomBytes } from 'node:crypto';
 import type { Fetch, Network } from '../src/api/client';
+import type { Vault } from '../src/state/connection';
 
 export type Sent = { url: string; method: string; headers: Record<string, string>; body: unknown };
+
+export function memoryVault(saved: Record<string, string> = {}): Vault & { saved: Record<string, string> } {
+  return {
+    saved,
+    read: async (key) => saved[key] ?? null,
+    write: async (key, value) => void (saved[key] = value),
+    remove: async (key) => void delete saved[key],
+  };
+}
 
 export const randomBytes: Network['randomBytes'] = (count) => new Uint8Array(nodeRandomBytes(count));
 

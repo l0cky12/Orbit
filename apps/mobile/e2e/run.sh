@@ -22,6 +22,7 @@ trap finish EXIT
 echo '{"provider":{"kind":"fake"},"port":0}' > "$AGENTD_HOME/config.json"
 node "$root/dist/main.js" &
 node ../relay/orbit-relay.mjs --host 100.100.100.100 &
+relay=$!
 
 address=100.100.100.100:7718
 for _ in $(seq 50); do
@@ -38,3 +39,9 @@ add skills '{"slug":"meeting-notes","name":"Meeting notes","description":"Use th
 add skills '{"slug":"release-check","name":"Release check","description":"Use this before you publish a version.","instructions":"Run the tests and read the changelog."}'
 
 maestro test --test-output-dir ../e2e-output -e "ADDRESS=$address" -e "TOKEN=$token" smoke.yaml
+
+kill "$relay"
+wait "$relay" 2> /dev/null || true
+maestro test --test-output-dir ../e2e-output offline.yaml
+node ../relay/orbit-relay.mjs --host 100.100.100.100 &
+maestro test --test-output-dir ../e2e-output online.yaml

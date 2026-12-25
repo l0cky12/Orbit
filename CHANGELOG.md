@@ -54,6 +54,10 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
 - `agentctl doctor`, `agentctl status`, and `agentctl logs`, to check the setup and read the daemon log without secrets, and `agentctl completion` for bash, zsh, and fish
 
+#### iPhone app
+
+- A banner that says when the phone cannot reach the computer and what to check, and goes away when the connection returns. The app reconnects by itself, and a message that did not go out stays until you send it again or delete it ([#74])
+
 #### Packaging
 
 - `PKGBUILD` that builds an Arch package with Orbit, `agentd`, `agentctl`, and a systemd user service ([#23])
@@ -119,4 +123,5 @@ These changes are not on `main`. Some of them may move to a later version.
 [#51]: https://github.com/l0cky12/grok-bot-clone/pull/51
 [#65]: https://github.com/l0cky12/grok-bot-clone/pull/65
 [#70]: https://github.com/l0cky12/grok-bot-clone/pull/70
+[#74]: https://github.com/l0cky12/grok-bot-clone/pull/74
 [#76]: https://github.com/l0cky12/grok-bot-clone/pull/76
