@@ -208,6 +208,18 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | A link preview never reaches a private address | `GET /v1/link-preview` | `npx vitest run test/link-preview.test.ts -t "refuses private and loopback addresses without connecting"`, `npx vitest run test/link-preview.test.ts -t "refuses localhost and any name that resolves to a private address"`, `npx vitest run test/link-preview.test.ts -t "refuses a redirect to a private address"` |
 | A link preview has limits on scheme, size, time and content | `GET /v1/link-preview` | `npx vitest run test/link-preview.test.ts -t "refuses every scheme but http and https, and addresses with credentials"`, `npx vitest run test/link-preview.test.ts -t "refuses a body larger than the limit"`, `npx vitest run test/link-preview.test.ts -t "gives up on a server that does not answer in time"`, `npx vitest run test/link-preview.test.ts -t "parses only HTML that is not compressed and was found"`, `npx vitest run test/link-preview.test.ts -t "sends no cookies or credentials, also after a redirect that sets a cookie"` |
 
+### Pages
+
+| Feature | Reached through | Check |
+|---|---|---|
+| A Bot writes, edits, reads and lists Pages | `write_page`, `edit_page`, `read_page`, `list_pages` | `npx vitest run test/pages.test.ts -t "creates, edits, reads and lists one Page"`, `npx vitest run test/pages.test.ts -t "refuses what it cannot do, and saves nothing"` |
+| An edit makes the next version of the same Page | `edit_page` | `npx vitest run test/pages.test.ts -t "edits a Page in place, bumps its version and keeps every revision"` |
+| List Pages, and open any version of one | `GET /v1/pages`, `GET /v1/pages/:id` | `npm run verify:live -- pages` |
+| Tables, charts, KPI tiles and diagrams | `GET /v1/pages/:id` | `npx vitest run test/pages.test.ts -t "draws tables, charts, KPI tiles and diagrams"` |
+| Scripts and unsafe links in a Page do nothing | `GET /v1/pages/:id`, `GET /v1/pages/:id/export` | `npx vitest run test/pages.test.ts -t "neutralizes"`, `npx vitest run test/pages.test.ts -t "stays harmless in a viewer that runs HTML"` |
+| Export a Page as Markdown or HTML | `GET /v1/pages/:id/export` | `npx vitest run test/pages.test.ts -t "exports a version as Markdown and as HTML"` |
+| Share a Page through a read-only link | `PUT /v1/pages/:id/share`, `DELETE /v1/pages/:id/share`, `GET /share/:token` | `npx vitest run test/pages.test.ts -t "serves a shared Page without a token, read-only, until the link is turned off"` |
+
 ### Safety of the daemon
 
 | Feature | Reached through | Check |
@@ -285,6 +297,13 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Dictate with a speech model on the computer | Ctrl D, with Local AI chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back"` |
 | Voice chat | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
 | Read a message aloud | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"` |
+
+### Pages
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Open a Page beside the chat or in the whole window | Page card in the chat | `npm run verify:live -- pages` |
+| Earlier versions, copy, download and share link | Header of the Page | `npm run verify:live -- pages` |
 
 ### Point & Chat
 
@@ -385,3 +404,4 @@ The features of the iPhone app have their checks in `apps/mobile`. Run them ther
 
 - Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
 - Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`
+- Open a Page from its card, below or beside the chat or in the whole screen: `test/pages.test.ts`, and `e2e/pages.yaml` in the iOS Simulator

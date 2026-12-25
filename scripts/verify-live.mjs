@@ -6,9 +6,10 @@ import { parseArgs } from 'node:util';
 import { appFlows } from './verify/app-flows.mjs';
 import { connectorsFlow } from './verify/connectors-flow.mjs';
 import { daemonFlows } from './verify/daemon-flows.mjs';
+import { pagesFlow } from './verify/pages-flow.mjs';
 import { root, runFlow } from './verify/harness.mjs';
 
-const pageFlows = [...appFlows, connectorsFlow];
+const pageFlows = [...appFlows, connectorsFlow, pagesFlow];
 const flows = [...daemonFlows, ...pageFlows];
 const names = flows.map(({ name }) => name).join(', ');
 const artifacts = join(root, 'artifacts/verify-live');
