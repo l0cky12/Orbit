@@ -23,11 +23,12 @@ let active: Dictation | null = null;
 
 export const cancelActiveDictation = () => active?.cancel();
 
-/** Cancels the dictation before it, because the shell runs one at a time. Gives at most one text or trouble, and none after a cancel. */
+/** The shell runs one dictation at a time. Gives at most one text or trouble, and none after a cancel. */
 export function dictate(engine: LocalEngine, { onPhase, onText, onTrouble }: Listener): Dictation {
   active?.cancel();
   const id = ++lastId;
   let phase: DictationPhase | null = "opening";
+  let isOpen = false;
   let limit: ReturnType<typeof setTimeout> | undefined;
 
   const enter = (next: DictationPhase | null) => {
@@ -58,6 +59,7 @@ export function dictate(engine: LocalEngine, { onPhase, onText, onTrouble }: Lis
   enter("opening");
   const opened = shell.startDictation(id, engine);
   opened.then(() => {
+    isOpen = true;
     if (phase !== "opening") return;
     enter("listening");
     limit = setTimeout(finish, LONGEST_MS);
@@ -68,7 +70,10 @@ export function dictate(engine: LocalEngine, { onPhase, onText, onTrouble }: Lis
     cancel() {
       if (!phase) return;
       end();
-      opened.then(() => shell.cancelDictation(id)).catch(() => {});
+      const cancel = () => shell.cancelDictation(id).catch(() => {});
+      void cancel();
+      // The shell can read this cancel before the start that it belongs to.
+      if (!isOpen) void opened.then(cancel, () => {});
     },
   };
   return active;

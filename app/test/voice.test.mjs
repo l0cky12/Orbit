@@ -4,14 +4,11 @@ import { load } from "./vite.mjs";
 
 globalThis.location = new URL("http://orbit.test/");
 globalThis.window = globalThis;
-const { downloadCommand, firstVoice, localEngine } = await load("/src/core/voice/config.ts");
-const { firstView, parseView } = await load("/src/ui/state.ts");
+const { firstVoice, localEngine } = await load("/src/core/voice/config.ts");
 const { cancelActiveDictation, dictate } = await load("/src/native/dictation.ts");
 
-const reopened = (prefs) => parseView(JSON.parse(JSON.stringify({ ...firstView, prefs }))).prefs;
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-/** Holds each command until the test answers it. */
 let asked;
 beforeEach(() => {
   asked = [];
@@ -19,7 +16,10 @@ beforeEach(() => {
     invoke: (command, args) => new Promise((resolve, reject) => asked.push({ command, args, resolve, reject })),
   };
 });
-afterEach(() => delete globalThis.__TAURI_INTERNALS__);
+afterEach(() => {
+  cancelActiveDictation();
+  delete globalThis.__TAURI_INTERNALS__;
+});
 
 const commands = () => asked.map(({ command }) => command);
 async function answer(command, how, value) {
@@ -37,23 +37,6 @@ function listen() {
   });
   return { heard, dictation };
 }
-
-test("voice settings survive a restart, and settings from before they existed still load", () => {
-  const voice = { ...firstVoice, engine: "local", model: "custom", modelPath: "/models/mine.bin", programPath: "/opt/whisper-cli" };
-  assert.deepEqual(reopened({ ...firstView.prefs, voice }).voice, voice);
-  assert.equal("voice" in reopened(firstView.prefs), false);
-});
-
-test("the engine holds only what the chosen runtime needs", () => {
-  const typed = { ...firstVoice, modelPath: " /models/mine.bin ", programPath: " /opt/whisper-cli ", serverUrl: " http://127.0.0.1:8080/inference ", serverModel: " large " };
-  assert.deepEqual(localEngine(typed), { runtime: "whisper", program: "/opt/whisper-cli", model: { size: "base" } });
-  assert.deepEqual(localEngine({ ...typed, model: "custom" }), { runtime: "whisper", program: "/opt/whisper-cli", model: { file: "/models/mine.bin" } });
-  assert.deepEqual(localEngine({ ...typed, runtime: "server" }), { runtime: "server", address: "http://127.0.0.1:8080/inference", model: "large" });
-});
-
-test("the download command keeps a folder with a space and a quote in one argument", () => {
-  assert.match(downloadCommand("tiny", "/home/o'neil/my models"), / -o ('\/home\/o'\\''neil\/my models\/ggml-tiny\.bin')\.part https:\/\/\S+\/ggml-tiny\.bin && mv \1\.part \1$/);
-});
 
 test("a dictation opens, listens, writes and gives its text", async () => {
   const { heard, dictation } = listen();
@@ -96,15 +79,16 @@ test("a microphone that cannot open, and a transcription that fails, are each to
 test("nothing is told after a cancel, and the shell closes the microphone", async () => {
   const early = listen();
   early.dictation.cancel();
+  assert.deepEqual(commands(), ["start_dictation", "cancel_dictation"], "a microphone that is slow to open is stopped at once");
   await answer("start_dictation", "resolve");
-  assert.deepEqual([early.heard, commands()], [["opening", null], ["start_dictation", "cancel_dictation"]]);
+  assert.deepEqual([early.heard, commands()], [["opening", null], ["start_dictation", "cancel_dictation", "cancel_dictation"]]);
 
   asked = [];
   const hasty = listen();
   hasty.dictation.finish();
   hasty.dictation.cancel();
   await answer("start_dictation", "resolve");
-  assert.deepEqual([hasty.heard, commands()], [["opening", "writing", null], ["start_dictation", "cancel_dictation"]]);
+  assert.deepEqual([hasty.heard, commands()], [["opening", "writing", null], ["start_dictation", "cancel_dictation", "cancel_dictation"]]);
 
   asked = [];
   const late = listen();
@@ -126,7 +110,7 @@ test("a new dictation ends the one before it, and the old one can no longer end 
   asked.at(-1).resolve();
   await settled();
   assert.deepEqual(second.heard, ["opening", "listening"]);
-  assert.deepEqual(commands(), ["start_dictation", "start_dictation", "cancel_dictation"]);
+  assert.deepEqual(commands(), ["start_dictation", "cancel_dictation", "start_dictation"]);
   cancelActiveDictation();
   assert.deepEqual(second.heard, ["opening", "listening", null]);
 });

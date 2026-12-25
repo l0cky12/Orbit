@@ -2405,7 +2405,7 @@ check("the computer view in the browser preview says that live status needs the 
   equal(await has(t, `${COMPUTER} [data-action="refresh-computer"], ${COMPUTER} [data-action="copy-diagnostics"]`), false, "live actions in the preview");
 });
 
-/** Runs after freshInstall. The test sets what the local engine finds and hears, and no microphone or model is needed. */
+/** Runs after freshInstall. */
 function localVoice() {
   const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
   const callbacks = new Map();
@@ -2417,13 +2417,21 @@ function localVoice() {
   const ready = (detail) => ({ state: "ready", detail });
   Object.assign(globalThis, {
     voice: {
-      status: { runtime: ready("/usr/bin/whisper-cli"), model: ready("/models/ggml-base.bin"), microphone: ready("Found parec"), folder: "/models", installed: ["base"] },
+      status: { runtime: ready("/usr/bin/whisper-cli"), model: ready("/models/ggml-base.bin"), microphone: ready("Found parec"), folder: "/models", installed: ["ggml-base.bin"] },
+      hardware: {
+        os: "linux", arch: "x86_64", cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000,
+        gpus: [{ name: "AMD Radeon Vega", memory: 512 }], acceleration: "cpu",
+      },
       spoken: "Hello from my microphone", refused: null, held: false,
     },
     voiceCalls: [],
   });
   const answers = {
     voice_status: () => globalThis.voice.status,
+    detect_hardware: () => {
+      if (!globalThis.voice.hardware) throw { kind: "refused", message: "The processor could not be read" };
+      return globalThis.voice.hardware;
+    },
     start_dictation: () => {
       if (globalThis.voice.refused) throw { kind: "refused", message: globalThis.voice.refused };
     },
@@ -2449,6 +2457,11 @@ const NOTHING_INSTALLED = {
 const DRAFT = `document.getElementById("composer-input").value`;
 const hearsVoice = (t) => t.see(".composer-note", "Listening on this computer");
 const voiceCalls = (t) => t.evaluate("voiceCalls.map(([command]) => command)");
+const COMMANDS = `[...document.querySelectorAll('[data-action="copy-command"]')].map((button) => button.ariaLabel)`;
+const useModel = async (t, id) => {
+  await press(t, `[data-use-model="${id}"]`);
+  await t.until(`document.querySelector('[data-use-model="${id}"][aria-pressed="true"]')`);
+};
 const checkIs = (t, name, text) => t.see(`[data-check="${name}"]`, text);
 async function openVoice(t) {
   await t.until(`document.querySelector("#sidebar [data-bot]")`);
@@ -2468,31 +2481,31 @@ async function desktopVoice(t) {
 async function useLocalVoice(t) {
   await desktopVoice(t);
   await pickVoice(t, "voiceEngine", "Local AI");
-  await checkIs(t, "runtime", "Ready");
+  await checkIs(t, "runtime", "Found");
   await t.key("Escape");
   await t.gone("dialog[open]");
 }
 
 check("the Voice page keeps the engine, the model and the paths after a reload", async (t) => {
   await desktopVoice(t);
-  equal(await has(t, '[data-pick="voiceModel"]'), false, "local choices while the engine is built in");
+  equal(await has(t, '[data-use-model]'), false, "local choices while the engine is built in");
   await pickVoice(t, "voiceEngine", "Local AI");
-  await pickVoice(t, "voiceModel", "My own file");
+  await useModel(t, "file");
   await press(t, '[name="modelPath"]');
   await t.type("/models/mine.bin");
-  await press(t, '[name="programPath"]');
+  await press(t, '[name="whisperPath"]');
   await t.type("/opt/whisper-cli");
-  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.voice?.programPath === "/opt/whisper-cli"`);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.voice?.whisperPath === "/opt/whisper-cli"`);
   await t.open(t.url);
   await openVoice(t);
   const typed = (name) => t.evaluate(`document.querySelector('[name="${name}"]').value`);
-  equal([await typed("modelPath"), await typed("programPath")], ["/models/mine.bin", "/opt/whisper-cli"], "the paths");
-  await t.until(`voiceCalls.length > 0`);
-  equal(await t.evaluate("voiceCalls.at(-1)"), ["voice_status", { engine: { runtime: "whisper", program: "/opt/whisper-cli", model: { file: "/models/mine.bin" } } }], "the engine that is checked");
-  await pickVoice(t, "voiceRuntime", "Local server");
+  equal([await typed("modelPath"), await typed("whisperPath")], ["/models/mine.bin", "/opt/whisper-cli"], "the paths");
+  await t.until(`voiceCalls.some(([command]) => command === "voice_status")`);
+  equal(await t.evaluate(`voiceCalls.findLast(([command]) => command === "voice_status")`), ["voice_status", { engine: { runtime: "whisper", program: "/opt/whisper-cli", model: { file: "/models/mine.bin" } } }], "the engine that is checked");
+  await useModel(t, "server");
   await press(t, '[name="serverUrl"]');
   await t.type("http://127.0.0.1:9/inference");
-  await t.until(`voiceCalls.at(-1)[1].engine.address === "http://127.0.0.1:9/inference"`);
+  await t.until(`voiceCalls.at(-1)[1].engine?.address === "http://127.0.0.1:9/inference"`);
 });
 check("the Voice page says what is missing, and checks again", async (t) => {
   await desktopVoice(t);
@@ -2503,17 +2516,62 @@ check("the Voice page says what is missing, and checks again", async (t) => {
   await t.see(OPEN_DIALOG, "whisper-cli was not found. Install whisper.cpp.");
   await t.see(OPEN_DIALOG, "No model at /models/ggml-base.bin");
   await t.see(OPEN_DIALOG, "No recorder was found.");
-  equal(await has(t, '[data-action="copy-model-download"]'), true, "a way to get the model");
+  equal(await t.evaluate(COMMANDS), ["Copy: Build whisper.cpp", "Copy: Download the model"], "the steps that are left");
+  await t.evaluate(`navigator.clipboard.writeText = async (text) => { globalThis.copied = text; }`);
+  await t.act("copy-command");
+  await seesToast(t, "Copied. Run it in a terminal, then come back.");
+  equal(await t.evaluate(`copied === document.querySelector('[data-action="copy-command"]').closest(".setting-row").querySelector("code").textContent`), true, "the command that is shown is the one that is copied");
   await t.evaluate("voice.status = found");
   await t.act("check-voice");
-  await checkIs(t, "runtime", "Ready");
+  await checkIs(t, "runtime", "Found");
   await t.see(OPEN_DIALOG, "Ready to dictate");
-  equal(await has(t, '[data-action="copy-model-download"]'), false, "a download for an installed model");
+  equal(await t.evaluate(COMMANDS), [], "steps for a finished setup");
+});
+check("the Voice page recommends models for this computer, and guides through the one that is chosen", async (t) => {
+  await desktopVoice(t);
+  await t.evaluate(`Object.assign(voice.status, { runtime: { state: "missing", detail: "sherpa-onnx-offline was not found" }, model: { state: "missing", detail: "No model yet" } })`);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await t.see(OPEN_DIALOG, "AMD Ryzen 7 5800U");
+  await t.see(OPEN_DIALOG, "8 cores, 16 GB of memory. AMD Radeon Vega");
+  await t.see(OPEN_DIALOG, "Best fit: Parakeet v3");
+  await useModel(t, "parakeet-v3");
+  await t.see(OPEN_DIALOG, "Set up Parakeet v3");
+  equal(await t.evaluate("document.activeElement.dataset.action"), "check-voice", "the focus moves to the setup of the chosen model");
+  await t.until(`${COMMANDS}.join() === "Copy: Install sherpa-onnx,Copy: Download the model"`);
+  await pickVoice(t, "voiceTarget", "3x RTX 5090 server");
+  await t.see(OPEN_DIALOG, "3x NVIDIA GeForce RTX 5090, 32 GB each");
+  await t.see(OPEN_DIALOG, "Best fit: Qwen3-ASR 1.7B");
+  await useModel(t, "qwen3-asr");
+  await t.see(OPEN_DIALOG, "This model may not run on this computer");
+  await t.until(`${COMMANDS}.join() === "Copy: Install vLLM,Copy: Start it and keep it open"`);
+});
+check("the model list opens whole, marks what is installed and says what does not fit", async (t) => {
+  await desktopVoice(t);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await t.see(OPEN_DIALOG, "Best fit:");
+  await t.act("all-models");
+  for (const family of ["Moonshine", "NVIDIA Parakeet", "NVIDIA Canary", "SenseVoice", "Distil-Whisper", "Faster-Whisper", "Large speech models"]) {
+    equal(await t.evaluate(`[...document.querySelectorAll("dialog[open] h3")].some(({ textContent }) => textContent === ${js(family)})`), true, family);
+  }
+  await t.until(`document.querySelector('[data-use-model="base"]').closest(".setting-row").textContent.includes("Installed")`);
+  equal(await has(t, '[data-fit="no"]'), true, "models that need more than this computer has");
+});
+check("the Voice page still guides when the hardware cannot be read", async (t) => {
+  await desktopVoice(t);
+  await t.evaluate("voice.hardware = null");
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await t.see(OPEN_DIALOG, "The processor could not be read. Pick a similar computer above.");
+  await checkIs(t, "runtime", "Found");
+  await pickVoice(t, "voiceTarget", "Laptop, no GPU");
+  await t.see(OPEN_DIALOG, "Best fit: Parakeet v3");
+  await t.evaluate(`voice.status.runtime = { state: "missing", detail: "sherpa-onnx-offline was not found" }`);
+  await useModel(t, "parakeet-v3");
+  await t.until(`${COMMANDS}[0] === "Copy: Install sherpa-onnx"`);
 });
 check("the microphone test shows the words or the reason", async (t) => {
   await desktopVoice(t);
   await pickVoice(t, "voiceEngine", "Local AI");
-  await checkIs(t, "microphone", "Ready");
+  await checkIs(t, "microphone", "Found");
   await t.act("test-voice");
   await t.see('[data-action="test-voice"]', "Stop");
   await t.act("test-voice");
@@ -2534,13 +2592,13 @@ check("the microphone test ends the dictation of the composer, and hiding the wi
   await t.act("dictate");
   await hearsVoice(t);
   await openVoice(t);
-  await checkIs(t, "microphone", "Ready");
+  await checkIs(t, "microphone", "Found");
   await t.act("test-voice");
   await t.see('[data-action="test-voice"]', "Stop");
   await t.gone(".composer-note");
   await t.evaluate("hideMain()");
   await t.see('[data-action="test-voice"]', "Record");
-  equal((await voiceCalls(t)).filter((command) => command !== "voice_status"), ["start_dictation", "start_dictation", "cancel_dictation", "cancel_dictation"], "the calls");
+  equal((await voiceCalls(t)).filter((command) => command.endsWith("_dictation")), ["start_dictation", "cancel_dictation", "start_dictation", "cancel_dictation"], "the calls");
   equal(await t.evaluate(DRAFT), "", "the draft");
 });
 check("a local dictation lands after the words that are already in the composer", async (t) => {
@@ -2603,6 +2661,7 @@ check("the browser says that Local AI needs the desktop app and keeps its simula
   await pickVoice(t, "voiceEngine", "Local AI");
   await t.see(OPEN_DIALOG, "Needs the desktop app");
   equal(await has(t, '[data-action="test-voice"]'), false, "a test that cannot run");
+  await t.see(OPEN_DIALOG, "Best fit:");
   await t.key("Escape");
   await t.gone("dialog[open]");
   await t.act("dictate");

@@ -6,7 +6,8 @@ import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
-import type { LocalEngine, Size } from "../core/voice/config";
+import type { LocalEngine } from "../core/voice/config";
+import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 
@@ -119,7 +120,7 @@ export interface VoiceStatus {
   readonly model: VoiceCheck | null;
   readonly microphone: VoiceCheck;
   readonly folder: string;
-  readonly installed: readonly Size[];
+  readonly installed: readonly string[];
 }
 
 export const troubleOf = (error: unknown): string =>
@@ -192,6 +193,7 @@ export const shell = {
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
   cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
 
+  detectHardware: () => invoke<Hardware>("detect_hardware"),
   voiceStatus: (engine: LocalEngine) => invoke<VoiceStatus>("voice_status", { engine }),
   startDictation: (id: number, engine: LocalEngine) => invoke<void>("start_dictation", { id, engine }),
   finishDictation: (id: number) => invoke<string>("finish_dictation", { id }),
