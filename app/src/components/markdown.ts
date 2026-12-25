@@ -1,3 +1,4 @@
+import { BARE_URL, domainOf, LINKED_URL, trimUrl } from "../core/links";
 import { escapeHtml as escape } from "../lib/html";
 import { artifactKind } from "./chat/artifact";
 import { iconMarkup } from "./Icon";
@@ -21,13 +22,22 @@ function highlight(code: string) {
   return out + escape(code.slice(last));
 }
 
+function pill(url: string, label: string | null) {
+  const domain = escape(domainOf(url) ?? url);
+  const named = label !== null && label !== url;
+  return `<a class="cite" href="${escape(url)}" title="${escape(url)}"${named ? ` data-domain="${domain}"` : ""} rel="noreferrer noopener" target="_blank">${named ? escape(label) : domain}</a>`;
+}
+
 function inline(text: string) {
   const held: string[] = [];
   const release = (html: string) => html.replace(/\uE000(\d+)\uE000/g, (_, i: string) => held[Number(i)] ?? "");
   const hold = (html: string) => `\uE000${held.push(release(html)) - 1}\uE000`;
   let s = text.replace(/\uE000/g, hold).replace(/`([^`]+)`/g, (_, c: string) => hold(`<code>${escape(c)}</code>`));
-  s = s.replace(/\[([^[\]]+)\]\((https?:[^)\s]{1,4000})\)/g, (_, label: string, url: string) =>
-    hold(`<a href="${escape(url)}" rel="noreferrer noopener" target="_blank">${escape(label)}</a>`));
+  s = s.replace(LINKED_URL, (_, label: string, url: string) => hold(pill(url, label)));
+  s = s.replace(BARE_URL, (found: string) => {
+    const url = trimUrl(found);
+    return hold(pill(url, null)) + found.slice(url.length);
+  });
   s = escape(s)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")

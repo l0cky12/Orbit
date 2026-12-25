@@ -1,6 +1,7 @@
-import { memo, useState, type MouseEvent } from "react";
+import { memo, useMemo, useState, type MouseEvent } from "react";
 import { splitMessage } from "../../core/attachments/files";
 import { isInterviewLine } from "../../core/interview";
+import { vouchedUrls } from "../../core/links";
 import { timeLabel } from "../../core/text";
 import type { Item, NoteItem, TextItem } from "../../core/types";
 import { cx } from "../../lib/cx";
@@ -14,6 +15,7 @@ import { Icon } from "../Icon";
 import { markdown } from "../markdown";
 import { SentFiles } from "./AttachmentViews";
 import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
+import { LinkCards, VouchedUrls } from "./LinkCards";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 
 const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
@@ -55,9 +57,14 @@ export const Messages = memo(function Messages({ botId, items }: { botId: string
   const quiet = useCapture((capture) => capture.quiet);
   const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));
   const list = build.simulated && !quiet ? [SIMULATED, ...items] : items;
-  return list.map((item, i) => (
-    <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} key={item.id} />
-  ));
+  const vouched = useMemo(() => vouchedUrls(items), [items]);
+  return (
+    <VouchedUrls value={vouched}>
+      {list.map((item, i) => (
+        <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} key={item.id} />
+      ))}
+    </VouchedUrls>
+  );
 });
 
 interface EntryProps {
@@ -181,6 +188,7 @@ function Bubble({ item }: { item: TextItem }) {
       {item.replyTo && <span className="quote">{item.replyTo}</span>}
       {text && <div className="bubble" onClick={previewCode} dangerouslySetInnerHTML={{ __html: markdown(text) }} />}
       {files.length > 0 && <SentFiles files={files} />}
+      {item.from === "bot" && <LinkCards md={item.md} />}
     </>
   );
 }

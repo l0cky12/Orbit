@@ -19,6 +19,7 @@ use crate::{
     hardware::{self, Hardware},
     hyprland::Report,
     library::{FilePreview, LibraryFiles, downloads_folder},
+    link_preview::PreviewAnswer,
     memories::{Memory, NewMemory},
     notify::Notice,
     point_and_chat::{self, Question, Region},
@@ -88,6 +89,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         open_main,
         open_provider_settings,
         preview_library_file,
+        preview_link,
         provider_overview,
         reconnect_connector,
         remove_connector,
@@ -235,6 +237,11 @@ async fn list_library_files(shell: State<'_, Shell>) -> Answer<LibraryFiles> {
 #[tauri::command]
 async fn preview_library_file(shell: State<'_, Shell>, path: String) -> Answer<FilePreview> {
     shell.client.preview_library_file(&path).await
+}
+
+#[tauri::command]
+async fn preview_link(shell: State<'_, Shell>, url: String) -> Answer<PreviewAnswer> {
+    shell.client.link_preview(&url).await
 }
 
 #[tauri::command]

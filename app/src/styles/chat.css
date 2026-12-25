@@ -132,6 +132,46 @@
 .bubble li::marker { color: var(--text-faint); }
 .bubble a { color: var(--accent); text-underline-offset: 2px; }
 .from-user .bubble a { color: inherit; }
+.bubble a.cite {
+  display: inline-block;
+  max-width: min(100%, 40ch);
+  overflow: hidden;
+  padding: 0 8px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  font-size: var(--small-size);
+  font-weight: var(--weight-strong);
+  line-height: 20px;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+.bubble a.cite:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.bubble a.cite[data-domain] { color: var(--text-soft); font-weight: var(--weight-regular); }
+.bubble a.cite[data-domain]::before { content: attr(data-domain); margin-right: 6px; color: var(--accent); font-weight: var(--weight-strong); }
+.from-user .bubble a.cite { background: color-mix(in srgb, currentColor 15%, transparent); }
+.from-user .bubble a.cite[data-domain], .from-user .bubble a.cite[data-domain]::before { color: inherit; }
+.link-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; width: var(--bubble-max); max-width: 100%; margin-top: 8px; }
+.link-cards:empty { display: none; }
+.link-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 12px 10px;
+  border-radius: 12px;
+  background: var(--card-chat, var(--bubble));
+  box-shadow: inset 0 0 0 1px var(--card-chat-border, var(--bubble-border));
+  color: var(--text);
+  text-decoration: none;
+  transition: box-shadow 120ms;
+}
+.link-card:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.link-card-domain { overflow: hidden; color: var(--text-faint); font-size: var(--small-size); line-height: var(--small-line); text-overflow: ellipsis; white-space: nowrap; }
+.link-card-title, .link-card-snippet { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.link-card-title { font-weight: var(--weight-strong); }
+.link-card-snippet { color: var(--text-soft); font-size: var(--small-size); line-height: var(--small-line); }
 .mention { color: var(--accent); }
 .from-user .mention { color: inherit; font-weight: var(--weight-medium); }
 .bubble :not(pre) > code { padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, currentColor 11%, transparent); font: 13px/18px var(--font-mono); letter-spacing: 0; }

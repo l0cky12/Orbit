@@ -50,6 +50,7 @@
     "allow-login-status",
     "allow-notify",
     "allow-preview-library-file",
+    "allow-preview-link",
     "allow-provider-overview",
     "allow-reconnect-connector",
     "allow-remove-connector",

@@ -15,6 +15,7 @@ import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
+import type { LinkPreviews } from './link-preview.js';
 import { errorMessage, type Logger } from './logger.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
@@ -87,6 +88,7 @@ export type ApiDeps = {
   connectors: Connectors;
   tools: ToolRegistry;
   policy: ToolPolicy;
+  linkPreviews: LinkPreviews;
   token: string;
   logger: Logger;
 };
@@ -140,7 +142,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, tools, policy }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, tools, policy, linkPreviews }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -377,6 +379,7 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
         }
       },
     ],
+    ['GET', '/v1/link-preview', async (request) => ok(await linkPreviews.preview(request.url.searchParams.get('url') ?? ''))],
     [
       'GET',
       '/v1/search',

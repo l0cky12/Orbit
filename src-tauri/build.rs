@@ -49,6 +49,7 @@ const COMMANDS: &[&str] = &[
     "open_main",
     "open_provider_settings",
     "preview_library_file",
+    "preview_link",
     "provider_overview",
     "reconnect_connector",
     "remove_connector",
