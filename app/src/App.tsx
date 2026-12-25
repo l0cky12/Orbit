@@ -9,15 +9,16 @@ import { Sidebar } from "./components/sidebar/Sidebar";
 import type { Bot } from "./core/types";
 import { cx } from "./lib/cx";
 import { closePanes } from "./ui/actions";
-import { useCurrentBot, useLayout, useTheme, useWorld } from "./ui/session";
+import { useCurrentBot, useLayout, useTheme, useView, useWorld } from "./ui/session";
 
 export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }> }) {
   const theme = useTheme();
+  const density = useView((v) => v.prefs.density);
   const phase = useWorld((world) => world.phase);
   const bot = useCurrentBot();
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    Object.assign(document.documentElement.dataset, { theme, density });
+  }, [theme, density]);
 
   return (
     <>
