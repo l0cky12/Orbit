@@ -175,6 +175,8 @@ To share from Safari or another app, make a shortcut once:
 
 The shortcut then appears in the share sheet of every app. Orbit has no share extension of its own. An extension can pass data to its app only through an App Group, and `Orbit.ipa` has no signature, so it carries no App Group. The sideloading tool then signs the app under another identifier.
 
+The Swift code for the two actions is in `native/ios/Intents`, because `ios/` is generated. `plugins/with-device-hooks.js` copies it into the app. `e2e/links.yaml` tries the links in the iOS Simulator.
+
 ## Backup and import
 
 **Settings > Backup and import** opens the iOS share sheet for each file, so you choose where it goes.
@@ -212,6 +214,4 @@ npm run test:live        # the same code against a real daemon; run `npm ci && n
 npm run export:ios       # the JavaScript bundle for iOS
 ```
 
-The Swift code for Shortcuts is in `native/ios/Intents`, because `ios/` is generated. `plugins/with-device-hooks.js` copies it into the app.
-
-`e2e/smoke.yaml` and `e2e/links.yaml` drive the app in the iOS Simulator. The **iOS** workflow runs it and keeps the screenshots.
+`e2e/smoke.yaml` drives the app in the iOS Simulator. The **iOS** workflow runs it and keeps the screenshots.

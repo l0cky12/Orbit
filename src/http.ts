@@ -533,7 +533,7 @@ async function finishSignIn(finished: Promise<string | null>, response: ServerRe
   response.end(`<!doctype html><title>Orbit</title><p>${text}</p>`);
 }
 
-export function createApi(deps: ApiDeps): Server & { addRoutes(more: Route[]): void } {
+export function createApi(deps: ApiDeps): Server {
   const table = routes(deps);
 
   async function handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -575,8 +575,14 @@ export function createApi(deps: ApiDeps): Server & { addRoutes(more: Route[]): v
     });
   });
   server.keepAliveTimeout = KEEP_ALIVE_MS;
-  return Object.assign(server, { addRoutes: (more: Route[]) => void table.push(...more) });
+  tables.set(server, table);
+  return server;
 }
+
+const tables = new WeakMap<Server, Route[]>();
+
+/** For a feature that keeps its routes in its own folder. */
+export const addRoutes = (server: Server, more: Route[]) => void tables.get(server)?.push(...more);
 
 async function sendFile(response: ServerResponse, { size, stream }: FileContent): Promise<void> {
   response.writeHead(200, { 'content-length': size, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });

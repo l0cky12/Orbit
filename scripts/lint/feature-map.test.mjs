@@ -30,8 +30,9 @@ const commands = [
 
 const shipped = {
   'agentctl command': matches(/const USAGE = `([^`]+)`/.exec(read('src/cli.ts'))[1], /(?:^ {2}|\| )((?:cron |memory |skill )?[a-z]+)/gm).map((command) => `agentctl ${command}`),
-  'HTTP route': matches(read('src/http.ts') + read('src/notifications/routes.ts'), /'((?:GET|POST|PUT|PATCH|DELETE)',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
+  'HTTP route': matches(read('src/http.ts'), /'((?:GET|POST|PUT|PATCH|DELETE)',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'HTTP stream': matches(read('src/http.ts'), /'(\/v1\/[^']*stream)'/g).map((path) => `GET ${path}`),
+  'notification route': matches(read('src/notifications/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'provider kind': matches(read('src/config.ts'), /(?:kind: z\.literal|hosted)\('([^']+)'/g),
 };
 

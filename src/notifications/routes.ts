@@ -1,5 +1,6 @@
+import type { Server } from 'node:http';
 import { z } from 'zod';
-import { HttpError, ok, param, type Route } from '../http.js';
+import { addRoutes, HttpError, ok, param, type Route } from '../http.js';
 import type { Notifications } from './notifications.js';
 import { Registration } from './registration.js';
 
@@ -11,7 +12,7 @@ function known<T>(found: T | null, what: string): T {
   return found;
 }
 
-export const notificationRoutes = (notifications: Notifications): Route[] => [
+const routes = (notifications: Notifications): Route[] => [
   ['GET', '/v1/notifications', () => ok({ devices: notifications.devices() })],
   ['GET', '/v1/notifications/bots', () => ok({ bots: notifications.bots() })],
   ['GET', '/v1/notifications/bots/:id', (request) => ok(known(notifications.bot(param(request, 'id')), 'Bot'))],
@@ -32,3 +33,5 @@ export const notificationRoutes = (notifications: Notifications): Route[] => [
     async (request) => ok({ waiting: known(notifications.collect(param(request, 'id'), (await request.body(Collect)).after), 'device') }),
   ],
 ];
+
+export const addNotificationRoutes = (server: Server, notifications: Notifications) => addRoutes(server, routes(notifications));
