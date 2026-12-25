@@ -400,12 +400,12 @@ test("two tabs keep the facts of each other", async () => {
   assert.notEqual(kept[0].id, kept[1].id);
 });
 
-test("a new fact never takes the number of a deleted one, which another tab can still show", async () => {
+test("a new fact never takes the number of a deleted one, which another tab can still show", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
   const { storage } = computer();
   const [first, second] = [openMemories(storage), openMemories(storage)];
   const shown = await second.addMemory({ text: "Ada", category: "user_profile" });
   await first.deleteMemory(shown.id);
-  await new Promise((resolve) => setTimeout(resolve, 5));
   await first.addMemory({ text: "Early", category: "behavior" });
   await second.deleteMemory(shown.id);
   assert.deepEqual((await first.listMemories("")).map(({ text }) => text), ["Early"]);

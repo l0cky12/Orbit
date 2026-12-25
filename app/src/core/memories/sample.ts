@@ -37,7 +37,7 @@ export function createSampleMemories(first: readonly Memory[], saved: SavedDocum
     async addMemory(added) {
       const memories = read();
       const same = memories.find((memory) => keyOf(memory) === keyOf(added));
-      const unused = Math.max(Date.now(), ...memories.map(({ id }) => id + 1));
+      const unused = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
       const memory: Memory = { subject: null, ...added, id: same?.id ?? unused, updatedAt: new Date().toISOString() };
       change([memory, ...memories.filter((each) => each !== same)]);
       return memory;
