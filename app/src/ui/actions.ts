@@ -7,7 +7,7 @@ import { shell, troubleOf } from "../native/bridge";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
-import { currentChoice, needsProviders, providers } from "./models";
+import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
 import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, startView, view } from "./session";
 import { freshChat, type View } from "./state";
 
@@ -56,7 +56,8 @@ function onceModelIsKnown(botId: string, act: () => void) {
   void providers.load().then(() => {
     if (waitingActs.get(botId) !== act) return;
     waitingActs.delete(botId);
-    act();
+    if (hasNoProvider()) toast(NO_PROVIDER);
+    else act();
   });
 }
 

@@ -32,6 +32,10 @@ export function needsProviders(): boolean {
   return view.get().prefs.picksModel === true && (!overview || lacksProvider(overview));
 }
 
+export const NO_PROVIDER = "Not sent. Set up a provider in Provider settings first.";
+/** Whether Orbit looked and found nothing that answers. agentd would then try its default, which nobody set up. */
+export const hasNoProvider = () => providers.get().overview !== null && needsProviders();
+
 export function chooseModel(model: Model, wanted: Effort | null) {
   const { model: _before, picksModel: _until, ...prefs } = view.get().prefs;
   const choice = choose(model, wanted);
