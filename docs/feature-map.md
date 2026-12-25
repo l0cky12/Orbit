@@ -234,6 +234,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Pin, hide or mark a Bot unread | Bot menu | `node tools/visual/saving.mjs "pinned, hidden and unread Bots survive a reload"` |
 | A Bot that answers in the background is unread | Sidebar | `node tools/visual/saving.mjs "a Bot that answers in the background marks itself unread"` |
 | Group Bots in sections | Sidebar | `node tools/visual/saving.mjs "a new section and its Bots survive a reload"` |
+| Collapse and expand the sidebar | Sidebar button, Ctrl B, Cmd B | `node tools/visual/saving.mjs "collapses and expands the sidebar" "a collapsed sidebar stays collapsed after a reload, and an expanded one expanded" "the rail of a small window opens over the chat and leaves the saved choice alone" "the drawer of a narrow window opens and closes with every toggle and gives focus back" "focus moves to the toggle when the control that has it leaves the sidebar" "the sidebar toggle works beside open Bot details"` |
 | Find a Bot or a settings page | Ctrl K | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "the palette filters, moves with arrows and opens a Bot" "the palette opens a settings page"` |
 | Find a skill or a routine | Ctrl K | `node tools/visual/saving.mjs "the palette finds a skill and shows it in Settings" "the palette finds a routine with its Bot and opens it" "skills that load late join the palette and leave the marked row alone"` |
 

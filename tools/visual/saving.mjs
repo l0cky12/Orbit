@@ -2141,5 +2141,155 @@ check("Point & Chat asks for typing when there is no voice input", async (t) => 
   await t.gone(".pac-status");
 }, POINT);
 
+const sidebarWidth = (width) => `document.getElementById("sidebar").offsetWidth === ${width}`;
+const expanded = (t) => t.evaluate(`document.querySelector('[data-action="toggle-sidebar"]').ariaExpanded`);
+const sidebarMotion = `document.getElementById("sidebar").getAnimations({ subtree: true }).filter((one) => one instanceof CSSTransition).length`;
+async function pressB(t, modifiers) {
+  for (const type of ["rawKeyDown", "keyUp"]) await t.call("Input.dispatchKeyEvent", { type, key: "b", modifiers, windowsVirtualKeyCode: 66 });
+}
+const TOGGLES = { "the button": (t) => t.act("toggle-sidebar"), "Ctrl B": (t) => pressB(t, 2), "Cmd B": (t) => pressB(t, 4) };
+for (const [name, toggle] of Object.entries(TOGGLES))
+  check(`${name} collapses and expands the sidebar`, async (t) => {
+    await t.until(sidebarWidth(280));
+    equal(await expanded(t), "true", "aria-expanded at the start");
+    await toggle(t);
+    await t.until(sidebarWidth(88));
+    equal(await expanded(t), "false", "aria-expanded when collapsed");
+    await toggle(t);
+    await t.until(sidebarWidth(280));
+    equal(await expanded(t), "true", "aria-expanded when expanded");
+  });
+check("the sidebar passes through the widths between collapsed and expanded", async (t) => {
+  await t.evaluate(`window.widths = []; new ResizeObserver(([{ target }]) => widths.push(target.offsetWidth)).observe(document.getElementById("sidebar"))`);
+  for (const width of [88, 280]) {
+    await t.evaluate("widths.length = 0");
+    await t.act("toggle-sidebar");
+    await t.until(sidebarWidth(width));
+    equal(await t.evaluate("widths.some((width) => width > 100 && width < 270)"), true, `a width between on the way to ${width}`);
+  }
+});
+check("a collapsed sidebar stays collapsed after a reload, and an expanded one expanded", async (t) => {
+  await beforeLoad(t, `window.motions = []; document.addEventListener("transitionrun", ({ target }) => target.closest("#sidebar") && motions.push(target.className), true)`);
+  await reload(t);
+  for (const width of [88, 280]) {
+    await t.act("toggle-sidebar");
+    await t.until(`${sidebarWidth(width)} && motions.length > 0`);
+    await reload(t);
+    equal(await t.evaluate(sidebarWidth(width)), true, `${width} wide right after the reload`);
+    await t.wait(300);
+    equal(await t.evaluate("motions"), [], `what moves on a load ${width} wide`);
+  }
+});
+check("focus moves to the toggle when the control that has it leaves the sidebar", async (t) => {
+  const focused = "document.activeElement.id";
+  const focus = (what) => t.evaluate(`document.querySelector(${js(what)}).focus()`);
+  await focus('#sidebar [data-action="open-palette"]');
+  await pressB(t, 2);
+  await t.until(sidebarWidth(88));
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus after a collapse from Search");
+  await focus('#sidebar .only-compact [data-action="create-bot"]');
+  await pressB(t, 2);
+  await t.until(sidebarWidth(280));
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus after an expansion from Create Bot");
+  await t.resize(800, 912);
+  await t.until(sidebarWidth(88));
+  await pressB(t, 2);
+  await t.until(sidebarWidth(280));
+  await focus('#sidebar [data-action="open-palette"]');
+  await t.key("Escape");
+  await t.until(sidebarWidth(88));
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus after Escape closes the open rail");
+  await t.resize(500, 912);
+  await t.until(`document.getElementById("sidebar").inert`);
+  equal(await t.evaluate(focused), "menu-button", "focus in a narrow window");
+  await t.resize(800, 912);
+  await t.until(`!document.getElementById("sidebar").inert`);
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus back in a small window");
+});
+for (const [width, wide] of [[1000, 88], [800, 280]])
+  check(`the sidebar toggle works beside open Bot details at ${width} wide`, async (t) => {
+    await t.act("toggle-details");
+    await t.until(`!document.getElementById("details").inert`);
+    await t.click("#sidebar-toggle");
+    await t.until(sidebarWidth(wide));
+  }, { width });
+check("the sidebar changes at once with reduced motion", async (t) => {
+  await t.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await t.act("toggle-sidebar");
+  await t.wait(50);
+  equal(await t.evaluate(sidebarWidth(88)), true, "collapsed after 50 ms");
+});
+check("the sidebar changes at once on a frozen page", async (t) => {
+  await t.act("toggle-sidebar");
+  equal(await t.evaluate(sidebarMotion), 0, "transitions");
+  equal(await t.evaluate(sidebarWidth(88)), true, "collapsed");
+}, { query: "freeze" });
+check("the rail of a small window opens over the chat and leaves the saved choice alone", async (t) => {
+  const chat = `(({ x, width }) => [x, width])(document.getElementById("chat").getBoundingClientRect())`;
+  const before = await t.evaluate(chat);
+  for (const toggle of Object.values(TOGGLES)) {
+    await t.until(sidebarWidth(88));
+    await toggle(t);
+    await t.until(sidebarWidth(280));
+    equal(await expanded(t), "true", "aria-expanded over the chat");
+    equal(await t.evaluate(chat), before, "place of the chat");
+    await toggle(t);
+  }
+  await t.act("toggle-sidebar");
+  await t.until(sidebarWidth(280));
+  await t.click('#sidebar [data-bot="tally"]');
+  await t.until(sidebarWidth(88));
+  await t.resize(1200, 912);
+  await t.until(sidebarWidth(280));
+}, { width: 800 });
+check("the drawer of a narrow window opens and closes with every toggle and gives focus back", async (t) => {
+  const shut = `document.getElementById("sidebar").inert && document.getElementById("sidebar").getBoundingClientRect().right <= 0`;
+  const open = `!document.getElementById("sidebar").inert && document.getElementById("sidebar").getBoundingClientRect().x === 0`;
+  await t.until(shut);
+  for (const close of [...Object.values(TOGGLES), (page) => page.key("Escape")]) {
+    await t.act("open-drawer");
+    await t.until(open);
+    equal(await t.evaluate(`document.activeElement.id`), "sidebar-toggle", "what has focus in the drawer");
+    await close(t);
+    await t.until(shut);
+    equal(await t.evaluate(`document.activeElement.id`), "menu-button", "what has focus");
+  }
+  for (const toggle of [TOGGLES["Ctrl B"], TOGGLES["Cmd B"]]) {
+    await toggle(t);
+    await t.until(open);
+    await toggle(t);
+    await t.until(shut);
+  }
+}, { width: 500 });
+const sidebarFaults = `(() => {
+  const side = document.getElementById("sidebar");
+  const seen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const name = (el) => el.dataset.bot || el.dataset.action || el.textContent;
+  const edge = side.getBoundingClientRect();
+  const buttons = [...side.querySelectorAll("button")].filter(seen).map((el) => ({ el, box: el.getBoundingClientRect() }));
+  const texts = [...side.querySelectorAll("*")].filter((el) => seen(el) && [...el.childNodes].some((node) => node.nodeType === 3 && node.data.trim()));
+  return [
+    ...buttons.filter(({ box }) => box.left < edge.left || box.right > edge.right).map(({ el }) => name(el) + " crosses the edge"),
+    ...buttons.filter(({ el, box }) => !el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))).map(({ el }) => name(el) + " is covered"),
+    ...buttons.flatMap(({ el, box }, at) => buttons.slice(at + 1)
+      .filter(({ box: other }) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom)
+      .map((other) => name(el) + " overlaps " + name(other.el))),
+    ...(side.offsetWidth > 100 ? [] : texts.filter((el) => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > edge.right).map((el) => el.textContent + " is clipped")),
+  ];
+})()`;
+for (const [name, size] of Object.entries({ "a wide window": {}, "a small window": { width: 800 } }))
+  check(`no text is clipped and no button overlaps in the sidebar of ${name}`, async (t) => {
+    await botMenu(t, "quill", "Pin");
+    await botMenu(t, "tally", "Pin");
+    await botMenu(t, "fern", "Move to new section");
+    await fill(t, "name", "A section with a very long name indeed");
+    await submit(t);
+    for (let step = 0; step < 2; step++) {
+      await t.until(`${sidebarMotion} === 0`);
+      equal(await t.evaluate(sidebarFaults), [], `faults at ${await t.evaluate(`document.getElementById("sidebar").offsetWidth`)} wide`);
+      await t.act("toggle-sidebar");
+    }
+  }, size);
+
 await run(process.argv.slice(2));
 server.close();
