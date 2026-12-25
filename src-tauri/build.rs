@@ -47,6 +47,7 @@ const COMMANDS: &[&str] = &[
     "save_library_file",
     "save_provider_key",
     "save_skill",
+    "search_messages",
     "send_message",
     "show_point_and_chat",
     "show_quick_chat",

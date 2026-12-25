@@ -49,6 +49,7 @@
     "allow-save-library-file",
     "allow-save-provider-key",
     "allow-save-skill",
+    "allow-search-messages",
     "allow-send-message",
     "allow-show-quick-chat",
     "allow-start-connector-login",
