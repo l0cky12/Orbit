@@ -47,20 +47,28 @@ function send(message: { readonly botId: string; readonly text: string; readonly
   core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
 
-function onceModelIsKnown(act: () => void) {
-  if (needsProviders()) void providers.load().then(act);
-  else act();
+const waitingActs = new Map<string, () => void>();
+/** Only the last act for a Bot waits, so a second click while Orbit looks for a model does not send twice. */
+function onceModelIsKnown(botId: string, act: () => void) {
+  if (!needsProviders()) return act();
+  waitingActs.set(botId, act);
+  void providers.load().then(() => {
+    if (waitingActs.get(botId) !== act) return;
+    waitingActs.delete(botId);
+    act();
+  });
 }
 
-/** The text stays in the composer until it is sent, so the user can still change it while Orbit looks for a model. */
+/** The text stays in the composer until it is sent. While Orbit looks for a model the user can still change it, or the message it replies to. */
 export function sendMessage(text: string) {
   const bot = currentBot();
   if (!bot || !text.trim() || !isReady(bot.id)) return;
   if (isInterviewing(bot.id)) return void interview.answer(text);
-  const draft = view.get().drafts[bot.id];
-  onceModelIsKnown(() => {
-    const { drafts, replyTo } = view.get();
-    if (currentBot()?.id !== bot.id || !isReady(bot.id) || drafts[bot.id] !== draft) return;
+  const { drafts, replyTo } = view.get();
+  const draft = drafts[bot.id];
+  onceModelIsKnown(bot.id, () => {
+    const now = view.get();
+    if (currentBot()?.id !== bot.id || !isReady(bot.id) || now.drafts[bot.id] !== draft || now.replyTo !== replyTo) return;
     send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
     view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
   });
@@ -73,7 +81,7 @@ export function canSendAgain(botId: string) {
 }
 
 export function sendAgain(botId: string, text: string) {
-  onceModelIsKnown(() => {
+  onceModelIsKnown(botId, () => {
     if (canSendAgain(botId)) send({ botId, text });
   });
 }
