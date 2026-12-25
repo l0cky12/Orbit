@@ -39,6 +39,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
 - Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs
 - Search and filter chips in the **Activity** sheet of an iPhone chat
+- A microphone button in the iPhone chat composer that types what you say in the message, for you to check before you send it
 
 #### Daemon and command line
 

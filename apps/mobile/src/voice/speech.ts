@@ -1,9 +1,9 @@
 import { requireOptionalNativeModule } from 'expo';
-import type { ExpoSpeechRecognitionModuleType } from 'expo-speech-recognition';
+import type { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import type { Recognizer } from './dictation';
 
 /** Expo Go has no speech module, so there the composer shows no microphone. */
-const native = requireOptionalNativeModule<ExpoSpeechRecognitionModuleType>('ExpoSpeechRecognition');
+const native = requireOptionalNativeModule<typeof ExpoSpeechRecognitionModule>('ExpoSpeechRecognition');
 
 /** The loudest level iOS reports is 10, and anything below 0 is inaudible. */
 const LOUDEST = 10;

@@ -116,6 +116,7 @@ npx eas-cli@latest submit --platform ios --latest
 - If your Orbit is too old to save a memory from the app, the app offers to do it in a chat instead.
 - Skills need an Orbit that has them. If yours is too old, the **Skills** tab asks you to update Orbit on your computer.
 - If a skill changes on the computer while you edit it on the phone, the last save wins.
+- The microphone button in a chat uses the speech recognition of iOS, on the iPhone when it can. It needs the real app, because Expo Go does not include speech recognition, so Expo Go shows no microphone button.
 - The address and token are in the iPhone keychain, on this device only. **Settings > Disconnect** deletes them.
 
 ## Network security

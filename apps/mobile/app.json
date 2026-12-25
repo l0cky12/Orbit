@@ -32,7 +32,7 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Orbit listens while you hold a recording in the message field, and types what you say. You review the text before you send it.",
+          "microphonePermission": "Orbit uses the microphone when you tap the microphone button in a chat, and types what you say in the message. You check the text before you send it.",
           "speechRecognitionPermission": "Orbit turns what you say into text for your message. When this iPhone can, it does this on the iPhone, so the recording does not leave it."
         }
       ],

@@ -69,6 +69,12 @@ export function createDictation(recognizer: Recognizer): Dictation {
     store.set({ voice: { kind: 'idle', notice } });
   };
 
+  const finish = (notice: string) => {
+    const text = join(heard.done, heard.pending);
+    settle(text && notice === notices.silent ? null : notice);
+    if (text) onHeard?.(text);
+  };
+
   const handle = (event: RecognizerEvent) => {
     const now = voice();
     if (now.kind !== 'listening' && now.kind !== 'finishing') return;
@@ -80,13 +86,10 @@ export function createDictation(recognizer: Recognizer): Dictation {
         heard = event.isFinal ? { done: join(heard.done, event.transcript), pending: '' } : { done: heard.done, pending: event.transcript };
         return;
       case 'error':
-        if (event.code !== 'aborted') settle(noticeFor(event.code));
+        if (event.code !== 'aborted') finish(noticeFor(event.code));
         return;
-      case 'end': {
-        const text = join(heard.done, heard.pending);
-        settle(text ? null : notices.silent);
-        if (text) onHeard?.(text);
-      }
+      case 'end':
+        finish(notices.silent);
     }
   };
 
