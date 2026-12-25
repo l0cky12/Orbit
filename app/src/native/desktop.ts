@@ -1,8 +1,11 @@
+import { openRoutines } from "../components/routines/Routines";
 import { createStore, useStore } from "../lib/store";
 import { selectBot } from "../ui/actions";
-import { toast } from "../ui/overlay-state";
+import { closeDialog, toast, topDialog } from "../ui/overlay-state";
 import { core, currentBot, native, onNews, view } from "../ui/session";
 import { shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
+import type { News } from "./core";
+import { placeOfRun } from "./routines";
 
 const desktop = createStore<{ readonly status: DesktopStatus | null }>({ status: null });
 export const useDesktopStatus = () => useStore(desktop, ({ status }) => status);
@@ -55,18 +58,45 @@ const TITLE = {
   failure: (name: string) => `${name} could not finish`,
 };
 
+const onScreen = ({ bot, run }: News) =>
+  run ? Boolean(topDialog()?.querySelector(`[data-page="${CSS.escape(run.routine.id)}"][aria-current="page"]`)) : currentBot()?.id === bot.id;
+
+function openThread(id: string) {
+  if (topDialog()?.classList.contains("dialog-routines")) closeDialog();
+  const place = placeOfRun(core.snapshot(), id);
+  if (place) openRoutines(place.bot.id, place.routine.id, id);
+  else selectBot(id);
+}
+
+/** The Bot on screen gets no unread mark from the core, which cannot tell that the user is in another window. */
+function markMissedReplies() {
+  let missed = "";
+  onNews(({ bot, run }) => {
+    if (run || document.hasFocus() || currentBot()?.id !== bot.id) return;
+    missed = bot.id;
+    core.updateBot({ botId: bot.id, patch: { unread: true } });
+  });
+  window.addEventListener("focus", () => {
+    if (missed && currentBot()?.id === missed) core.updateBot({ botId: missed, patch: { unread: false } });
+    missed = "";
+  });
+}
+
 export async function runMainWindow() {
   syncDesktop();
   native?.followRoutines();
+  markMissedReplies();
   let failed = false;
-  onNews(({ kind, bot, text }) => {
+  onNews((news) => {
+    const { kind, bot, text, run } = news;
     const { notify, sound } = view.get().prefs;
-    if (!notify || (document.hasFocus() && currentBot()?.id === bot.id)) return;
-    shell.notify({ botId: bot.id, title: TITLE[kind](bot.name), body: text, sound }).catch((error: unknown) => {
+    if (!notify || (document.hasFocus() && onScreen(news))) return;
+    const title = run && kind === "reply" ? `${run.routine.title} finished` : TITLE[kind](run?.routine.title ?? bot.name);
+    shell.notify({ threadId: run?.id ?? bot.id, title, body: text, sound }).catch((error: unknown) => {
       if (!failed) toast(`Notifications do not work here. ${troubleOf(error)}`);
       failed = true;
     });
   });
-  await shell.onBotOpened(selectBot);
+  await shell.onBotOpened(openThread);
   await watchStatus();
 }

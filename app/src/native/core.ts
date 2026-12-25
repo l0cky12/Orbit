@@ -4,15 +4,17 @@ import { isActive } from "../core/routines";
 import { sample } from "../core/sample";
 import type { SavedWorld } from "../core/saved";
 import { firstLine, withQuote } from "../core/text";
-import type { Bot, Conversation, Item, World } from "../core/types";
-import type { AgentdState, FollowUpdate, Listing, Shell } from "./bridge";
+import type { Bot, Conversation, Item, Routine, World } from "../core/types";
+import type { AgentdState, AgentRun, FollowUpdate, Listing, Shell } from "./bridge";
 import { addEvents, emptyChat, type AgentEvent, type Chat } from "./events";
-import { changeOf, newRoutine, placeListing, withRoutines } from "./routines";
+import { changedRuns, changeOf, newRoutine, placeListing, placeOfRun, withRoutines } from "./routines";
 
 export interface News {
   readonly kind: "reply" | "approval" | "failure";
   readonly bot: Bot;
   readonly text: string;
+  /** The routine run it is about, when it is not about the chat with the Bot. */
+  readonly run?: { readonly id: string; readonly routine: Routine };
 }
 
 export interface Outgoing {
@@ -54,6 +56,11 @@ interface Link {
 }
 
 const LOADING = { phase: "loading" } as const;
+const RUN_NEWS: { readonly [outcome in AgentRun["outcome"]]?: News["kind"] } = {
+  waiting_approval: "approval",
+  completed: "reply",
+  failed: "failure",
+};
 
 export function roster(): SavedWorld {
   const { bots, apps } = sample();
@@ -220,11 +227,21 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     followAll();
   }
 
+  function tellRun({ sessionId, outcome }: AgentRun) {
+    const kind = RUN_NEWS[outcome];
+    const place = placeOfRun(mock.inspect(), sessionId);
+    if (kind && place) onNews({ kind, bot: place.bot, text: `A routine of ${place.bot.name}`, run: { id: sessionId, routine: place.routine } });
+  }
+
   function followRoutines() {
+    let before: Listing | null = null;
     const onListing = (next: Listing) => {
       if (listingFollower !== onListing) return;
+      const news = before ? changedRuns(before, next) : [];
+      before = next;
       listing = next;
       showListing();
+      news.forEach(tellRun);
     };
     listingFollower = onListing;
     shell.followRoutines(onListing).catch(onTrouble);

@@ -47,7 +47,8 @@ trait Notifications {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Notice {
-    pub bot_id: String,
+    /// A Bot, or a routine run by the id of its session.
+    pub thread_id: String,
     title: String,
     body: String,
     sound: bool,
@@ -84,9 +85,9 @@ impl Notifier {
                         tokio::select! {
                             Some(click) = clicks.next() => {
                                 let Ok(click) = click.args() else { continue };
-                                let bot = shown.lock().unwrap().iter().find(|(_, shown)| shown.id == click.id).map(|(bot, _)| bot.clone());
-                                if let Some(bot) = bot {
-                                    let _ = actions.send(Action::Main(Some(bot)));
+                                let thread = shown.lock().unwrap().iter().find(|(_, shown)| shown.id == click.id).map(|(thread, _)| thread.clone());
+                                if let Some(thread) = thread {
+                                    let _ = actions.send(Action::Main(Some(thread)));
                                 }
                             }
                             Some(closing) = closings.next() => {
@@ -113,12 +114,12 @@ impl Notifier {
         let sound =
             if notice.sound { ("sound-name", Variant::from("message-new-instant")) } else { ("suppress-sound", Variant::from(true)) };
         let hints = HashMap::from([("desktop-entry", Variant::from(self.app_id.as_str())), ("image-data", picture()), sound]);
-        let replaces = self.shown.lock().unwrap().get(&notice.bot_id).filter(|shown| !shown.closed).map_or(0, |shown| shown.id);
+        let replaces = self.shown.lock().unwrap().get(&notice.thread_id).filter(|shown| !shown.closed).map_or(0, |shown| shown.id);
         let body = notice.body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         let ask = async { self.proxy().await?.notify("Orbit", replaces, "", &notice.title, &body, &["default", "Open"], hints, -1).await };
         let late = |_| zbus::Error::Failure("the notification server did not answer".to_owned());
         let id = timeout(ANSWER_WITHIN, ask).await.map_err(late)??;
-        self.shown.lock().unwrap().insert(notice.bot_id, Shown { id, closed: false });
+        self.shown.lock().unwrap().insert(notice.thread_id, Shown { id, closed: false });
         Ok(())
     }
 }
