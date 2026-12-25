@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { OFFLINE_NOTE } from "../../core/activity";
 import { CHIEF_OF_STAFF } from "../../core/fresh";
 import { isDemo, isNative } from "../../native/bridge";
 import { useIsReachable } from "../../native/desktop";
@@ -39,7 +40,7 @@ export function openOnboarding() {
 
 /** Quick Chat can write to the Chief of Staff during the interview. From then on, typed text is meant for that conversation. */
 function useInterviewEnd() {
-  const hasMessages = useItems(CHIEF_OF_STAFF.id).length > 0;
+  const hasMessages = useItems(CHIEF_OF_STAFF.id).some(({ id }) => id !== OFFLINE_NOTE);
   const isAsking = useQuestion(CHIEF_OF_STAFF.id) !== null;
   useEffect(() => {
     if (hasMessages) interview.end();
