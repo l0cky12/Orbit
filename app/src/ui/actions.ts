@@ -98,8 +98,9 @@ const NO_VOICE = "Voice is not available in the desktop app yet";
 let dictation: Dictation | null = null;
 
 function writeSpoken(botId: string, spoken: string) {
-  const draft = view.get().drafts[botId];
-  flushSync(() => view.set({ recording: null, ...patchDrafts(botId, draft ? `${draft} ${spoken}` : spoken) }));
+  const draft = view.get().drafts[botId] ?? "";
+  const gap = !draft || /\s$/.test(draft) ? "" : " ";
+  flushSync(() => view.set({ recording: null, ...patchDrafts(botId, draft + gap + spoken) }));
   focusComposer();
   const input = document.getElementById("composer-input");
   if (input instanceof HTMLTextAreaElement) input.setSelectionRange(input.value.length, input.value.length);

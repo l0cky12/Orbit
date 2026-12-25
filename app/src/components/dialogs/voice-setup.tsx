@@ -119,6 +119,7 @@ export function Setup({ voice, status, trouble, computer, onCheck }: SetupProps)
   );
 }
 
+const showResult = (result: HTMLElement | null) => { result?.scrollIntoView({ block: "nearest" }); };
 const TEST_LABELS = { opening: "Opening", listening: "Stop", writing: "Writing" };
 
 export function Test({ engine }: { engine: LocalEngine }) {
@@ -145,8 +146,8 @@ export function Test({ engine }: { engine: LocalEngine }) {
         </button>
       </Row>
       {result && ("text" in result
-        ? <p className="voice-heard" role="status">{result.text}</p>
-        : <p className="voice-heard is-trouble" role="alert">{result.trouble}</p>)}
+        ? <p ref={showResult} className="voice-heard" role="status">{result.text}</p>
+        : <p ref={showResult} className="voice-heard is-trouble" role="alert">{result.trouble}</p>)}
     </Section>
   );
 }

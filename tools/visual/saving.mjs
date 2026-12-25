@@ -2576,6 +2576,7 @@ check("the microphone test shows the words or the reason", async (t) => {
   await t.see('[data-action="test-voice"]', "Stop");
   await t.act("test-voice");
   await t.see(".voice-heard", "Hello from my microphone");
+  await t.until(`document.querySelector(".voice-heard").getBoundingClientRect().bottom <= document.querySelector("dialog[open]").getBoundingClientRect().bottom`);
   await t.evaluate(`voice.refused = "The microphone could not be opened"`);
   await t.act("test-voice");
   await t.see(".voice-heard.is-trouble", "The microphone could not be opened");
@@ -2612,6 +2613,11 @@ check("a local dictation lands after the words that are already in the composer"
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
   await t.type(". Thanks");
   equal(await t.evaluate(DRAFT), "Note: Hello from my microphone. Thanks", "what is typed after a dictation");
+  await t.type(" ");
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await t.until(`${DRAFT} === "Note: Hello from my microphone. Thanks Hello from my microphone"`);
 });
 check("a cancelled local dictation leaves the draft alone, also while it is written", async (t) => {
   await useLocalVoice(t);
