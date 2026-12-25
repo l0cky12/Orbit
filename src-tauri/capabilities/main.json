@@ -11,6 +11,7 @@
     "core:event:allow-unlisten",
     "allow-add-connector",
     "allow-add-memory",
+    "allow-add-slack-trigger",
     "allow-adopt-model",
     "allow-byo-clouds",
     "allow-cancel-connector-login",
@@ -23,6 +24,7 @@
     "allow-check-for-update",
     "allow-collect-diagnostics",
     "allow-connect-cloud-box",
+    "allow-connect-slack",
     "allow-connector-cli-login",
     "allow-connector-overview",
     "allow-create-cloud-box",
@@ -70,6 +72,8 @@
     "allow-remove-connector",
     "allow-remove-document",
     "allow-remove-google-account",
+    "allow-remove-slack-trigger",
+    "allow-remove-slack-workspace",
     "allow-reset-conversations",
     "allow-run-routine",
     "allow-save-attachment",
@@ -82,8 +86,10 @@
     "allow-search-messages",
     "allow-send-message",
     "allow-set-open-at-login",
+    "allow-set-slack-delivery",
     "allow-set-tool-rule",
     "allow-show-quick-chat",
+    "allow-slack-overview",
     "allow-speech-providers",
     "allow-start-cloud-box",
     "allow-start-connector-login",
@@ -99,6 +105,7 @@
     "allow-sync-desktop",
     "allow-update-connector",
     "allow-update-routine",
+    "allow-update-slack-trigger",
     "allow-voice-status"
   ]
 }

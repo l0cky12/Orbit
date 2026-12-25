@@ -21,6 +21,7 @@ pub mod routines;
 pub mod search;
 mod shortcut;
 pub mod skills;
+pub mod slack;
 pub mod speech;
 mod sse;
 pub mod store;
