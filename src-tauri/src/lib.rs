@@ -1,4 +1,5 @@
 pub mod agentd;
+mod autostart;
 mod commands;
 pub mod connectors;
 mod desktop;
@@ -30,11 +31,12 @@ use tauri::{App, AppHandle, Emitter, Manager, RunEvent, Window, WindowEvent, asy
 use tokio::{
     signal::unix::{SignalKind, signal},
     sync::{mpsc, watch},
-    time::timeout,
+    time::{sleep, timeout},
 };
 
 use crate::{
     agentd::{Client, Launch, Link},
+    autostart::Autostart,
     desktop::{Action, Desktop},
     hyprland::Hyprland,
     notify::Notifier,
@@ -45,6 +47,7 @@ use crate::{
 };
 
 const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
+const TRAY_WITHIN: Duration = Duration::from_secs(10);
 
 #[derive(PartialEq, Eq, Hash)]
 enum Followed {
@@ -57,6 +60,7 @@ type Follows = HashMap<(String, Followed), async_runtime::JoinHandle<()>>;
 
 struct Shell {
     client: Arc<Client>,
+    autostart: Autostart,
     documents: Documents,
     launch: Option<Launch>,
     log: PathBuf,
@@ -112,6 +116,7 @@ fn asked_for(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
     arguments.into_iter().find_map(|argument| match argument.as_str() {
         "--quick-chat" => Some(Action::ToggleQuickChat),
         "--point-and-chat" => Some(Action::TogglePointAndChat),
+        autostart::AT_LOGIN => Some(Action::AtLogin),
         _ => None,
     })
 }
@@ -121,6 +126,12 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let documents = Documents::open(data.join("documents"))?;
     let sessions = Sessions::open(data.join("sessions.json"))?;
     let app_id = app.config().identifier.clone();
+    let env = app.env();
+    let program = autostart::program(tauri::utils::platform::current_exe()?, env.appimage, env.appdir);
+    let autostart = Autostart::new(&app.path().config_dir()?, &app_id, program);
+    if let Err(error) = autostart.follow_update() {
+        eprintln!("orbit: {error}");
+    }
     let hyprland = Hyprland::detect();
     let first = asked_for(std::env::args());
     let main_first = first.is_none();
@@ -150,6 +161,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     app.manage(Supervisor { quit, task: Mutex::new(Some(supervisor)) });
     app.manage(Shell {
         client,
+        autostart,
         documents,
         launch,
         log,
@@ -178,6 +190,10 @@ async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut des
                 async_runtime::spawn(point_and_chat::toggle(app.clone()));
                 Ok(())
             }
+            Action::AtLogin => {
+                async_runtime::spawn(stay_in_tray(app.clone()));
+                Ok(())
+            }
             Action::Main(bot) => windows::open_main(&app, bot.as_deref()),
             Action::Quit => {
                 app.exit(0);
@@ -187,6 +203,17 @@ async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut des
         if let Err(error) = done {
             eprintln!("orbit: {error}");
         }
+    }
+}
+
+/// At login the bar can start after Orbit. Without a tray the window has to appear, or nothing would lead to Orbit.
+async fn stay_in_tray(app: AppHandle) {
+    sleep(TRAY_WITHIN).await;
+    if *app.state::<Shell>().tray.borrow() {
+        return;
+    }
+    if let Err(error) = windows::show_minimized(&app) {
+        eprintln!("orbit: {error}");
     }
 }
 

@@ -109,6 +109,8 @@ export interface DesktopStatus {
     readonly shortcut: string | null;
     readonly example: string;
   } | null;
+  /** Null when the login entry cannot be read. */
+  readonly openAtLogin: boolean | null;
 }
 
 export const troubleOf = (error: unknown): string =>
@@ -186,6 +188,7 @@ export const shell = {
 
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),
+  setOpenAtLogin: (on: boolean) => invoke<void>("set_open_at_login", { on }),
   notify: (notice: Notice) => invoke<void>("notify", { notice }),
   showQuickChat: (botId: string) => invoke<void>("show_quick_chat", { botId }),
   hideQuickChat: () => invoke<void>("hide_quick_chat"),

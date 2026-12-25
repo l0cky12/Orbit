@@ -1761,7 +1761,7 @@ function standInShell() {
       configured: { provider: "fake", model: null, effort: null },
       cli: [{ provider: "claude-cli", name: "Claude Code", path: "/bin/claude", version: "2.1.0", problem: null, signedIn: true, login: null, methods: ["browser"], install: { command: "install claude", run: null }, models: [model("opus", "Opus"), model("sonnet", "Sonnet")] }],
     }),
-    desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null }),
+    desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null, openAtLogin: false }),
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
   };
@@ -2440,11 +2440,17 @@ check("one click opens the offline demo, which answers without agentd and leads 
   equal(await has(t, ".demo-bar"), false, "demo after leaving it");
   equal(JSON.parse(await stored(t, FLAG)).value, true, "completed");
 });
-/** Runs after freshInstall. It answers with a report or a failure, and records the clipboard and every request that leaves the page. */
+/** Runs after freshInstall. It answers with a report or a failure, keeps the login entry over a reload, and records the clipboard and every request that leaves the page. */
 function desktopSettings() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const openAtLogin = () => JSON.parse(localStorage.getItem("login-entry") ?? "false");
   Object.assign(globalThis, { report: '{ "daemon": { "state": "stopped" } }', trouble: null, clipboard: [], left: [] });
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "desktop_status") return { ...(await invoke(command, args)), openAtLogin: openAtLogin() };
+    if (command === "set_open_at_login") {
+      if (globalThis.trouble) throw { kind: "storage", message: globalThis.trouble };
+      return localStorage.setItem("login-entry", JSON.stringify(args.on));
+    }
     if (command !== "collect_diagnostics") return invoke(command, args);
     await new Promise((resolve) => setTimeout(resolve, 200));
     if (globalThis.trouble) throw { kind: "refused", message: globalThis.trouble };
@@ -2586,6 +2592,44 @@ check("the computer view in the browser preview says that live status needs the 
   await t.act("open-computer");
   await t.see(COMPUTER, "Live status needs the desktop app");
   equal(await has(t, `${COMPUTER} [data-action="refresh-computer"], ${COMPUTER} [data-action="copy-diagnostics"]`), false, "live actions in the preview");
+});
+
+const LOGIN = `${OPEN_DIALOG} [data-toggle="login"]`;
+const loginIs = (t, on) => t.until(`document.querySelector(${js(LOGIN)})?.ariaChecked === "${on}"`);
+check("Open at login shows the entry of the desktop, also when it changes outside Orbit", async (t) => {
+  await desktopApp(t);
+  await loginIs(t, false);
+  await press(t, LOGIN);
+  await loginIs(t, true);
+  await openDesktopSettings(t);
+  await loginIs(t, true);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.evaluate(`localStorage.setItem("login-entry", "false")`);
+  await t.key(",", { ctrl: true });
+  await loginIs(t, false);
+  await press(t, LOGIN);
+  await loginIs(t, true);
+  await press(t, LOGIN);
+  await loginIs(t, false);
+  equal(await t.evaluate(`localStorage.getItem("login-entry")`), "false", "the entry");
+  await t.evaluate(`localStorage.setItem("login-entry", "true"); dispatchEvent(new Event("focus"))`);
+  await loginIs(t, true);
+});
+check("Open at login keeps its position and says why when the entry cannot be changed", async (t) => {
+  await desktopApp(t);
+  for (const on of [false, true]) {
+    await t.evaluate(`localStorage.setItem("login-entry", "${on}")`);
+    await openDesktopSettings(t);
+    await loginIs(t, on);
+    await t.evaluate(`trouble = "Orbit cannot change the entry while it is ${on}"`);
+    await press(t, LOGIN);
+    await seesToast(t, `Orbit cannot change the entry while it is ${on}`);
+    await loginIs(t, on);
+  }
+  await t.evaluate(`localStorage.setItem("login-entry", "null")`);
+  await openDesktopSettings(t);
+  await t.see(`${OPEN_DIALOG} .setting-row:has([data-toggle="login"])`, "The login entry could not be read");
 });
 
 check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {

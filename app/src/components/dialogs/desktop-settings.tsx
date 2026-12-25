@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { shell, type AgentdState, type QuickLayout, type ShortcutState } from "../../native/bridge";
-import { useDesktopStatus } from "../../native/desktop";
+import { refreshStatus, setOpenAtLogin, useDesktopStatus } from "../../native/desktop";
 import { copyDiagnostics, copyText } from "../../ui/actions";
 import { currentBot, useView, view } from "../../ui/session";
 import { withTelemetry } from "../../ui/state";
@@ -68,6 +68,13 @@ export function DesktopSections() {
   const layout = useView((v) => v.prefs.quickLayout ?? "palette");
   const tray = useView((v) => v.prefs.tray);
   const [link, address] = connection(status?.agentd ?? { state: "connecting" });
+  const atLogin = status?.openAtLogin ?? false;
+  useEffect(() => {
+    const refresh = () => void refreshStatus();
+    refresh();
+    addEventListener("focus", refresh);
+    return () => removeEventListener("focus", refresh);
+  }, []);
   const openQuickChat = () => {
     const bot = currentBot();
     if (bot) void shell.showQuickChat(bot.id);
@@ -84,7 +91,12 @@ export function DesktopSections() {
         </Row>
         <ToggleRow label="Keyboard shortcut" name="chatShortcut" note={shortcutNote(status?.shortcut)} />
         <ToggleRow label="Show in system tray" name="tray" note={tray && status && !status.trayShown ? "No bar with a tray was found" : undefined} />
-        <ToggleRow label="Open at login" name="login" note={NOT_YET} />
+        <Row label="Open at login" note={status?.openAtLogin === null ? "The login entry could not be read" : "Starts in the tray, or minimized when there is no tray"}>
+          <Switch
+            large on={atLogin} label="Open at login" data={{ "data-toggle": "login" }}
+            onToggle={() => void setOpenAtLogin(!atLogin)}
+          />
+        </Row>
         <ToggleRow label="Start a voice chat when Quick Chat opens" name="voiceOnPoint" note={NOT_YET} />
       </Section>
       <Section title="Notifications">

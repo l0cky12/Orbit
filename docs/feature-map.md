@@ -292,6 +292,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Pick an accent from swatches, readable in light and dark | Settings | `node tools/visual/saving.mjs "arrow keys move through the accent swatches" "text on every accent is readable in light and dark"` |
 | Compact or Cozy chat density | Settings | `node tools/visual/saving.mjs "Cozy is the first density" "the desktop app keeps density and accent" "settings saved before density existed"` |
 | Other settings | Settings, Ctrl , | `node tools/visual/saving.mjs "every switch in Settings keeps its new position"` |
+| Open Orbit at login, in the desktop app | Settings | `node tools/visual/saving.mjs "Open at login shows the entry of the desktop" "Open at login keeps its position and says why"` |
 | Get a notification for a reply, an approval, a failure or a routine run, and click it to open that chat or run | Settings, Notifications | `npm run verify:live -- routines-app` for the runs, and app/test/notifications.test.mjs for the notifications |
 | See the state of the Claude Code, Codex, Grok and OpenCode CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
 | Install a CLI, then sign in to it | Settings, Providers | `node tools/visual/saving.mjs "a failed install shows its output"` |

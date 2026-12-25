@@ -52,6 +52,7 @@
     "allow-save-provider-key",
     "allow-save-skill",
     "allow-send-message",
+    "allow-set-open-at-login",
     "allow-show-quick-chat",
     "allow-start-connector-login",
     "allow-start-install",
