@@ -11,18 +11,23 @@
 
 .app.has-scrim .scrim { position: absolute; inset: 0; z-index: 5; display: block; border: 0; background: var(--backdrop); }
 
+.app.is-narrow .sidebar { z-index: 6; }
+.app.is-rail .chat { margin-left: var(--sidebar-width-compact); }
+.app.is-rail .sidebar { position: absolute; inset: 0 auto 0 0; }
+.app.has-drawer .sidebar { box-shadow: var(--shadow-menu); }
+
 .app.is-single .menu-button { display: inline-flex; }
 .app.is-single .sidebar {
   position: absolute;
   inset: 0 auto 0 0;
-  z-index: 6;
   max-width: calc(100% - 48px);
-  transition: transform var(--time-pane) var(--ease-out), visibility var(--time-pane);
+  --sidebar-inner: calc(min(var(--sidebar-width), 100vw - 48px) - var(--divider-width));
+  transition: transform var(--time-pane) var(--ease-out);
 }
-.app.is-single:not(.has-drawer) .sidebar { transform: translateX(-100%); visibility: hidden; }
+.app.is-single:not(.has-drawer) .sidebar { transform: translateX(-100%); visibility: hidden; transition-property: transform, visibility; }
 .app.is-single .details, .app.is-single .details-inner { width: 100%; }
 
-.app.is-starting :is(.sidebar, .details) { transition: none; }
+.app.is-starting :is(.sidebar, .sidebar *, .details) { transition: none; }
 
 :root[data-frozen] :is(.msg, .menu, .dialog, .toast, .status, .find) { animation: none !important; }
 :root[data-frozen] .dialog::backdrop { animation: none !important; }

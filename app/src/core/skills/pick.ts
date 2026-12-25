@@ -1,11 +1,16 @@
 import type { SkillSummary } from "./types";
 
-/** Every word has to match. A skill whose name matches comes before one that only its description matches. */
-export function findSkills(skills: readonly SkillSummary[], query: string): readonly SkillSummary[] {
+export function matchSkills(skills: readonly SkillSummary[], query: string) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (text: string) => words.every((word) => text.toLowerCase().includes(word));
   const named = skills.filter(({ name, slug }) => matches(`${name} ${slug}`));
   const described = skills.filter((skill) => !named.includes(skill) && matches(`${skill.name} ${skill.slug} ${skill.description}`));
+  return { named, described };
+}
+
+/** Every word has to match. A skill whose name matches comes before one that only its description matches. */
+export function findSkills(skills: readonly SkillSummary[], query: string): readonly SkillSummary[] {
+  const { named, described } = matchSkills(skills, query);
   return [...named, ...described];
 }
 

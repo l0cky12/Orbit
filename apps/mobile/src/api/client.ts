@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentEvent, Health, Memories, Overview, Routine, Routines, Run, Runs, Session, Sessions, type Memory, type Selection } from './schema';
+import { AgentEvent, Health, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type Selection, type SkillText } from './schema';
 import { nonceFrom, proofOf } from './identity';
 import { sseReader } from './sse';
 
@@ -103,8 +103,15 @@ export class DaemonClient {
   runs = async (id: string) => (await this.#call(`/v1/routines/${seg(id)}/runs`, Runs)).runs;
 
   memories = async (): Promise<Memory[]> => (await this.#call('/v1/memories', Memories)).memories;
-  addMemory = (text: string) => this.#call('/v1/memories', z.unknown(), { method: 'POST', body: { text } });
+  addMemory = (text: string, about: { category?: string | undefined; subject?: string | undefined } = {}) =>
+    this.#call('/v1/memories', Memory, { method: 'POST', body: { text, ...about } });
   removeMemory = (id: number) => this.#call(`/v1/memories/${id}`, z.unknown(), { method: 'DELETE' });
+
+  skills = () => this.#call('/v1/skills', SkillList);
+  skill = (slug: string) => this.#call(`/v1/skills/${seg(slug)}`, Skill);
+  createSkill = (skill: SkillText & { slug: string }) => this.#call('/v1/skills', Skill, { method: 'POST', body: skill });
+  saveSkill = (slug: string, text: SkillText) => this.#call(`/v1/skills/${seg(slug)}`, Skill, { method: 'PUT', body: text });
+  removeSkill = (slug: string) => this.#call(`/v1/skills/${seg(slug)}`, z.unknown(), { method: 'DELETE' });
 
   /** Yields the events after `after` in batches, first the saved ones and then new ones as they happen. An empty batch is a sign of life. */
   async *stream(sessionId: string, after: number, signal: AbortSignal): AsyncGenerator<AgentEvent[]> {
@@ -189,5 +196,8 @@ function parseEvent(data: string): AgentEvent {
     throw new DaemonError('malformed', 'Orbit sent an event this app cannot read.');
   }
 }
+
+/** The daemon is older than the feature. */
+export const isUnsupported = (error: unknown): boolean => error instanceof DaemonError && error.problem === 'unsupported';
 
 export const problemText = (error: unknown): string => (error instanceof DaemonError ? error.message : 'Something went wrong. Try again.');

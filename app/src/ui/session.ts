@@ -57,6 +57,12 @@ const savedCopy: SavedCopy = {
 const newsListeners = new Set<(news: News) => void>();
 export const onNews = (listener: (news: News) => void) => newsListeners.add(listener);
 
+const turnListeners = new Set<() => void>();
+export function onTurnEnded(listener: () => void) {
+  turnListeners.add(listener);
+  return () => void turnListeners.delete(listener);
+}
+
 export const native = isNative
   ? createNative({
       shell,
@@ -82,6 +88,7 @@ export const native = isNative
       },
       onTrouble: (error) => toast(troubleOf(error)),
       onNews: (news) => newsListeners.forEach((listener) => listener(news)),
+      onTurnEnded: () => turnListeners.forEach((listener) => listener()),
     })
   : null;
 
@@ -145,6 +152,7 @@ const isDetailsOpen = ({ details, drawer }: Pick<View, "details" | "drawer">, na
   narrow ? drawer === "details" : details;
 
 export const isNarrow = () => sizes.narrow.get();
+export const isRail = () => sizes.rail.get();
 export const detailsOpen = () => isDetailsOpen(view.get(), isNarrow());
 
 export function useLayout() {
@@ -154,12 +162,14 @@ export function useLayout() {
   const drawer = useView((v) => v.drawer);
   const compact = useView((v) => v.compact);
   const details = useView((v) => v.details);
+  const sidebarOpen = rail && drawer === "sidebar";
   return {
     narrow,
+    rail: rail && !single,
     single,
-    compact: !single && (compact || rail),
+    compact: !single && (rail ? !sidebarOpen : compact),
     detailsOpen: isDetailsOpen({ details, drawer }, narrow),
-    sidebarOpen: single && drawer === "sidebar",
+    sidebarOpen,
   };
 }
 

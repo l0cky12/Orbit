@@ -161,13 +161,16 @@ check("a new section and its Bots survive a reload", async (t) => {
   await botMenu(t, "fern", "Move to section", "No section");
   await t.gone(".roster-section");
 });
+const repeats = (t, choice) => t.click(`${OPEN_DIALOG} [name="repeat"][value="${choice}"]`);
+const editRoutine = (t, title) => t.mark(`[...document.querySelectorAll(".routine-text")].find((el) => el.innerText.includes(${js(title)}))`);
 check("routines that are added, edited and switched off survive a reload", async (t) => {
   await t.select_bot("quill");
   await t.act("add-routine");
   await fill(t, "title", "Reading list");
+  await repeats(t, "advanced");
   await fill(t, "when", "Sundays at 10:00 AM");
   await submit(t);
-  await t.mark(`[...document.querySelectorAll(".routine-text")].find((el) => el.innerText.includes("Battery news digest"))`);
+  await editRoutine(t, "Battery news digest");
   await fill(t, "title", "Battery digest");
   await submit(t);
   await t.click('.routine [role="switch"]');
@@ -176,6 +179,73 @@ check("routines that are added, edited and switched off survive a reload", async
   equal(await t.evaluate(routines), expected, "routines");
   await reload(t);
   equal(await t.evaluate(routines), expected, "routines");
+});
+check("the schedule builder shows the next runs, and a routine opens on its own schedule", async (t) => {
+  const set = (name, value) => t.evaluate(`(() => {
+    const field = document.querySelector(${js(`${OPEN_DIALOG} [name="${name}"]`)});
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, ${js(value)});
+    field.dispatchEvent(new Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+  })()`);
+  const shows = async (summary, runs = 5) => {
+    await t.see(`${OPEN_DIALOG} [role="status"]`, summary);
+    equal(await t.evaluate(`document.querySelectorAll(${js(`${OPEN_DIALOG} .schedule-preview li`)}).length`), runs, `runs of "${summary}"`);
+    equal(await t.evaluate(`document.querySelector(${js(`${OPEN_DIALOG} [type="submit"]`)}).disabled`), !runs, `Save is off for "${summary}"`);
+  };
+  const writes = (text) => t.until(`document.querySelector(${js(`${OPEN_DIALOG} [name="when"]`)})?.value === ${js(text)}`);
+  const day = (value) => t.click(`${OPEN_DIALOG} [name="day"][value="${value}"]`);
+  await t.select_bot("quill");
+  await t.act("add-routine");
+  await fill(t, "title", "Water the plants");
+  await shows("Runs on weekdays at 9:00 AM");
+  await repeats(t, "daily");
+  await set("time", "18:15");
+  await shows("Runs every day at 6:15 PM");
+  await repeats(t, "interval");
+  await fill(t, "count", "0");
+  await shows("Choose a whole number of hours, 1 or more.", 0);
+  await fill(t, "count", "30");
+  await set("unit", "minute");
+  await shows("Runs every 30 minutes");
+  await repeats(t, "days");
+  await day(1);
+  await shows("Choose at least one day.", 0);
+  await day(2);
+  await day(4);
+  await shows("Runs on Tuesdays and Thursdays at 6:15 PM");
+  await submit(t);
+  await t.see(".routine", "Tuesdays and Thursdays at 6:15 PM");
+  await editRoutine(t, "Water the plants");
+  await shows("Runs on Tuesdays and Thursdays at 6:15 PM");
+  equal(await t.evaluate(`[...document.querySelectorAll(${js(`${OPEN_DIALOG} :checked`)})].map((el) => el.value)`), ["days", "2", "4"], "the choices of the saved routine");
+  await repeats(t, "advanced");
+  await writes("Tuesdays and Thursdays at 6:15 PM");
+  await fill(t, "when", "whenever");
+  await shows("Orbit can't read this.", 0);
+  await fill(t, "when", "   ");
+  await shows("Write when it should run.", 0);
+  await fill(t, "when", "0 9 1 * *");
+  await shows("Runs on the cron schedule 0 9 1 * *");
+  await submit(t);
+  await reload(t);
+  await t.select_bot("quill");
+  await editRoutine(t, "Water the plants");
+  await writes("0 9 1 * *");
+  await repeats(t, "interval");
+  await shows("Runs every 2 hours");
+  await submit(t);
+  await editRoutine(t, "Water the plants");
+  await t.see(`${OPEN_DIALOG} .schedule-preview`, "The planned times stay as they are.");
+  equal(await has(t, `${OPEN_DIALOG} .schedule-preview li`), false, "times of an interval that is already counting");
+  await repeats(t, "advanced");
+  await fill(t, "when", "Every 120 minutes");
+  equal(await has(t, `${OPEN_DIALOG} .schedule-preview li`), false, "times of the same interval in other words");
+  await fill(t, "when", "Every 3 hours");
+  await shows("Runs every 3 hours");
+  const first = `document.querySelector(${js(`${OPEN_DIALOG} .schedule-preview time`)}).dateTime`;
+  const planned = await t.evaluate(first);
+  await t.evaluate("{ const now = Date.now; Date.now = () => now() + 3_600_000; }");
+  await t.until(`Date.parse(${first}) - Date.parse(${js(planned)}) >= 3_600_000`);
+  await cancel(t);
 });
 const outcomes = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((el) => el.dataset.outcome)`);
 const untilOutcome = (t, outcome) => t.until(`document.querySelector(".run")?.dataset.outcome === "${outcome}"`, 6000);
@@ -303,7 +373,6 @@ check("a blank section or routine name changes nothing", async (t) => {
   equal(await t.evaluate(routines), before, "routines after a blank new one");
   await t.click(".routine-text");
   await fill(t, "title", "   ");
-  await fill(t, "when", "   ");
   await submit(t);
   equal(await t.evaluate(routines), before, "routines after a blank edit");
 });
@@ -1308,6 +1377,51 @@ check("Settings shows where a skill comes from, and Escape goes back to it", asy
   await t.gone("dialog[open]");
 });
 
+async function openPalette(t, text) {
+  await t.key("k", { ctrl: true });
+  await t.until(`document.activeElement.matches(".palette-field input")`);
+  await t.type(text);
+}
+
+check("the palette finds a skill and shows it in Settings", async (t) => {
+  await openPalette(t, "weekly rep");
+  await t.see(".palette-row[aria-selected=true]", "Weekly report");
+  await t.key("Enter");
+  await t.until(`document.querySelector('.dialog-settings [data-page="skills"]')?.getAttribute("aria-current") === "page"`);
+  await t.until(`document.activeElement.dataset.skill === "weekly-report"`);
+});
+
+check("the palette finds a routine with its Bot and opens it", async (t) => {
+  await openPalette(t, "friday wrap");
+  await t.see(".palette-row[aria-selected=true]", "Friday wrap-up");
+  await t.see(".palette-row[aria-selected=true]", "Pip · Paused");
+  await t.key("Enter");
+  await t.see('.dialog-wide[open] .settings-nav [aria-current="page"]', "Friday wrap-up");
+  await t.until(`document.activeElement.matches('.settings-nav [aria-current="page"]')`);
+});
+
+check("skills that load late join the palette and leave the marked row alone", async (t) => {
+  await openHeldSkills(t);
+  await openPalette(t, "vault");
+  const marked = `document.querySelector('.palette-row[aria-selected="true"]').innerText`;
+  await t.see(".palette-row[aria-selected=true]", "Vault");
+  const before = await t.evaluate(marked);
+  const many = Array.from({ length: 40 }, (_, i) => ({ slug: `skill-${i}`, name: `Vault skill ${i}`, description: "Use it often." }));
+  await answerSkills(t, "resolve", { skills: [...many, { slug: "keys", name: "Keys", description: "Use for vault skill 37." }], broken: [] });
+  await t.until(`[...document.querySelectorAll(".palette-row")].filter((row) => row.innerText.includes("Vault skill")).length === 5`);
+  equal(await t.evaluate(marked), before, "the marked row");
+  await t.type(" skill 37");
+  await t.see(".palette-list", "Skills · by description");
+  await t.see(".palette-row[aria-selected=true]", "Vault skill 37");
+  await t.key("Enter");
+  await t.until(`document.activeElement.dataset.skill === "skill-37"`);
+  await t.until(`(() => {
+    const row = document.activeElement.closest(".setting-row").getBoundingClientRect();
+    const pane = document.activeElement.closest(".scrolls").getBoundingClientRect();
+    return row.top >= pane.top && row.bottom <= pane.bottom;
+  })()`);
+});
+
 check("the model picker opens above the composer, takes the focus and closes with Escape", async (t) => {
   await openPicker(t);
   await t.until(`document.activeElement.matches(".picker-search input")`);
@@ -1443,6 +1557,93 @@ check("the picker fits a narrow window", async (t) => {
   equal(await t.evaluate(OUTSIDE), 0, "parts outside the window");
 }, { width: 380, height: 420 });
 
+const logRows = (t) => t.evaluate(`[...document.querySelectorAll(".log-entry")].map((el) => [el.dataset.entry, el.querySelector("small").innerText])`);
+const logStatus = (t) => t.evaluate(`document.querySelector('.log-summary [role="status"]').innerText`);
+const kindChip = (kind) => `[data-action="activity-kind"][data-filter="${kind}"]`;
+const outcomeChip = (outcome) => `[data-action="activity-outcome"][data-filter="${outcome}"]`;
+const pressedChips = (t) => t.evaluate(`[...document.querySelectorAll('.log-filters [aria-pressed="true"]')].map((el) => el.dataset.filter)`);
+const searchesLog = (t) => t.until(`document.activeElement.matches('[data-input="activity"]')`);
+
+check("the Activity log filters by kind and by approval outcome", async (t) => {
+  await t.select_bot("sprocket");
+  equal([await pressedChips(t), await logStatus(t), await has(t, outcomeChip("allowed"))], [["all"], "", false], "the log before a filter");
+  for (const kind of ["tool", "run", "approval"]) {
+    await t.click(kindChip(kind));
+    await pressed(t, kindChip(kind));
+    equal(await pressedChips(t), [kind], "the pressed chips");
+    equal([...new Set((await logRows(t)).map(([entry]) => entry))], [kind], `the entries under ${kind}`);
+  }
+  for (const [outcome, label] of [["waiting", "Waiting for your approval"], ["denied", "Denied"]]) {
+    await t.click(outcomeChip(outcome));
+    await pressed(t, outcomeChip(outcome));
+    equal([...new Set((await logRows(t)).map(String))], [`approval,${label}`], `approvals that are ${outcome}`);
+  }
+  await t.click(outcomeChip("allowed"));
+  await t.see('.log-summary [role="status"]', "Nothing matches these filters");
+  await t.click(outcomeChip("allowed"));
+  equal(await pressedChips(t), ["approval"], "the chips after a second press of an outcome");
+});
+
+check("the Activity log is searched and cleared, and a found entry opens its message", async (t) => {
+  await t.select_bot("pip");
+  const all = await logRows(t);
+  await t.click('[data-input="activity"]');
+  await t.type("NOTES");
+  await t.see('.log-summary [role="status"]', "Showing 2 entries");
+  await t.type(" zzz");
+  await t.see('.log-summary [role="status"]', "Nothing matches these filters");
+  equal(await logRows(t), [], "entries for a search without a match");
+  await t.act("activity-clear-search");
+  await searchesLog(t);
+  equal(await logRows(t), all, "entries after the search is cleared");
+
+  await t.evaluate(`document.querySelector(${js(kindChip("all"))}).focus()`);
+  await t.key("Tab");
+  await t.key("Enter");
+  await pressed(t, kindChip("approval"));
+  await t.click(outcomeChip("allowed"));
+  await t.see('.log-summary [role="status"]', "Showing 1 entry");
+  await t.click('[data-input="activity"]');
+  await t.type("notes");
+  await t.see('.log-summary [role="status"]', "Nothing matches these filters");
+  await t.act("activity-clear");
+  await searchesLog(t);
+  equal([await pressedChips(t), await logStatus(t), await logRows(t)], [["all"], "", all], "the log after Clear filters");
+
+  await t.select_bot("quill");
+  await t.click('[data-input="activity"]');
+  await t.type("3 reports");
+  await t.see('.log-summary [role="status"]', "Showing 1 entry");
+  await t.click(".log-entry");
+  await t.until(`document.activeElement.matches(".msg") && document.activeElement.innerText.includes("Read 3 reports")`);
+});
+
+check("the Activity log keeps the keyboard when the opened entry leaves the list", async (t) => {
+  await openRoutine(t);
+  await t.act("run-routine");
+  await untilOutcome(t, "waiting_approval");
+  await t.key("Escape");
+  await t.click(kindChip("approval"));
+  await t.click(outcomeChip("waiting"));
+  await t.see('.log-summary [role="status"]', "Showing 1 entry");
+  await t.click(".log-entry");
+  await t.until(`document.querySelector(".run")`);
+  await t.key("Escape");
+  await t.until(`document.activeElement.matches(".log-entry")`);
+  await t.click(".log-entry");
+  await t.click(`${OPEN_DIALOG} [data-action="approval-allow"]`);
+  await untilOutcome(t, "completed");
+  await t.key("Escape");
+  await searchesLog(t);
+  equal(await logStatus(t), "Nothing matches these filters", "the log after the approval");
+});
+
+check("the Activity log of a Bot that did nothing says so and has no filters", async (t) => {
+  await t.select_bot("juno");
+  await t.see(".log-none", "No activity yet");
+  equal([await has(t, '[data-input="activity"]'), await has(t, ".log-filters")], [false, false], "a search field and filters");
+});
+
 /** Answers the page like the Rust side of the desktop app, and keeps the messages it was asked to send. */
 function standInShell() {
   const callbacks = new Map();
@@ -1457,6 +1658,7 @@ function standInShell() {
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
   };
+  globalThis.shellCallbacks = callbacks;
   globalThis.sent = [];
   globalThis.isTauri = true;
   globalThis.__TAURI_INTERNALS__ = {
@@ -1473,13 +1675,14 @@ function heldSkills() {
   globalThis.__TAURI_INTERNALS__.invoke = (command, args) =>
     command === "list_skills" ? new Promise((resolve, reject) => globalThis.skillLists.push({ resolve, reject })) : invoke(command, args);
 }
-async function openHeldSkills(t) {
-  await beforeLoad(t, `(${standInShell})(); (${heldSkills})();`);
+async function openDesktop(t, ...parts) {
+  await beforeLoad(t, [standInShell, ...parts].map((part) => `(${part})();`).join(" "));
   await t.open(t.url);
   await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
   await t.key("Escape");
   await t.gone("dialog[open]");
 }
+const openHeldSkills = (t) => openDesktop(t, heldSkills);
 async function answerSkills(t, how, value) {
   await t.until("skillLists.length > 0");
   await t.evaluate(`skillLists.splice(0).forEach((list) => list.${how}(${js(value)}))`);
@@ -1529,6 +1732,107 @@ check("the skill picker says when skills load, cannot be read or are missing", a
     const row = document.querySelector('[data-skill="skill-39"]').getBoundingClientRect();
     return row.bottom <= document.querySelector(".skill-options").getBoundingClientRect().bottom;
   })()`), true, "the marked row in view");
+});
+
+function agentdSwitch() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  let changed;
+  let agentd = { state: "connected", url: "http://127.0.0.1" };
+  globalThis.setAgentd = (next) => {
+    agentd = next;
+    shellCallbacks.get(changed)({ event: "desktop-changed", id: 1, payload: null });
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "plugin:event|listen" && args.event === "desktop-changed") changed = args.handler;
+    const answer = await invoke(command, args);
+    return command === "desktop_status" ? { ...answer, agentd } : answer;
+  };
+}
+
+function pipChat() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command !== "follow" || args.botId !== "pip") return invoke(command, args);
+    const send = shellCallbacks.get(args.updates.id);
+    send({ index: 0, message: { kind: "opening", lastSeq: 1 } });
+    send({ index: 1, message: { kind: "events", events: [{ seq: 1, at: "2026-11-01T09:00:00.000Z", kind: "turn_started", turnId: "chat-1", text: "Hello Pip" }] } });
+    return null;
+  };
+}
+
+function longHistory() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const at = (day) => new Date(Date.UTC(2026, 10, day, 9)).toISOString();
+  const day = (sessionId) => Number(sessionId.slice(4));
+  globalThis.runReads = [];
+  globalThis.answerRuns = () => runReads.filter((read) => !read.done).forEach((read) => {
+    read.done = true;
+    const asked = [
+      { seq: 1, at: at(1), kind: "turn_started", turnId: "turn-1", text: "Tidy the inbox" },
+      { seq: 2, at: at(1), kind: "tool_call", callId: "call-1", tool: "write_file", input: { path: "inbox.md" }, access: "needs_approval" },
+      { seq: 3, at: at(1), kind: "waiting_approval", callId: "call-1", reason: "Changes a file" },
+      { seq: 4, at: at(1), kind: "approval_decided", callId: "call-1", decision: "approve" },
+      { seq: 5, at: at(1), kind: "tool_result", callId: "call-1", status: "ok", output: "" },
+    ];
+    const events = day(read.sessionId) === 1 ? asked : [];
+    read.send({ index: 0, message: { kind: "opening", lastSeq: events.length } });
+    if (events.length) read.send({ index: 1, message: { kind: "events", events } });
+  });
+  const answers = {
+    follow_routines: ({ updates }) => shellCallbacks.get(updates.id)({ index: 0, message: {
+      routines: [{ id: "tidy", botId: "pip", title: "Tidy the inbox", prompt: "Tidy the inbox", schedule: { kind: "interval", everySeconds: 86400 }, paused: false }],
+      runs: Array.from({ length: 14 }, (_, i) => 14 - i).map((n) => ({ id: `turn-${n}`, routineId: "tidy", sessionId: `run-${n}`, startedAt: at(n), outcome: "completed" })),
+    } }),
+    follow_run: ({ sessionId, updates }) => void runReads.push({ sessionId, send: shellCallbacks.get(updates.id) }),
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) : invoke(command, args));
+}
+
+check("a filter on the desktop reads older runs before it says that nothing matches", async (t) => {
+  await openDesktop(t, longHistory);
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  await t.until("runReads.length === 6");
+  await t.evaluate("answerRuns()");
+  await t.until("runReads.length === 8");
+  await t.evaluate("answerRuns()");
+  await t.click(kindChip("run"));
+  await t.see('.log-summary [role="status"]', "Showing 6 entries");
+  await t.act("activity-more");
+  await t.see('.log-summary [role="status"]', "Showing 12 entries");
+  await t.click('[data-input="activity"]');
+  await t.type("tidy");
+  await t.see('.log-summary [role="status"]', "Showing 6 entries");
+  await t.act("activity-more");
+  await t.see('.log-summary [role="status"]', "Showing 12 entries");
+  await t.act("activity-clear");
+  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  equal(await t.evaluate("runReads.length"), 8, "runs read for the newest entries");
+  await t.click(kindChip("approval"));
+  await t.click(outcomeChip("allowed"));
+  equal([await logStatus(t), await t.evaluate("runReads.length")], ["Looking through activity", 14], "the log while runs are read");
+  await t.evaluate("answerRuns()");
+  await t.see('.log-summary [role="status"]', "Showing 1 entry");
+  equal(await logRows(t), [["approval", "Allowed"]], "the approval in the oldest run");
+  await t.click(outcomeChip("denied"));
+  await t.see('.log-summary [role="status"]', "Nothing matches these filters");
+});
+
+check("the Activity log says when it cannot read activity", async (t) => {
+  const away = { state: "unavailable", reason: "agentd stopped." };
+  await openDesktop(t, agentdSwitch, longHistory, pipChat);
+  await t.see(".log-none", "No activity yet");
+  await t.evaluate(`setAgentd(${js(away)})`);
+  await t.see(".log-none", "Orbit is not connected");
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.until(`document.querySelectorAll(".log-entry").length === 6`);
+  await t.click(kindChip("approval"));
+  await t.see('.log-summary [role="status"]', "Orbit is not connected, so some activity is missing");
+  await t.click(kindChip("run"));
+  await t.see('.log-summary [role="status"]', "Showing 6 entries");
+  await t.click(kindChip("approval"));
+  await t.evaluate(`setAgentd({ state: "connected", url: "http://127.0.0.1" })`);
+  await t.see('.log-summary [role="status"]', "Looking through activity");
 });
 
 check("the picker fits every Quick Chat window and its choice goes with the message", async (t) => {
@@ -1661,6 +1965,116 @@ check("the Memory page shows one category at a time", async (t) => {
   await press(t, '[data-pick="memory-filter"]');
   await t.evaluate(`[...document.querySelectorAll('[role^="menuitem"]')].find((el) => el.innerText.includes("Ongoing work")).click()`);
   await factsBecome(t, ["The beta opens in September"]);
+});
+
+/** Runs after standInShell. agentd starts out missing, and `workspace.files` is what it lists later. */
+function standInWorkspace() {
+  const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
+  const callbacks = new Map();
+  const followed = [];
+  const modifiedAt = new Date().toISOString();
+  const file = (path, type) => ({ path, type, size: 1200, modifiedAt });
+  globalThis.workspace = { files: null, saved: [], refusal: null };
+  const answers = {
+    list_library_files() {
+      if (!workspace.files) throw { kind: "unreachable", message: "agentd took too long" };
+      if (workspace.refusal) throw { kind: "refused", message: workspace.refusal };
+      return { files: workspace.files, truncated: false };
+    },
+    preview_library_file({ path }) {
+      const damagedImage = { kind: "image", data: "AAAA" };
+      const text = { kind: "text", text: `Content of ${path}`, truncated: false };
+      return { file: workspace.files.find((each) => each.path === path), preview: path.endsWith(".png") ? damagedImage : text };
+    },
+    save_library_file({ path }) {
+      workspace.saved.push(path);
+      return "/home/someone/Downloads/plan (1).md";
+    },
+    delete_library_file({ path }) {
+      workspace.files = workspace.files.filter((each) => each.path !== path);
+    },
+  };
+  let index = 1;
+  workspace.tell = (event) => {
+    const update = { index: index++, message: { kind: "events", events: [{ at: modifiedAt, ...event }] } };
+    for (const id of followed) callbacks.get(id)(update);
+  };
+  workspace.fill = () => { workspace.files = [file("notes/plan.md", "text/markdown"), file("old/plan.md", "text/markdown"), file("cost.png", "image/png")]; };
+  globalThis.__TAURI_INTERNALS__.transformCallback = (run) => {
+    const id = transformCallback(run);
+    callbacks.set(id, run);
+    return id;
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "follow") followed.push(args.updates.id);
+    return command in answers ? answers[command](args) : invoke(command, args);
+  };
+}
+async function openWorkspaceLibrary(t) {
+  await beforeLoad(t, `(${standInShell})(); (${standInWorkspace})();`);
+  await t.open(t.url);
+  await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.click('[data-tab="library"]');
+  await t.see('.library [role="alert"]', "Orbit cannot reach agentd");
+}
+const libraryRows = `[...document.querySelectorAll(".library-open")].map((row) => row.dataset.name).join()`;
+
+check("the desktop Library lists, previews, saves and deletes workspace files", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate("workspace.files = []");
+  await t.act("library-retry");
+  await t.see(".library .empty", "Nothing here yet");
+  await t.evaluate("workspace.fill()");
+  await t.act("library-refresh");
+  await t.until(`${libraryRows} === "notes/plan.md,old/plan.md,cost.png"`);
+  await t.click('.library-open[data-name="old/plan.md"]');
+  await t.see(".dialog-file .file-text", "Content of old/plan.md");
+  await t.act("save-file");
+  await t.see(".toast", "Saved plan (1).md to your Downloads folder");
+  equal(await t.evaluate("workspace.saved.join()"), "old/plan.md", "the saved file");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.click('.library-open[data-name="cost.png"]');
+  await t.see(".dialog-file .file-note", "Orbit cannot show this image");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.click('.library-more[data-name="old/plan.md"]');
+  await t.pick("Delete");
+  await t.see("dialog[open]", "old/plan.md will be deleted");
+  await t.act("close-dialog");
+  await t.gone("dialog[open]");
+  equal(await t.evaluate("workspace.files.length"), 3, "files after Cancel");
+  await t.click('.library-more[data-name="old/plan.md"]');
+  await t.pick("Delete");
+  await t.click('dialog[open] [type="submit"]');
+  await t.until(`${libraryRows} === "notes/plan.md,cost.png"`);
+});
+
+check("the desktop Library keeps a long reason inside its pane", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate(`Object.assign(workspace, { files: [], refusal: "cannot read /" + "folder".repeat(40) })`);
+  await t.act("library-retry");
+  await t.see('.library [role="alert"]', "Orbit cannot read the workspace");
+  equal(await t.evaluate(`(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)(document.querySelector(".library .empty p"))`), 0, "the text past the edge");
+  equal(await t.evaluate(`document.querySelector(".library .empty p").getBoundingClientRect().right <= document.querySelector("#details").getBoundingClientRect().right`), true, "the reason ends inside the pane");
+});
+
+check("the desktop Library shows the files that a turn left behind", async (t) => {
+  await openWorkspaceLibrary(t);
+  await t.evaluate("workspace.files = []");
+  await t.act("library-retry");
+  await t.see(".library .empty", "Nothing here yet");
+  await t.evaluate(`workspace.tell({ seq: 1, kind: "turn_started", turnId: "turn-1", text: "Write a plan" })`);
+  await t.see(".msg", "Write a plan");
+  await t.evaluate(`{ workspace.fill(); workspace.tell({ seq: 2, kind: "turn_ended", turnId: "turn-1", status: "completed", reason: "" }); }`);
+  await t.until(`${libraryRows} === "notes/plan.md,old/plan.md,cost.png"`);
+  await t.evaluate("workspace.files = workspace.files.slice(0, 1)");
+  await t.act("toggle-details");
+  await t.until(`document.querySelector("#details").inert`);
+  await t.act("toggle-details");
+  await t.until(`${libraryRows} === "notes/plan.md"`);
 });
 
 /** Runs after standInShell. It keeps the documents over a reload, and agentd uses OpenAI without a key. */
@@ -1916,6 +2330,156 @@ check("Point & Chat asks for typing when there is no voice input", async (t) => 
   await askAboutScreen(t);
   await t.gone(".pac-status");
 }, POINT);
+
+const sidebarWidth = (width) => `document.getElementById("sidebar").offsetWidth === ${width}`;
+const expanded = (t) => t.evaluate(`document.querySelector('[data-action="toggle-sidebar"]').ariaExpanded`);
+const sidebarMotion = `document.getElementById("sidebar").getAnimations({ subtree: true }).filter((one) => one instanceof CSSTransition).length`;
+async function pressB(t, modifiers) {
+  for (const type of ["rawKeyDown", "keyUp"]) await t.call("Input.dispatchKeyEvent", { type, key: "b", modifiers, windowsVirtualKeyCode: 66 });
+}
+const TOGGLES = { "the button": (t) => t.act("toggle-sidebar"), "Ctrl B": (t) => pressB(t, 2), "Cmd B": (t) => pressB(t, 4) };
+for (const [name, toggle] of Object.entries(TOGGLES))
+  check(`${name} collapses and expands the sidebar`, async (t) => {
+    await t.until(sidebarWidth(280));
+    equal(await expanded(t), "true", "aria-expanded at the start");
+    await toggle(t);
+    await t.until(sidebarWidth(88));
+    equal(await expanded(t), "false", "aria-expanded when collapsed");
+    await toggle(t);
+    await t.until(sidebarWidth(280));
+    equal(await expanded(t), "true", "aria-expanded when expanded");
+  });
+check("the sidebar passes through the widths between collapsed and expanded", async (t) => {
+  await t.evaluate(`window.widths = []; new ResizeObserver(([{ target }]) => widths.push(target.offsetWidth)).observe(document.getElementById("sidebar"))`);
+  for (const width of [88, 280]) {
+    await t.evaluate("widths.length = 0");
+    await t.act("toggle-sidebar");
+    await t.until(sidebarWidth(width));
+    equal(await t.evaluate("widths.some((width) => width > 100 && width < 270)"), true, `a width between on the way to ${width}`);
+  }
+});
+check("a collapsed sidebar stays collapsed after a reload, and an expanded one expanded", async (t) => {
+  await beforeLoad(t, `window.motions = []; document.addEventListener("transitionrun", ({ target }) => target.closest("#sidebar") && motions.push(target.className), true)`);
+  await reload(t);
+  for (const width of [88, 280]) {
+    await t.act("toggle-sidebar");
+    await t.until(`${sidebarWidth(width)} && motions.length > 0`);
+    await reload(t);
+    equal(await t.evaluate(sidebarWidth(width)), true, `${width} wide right after the reload`);
+    await t.wait(300);
+    equal(await t.evaluate("motions"), [], `what moves on a load ${width} wide`);
+  }
+});
+check("focus moves to the toggle when the control that has it leaves the sidebar", async (t) => {
+  const focused = "document.activeElement.id";
+  const focus = (what) => t.evaluate(`document.querySelector(${js(what)}).focus()`);
+  await focus('#sidebar [data-action="open-palette"]');
+  await pressB(t, 2);
+  await t.until(sidebarWidth(88));
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus after a collapse from Search");
+  await focus('#sidebar .only-compact [data-action="create-bot"]');
+  await pressB(t, 2);
+  await t.until(sidebarWidth(280));
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus after an expansion from Create Bot");
+  await t.resize(800, 912);
+  await t.until(sidebarWidth(88));
+  await pressB(t, 2);
+  await t.until(sidebarWidth(280));
+  await focus('#sidebar [data-action="open-palette"]');
+  await t.key("Escape");
+  await t.until(sidebarWidth(88));
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus after Escape closes the open rail");
+  await t.resize(500, 912);
+  await t.until(`document.getElementById("sidebar").inert`);
+  equal(await t.evaluate(focused), "menu-button", "focus in a narrow window");
+  await t.resize(800, 912);
+  await t.until(`!document.getElementById("sidebar").inert`);
+  equal(await t.evaluate(focused), "sidebar-toggle", "focus back in a small window");
+});
+for (const [width, wide] of [[1000, 88], [800, 280]])
+  check(`the sidebar toggle works beside open Bot details at ${width} wide`, async (t) => {
+    await t.act("toggle-details");
+    await t.until(`!document.getElementById("details").inert`);
+    await t.click("#sidebar-toggle");
+    await t.until(sidebarWidth(wide));
+  }, { width });
+check("the sidebar changes at once with reduced motion", async (t) => {
+  await t.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await t.act("toggle-sidebar");
+  await t.wait(50);
+  equal(await t.evaluate(sidebarWidth(88)), true, "collapsed after 50 ms");
+});
+check("the sidebar changes at once on a frozen page", async (t) => {
+  await t.act("toggle-sidebar");
+  equal(await t.evaluate(sidebarMotion), 0, "transitions");
+  equal(await t.evaluate(sidebarWidth(88)), true, "collapsed");
+}, { query: "freeze" });
+check("the rail of a small window opens over the chat and leaves the saved choice alone", async (t) => {
+  const chat = `(({ x, width }) => [x, width])(document.getElementById("chat").getBoundingClientRect())`;
+  const before = await t.evaluate(chat);
+  for (const toggle of Object.values(TOGGLES)) {
+    await t.until(sidebarWidth(88));
+    await toggle(t);
+    await t.until(sidebarWidth(280));
+    equal(await expanded(t), "true", "aria-expanded over the chat");
+    equal(await t.evaluate(chat), before, "place of the chat");
+    await toggle(t);
+  }
+  await t.act("toggle-sidebar");
+  await t.until(sidebarWidth(280));
+  await t.click('#sidebar [data-bot="tally"]');
+  await t.until(sidebarWidth(88));
+  await t.resize(1200, 912);
+  await t.until(sidebarWidth(280));
+}, { width: 800 });
+check("the drawer of a narrow window opens and closes with every toggle and gives focus back", async (t) => {
+  const shut = `document.getElementById("sidebar").inert && document.getElementById("sidebar").getBoundingClientRect().right <= 0`;
+  const open = `!document.getElementById("sidebar").inert && document.getElementById("sidebar").getBoundingClientRect().x === 0`;
+  await t.until(shut);
+  for (const close of [...Object.values(TOGGLES), (page) => page.key("Escape")]) {
+    await t.act("open-drawer");
+    await t.until(open);
+    equal(await t.evaluate(`document.activeElement.id`), "sidebar-toggle", "what has focus in the drawer");
+    await close(t);
+    await t.until(shut);
+    equal(await t.evaluate(`document.activeElement.id`), "menu-button", "what has focus");
+  }
+  for (const toggle of [TOGGLES["Ctrl B"], TOGGLES["Cmd B"]]) {
+    await toggle(t);
+    await t.until(open);
+    await toggle(t);
+    await t.until(shut);
+  }
+}, { width: 500 });
+const sidebarFaults = `(() => {
+  const side = document.getElementById("sidebar");
+  const seen = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const name = (el) => el.dataset.bot || el.dataset.action || el.textContent;
+  const edge = side.getBoundingClientRect();
+  const buttons = [...side.querySelectorAll("button")].filter(seen).map((el) => ({ el, box: el.getBoundingClientRect() }));
+  const texts = [...side.querySelectorAll("*")].filter((el) => seen(el) && [...el.childNodes].some((node) => node.nodeType === 3 && node.data.trim()));
+  return [
+    ...buttons.filter(({ box }) => box.left < edge.left || box.right > edge.right).map(({ el }) => name(el) + " crosses the edge"),
+    ...buttons.filter(({ el, box }) => !el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))).map(({ el }) => name(el) + " is covered"),
+    ...buttons.flatMap(({ el, box }, at) => buttons.slice(at + 1)
+      .filter(({ box: other }) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom)
+      .map((other) => name(el) + " overlaps " + name(other.el))),
+    ...(side.offsetWidth > 100 ? [] : texts.filter((el) => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > edge.right).map((el) => el.textContent + " is clipped")),
+  ];
+})()`;
+for (const [name, size] of Object.entries({ "a wide window": {}, "a small window": { width: 800 } }))
+  check(`no text is clipped and no button overlaps in the sidebar of ${name}`, async (t) => {
+    await botMenu(t, "quill", "Pin");
+    await botMenu(t, "tally", "Pin");
+    await botMenu(t, "fern", "Move to new section");
+    await fill(t, "name", "A section with a very long name indeed");
+    await submit(t);
+    for (let step = 0; step < 2; step++) {
+      await t.until(`${sidebarMotion} === 0`);
+      equal(await t.evaluate(sidebarFaults), [], `faults at ${await t.evaluate(`document.getElementById("sidebar").offsetWidth`)} wide`);
+      await t.act("toggle-sidebar");
+    }
+  }, size);
 
 await run(process.argv.slice(2));
 server.close();

@@ -1,6 +1,7 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { CliLogins, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
+import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
@@ -110,6 +111,9 @@ export interface DesktopStatus {
 export const troubleOf = (error: unknown): string =>
   typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error);
 
+export const isUnreachable = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && "kind" in error && error.kind === "unreachable";
+
 function channelTo<T>(run: (message: T) => void) {
   const channel = new Channel<T>();
   channel.onmessage = run;
@@ -152,6 +156,11 @@ export const shell = {
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
   addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
+
+  listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
+  previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
+  saveLibraryFile: (path: string) => invoke<string>("save_library_file", { path }),
+  deleteLibraryFile: (path: string) => invoke<void>("delete_library_file", { path }),
 
   listSkills: () => invoke<SkillList>("list_skills"),
   loadSkill: (slug: string) => invoke<Skill>("load_skill", { slug }),

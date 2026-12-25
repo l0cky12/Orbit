@@ -1,6 +1,6 @@
 # Orbit for iPhone
 
-This app is a remote control for the Orbit that runs on your computer. You can chat, approve or stop what Orbit does, start routines, and look through its memory. The work still happens on your computer.
+This app is a remote control for the Orbit that runs on your computer. You can chat, approve or stop what Orbit does, start routines, look through its memory, and read, search, and edit its skills. The work still happens on your computer.
 
 You do not need a Mac or a paid Apple Developer account.
 
@@ -114,6 +114,8 @@ npx eas-cli@latest submit --platform ios --latest
 - Replies appear one message at a time, not word by word, because that is how `agentd` publishes them.
 - The app does not send notifications. It catches up when you open it.
 - If your Orbit is too old to save a memory from the app, the app offers to do it in a chat instead.
+- Skills need an Orbit that has them. If yours is too old, the **Skills** tab asks you to update Orbit on your computer.
+- If a skill changes on the computer while you edit it on the phone, the last save wins.
 - The address and token are in the iPhone keychain, on this device only. **Settings > Disconnect** deletes them.
 
 ## Network security

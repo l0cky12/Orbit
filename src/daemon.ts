@@ -7,6 +7,7 @@ import { lockHome, openDatabase } from './db.js';
 import { Engine } from './engine.js';
 import { EventLog } from './events.js';
 import { createApi, listen } from './http.js';
+import { Library } from './library.js';
 import { createLogger, errorMessage } from './logger.js';
 import { CliLogins } from './mcp/cli-logins.js';
 import { Connectors } from './mcp/connectors.js';
@@ -83,7 +84,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
-  const tools = new ToolRegistry(builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, skills, canRunCommands: problem === null }), mcp);
+  const workspace = new Workspace(config.workspace);
+  const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), mcp);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const engine = new Engine({ log, tools, memory, skills, secrets, providers, limits: config, logger });
   const cron = new CronScheduler({
@@ -98,7 +100,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, routines, memory, skills, connectors, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, skills, library: new Library(workspace), connectors, token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);

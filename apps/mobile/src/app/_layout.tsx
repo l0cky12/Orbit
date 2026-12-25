@@ -25,6 +25,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="chat/[id]" />
           <Stack.Screen name="routine/[id]" />
+          <Stack.Screen name="skill/[slug]" />
           <Stack.Screen name="connection" options={{ presentation: 'modal' }} />
         </Stack.Protected>
         <Stack.Protected guard={status === 'none'}>

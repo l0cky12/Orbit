@@ -4,6 +4,7 @@ pub mod connectors;
 mod desktop;
 pub mod follow;
 mod hyprland;
+pub mod library;
 pub mod memories;
 mod notify;
 mod point_and_chat;

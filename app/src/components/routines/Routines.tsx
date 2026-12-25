@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { activeRun, isActive, runsOf } from "../../core/routines";
 import { clock, timeLabel } from "../../core/text";
 import type { Item, Routine, RoutineRun } from "../../core/types";
@@ -114,6 +114,8 @@ function Routines({ botId, first, runId }: { botId: string; first: string | unde
   const routines = useWorld((world) => world.bots.find(({ id }) => id === botId)?.routines) ?? [];
   const runs = useWorld((world) => world.runs);
   const [chosen, setChosen] = useState(first);
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ focusVisible: false }), []);
   const wanted = chosen && native ? native.routineId(chosen) : chosen;
   const shown = routines.find(({ id }) => id === wanted) ?? routines[0];
   const state = ({ id, on }: Routine) => {
@@ -122,7 +124,7 @@ function Routines({ botId, first, runId }: { botId: string; first: string | unde
   };
   return (
     <>
-      <nav className="settings-nav" aria-label="Routines">
+      <nav className="settings-nav" aria-label="Routines" ref={nav}>
         {routines.map((routine) => (
           <button
             key={routine.id}
@@ -148,9 +150,10 @@ function Routines({ botId, first, runId }: { botId: string; first: string | unde
   );
 }
 
-export const openRoutines = (botId: string, routineId?: string, runId?: string) =>
+export const openRoutines = (botId: string, routineId?: string, runId?: string, onClose = () => {}) =>
   openDialog({
     className: "dialog-wide dialog-settings dialog-routines",
     label: "Routines",
     body: <Routines botId={botId} first={routineId} runId={runId} />,
+    onClose,
   });

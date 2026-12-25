@@ -51,6 +51,8 @@ Reads the package with `dpkg-deb` and checks:
 
 `does not contain /usr/bin/agentd` means the package has the app without its daemon. Orbit then finds no `agentd` unless the user installs one separately.
 
+`verify-deb-install.test.mjs` tests this script on small packages that it builds itself, with folders listed the way Tauri and `dpkg-deb` each write them. CI runs it. To run it yourself, use `node --test scripts/smoke-deb/*.test.mjs`.
+
 ### Install mode
 
 `--install` runs the checks above, then installs the package with `apt-get`, checks the installed `agentd`, purges the package and looks for leftover files. It needs root. Without root it installs nothing and prints the command for you to run.

@@ -234,6 +234,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
 | `DELETE /v1/memories/:id` | | `{removed}` |
+| `GET /v1/library` | | `{files, truncated}`, the newest first. Each file has `path`, `type`, `size`, and `modifiedAt`. `truncated` is true when the workspace has more than 5,000 entries or 20 levels of folders. |
+| `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
+| `GET /v1/library/content?path=` | | The bytes of the file |
+| `DELETE /v1/library?path=` | | `{removed}` |
 | `GET /v1/skills` | | `{skills, broken}`, without the instructions |
 | `POST /v1/skills` | `{slug, name, description, instructions}` | 201 and the skill |
 | `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files` |

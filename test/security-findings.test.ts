@@ -17,9 +17,8 @@ import { Connectors } from '../src/mcp/connectors.js';
 import { ConnectorStore } from '../src/mcp/store.js';
 import { Secrets } from '../src/secrets.js';
 import { commandProcesses } from './command-processes.js';
-import { call, makeHome, onFileFinished, processesNaming, runCli, Session, shell, startInProcess, until } from './helpers.js';
+import { call, makeHome, onFileFinished, processesNaming, Session, shell, startInProcess, until } from './helpers.js';
 
-const FAKE_TOKEN = 'fake-daemon-token-0123456789';
 const FAKE_SECRET = 'fake-secret-value-0123456789';
 /* Node 20 pads a shorter abstract socket name with null characters. */
 const ABSTRACT_NAME_LENGTH = 107;
@@ -193,21 +192,6 @@ describe('closed findings', () => {
 
 /* Each test passes while its finding in docs/security-audit.md is open, so none of them runs in CI. */
 describe.runIf(process.env.SECURITY_REPRO)('open findings', () => {
-  it('H2: agentctl gives the daemon token to whatever listens on a stale port', async ({ expect }) => {
-    const seen: Array<string | undefined> = [];
-    const squatter = await listening(
-      createServer((request, response) => {
-        seen.push(request.headers.authorization);
-        response.end('{"sessions":[]}');
-      }),
-    );
-    const home = makeHome();
-    writeFileSync(join(home.path, 'token'), FAKE_TOKEN, { mode: 0o600 });
-    writeFileSync(join(home.path, 'endpoint.json'), JSON.stringify({ url: `http://127.0.0.1:${portOf(squatter)}` }));
-    await runCli(home, 'sessions');
-    expect(seen).toEqual([`Bearer ${FAKE_TOKEN}`]);
-  });
-
   it('L1: a program that gets a secret as an argument still shows it in the process list', async ({ expect }) => {
     const home = makeHome({}, { FAKE: FAKE_SECRET });
     const { api } = await startInProcess(home);

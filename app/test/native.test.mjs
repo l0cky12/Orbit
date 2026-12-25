@@ -22,6 +22,7 @@ async function openCore({ saved, ...answers } = {}) {
   const calls = [];
   const follows = new Map();
   const news = [];
+  let turnsEnded = 0;
   const refused = [];
   const arrived = [];
   const troubles = [];
@@ -44,13 +45,14 @@ async function openCore({ saved, ...answers } = {}) {
     onArrived: (message) => arrived.push(message),
     onTrouble: (error) => troubles.push(error),
     onNews: ({ kind, bot, text }) => news.push([kind, bot.id, text]),
+    onTurnEnded: () => turnsEnded++,
   });
   await core.load();
   const bot = core.snapshot().bots[0].id;
   const other = core.snapshot().bots[1].id;
   const update = (value, id = bot) => follows.get(id)(value);
   const events = (...list) => update({ kind: "events", events: list });
-  return { core, bot, other, calls, news, refused, arrived, troubles, written, update, events, conversation: () => core.snapshot().conversations[bot] };
+  return { core, bot, other, calls, news, refused, arrived, troubles, written, update, events, turnsEnded: () => turnsEnded, conversation: () => core.snapshot().conversations[bot] };
 }
 
 test("a finished turn becomes a question and an answer", () => {
@@ -144,6 +146,16 @@ test("the offline note gives way to loading, and never turns into the history", 
   events(started(2, "Hello"), said(3, "Hi"));
   assert.equal(phases[0], "loading");
   assert.equal(phases.at(-1), "ready");
+});
+
+test("the end of a turn is told however it ends, once for each update", async () => {
+  const { events, turnsEnded } = await openCore();
+  events(started(1, "Write a plan"), said(2, "Working on it"));
+  assert.equal(turnsEnded(), 0);
+  events(ended(3, "cancelled"), started(4, "Write it again"));
+  assert.equal(turnsEnded(), 1);
+  events(ended(5, "failed"), started(6, "Once more"), ended(7));
+  assert.equal(turnsEnded(), 2);
 });
 
 test("live events are news, and mark a Bot that is not on screen as unread", async () => {
