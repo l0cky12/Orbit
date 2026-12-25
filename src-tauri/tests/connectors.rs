@@ -1,0 +1,142 @@
+mod stand_in;
+
+use orbit_desktop::agentd::ApiError;
+use serde_json::{Value, json};
+use stand_in::{Daemon, TOKEN};
+
+fn connector(server: &Value) -> Value {
+    json!({
+        "name": "tickets", "preset": null, "enabled": true, "server": server, "status": "connected", "error": null, "toolCount": 1,
+        "tools": [{ "name": "read", "description": "Read a ticket", "readOnly": true, "safe": false }], "login": null,
+    })
+}
+
+fn by_token() -> Value {
+    connector(
+        &json!({ "type": "http", "url": "https://tickets.example/mcp", "auth": { "type": "token", "header": "Authorization", "hasToken": true } }),
+    )
+}
+
+fn signing_in_at(page: &str) -> Value {
+    let mut connector = connector(
+        &json!({ "type": "http", "url": "https://tickets.example/mcp", "auth": { "type": "oauth", "hasClient": false, "signedIn": false } }),
+    );
+    connector["status"] = json!("needs_sign_in");
+    connector["login"] = json!({ "state": "pending", "url": page, "error": null });
+    connector
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_overview_shows_every_kind_of_server() {
+    let servers = [
+        json!({ "type": "stdio", "command": "npx", "args": ["server"], "env": ["LEVEL"], "secretEnv": ["KEY"] }),
+        json!({ "type": "http", "url": "https://tickets.example/mcp", "auth": { "type": "none" } }),
+        json!({ "type": "http", "url": "https://tickets.example/mcp", "auth": { "type": "oauth", "hasClient": true, "signedIn": false } }),
+        json!({ "type": "http", "url": "https://tickets.example/mcp", "auth": { "type": "cli", "program": "gh" } }),
+        json!({ "type": "service", "url": "https://api.vercel.com", "auth": { "type": "token", "hasToken": true } }),
+    ];
+    let sent = json!({
+        "redirectUrl": "http://127.0.0.1:7777/oauth/callback",
+        "presets": [
+            {
+                "id": "github", "label": "GitHub", "description": "Repositories", "setup": "Create a token", "setupUrl": "https://github.com/settings",
+                "fields": [{ "name": "token", "label": "Token", "secret": true }], "cli": { "program": "gh", "command": "gh auth login" },
+            },
+            {
+                "id": "google-workspace", "label": "Google Workspace", "description": "Mail", "setup": "Create a client", "setupUrl": "https://console.cloud.google.com",
+                "fields": [{ "name": "service", "label": "App", "secret": false, "options": [{ "value": "gmail", "label": "Gmail" }] }], "cli": null,
+            },
+        ],
+        "connectors": servers.iter().map(connector).collect::<Vec<_>>(),
+    });
+    let answer = sent.clone();
+    let daemon = Daemon::answering(move |_| (200, answer.clone())).await;
+    assert_eq!(serde_json::to_value(daemon.client.connectors().await.unwrap()).unwrap(), sent);
+    assert_eq!(daemon.asked(), [("GET /v1/connectors".to_owned(), Value::Null)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_action_asks_its_own_route() {
+    let daemon = Daemon::answering(|line| match line {
+        "GET /v1/connectors/cli/gh" => (200, json!({ "login": { "state": "ready", "account": "octocat" } })),
+        "GET /v1/connectors/cli/vercel" => (200, json!({ "login": { "state": "signed_out", "error": "run vercel login" } })),
+        "GET /v1/connectors/cli/tailscale" => (200, json!({ "login": { "state": "missing" } })),
+        line if line.starts_with("DELETE") => (200, json!({ "removed": "tickets" })),
+        _ => (200, json!({ "connector": by_token() })),
+    })
+    .await;
+    let client = &daemon.client;
+    let logins = [
+        ("gh", json!({ "state": "ready", "account": "octocat" })),
+        ("vercel", json!({ "state": "signed_out", "error": "run vercel login" })),
+        ("tailscale", json!({ "state": "missing" })),
+    ];
+    for (program, login) in logins {
+        assert_eq!(serde_json::to_value(client.connector_cli_login(program).await.unwrap()).unwrap(), login);
+    }
+    client.add_connector(json!({ "preset": "github", "cli": true })).await.unwrap();
+    client.update_connector("tickets", json!({ "token": "a-new-token" })).await.unwrap();
+    client.reconnect_connector("tickets").await.unwrap();
+    client.start_connector_login("tickets").await.unwrap();
+    client.finish_connector_login("tickets", "http://127.0.0.1:7777/oauth/callback?code=1").await.unwrap();
+    client.cancel_connector_login("tickets").await.unwrap();
+    client.remove_connector("tickets").await.unwrap();
+    let expected = [
+        ("GET /v1/connectors/cli/gh", Value::Null),
+        ("GET /v1/connectors/cli/vercel", Value::Null),
+        ("GET /v1/connectors/cli/tailscale", Value::Null),
+        ("POST /v1/connectors", json!({ "preset": "github", "cli": true })),
+        ("PATCH /v1/connectors/tickets", json!({ "token": "a-new-token" })),
+        ("POST /v1/connectors/tickets/reconnect", json!({})),
+        ("POST /v1/connectors/tickets/login", json!({})),
+        ("POST /v1/connectors/tickets/login/code", json!({ "callbackUrl": "http://127.0.0.1:7777/oauth/callback?code=1" })),
+        ("POST /v1/connectors/tickets/login/cancel", json!({})),
+        ("DELETE /v1/connectors/tickets", Value::Null),
+    ];
+    assert_eq!(daemon.asked(), expected.map(|(line, body)| (line.to_owned(), body)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_secret_reaches_the_page() {
+    let daemon = Daemon::answering(|_| {
+        let mut leaking = by_token();
+        leaking["token"] = json!(TOKEN);
+        leaking["server"]["auth"]["token"] = json!(TOKEN);
+        (200, json!({ "connector": leaking, "token": TOKEN }))
+    })
+    .await;
+    let shown = serde_json::to_value(daemon.client.reconnect_connector("tickets").await.unwrap()).unwrap();
+    assert_eq!(shown, by_token());
+    assert!(daemon.requests.lock().unwrap().iter().all(|request| request.authorization == format!("Bearer {TOKEN}")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_safe_sign_in_page_is_offered() {
+    let pages = [
+        ("https://accounts.google.com/o/oauth2", true),
+        ("http://127.0.0.1:9000/authorize", true),
+        ("http://localhost:9000/authorize", true),
+        ("http://accounts.example/authorize", false),
+        ("http://localhost.example/authorize", false),
+        ("javascript:alert(1)", false),
+        ("file:///etc/passwd", false),
+    ];
+    for (page, offered) in pages {
+        let daemon = Daemon::answering(move |_| (202, json!({ "connector": signing_in_at(page) }))).await;
+        let shown = serde_json::to_value(daemon.client.start_connector_login("tickets").await.unwrap()).unwrap();
+        assert_eq!(shown["login"]["url"], if offered { json!(page) } else { Value::Null }, "{page}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refusal_keeps_the_reason_and_a_second_disconnect_is_no_failure() {
+    let daemon = Daemon::answering(|line| match line {
+        "POST /v1/connectors" => (400, json!({ "error": "give a value for Token" })),
+        _ => (404, json!({ "error": "there is no such connector" })),
+    })
+    .await;
+    let refused = daemon.client.add_connector(json!({ "preset": "github", "values": {} })).await;
+    assert!(matches!(refused, Err(ApiError::Refused(why)) if why == "give a value for Token"));
+    assert!(matches!(daemon.client.reconnect_connector("tickets").await, Err(ApiError::Missing(_))));
+    daemon.client.remove_connector("tickets").await.unwrap();
+}

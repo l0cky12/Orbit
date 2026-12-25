@@ -28,11 +28,14 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
+- A **Computer** view with the real system, Orbit and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
 
 #### iPhone app
 
 - **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
 - Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
+- Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs
+- Search and filter chips in the **Activity** sheet of an iPhone chat
 - **Library** in the settings of the iPhone app, to search, preview, share, and delete the files in the workspace
 - **Backup and import** in the settings of the iPhone app: back up your chats in one file that the desktop app can import, share a chat as a web page, and keep an imported file as read-only copies
 
@@ -63,6 +66,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 ### Fixed
 
 - A routine with an interval of zero is refused in the app ([#30])
+- `agentd` writes a backup of its database before an upgrade changes it, and a failed upgrade leaves the database as it was ([#76])
+- `agentd` leaves the database of a newer version as it is when it refuses it ([#76])
 
 ### Security
 
@@ -83,7 +88,7 @@ These changes are not on `main`. Some of them may move to a later version.
 
 ### Known limitations
 
-- Connected apps and the computer view in the desktop app show examples only.
+- Connected apps in the desktop app show examples only.
 - The desktop app has no voice chat, does not take attachments, does not open at login, and does not update itself.
 - Orbit is not tested on a real Hyprland session yet.
 
@@ -113,3 +118,4 @@ These changes are not on `main`. Some of them may move to a later version.
 [#51]: https://github.com/l0cky12/grok-bot-clone/pull/51
 [#65]: https://github.com/l0cky12/grok-bot-clone/pull/65
 [#70]: https://github.com/l0cky12/grok-bot-clone/pull/70
+[#76]: https://github.com/l0cky12/grok-bot-clone/pull/76

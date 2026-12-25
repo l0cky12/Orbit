@@ -1,6 +1,6 @@
 # Orbit for iPhone
 
-This app is a remote control for the Orbit that runs on your computer. You can chat, approve or stop what Orbit does, start routines, look through its memory, read, search, and edit its skills, open the files it wrote, and back up your chats. The work still happens on your computer.
+This app is a remote control for the Orbit that runs on your computer. You can chat, approve or stop what Orbit does, create, edit and start routines, look through its memory, read, search, and edit its skills, open the files it wrote, and back up your chats. The work still happens on your computer.
 
 You do not need a Mac or a paid Apple Developer account.
 
