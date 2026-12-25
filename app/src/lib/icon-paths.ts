@@ -17,6 +17,7 @@ export const paths = {
   mic: '<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   voice: '<path d="M3.4 9.5v5M7.7 3v18M12 7v10M16.3 3v18M20.6 9.5v5" stroke-width="2.7"/>',
   arrowUp: '<path d="M12 20V4.5M5 11.5l7-7 7 7" stroke-width="2.2"/>',
+  play: '<path d="M8.5 6.2v11.6a.7.7 0 0 0 1.07.6l9.1-5.8a.7.7 0 0 0 0-1.2l-9.1-5.8a.7.7 0 0 0-1.07.6z" fill="currentColor"/>',
   stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/>',
   smile: '<circle cx="12" cy="12" r="8.7"/><path d="M8.2 13.8c1.9 3 5.7 3 7.6 0M9.2 9v.6M14.8 9v.6"/>',
   smilePlus: '<path d="M20.5 11.2A8.7 8.7 0 1 1 13.4 3.4M8.2 13.8c1.9 3 5.7 3 7.6 0M9.2 9v.6M14.8 9v.6M19 2.5v6M16 5.5h6"/>',

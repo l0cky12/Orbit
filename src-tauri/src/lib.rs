@@ -19,6 +19,7 @@ pub mod routines;
 pub mod search;
 mod shortcut;
 pub mod skills;
+pub mod spoken;
 mod sse;
 pub mod store;
 mod tray;

@@ -1,5 +1,5 @@
 import { AnthropicProvider } from './anthropic.js';
-import { noKey, type ApiKeys, type KeyStatus } from './api-keys.js';
+import { noKey, type ApiKeys, type FoundKey, type KeyStatus } from './api-keys.js';
 import { ApiModels, NOT_READ, type ModelList } from './api-models.js';
 import { claudeCli } from './claude-cli.js';
 import { CliInstalls, installCommand, type InstallView } from './cli-install.js';
@@ -79,6 +79,14 @@ export class Providers {
 
   findApiProvider(kind: string): ApiProviderConfig | undefined {
     return this.#configs.filter(isApiProvider).find((config) => config.kind === kind);
+  }
+
+  account(kind: 'xai' | 'gemini'): { baseURL: string; key: FoundKey } {
+    const config = this.#configs.find((candidate) => candidate.kind === kind);
+    if (config?.kind !== 'xai' && config?.kind !== 'gemini') throw new Error(`the provider ${kind} is no longer configured`);
+    const key = this.#keys.find(config);
+    if (!key) throw new Error(noKey(kind, config.apiKeyName));
+    return { baseURL: config.baseURL, key };
   }
 
   async changeKey(config: ApiProviderConfig, keyName: string, value: string | null): Promise<ApiProviderView> {

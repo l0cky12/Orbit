@@ -8,7 +8,9 @@ import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
+import type { SpokenText } from "../core/voice/cleanup";
 import type { LocalEngine } from "../core/voice/config";
+import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
@@ -279,6 +281,12 @@ export const shell = {
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
   addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
+
+  listDictionary: () => invoke<string[]>("list_dictionary"),
+  addDictionaryWords: (words: readonly string[]) => invoke<string[]>("add_dictionary_words", { words }),
+  removeDictionaryWord: (word: string) => invoke<void>("remove_dictionary_word", { word }),
+  cleanTranscript: (spoken: SpokenText) => invoke<string>("clean_transcript", { spoken }),
+  synthesizeSpeech: (provider: HostedSpeech, text: string) => invoke<ArrayBuffer>("synthesize_speech", { provider, text }),
 
   searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
 

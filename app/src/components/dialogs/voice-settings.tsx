@@ -3,7 +3,10 @@ import { firstVoice, localEngine, type VoiceConfig } from "../../core/voice/conf
 import { build } from "../../ui/build";
 import { useView } from "../../ui/session";
 import { Fact, PickRow, Section, type Choice } from "./setting-rows";
+import { CleanupSettings } from "./voice-cleanup";
+import { Dictionaries } from "./voice-dictionary";
 import { Models } from "./voice-models";
+import { ReadAloudSettings } from "./voice-read-aloud";
 import { Setup, Test } from "./voice-setup";
 import { changeVoice, useHardware, useVoiceStatus } from "./voice-state";
 
@@ -56,6 +59,9 @@ export function Voice() {
         />
       </Section>
       {isLocal && (build.localVoice ? <DesktopVoice voice={voice} /> : <BrowserVoice voice={voice} />)}
+      <Dictionaries />
+      <CleanupSettings />
+      <ReadAloudSettings />
     </>
   );
 }

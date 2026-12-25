@@ -13,6 +13,8 @@ import { interview, isInterviewing } from "./interview";
 import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
 import { params } from "./params";
 import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, startView, view } from "./session";
+import { sharedWords } from "./shared-words";
+import { dropSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
@@ -129,7 +131,9 @@ const SPOKEN = "Could you put together a short plan for the launch week?";
 const NO_VOICE = "Voice is not available in the desktop app yet";
 let dictation: Dictation | null = null;
 
-function writeSpoken(botId: string, spoken: string) {
+async function writeSpoken(botId: string, transcript: string) {
+  const spoken = await tidySpoken(botId, transcript);
+  if (spoken === null) return;
   const draft = view.get().drafts[botId] ?? "";
   const gap = !draft || /\s$/.test(draft) ? "" : " ";
   flushSync(() => view.set({ recording: null, ...patchDrafts(botId, draft + gap + spoken) }));
@@ -143,12 +147,13 @@ function dictateLocally(voice: VoiceConfig) {
   if (!bot) return;
   dictation = dictate(localEngine(voice), {
     onPhase: (recording) => view.set({ recording }),
-    onText: (spoken) => writeSpoken(bot.id, spoken),
+    onText: (transcript) => void writeSpoken(bot.id, transcript),
     onTrouble: toast,
   });
 }
 
 export function startDictation() {
+  void sharedWords.load();
   const { voice } = view.get().prefs;
   if (voice?.engine === "local" && build.localVoice) {
     if (params.quick) toast("Dictate in the main Orbit window");
@@ -161,12 +166,13 @@ export function startDictation() {
 }
 export function cancelDictation() {
   cancelActiveDictation();
+  dropSpoken();
   view.set({ recording: null });
 }
 export function finishDictation() {
   const bot = currentBot();
   if (view.get().recording !== "simulated") dictation?.finish();
-  else if (bot) writeSpoken(bot.id, SPOKEN);
+  else if (bot) void writeSpoken(bot.id, SPOKEN);
 }
 
 export function startVoiceChat() {

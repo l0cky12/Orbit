@@ -30,6 +30,7 @@ use crate::{
     search_path,
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
+    spoken::{SpeechProvider, Transcript},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{self, Engine},
     windows::QUICK_CHAT,
@@ -40,6 +41,7 @@ type Answer<T = ()> = Result<T, ApiError>;
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         add_connector,
+        add_dictionary_words,
         add_memory,
         ask_about_screen,
         cancel_connector_login,
@@ -51,6 +53,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         captured_region,
         check_connector,
         check_for_update,
+        clean_transcript,
         collect_diagnostics,
         connector_cli_login,
         connector_overview,
@@ -77,6 +80,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         install_status,
         install_update,
         installed_version,
+        list_dictionary,
         list_library_files,
         list_memories,
         list_skills,
@@ -93,6 +97,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         provider_overview,
         reconnect_connector,
         remove_connector,
+        remove_dictionary_word,
         remove_document,
         reset_conversations,
         run_routine,
@@ -115,6 +120,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         stop_turn,
         submit_login_code,
         sync_desktop,
+        synthesize_speech,
         update_connector,
         update_routine,
         voice_status,
@@ -207,6 +213,31 @@ async fn add_memory(shell: State<'_, Shell>, memory: NewMemory) -> Answer<Memory
 #[tauri::command]
 async fn delete_memory(shell: State<'_, Shell>, memory_id: u64) -> Answer {
     shell.client.delete_memory(memory_id).await
+}
+
+#[tauri::command]
+async fn list_dictionary(shell: State<'_, Shell>) -> Answer<Vec<String>> {
+    shell.client.dictionary().await
+}
+
+#[tauri::command]
+async fn add_dictionary_words(shell: State<'_, Shell>, words: Vec<String>) -> Answer<Vec<String>> {
+    shell.client.add_words(&words).await
+}
+
+#[tauri::command]
+async fn remove_dictionary_word(shell: State<'_, Shell>, word: String) -> Answer {
+    shell.client.remove_word(&word).await
+}
+
+#[tauri::command]
+async fn clean_transcript(shell: State<'_, Shell>, spoken: Transcript) -> Answer<String> {
+    shell.client.clean_transcript(&spoken).await
+}
+
+#[tauri::command]
+async fn synthesize_speech(shell: State<'_, Shell>, provider: SpeechProvider, text: String) -> Answer<Response> {
+    shell.client.speech(provider, &text).await.map(Response::new)
 }
 
 #[tauri::command]

@@ -26,6 +26,7 @@ export const isToolUse = (block: AssistantBlock): block is ToolUseBlock => block
 
 export type ApiKey = { name: string; value: string };
 type ApiRequest = { url: string; key: ApiKey | undefined; authorize(key: string): Record<string, string>; signal: AbortSignal };
+type JsonPost = ApiRequest & { body: unknown };
 
 const Failure = z.object({
   error: z.union([
@@ -90,7 +91,7 @@ async function send(request: ApiRequest, init: RequestInit): Promise<Response> {
   throw failureFrom(new URL(url).host, key, response.status, Failure.safeParse(parseJson(text)).data?.error.message, response.headers.get('retry-after'));
 }
 
-const malformed = (host: string) => new Error(`${host} sent a malformed reply`);
+export const malformed = (host: string) => new Error(`${host} sent a malformed reply`);
 
 export async function getJson<T>(request: ApiRequest, schema: z.ZodType<T>): Promise<T> {
   const response = await send(request, { method: 'GET' });
@@ -99,9 +100,23 @@ export async function getJson<T>(request: ApiRequest, schema: z.ZodType<T>): Pro
   return reply.data;
 }
 
-export async function* streamJson<T>({ body, ...request }: ApiRequest & { body: unknown }, schema: z.ZodType<T>): AsyncGenerator<T> {
+const post = ({ body, ...request }: JsonPost) => send(request, { method: 'POST', body: JSON.stringify(body) });
+
+export async function postJson(request: JsonPost, maxBytes: number): Promise<Buffer> {
+  const { body } = await post(request);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of body ?? []) {
+    size += chunk.length;
+    if (size > maxBytes) throw new Error(`${new URL(request.url).host} sent a reply that is too large`);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+export async function* streamJson<T>(request: JsonPost, schema: z.ZodType<T>): AsyncGenerator<T> {
   const { host } = new URL(request.url);
-  const response = await send(request, { method: 'POST', body: JSON.stringify(body) });
+  const response = await post(request);
   if (!response.body) return;
   for await (const data of eventData(response.body, lostIn(request, 'lost the connection to'))) {
     if (data === '[DONE]') return;

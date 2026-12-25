@@ -41,6 +41,9 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Tool rules on the **Permissions** page: set each tool to Allow, Ask, or Deny, and export the approval history as CSV or JSON
 - A **Computer** view with the real system, Orbit and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
 - Voice-to-text with a speech model on your own computer. The new **Voice** page in the settings reads your hardware, recommends one of 27 models, and guides you through its setup ([#97])
+- Your own dictionary and a shared one, which give names and terms their right spelling in a dictation
+- **Clean up transcripts** in the settings, which lets a model fix the punctuation, numbers, lists, and spoken corrections of a dictation. It is off until you turn it on, and it never sends the sound
+- **Play** beside **Copy** on a reply, which reads it aloud with a voice of this computer, xAI, or Gemini
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 
 #### iPhone app

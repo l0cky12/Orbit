@@ -49,7 +49,7 @@ export function StatusLine({ bot }: { bot: Bot }) {
       )}
       {reading && (
         <>
-          <span className="status-label">Reading aloud, simulated without sound</span>
+          <span className="status-label">{reading.started ? "Reading aloud" : "Preparing the voice"}</span>
           <button className="mini" data-action="read-pause" onClick={toggleReading}>{reading.paused ? "Resume" : "Pause"}</button>
           <button className="mini" data-action="read-stop" aria-label="Stop reading" onClick={stopReading}>Stop</button>
         </>

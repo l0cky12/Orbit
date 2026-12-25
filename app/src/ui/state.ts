@@ -1,8 +1,11 @@
 import { flag, list, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
-import { EFFORTS, type ModelChoice } from "../core/providers/types";
+import { parseModelChoice } from "../core/providers/catalog";
+import type { ModelChoice } from "../core/providers/types";
 import type { Color } from "../core/types";
+import { parseCleanup, type Cleanup } from "../core/voice/cleanup";
 import { parseVoice, type VoiceConfig } from "../core/voice/config";
+import { SPEECH_PROVIDERS, type SpeechProvider } from "../core/voice/read-aloud";
 import type { DictationPhase } from "../native/dictation";
 
 export const THEMES = ["system", "light", "dark"] as const;
@@ -57,6 +60,10 @@ export interface Prefs {
   readonly picksModel?: boolean;
   readonly favorites?: readonly string[];
   readonly voice?: VoiceConfig;
+  /** The words of this device. agentd keeps the shared ones. */
+  readonly dictionary?: readonly string[];
+  readonly cleanup?: Cleanup;
+  readonly speech?: SpeechProvider;
   /** The keys of the models that the picker leaves out. */
   readonly disabledModels?: readonly string[];
   readonly selector?: (typeof SELECTORS)[number];
@@ -91,10 +98,10 @@ export interface View extends SavedView {
   readonly expandedGroups: Readonly<Record<string, boolean>>;
   readonly find: Find | null;
   readonly replyTo: string | null;
-  readonly recording: "simulated" | DictationPhase | null;
+  readonly recording: "simulated" | DictationPhase | "cleaning" | null;
   readonly voiceChat: boolean;
   readonly voiceMuted: boolean;
-  readonly reading: { readonly id: string; readonly paused: boolean } | null;
+  readonly reading: { readonly id: string; readonly paused: boolean; readonly started: boolean } | null;
 }
 
 export const firstView: SavedView = {
@@ -149,10 +156,13 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     voiceOnPoint: flag, tray: flag, notify: flag, sound: flag, autoUpdate: flag, reads: flag, writes: flag,
   }, {
     quickLayout: oneOf(QUICK_LAYOUTS),
-    model: object<ModelChoice>({ provider: text, model: text, name: text }, { effort: oneOf(EFFORTS) }),
+    model: parseModelChoice,
     picksModel: flag,
     favorites: list(text),
     voice: parseVoice,
+    dictionary: list(text),
+    cleanup: parseCleanup,
+    speech: oneOf(SPEECH_PROVIDERS),
     disabledModels: list(text),
     selector: oneOf(SELECTORS),
     telemetryId: text,

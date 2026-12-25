@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { suite } from "./checks.mjs";
+import { standInSpeech } from "./speech.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const html = await readFile(process.env.ORBIT_PAGE || join(root, "app/dist/index.html"));
@@ -316,6 +317,8 @@ check("Stop in the chat ends the turn first and the routine run after it, and th
 });
 check("Stop in the chat still ends the turn while a message is read aloud", async (t) => {
   await t.select_bot("pip");
+  await t.evaluate(standInSpeech);
+  await t.evaluate("voiceOf.ms = 60_000; voiceOf.voices = []; setTimeout(() => { voiceOf.voices = [{ name: 'Late voice' }]; speechSynthesis.dispatchEvent(new Event('voiceschanged')); }, 100)");
   await t.send("run the tests");
   await t.click('.msg[data-kind="text"]', "right");
   await t.pick("Read aloud");
@@ -1771,6 +1774,7 @@ function standInShell() {
     desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null, openAtLogin: false }),
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
+    list_dictionary: () => [],
     "plugin:event|listen": ({ event, handler }) => void globalThis.shellEvents.set(event, callbacks.get(handler)),
   };
   globalThis.shellCallbacks = callbacks;
@@ -3656,7 +3660,7 @@ const NOTHING_INSTALLED = {
   model: { state: "missing", detail: "No model at /models/ggml-base.bin" },
   microphone: { state: "missing", detail: "No recorder was found." }, folder: "/models", installed: [],
 };
-const DRAFT = `document.getElementById("composer-input").value`;
+const DRAFT = `document.getElementById("composer-input")?.value`;
 const hearsVoice = (t) => t.see(".composer-note", "Listening on this computer");
 const voiceCalls = (t) => t.evaluate("voiceCalls.map(([command]) => command)");
 const COMMANDS = `[...document.querySelectorAll('[data-action="copy-command"]')].map((button) => button.ariaLabel)`;
@@ -3669,7 +3673,7 @@ async function openVoice(t) {
   await t.until(`document.querySelector("#sidebar [data-bot]")`);
   await t.key(",", { ctrl: true });
   await press(t, '.settings-nav [data-page="voice"]');
-  await t.see(OPEN_DIALOG, "Local Voice-to-Text");
+  await t.see(`${OPEN_DIALOG} h2`, "Voice");
 }
 async function pickVoice(t, name, label) {
   await press(t, `[data-pick="${name}"]`);
@@ -3899,6 +3903,171 @@ check("the browser says that Local AI needs the desktop app and keeps its simula
   await t.see(".composer-note", "Simulated dictation");
   await t.act("dictate-done");
   await t.until(`${DRAFT} === "Could you put together a short plan for the launch week?"`);
+});
+
+/** Runs after localVoice. */
+function spokenWords() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  Object.assign(globalThis, { shared: ["agentd"], dictionaryTrouble: null, cleaned: "Hello, from my microphone.", cleanupTrouble: null, cleanupHeld: false, cleanups: [], asked: [], speechTrouble: null });
+  const trouble = (message) => ({ kind: "refused", message });
+  const answers = {
+    list_dictionary: () => {
+      if (globalThis.dictionaryTrouble) throw trouble(globalThis.dictionaryTrouble);
+      return globalThis.shared;
+    },
+    add_dictionary_words: ({ words }) => (globalThis.shared = [...words, ...globalThis.shared]),
+    remove_dictionary_word: ({ word }) => void (globalThis.shared = globalThis.shared.filter((each) => each !== word)),
+    clean_transcript: async ({ spoken }) => {
+      globalThis.cleanups.push(spoken);
+      while (globalThis.cleanupHeld) await new Promise((resolve) => setTimeout(resolve, 20));
+      if (globalThis.cleanupTrouble) throw trouble(globalThis.cleanupTrouble);
+      return globalThis.cleaned;
+    },
+    synthesize_speech: ({ provider, text }) => {
+      globalThis.asked.push([provider, text]);
+      if (globalThis.speechTrouble) throw trouble(globalThis.speechTrouble);
+      return new Int16Array(4_800).buffer;
+    },
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "follow") {
+      globalThis.replyHere = (text) => ["turn_started", "assistant_message", "turn_ended"].forEach((kind, at) => shellCallbacks.get(args.updates.id)({
+        index: at + 1,
+        message: { kind: "events", events: [{ seq: at + 1, at: new Date().toISOString(), turnId: "turn-1", kind, text: "hello", content: [{ type: "text", text }], status: "completed", reason: "" }] },
+      }));
+    }
+    return command in answers ? answers[command](args) : invoke(command, args);
+  };
+}
+async function useSpokenWords(t) {
+  await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${localVoice})(); (${spokenWords})();`);
+  await t.open(installed);
+  await openVoice(t);
+}
+const closeSettings = async (t) => {
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+};
+async function addWords(t, name, words) {
+  await press(t, `[data-words="${name}"] input`);
+  await t.type(words);
+  await t.key("Enter");
+}
+const wordsIn = (label) => `[...document.querySelectorAll('ul[aria-label="${label}"] li')].map((el) => el.innerText.trim())`;
+const hasWords = (t, label, words) => t.until(`JSON.stringify(${wordsIn(label)}) === ${js(JSON.stringify(words))}`);
+async function dictateHere(t) {
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+}
+
+check("both dictionaries take words and drop them, and a dictation is written with their spelling", async (t) => {
+  await useSpokenWords(t);
+  await hasWords(t, "Shared dictionary", ["agentd"]);
+  await addWords(t, "personal", "TypeScript, Kubernetes, ");
+  await hasWords(t, "Your dictionary", ["Kubernetes", "TypeScript"]);
+  equal(await t.evaluate(`document.querySelector('[data-words="personal"] input').value`), "", "the field after an add");
+  await addWords(t, "shared", "Orbit");
+  await hasWords(t, "Shared dictionary", ["Orbit", "agentd"]);
+  await press(t, '[aria-label="Remove Kubernetes"]');
+  await hasWords(t, "Your dictionary", ["TypeScript"]);
+  equal(await t.evaluate("shared"), ["Orbit", "agentd"], "personal words stay on this device");
+  await addWords(t, "personal", "x".repeat(61));
+  await t.see(`${OPEN_DIALOG} [role=alert]`, "is longer than 60 characters");
+  await t.evaluate(`dictionaryTrouble = "agentd is stopped"`);
+  await press(t, '[aria-label="Remove Orbit"]');
+  await t.see(`${OPEN_DIALOG} [role=alert]`, "agentd is stopped");
+  await t.evaluate("dictionaryTrouble = null");
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await closeSettings(t);
+  await t.evaluate(`voice.spoken = "Type script talks to Agentd"`);
+  await dictateHere(t);
+  await t.until(`${DRAFT} === "TypeScript talks to agentd"`);
+  equal(await t.evaluate("cleanups"), [], "cleanup is off until it is switched on");
+  await t.open(installed);
+  await openVoice(t);
+  await hasWords(t, "Your dictionary", ["TypeScript"]);
+});
+check("cleanup sends the text and the nearby draft, and writes the answer", async (t) => {
+  await useSpokenWords(t);
+  await addWords(t, "personal", "TypeScript");
+  await pickVoice(t, "voiceEngine", "Local AI");
+  equal(await has(t, '[data-pick="cleanup-model"]'), false, "cleanup choices while it is off");
+  await press(t, '[data-toggle="cleanup"]');
+  await pickVoice(t, "cleanup-instructions", "Your own");
+  await press(t, '[name="cleanup-custom"]');
+  await t.type("Use British spelling.");
+  await press(t, '[name="cleanup-cue"]');
+  await t.type(", sorry");
+  await closeSettings(t);
+  await t.click("#composer-input");
+  await t.type("Note:");
+  await t.evaluate("cleanupHeld = true");
+  await dictateHere(t);
+  await t.see(".composer-note", "Cleaning up the text");
+  await t.evaluate("cleanupHeld = false");
+  await t.until(`${DRAFT} === "Note: Hello, from my microphone."`);
+  const [{ selection, ...sent }] = await t.evaluate("cleanups");
+  equal(sent, { transcript: "Hello from my microphone", words: ["TypeScript", "agentd"], draft: "Note:", cue: "scratch that, sorry", instructions: "Use British spelling." }, "what is sent");
+  await t.evaluate(`cleanupTrouble = "The model refused"`);
+  await dictateHere(t);
+  await seesToast(t, "Added without cleanup. The model refused");
+  await t.until(`${DRAFT} === "Note: Hello, from my microphone. Hello from my microphone"`);
+});
+check("a cleanup that is cancelled leaves the draft alone", async (t) => {
+  await useSpokenWords(t);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await press(t, '[data-toggle="cleanup"]');
+  await closeSettings(t);
+  await t.evaluate("cleanupHeld = true");
+  await dictateHere(t);
+  await t.see(".composer-note", "Cleaning up the text");
+  await t.act("dictate-cancel");
+  await t.gone(".composer-note");
+  await t.evaluate("cleanupHeld = false");
+  await t.wait(200);
+  equal(await t.evaluate(DRAFT), "", "the draft");
+});
+check("Copy and Play sit on a reply, and Play turns into Stop until the reply is read", async (t) => {
+  await t.evaluate(`${standInSpeech}; navigator.clipboard.writeText = async (text) => { globalThis.copied = text; }`);
+  const reply = '.msg.from-bot[data-kind="text"]';
+  equal(await has(t, '.msg.from-user [data-action="read-aloud"]'), false, "Play on a message of the user");
+  await press(t, `${reply} [data-action="copy-message"]`);
+  await seesToast(t, "Copied message");
+  equal(await t.evaluate("copied.length > 0"), true, "the copied text");
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await t.until(`document.querySelector('${reply} [aria-label="Stop reading"]')`);
+  await t.until(`!Orbit.state.reading`);
+  const squash = (text) => text.replace(/\s+/g, "");
+  const shown = await t.evaluate(`document.querySelector('${reply} .bubble').innerText`);
+  equal(squash((await t.evaluate("voiceOf.said")).join("")), squash(shown), "what is said");
+  await t.evaluate("voiceOf.voices = []");
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await seesToast(t, "Orbit found no voice on this computer");
+  await openVoice(t);
+  await pickVoice(t, "speech", "Off");
+  await t.see(OPEN_DIALOG, "Replies have no Play button.");
+  await closeSettings(t);
+  equal(await has(t, '[data-action="read-aloud"]'), false, "Play while reading aloud is off");
+  equal(await has(t, `${reply} [data-action="copy-message"]`), true, "Copy");
+});
+check("a hosted voice gets the text of the reply only, and says why it fails", async (t) => {
+  await useSpokenWords(t);
+  await pickVoice(t, "speech", "xAI");
+  await t.see(OPEN_DIALOG, "Play sends the text of that reply to xAI");
+  await closeSettings(t);
+  await t.until("globalThis.replyHere");
+  await t.evaluate(`replyHere("The build is **green**.\\n\\n\`\`\`sh\\nnpm test\\n\`\`\`\\n\\nShip it today.")`);
+  const reply = '.msg.from-bot:has([data-action="read-aloud"])';
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await t.see("#status", "Reading aloud");
+  await t.until("CSS.highlights.has('reading')");
+  await t.gone('[data-action="read-stop"]');
+  equal(await t.evaluate("asked"), [["xai", "The build is green."], ["xai", "Ship it today."]], "what is sent, without the code");
+  await t.evaluate(`speechTrouble = "xai has no API key"`);
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await seesToast(t, "xai has no API key");
+  await t.gone('[data-action="read-stop"]');
 });
 
 const LOGIN = `${OPEN_DIALOG} [data-toggle="login"]`;

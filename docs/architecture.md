@@ -192,7 +192,7 @@ Rust shell (src-tauri/)
     ├── interface data: names, settings, drafts
     │  HTTP and server-sent events on 127.0.0.1
 agentd (src/)
-    ├── SQLite: sessions, messages, approvals, memories, schedules
+    ├── SQLite: sessions, messages, approvals, memories, shared dictionary, schedules
     └── files: secrets, skills
 ```
 
@@ -327,6 +327,16 @@ The page can name another program and another model file. The shell starts that 
 The microphone also closes when the page reloads, when the main window goes to the tray, and after a time limit.
 Orbit does not install a runtime or download a model. The Voice page shows each missing step with a command to copy. The commands need no `sudo`. They check the SHA-256 of the sherpa-onnx program and of every sherpa-onnx and ggml model, and they build whisper.cpp from a fixed release. The model files come from a fixed commit on Hugging Face, because the files of a GitHub release can be replaced.
 Quick Chat has no permission for these commands.
+
+### Dictionaries, cleanup, and read aloud
+
+These three work on text, so they do not depend on the speech engine that wrote the transcript.
+
+- **Dictionaries.** Your own words are part of the settings on this device. The shared words are in the database of `agentd`. `app/src/core/voice/dictionary.ts` gives the words in a transcript their saved spelling, and your own spelling goes first.
+- **Cleanup.** It is off until the user turns it on. The page sends the transcript, the end of the draft, the words, and the cue to `POST /v1/voice/cleanup`. It never sends the sound. When the model fails, the draft gets the transcript as it was heard.
+- **Read aloud.** `app/src/native/speaking.ts` uses the voices of the web view, or plays the samples from `POST /v1/voice/speech` with WebAudio. A reply goes out in short passages, without its code blocks. `agentd` holds the key of the service, and the page never sees it.
+
+On Linux, the voices of the web view come from GStreamer. Without a speech plugin, such as flite in `gstreamer1.0-plugins-bad`, Orbit says that this computer has no voices.
 
 ### Quick Chat layouts
 

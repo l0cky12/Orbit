@@ -10,7 +10,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
-| `agentd.sqlite` | Events, memories, cron jobs, routines, and the runs of both. |
+| `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, and the runs of both. |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
@@ -258,6 +258,11 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
 | `DELETE /v1/memories/:id` | | `{removed}` |
+| `GET /v1/dictionary` | | `{words}` |
+| `POST /v1/dictionary` | `{words}`, up to 500 of 60 characters each | 201 and `{words}`, the whole list. A word that differs only in case, spaces, or punctuation replaces the saved spelling. |
+| `DELETE /v1/dictionary/:word` | | `{removed}` |
+| `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
+| `POST /v1/voice/speech` | `{provider, text}`. `provider` is `xai` or `gemini`, and `text` has up to 2,000 characters. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
 | `GET /v1/library` | | `{files, truncated}`, the newest first. Each file has `path`, `type`, `size`, and `modifiedAt`. `truncated` is true when the workspace has more than 5,000 entries or 20 levels of folders. |
 | `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
 | `GET /v1/library/content?path=` | | The bytes of the file |

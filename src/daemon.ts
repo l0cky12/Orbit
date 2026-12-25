@@ -28,6 +28,7 @@ import { fold } from './session.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { Workspace } from './workspace.js';
+import { Dictionary } from './voice/dictionary.js';
 
 const CRON_TICK_MS = 1_000;
 
@@ -91,6 +92,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
   const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), mcp, policy);
+  const dictionary = new Dictionary(db, secrets);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const attachments = new Attachments(workspace);
   const engine = new Engine({ log, tools, memory, skills, secrets, providers, attachments, limits: config, logger });
@@ -106,7 +108,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, tools, policy, linkPreviews: new LinkPreviews(), token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, tools, policy, linkPreviews: new LinkPreviews(), token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
