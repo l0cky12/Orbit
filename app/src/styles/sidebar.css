@@ -13,6 +13,10 @@
 .sidebar-toggle { position: absolute; top: var(--header-inset); left: var(--pane-gutter); z-index: 3; }
 .sidebar-toggle::after { left: 0; transform: translate(0, -3px); }
 .sidebar-toggle:is(:hover, :focus-visible)::after, .sidebar [data-tip-end]:focus-visible::after { transform: none; }
+.unread-count {
+  position: absolute; top: -4px; right: -4px; min-width: 17px; padding: 0 4px; border-radius: 9px;
+  background: var(--accent-fill); box-shadow: 0 0 0 2px var(--bg-sidebar); color: #fff; font-size: 11px; font-weight: 600; line-height: 17px;
+}
 .sidebar-top {
   position: absolute;
   inset: 0 0 auto 0;
