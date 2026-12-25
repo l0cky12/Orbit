@@ -9,7 +9,7 @@ import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Glass';
 import { haptics } from '../../ui/haptics';
 import { Label } from '../../ui/Label';
-import { Chip } from '../../ui/Row';
+import { Chip, Row } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
 import { space } from '../../ui/theme';
 
@@ -72,6 +72,9 @@ export default function Settings() {
         <Button label="Test connection" icon="antenna.radiowaves.left.and.right" kind="soft" isBusy={isTesting} onPress={() => void test()} />
         <Button label="Change address or token" icon="arrow.left.arrow.right" kind="soft" onPress={() => router.push('/connection')} />
         <Button label="Disconnect" kind="danger" feel="tap" onPress={confirmForget} />
+      </Card>
+      <Card>
+        <Row icon="folder" title="Library" detail="The files in the workspace on your computer" onPress={() => router.push('/library')} />
       </Card>
       <Card style={styles.card}>
         <Label variant="heading">About</Label>
