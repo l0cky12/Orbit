@@ -6,7 +6,7 @@ import { useScrolling } from "../components/chat/scrolling";
 import { StatusLine } from "../components/chat/StatusLine";
 import { Caps } from "../components/dialogs/Caps";
 import { Icon } from "../components/Icon";
-import { PickerTrigger } from "../components/models/ModelPicker";
+import { PickerTrigger } from "../components/models/PickerTrigger";
 import type { Bot } from "../core/types";
 import { cx } from "../lib/cx";
 import { sendMessage, writeMessage } from "../ui/actions";

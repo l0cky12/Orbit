@@ -7,7 +7,7 @@ import {
 import { useItems, useView, view } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { Icon } from "../Icon";
-import { PickerTrigger } from "../models/ModelPicker";
+import { PickerTrigger } from "../models/PickerTrigger";
 import { fitComposer } from "./fit-composer";
 import { openComposerMenu } from "./menus";
 import { SlashMenu, useSlashMenu } from "./SlashMenu";
@@ -65,7 +65,6 @@ function Writing({ bot, draft }: { bot: Bot; draft: string }) {
       >
         <Icon name="plus" size={20} />
       </button>
-      <PickerTrigger />
       <textarea
         id="composer-input"
         rows={1}
@@ -80,6 +79,7 @@ function Writing({ bot, draft }: { bot: Bot; draft: string }) {
         {...slash.field}
       />
       {slash.menu && <SlashMenu {...slash.menu} />}
+      <PickerTrigger />
       <button type="button" className="composer-button" data-action="dictate" aria-label="Dictate" data-tip="Dictate  Ctrl D" onClick={startDictation}>
         <Icon name="mic" size={17} />
       </button>

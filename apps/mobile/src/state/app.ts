@@ -1,12 +1,14 @@
 import { fetch } from 'expo/fetch';
 import { getRandomBytes } from 'expo-crypto';
+import { addNetworkStateListener } from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 import type { DaemonClient } from '../api/client';
 import { Selection } from '../api/schema';
+import { createChats } from './chat';
 import { createConnection, type Vault } from './connection';
 import { createStore } from './store';
-import { useStore } from './use-store';
 
 const options: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
@@ -17,6 +19,7 @@ const vault: Vault = {
 };
 
 export const connection = createConnection({ vault, fetch: (url, init) => fetch(url, init), randomBytes: getRandomBytes });
+export const chats = createChats(connection.unsent);
 
 /** The model that new chats start with. */
 const CHOICE = 'orbit.choice';
@@ -35,13 +38,28 @@ async function restoreChoice() {
   }
 }
 
+/** Only the connection itself, so that screens do not render again on every check of whether the computer answers. */
+const currentOf = () => connection.store.get().current;
+const useCurrent = () => useSyncExternalStore(connection.store.subscribe, currentOf, currentOf);
+
 export function useConnection() {
-  useEffect(() => void Promise.all([connection.restore(), restoreChoice()]), []);
-  return useStore(connection.store).current;
+  useEffect(() => {
+    void Promise.all([connection.restore(), restoreChoice()]);
+    const front = AppState.addEventListener('change', (next) => {
+      if (next === 'active') connection.resume();
+      if (next === 'background') connection.pause();
+    });
+    const network = addNetworkStateListener(({ isConnected }) => isConnected !== false && connection.reconnect());
+    return () => {
+      front.remove();
+      network.remove();
+    };
+  }, []);
+  return useCurrent();
 }
 
 export function useClient(): DaemonClient {
-  const { current } = useStore(connection.store);
+  const current = useCurrent();
   if (current.status !== 'connected') throw new Error('this screen needs a connection');
   return current.client;
 }

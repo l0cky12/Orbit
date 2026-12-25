@@ -17,7 +17,7 @@ export const shortcuts: readonly { readonly title: string; readonly rows: readon
     { label: "Go to Bot", binds: [["Ctrl 1–9"]] },
     { label: "Toggle sidebar", binds: [["Ctrl B", "sidebar"], ["Cmd B", "sidebar"]], joiner: "or" },
     { label: "Settings", binds: [["Ctrl ,", "settings"]] },
-    { label: "Keyboard shortcuts", binds: [["Ctrl /", "shortcuts"]] },
+    { label: "Keyboard shortcuts", binds: [["Ctrl /", "shortcuts"], ["?", "shortcuts"]], joiner: "or" },
   ] },
   { title: "Chat", rows: [
     { label: "Focus chat", binds: [["Ctrl I", "focus"]] },
@@ -25,7 +25,13 @@ export const shortcuts: readonly { readonly title: string; readonly rows: readon
     { label: "Mark as unread / read", binds: [["Ctrl Shift U", "unread"]] },
     { label: "Dictate", binds: [["Ctrl D", "dictate"]] },
   ] },
-  { title: "Navigation", rows: [{ label: "Previous / next Bot", binds: [["Alt ↑", "previous"], ["Alt ↓", "next"]], joiner: "/" }] },
+  { title: "Navigation", rows: [
+    { label: "Previous / next Bot", binds: [["Alt ↑", "previous"], ["Alt ↓", "next"]], joiner: "/" },
+    { label: "Next / previous area", binds: [["F6"], ["Shift F6"]], joiner: "/" },
+    { label: "Move in a list", binds: [["↑"], ["↓"], ["←"], ["→"]] },
+    { label: "First / last in a list", binds: [["Home"], ["End"]], joiner: "/" },
+    { label: "Open the item", binds: [["Enter"]] },
+  ] },
   { title: "Panels", rows: [
     { label: "Details", binds: [["Ctrl Alt B", "details"]] },
     { label: "Connect apps", binds: [["Ctrl Shift M", "apps"]] },

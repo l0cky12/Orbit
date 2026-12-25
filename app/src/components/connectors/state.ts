@@ -8,6 +8,7 @@ import { titleOf } from "./words";
 
 const BUSY_POLL_MS = 1_000;
 const IDLE_POLL_MS = 5_000;
+const HEALTH_CHECK_MS = 30_000;
 
 interface Shown {
   readonly overview: Overview | null;
@@ -51,6 +52,12 @@ export async function change<T extends Connector | void>(run: (connected: Connec
 export const changeOrTell = (run: (connected: ConnectorsClient) => Promise<Connector | void>) => void change(run).catch((error: unknown) => toast(troubleOf(error)));
 
 const isBusy = ({ status, login }: Connector) => status === "connecting" || login?.state === "pending";
+const isCheckable = ({ enabled, status }: Connector) => enabled && status !== "connecting";
+
+async function checkAll(connected: ConnectorsClient) {
+  const { connectors } = await connected.overview();
+  await Promise.allSettled(connectors.filter(isCheckable).map(({ name }) => connected.check(name)));
+}
 
 export function usePolling() {
   const pause = useStore(shown, ({ overview }) => (overview?.connectors.some(isBusy) ? BUSY_POLL_MS : IDLE_POLL_MS));
@@ -67,6 +74,12 @@ export function usePolling() {
       clearTimeout(timer);
     };
   }, [pause]);
+  useEffect(() => {
+    const check = () => void change(checkAll).catch(() => {});
+    check();
+    const checks = window.setInterval(check, HEALTH_CHECK_MS);
+    return () => clearInterval(checks);
+  }, []);
 }
 
 export const useOverview = () => useStore(shown, ({ overview }) => overview);

@@ -149,15 +149,15 @@
 .skills > .skill-trouble .pill { flex: none; height: 32px; }
 .picker-menu.skill-menu { width: min(460px, calc(100vw - 16px)); }
 .skill-picker { display: flex; flex-direction: column; height: min(340px, calc(100vh - 110px)); }
-.skill-picker .picker-search { margin: 0 16px 6px; min-height: 48px; gap: 9px; }
+.skill-picker .picker-search { min-height: 42px; margin-bottom: 6px; }
 .skill-options { flex: 1; min-height: 0; padding: 0 8px; }
 .skill-options .palette-row b { font-weight: var(--weight-medium); }
 .skill-options .palette-row small { color: var(--text-soft); }
-.skill-options .palette-row[aria-selected="true"] { background: var(--glass-pick); color: var(--glass-pick-text); }
+.skill-options .palette-row[aria-selected="true"] { background: var(--menu-hover); }
 .skill-options .skill-slug { flex: none; max-width: 38%; overflow: hidden; font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .skill-status { padding: 10px 9px; color: var(--text-soft); overflow-wrap: anywhere; }
 .skill-status:empty { padding: 0; }
-.skill-picker footer { display: flex; justify-content: flex-end; margin-top: 6px; padding: 8px 12px; border-top: 1px solid var(--glass-line); }
+.skill-picker footer { display: flex; justify-content: flex-end; margin-top: 6px; padding: 8px 12px; border-top: 1px solid var(--menu-separator); }
 .skill-picker footer .pill { height: 30px; font-size: var(--label-size); }
 .switch.is-large { width: 40px; height: 24px; border-radius: 12px; }
 .switch.is-large::after { width: 20px; height: 20px; }
@@ -227,9 +227,9 @@
 
 @media (max-width: 720px) {
   .dialog-settings[open] { flex-direction: column; }
-  .settings-nav { flex-direction: row; width: 100%; padding: 13px 56px 9px 13px; overflow-x: auto; scrollbar-width: none; border-right: 0; border-bottom: 1px solid var(--dialog-border); }
+  .settings-nav { flex-direction: row; width: auto; margin-right: 50px; padding: 13px 0 9px 13px; overflow-x: auto; scrollbar-width: none; border-right: 0; }
   .settings-invite { display: none; }
-  .settings-page { padding: 0 14px 24px; }
+  .settings-page { padding: 0 14px 24px; border-top: 1px solid var(--dialog-border); }
   .settings-page h2 { padding-top: 20px; }
   .apps-grid { grid-template-columns: 1fr; }
   .keys-grid { grid-template-columns: 1fr; gap: 19.5px; }

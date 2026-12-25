@@ -52,6 +52,13 @@ test("a CLI is ready only when it is installed and signed in", () => {
   assert.equal(stateOf({ path: null, signedIn: null }), "missing");
 });
 
+test("a CLI with models that need no account is ready while it is signed out", () => {
+  const opencode = { ...sampleOverview.cli.find(({ provider }) => provider === "opencode-cli"), path: "/usr/bin/opencode", signedIn: false };
+  const stateOf = (change) => readinessOf("opencode-cli", overviewOf({ cli: [{ ...opencode, ...change }] })).state;
+  assert.equal(stateOf({ models: claude.models }), "ready");
+  assert.equal(stateOf({ models: [] }), "missing");
+});
+
 test("an API provider is ready only when agentd reports a key and no problem", () => {
   assert.deepEqual(readinessOf("openai", withApi({})), { state: "ready" });
   assert.deepEqual(readinessOf("openai", withApi({ problem: "openai has no API key" })), { state: "missing", reason: "openai has no API key" });
@@ -61,8 +68,8 @@ test("an API provider is ready only when agentd reports a key and no problem", (
 });
 
 test("a signed-in CLI starts with the configured model, or else with its first one", () => {
-  assert.equal(firstModelOf(claude, sampleOverview).name, "Fable");
-  assert.equal(firstModelOf(claude, overviewOf({ configured: { provider: "claude-cli", model: "sonnet", effort: null } })).name, "Sonnet");
+  assert.equal(firstModelOf(claude, sampleOverview).name, "Opus 5.6");
+  assert.equal(firstModelOf(claude, overviewOf({ configured: { provider: "claude-cli", model: "claude-sonnet-5-6", effort: null } })).name, "Sonnet 5.6");
   assert.equal(firstModelOf(codex, sampleOverview), undefined);
   const silent = { ...claude, models: [] };
   assert.equal(firstModelOf(silent, overviewOf({ cli: [silent] })), undefined);

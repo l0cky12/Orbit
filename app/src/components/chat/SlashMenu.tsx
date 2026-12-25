@@ -94,7 +94,7 @@ export function SlashMenu({ found, chosen, query, isWaiting, mark, pick, dismiss
     void skills.load();
   };
   return (
-    <div className="picker-menu slash-menu" onMouseDown={(event) => event.preventDefault()} onBlur={onBlur} onKeyDown={onKeyDown}>
+    <div className="menu picker-menu slash-menu" onMouseDown={(event) => event.preventDefault()} onBlur={onBlur} onKeyDown={onKeyDown}>
       {trouble && !isWaiting && (
         <div className="picker-notice">
           <p role="alert">{trouble}</p>

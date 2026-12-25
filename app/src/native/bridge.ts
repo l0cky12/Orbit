@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { Memory, NewMemory } from "../core/memories/types";
-import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
 import { params } from "../ui/params";
@@ -49,6 +49,9 @@ export interface AgentRun {
   readonly sessionId: string;
   readonly startedAt: string;
   readonly outcome: RoutineRun["outcome"];
+  readonly trigger: NonNullable<RoutineRun["trigger"]>;
+  readonly reason: string;
+  readonly reply: string;
 }
 
 export interface Listing {
@@ -106,6 +109,8 @@ export interface DesktopStatus {
     readonly shortcut: string | null;
     readonly example: string;
   } | null;
+  /** Null when the login entry cannot be read. */
+  readonly openAtLogin: boolean | null;
 }
 
 export const troubleOf = (error: unknown): string =>
@@ -126,7 +131,7 @@ export const shell = {
   removeDocument: (key: string) => invoke<void>("remove_document", { key }),
 
   follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => invoke<void>("follow", { botId, updates: channelTo(onUpdate) }),
-  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; selection?: Selection }) =>
+  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection }) =>
     invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
@@ -148,6 +153,9 @@ export const shell = {
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
   submitLoginCode: (provider: Cli, code: string) => invoke<Login | null>("submit_login_code", { provider, code }),
   cancelLogin: (provider: Cli) => invoke<Login | null>("cancel_login", { provider }),
+  startInstall: (provider: Cli) => invoke<Install | null>("start_install", { provider }),
+  installStatus: (provider: Cli) => invoke<Install | null>("install_status", { provider }),
+  cancelInstall: (provider: Cli) => invoke<Install | null>("cancel_install", { provider }),
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 
@@ -173,6 +181,7 @@ export const shell = {
   addConnector: (connector: NewConnector) => invoke<Connector>("add_connector", { connector }),
   updateConnector: (name: string, change: ConnectorChange) => invoke<Connector>("update_connector", { name, change }),
   reconnectConnector: (name: string) => invoke<Connector>("reconnect_connector", { name }),
+  checkConnector: (name: string) => invoke<Connector>("check_connector", { name }),
   removeConnector: (name: string) => invoke<void>("remove_connector", { name }),
   startConnectorLogin: (name: string) => invoke<Connector>("start_connector_login", { name }),
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
@@ -180,6 +189,7 @@ export const shell = {
 
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),
+  setOpenAtLogin: (on: boolean) => invoke<void>("set_open_at_login", { on }),
   notify: (notice: Notice) => invoke<void>("notify", { notice }),
   showQuickChat: (botId: string) => invoke<void>("show_quick_chat", { botId }),
   hideQuickChat: () => invoke<void>("hide_quick_chat"),

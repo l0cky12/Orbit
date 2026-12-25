@@ -21,6 +21,7 @@ pub struct Memory {
     pub text: String,
     pub category: Category,
     pub subject: Option<String>,
+    pub scope: Option<String>,
     pub updated_at: String,
 }
 

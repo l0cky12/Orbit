@@ -81,7 +81,7 @@ function checkBwrap({ bwrap }: DiagnosticsReport): Check {
 type ProviderOverview = {
   configured: { provider: string; model?: string };
   api: { provider: string; key: { name: string; configured: boolean } | null; problem: string | null }[];
-  cli: { provider: string; name: string; path: string | null; signedIn: boolean | null }[];
+  cli: { provider: string; name: string; path: string | null; signedIn: boolean | null; worksSignedOut?: boolean }[];
 };
 
 async function checkProvider({ daemon }: DiagnosticsReport, reached: Reached, redact: Redact): Promise<Check> {
@@ -101,7 +101,7 @@ async function checkProvider({ daemon }: DiagnosticsReport, reached: Reached, re
   }
   if (keyed?.problem) return fail('provider', `${chosen} cannot start: ${redact(keyed.problem)}`, 'correct the provider in config.json');
   if (tool?.path === null) return fail('provider', `${chosen} needs ${tool.name}, which is not installed`, `install ${tool.name}`);
-  if (tool?.signedIn === false) return fail('provider', `${chosen} needs ${tool.name}, which is not signed in`, `sign in to ${tool.name} in the settings of Orbit`);
+  if (tool?.signedIn === false && !tool.worksSignedOut) return fail('provider', `${chosen} needs ${tool.name}, which is not signed in`, `sign in to ${tool.name} in the settings of Orbit`);
   if (tool?.signedIn === null) return warn('provider', `${chosen} needs ${tool.name}, and agentd cannot tell whether it is signed in`, `run ${tool.name} once by hand`);
   return pass('provider', chosen);
 }

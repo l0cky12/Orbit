@@ -1,0 +1,165 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { isUsable, type Model } from "../../core/providers/catalog";
+import type { CliStatus, Install, Login } from "../../core/providers/types";
+import { troubleOf } from "../../native/bridge";
+import { copyText } from "../../ui/actions";
+import { providers } from "../../ui/models";
+import { toast } from "../../ui/overlay-state";
+import { ProviderRow, type Tone } from "./provider-row";
+
+function chipOf({ path, problem, signedIn, login, install }: CliStatus): [Tone, string] {
+  if (install?.run?.state === "pending") return ["wait", "Installing"];
+  if (login?.state === "pending") return ["wait", "Signing in"];
+  if (!path || problem) {
+    if (install?.run?.state === "failed") return ["bad", "Install failed"];
+    return path ? ["bad", "Not usable"] : ["quiet", "Not installed"];
+  }
+  if (signedIn === null) return ["quiet", "Unknown"];
+  return signedIn ? ["good", "Signed in"] : ["quiet", "Signed out"];
+}
+
+type Ending = Exclude<Login["state"], "pending" | "completed">;
+
+const LOGIN_ENDINGS: Readonly<Record<Ending, string>> = {
+  failed: "The sign-in failed. Start again.",
+  timed_out: "The sign-in took too long. Start again.",
+  cancelled: "Sign-in cancelled.",
+};
+
+const INSTALL_ENDINGS: Readonly<Record<Ending, string>> = {
+  failed: "The install failed.",
+  timed_out: "The install took too long.",
+  cancelled: "Install cancelled.",
+};
+
+function useRequest() {
+  const [busy, setBusy] = useState(false);
+  const run = async (request: Promise<void>) => {
+    setBusy(true);
+    await request.catch((error: unknown) => toast(troubleOf(error)));
+    setBusy(false);
+  };
+  return [busy, run] as const;
+}
+
+function CodeForm({ cli }: { cli: CliStatus }) {
+  const [code, setCode] = useState("");
+  const [busy, run] = useRequest();
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const typed = code.trim();
+    if (!typed) return;
+    setCode("");
+    void run(providers.submit(cli.provider, typed));
+  };
+  return (
+    <form className="login-code" onSubmit={onSubmit}>
+      <input
+        type="text"
+        aria-label={`Sign-in code for ${cli.name}`}
+        placeholder="Paste the code from the page"
+        autoComplete="off"
+        spellCheck={false}
+        value={code}
+        onChange={({ target }) => setCode(target.value)}
+      />
+      <button className="pill is-solid" disabled={busy || !code.trim()}>Submit code</button>
+    </form>
+  );
+}
+
+function PendingLogin({ cli, login: { url, code, acceptsCode } }: { cli: CliStatus; login: Login }) {
+  if (!url) return <p className="login-panel">Waiting for the sign-in page from {cli.name}</p>;
+  return (
+    <div className="login-panel">
+      <p>{code ? "Open the sign-in page and enter this code." : "Open the sign-in page and follow its steps."}</p>
+      {code && (
+        <div className="login-actions">
+          <output className="login-device" aria-label="Device code">{code}</output>
+          <button className="pill is-quiet" onClick={() => void copyText(code, "Copied device code")}>Copy code</button>
+        </div>
+      )}
+      <div className="login-actions">
+        <a className="pill is-solid" href={url} target="_blank" rel="noreferrer noopener">Open sign-in page</a>
+        <button className="pill is-quiet" onClick={() => void copyText(url, "Copied sign-in link")}>Copy link</button>
+      </div>
+      <code className="login-url">{url}</code>
+      {acceptsCode && <CodeForm cli={cli} />}
+    </div>
+  );
+}
+
+function LoginState({ cli }: { cli: CliStatus }) {
+  const { login, signedIn } = cli;
+  if (login?.state === "pending") return <PendingLogin cli={cli} login={login} />;
+  if (!login || login.state === "completed" || (signedIn && login.state !== "failed")) return null;
+  return <p className="login-panel" role="status" data-state={login.state}>{login.error ?? LOGIN_ENDINGS[login.state]}</p>;
+}
+
+function Output({ text }: { text: string }) {
+  const box = useRef<HTMLPreElement>(null);
+  useEffect(() => void box.current?.scrollTo({ top: box.current.scrollHeight }), [text]);
+  return <pre className="install-output scrolls" role="log" aria-label="Installer output" tabIndex={0} ref={box}>{text}</pre>;
+}
+
+const installNoteOf = ({ name, path }: CliStatus, { state, error }: Install) => {
+  if (state === "pending") return `Installing ${name}. Sign-in starts when it is done.`;
+  if (state === "completed") return `The installer finished, but agentd ${path ? `finds ${path} first and can't use it. Remove or update that one, then check` : `can't find ${name}. Check`} again.`;
+  return error ?? INSTALL_ENDINGS[state];
+};
+
+function InstallState({ cli }: { cli: CliStatus }) {
+  const run = cli.install?.run;
+  if (!run || (isUsable(cli) && run.state !== "pending")) return null;
+  return (
+    <div className="login-panel" data-state={run.state}>
+      <p role="status">{installNoteOf(cli, run)}</p>
+      {run.output && <Output text={run.output} />}
+    </div>
+  );
+}
+
+function CliAction({ cli }: { cli: CliStatus }) {
+  const [busy, run] = useRequest();
+  const { provider, name, signedIn, login, install, methods: [method] } = cli;
+  const button = (label: string, request: () => Promise<void>) => (
+    <button className="pill is-quiet" aria-label={`${label}: ${name}`} disabled={busy} onClick={() => void run(request())}>{label}</button>
+  );
+  if (install?.run?.state === "pending") return button("Cancel", () => providers.cancelInstall(provider));
+  if (login?.state === "pending") return button("Cancel", () => providers.cancel(provider));
+  if (!isUsable(cli)) return install && button(install.run && install.run.state !== "completed" ? "Try again" : "Install", () => providers.install(provider));
+  return method && button(signedIn ? "Reconnect" : "Sign in", () => providers.start(provider, method));
+}
+
+function OtherMethod({ cli }: { cli: CliStatus }) {
+  const { provider, login, methods: [, other] } = cli;
+  const [busy, run] = useRequest();
+  if (!isUsable(cli) || !other || login?.state === "pending") return null;
+  return (
+    <button className="link-button cli-device" disabled={busy} onClick={() => void run(providers.start(provider, other))}>
+      {other === "device" ? "Use a code on another device" : "Sign in with this computer's browser"}
+    </button>
+  );
+}
+
+export function CliRow({ cli, models }: { cli: CliStatus; models?: readonly Model[] }) {
+  const { provider, name, path, version, problem, install } = cli;
+  const [tone, status] = chipOf(cli);
+  const note = (
+    <>
+      {path && <small>{version && `${version} · `}<code>{path}</code></small>}
+      {path && problem && <small className="provider-problem">{problem}</small>}
+      {!isUsable(cli) && install && <small>Install runs <code>{install.command}</code></small>}
+      {provider === "opencode-cli" && (
+        <small>It can also reach OpenRouter and DeepSeek models once you connect them in a terminal with <code>opencode auth login</code>.</small>
+      )}
+    </>
+  );
+  return (
+    <ProviderRow provider={provider} name={name} note={note} tone={tone} status={status} action={<CliAction cli={cli} />} {...(models && { models })}>
+      <InstallState cli={cli} />
+      <OtherMethod cli={cli} />
+      <LoginState cli={cli} />
+    </ProviderRow>
+  );
+}

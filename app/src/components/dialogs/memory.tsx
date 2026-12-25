@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { CATEGORY_NAMES, MEMORY_CATEGORIES, type Memory as SavedMemory, type MemoryCategory } from "../../core/memories/types";
 import { troubleOf } from "../../native/bridge";
 import { memories, useMemories } from "../../ui/memories";
+import { useWorld } from "../../ui/session";
 import { toast } from "../../ui/overlay-state";
 import { Icon } from "../Icon";
 import { ask, Field, textIn } from "./form";
@@ -64,11 +65,17 @@ const askDelete = ({ id, text }: SavedMemory) =>
 
 const dayOf = (at: string) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
-const noteOf = ({ category, subject, updatedAt }: SavedMemory) =>
-  [subject, CATEGORY_NAMES[category], dayOf(updatedAt)].filter(Boolean).join(" · ");
+const noteOf = ({ category, subject, updatedAt }: SavedMemory, scope: string) =>
+  [scope, subject, CATEGORY_NAMES[category], dayOf(updatedAt)].filter(Boolean).join(" · ");
+
+function useScopeName(): (memory: SavedMemory) => string {
+  const bots = useWorld((world) => world.bots);
+  return ({ scope }) => (scope === null ? "Every Bot" : `Only ${bots.find(({ id }) => id === scope)?.name ?? "a deleted Bot"}`);
+}
 
 export function Memory() {
   const { found, query, trouble } = useMemories();
+  const scopeOf = useScopeName();
   const [category, setCategory] = useState<MemoryCategory | null>(null);
   useEffect(() => void memories.search(""), []);
   const shown = found?.filter((memory) => !category || memory.category === category);
@@ -76,7 +83,7 @@ export function Memory() {
 
   return (
     <div className="memories">
-      <p>Every Bot reads these facts in every chat. A Bot asks you before it saves or deletes one.</p>
+      <p>A fact you add here reaches every Bot. A fact a Bot saves in its chat stays with that Bot. A Bot asks you before it saves or deletes one.</p>
       <AddFact />
       <section>
         <h3>Saved facts</h3>
@@ -95,7 +102,7 @@ export function Memory() {
               <div className="setting-row" data-memory={memory.id} key={memory.id}>
                 <span>
                   <b>{memory.text}</b>
-                  <small>{noteOf(memory)}</small>
+                  <small>{noteOf(memory, scopeOf(memory))}</small>
                 </span>
                 <button className="round" aria-label={`Delete ${memory.text}`} onClick={() => askDelete(memory)}>
                   <Icon name="trash" size={16} />
