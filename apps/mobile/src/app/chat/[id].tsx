@@ -6,8 +6,10 @@ import type { Overview } from '../../api/schema';
 import { ActivitySheet } from '../../chat/ActivitySheet';
 import { Composer } from '../../chat/Composer';
 import { EntryRow, OutgoingRow } from '../../chat/EntryRow';
+import { canSend } from '../../chat/message-actions';
 import { ModelSheet } from '../../chat/ModelSheet';
 import { useChat } from '../../chat/use-chat';
+import { useMessageMenu } from '../../chat/use-message-menu';
 import { providerGroups, selectionText } from '../../lib/models';
 import { rememberChoice, useClient } from '../../state/app';
 import { selectionOf } from '../../state/chat';
@@ -18,6 +20,7 @@ import { Label } from '../../ui/Label';
 import { Notice } from '../../ui/Screen';
 import { Sky } from '../../ui/Sky';
 import { space, TOUCH, useTheme } from '../../ui/theme';
+import { Toast } from '../../ui/Toast';
 
 const NEAR_END = 120;
 
@@ -61,6 +64,10 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
     setText((typed) => [unsent, typed].filter(Boolean).join('\n'));
   };
   const openActivity = useCallback(() => setSheet('activity'), []);
+  const followEnd = useCallback(() => {
+    isNearEnd.current = true;
+  }, []);
+  const { openMenu, notice } = useMessageMenu(chat, followEnd);
   const top = insets.top + TOUCH + space.l;
 
   return (
@@ -70,7 +77,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           ref={list}
           data={transcript.entries}
           keyExtractor={({ id }) => id}
-          renderItem={({ item }) => <EntryRow entry={item} isDeciding={deciding.includes(item.id)} onDecide={decide} onOpenActivity={openActivity} />}
+          renderItem={({ item }) => <EntryRow entry={item} isDeciding={deciding.includes(item.id)} onDecide={decide} onOpenActivity={openActivity} onOpenMenu={openMenu} />}
           contentContainerStyle={[styles.list, { paddingTop: top + space.s }]}
           scrollIndicatorInsets={{ top }}
           keyboardDismissMode="interactive"
@@ -119,13 +126,14 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
             )}
           </Pressable>
         )}
+        <Toast text={notice} />
         <Composer
           text={text}
           onChangeText={setText}
           model={selectionText(selection, overview && providerGroups(overview))}
           status={status}
           isStopping={stopping}
-          canSend={status === null && outgoing === null && (phase === 'new' || phase === 'ready')}
+          canSend={canSend(state)}
           onSend={(message) => {
             isNearEnd.current = true;
             setText('');

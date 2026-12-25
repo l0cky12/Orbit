@@ -1,0 +1,48 @@
+import * as Clipboard from 'expo-clipboard';
+import { useCallback, useEffect, useState } from 'react';
+import { AccessibilityInfo, ActionSheetIOS } from 'react-native';
+import type { Chat } from '../state/chat';
+import { haptics } from '../ui/haptics';
+import { actionsOf, sendAgain } from './message-actions';
+
+const NOTICE_MS = 3_000;
+
+export function useMessageMenu(chat: Chat, onSent: () => void) {
+  const [notice, setNotice] = useState<{ text: string } | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    AccessibilityInfo.announceForAccessibility(notice.text);
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const openMenu = useCallback(
+    (entryId: string) => {
+      const actions = actionsOf(chat.store.get(), entryId);
+      if (actions.length === 0) return;
+      haptics.light();
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: [...actions.map(({ label }) => label), 'Cancel'],
+          cancelButtonIndex: actions.length,
+          disabledButtonIndices: actions.flatMap((action, index) => (action.kind === 'send' && action.isDisabled ? [index] : [])),
+        },
+        (picked) => {
+          const action = actions[picked];
+          if (action?.kind === 'copy') {
+            Clipboard.setStringAsync(action.text).then(
+              () => setNotice({ text: action.done }),
+              () => setNotice({ text: 'Could not copy it' }),
+            );
+          } else if (action?.kind === 'send') {
+            if (sendAgain(chat, entryId)) onSent();
+            else setNotice({ text: 'Not sent, because the chat changed' });
+          }
+        },
+      );
+    },
+    [chat, onSent],
+  );
+
+  return { openMenu, notice: notice?.text ?? null };
+}

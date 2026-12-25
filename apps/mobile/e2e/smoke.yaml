@@ -151,4 +151,27 @@ appId: dev.l0cky12.orbit
 - launchApp
 - extendedWaitUntil: { visible: 'hello', timeout: 30000 }
 - takeScreenshot: 13-restored
+
+- tapOn: 'hello'
+- extendedWaitUntil: { visible: 'ok', timeout: 30000 }
+# The first 'hello' is the title of the chat.
+- longPressOn: { text: 'hello', index: 1 }
+- extendedWaitUntil: { visible: 'Send again', timeout: 10000 }
+- assertVisible: 'Copy as Markdown'
+- takeScreenshot: 14-message-menu
+- tapOn: 'Copy'
+- extendedWaitUntil: { visible: 'Copied message', timeout: 10000 }
+- takeScreenshot: 15-copied
+- longPressOn: 'ok'
+- extendedWaitUntil: { visible: 'Ask again', timeout: 10000 }
+- takeScreenshot: 16-reply-menu
+- tapOn: 'Cancel'
+- tapOn: { id: message }
+- inputText: later
+- longPressOn: { text: 'hello', index: 1 }
+- tapOn: 'Send again'
+- extendedWaitUntil: { visible: { text: 'ok', index: 1 }, timeout: 30000 }
+- assertVisible: { id: message, text: 'later' }
+- takeScreenshot: 17-sent-again
+- tapOn: 'Back'
 - assertTrue: ${!output.askedToSave}

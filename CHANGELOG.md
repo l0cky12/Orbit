@@ -33,6 +33,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 - **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
 - Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
+- Hold a message in a chat to open **Copy**, **Copy as Markdown**, **Send again**, and **Ask again**
 
 #### Daemon and command line
 

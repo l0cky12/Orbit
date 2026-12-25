@@ -1,0 +1,79 @@
+import { expect, test, vi } from 'vitest';
+import { AgentEvent } from '../src/api/schema';
+import { actionsOf, canSend, sendAgain } from '../src/chat/message-actions';
+import type { ChatState } from '../src/state/chat';
+import { addEvents, emptyTranscript } from '../src/state/transcript';
+
+const asked = (text: string) => ({ kind: 'turn_started', text });
+const replied = (text: string) => ({ kind: 'assistant_message', content: [{ type: 'text', text }], model: 'm' });
+const ended = { kind: 'turn_ended', status: 'completed', reason: '' };
+const stopped = { kind: 'turn_ended', status: 'cancelled', reason: '' };
+const call = { kind: 'tool_call', callId: 'c1', tool: 'write_file', input: { path: 'a.md' }, access: 'needs_approval' };
+const waiting = { kind: 'waiting_approval', callId: 'c1', reason: 'changes a file' };
+
+function shown(bodies: Record<string, unknown>[], rest: Partial<Pick<ChatState, 'phase' | 'outgoing'>> = {}) {
+  const events = bodies.map((body, index) => AgentEvent.parse({ turnId: 't1', at: '2026-01-01T00:00:00.000Z', ...body, seq: index + 1 }));
+  return { phase: 'ready' as const, outgoing: null, ...rest, transcript: addEvents(emptyTranscript, events) };
+}
+type Shown = ReturnType<typeof shown>;
+
+const idOf = ({ transcript }: Shown, words: string) => transcript.entries.find((entry) => (entry.kind === 'call' ? entry.title : entry.text) === words)?.id ?? 'missing';
+const labels = (state: Shown, words: string) => actionsOf(state, idOf(state, words)).map(({ label }) => label);
+const resend = (state: Shown, words: string) => actionsOf(state, idOf(state, words)).find(({ kind }) => kind === 'send');
+
+test('a message copies as plain text, or as Markdown with its quote', () => {
+  const source = '> the plan\n\nMake it **short**';
+  const state = shown([asked(source), ended]);
+  expect(actionsOf(state, idOf(state, source)).slice(0, 2)).toEqual([
+    { kind: 'copy', label: 'Copy', text: 'the plan\n\nMake it short', done: 'Copied message' },
+    { kind: 'copy', label: 'Copy as Markdown', text: source, done: 'Copied as Markdown' },
+  ]);
+});
+
+test('every user message can be sent again, and only the last reply can be asked for again', () => {
+  const state = shown([asked('one'), replied('first'), ended, asked('> one\n\ntwo'), replied('second'), ended]);
+  expect(resend(state, 'one')).toMatchObject({ label: 'Send again', text: 'one' });
+  expect(resend(state, '> one\n\ntwo')).toMatchObject({ label: 'Send again', text: '> one\n\ntwo' });
+  expect(labels(state, 'first')).toEqual(['Copy', 'Copy as Markdown']);
+  expect(resend(state, 'second')).toMatchObject({ label: 'Ask again', text: '> one\n\ntwo' });
+});
+
+test('cards and notes have no actions, and Ask again looks past them', () => {
+  const state = shown([asked('write it'), call, replied('Done.'), stopped]);
+  expect(state.transcript.entries.map(({ kind }) => kind)).toEqual(['user', 'call', 'assistant', 'note']);
+  expect(labels(state, 'Write a.md')).toEqual([]);
+  expect(labels(state, 'Stopped')).toEqual([]);
+  expect(resend(state, 'Done.')).toMatchObject({ label: 'Ask again', text: 'write it' });
+});
+
+test('a reply with no text to send before it only copies', () => {
+  expect(labels(shown([replied('Hi.')]), 'Hi.')).toEqual(['Copy', 'Copy as Markdown']);
+  expect(labels(shown([asked('  '), replied('Hi.'), ended]), 'Hi.')).toEqual(['Copy', 'Copy as Markdown']);
+  expect(actionsOf(shown([]), 'missing')).toEqual([]);
+});
+
+test.each([
+  ['a turn runs', shown([asked('go')])],
+  ['an approval is open', shown([asked('go'), call, waiting])],
+  ['a message is on its way', shown([asked('go'), ended], { outgoing: { turnId: 't2', text: 'next', problem: null } })],
+  ['the chat did not load', shown([asked('go'), ended], { phase: 'failed' })],
+])('Send again is off while %s, and copying still works', (_, state) => {
+  expect(canSend(state)).toBe(false);
+  expect(labels(state, 'go')).toEqual(['Copy', 'Copy as Markdown', 'Send again']);
+  expect(resend(state, 'go')).toMatchObject({ isDisabled: true });
+});
+
+test('the pick is checked against the chat as it is now, not as it was when the menu opened', () => {
+  const chat = (state: Shown) => ({ store: { get: () => state }, send: vi.fn(async () => {}) });
+  const idle = chat(shown([asked('go'), replied('Hi.'), ended]));
+  const reply = idOf(idle.store.get(), 'Hi.');
+  expect(sendAgain(idle, reply)).toBe(true);
+  expect(idle.send).toHaveBeenCalledExactlyOnceWith('go');
+
+  const busy = chat(shown([asked('go'), replied('Hi.'), ended, asked('more')]));
+  expect(sendAgain(busy, reply)).toBe(false);
+  const newer = chat(shown([asked('go'), replied('Hi.'), ended, asked('more'), replied('Yes.'), ended]));
+  expect(sendAgain(newer, reply)).toBe(false);
+  expect(busy.send).not.toHaveBeenCalled();
+  expect(newer.send).not.toHaveBeenCalled();
+});
