@@ -28,6 +28,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
+- Tool rules on the **Permissions** page: set each tool to Allow, Ask, or Deny, and export the approval history as CSV or JSON
 
 #### iPhone app
 
@@ -40,6 +41,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - `agentctl`, a command-line client for messages, approvals, scheduled jobs, and memories ([#1])
 - Tools that read, list, and write files in one workspace folder, and run commands inside bubblewrap ([#1])
 - Approval before every file write, command, and saved memory, and before MCP tools that you did not mark as safe ([#1])
+- Rules per tool that run it without asking, ask first, or never run it, and an approval history that shows which decisions a rule made, at `/v1/tools` and `/v1/approvals/history`
 - MCP servers that run as local programs ([#1])
 - Stop for the active turn, which also ends the commands it started ([#10])
 - Routines on cron and interval schedules ([#17])

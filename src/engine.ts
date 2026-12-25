@@ -4,6 +4,7 @@ import type { AgentEvent, Decision, EventBody, EventLog, SessionOrigin, ToolStat
 import { errorMessage, type Logger } from './logger.js';
 import type { MemoryStore } from './memory.js';
 import { renderText } from './output.js';
+import { allowedByRule, approvalReasons, deniedByRule } from './policy.js';
 import { isToolUse, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
@@ -296,20 +297,34 @@ export class Engine {
     return [message, { kind: 'turn_ended', turnId, status: 'failed', reason: `the model stopped early: ${reply.stopDetail}` }];
   }
 
+  /* A rule's decision is an approval_decided with no waiting_approval before it, or a rejected call that ends denied. src/approvals-audit.ts reads them that way. */
   #admitCall(turnId: string, block: ToolUseBlock): EventBody[] {
     const call = { kind: 'tool_call' as const, turnId, callId: block.id, tool: block.name, input: block.input };
     const secretNames = this.#secrets.mentionedIn(block.input);
+    const rule = this.#tools.ruleFor(block.name);
+    if (rule === 'deny') {
+      return [
+        { ...call, access: 'rejected' },
+        { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: deniedByRule(block.name) },
+      ];
+    }
     try {
       const tool = this.#tools.find(block.name);
       if (!tool) throw new Error(`there is no tool named ${block.name}`);
       const unknown = secretNames.filter((name) => !this.#secrets.names.includes(name));
       if (unknown.length > 0) throw new Error(`there is no secret named ${unknown.join(', ')}`);
       tool.check(block.input);
-      const reasons = [...(tool.access === 'needs_approval' ? [tool.approvalReason] : []), ...(secretNames.length > 0 ? [`uses the secret ${secretNames.join(', ')}`] : [])];
-      if (reasons.length === 0) return [{ ...call, access: 'safe' }];
+      const reasons = approvalReasons(rule, tool, secretNames);
+      if (reasons.length > 0) {
+        return [
+          { ...call, access: 'needs_approval' },
+          { kind: 'waiting_approval', turnId, callId: block.id, reason: reasons.join('; ') },
+        ];
+      }
+      if (tool.access === 'safe') return [{ ...call, access: 'safe' }];
       return [
         { ...call, access: 'needs_approval' },
-        { kind: 'waiting_approval', turnId, callId: block.id, reason: reasons.join('; ') },
+        { kind: 'approval_decided', turnId, callId: block.id, decision: 'approve', note: allowedByRule(block.name) },
       ];
     } catch (error) {
       return [
@@ -321,7 +336,9 @@ export class Engine {
 
   async #runTool(sessionId: string, turnId: string, call: Call, signal: AbortSignal): Promise<EventBody[]> {
     const tool = this.#tools.find(call.tool);
-    if (call.access === 'safe' && tool?.access === 'needs_approval') {
+    const rule = this.#tools.ruleFor(call.tool);
+    if (rule === 'deny') return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'denied', deniedByRule(call.tool));
+    if (call.access === 'safe' && (tool?.access === 'needs_approval' || rule === 'ask')) {
       return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'error', NOW_NEEDS_APPROVAL);
     }
     if (!call.started) this.#log.append(sessionId, [{ kind: 'tool_started', turnId, callId: call.callId }]);

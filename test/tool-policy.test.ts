@@ -1,0 +1,204 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'vitest';
+import { approvalHistory, toCsv, type AuditEntry } from '../src/approvals-audit.js';
+import type { ApiClient } from '../src/client.js';
+import { startDaemon } from '../src/daemon.js';
+import { ToolPolicy, type ToolRuleView } from '../src/policy.js';
+import { call, everythingServer, makeHome, Session, startInProcess } from './helpers.js';
+
+const setRule = (api: ApiClient, tool: string, rule: string) => api.call<{ tool: ToolRuleView }>('PUT', `/v1/tools/${tool}/rule`, { rule });
+const listTools = async (api: ApiClient) => (await api.call<{ tools: ToolRuleView[] }>('GET', '/v1/tools')).tools;
+const history = async (api: ApiClient) => (await api.call<{ entries: AuditEntry[] }>('GET', '/v1/approvals/history')).entries;
+
+async function fetchCsv({ url, token }: { url: string; token: string }) {
+  const response = await fetch(`${url}/v1/approvals/history?format=csv`, { headers: { authorization: `Bearer ${token}` } });
+  return { status: response.status, text: await response.text() };
+}
+
+describe.concurrent('tool rules', () => {
+  it('keeps the default for a tool without a rule: write_file asks and read_file runs', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    writeFileSync(home.file('a.txt'), 'hello');
+    const tools = await listTools(api);
+    expect(tools.find(({ name }) => name === 'write_file')).toMatchObject({ default: 'ask', rule: null, reason: 'writes a file', available: true, allowRefused: null });
+    expect(tools.find(({ name }) => name === 'read_file')).toMatchObject({ default: 'allow', rule: null });
+
+    const session = await Session.create(api);
+    expect((await session.send(call('read_file', { path: 'a.txt' }))).approvals).toEqual([]);
+    expect((await session.send(call('write_file', { path: 'b.txt', content: 'x' }))).approvals).toMatchObject([{ tool: 'write_file', reason: 'writes a file' }]);
+    expect(await history(api)).toEqual([]);
+  });
+
+  it('allow runs a tool that needs approval without a card, and the history says a rule allowed it', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    expect((await setRule(api, 'write_file', 'allow')).tool).toMatchObject({ name: 'write_file', rule: 'allow', default: 'ask' });
+    const session = await Session.create(api);
+    const view = await session.send(call('write_file', { path: 'b.txt', content: 'x' }));
+    expect(view).toMatchObject({ status: 'idle', approvals: [] });
+    expect(home.read('b.txt')).toBe('x');
+    expect((await session.events()).some((event) => event.kind === 'waiting_approval')).toBe(false);
+    expect(await history(api)).toMatchObject([
+      { sessionId: session.id, tool: 'write_file', decision: 'approve', decidedBy: 'rule', reason: '', note: 'Allowed without asking by your rule for write_file' },
+    ]);
+  });
+
+  it('ask shows a card for a tool that is safe by default', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    writeFileSync(home.file('a.txt'), 'hello');
+    await setRule(api, 'read_file', 'ask');
+    const session = await Session.create(api);
+    expect((await session.send(call('read_file', { path: 'a.txt' }))).approvals).toMatchObject([{ tool: 'read_file', reason: 'your rule asks before this tool runs' }]);
+    await session.decideNext('approve', 'fine');
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'hello' }]);
+    expect(await history(api)).toMatchObject([{ tool: 'read_file', decision: 'approve', decidedBy: 'user', reason: 'your rule asks before this tool runs', note: 'fine' }]);
+  });
+
+  it('deny never runs a tool, tells the model so, and the history says a rule denied it', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    await setRule(api, 'write_file', 'deny');
+    const session = await Session.create(api);
+    expect(await session.send(call('write_file', { path: 'b.txt', content: 'x' }))).toMatchObject({ status: 'idle', approvals: [] });
+    expect(home.read('b.txt')).toBeNull();
+    expect(await session.results()).toEqual([{ status: 'denied', output: expect.stringMatching(/^Not run: the user set a rule that never runs write_file\./) }]);
+    expect((await session.events()).some((event) => event.kind === 'tool_started')).toBe(false);
+    expect(await history(api)).toMatchObject([{ tool: 'write_file', decision: 'deny', decidedBy: 'rule', note: expect.stringContaining('Not run') }]);
+  });
+
+  it.for([
+    { tool: 'read_file', input: { path: 'a.txt' }, over: 'a tool that is safe by default' },
+    { tool: 'read_file', input: { path: '{{secret:DEMO}}' }, over: 'a call that uses a secret' },
+    { tool: 'write_file', input: { path: '../outside.txt', content: 'x' }, over: 'a call with wrong arguments' },
+  ])('deny wins over $over', async ({ tool, input }, { expect }) => {
+    const home = makeHome({}, { DEMO: 'demo-secret-value' });
+    const { api } = await startInProcess(home);
+    writeFileSync(home.file('a.txt'), 'hello');
+    await setRule(api, tool, 'deny');
+    const session = await Session.create(api);
+    expect((await session.send(call(tool, input))).approvals).toEqual([]);
+    expect(await session.results()).toEqual([{ status: 'denied', output: expect.stringContaining(`never runs ${tool}`) }]);
+  });
+
+  it('deny wins over an approval the user gave before the rule changed', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    const session = await Session.create(api);
+    const [waiting] = (await session.send(call('write_file', { path: 'b.txt', content: 'x' }))).approvals;
+    await setRule(api, 'write_file', 'deny');
+    await session.decide(waiting?.callId ?? '', 'approve');
+    await session.settled();
+    expect(home.read('b.txt')).toBeNull();
+    expect(await session.results()).toEqual([{ status: 'denied', output: expect.stringContaining('never runs write_file') }]);
+  });
+
+  it('allow still asks before a call uses a secret, and run_command_with_network cannot be allowed', async ({ expect }) => {
+    const home = makeHome({}, { DEMO: 'demo-secret-value' });
+    const { api } = await startInProcess(home);
+    await setRule(api, 'write_file', 'allow');
+    const session = await Session.create(api);
+    expect((await session.send(call('write_file', { path: 'b.txt', content: '{{secret:DEMO}}' }))).approvals).toMatchObject([{ reason: 'uses the secret DEMO' }]);
+    await expect(setRule(api, 'run_command_with_network', 'allow')).rejects.toThrow(/run_command_with_network cannot be set to allow\. Always asks/);
+    expect((await listTools(api)).find(({ name }) => name === 'run_command_with_network')).toMatchObject({ rule: null, allowRefused: expect.stringContaining('Always asks') });
+    expect((await setRule(api, 'run_command_with_network', 'deny')).tool).toMatchObject({ rule: 'deny' });
+  });
+
+  it('allow runs an MCP tool that the connector does not mark as safe', async ({ expect }) => {
+    const home = makeHome({ mcpServers: { everything: { command: process.execPath, args: [everythingServer] } } });
+    const { api } = await startInProcess(home);
+    expect((await listTools(api)).find(({ name }) => name === 'mcp__everything__echo')).toMatchObject({ default: 'ask', reason: 'calls echo on the MCP server everything' });
+    await setRule(api, 'mcp__everything__echo', 'allow');
+    const session = await Session.create(api);
+    expect((await session.send(call('mcp__everything__echo', { message: 'hi' }))).approvals).toEqual([]);
+    expect(await session.results()).toEqual([{ status: 'ok', output: 'Echo: hi' }]);
+  });
+
+  it('clears a rule, and refuses an unknown tool, a bad name and a bad rule', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    await setRule(api, 'write_file', 'deny');
+    expect(await api.call('DELETE', '/v1/tools/write_file/rule')).toEqual({ removed: true });
+    expect(await api.call('DELETE', '/v1/tools/write_file/rule')).toEqual({ removed: false });
+    expect((await listTools(api)).find(({ name }) => name === 'write_file')).toMatchObject({ rule: null });
+    await expect(setRule(api, 'no_such_tool', 'deny')).rejects.toThrow(/there is no tool named no_such_tool/);
+    await expect(setRule(api, 'bad name!', 'deny')).rejects.toThrow(/must be a tool name/);
+    await expect(setRule(api, 'write_file', 'sometimes')).rejects.toThrow(/allow|ask|deny/);
+  });
+
+  it('keeps rules after the daemon restarts and after the store is opened again', async ({ expect }) => {
+    const home = makeHome();
+    const first = await startInProcess(home);
+    await setRule(first.api, 'write_file', 'allow');
+    await setRule(first.api, 'read_file', 'deny');
+    await first.daemon.stop();
+    expect(new ToolPolicy(home.path).entries()).toEqual([['write_file', 'allow'], ['read_file', 'deny']]);
+
+    const { api } = await startInProcess(home);
+    const rules = Object.fromEntries((await listTools(api)).map(({ name, rule }) => [name, rule]));
+    expect(rules).toMatchObject({ write_file: 'allow', read_file: 'deny', list_files: null });
+    const session = await Session.create(api);
+    await session.send(call('write_file', { path: 'b.txt', content: 'x' }));
+    expect(home.read('b.txt')).toBe('x');
+  });
+
+  it('refuses to start with a rules file it cannot trust', async ({ expect }) => {
+    const home = makeHome();
+    writeFileSync(join(home.path, 'tool-rules.json'), JSON.stringify({ rules: { run_command_with_network: 'allow' } }));
+    await expect(startDaemon(home.path)).rejects.toThrow(/tool-rules\.json is not valid[\s\S]*cannot be set to allow/);
+  });
+
+  it('exports the history as JSON and CSV without secrets', async ({ expect }) => {
+    const home = makeHome({}, { DEMO: 'demo-secret-value' });
+    const { api, daemon } = await startInProcess(home);
+    const session = await Session.create(api);
+    await session.send(call('write_file', { path: 'b.txt', content: 'x' }));
+    await session.decideNext('deny', '=HYPERLINK("x"), said demo-secret-value\nno');
+    const [entry] = await history(api);
+    expect(entry).toMatchObject({ tool: 'write_file', decision: 'deny', decidedBy: 'user', reason: 'writes a file' });
+    expect(entry?.note).not.toContain('demo-secret-value');
+
+    const csv = await fetchCsv(daemon);
+    expect(csv.status).toBe(200);
+    expect(csv.text).not.toContain('demo-secret-value');
+    const [header, row] = csv.text.split('\r\n');
+    expect(header).toBe('at,sessionId,callId,tool,decision,decidedBy,reason,note');
+    expect(row).toBe(`${entry?.at},${session.id},${entry?.callId},write_file,deny,user,writes a file,"'${entry?.note.replaceAll('"', '""')}"`);
+    expect(readFileSync(join(home.path, 'secrets.json'), 'utf8')).toContain('demo-secret-value');
+  });
+});
+
+describe('the approval history', () => {
+  const at = '2026-12-24T10:00:00.000Z';
+  const base = { sessionId: 's1', at, turnId: 't1' };
+  it('tells a rule from a person, and leaves out calls that never reached a decision', ({ expect }) => {
+    const entries = approvalHistory([
+      { ...base, seq: 1, kind: 'tool_call', callId: 'a', tool: 'write_file', input: {}, access: 'needs_approval' },
+      { ...base, seq: 2, kind: 'approval_decided', callId: 'a', decision: 'approve', note: 'by rule' },
+      { ...base, seq: 3, kind: 'tool_call', callId: 'b', tool: 'write_file', input: {}, access: 'needs_approval' },
+      { ...base, seq: 4, kind: 'waiting_approval', callId: 'b', reason: 'writes a file' },
+      { ...base, seq: 5, kind: 'approval_decided', callId: 'b', decision: 'deny', note: 'no' },
+      { ...base, seq: 6, kind: 'tool_call', callId: 'c', tool: 'nope', input: {}, access: 'rejected' },
+      { ...base, seq: 7, kind: 'tool_result', callId: 'c', status: 'error', output: 'Not run: there is no tool named nope' },
+      { ...base, seq: 8, kind: 'tool_call', callId: 'd', tool: 'read_file', input: {}, access: 'rejected' },
+      { ...base, seq: 9, kind: 'tool_result', callId: 'd', status: 'denied', output: 'Not run: rule' },
+      { ...base, seq: 10, kind: 'tool_call', callId: 'e', tool: 'write_file', input: {}, access: 'needs_approval' },
+      { ...base, seq: 11, kind: 'waiting_approval', callId: 'e', reason: 'writes a file' },
+    ]);
+    expect(entries.map(({ callId, decision, decidedBy }) => [callId, decision, decidedBy])).toEqual([
+      ['a', 'approve', 'rule'],
+      ['b', 'deny', 'user'],
+      ['d', 'deny', 'rule'],
+    ]);
+  });
+
+  it('quotes CSV cells with commas, quotes and line breaks, and keeps formulas from running', ({ expect }) => {
+    const entry: AuditEntry = { at, sessionId: 's1', callId: 'c1', tool: 'mcp__x__y', decision: 'deny', decidedBy: 'user', reason: 'a, b', note: 'say "hi"\nthen go' };
+    expect(toCsv([entry])).toBe(`at,sessionId,callId,tool,decision,decidedBy,reason,note\r\n${at},s1,c1,mcp__x__y,deny,user,"a, b","say ""hi""\nthen go"\r\n`);
+    const formulas = ['=1+1', '+1', '-1', '@SUM(A1)', '\tx'].map((note) => toCsv([{ ...entry, reason: '', note }]).split('\r\n')[1]?.split(',').at(-1));
+    expect(formulas).toEqual(["'=1+1", "'+1", "'-1", "'@SUM(A1)", "'\tx"]);
+    expect(toCsv([])).toBe('at,sessionId,callId,tool,decision,decidedBy,reason,note\r\n');
+  });
+});
