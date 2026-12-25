@@ -32,6 +32,8 @@ interface Saved {
 const shellStorage = isNative ? await openShellStorage(() => onTrouble("unsaved")) : null;
 
 export const uiStorage = () => shellStorage ?? localStorage;
+/** The desktop app writes to disk after `setItem` returns, so a write that must not get lost waits for this. */
+export const savedToDisk = async (key: string) => shellStorage?.settled(key) ?? true;
 
 const orbit = params.frozen
   ? nowhere

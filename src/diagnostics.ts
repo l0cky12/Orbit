@@ -128,7 +128,7 @@ const CRASH_LINE = /^agentd: |^\s*(?:✖|→ at|at) |^[\w.]*Error\b.*:|^Node\.js
 const QUOTED_INPUT = /(?:\.\.\.)?"[\s\S]*"(?:\.\.\.)?(?= is not valid JSON)|(?<=Unexpected token )'?[\s\S]'?(?=,)/g;
 const withoutInput = (text: string) => text.replace(QUOTED_INPUT, '[input]');
 
-function readLogLine(line: string): LogEntry | null {
+export function readLogLine(line: string): LogEntry | null {
   if (!line.startsWith('{')) return CRASH_LINE.test(line) ? { message: withoutInput(line) } : null;
   const entry = LogEntry.safeParse(attempt(() => JSON.parse(line) as unknown)).data;
   if (!entry) return null;
@@ -243,3 +243,6 @@ export async function collectDiagnostics(options: DiagnosticsOptions = {}): Prom
   const redact = createRedactor(options, knownSecrets(home));
   return JSON.parse(JSON.stringify(report), (_, value: unknown) => (typeof value === 'string' ? redact(value) : value)) as DiagnosticsReport;
 }
+
+/** Hides what `collectDiagnostics` hides, including the token and the saved secrets of the home. */
+export const createHomeRedactor = (home: string, options: RedactionOptions = {}) => createRedactor(options, knownSecrets(home));
