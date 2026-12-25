@@ -1765,14 +1765,29 @@ function standInShell() {
     desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null, openAtLogin: false }),
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
+    "plugin:event|listen": ({ event, handler }) => void globalThis.shellEvents.set(event, callbacks.get(handler)),
   };
   globalThis.shellCallbacks = callbacks;
   globalThis.sent = [];
   globalThis.isTauri = true;
+  globalThis.shellEvents = new Map();
+  globalThis.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   globalThis.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "main" } },
     transformCallback: (run) => callbacks.set(callbacks.size + 1, run).size,
     unregisterCallback: () => {},
     invoke: async (command, args) => answers[command]?.(args) ?? null,
+  };
+}
+
+/** Runs after standInShell. Keeps the attachments it was asked to save. */
+function keepSaved() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.saved = [];
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command !== "save_attachment") return invoke(command, args);
+    globalThis.saved.push(args);
+    return `attachments/0a1b2c3d/${args.name}`;
   };
 }
 
@@ -3325,6 +3340,45 @@ check("a waiting file can be removed, stays with its Bot, and is not added outsi
   await drop(t, ["report.pdf"], "#sidebar");
   await t.wait(200);
   equal((await waiting(t)).length, 1, "the waiting files");
+});
+const fromShell = (text) => [...Buffer.from(text)].map((byte) => String.fromCharCode(256 + byte)).join("");
+
+check("the desktop app takes the files that its shell read, and only over the chat", async (t) => {
+  await openDesktop(t, keepSaved);
+  const tell = (event, payload) => t.evaluate(`shellEvents.get(${js(event)})({ event: ${js(event)}, id: 1, payload: ${js(payload)} })`);
+  const middle = (place) => t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
+  const [chat, sidebar] = [await middle("#chat"), await middle("#sidebar")];
+  const isMarked = () => has(t, "#chat[data-dropping]");
+  await tell("tauri://drag-enter", { paths: ["https://example.com/"], position: chat });
+  await tell("tauri://drag-over", { position: chat });
+  equal(await isMarked(), false, "the drop area under a link");
+  await tell("tauri://drag-enter", { paths: ["/tmp/main.rs"], position: sidebar });
+  equal(await isMarked(), false, "the drop area under a file over the sidebar");
+  await tell("tauri://drag-over", { position: chat });
+  equal(await isMarked(), true, "the drop area under a file");
+  const file = { name: "main.rs", size: 7, data: fromShell("// \u00e9\r\n") };
+  await tell("files-dropped", { ...sidebar, files: [file] });
+  await tell("files-dropped", { ...chat, files: [file, { name: "folder", size: 1, data: null }, { name: "huge.pdf", size: 25_000_000, data: fromShell("%PDF-1.7\n") }] });
+  await seesToast(t, "folder could not be read. huge.pdf is too large (25.0 MB). PDFs can be up to 10 MB.");
+  equal([await isMarked(), await waiting(t)], [false, ["main.rs, RS, 7 bytes"]], "the drop area and the waiting files");
+  equal(await t.evaluate("saved"), [{ name: "main.rs", data: Buffer.from("// \u00e9\r\n").toString("base64") }], "the saved files");
+});
+check("the desktop app says that it cannot read copied files", async (t) => {
+  await openDesktop(t);
+  await t.evaluate(`(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/uri-list", "");
+    document.getElementById("composer-input").dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  })()`);
+  await seesToast(t, "Orbit can't read copied files here. Drop them on the chat instead.");
+});
+check("Quick Chat refuses a file and says where to attach it", async (t) => {
+  await beforeLoad(t, `(${standInShell})()`);
+  await t.open(`${page}?quick=panel`);
+  await t.until(`document.querySelector(".quick.is-panel")`);
+  await drop(t, ["main.rs"]);
+  await seesToast(t, "Attach them in the main Orbit window.");
+  equal(await waiting(t), [], "the waiting files");
 });
 check("Attach files in the plus menu opens the file picker", async (t) => {
   await t.call("Page.setInterceptFileChooserDialog", { enabled: true });

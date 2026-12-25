@@ -1,9 +1,10 @@
 import { useEffect, type ClipboardEvent } from "react";
-import { checkFile, dataUrl, MAX_FILES, messageWith, type CheckedFile, type SentFile } from "../../core/attachments/files";
+import { checkFile, dataUrl, MAX_FILES, messageWith, type CheckedFile, type ChosenFile, type SentFile } from "../../core/attachments/files";
 import { adding, pending, type SavedFile } from "../../core/attachments/pending";
 import { findFile, forgetFile, keepFile } from "../../core/attachments/store";
 import { useStore } from "../../lib/store";
-import { isNative, shell, troubleOf } from "../../native/bridge";
+import { isNative, listenForFiles, shell, troubleOf, type DroppedFile } from "../../native/bridge";
+import { isMainWindow } from "../../native/documents";
 import { focusComposer, isReady, sendMessage } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
 import { scroller } from "./scrolling";
@@ -26,14 +27,17 @@ function deleteCopy({ path, file }: SavedFile) {
   deleting.catch((error) => toast(`The copy of ${file.name} was not deleted. ${troubleOf(error)}`));
 }
 
-async function addFiles(botId: string, chosen: readonly File[], resets: number) {
+async function addFiles(botId: string, chosen: readonly ChosenFile[], resets: number) {
   const isReset = () => pending.get().resets !== resets;
   const problems: string[] = [];
   for (const file of chosen) {
+    if (pendingFor(botId).length >= MAX_FILES) {
+      problems.push(`${file.name} was left out. A message can have up to ${MAX_FILES} files.`);
+      continue;
+    }
     const checked = await checkFile(file);
     if (isReset()) return;
     if (!checked.ok) problems.push(checked.problem);
-    else if (pendingFor(botId).length >= MAX_FILES) problems.push(`${file.name} was left out. A message can have up to ${MAX_FILES} files.`);
     else {
       try {
         const saved = { path: await save(checked.file), file: checked.file };
@@ -49,7 +53,8 @@ async function addFiles(botId: string, chosen: readonly File[], resets: number) 
   if (problems.length) toast(problems.join(" "));
 }
 
-export async function attachFiles(botId: string, chosen: readonly File[]) {
+export async function attachFiles(botId: string, chosen: readonly ChosenFile[]) {
+  if (!isMainWindow) return toast("Quick Chat can't take files yet. Attach them in the main Orbit window.");
   const { resets } = pending.get();
   const work = (adding.get(botId) ?? Promise.resolve()).then(() => addFiles(botId, chosen, resets));
   adding.set(botId, work);
@@ -92,10 +97,21 @@ export function onPasteFiles(botId: string, event: ClipboardEvent) {
   const { types } = event.clipboardData;
   const files = [...event.clipboardData.files];
   const isPictureOfText = types.includes("text/plain") && types.includes("text/html") && files.every(({ name }) => name === "image.png");
+  // WebKitGTK names the type of a copied file, but hides its address.
+  if (isNative && types.includes("text/uri-list") && !event.clipboardData.getData("text/uri-list")) toast("Orbit can't read copied files here. Drop them on the chat instead.");
   if (!files.length || isPictureOfText) return;
   event.preventDefault();
   void attachFiles(botId, files);
 }
+
+const fromShell = ({ name, size, data }: DroppedFile): ChosenFile => ({
+  name,
+  size,
+  slice(start, end) {
+    if (data === null) throw new Error(`${name} was not read`);
+    return new Blob([Uint8Array.from(data.slice(start, end), (byte) => byte.charCodeAt(0) - 256)]);
+  },
+});
 
 /** Listens on the window, because a browser leaves the page for a file that is dropped where nothing takes it. */
 export function useFileDrop(botId: string) {
@@ -103,10 +119,12 @@ export function useFileDrop(botId: string) {
     const listening = new AbortController();
     const chat = () => document.getElementById("chat");
     const mark = (isOver: boolean) => chat()?.toggleAttribute("data-dropping", isOver);
+    const isInChat = (place: EventTarget | null) => place instanceof Node && chat()?.contains(place) === true;
+    const add = (files: readonly ChosenFile[]) => void attachFiles(botId, files).then(focusComposer);
     const take = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return null;
       event.preventDefault();
-      return { transfer: event.dataTransfer, isOver: event.target instanceof Node && chat()?.contains(event.target) === true };
+      return { transfer: event.dataTransfer, isOver: isInChat(event.target) };
     };
     const on = (name: "dragover" | "dragleave" | "drop", listener: (event: DragEvent) => void) => window.addEventListener(name, listener, { signal: listening.signal });
     on("dragover", (event) => {
@@ -121,11 +139,17 @@ export function useFileDrop(botId: string) {
     on("drop", (event) => {
       mark(false);
       const drag = take(event);
-      if (drag?.isOver) void attachFiles(botId, [...drag.transfer.files]).then(focusComposer);
+      if (drag?.isOver) add([...drag.transfer.files]);
+    });
+    const isAtChat = ({ x, y }: { readonly x: number; readonly y: number }) => isInChat(document.elementFromPoint(x, y));
+    const stop = isNative && listenForFiles((at) => mark(at !== null && isAtChat(at)), (drop) => {
+      mark(false);
+      if (drop.files.length && isAtChat(drop)) add(drop.files.map(fromShell));
     });
     return () => {
       mark(false);
       listening.abort();
+      if (stop) stop();
     };
   }, [botId]);
 }

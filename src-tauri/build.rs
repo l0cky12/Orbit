@@ -48,6 +48,7 @@ const COMMANDS: &[&str] = &[
     "remove_document",
     "reset_conversations",
     "run_routine",
+    "save_attachment",
     "save_document",
     "save_library_file",
     "save_provider_key",

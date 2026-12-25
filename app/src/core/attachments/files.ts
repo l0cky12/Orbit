@@ -21,6 +21,13 @@ export interface CheckedFile {
   readonly data: string;
 }
 
+/** A file from the page or from the shell, not checked yet. */
+export interface ChosenFile {
+  readonly name: string;
+  readonly size: number;
+  slice(start: number, end?: number): Blob;
+}
+
 export interface SentFile {
   readonly path: string;
   readonly name: string;
@@ -64,7 +71,7 @@ function toBase64(bytes: Uint8Array) {
 
 const refused = (problem: string): Checked => ({ ok: false, problem });
 
-export async function checkFile(file: File): Promise<Checked> {
+export async function checkFile(file: ChosenFile): Promise<Checked> {
   const unsupported = () => refused(`${file.name} can't be attached. Use an image (PNG, JPEG, GIF or WebP), a PDF or a text file.`);
   try {
     if (file.size === 0) return refused(`${file.name} is empty.`);
@@ -73,7 +80,7 @@ export async function checkFile(file: File): Promise<Checked> {
     if (!type) return unsupported();
     const { noun, limit, ending, extension } = KINDS[type];
     if (file.size > limit) return refused(`${file.name} is too large (${sizeText(file.size)}). ${noun} can be up to ${limit / 1e6} MB.`);
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = new Uint8Array(await file.slice(0).arrayBuffer());
     if (type === "text/plain" && !isText(bytes, false)) return unsupported();
     const name = file.name.replace(/[\p{C}\p{Zl}\p{Zp}/\\]/gu, "_");
     return { ok: true, file: { name: ending.test(name) ? name : name + extension, type, size: bytes.length, data: toBase64(bytes) } };

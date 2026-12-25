@@ -29,7 +29,7 @@ use std::{
     time::Duration,
 };
 
-use tauri::{App, AppHandle, Emitter, Manager, RunEvent, Window, WindowEvent, async_runtime};
+use tauri::{App, AppHandle, DragDropEvent, Emitter, Manager, RunEvent, Window, WindowEvent, async_runtime};
 use tokio::{
     signal::unix::{SignalKind, signal},
     sync::{mpsc, watch},
@@ -38,6 +38,7 @@ use tokio::{
 
 use crate::{
     agentd::{Client, Launch, Link},
+    attachments::FileDrop,
     autostart::Autostart,
     desktop::{Action, Desktop},
     hyprland::Hyprland,
@@ -264,6 +265,12 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
         (QUICK_CHAT, WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
             let _ = window.hide();
+        }
+        (MAIN | QUICK_CHAT, WindowEvent::DragDrop(DragDropEvent::Drop { paths, position })) => {
+            let (window, paths, position) = (window.clone(), paths.clone(), *position);
+            async_runtime::spawn_blocking(move || {
+                let _ = window.emit_to(window.label(), "files-dropped", FileDrop::read(position, &paths));
+            });
         }
         (label, WindowEvent::Destroyed) => {
             if label == POINT_AND_CHAT {

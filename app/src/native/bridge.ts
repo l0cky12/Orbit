@@ -1,5 +1,6 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { Memory, NewMemory } from "../core/memories/types";
@@ -15,6 +16,19 @@ export const isNative = isTauri() && !isDemo;
 
 export const QUICK_LAYOUTS = ["palette", "panel", "card", "strip"] as const;
 export type QuickLayout = (typeof QUICK_LAYOUTS)[number];
+
+/** Where the pointer is, in CSS pixels. */
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface DroppedFile {
+  readonly name: string;
+  readonly size: number;
+  /** One character for each byte, 256 above it, or null when the shell did not read the file. Above 10 MB, only the first bytes. */
+  readonly data: string | null;
+}
 
 export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
@@ -135,6 +149,24 @@ function channelTo<T>(run: (message: T) => void) {
   const channel = new Channel<T>();
   channel.onmessage = run;
   return channel;
+}
+
+/** Files over this window. `over` gets null when they leave, and stays null for a dragged text or link. */
+export function listenForFiles(over: (at: Point | null) => void, drop: (drop: Point & { readonly files: readonly DroppedFile[] }) => void) {
+  const target = getCurrentWindow().label;
+  let hasFiles = false;
+  const move = (event: string) =>
+    listen<{ position: Point; paths?: string[] }>(event, ({ payload: { position, paths } }) => {
+      if (paths) hasFiles = paths.some((path) => path.startsWith("/"));
+      over(hasFiles ? position : null);
+    }, { target });
+  const listening = Promise.all([
+    move("tauri://drag-enter"),
+    move("tauri://drag-over"),
+    listen("tauri://drag-leave", () => over(null), { target }),
+    listen<Parameters<typeof drop>[0]>("files-dropped", ({ payload }) => drop(payload), { target }),
+  ]);
+  return () => void listening.then((stops) => stops.forEach((stop) => stop()));
 }
 
 export const shell = {
