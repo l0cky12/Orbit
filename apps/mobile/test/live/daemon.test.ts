@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { createRelay } from '../../relay/orbit-relay.mjs';
 import { DaemonClient } from '../../src/api/client';
+import { draftOf, findSkills, readInstructions, saveDraft } from '../../src/lib/skills';
 import { memoryVault, randomBytes } from '../helpers';
 import { createChat, type Chat } from '../../src/state/chat';
 import { createUnsent } from '../../src/state/connection';
@@ -97,6 +98,25 @@ test('memories list and delete, and adding one works or says that the daemon is 
   expect(['added', 'unsupported']).toContain(added);
   for (const { id } of await client.memories()) await client.removeMemory(id);
   expect(await client.memories()).toEqual([]);
+});
+
+test('a skill is created, read, changed and deleted, and the daemon explains a bad one', async () => {
+  const draft = { name: 'Weekly report', description: 'For Friday', instructions: '# Steps\n\nList what shipped.', folder: null };
+  const made = await saveDraft(client, draft, null);
+  expect(made).toMatchObject({ slug: 'weekly-report', name: 'Weekly report', files: [] });
+  await expect(saveDraft(client, draft, null)).rejects.toMatchObject({ problem: 'rejected', message: 'there is already a skill named weekly-report' });
+  await expect(saveDraft(client, { ...draft, folder: 'Not A Folder' }, null)).rejects.toMatchObject({ problem: 'rejected', message: expect.stringContaining('lowercase letters and digits') });
+  await expect(saveDraft(client, { ...draft, instructions: 'x'.repeat(30_000) }, made)).rejects.toMatchObject({ problem: 'rejected', message: expect.stringContaining('too large') });
+
+  await saveDraft(client, { ...draftOf(made), description: 'For Monday' }, made);
+  const { skills, broken } = await client.skills();
+  expect(skills).toEqual([{ slug: 'weekly-report', name: 'Weekly report', description: 'For Monday' }]);
+  expect(broken).toEqual([]);
+  expect(findSkills(skills, 'shipped', await readInstructions(client.skill, skills))).toEqual(skills);
+
+  await client.removeSkill('weekly-report');
+  expect(await client.skills()).toEqual({ skills: [], broken: [] });
+  await expect(client.skill('weekly-report')).rejects.toMatchObject({ problem: 'rejected', message: 'there is no such skill' });
 });
 
 test('a wrong token is caught before it is sent', async () => {

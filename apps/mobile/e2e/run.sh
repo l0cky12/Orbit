@@ -30,7 +30,13 @@ for _ in $(seq 50); do
 	sleep 0.2
 done
 token=$(cat "$AGENTD_HOME/token")
-curl -fsS -H "authorization: Bearer $token" "http://$address/v1/routines" -d '{"title":"Plan the day","prompt":"call write_file {\"path\":\"plan.md\",\"content\":\"buy tea\"}","schedule":{"kind":"interval","everySeconds":86400}}' > /dev/null
+add() {
+	curl -fsS -H "authorization: Bearer $token" "http://$address/v1/$1" -d "$2" > /dev/null
+}
+add routines '{"title":"Plan the day","prompt":"call write_file {\"path\":\"plan.md\",\"content\":\"buy tea\"}","schedule":{"kind":"interval","everySeconds":86400}}'
+add skills '{"slug":"weekly-report","name":"Weekly report","description":"Use this to write the update that goes out at the end of the week.","instructions":"# Weekly report\n\nKeep it to **one page**. Send it on Friday before lunch.\n\n## Steps\n\n1. Read the notes in `reports/`.\n2. List what shipped.\n3. Say what is late, and why.\n\n```sh\ngit log --since=1.week --oneline\n```"}'
+add skills '{"slug":"meeting-notes","name":"Meeting notes","description":"Use this to turn a transcript into decisions and tasks.","instructions":"Write the decisions first, then the tasks with an owner."}'
+add skills '{"slug":"release-check","name":"Release check","description":"Use this before you publish a version.","instructions":"Run the tests and read the changelog."}'
 
 maestro test --test-output-dir ../e2e-output -e "ADDRESS=$address" -e "TOKEN=$token" smoke.yaml
 

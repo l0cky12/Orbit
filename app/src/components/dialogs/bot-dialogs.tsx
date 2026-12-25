@@ -5,6 +5,7 @@ import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
 import { core, useWorld } from "../../ui/session";
 import { Icon } from "../Icon";
+import { RoutineForm } from "../routines/RoutineForm";
 import { Switch } from "../Switch";
 import { ask, Field, FormButtons, textIn } from "./form";
 import { DraftFace, LookPicker, useDraftLook, type Face } from "./look-picker";
@@ -133,24 +134,9 @@ export const askNewSection = (botId: string) =>
     },
   });
 
-export function askRoutine(botId: string, routine?: Routine, onSaved?: (routineId: string) => void) {
-  const usual = routine?.when || "Weekdays at 9:00 AM";
-  ask({
-    ...(routine
-      ? { title: "Edit routine", confirm: "Save" }
-      : { title: "New routine", text: build.routines.note, confirm: "Create" }),
-    fields: (
-      <>
-        <Field label="What should happen" name="title" defaultValue={routine?.title} maxLength={60} required />
-        <Field label="When" name="when" defaultValue={usual} required />
-      </>
-    ),
-    onSubmit: (form) => {
-      const title = textIn(form, "title").trim() || routine?.title;
-      const when = textIn(form, "when").trim() || usual;
-      if (!title) return;
-      const id = core.saveRoutine({ botId, routine: { on: true, ...routine, title, when } });
-      onSaved?.(id);
-    },
+export const askRoutine = (botId: string, routine?: Routine, onSaved?: (routineId: string) => void) =>
+  openDialog({
+    className: "dialog-small dialog-routine",
+    title: routine ? "Edit routine" : "New routine",
+    body: <RoutineForm botId={botId} routine={routine} onSaved={onSaved} />,
   });
-}

@@ -10,6 +10,7 @@ use std::{
 use orbit_desktop::{
     agentd::{ApiError, Client, Decision, Launch, Link, supervise},
     follow::{Update, follow, follow_run},
+    library::downloads_folder,
     routines::{Listing, Outcome, Run},
     skills::SkillText,
     store::Sessions,
@@ -434,6 +435,71 @@ async fn a_skill_is_created_changed_and_deleted_on_disk() {
     client.delete_skill("weekly-report").await.unwrap();
     assert!(!file.exists());
     shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_file_is_listed_previewed_saved_and_deleted() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    let client = &shell.client;
+    let workspace = home.path().join("agentd/workspace");
+    let downloads = home.path().join("Downloads");
+    fs::create_dir(workspace.join("reports")).unwrap();
+    fs::write(workspace.join("reports/q&a 1.md"), "# Answers").unwrap();
+    let path = "reports/q&a 1.md";
+
+    let listed = serde_json::to_value(client.library_files().await.unwrap()).unwrap();
+    assert_eq!((&listed["files"][0]["path"], &listed["files"][0]["size"], &listed["truncated"]), (&json!(path), &json!(9), &json!(false)));
+    let shown = serde_json::to_value(client.preview_library_file(path).await.unwrap()).unwrap();
+    assert_eq!(shown, json!({ "file": listed["files"][0], "preview": { "kind": "text", "text": "# Answers", "truncated": false } }));
+
+    let first = client.save_library_file(path, &downloads).await.unwrap();
+    fs::write(&first, "mine now").unwrap();
+    let second = client.save_library_file(path, &downloads).await.unwrap();
+    assert_eq!((&first, &second), (&downloads.join("q&a 1.md"), &downloads.join("q&a 1 (1).md")));
+    assert_eq!((fs::read_to_string(first).unwrap(), fs::read_to_string(&second).unwrap()), ("mine now".into(), "# Answers".into()));
+    assert_eq!(fs::metadata(second).unwrap().permissions().mode() & 0o600, 0o600);
+
+    let outside = client.save_library_file("../token", &downloads).await.unwrap_err();
+    assert!(matches!(outside, ApiError::Refused(_)), "{outside:?}");
+    let missing = client.preview_library_file("reports/gone.md").await.unwrap_err();
+    assert!(matches!(missing, ApiError::Missing(_)), "{missing:?}");
+    assert_eq!(fs::read_dir(&downloads).unwrap().count(), 2);
+
+    client.delete_library_file(path).await.unwrap();
+    client.delete_library_file(path).await.unwrap();
+    assert!(!workspace.join(path).exists());
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_is_cut_short_during_a_save_leaves_nothing_behind() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    let downloads = home.path().join("Downloads");
+    let large = fs::File::create(home.path().join("agentd/workspace/large.log")).unwrap();
+    large.set_len(500_000_000).unwrap();
+    let cut_short = async {
+        while fs::read_dir(&downloads).map_or(0, Iterator::count) == 0 {
+            sleep(Duration::from_millis(1)).await;
+        }
+        large.set_len(10).unwrap();
+    };
+    let (saved, ()) =
+        timeout(SOON, async { tokio::join!(shell.client.save_library_file("large.log", &downloads), cut_short) }).await.unwrap();
+    assert!(saved.is_err(), "{saved:?}");
+    assert_eq!(fs::read_dir(&downloads).unwrap().count(), 0);
+    shell.quit().await;
+}
+
+#[test]
+fn saved_files_go_to_the_folder_the_desktop_names_and_else_to_downloads_in_the_home_folder() {
+    let (named, home) = (PathBuf::from("/data/Saved"), PathBuf::from("/home/sam"));
+    assert_eq!(downloads_folder(Some(named.clone()), Some(home.clone())).unwrap(), named);
+    assert_eq!(downloads_folder(None, Some(home)).unwrap(), Path::new("/home/sam/Downloads"));
+    assert!(matches!(downloads_folder(None, None), Err(ApiError::Storage(_))));
 }
 
 #[tokio::test(flavor = "multi_thread")]

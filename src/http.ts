@@ -2,6 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
 import type { LoginRefusal } from './cli-login.js';
@@ -9,6 +10,7 @@ import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
+import { LibraryError, type FileContent, type Library } from './library.js';
 import { errorMessage, type Logger } from './logger.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import { MemoryRefused, type MemoryStore } from './memory.js';
@@ -48,6 +50,7 @@ const UpdateRoutine = CreateRoutine.partial().extend({ paused: z.boolean().optio
 const Cursor = z.coerce.number().int().nonnegative().default(0);
 const AddMemory = z.strictObject({ text: FactText, category: Category.optional(), subject: Subject.optional() });
 const FindMemories = z.object({ query: z.string().max(500).optional(), category: Category.optional(), subject: Subject.optional() });
+const FilePath = z.object({ path: z.string().min(1).max(4_096) });
 const MemoryId = z.coerce.number().int().positive();
 
 class HttpError extends Error {
@@ -66,15 +69,17 @@ export type ApiDeps = {
   routines: Routines;
   memory: MemoryStore;
   skills: SkillStore;
+  library: Library;
   connectors: Connectors;
   token: string;
   logger: Logger;
 };
-type Reply = { status: number; body: unknown };
+type Reply = { status: number; body: unknown } | { content: FileContent };
 type Request = { params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
 type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
 const ok = (body: unknown, status = 200): Reply => ({ status, body });
+const filePath = (request: Request) => FilePath.parse(Object.fromEntries(request.url.searchParams)).path;
 const param = (request: Request, name: string) => request.params[name] ?? '';
 
 async function readBody(incoming: IncomingMessage, maxBytes: number): Promise<unknown> {
@@ -114,7 +119,7 @@ const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, skills, connectors }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, skills, library, connectors }: ApiDeps): Route[] {
   const { logins } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -312,6 +317,17 @@ function routes({ engine, providers, log, cron, routines, memory, skills, connec
     ['GET', '/v1/skills/:slug', async (request) => ok((await skills.load(param(request, 'slug'))).skill)],
     ['PUT', '/v1/skills/:slug', async (request) => ok(await skills.save(param(request, 'slug'), await request.body(SkillText)))],
     ['DELETE', '/v1/skills/:slug', async (request) => removed(await skills.remove(param(request, 'slug')), 'skill')],
+    ['GET', '/v1/library', async () => ok(await library.list())],
+    ['GET', '/v1/library/preview', async (request) => ok(await library.preview(filePath(request)))],
+    ['GET', '/v1/library/content', async (request) => ({ content: await library.content(filePath(request)) })],
+    [
+      'DELETE',
+      '/v1/library',
+      async (request) => {
+        await library.remove(filePath(request));
+        return ok({ removed: true });
+      },
+    ],
   ];
 }
 
@@ -371,12 +387,15 @@ function identityProof(incoming: IncomingMessage, token: string): string | null 
 
 const SKILL_STATUS: Record<SkillError['kind'], number> = { invalid: 400, missing: 404, exists: 409 };
 
+const LIBRARY_STATUS: Record<LibraryError['kind'], number> = { refused: 400, missing: 404 };
+
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
   if (error instanceof InvalidSchedule || error instanceof MemoryRefused) return new HttpError(400, error.message);
   if (error instanceof SkillError) return new HttpError(SKILL_STATUS[error.kind], error.message);
+  if (error instanceof LibraryError) return new HttpError(LIBRARY_STATUS[error.kind], error.message);
   if (error instanceof URIError) return new HttpError(400, 'the path is not valid');
   return null;
 }
@@ -422,7 +441,7 @@ export function createApi(deps: ApiDeps): Server {
       response.on('close', () => gone.abort());
       const body: Request['body'] = async (schema, maxBytes = MAX_BODY_BYTES) => schema.parse(await readBody(incoming, maxBytes));
       const reply = await run({ params, url, signal: gone.signal, body });
-      return send(response, reply);
+      return 'content' in reply ? sendFile(response, reply.content) : send(response, reply);
     }
     throw new HttpError(404, 'there is no such endpoint');
   }
@@ -439,7 +458,23 @@ export function createApi(deps: ApiDeps): Server {
   return server;
 }
 
-function send(response: ServerResponse, { status, body }: Reply): void {
+async function sendFile(response: ServerResponse, { size, stream }: FileContent): Promise<void> {
+  response.writeHead(200, { 'content-length': size, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+  await pipeline(
+    stream,
+    async function* (chunks: AsyncIterable<Buffer>) {
+      let missing = size;
+      for await (const chunk of chunks) {
+        missing -= chunk.length;
+        yield chunk;
+      }
+      if (missing) throw new Error('the file was cut short while it was sent');
+    },
+    response,
+  );
+}
+
+function send(response: ServerResponse, { status, body }: { status: number; body: unknown }): void {
   response.writeHead(status, { 'content-type': 'application/json' });
   response.end(JSON.stringify(body));
 }
