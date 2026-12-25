@@ -27,7 +27,6 @@ use crate::{
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
     search::Found,
-    search_path,
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
     speech::SpeechProvider,
@@ -598,7 +597,7 @@ async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String
 
 #[tauri::command]
 async fn detect_hardware() -> Answer<Hardware> {
-    Ok(hardware::detect(Path::new("/"), &search_path()).await)
+    Ok(hardware::detect(Path::new("/")))
 }
 
 #[tauri::command]

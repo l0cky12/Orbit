@@ -150,7 +150,7 @@ impl Downloads {
     }
 
     fn known(&self, id: &str) -> Answer<&Model> {
-        self.catalog.models.get(id).ok_or_else(|| format!("Orbit has no speech model named {id:?}"))
+        self.catalog.models.get(id).ok_or_else(|| "Choose a speech model in Voice settings first.".into())
     }
 
     fn is_complete(&self, model: &Model) -> bool {
