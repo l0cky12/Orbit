@@ -16,6 +16,7 @@ pub mod skills;
 mod sse;
 pub mod store;
 mod tray;
+pub mod updater;
 mod windows;
 
 use std::{

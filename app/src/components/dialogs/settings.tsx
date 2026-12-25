@@ -18,6 +18,7 @@ import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, ToggleRow, type Choice } from "./setting-rows";
 import { openShare } from "./share";
 import { Skills } from "./skills";
+import { Updates } from "./updates";
 
 export type SettingsPage = "general" | "providers" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "permissions" | "vault";
 
@@ -55,7 +56,7 @@ const LaterSections = () => (
     </Section>
     <Section title="Updates">
       <ToggleRow label="Update automatically" name="autoUpdate" note={LATER} />
-      <Fact label="Version" value="Milestone 2 build" />
+      <Fact label="Updates" value="Desktop app only" note="Updates apply only to the desktop app. This page shows the version it was loaded with." />
     </Section>
   </>
 );
@@ -90,7 +91,14 @@ function General() {
           </button>
         </Row>
       </Section>
-      {build.desktopSettings ? <DesktopSections /> : <LaterSections />}
+      {build.desktopSettings ? (
+        <>
+          <DesktopSections />
+          <Updates />
+        </>
+      ) : (
+        <LaterSections />
+      )}
     </>
   );
 }
