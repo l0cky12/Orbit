@@ -4,9 +4,10 @@ import { StyleSheet, View } from 'react-native';
 import { isUnsupported, problemText } from '../../api/client';
 import type { Routine } from '../../api/schema';
 import { relativeTime, scheduleText } from '../../lib/when';
+import { RoutineEditor } from '../../routines/RoutineEditor';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
-import { Button } from '../../ui/Button';
+import { Button, IconButton } from '../../ui/Button';
 import { Card } from '../../ui/Glass';
 import { haptics } from '../../ui/haptics';
 import { Label } from '../../ui/Label';
@@ -56,17 +57,24 @@ function RoutineCard({ routine }: { routine: Routine }) {
 }
 
 export default function Routines() {
+  const router = useRouter();
   const client = useClient();
   const resource = useResource(client.routines);
   const { data, error, reload } = resource;
   const isTooOld = isUnsupported(error);
+  const [isAdding, setAdding] = useState(false);
+  const openNew = ({ id }: Routine) => {
+    setAdding(false);
+    router.push({ pathname: '/routine/[id]', params: { id } });
+  };
 
   return (
-    <Screen title="Routines" resource={resource}>
+    <Screen title="Routines" resource={resource} action={data && !isTooOld && <IconButton icon="plus" label="New routine" onPress={() => setAdding(true)} />}>
       {isTooOld && <Notice icon="arrow.down.circle" title="Update Orbit to use routines" text="The version on your computer does not have routines yet. Chats still work." />}
       {error && !isTooOld ? <Trouble error={error} onRetry={() => void reload()} /> : null}
-      {data?.length === 0 && <Notice icon="clock" title="No routines yet" text="Make a routine in Orbit on your computer. Then you can start it and follow it from here." />}
+      {data?.length === 0 && <Notice icon="clock" title="No routines yet" text="A routine is a task that Orbit does on a schedule. Tap + to make one." />}
       {data?.map((routine) => <RoutineCard key={routine.id} routine={routine} />)}
+      {isAdding && <RoutineEditor routine={null} onClose={() => setAdding(false)} onSaved={openNew} />}
     </Screen>
   );
 }

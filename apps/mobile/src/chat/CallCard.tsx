@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import type { CallKind } from '../lib/calls';
 import { durationText } from '../lib/when';
-import type { Call, CallState } from '../state/transcript';
+import type { Call } from '../state/transcript';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Glass';
 import { haptics } from '../ui/haptics';
@@ -11,20 +11,9 @@ import { Label } from '../ui/Label';
 import { CodeBox } from '../ui/Markdown';
 import { Chip } from '../ui/Row';
 import { radius, space, TOUCH, useTheme } from '../ui/theme';
+import { STATES } from './activity';
 
 const ICONS: Readonly<Record<CallKind, IconName>> = { read: 'doc.text', list: 'folder', write: 'square.and.pencil', command: 'terminal', memory: 'star', other: 'puzzlepiece.extension' };
-
-const STATES = {
-  queued: ['Waiting', 'quiet'],
-  needs_approval: ['Needs you', 'warn'],
-  running: ['Running', 'accent'],
-  ok: ['Done', 'good'],
-  error: ['Failed', 'danger'],
-  denied: ['Denied', 'quiet'],
-  interrupted: ['Interrupted', 'warn'],
-  cancelled: ['Stopped', 'quiet'],
-  blocked: ['Blocked', 'danger'],
-} as const satisfies Record<CallState, readonly [string, string]>;
 
 export type Decide = (callId: string, decision: 'approve' | 'deny') => void;
 

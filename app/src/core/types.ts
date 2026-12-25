@@ -293,7 +293,6 @@ export interface Core {
   deleteRoutine(routine: { botId: string; routineId: string }): void;
   /** Starts a run now. Does nothing while the routine's last run is still active. */
   runRoutine(routine: { botId: string; routineId: string }): void;
-  wakeComputer(botId: string): void;
   setApp(change: { name: string; on: boolean }): void;
   removeLibraryItem(change: { botId: string; name: string }): void;
 }
