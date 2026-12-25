@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -13,6 +16,7 @@ use crate::{
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
+    hardware::{self, Hardware},
     hyprland::Report,
     library::{FilePreview, LibraryFiles, downloads_folder},
     memories::{Memory, NewMemory},
@@ -20,6 +24,7 @@ use crate::{
     point_and_chat::{self, Question, Region},
     providers::{ApiProvider, Cli, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
+    search_path,
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
     voice::{self, Engine},
@@ -52,6 +57,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_routine,
         delete_skill,
         desktop_status,
+        detect_hardware,
         dismiss_point_and_chat,
         finish_connector_login,
         finish_dictation,
@@ -473,6 +479,11 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
     let shortcut = shell.shortcut.borrow().clone();
     let tray_shown = *shell.tray.borrow();
     Ok(Status { agentd, shortcut, tray_shown, notifications, hyprland })
+}
+
+#[tauri::command]
+async fn detect_hardware() -> Answer<Hardware> {
+    Ok(hardware::detect(Path::new("/"), &search_path()).await)
 }
 
 #[tauri::command]

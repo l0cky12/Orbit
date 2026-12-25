@@ -8,18 +8,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-use orbit_desktop::voice::{Check, Engine, Model, Size, Voice};
-use serde_json::json;
+use orbit_desktop::voice::{Check, Engine, Model, Voice, programs::Kind};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
+    net::{TcpListener, TcpSocket},
     runtime,
     sync::oneshot,
     time::{sleep, timeout},
 };
 
-/// Gives a second of a loud sound, then waits like a recorder with an open microphone.
 const MICROPHONE: &str = "yes loud | head -c 32000; exec sleep 30";
 const MUTED: &str = "head -c 32000 /dev/zero; exec sleep 30";
 const HEARS: &str = "echo '
@@ -34,7 +33,9 @@ struct Computer {
 
 impl Computer {
     fn new() -> Self {
-        Self { home: tempfile::tempdir().unwrap() }
+        let computer = Self { home: tempfile::tempdir().unwrap() };
+        fs::create_dir(computer.at("models")).unwrap();
+        computer
     }
 
     fn ready(transcriber: &str) -> Self {
@@ -56,12 +57,22 @@ impl Computer {
     }
 
     fn model(&self, name: &str) -> String {
-        fs::write(self.at(name), b"lmgg and the weights").unwrap();
-        text(&self.at(name))
+        let file = self.at("models").join(name);
+        fs::write(&file, b"lmgg and the weights").unwrap();
+        text(&file)
+    }
+
+    fn sherpa_model(&self, folder: &str, files: &[&str]) -> PathBuf {
+        let folder = self.at("models").join(folder);
+        fs::create_dir(&folder).unwrap();
+        for file in files {
+            fs::write(folder.join(file), "").unwrap();
+        }
+        folder
     }
 
     fn voice(&self) -> Voice {
-        Voice::new(self.home.path().to_owned(), vec![self.home.path().to_owned()])
+        Voice::new(self.at("models"), vec![self.home.path().to_owned()])
     }
 
     async fn dictate(&self, engine: Engine) -> Result<String, String> {
@@ -89,11 +100,15 @@ fn text(path: &Path) -> String {
 }
 
 fn base() -> Engine {
-    whisper("", Model::Size(Size::Base))
+    whisper("", Model::Name("ggml-base.bin".into()))
 }
 
 fn whisper(program: &str, model: Model) -> Engine {
     Engine::Whisper { program: program.into(), model }
+}
+
+fn sherpa(kind: Kind, folder: &str) -> Engine {
+    Engine::Sherpa { program: String::new(), kind, folder: folder.into(), language: "de".into() }
 }
 
 fn server(address: &str) -> Engine {
@@ -117,17 +132,18 @@ async fn an_empty_computer_says_what_to_install() {
     assert_has(&missing(status.runtime), "Install whisper.cpp");
     assert_has(&missing(status.model.unwrap()), "ggml-base.bin");
     assert_has(&missing(status.microphone), "Install parec, pw-record or arecord");
-    assert_eq!(status.installed, []);
+    assert_eq!(status.installed, [""; 0]);
 }
 
 #[tokio::test]
 async fn a_ready_computer_says_what_it_uses() {
     let computer = Computer::ready(HEARS);
+    computer.model("ggml-tiny.bin.part");
     let status = computer.voice().status(&base()).await;
     assert_eq!(status.runtime, Check::Ready(text(&computer.at("whisper-cli"))));
-    assert_eq!(status.model, Some(Check::Ready(text(&computer.at("ggml-base.bin")))));
+    assert_eq!(status.model, Some(Check::Ready(text(&computer.at("models/ggml-base.bin")))));
     assert_eq!(status.microphone, Check::Ready("Found parec. The test below checks the microphone itself.".into()));
-    assert_eq!(status.installed, [Size::Base]);
+    assert_eq!(status.installed, ["ggml-base.bin"]);
 }
 
 #[tokio::test]
@@ -158,24 +174,113 @@ async fn custom_paths_must_be_full_and_of_the_right_kind() {
 
 #[tokio::test]
 async fn the_page_and_the_shell_use_the_same_words() {
-    let engine = |json| serde_json::from_value::<Engine>(json).unwrap();
-    assert!(matches!(
-        engine(json!({ "runtime": "whisper", "program": "/w", "model": { "file": "/m.bin" } })),
-        Engine::Whisper { program, model: Model::File(file) } if program == "/w" && file == "/m.bin"
-    ));
-    assert!(matches!(
-        engine(json!({ "runtime": "server", "address": "http://localhost/", "model": "" })),
-        Engine::Server { address, model } if address == "http://localhost/" && model.is_empty()
-    ));
+    let shared: Value = serde_json::from_str(include_str!("../../app/test/voice-shell.json")).unwrap();
+    for (model, engine) in shared["engines"].as_object().unwrap() {
+        serde_json::from_value::<Engine>(engine.clone()).unwrap_or_else(|error| panic!("{model}: {error}"));
+    }
 
     let computer = Computer::new();
     computer.model("ggml-base.bin");
-    let status = computer.voice().status(&engine(json!({ "runtime": "whisper", "program": "", "model": { "size": "base" } }))).await;
+    let status = computer.voice().status(&serde_json::from_value(shared["engines"]["base"].clone()).unwrap()).await;
     let status = serde_json::to_value(status).unwrap();
     assert_eq!(status["runtime"]["state"], "missing");
-    assert_eq!(status["model"], json!({ "state": "ready", "detail": computer.at("ggml-base.bin") }));
+    assert_eq!(status["model"], json!({ "state": "ready", "detail": computer.at("models/ggml-base.bin") }));
     assert_eq!(status["microphone"]["state"], "missing");
-    assert_eq!((&status["folder"], &status["installed"]), (&json!(computer.home.path()), &json!(["base"])));
+    assert_eq!((&status["folder"], &status["installed"]), (&json!(computer.at("models")), &json!(["ggml-base.bin"])));
+}
+
+#[tokio::test]
+async fn each_family_gets_its_own_files() {
+    let families: [(Kind, &[&str], &str); 6] = [
+        (
+            Kind::Moonshine,
+            &["encoder_model.ort", "decoder_model_merged.ort", "tokens.txt"],
+            "--moonshine-encoder=F/encoder_model.ort --moonshine-merged-decoder=F/decoder_model_merged.ort --tokens=F/tokens.txt",
+        ),
+        (
+            Kind::Transducer,
+            &["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"],
+            "--model-type=nemo_transducer --encoder=F/encoder.int8.onnx --decoder=F/decoder.int8.onnx --joiner=F/joiner.int8.onnx --tokens=F/tokens.txt",
+        ),
+        (
+            Kind::Canary,
+            &["encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt"],
+            "--canary-src-lang=de --canary-tgt-lang=de --canary-encoder=F/encoder.int8.onnx --canary-decoder=F/decoder.int8.onnx --tokens=F/tokens.txt",
+        ),
+        (
+            Kind::SenseVoice,
+            &["model.int8.onnx", "tokens.txt"],
+            "--sense-voice-use-itn=true --sense-voice-model=F/model.int8.onnx --tokens=F/tokens.txt",
+        ),
+        (Kind::NemoCtc, &["model.int8.onnx", "tokens.txt"], "--nemo-ctc-model=F/model.int8.onnx --tokens=F/tokens.txt"),
+        (
+            Kind::Whisper,
+            &["small.en-encoder.int8.onnx", "small.en-decoder.int8.onnx", "small.en-tokens.txt"],
+            "--whisper-encoder=F/small.en-encoder.int8.onnx --whisper-decoder=F/small.en-decoder.int8.onnx --tokens=F/small.en-tokens.txt",
+        ),
+    ];
+    for (kind, files, arguments) in families {
+        let computer = Computer::new();
+        let folder = text(&computer.sherpa_model("m", files));
+        computer.program("parec", MICROPHONE);
+        let answer = r#"echo '{"lang": "", "text": " Guten Tag."}'; echo 'num threads: 4' >&2"#;
+        computer.program("sherpa-onnx-offline", &format!("echo \"$@\" > {}; {answer}", text(&computer.at("arguments"))));
+
+        assert_eq!(computer.dictate(sherpa(kind, "m")).await.unwrap(), "Guten Tag.");
+        let seen = fs::read_to_string(computer.at("arguments")).unwrap();
+        assert_has(&seen, &format!(" {} /proc/", arguments.replace("=F/", &format!("={folder}/"))));
+    }
+}
+
+#[tokio::test]
+async fn sherpa_reads_a_long_recording_in_pieces_and_keeps_their_order() {
+    let computer = Computer::new();
+    computer.sherpa_model("m", &["model.int8.onnx", "tokens.txt"]);
+    computer.program("parec", "yes loud | head -c 1280000; exec sleep 30");
+    let script = r#"for clip; do case $clip in /proc/*) n=$((n + 1)); echo "{\"text\": \"$n $(head -c 49 $clip | tail -c 5) $(wc -c < $clip).\"}";; esac; done"#;
+    computer.program("sherpa-onnx-offline", script);
+    let voice = computer.voice();
+    voice.start(1, sherpa(Kind::NemoCtc, "m")).await.unwrap();
+    sleep(Duration::from_millis(500)).await;
+    let words = voice.finish(1).await.unwrap();
+    let words: Vec<_> = words.split(' ').collect();
+    assert_eq!((words.len(), words[0], words[1], words[3]), (6, "1", "loud", "2"));
+    let bytes: usize = [words[2], words[5]].iter().map(|size| size.trim_end_matches('.').parse::<usize>().unwrap() - 44).sum();
+    assert_eq!(bytes, 1_280_000);
+}
+
+#[tokio::test]
+async fn a_sherpa_model_is_checked_before_the_microphone_opens() {
+    let computer = Computer::new();
+    computer.program("sherpa-onnx-offline", "");
+    let model = async |folder: &str| missing(computer.voice().status(&sherpa(Kind::NemoCtc, folder)).await.model.unwrap());
+    assert_has(&model("m").await, "No model at");
+    computer.sherpa_model("m", &["model.int8.onnx"]);
+    assert_has(&model("m").await, "has no tokens.txt");
+    for outside in ["", "..", ".", "/etc", "../models/m", "m/", "m/.."] {
+        assert_has(&model(outside).await, "is not a name in the models folder");
+    }
+}
+
+#[tokio::test]
+async fn a_sherpa_failure_gives_its_reason() {
+    let computer = Computer::new();
+    computer.sherpa_model("m", &["model.int8.onnx", "tokens.txt"]);
+    computer.program("parec", MICROPHONE);
+    computer.program("sherpa-onnx-offline", "echo \"tokens: 'x' is empty\" >&2; echo 'Errors in config!' >&2; exit 255");
+    let engine = || sherpa(Kind::NemoCtc, "m");
+    assert_eq!(computer.dictate(engine()).await.unwrap_err(), "The transcription failed. tokens: 'x' is empty");
+    computer.program("sherpa-onnx-offline", "echo nonsense");
+    assert_has(&computer.dictate(engine()).await.unwrap_err(), "gave no text for a part of the recording");
+}
+
+#[tokio::test]
+async fn programs_from_the_setup_guide_come_before_the_search_path() {
+    let computer = Computer::ready(HEARS);
+    let place = computer.at("models/whisper.cpp/build/bin");
+    fs::create_dir_all(&place).unwrap();
+    let built = computer.program("models/whisper.cpp/build/bin/whisper-cli", HEARS);
+    assert_eq!(computer.voice().status(&base()).await.runtime, Check::Ready(built));
 }
 
 #[tokio::test]
@@ -188,7 +293,7 @@ async fn whisper_gets_a_wav_of_the_recording_and_gives_only_the_words() {
 
     assert_eq!(computer.dictate(base()).await.unwrap(), "Plan the launch week. And invite the team.");
     let arguments = fs::read_to_string(computer.at("arguments")).unwrap();
-    assert_eq!(arguments.trim(), format!("-m {} -f /dev/stdin -np -l auto", text(&computer.at("ggml-base.bin"))));
+    assert_eq!(arguments.trim(), format!("-m {} -f /dev/stdin -np -l auto", text(&computer.at("models/ggml-base.bin"))));
     let wav = fs::read(computer.at("heard.wav")).unwrap();
     assert_eq!((&wav[..4], &wav[8..16], &wav[36..40]), (&b"RIFF"[..], &b"WAVEfmt "[..], &b"data"[..]));
     assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()) as usize, wav.len() - 44);
@@ -232,6 +337,22 @@ async fn a_recorder_that_ends_during_the_dictation_is_named() {
     voice.start(1, base()).await.unwrap();
     computer.wait_until_running("recorder", false).await;
     assert_eq!(voice.finish(1).await.unwrap_err(), "The microphone stopped during the dictation. Device lost");
+}
+
+#[tokio::test]
+async fn a_recorder_that_stops_sending_but_lives_on_is_named() {
+    let computer = Computer::ready(HEARS);
+    computer.program("parec", "yes loud | head -c 32000; echo 'Device lost' >&2; exec >&-; exec sleep 30");
+    let voice = computer.voice();
+    voice.start(1, base()).await.unwrap();
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(voice.finish(1).await.unwrap_err(), "The microphone stopped during the dictation. Device lost");
+}
+
+#[tokio::test]
+async fn marks_for_sounds_are_not_words() {
+    let computer = Computer::ready("echo 'Hello [BLANK_AUDIO] there [MUSIC PLAYING]'; echo 'Read [1] (again) and [note'");
+    assert_eq!(computer.dictate(base()).await.unwrap(), "Hello there Read [1] (again) and [note");
 }
 
 #[tokio::test]
@@ -293,6 +414,22 @@ async fn cancel_ends_the_recorder_and_the_transcription() {
     voice.cancel(2);
     assert_has(&writing.await.unwrap().unwrap_err(), "already ended");
     computer.wait_until_running("transcriber", false).await;
+}
+
+#[tokio::test]
+async fn cancel_ends_what_a_launcher_script_started() {
+    let computer = Computer::ready("");
+    computer.program("whisper-cli", &format!("sleep 30 & echo $! > {}; wait", text(&computer.at("real"))));
+    let voice = Arc::new(computer.voice());
+    voice.start(1, base()).await.unwrap();
+    let writing = tokio::spawn({
+        let voice = voice.clone();
+        async move { voice.finish(1).await }
+    });
+    computer.wait_until_running("real", true).await;
+    voice.cancel(1);
+    assert!(writing.await.unwrap().is_err());
+    computer.wait_until_running("real", false).await;
 }
 
 /// The signal comes when the thread that started the program ends, as each thread of Orbit does when Orbit crashes.
@@ -376,7 +513,11 @@ async fn a_server_failure_is_shown() {
     computer.program("parec", MICROPHONE);
     let (address, _request) = speech_server("HTTP/1.1 404 Not Found\r\nconnection: close\r\n\r\nno such model").await;
     assert_eq!(computer.dictate(server(&address)).await.unwrap_err(), "The speech server answered 404 Not Found. no such model");
-    assert_has(&computer.dictate(server(&address)).await.unwrap_err(), "No speech server answers at");
+
+    let taken = TcpSocket::new_v4().unwrap();
+    taken.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let silent = server(&format!("http://{}/", taken.local_addr().unwrap()));
+    assert_has(&computer.dictate(silent).await.unwrap_err(), "No speech server answers at");
 }
 
 #[tokio::test]

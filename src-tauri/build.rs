@@ -21,6 +21,7 @@ const COMMANDS: &[&str] = &[
     "delete_routine",
     "delete_skill",
     "desktop_status",
+    "detect_hardware",
     "dismiss_point_and_chat",
     "finish_connector_login",
     "finish_dictation",

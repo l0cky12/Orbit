@@ -27,6 +27,7 @@
     "allow-delete-routine",
     "allow-delete-skill",
     "allow-desktop-status",
+    "allow-detect-hardware",
     "allow-finish-connector-login",
     "allow-finish-dictation",
     "allow-follow",

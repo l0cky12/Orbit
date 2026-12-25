@@ -1,9 +1,9 @@
 use std::{
-    fs::{self, File},
-    io::{self, Read, Seek, Write},
+    ffi::OsString,
+    fs, io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::{Output, Stdio},
     sync::{Mutex, PoisonError},
     time::Duration,
@@ -26,9 +26,12 @@ use tokio::{
 use url::{Host, Url};
 
 use crate::agentd::end_with_this_thread;
+use programs::{Kind, SHERPA, Tool, WHISPER, check_whisper_model, run_sherpa, run_whisper};
+use sound::{BYTES_PER_SECOND, wav_header};
 
-const SAMPLES_PER_SECOND: u32 = 16_000;
-const BYTES_PER_SECOND: u32 = SAMPLES_PER_SECOND * 2;
+pub mod programs;
+mod sound;
+
 const LONGEST_RECORDING: u64 = 6 * 60 * BYTES_PER_SECOND as u64;
 const FIRST_SOUND_WITHIN: Duration = Duration::from_secs(5);
 const SERVER_ACCEPTS_WITHIN: Duration = Duration::from_secs(1);
@@ -38,9 +41,6 @@ const LONGEST_ANSWER: usize = 1024 * 1024;
 const LOCALHOST: &str = "localhost";
 const LOOPBACK: [IpAddr; 2] = [IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST)];
 
-const TRANSCRIBER: &str = "whisper-cli";
-const MODEL_MARK: &[u8; 4] = b"lmgg";
-
 const RECORDERS: [(&str, &[&str]); 3] = [
     ("parec", &["--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=50"]),
     ("pw-record", &["--raw", "--format=s16", "--rate=16000", "--channels=1", "-"]),
@@ -49,40 +49,21 @@ const RECORDERS: [(&str, &[&str]); 3] = [
 
 type Answer<T = ()> = Result<T, String>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Size {
-    Tiny,
-    Base,
-    Small,
-    Medium,
-}
-
-impl Size {
-    const ALL: [Self; 4] = [Self::Tiny, Self::Base, Self::Small, Self::Medium];
-
-    fn file_name(self) -> &'static str {
-        match self {
-            Self::Tiny => "ggml-tiny.bin",
-            Self::Base => "ggml-base.bin",
-            Self::Small => "ggml-small.bin",
-            Self::Medium => "ggml-medium.bin",
-        }
-    }
-}
-
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Model {
-    Size(Size),
+    /// A file in the models folder.
+    Name(String),
     File(String),
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "runtime", rename_all = "lowercase")]
 pub enum Engine {
-    /// An empty program means the first `whisper-cli` on the search path.
+    /// An empty program means the one that `Voice::program` finds.
     Whisper { program: String, model: Model },
+    /// The folder is in the models folder. Only Canary needs a language.
+    Sherpa { program: String, kind: Kind, folder: String, language: String },
     /// An empty model leaves the choice to the server.
     Server { address: String, model: String },
 }
@@ -110,7 +91,8 @@ pub struct Status {
     pub model: Option<Check>,
     pub microphone: Check,
     pub folder: PathBuf,
-    pub installed: Vec<Size>,
+    /// The names in the folder, without downloads that have not finished.
+    pub installed: Vec<String>,
 }
 
 struct Session {
@@ -152,7 +134,13 @@ impl Voice {
 
     pub async fn status(&self, engine: &Engine) -> Status {
         let (runtime, model) = match engine {
-            Engine::Whisper { program, model } => (self.transcriber(program).map(shown), Some(self.model(model).map(shown).into())),
+            Engine::Whisper { program, model } => {
+                (self.program(&WHISPER, program).map(shown), Some(self.whisper_model(model).map(shown).into()))
+            }
+            Engine::Sherpa { program, kind, folder, language } => {
+                let model = self.sherpa_model(*kind, folder, language).map(|_| shown(self.models.join(folder)));
+                (self.program(&SHERPA, program).map(shown), Some(model.into()))
+            }
             Engine::Server { address, .. } => (reach(address).await.map(|url| url.to_string()), None),
         };
         let microphone = self
@@ -160,16 +148,19 @@ impl Voice {
             .next()
             .map(|(name, ..)| format!("Found {name}. The test below checks the microphone itself."))
             .ok_or_else(no_recorder);
-        let installed = Size::ALL.into_iter().filter(|size| self.model(&Model::Size(*size)).is_ok()).collect();
-        Status { runtime: runtime.into(), model, microphone: microphone.into(), folder: self.models.clone(), installed }
+        Status { runtime: runtime.into(), model, microphone: microphone.into(), folder: self.models.clone(), installed: self.installed() }
     }
 
     pub async fn start(&self, id: u32, engine: Engine) -> Answer {
         let opening = async {
             match &engine {
                 Engine::Whisper { program, model } => {
-                    self.transcriber(program)?;
-                    self.model(model)?;
+                    self.program(&WHISPER, program)?;
+                    self.whisper_model(model)?;
+                }
+                Engine::Sherpa { program, kind, folder, language } => {
+                    self.program(&SHERPA, program)?;
+                    self.sherpa_model(*kind, folder, language)?;
                 }
                 Engine::Server { address, .. } => {
                     reach(address).await?;
@@ -196,12 +187,10 @@ impl Voice {
         let _ = self.settle(id, None);
     }
 
-    /// Closes the microphone when the page that listens is gone from view.
     pub fn stop(&self) {
         *self.lock() = None;
     }
 
-    /// Fails when a newer dictation has taken the place of this one.
     fn settle(&self, id: u32, next: Option<Stage>) -> Answer {
         let mut session = self.lock();
         if session.as_ref().is_none_or(|current| current.id != id) {
@@ -228,36 +217,49 @@ impl Voice {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn on_path(&self, name: &str) -> Option<PathBuf> {
-        self.search.iter().map(|folder| folder.join(name)).find(|file| is_program(file))
-    }
-
-    fn transcriber(&self, program: &str) -> Answer<PathBuf> {
-        if program.is_empty() {
-            return self.on_path(TRANSCRIBER).ok_or_else(|| {
-                format!("{TRANSCRIBER} was not found. Install whisper.cpp, or enter the full path of its {TRANSCRIBER} program.")
-            });
+    fn program(&self, tool: &Tool, chosen: &str) -> Answer<PathBuf> {
+        let Tool { name, project, place } = tool;
+        if chosen.is_empty() {
+            let set_up = Some(self.models.join(place)).filter(|file| is_program(file));
+            return set_up
+                .or_else(|| on_path(&self.search, name))
+                .ok_or_else(|| format!("{name} was not found. Install {project}, or enter the full path of its {name} program."));
         }
-        let path = full_path(program)?;
-        if is_program(&path) { Ok(path) } else { Err(format!("{program} is not a program that can run")) }
+        let path = full_path(chosen)?;
+        if is_program(&path) { Ok(path) } else { Err(format!("{chosen} is not a program that can run")) }
     }
 
-    fn model(&self, model: &Model) -> Answer<PathBuf> {
+    fn whisper_model(&self, model: &Model) -> Answer<PathBuf> {
         let path = match model {
-            Model::Size(size) => self.models.join(size.file_name()),
+            Model::Name(name) => self.in_models(name)?,
             Model::File(path) if path.is_empty() => return Err("Enter the full path of a model file".into()),
             Model::File(path) => full_path(path)?,
         };
-        match is_model(&path) {
-            Ok(true) => Ok(path),
-            Ok(false) => Err(format!("{} is not a whisper.cpp model", path.display())),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Err(format!("No model at {}", path.display())),
-            Err(error) => Err(format!("{} cannot be read: {error}", path.display())),
+        check_whisper_model(&path)?;
+        Ok(path)
+    }
+
+    fn sherpa_model(&self, kind: Kind, folder: &str, language: &str) -> Answer<Vec<OsString>> {
+        kind.arguments(&self.in_models(folder)?, language)
+    }
+
+    fn in_models(&self, name: &str) -> Answer<PathBuf> {
+        match Path::new(name).components().collect::<Vec<_>>()[..] {
+            [Component::Normal(only)] if only == name => Ok(self.models.join(name)),
+            _ => Err(format!("{name:?} is not a name in the models folder")),
         }
     }
 
+    fn installed(&self) -> Vec<String> {
+        let files = fs::read_dir(&self.models).into_iter().flatten().flatten();
+        let mut names: Vec<_> =
+            files.filter_map(|file| file.file_name().into_string().ok()).filter(|name| !name.ends_with(".part")).collect();
+        names.sort();
+        names
+    }
+
     fn recorders(&self) -> impl Iterator<Item = (&'static str, PathBuf, &'static [&'static str])> {
-        RECORDERS.into_iter().filter_map(|(name, arguments)| Some((name, self.on_path(name)?, arguments)))
+        RECORDERS.into_iter().filter_map(|(name, arguments)| Some((name, on_path(&self.search, name)?, arguments)))
     }
 
     async fn open_microphone(&self) -> Answer<Recording> {
@@ -278,7 +280,12 @@ impl Voice {
         let limit = SHORTEST_WAIT_FOR_TEXT + Duration::from_secs(4 * sound.len() as u64 / u64::from(BYTES_PER_SECOND));
         let writing = async {
             match engine {
-                Engine::Whisper { program, model } => run_whisper(&self.transcriber(program)?, &self.model(model)?, sound).await,
+                Engine::Whisper { program, model } => {
+                    run_whisper(&self.program(&WHISPER, program)?, &self.whisper_model(model)?, sound).await
+                }
+                Engine::Sherpa { program, kind, folder, language } => {
+                    run_sherpa(&self.program(&SHERPA, program)?, self.sherpa_model(*kind, folder, language)?, sound).await
+                }
                 Engine::Server { address, model } => self.ask_server(address, model, sound).await,
             }
         };
@@ -314,7 +321,7 @@ impl Voice {
 }
 
 /// Ends with the dictation, and with Orbit when Orbit quits or crashes.
-fn child(program: &Path) -> Command {
+pub(crate) fn child(program: &Path) -> Command {
     let mut command = Command::new(program);
     command.kill_on_drop(true);
     end_with_this_thread(command.as_std_mut());
@@ -347,8 +354,9 @@ impl Recording {
     }
 
     async fn stop(mut self) -> Answer<Vec<u8>> {
-        let ended_early = self.recorder.try_wait().map_err(plain)?.is_some();
-        if !ended_early {
+        let exited = self.recorder.try_wait().map_err(plain)?.is_some();
+        let ended_early = exited || self.sound.is_finished();
+        if !exited {
             self.recorder.start_kill().map_err(plain)?;
         }
         let output = self.recorder.wait_with_output().await.map_err(plain)?;
@@ -361,72 +369,51 @@ impl Recording {
     }
 }
 
-/// The recording is an unnamed file on stdin, so nothing stays on the disk after a crash.
-/// whisper-cli prints no text for `-f -`, and it cannot read a pipe through `/dev/stdin`.
-async fn run_whisper(program: &Path, model: &Path, sound: &[u8]) -> Answer<String> {
-    let mut recording = tempfile::tempfile().map_err(plain)?;
-    recording.write_all(&wav_header(sound.len())).map_err(plain)?;
-    recording.write_all(sound).map_err(plain)?;
-    recording.rewind().map_err(plain)?;
-    let output = child(program)
-        .arg("-m")
-        .arg(model)
-        .args(["-f", "/dev/stdin", "-np", "-l", "auto"])
-        .stdin(recording)
-        .output()
-        .await
-        .map_err(|error| format!("{} could not start: {error}", program.display()))?;
-    if !output.status.success() {
-        return Err(format!("The transcription failed. {}", complaint(&output)));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
+/// sherpa-onnx gives the reason first, and then this line.
+const SHERPA_REFUSAL: &str = "Errors in config!";
 
 fn complaint(output: &Output) -> String {
     let errors = String::from_utf8_lossy(&output.stderr);
-    let last = errors.lines().rev().map(str::trim).find(|line| !line.is_empty());
+    let last = errors.lines().rev().map(str::trim).find(|line| !line.is_empty() && *line != SHERPA_REFUSAL);
     last.map_or_else(|| format!("It ended with {}", output.status), str::to_owned)
 }
 
 /// whisper-cli writes a line for each segment, like `[00:00:00.000 --> 00:00:11.000]   And so`.
-/// A segment without words is a sound like `[BLANK_AUDIO]` or `(wind blowing)`.
+/// A sound without words is a mark like `[BLANK_AUDIO]`, or a line like `(wind blowing)`.
 fn words_of(text: &str) -> String {
-    text.lines().map(without_time).filter(|line| !line.is_empty() && !is_sound(line)).collect::<Vec<_>>().join(" ")
+    let lines = text.lines().map(|line| without_marks(without_time(line)));
+    lines.filter(|line| !line.is_empty() && !is_sound(line)).collect::<Vec<_>>().join(" ")
 }
 
 fn without_time(line: &str) -> &str {
     match line.split_once(']') {
-        Some((time, words)) if time.contains(" --> ") => words.trim(),
-        _ => line.trim(),
+        Some((time, words)) if time.contains(" --> ") => words,
+        _ => line,
     }
+}
+
+fn without_marks(line: &str) -> String {
+    let is_mark = |inside: &str| !inside.is_empty() && inside.chars().all(|letter| letter.is_ascii_uppercase() || "_ ".contains(letter));
+    let mut words = String::new();
+    let mut rest = line;
+    while let Some((before, after)) = rest.split_once('[') {
+        words.push_str(before);
+        rest = match after.split_once(']') {
+            Some((inside, after)) if is_mark(inside) => after,
+            _ => {
+                words.push('[');
+                after
+            }
+        };
+    }
+    words.push_str(rest);
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn is_sound(line: &str) -> bool {
     [('[', ']'), ('(', ')')].into_iter().any(|(open, close)| {
         line.strip_prefix(open).and_then(|rest| rest.strip_suffix(close)).is_some_and(|inside| !inside.contains(close))
     })
-}
-
-fn wav_header(sound_bytes: usize) -> [u8; 44] {
-    let sound_bytes = u32::try_from(sound_bytes).expect("a recording has a length limit");
-    let mut header = [0; 44];
-    let fields: [&[u8]; 13] = [
-        b"RIFF",
-        &(sound_bytes + 36).to_le_bytes(),
-        b"WAVE",
-        b"fmt ",
-        &16_u32.to_le_bytes(),
-        &1_u16.to_le_bytes(),
-        &1_u16.to_le_bytes(),
-        &SAMPLES_PER_SECOND.to_le_bytes(),
-        &BYTES_PER_SECOND.to_le_bytes(),
-        &2_u16.to_le_bytes(),
-        &16_u16.to_le_bytes(),
-        b"data",
-        &sound_bytes.to_le_bytes(),
-    ];
-    header.copy_from_slice(&fields.concat());
-    header
 }
 
 async fn reach(address: &str) -> Answer<Url> {
@@ -467,14 +454,8 @@ fn full_path(path: &str) -> Answer<PathBuf> {
     if path.is_absolute() { Ok(path) } else { Err(format!("{} is not a full path. Start it with /.", path.display())) }
 }
 
-/// Opening a named pipe would wait for a writer, so only a regular file is opened.
-fn is_model(path: &Path) -> io::Result<bool> {
-    if !fs::metadata(path)?.is_file() {
-        return Ok(false);
-    }
-    let mut mark = Vec::new();
-    File::open(path)?.take(MODEL_MARK.len() as u64).read_to_end(&mut mark)?;
-    Ok(mark == MODEL_MARK)
+pub(crate) fn on_path(search: &[PathBuf], name: &str) -> Option<PathBuf> {
+    search.iter().map(|folder| folder.join(name)).find(|file| is_program(file))
 }
 
 fn is_program(path: &Path) -> bool {
