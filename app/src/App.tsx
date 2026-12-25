@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
+import { ArtifactPanel } from "./components/chat/ArtifactPanel";
 import { AvatarSheen } from "./components/Avatar";
 import { Chat } from "./components/chat/Chat";
 import { Details } from "./components/details/Details";
@@ -83,6 +84,7 @@ function Panes({ bot }: { bot: Bot }) {
         <Sidebar />
       </aside>
       <Chat bot={bot} />
+      <ArtifactPanel botId={bot.id} />
       <aside className="details" id="details" aria-label="Bot details" inert={!detailsOpen}>
         <Details bot={bot} />
       </aside>

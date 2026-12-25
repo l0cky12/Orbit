@@ -245,6 +245,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Choose a skill for a message | Composer, plus button, Use a skill | `node tools/visual/saving.mjs "the skill picker filters, moves with the arrows" "the skill picker says when nothing matches" "the skill picker says when skills load" "the skill picker fits a narrow window"` |
 | Choose a skill by typing a slash | Composer, / at the start or after a space | `node tools/visual/saving.mjs "a slash opens the skills" "Tab and the mouse pick a skill after a slash" "Escape closes the skills after a slash" "the skills after a slash"` |
 | Watch a task run its steps, copy its code | Composer | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` |
+| Preview an HTML or SVG code block, see its source, copy and download it | Preview on a code block | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` for the code block, and app/test/artifacts.test.mjs for the preview |
 | Fold a task | Task title | `node tools/visual/saving.mjs "a running task can be folded, and a finished one folds by itself"` |
 | Stop a task | Stop button | `npm run verify:live -- app` |
 | Allow or decline an approval | Approval card | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "settles the approval card"` |

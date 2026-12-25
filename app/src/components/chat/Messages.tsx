@@ -6,6 +6,8 @@ import { cx } from "../../lib/cx";
 import { useCapture } from "../../ui/capture";
 import { build } from "../../ui/build";
 import { core, useWorld } from "../../ui/session";
+import { artifactKind } from "./artifact";
+import { openArtifact } from "./ArtifactPanel";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { markdown } from "../markdown";
@@ -151,6 +153,12 @@ export function Content({ item, botId }: { item: Said; botId: string }) {
   }
 }
 
+function previewCode({ target }: MouseEvent) {
+  const button = target instanceof Element ? target.closest<HTMLElement>('[data-action="preview-code"]') : null;
+  const kind = artifactKind(button?.dataset.kind ?? "");
+  if (button && kind) openArtifact({ kind, code: button.closest(".code")?.querySelector("code")?.textContent ?? "" });
+}
+
 function Bubble({ item }: { item: TextItem }) {
   const author = useWorld((world) => world.bots.find(({ id }) => id === item.author));
   const { text, files } = item.from === "user" ? splitMessage(item.md) : { text: item.md, files: [] };
@@ -163,7 +171,7 @@ function Bubble({ item }: { item: TextItem }) {
         </span>
       )}
       {item.replyTo && <span className="quote">{item.replyTo}</span>}
-      {text && <div className="bubble" dangerouslySetInnerHTML={{ __html: markdown(text) }} />}
+      {text && <div className="bubble" onClick={previewCode} dangerouslySetInnerHTML={{ __html: markdown(text) }} />}
       {files.length > 0 && <SentFiles files={files} />}
     </>
   );
