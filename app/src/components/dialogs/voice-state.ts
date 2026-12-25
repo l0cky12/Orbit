@@ -10,13 +10,14 @@ const TYPING_PAUSE_MS = 250;
 export const changeVoice = (next: Partial<VoiceConfig>) => setPref("voice", { ...(view.get().prefs.voice ?? firstVoice), ...next });
 
 interface Answer {
+  readonly model: string;
   readonly engine: string;
   readonly status: VoiceStatus | null;
   readonly trouble: string | null;
 }
 
-/** The answer for an engine that is no longer chosen is not shown. */
-export function useVoiceStatus(engine: LocalEngine) {
+/** The last steps of the same model stay while it is checked again, so the field being typed in does not move. */
+export function useVoiceStatus(model: string, engine: LocalEngine) {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [installed, setInstalled] = useState<readonly string[]>([]);
   const [round, setRound] = useState(0);
@@ -28,23 +29,24 @@ export function useVoiceStatus(engine: LocalEngine) {
       try {
         const status = await shell.voiceStatus(JSON.parse(key) as LocalEngine);
         if (!current) return;
-        setAnswer({ engine: key, status, trouble: null });
+        setAnswer({ model, engine: key, status, trouble: null });
         setInstalled(status.installed);
       } catch (error) {
-        if (current) setAnswer({ engine: key, status: null, trouble: troubleOf(error) });
+        if (current) setAnswer({ model, engine: key, status: null, trouble: troubleOf(error) });
       }
     }, TYPING_PAUSE_MS);
     return () => {
       current = false;
       clearTimeout(wait);
     };
-  }, [key, round]);
+  }, [model, key, round]);
   useEffect(() => {
     window.addEventListener("focus", checkAgain);
     return () => window.removeEventListener("focus", checkAgain);
   }, [checkAgain]);
-  const now = answer?.engine === key ? answer : null;
-  return { status: now?.status ?? null, trouble: now?.trouble ?? null, installed, checkAgain };
+  const last = answer?.model === model ? answer : null;
+  const isChecking = last?.engine !== key;
+  return { status: last?.status ?? null, trouble: isChecking ? null : last.trouble, isChecking, installed, checkAgain };
 }
 
 export type Computer = { readonly hardware: Hardware } | { readonly trouble: string };

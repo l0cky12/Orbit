@@ -2427,7 +2427,10 @@ function localVoice() {
     voiceCalls: [],
   });
   const answers = {
-    voice_status: () => globalThis.voice.status,
+    voice_status: async () => {
+      while (globalThis.voice.checking) await new Promise((resolve) => setTimeout(resolve, 20));
+      return globalThis.voice.status;
+    },
     detect_hardware: () => {
       if (!globalThis.voice.hardware) throw { kind: "refused", message: "The processor could not be read" };
       return globalThis.voice.hardware;
@@ -2507,6 +2510,23 @@ check("the Voice page keeps the engine, the model and the paths after a reload",
   await t.type("http://127.0.0.1:9/inference");
   await t.until(`voiceCalls.at(-1)[1].engine?.address === "http://127.0.0.1:9/inference"`);
   await t.see(OPEN_DIALOG, "The server answers. Test it below.");
+});
+check("the setup steps stay in place while a typed path is checked", async (t) => {
+  await desktopVoice(t);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await useModel(t, "file");
+  await checkIs(t, "runtime", "Found");
+  await t.see(OPEN_DIALOG, "Ready to dictate");
+  await press(t, '[name="modelPath"]');
+  const top = `document.querySelector('[name="modelPath"]').getBoundingClientRect().top`;
+  const before = await t.evaluate(top);
+  await t.evaluate("voice.checking = true");
+  await t.type("/models/mine.bin");
+  await t.see(OPEN_DIALOG, "Checking");
+  equal(await has(t, '[data-check="runtime"]'), true, "the steps");
+  equal(await t.evaluate(top), before, "the place of the field");
+  await t.evaluate("voice.checking = false");
+  await t.see(OPEN_DIALOG, "Ready to dictate");
 });
 check("the Voice page says what is missing, and checks again", async (t) => {
   await desktopVoice(t);

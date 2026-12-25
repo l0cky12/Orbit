@@ -51,10 +51,11 @@ interface SetupProps {
   voice: VoiceConfig;
   status: VoiceStatus | null;
   trouble: string | null;
+  isChecking: boolean;
   computer: Computer | null;
   onCheck: () => void;
 }
-export function Setup({ voice, status, trouble, computer, onCheck }: SetupProps) {
+export function Setup({ voice, status, trouble, isChecking, computer, onCheck }: SetupProps) {
   const checkButton = useRef<HTMLButtonElement>(null);
   const shownModel = useRef(voice.model);
   useEffect(() => {
@@ -70,9 +71,9 @@ export function Setup({ voice, status, trouble, computer, onCheck }: SetupProps)
   const runtime = run?.runtime ?? (voice.model === "file" ? "whisper" : "server");
   const server = run?.runtime === "server" ? SERVERS[run.server] : null;
   const checks = status && [status.runtime, status.microphone, ...(status.model ? [status.model] : [])];
-  const isReady = checks?.every(({ state }) => state === "ready");
+  const isReady = !isChecking && checks?.every(({ state }) => state === "ready");
   const ready = runtime === "server" ? "The server answers. Test it below." : "Ready to dictate";
-  const verdict = trouble ? "The setup could not be checked" : !checks ? "Checking" : isReady ? ready : "Not ready";
+  const verdict = trouble ? "The setup could not be checked" : isChecking ? "Checking" : isReady ? ready : "Not ready";
   const misfit = model && found ? fit(model, found) : null;
   const serverCommands = run?.runtime === "server" && server && status && hardware ? server.commands(run, model!, hardware, status.folder) : [];
   return (

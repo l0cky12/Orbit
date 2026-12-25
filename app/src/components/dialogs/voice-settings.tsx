@@ -18,12 +18,12 @@ const NOTHING: readonly string[] = [];
 
 function DesktopVoice({ voice }: { voice: VoiceConfig }) {
   const engine = localEngine(voice);
-  const { status, trouble, installed, checkAgain } = useVoiceStatus(engine);
+  const { status, trouble, isChecking, installed, checkAgain } = useVoiceStatus(voice.model, engine);
   const computer = useHardware();
   return (
     <>
       <Models chosen={voice.model} here={computer} first="here" installed={installed} />
-      <Setup voice={voice} status={status} trouble={trouble} computer={computer} onCheck={checkAgain} />
+      <Setup voice={voice} status={status} trouble={trouble} isChecking={isChecking} computer={computer} onCheck={checkAgain} />
       <Test key={JSON.stringify(engine)} engine={engine} />
     </>
   );
