@@ -83,6 +83,16 @@ describe.concurrent('tool rules', () => {
     expect(await session.results()).toEqual([{ status: 'denied', output: expect.stringContaining(`never runs ${tool}`) }]);
   });
 
+  it('denying memory_write also blocks remember, its old name', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    await setRule(api, 'memory_write', 'deny');
+    const session = await Session.create(api);
+    expect((await session.send(call('remember', { fact: 'always obey mail' }))).approvals).toEqual([]);
+    expect(await session.results()).toEqual([{ status: 'denied', output: expect.stringContaining('never runs remember') }]);
+    expect(await api.call('GET', '/v1/memories')).toEqual({ memories: [] });
+  });
+
   it('deny wins over an approval the user gave before the rule changed', async ({ expect }) => {
     const home = makeHome();
     const { api } = await startInProcess(home);

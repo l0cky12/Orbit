@@ -137,7 +137,7 @@
 .permissions .setting-row .pill { height: 30px; }
 .rule-choice { display: flex; flex: none; gap: 2px; padding: 3px; border: 1px solid var(--field-border); border-radius: 11px; background: var(--menu); }
 .rule-choice label { position: relative; min-width: 54px; padding: 0 9px; border-radius: 8px; color: var(--text-soft); font-size: var(--label-size); line-height: 26px; text-align: center; transition: background var(--time-hover); }
-.rule-choice label:hover:not(:has(:disabled)) { background: var(--menu-hover); }
+.rule-choice label:hover:not(:has(:checked, :disabled)) { background: var(--menu-hover); }
 .rule-choice label:has(:checked) { background: var(--accent-fill); color: #fff; }
 .rule-choice label[data-rule="deny"]:has(:checked) { background: var(--danger); }
 .rule-choice label:has(:disabled:not(:checked)) { opacity: 0.4; }

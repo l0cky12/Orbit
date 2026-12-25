@@ -67,6 +67,8 @@ const COMMAND_TOOLS = [
   },
 ];
 
+const SAME_RULE_AS: Record<string, string> = { remember: 'memory_write' };
+
 export class ToolRegistry {
   readonly #builtIn: Map<string, BuiltInTool>;
   readonly #mcp: McpServers;
@@ -79,7 +81,7 @@ export class ToolRegistry {
   }
 
   ruleFor(name: string): Rule | null {
-    return this.#rules.ruleFor(name);
+    return this.#rules.ruleFor(SAME_RULE_AS[name] ?? name);
   }
 
   find(name: string): Tool | null {
