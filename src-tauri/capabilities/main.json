@@ -51,6 +51,7 @@
     "allow-load-skill",
     "allow-login-status",
     "allow-notify",
+    "allow-open-session",
     "allow-preview-library-file",
     "allow-preview-link",
     "allow-provider-overview",

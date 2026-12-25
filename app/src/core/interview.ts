@@ -1,35 +1,48 @@
 import { flag, number, object, text } from "../lib/parse";
 import { openDocument, type DocumentStorage, type StorageTrouble } from "../lib/storage";
 import { createStore } from "../lib/store";
-import type { MemoryService, NewMemory } from "./memories/types";
-import type { Item } from "./types";
+import type { MemoryService } from "./memories/types";
+import { BOT_NAME_LIMIT, type Item } from "./types";
+
+interface Answers {
+  readonly memory: Pick<MemoryService, "addMemory">;
+  readonly nameBot: (name: string) => Promise<void>;
+}
 
 interface Question {
   readonly ask: string;
-  readonly fact: Omit<NewMemory, "text">;
+  readonly save: (answer: string, to: Answers) => Promise<unknown>;
 }
 
 export const QUESTIONS: readonly Question[] = [
-  { ask: "What's your name?", fact: { category: "user_profile", subject: "Name" } },
-  { ask: "What would you like to be called?", fact: { category: "user_profile", subject: "Wants to be called" } },
   {
-    ask: "How would you like Orbit to work with you? For example: keep answers short, or ask before a big step.",
-    fact: { category: "behavior", subject: "Working with the user" },
+    ask: "What's your name?",
+    save: (text, { memory }) => memory.addMemory({ category: "user_profile", subject: "Name", text }),
   },
-  { ask: "Is there anything else I should know about you?", fact: { category: "user_profile", subject: "Good to know" } },
+  {
+    ask: "What would you like to call me?",
+    async save(answer, { nameBot }) {
+      const name = answer.replace(/\s+/g, " ");
+      if (name.length > BOT_NAME_LIMIT) throw new Error(`A name can have at most ${BOT_NAME_LIMIT} characters`);
+      await nameBot(name);
+    },
+  },
 ];
 
-const GREETING = "Hi, I'm your Chief of Staff. I have four short questions, so that every Bot knows who it works for. Skip any you like.";
+const GREETING = "Hi, I'm your Chief of Staff. I have two short questions before we start. Skip any you like.";
 const RETURNING = "Welcome back. Let's go on where we stopped.";
-const THANKS = "Thank you. Your answers are in Memory, where you can delete any of them. What can I help you with?";
+const THANKS = "Thank you. What I know about you is in Memory, where you can delete it. What can I help you with?";
 const SKIPPED = "No problem. You can tell me about yourself at any time, or add facts in Memory. What can I help you with?";
 
-/** `pending` is an answer on its way to the memory. Whoever finds one sends the same text again, which the memory keeps once. */
+/**
+ * `unsaved` is an answer on its way. Whoever finds one saves the same text again, which changes nothing the second time.
+ * An older Orbit noted it as `pending`. That one answers another question, so it is not read.
+ */
 interface Progress {
   readonly settled: number;
   readonly remembers: boolean;
   readonly ended: boolean;
-  readonly pending?: string;
+  readonly unsaved?: string;
 }
 
 interface Interview {
@@ -44,20 +57,19 @@ export const isInterviewLine = ({ id }: Item) => id.startsWith(LINE);
 
 const IDLE: Interview = { question: null, items: [], saving: false };
 
-export interface InterviewOptions {
+export interface InterviewOptions extends Answers {
   readonly storage: () => DocumentStorage;
   /** Whether the progress reached the disk. */
   readonly written: () => Promise<boolean>;
-  readonly memory: MemoryService;
   readonly onSaid: (text: string) => void;
   readonly onSaving: (answer: string) => void;
   readonly onRefused: (answer: string, error: unknown) => void;
   readonly onTrouble: (trouble: StorageTrouble) => void;
 }
 
-export function createInterview({ storage, written, memory, onSaid, onSaving, onRefused, onTrouble }: InterviewOptions) {
+export function createInterview({ storage, written, memory, nameBot, onSaid, onSaving, onRefused, onTrouble }: InterviewOptions) {
   const progress = openDocument<Progress>({
-    storage, key: "interview", version: 1, parse: object<Progress>({ settled: number, remembers: flag, ended: flag }, { pending: text }), onTrouble,
+    storage, key: "interview", version: 1, parse: object<Progress>({ settled: number, remembers: flag, ended: flag }, { unsaved: text }), onTrouble,
   });
   const store = createStore<Interview>(IDLE);
   let remembers = false;
@@ -103,26 +115,26 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
   function close() {
     ended = true;
     const noted = known();
-    if (noted?.pending === undefined) advanceTo(QUESTIONS.length);
+    if (noted?.unsaved === undefined) advanceTo(QUESTIONS.length);
     else progress.write({ ...noted, ended });
     store.set({ question: null });
   }
 
   /**
-   * The answer moves from the composer into the progress before it leaves for the memory, so it is never in both and never lost.
-   * It waits for the disk. A memory that is ahead of the disk would make the next launch ask again and save a second answer.
+   * The answer moves from the composer into the progress before Orbit acts on it, so it is never in both and never lost.
+   * It waits for the disk. To act ahead of the disk would make the next launch ask again and save a second answer.
    * An interview that ended still saves the answer, but says nothing more.
    */
   async function save(question: number, answer: string) {
-    const fact = QUESTIONS[question]?.fact;
-    if (!fact) return;
+    const asked = QUESTIONS[question];
+    if (!asked) return;
     const shown = line("user", answer);
-    const noted = progress.write({ settled: question, remembers, ended, pending: answer });
+    const noted = progress.write({ settled: question, remembers, ended, unsaved: answer });
     store.set({ items: ended ? store.get().items : [...store.get().items, shown], saving: true });
     onSaving(answer);
     try {
       if (!noted || !(await written())) throw new Error("Orbit could not save your answer on this computer");
-      await memory.addMemory({ ...fact, text: answer });
+      await asked.save(answer, { memory, nameBot });
     } catch (error) {
       if (known()?.settled === question) progress.write({ settled: question, remembers, ended });
       store.set({ items: store.get().items.filter((item) => item !== shown), saving: false });
@@ -146,7 +158,7 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
     if (question === null || saving) return;
     const noted = known();
     if (ended || (noted && noted.settled > question)) return goTo(question, []);
-    const settling = (noted?.settled === question ? noted.pending : undefined) ?? answer;
+    const settling = (noted?.settled === question ? noted.unsaved : undefined) ?? answer;
     if (settling === undefined) goTo(question + 1, []);
     else await save(question, settling);
   }
@@ -161,9 +173,9 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
     async resume() {
       const noted = cutOff();
       if (!noted) return;
-      const { settled, pending } = noted;
-      if (!ended) goTo(settled, [line("bot", settled > 0 || pending !== undefined ? RETURNING : GREETING)]);
-      if (pending !== undefined) await save(settled, pending);
+      const { settled, unsaved } = noted;
+      if (!ended) goTo(settled, [line("bot", settled > 0 || unsaved !== undefined ? RETURNING : GREETING)]);
+      if (unsaved !== undefined) await save(settled, unsaved);
     },
     async answer(text: string) {
       const answer = text.trim();
