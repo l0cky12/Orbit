@@ -120,7 +120,7 @@ export class Workspace {
     return { files, truncated };
   }
 
-  async write(path: string, content: string): Promise<void> {
+  async write(path: string, content: string | Uint8Array): Promise<void> {
     await this.#inParent(path, true, async (target, at, directory) => {
       const current = await lstat(target).catch(() => null);
       if (current && !current.isFile()) throw new Error(`${path} is not a regular file`);

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { Readable } from 'node:stream';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
 import { approvalHistory, everyEvent, toCsv } from './approvals-audit.js';
+import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
 import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
@@ -79,6 +80,7 @@ export type ApiDeps = {
   memory: MemoryStore;
   skills: SkillStore;
   library: Library;
+  attachments: Attachments;
   connectors: Connectors;
   tools: ToolRegistry;
   policy: ToolPolicy;
@@ -135,11 +137,12 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, skills, library, connectors, tools, policy }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, skills, library, attachments, connectors, tools, policy }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
   const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional() });
+  const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
@@ -393,6 +396,14 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
     ['GET', '/v1/skills/:slug', async (request) => ok((await skills.load(param(request, 'slug'))).skill)],
     ['PUT', '/v1/skills/:slug', async (request) => ok(await skills.save(param(request, 'slug'), await request.body(SkillText)))],
     ['DELETE', '/v1/skills/:slug', async (request) => removed(await skills.remove(param(request, 'slug')), 'skill')],
+    [
+      'POST',
+      '/v1/attachments',
+      async (request) => {
+        const { name, data } = await request.body(NewAttachment, MAX_FILE_CHARS + 65_536);
+        return ok({ path: await attachments.save(name, Buffer.from(data, 'base64')) }, 201);
+      },
+    ],
     ['GET', '/v1/library', async () => ok(await library.list())],
     ['GET', '/v1/library/preview', async (request) => ok(await library.preview(filePath(request)))],
     ['GET', '/v1/library/content', async (request) => ({ content: await library.content(filePath(request)) })],

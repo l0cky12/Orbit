@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import type { Attachments } from './attachments.js';
 import type { AgentEvent, Decision, EventBody, EventLog, Persona, SessionOrigin, ToolStatus } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
 import type { MemoryStore, Scope } from './memory.js';
@@ -83,18 +84,20 @@ export class Engine {
   readonly #skills: SkillStore;
   readonly #secrets: Secrets;
   readonly #providers: ProviderChoice;
+  readonly #attachments: Attachments;
   readonly #limits: Limits;
   readonly #logger: Logger;
   readonly #running = new Map<string, Run>();
   #shuttingDown = false;
 
-  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillStore; secrets: Secrets; providers: ProviderChoice; limits: Limits; logger: Logger }) {
+  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillStore; secrets: Secrets; providers: ProviderChoice; attachments: Attachments; limits: Limits; logger: Logger }) {
     this.#log = deps.log;
     this.#tools = deps.tools;
     this.#memory = deps.memory;
     this.#skills = deps.skills;
     this.#secrets = deps.secrets;
     this.#providers = deps.providers;
+    this.#attachments = deps.attachments;
     this.#limits = deps.limits;
     this.#logger = deps.logger;
   }
@@ -245,7 +248,7 @@ export class Engine {
         return this.#withModel(turnId, signal, () => this.#startSegment(events, selection, scope, step.summarizeThrough, signal));
       case 'call_model':
         return this.#withModel(turnId, signal, async () => {
-          const reply = await this.#providers.resolve(selection).complete({ ...buildConversation(events), allowTools: true }, signal);
+          const reply = await this.#attachments.complete(this.#providers.resolve(selection), { ...buildConversation(events), allowTools: true }, signal);
           return this.#recordReply(events, turnId, scope, reply);
         });
       case 'stop_at_limit':

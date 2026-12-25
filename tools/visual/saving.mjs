@@ -1,5 +1,6 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { suite } from "./checks.mjs";
@@ -3129,5 +3130,128 @@ for (const [name, size] of Object.entries({ "a wide window": {}, "a small window
     }
   }, size);
 
+const files = await mkdtemp(join(tmpdir(), "orbit-files-"));
+const fileAt = (name) => join(files, name);
+await writeFile(fileAt("report.pdf"), "%PDF-1.7\n");
+await writeFile(fileAt("main.rs"), "fn main() {}\n");
+await writeFile(fileAt("song.mp3"), "ID3\0\0\0");
+await writeFile(fileAt("huge.pdf"), "%PDF-1.7\n");
+await truncate(fileAt("huge.pdf"), 10_000_001);
+
+const drawing = (width, height) => `(() => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: ${width}, height: ${height} });
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#3b6ef5";
+  pen.fillRect(0, 0, ${width}, ${height});
+  pen.fillStyle = "#f5b83b";
+  pen.fillRect(${width} / 8, ${height} / 4, ${width} / 2, ${height} / 2);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+})()`;
+async function drawFile(t, name) {
+  const base64 = await t.evaluate(`${drawing(320, 200)}.then((blob) => blob.bytes()).then((bytes) => bytes.toBase64())`);
+  await writeFile(fileAt(name), base64, "base64");
+}
+async function drag(t, type, names, place = "#chat") {
+  const { x, y } = await t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
+  await t.call("Input.dispatchDragEvent", { type, x, y, data: { items: [], files: names.map(fileAt), dragOperationsMask: 1 } });
+}
+async function drop(t, names, place) {
+  await drag(t, "dragEnter", names, place);
+  await drag(t, "dragOver", names, place);
+  await drag(t, "drop", names, place);
+}
+async function paste(t) {
+  await t.click("#composer-input");
+  await t.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "v", modifiers: 2, windowsVirtualKeyCode: 86, commands: ["paste"] });
+}
+async function copy(t, items) {
+  const { targetInfo: { browserContextId } } = await t.call("Target.getTargetInfo");
+  await t.call("Browser.grantPermissions", { browserContextId, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+  await t.evaluate(`navigator.clipboard.write([new ClipboardItem(${items})])`);
+}
+const waiting = (t) => t.evaluate(`[...document.querySelectorAll(".pending-files li")].map((el) => el.querySelector("img")?.alt ?? el.innerText.replace("\\n", ", "))`);
+const waitsFor = (t, count) => t.until(`document.querySelectorAll(".pending-files li").length === ${count}`);
+const imageShows = (t, place) => t.until(`document.querySelector(${js(`${place} img`)})?.naturalWidth === 320`);
+
+check("files dropped on the chat wait above the composer, and are in the sent message after a reload", async (t) => {
+  await drawFile(t, "drawing.png");
+  await drag(t, "dragEnter", ["drawing.png"]);
+  await drag(t, "dragOver", ["drawing.png"]);
+  await t.until(`getComputedStyle(document.getElementById("chat"), "::after").content.includes("Drop files")`);
+  await drop(t, ["drawing.png", "report.pdf", "main.rs"]);
+  await waitsFor(t, 3);
+  equal(await has(t, "[data-dropping]"), false, "the drop area");
+  equal(await waiting(t), ["drawing.png", "report.pdf, PDF, 9 bytes", "main.rs, RS, 13 bytes"], "the waiting files");
+  await imageShows(t, ".pending-files");
+  await t.until(`document.getElementById("messages").lastElementChild.getBoundingClientRect().bottom <= document.querySelector(".pending-files").getBoundingClientRect().top`);
+  await t.send("Look at these");
+  await waitsFor(t, 0);
+  const isSent = async () => {
+    await t.see(".msg.from-user .bubble", "Look at these");
+    await imageShows(t, ".sent-files");
+    equal(await t.evaluate(`[...document.querySelectorAll(".sent-files .attached-file b")].map((el) => el.innerText)`), ["report.pdf", "main.rs"], "the sent files");
+    equal(await t.evaluate(`[...document.querySelectorAll(".bubble")].some((el) => el.innerText.includes("Attached file"))`), false, "a reference in a bubble");
+  };
+  await isSent();
+  await t.until(`document.querySelector("#composer[data-mode=idle]")`);
+  await t.wait(400);
+  await reload(t);
+  await isSent();
+});
+check("a pasted screenshot can be sent without text, and pasted text stays text", async (t) => {
+  await copy(t, `{ "image/png": ${drawing(320, 200)} }`);
+  await paste(t);
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["image.png"], "the waiting files");
+  await copy(t, `{ "text/plain": "plain words" }`);
+  await paste(t);
+  await t.until(`document.getElementById("composer-input").value === "plain words"`);
+  equal((await waiting(t)).length, 1, "the waiting files");
+  await t.evaluate(`document.getElementById("composer-input").select()`);
+  await t.key("Backspace");
+  await t.click(".send-button");
+  await imageShows(t, ".sent-files");
+  equal(await t.evaluate(`document.querySelector(".sent-files").previousElementSibling?.className ?? null`), null, "a bubble without text");
+});
+check("a file of a wrong type or over the limit is refused by name, and the others are kept", async (t) => {
+  await drop(t, ["song.mp3", "report.pdf"]);
+  await seesToast(t, "song.mp3 can't be attached. Use an image");
+  await waitsFor(t, 1);
+  await drop(t, ["huge.pdf"]);
+  await seesToast(t, "huge.pdf is too large");
+  await seesToast(t, "PDFs can be up to 10 MB");
+  equal(await waiting(t), ["report.pdf, PDF, 9 bytes"], "the waiting files");
+});
+check("a waiting file can be removed, stays with its Bot, and is not added outside the chat", async (t) => {
+  await drop(t, ["report.pdf", "main.rs"]);
+  await waitsFor(t, 2);
+  await t.click('[aria-label="Remove report.pdf"]');
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 13 bytes"], "the waiting files");
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  const other = await t.evaluate(`[...document.querySelectorAll("#sidebar [data-bot]")].map((el) => el.dataset.bot).find((id) => id !== Orbit.state.selected)`);
+  const first = await t.evaluate("Orbit.state.selected");
+  await t.select_bot(other);
+  await waitsFor(t, 0);
+  await t.select_bot(first);
+  await waitsFor(t, 1);
+  await drop(t, ["report.pdf"], "#sidebar");
+  await t.wait(200);
+  equal((await waiting(t)).length, 1, "the waiting files");
+});
+check("Attach files in the plus menu opens the file picker", async (t) => {
+  await t.call("Page.setInterceptFileChooserDialog", { enabled: true });
+  await t.evaluate(`document.getElementById("attach-files").addEventListener("click", () => { window.pickerOpened = true; })`);
+  await t.act("composer-menu");
+  await t.pick("Attach files");
+  await t.until("window.pickerOpened");
+  const { root: { nodeId } } = await t.call("DOM.getDocument");
+  const picker = await t.call("DOM.querySelector", { nodeId, selector: "#attach-files" });
+  await t.call("DOM.setFileInputFiles", { nodeId: picker.nodeId, files: [fileAt("main.rs")] });
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 13 bytes"], "the waiting files");
+});
+
 await run(process.argv.slice(2));
 server.close();
+await rm(files, { recursive: true });

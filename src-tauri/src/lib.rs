@@ -1,4 +1,5 @@
 pub mod agentd;
+pub mod attachments;
 mod autostart;
 mod commands;
 pub mod connectors;

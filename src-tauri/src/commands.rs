@@ -79,6 +79,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_document,
         reset_conversations,
         run_routine,
+        save_attachment,
         save_document,
         save_library_file,
         save_provider_key,
@@ -217,6 +218,11 @@ async fn preview_library_file(shell: State<'_, Shell>, path: String) -> Answer<F
 async fn save_library_file(app: AppHandle, shell: State<'_, Shell>, path: String) -> Answer<PathBuf> {
     let downloads = downloads_folder(app.path().download_dir().ok(), app.path().home_dir().ok())?;
     shell.client.save_library_file(&path, &downloads).await
+}
+
+#[tauri::command]
+async fn save_attachment(shell: State<'_, Shell>, name: String, data: String) -> Answer<String> {
+    shell.client.save_attachment(&name, &data).await
 }
 
 #[tauri::command]

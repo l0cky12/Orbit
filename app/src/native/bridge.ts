@@ -184,6 +184,7 @@ export const shell = {
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
   saveLibraryFile: (path: string) => invoke<string>("save_library_file", { path }),
+  saveAttachment: (name: string, data: string) => invoke<string>("save_attachment", { name, data }),
   deleteLibraryFile: (path: string) => invoke<void>("delete_library_file", { path }),
 
   listSkills: () => invoke<SkillList>("list_skills"),

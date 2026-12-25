@@ -37,7 +37,7 @@ export function resetToSample() {
 
 export const writeMessage = (botId: string, text: string) => view.set(patchDrafts(botId, text));
 
-const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
+export const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
 
 function send(message: { readonly botId: string; readonly text: string; readonly replyTo?: string }) {
   const { model } = view.get().prefs;
