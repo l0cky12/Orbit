@@ -43,7 +43,7 @@ const Page = z.url().refine((text) => {
   return (protocol === 'https:' || (protocol === 'http:' && isLocal(hostname))) && username === '' && password === '';
 }, 'is not a page that Orbit may open');
 
-const SessionAnswer = z.object({ token: z.string().regex(/^ocs_[\w-]{20,200}$/) });
+const SessionAnswer = z.object({ token: z.string().regex(/^ocs_[\w-]{20,200}$/), account: Account });
 const PageAnswer = z.object({ url: Page });
 const ConnectAnswer = z.object({ url: Page, token: z.string().regex(/^[\w-]+\.[\w-]+\.[\w-]+$/) });
 const Refusal = z.object({ message: z.string().max(500) });
@@ -100,8 +100,9 @@ export class OrbitCloud {
     if (this.#url === undefined) throw new CloudProblem('refused', 'Orbit Cloud has no address: set cloudUrl in config.json and restart the daemon');
     if (action.kind === 'sign_in' || action.kind === 'sign_up') {
       const { email, password } = action;
-      await this.#keep((await this.#call(SessionAnswer, 'POST', action.kind === 'sign_in' ? '/v1/sessions' : '/v1/accounts', null, { email, password })).token);
-      return { view: await this.view(), open: null };
+      const { token, account } = await this.#call(SessionAnswer, 'POST', action.kind === 'sign_in' ? '/v1/sessions' : '/v1/accounts', null, { email, password });
+      await this.#keep(token);
+      return { view: { state: 'signed_in', account }, open: null };
     }
     const token = await this.#token();
     if (token === null) return { view: { state: 'signed_out' }, open: null };

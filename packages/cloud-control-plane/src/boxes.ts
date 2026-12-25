@@ -147,16 +147,25 @@ export class Boxes {
   }
 
   async #converge(accountId: string, audit: boolean): Promise<void> {
-    const done = await Promise.all(
-      this.#placed(accountId).map(async (placed) => {
-        const step = stepFor(placed) ?? (audit ? stepToRepeat(placed) : null);
-        return step !== null && (await this.#take(step, placed.box)) ? step : null;
-      }),
-    );
-    if (done.includes('destroy')) await this.#converge(accountId, false);
+    const run = (steps: readonly Step[]) =>
+      Promise.all(
+        this.#placed(accountId).map(async (placed) => {
+          const step = stepFor(placed) ?? (audit ? stepToRepeat(placed) : null);
+          if (step !== null && steps.includes(step)) await this.#take(step, placed.box);
+        }),
+      );
+    await run(['stop', 'destroy']);
+    // A box that refuses to stop still costs money, so no other box may start beside it.
+    const isOver = this.#placed(accountId).some(({ box, allowed }) => !allowed && box.status !== 'suspended');
+    if (!isOver) await run(['create', 'start', 'restart']);
   }
 
-  async #take(step: Step, { id, status }: Box): Promise<boolean> {
+  #stillRestarts({ id, accountId }: Box): boolean {
+    return this.#placed(accountId).some(({ box, allowed }) => box.id === id && allowed && box.status === 'restarting');
+  }
+
+  async #take(step: Step, box: Box): Promise<void> {
+    const { id, status } = box;
     const { store, provider } = this.#options;
     try {
       switch (step) {
@@ -171,6 +180,7 @@ export class Boxes {
           break;
         case 'restart':
           await provider.stopBox(id);
+          if (!this.#stillRestarts(box)) return;
           await provider.startBox(id);
           store.settleBox(id, status, 'running');
           break;
@@ -186,11 +196,9 @@ export class Boxes {
           break;
       }
       log('box_step', { box: id, step });
-      return true;
     } catch (error) {
       log('box_step_failed', { box: id, step, error: error instanceof Error ? error.message : nameOf(error) });
       if (step === 'create' || step === 'start') store.settleBox(id, status, 'failed');
-      return false;
     }
   }
 }

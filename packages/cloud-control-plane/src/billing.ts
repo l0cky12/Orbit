@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { ApiError, log, nameOf } from './errors.ts';
-import { isLive, standingOf, type Plan, type Plans, type Subscription } from './plans.ts';
+import { isLive, standingOf, type Plan, type PlanId, type Plans, type Subscription } from './plans.ts';
 import { Queues } from './queue.ts';
 import type { Account, Store } from './store.ts';
 
@@ -86,6 +86,12 @@ export class Billing {
     log('stripe_event', { type: event.type, id: event.id });
   }
 
+  /** Reads the plan from Stripe before it is used, because the event of a cancellation can be late or lost. */
+  async confirm(account: Account): Promise<void> {
+    const customer = this.#options.store.account(account.id)?.stripeCustomerId;
+    if (customer) await this.#queues.run(account.id, () => this.#sync(account.id, customer));
+  }
+
   /** Finds changes whose events never arrived. */
   async refresh(stopping: AbortSignal): Promise<void> {
     for (const { accountId, customerId } of this.#options.store.customers()) {
@@ -125,14 +131,23 @@ export class Billing {
   async #sync(accountId: string, customer: string): Promise<void> {
     const { stripe, store, onChange } = this.#options;
     const found = await stripe.subscriptions.list({ customer, status: 'all', limit: 100 }).autoPagingToArray({ limit: 1_000 });
-    store.replaceSubscriptions(accountId, found.map((subscription) => this.#read(subscription)));
+    const known = new Map(store.subscriptions(accountId).map(({ id, plan }) => [id, plan]));
+    const unknown: string[] = [];
+    const subscriptions = found.map(({ id, status, items, cancel_at }): Subscription => {
+      let plan = this.#planOf(items.data.map(({ price }) => price.id));
+      if (plan === null && isLive(standingOf({ status }))) {
+        unknown.push(id);
+        plan = known.get(id) ?? null;
+      }
+      return { id, plan, status, endsAt: cancel_at === null ? null : cancel_at * 1000 };
+    });
+    store.replaceSubscriptions(accountId, subscriptions);
     onChange(accountId);
+    // The customer pays for something that the configuration does not name. Stripe repeats the event until the operator adds the price.
+    if (unknown.length > 0) throw new Error(`no configured plan has the price of ${unknown.join(', ')}`);
   }
 
-  #read({ id, status, items, cancel_at }: Stripe.Subscription): Subscription {
-    const prices = items.data.map(({ price }) => price.id);
-    const plan = this.#options.plans.find(({ priceIds }) => prices.some((price) => priceIds.includes(price)))?.id ?? null;
-    if (plan === null && isLive(standingOf({ status }))) throw new Error(`subscription ${id} has no price of a configured plan`);
-    return { id, plan, status, endsAt: cancel_at === null ? null : cancel_at * 1000 };
+  #planOf(prices: readonly string[]): PlanId | null {
+    return this.#options.plans.find(({ priceIds }) => prices.some((price) => priceIds.includes(price)))?.id ?? null;
   }
 }

@@ -33,6 +33,7 @@ const STANDINGS: Readonly<Record<string, Standing>> = {
   unpaid: 'on_hold',
   canceled: 'ended',
   paused: 'on_hold',
+  incomplete: 'on_hold',
 };
 
 export const standingOf = ({ status }: Pick<Subscription, 'status'>): Standing => STANDINGS[status] ?? 'none';

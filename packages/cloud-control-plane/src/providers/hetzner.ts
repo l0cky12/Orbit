@@ -7,6 +7,7 @@ const Server = z.object({ id: z.number(), status: z.string(), public_net: z.obje
 type Server = z.infer<typeof Server>;
 const Servers = z.object({ servers: z.array(Server) });
 const Created = z.object({ server: Server });
+const Acting = z.object({ action: z.object({ id: z.number(), status: z.string() }) });
 const DNS_TTL_SECONDS = 60;
 const TRIES = 60;
 const SETUP_TRIES = 150;
@@ -124,7 +125,14 @@ export function hetznerProvider(config: HetznerConfig, box: BoxImage, pauseMs = 
     async destroyBox(id) {
       await orIfStatus([404], null, call('DELETE', `${zone}/${upstreamName(id)}/A`));
       const server = await serverOf(id);
-      if (server) await orIfStatus([404], null, call('DELETE', `/v1/servers/${server.id}`));
+      if (server) {
+        // The server leaves the list at once, but Hetzner is done only when the action is.
+        const { action } = Acting.parse(await call('DELETE', `/v1/servers/${server.id}`));
+        const statusOf = async () => Acting.parse(await call('GET', `/v1/actions/${action.id}`)).action.status;
+        let status = action.status;
+        await eventually(async () => status !== 'running' || (status = await statusOf()) !== 'running', TRIES, pauseMs);
+        if (status !== 'success') throw new Error(`the deletion of the Hetzner server of box ${id} is ${status}`);
+      }
       if (!(await eventually(async () => (await serversOf(id)).length === 0, TRIES, pauseMs))) throw new Error(`Hetzner did not delete the server of box ${id}`);
     },
   };

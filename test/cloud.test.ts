@@ -25,8 +25,8 @@ type Answer = [status: number, body: unknown];
 async function orbitCloud(answers: Record<string, Answer> = {}) {
   const seen: { line: string; authorization: string | undefined; body: unknown }[] = [];
   const routes: Record<string, Answer> = {
-    'POST /v1/sessions': [201, { token: TOKEN }],
-    'POST /v1/accounts': [201, { token: TOKEN }],
+    'POST /v1/sessions': [201, { token: TOKEN, account: ACCOUNT }],
+    'POST /v1/accounts': [201, { token: TOKEN, account: ACCOUNT }],
     'DELETE /v1/sessions/current': [200, { signedOut: true }],
     'GET /v1/account': [200, { ...ACCOUNT, internal: 'not for the window' }],
     'POST /v1/billing/checkout': [201, { url: 'https://checkout.stripe.com/c/pay/cs_1#fragment' }],

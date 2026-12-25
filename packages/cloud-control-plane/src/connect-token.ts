@@ -52,8 +52,8 @@ export function connectVerifier({ keys, issuer, boxId }: { keys: JWTVerifyGetKey
       clockTolerance: CLOCK_TOLERANCE_SECONDS,
     });
     const { sub = '', jti = '', exp = 0, iat = 0 } = payload;
-    // `used` is empty after a restart, so a token from before it could work twice.
-    if (iat < startedAt) throw new Error('This connection token is older than the box. Open the box again.');
+    // `used` is empty after a restart, so a token from before it could work twice. The clocks can differ, so the first seconds count as before.
+    if (iat <= startedAt + CLOCK_TOLERANCE_SECONDS) throw new Error('This connection token is older than the box. Open the box again.');
     const now = Date.now() / 1000;
     for (const [id, until] of used) if (until < now) used.delete(id);
     if (used.has(jti)) throw new Error('This connection token was already used.');

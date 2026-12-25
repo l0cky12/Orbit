@@ -48,6 +48,16 @@ describe('Stripe webhooks', () => {
     expect(await ada.account()).toMatchObject({ plan: 'pro', quota: 3 });
   });
 
+  it('end a canceled plan also when another subscription has a price that nobody configured', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    orbit.stripe.subscribe(subscription.customer, 'price_that_nobody_configured');
+    subscription.status = 'canceled';
+    expect(await orbit.deliver('customer.subscription.deleted', subscription)).toBe(500);
+    expect(await ada.account()).toMatchObject({ quota: 0 });
+  });
+
   it('accept events that concern nobody here', async () => {
     const orbit = await start();
     expect(await orbit.deliver('customer.subscription.updated', { customer: 'cus_stranger' })).toBe(200);
@@ -90,10 +100,10 @@ describe('billing pages', () => {
     expect(again.status).toBe(orbit.stripe.subscriptions.size === 1 ? 409 : 201);
   });
 
-  it('send a customer with an unpaid plan to the portal, because that plan comes back once it is paid', async () => {
+  it.each(['unpaid', 'paused', 'incomplete'])('send a customer with an %s plan to the portal, because that plan comes back once it is paid', async (status) => {
     const orbit = await start();
     const ada = await orbit.customer();
-    (await ada.subscribe('pro')).status = 'unpaid';
+    (await ada.subscribe('pro')).status = status;
     const again = await ada.checkout('pro');
     expect([again.status, again.body.error]).toEqual([409, 'plan_on_hold']);
     expect(await ada.account()).toMatchObject({ plan: 'pro', standing: 'on_hold', quota: 0 });

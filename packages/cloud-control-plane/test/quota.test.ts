@@ -229,6 +229,51 @@ describe('the box lifecycle', () => {
     expect(orbit.provider.running).toBe(1);
   });
 
+  it('starts no box while one that the plan does not cover refuses to stop', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    for (const name of ['a', 'b', 'c']) await ada.create(name);
+    const [a, b, c] = (await ada.settled()).boxes;
+    orbit.provider.before = (call, id) => {
+      if (call === 'stop' && id === c?.id) throw new Error('the host refuses');
+    };
+    subscription.price = 'price_starter';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    await ada.settled();
+    await ada.act('DELETE', `/v1/boxes/${a?.id}`);
+    await ada.settled();
+    expect([...orbit.provider.boxes]).toEqual([[b?.id, 'off'], [c?.id, 'on']]);
+    orbit.provider.before = () => {};
+    orbit.service.boxes.sweep();
+    await ada.settled();
+    expect([...orbit.provider.boxes]).toEqual([[b?.id, 'on'], [c?.id, 'off']]);
+  });
+
+  it('does not start a box again when the plan ends in the middle of a restart', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('starter');
+    await ada.create();
+    const [box] = (await ada.settled()).boxes;
+    orbit.provider.before = async (call) => {
+      if (call !== 'stop' || subscription.status === 'canceled') return;
+      subscription.status = 'canceled';
+      await orbit.deliver('customer.subscription.deleted', subscription);
+    };
+    await ada.act('POST', `/v1/boxes/${box?.id}/restart`);
+    expect(statuses(await ada.settled())).toEqual(['suspended']);
+    expect(orbit.provider.calls).not.toContain('start');
+  });
+
+  it('creates no box for a plan that ended without an event', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    (await ada.subscribe('pro')).status = 'canceled';
+    expect((await ada.create()).body.error).toBe('no_plan');
+    expect(orbit.provider.calls).toEqual([]);
+  });
+
   it('creates no box while a payment is due, also not on a second try', async () => {
     const orbit = await start();
     const ada = await orbit.customer();

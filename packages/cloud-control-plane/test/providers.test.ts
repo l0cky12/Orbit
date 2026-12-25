@@ -63,8 +63,8 @@ describe('Fly.io', () => {
 });
 
 describe('Hetzner', () => {
-  async function hetzner({ obeysShutdown = true, isReady = async () => true }: { obeysShutdown?: boolean; isReady?: (url: string) => Promise<boolean> } = {}) {
-    let looksLeft = 2;
+  async function hetzner({ obeysShutdown = true, deletion = 'success', isReady = async () => true }: { obeysShutdown?: boolean; deletion?: string; isReady?: (url: string) => Promise<boolean> } = {}) {
+    let actionLooks = 2;
     const servers: { id: number; name: string; status: string; public_net: { ipv4: { ip: string } }; user_data: string }[] = [];
     const records = new Map<string, string>();
     const calls: string[] = [];
@@ -73,15 +73,18 @@ describe('Hetzner', () => {
       const line = `${method} ${url.pathname}`;
       calls.push(line);
       const input = body ? JSON.parse(body) : {};
-      if (line === 'GET /v1/servers' && servers[0]?.status === 'deleting' && looksLeft-- === 0) servers.shift();
       if (line === 'GET /v1/servers') return { body: { servers: servers.filter(({ name }) => name === url.searchParams.get('name')) } };
       if (line === 'POST /v1/servers') {
         servers.push({ id: servers.length + 1, name: input.name, status: 'running', public_net: { ipv4: { ip: '203.0.113.9' } }, user_data: input.user_data });
         return { status: 201, body: { server: servers.at(-1) } };
       }
+      if (line === 'GET /v1/actions/77') return { body: { action: { id: 77, status: actionLooks-- === 0 ? deletion : 'running' } } };
       const [, id, action] = /^\/v1\/servers\/(\d+)(?:\/actions\/(\w+))?$/.exec(url.pathname) ?? [];
       const server = servers.find((each) => each.id === Number(id));
-      if (server && method === 'DELETE') server.status = 'deleting';
+      if (server && method === 'DELETE') {
+        servers.splice(servers.indexOf(server), 1);
+        return { body: { action: { id: 77, status: 'running' } } };
+      }
       else if (server && action === 'poweron') server.status = 'running';
       else if (server && (action === 'poweroff' || (action === 'shutdown' && obeysShutdown))) server.status = 'off';
       if (server) return { status: 201, body: {} };
@@ -131,11 +134,18 @@ describe('Hetzner', () => {
     expect(asked).toEqual(Array(3).fill('https://orbit-box-b1.boxes.orbit.test'));
   });
 
+  it('says so when Hetzner gives up on a deletion', async () => {
+    const { provider } = await hetzner({ deletion: 'error' });
+    await provider.createBox('b1');
+    await expect(provider.destroyBox('b1')).rejects.toThrow('is error');
+  });
+
   it('deletes the server and its name, waits until they are gone, and does no harm when they already are', async () => {
-    const { provider, servers, records } = await hetzner();
+    const { provider, servers, records, calls } = await hetzner();
     await provider.createBox('b1');
     for (let twice = 0; twice < 2; twice++) await provider.destroyBox('b1');
     expect([servers.length, records.size]).toEqual([0, 0]);
+    expect(calls.filter((line) => line === 'GET /v1/actions/77')).toHaveLength(3);
   });
 
   it('starts the image behind Caddy and never on a public port, and keeps both folders of the box', () => {

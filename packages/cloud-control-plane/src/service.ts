@@ -13,6 +13,7 @@ import { Store } from './store.ts';
 
 const SWEEP_MS = 60_000;
 const REFRESH_MS = 60 * 60_000;
+const DRAIN_MS = 10_000;
 
 function providerFor(config: Config): BoxProvider {
   const box: BoxImage = { image: config.BOX_IMAGE, port: config.BOX_PORT, issuer: config.PUBLIC_ORIGIN };
@@ -50,21 +51,27 @@ export async function startService(config: Config, provider = providerFor(config
       await billing.refresh(stopping.signal);
       if (!stopping.signal.aborted) boxes.audit();
     }));
-  void refresh();
-  const timers = [setInterval(() => boxes.sweep(), SWEEP_MS), setInterval(() => void refresh(), REFRESH_MS)];
+  // Nothing starts from what the database remembers before Stripe had the chance to correct it.
+  const corrected = refresh();
+  const timers = [setInterval(() => void corrected.then(() => boxes.sweep()), SWEEP_MS), setInterval(() => void refresh(), REFRESH_MS)];
+  let stopped: Promise<void> | undefined;
+  async function stop(): Promise<void> {
+    timers.forEach(clearInterval);
+    stopping.abort();
+    const closed = once(server, 'close');
+    server.close();
+    const cut = setTimeout(() => server.closeAllConnections(), DRAIN_MS);
+    await closed;
+    clearTimeout(cut);
+    await refreshed;
+    await billing.idle();
+    await boxes.idle();
+    store.close();
+  }
   return {
     url: `http://${config.HOST}:${(server.address() as AddressInfo).port}`,
     boxes,
     refresh,
-    async stop() {
-      timers.forEach(clearInterval);
-      stopping.abort();
-      server.close();
-      server.closeAllConnections();
-      await refreshed;
-      await billing.idle();
-      await boxes.idle();
-      store.close();
-    },
+    stop: () => (stopped ??= stop()),
   };
 }

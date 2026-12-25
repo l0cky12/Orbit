@@ -11,11 +11,11 @@ export class FakeProvider implements BoxProvider {
   readonly boxes = new Map<string, 'on' | 'off'>();
   readonly calls: string[] = [];
   failing = new Set<string>();
-  before: (call: string) => Promise<void> | void = () => {};
+  before: (call: string, id: string) => Promise<void> | void = () => {};
 
   async #do(call: string, id: string) {
     this.calls.push(call);
-    await this.before(call);
+    await this.before(call, id);
     if (this.failing.has(call)) throw new Error(`${call} ${id} failed`);
   }
 

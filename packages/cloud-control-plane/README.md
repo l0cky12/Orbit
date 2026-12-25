@@ -54,14 +54,16 @@ The service lists every wrong setting and stops when one is missing.
 |---|---|
 | `active`, `trialing` | Run, up to the quota |
 | `past_due` | Keep running while Stripe retries the payment. No new ones. |
-| `unpaid`, `paused` | Stop, and keep their files. The customer pays the open invoice in the portal, and cannot buy a second plan. |
+| `unpaid`, `paused`, `incomplete` | Stop, and keep their files. The customer pays the open invoice in the portal, and cannot buy a second plan. |
 | `canceled`, or none | Stop, and keep their files until the customer buys a plan again or deletes the box. |
 
-After a change to a smaller plan, the oldest boxes keep running and the others stop. A box that is being deleted counts until the host has deleted it.
+After a change to a smaller plan, the oldest boxes keep running and the others stop. A box that is being deleted counts until the host has deleted it, and no box starts while another one over the quota refuses to stop.
 
 Checkout takes cards only, because a bank debit can fail days after the boxes started. An account can create 30 boxes a day.
 
 A webhook only says that something changed. The service then reads the subscriptions of that customer from Stripe, so late and repeated events do no harm. When Stripe cannot be read, or a paid price belongs to no plan, it answers 500 and Stripe sends the event again.
+
+Before it creates a box, the service reads the subscriptions again.
 
 The database holds the state of each box. A step that failed is repeated every minute. When the service starts, and every hour, it also reads all subscriptions from Stripe again and checks every box at the host. That finds events that never arrived, and boxes that stopped on their own.
 
@@ -71,7 +73,7 @@ Errors are `{error, message}`. Every route from `/v1/account` down, except the w
 
 | Route | Body | Answer |
 |---|---|---|
-| `POST /v1/accounts`, `POST /v1/sessions` | `{email, password}` | `{token}`, valid for 90 days |
+| `POST /v1/accounts`, `POST /v1/sessions` | `{email, password}` | `{token, account}`. The token is valid for 90 days. |
 | `DELETE /v1/sessions/current` | | Signs out |
 | `GET /v1/account` | | The plan, the quota and the boxes |
 | `POST /v1/billing/checkout` | `{plan}` | `{url}` of a payment page |
@@ -87,7 +89,7 @@ Errors are `{error, message}`. Every route from `/v1/account` down, except the w
 
 A client opens `<url>/connect#token=<token>`, or sends the token as a Bearer token. The browser does not send the part after `#`, so the page at `/connect` must post it to the box.
 
-The token is a JWT, signed with Ed25519. It names one box, ends after 120 seconds, and must work only once, because the desktop app passes the address to the browser as an argument that other programs of the same user can read. `connectVerifier` in `src/connect-token.ts` checks all of it. Make it once, when the box starts:
+The token is a JWT, signed with Ed25519. It names one box, ends after 120 seconds, and must work only once, because the desktop app passes the address to the browser as an argument that other programs of the same user can read. `connectVerifier` in `src/connect-token.ts` checks all of it. Make it once, when the box starts. It refuses tokens for the first 5 seconds, because it cannot know whether an earlier run already accepted them:
 
 ```ts
 const verify = connectVerifier({

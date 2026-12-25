@@ -48,4 +48,12 @@ describe('accounts', () => {
     expect(await guess('203.0.113.1')).toBe(429);
     expect(await guess('203.0.113.2')).toBe(400);
   });
+
+  it('finish a request that is running when the service stops', async () => {
+    const orbit = await start();
+    const asked = orbit.send('POST', '/v1/accounts', '', { email: 'ada@example.com', password: PASSWORD });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await orbit.service.stop();
+    expect((await asked).status).toBe(201);
+  });
 });

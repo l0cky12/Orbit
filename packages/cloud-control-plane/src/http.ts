@@ -80,25 +80,27 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
     return run(account, call);
   };
 
-  const accountView = ({ id, email }: Account): Answer => {
+  const accountOf = ({ id, email }: Account) => {
     const { plan, standing, quota, endsAt } = boxes.entitlement(id);
     return {
-      body: {
-        email,
-        plan: plan?.id ?? null,
-        standing,
-        quota,
-        endsAt: endsAt === null ? null : new Date(endsAt).toISOString(),
-        plans: plans.map(({ id, name, boxes }) => ({ id, name, boxes })),
-        boxes: boxes.list(id),
-      },
+      email,
+      plan: plan?.id ?? null,
+      standing,
+      quota,
+      endsAt: endsAt === null ? null : new Date(endsAt).toISOString(),
+      plans: plans.map(({ id, name, boxes }) => ({ id, name, boxes })),
+      boxes: boxes.list(id),
     };
   };
+  const accountView = (account: Account): Answer => ({ body: accountOf(account) });
 
-  const enter = (schema: typeof Credentials, open: (email: string, password: string) => Promise<unknown>): Open => async ({ request }) => {
+  const enter = (schema: typeof Credentials, open: (email: string, password: string) => Promise<string>): Open => async ({ request }) => {
     byAddress.take(clientOf(request));
     const { email, password } = await readJson(request, schema);
-    return { status: 201, body: await open(email, password) };
+    const token = await open(email, password);
+    const account = accounts.of(token);
+    if (!account) throw new Error('a new session has no account');
+    return { status: 201, body: { token, account: accountOf(account) } };
   };
 
   const routes: Readonly<Record<string, Open>> = {
@@ -131,6 +133,7 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
     'POST /v1/boxes': signedIn(async (account, { request }) => {
       const { name } = await readJson(request, NewBox);
       newBoxes.take(account.id);
+      await billing.confirm(account);
       boxes.create(account.id, name);
       return { ...accountView(account), status: 202 };
     }),

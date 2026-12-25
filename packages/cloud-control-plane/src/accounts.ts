@@ -30,13 +30,13 @@ export class Accounts {
     this.#store = store;
   }
 
-  async signUp(email: string, password: string): Promise<{ token: string }> {
+  async signUp(email: string, password: string): Promise<string> {
     const account = this.#store.addAccount(email, await hashPassword(password));
     if (!account) throw new ApiError(409, 'email_taken', 'There is already an account with this email address.');
     return this.#open(account);
   }
 
-  async signIn(email: string, password: string): Promise<{ token: string }> {
+  async signIn(email: string, password: string): Promise<string> {
     const account = this.#store.accountByEmail(email);
     const matches = await isPassword(password, account?.passwordHash ?? (await this.#nobody));
     if (!account || !matches) throw new ApiError(400, 'wrong_credentials', 'The email address or the password is wrong.');
@@ -51,9 +51,9 @@ export class Accounts {
     return this.#store.accountBySession(hashToken(token));
   }
 
-  #open(account: Account): { token: string } {
+  #open(account: Account): string {
     const token = `ocs_${randomBytes(32).toString('base64url')}`;
     this.#store.addSession(hashToken(token), account.id, Date.now() + SESSION_MS);
-    return { token };
+    return token;
   }
 }

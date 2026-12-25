@@ -10,6 +10,13 @@ const pair = () => generateKeyPairSync('ed25519').privateKey;
 
 afterEach(() => void vi.useRealTimers());
 
+function verifierOfOldBox(options: Parameters<typeof connectVerifier>[0]) {
+  vi.useFakeTimers({ now: Date.now() - 60_000, toFake: ['Date'] });
+  const check = connectVerifier(options);
+  vi.useRealTimers();
+  return check;
+}
+
 describe('connection tokens', () => {
   it('open the box they were made for, checked with the published key', async () => {
     const orbit = await start();
@@ -25,7 +32,7 @@ describe('connection tokens', () => {
     expect(new Date(exp * 1000).toISOString()).toBe(body.expiresAt);
 
     const keys = createRemoteJWKSet(new URL(`${orbit.service.url}/.well-known/jwks.json`));
-    const check = connectVerifier({ keys, issuer, boxId });
+    const check = verifierOfOldBox({ keys, issuer, boxId });
     expect(await check(body.token)).toEqual({ accountId: sub });
     await expect(check(body.token)).rejects.toThrow('already used');
     const jwks = (await orbit.ask<JSONWebKeySet>('GET', '/.well-known/jwks.json')).body;
@@ -35,32 +42,30 @@ describe('connection tokens', () => {
   it('do not open another box, after their time, or with the key of someone else', async () => {
     const tokens = await connectTokens(pair(), issuer);
     const stranger = await connectTokens(pair(), issuer);
-    const check = connectVerifier({ keys: createLocalJWKSet(tokens.jwks), issuer, boxId: 'mine' });
+    const check = verifierOfOldBox({ keys: createLocalJWKSet(tokens.jwks), issuer, boxId: 'mine' });
     await expect(check((await tokens.sign('ada', 'other')).token)).rejects.toThrow(/aud/);
     await expect(check((await stranger.sign('ada', 'mine')).token)).rejects.toThrow(/no applicable key/);
     const elsewhere = await connectTokens(pair(), 'https://elsewhere.test');
-    await expect(connectVerifier({ keys: createLocalJWKSet(elsewhere.jwks), issuer, boxId: 'mine' })((await elsewhere.sign('ada', 'mine')).token)).rejects.toThrow(/iss/);
+    await expect(verifierOfOldBox({ keys: createLocalJWKSet(elsewhere.jwks), issuer, boxId: 'mine' })((await elsewhere.sign('ada', 'mine')).token)).rejects.toThrow(/iss/);
     const { token } = await tokens.sign('ada', 'mine');
     vi.useFakeTimers({ now: Date.now() + (CONNECT_SECONDS + 10) * 1000, toFake: ['Date'] });
     await expect(check(token)).rejects.toThrow(/exp/);
   });
 
-  it('do not work again after the box restarted', async () => {
+  it.each([-4, 0, 4])('do not work again after a restart, when the clock of the box is %i seconds off', async (seconds) => {
     const tokens = await connectTokens(pair(), issuer);
     const options = { keys: createLocalJWKSet(tokens.jwks), issuer, boxId: 'mine' };
     const { token } = await tokens.sign('ada', 'mine');
-    await connectVerifier(options)(token);
-    vi.useFakeTimers({ now: Date.now() + 2_000, toFake: ['Date'] });
+    await verifierOfOldBox(options)(token);
+    vi.useFakeTimers({ now: Date.now() + seconds * 1000, toFake: ['Date'] });
     await expect(connectVerifier(options)(token)).rejects.toThrow('older than the box');
   });
 
   it('allow for a clock that is a little slow', async () => {
     const tokens = await connectTokens(pair(), issuer);
-    vi.useFakeTimers({ now: Date.now() - 3_000, toFake: ['Date'] });
-    const check = connectVerifier({ keys: createLocalJWKSet(tokens.jwks), issuer, boxId: 'mine' });
-    vi.setSystemTime(Date.now() + 3_000);
+    const check = verifierOfOldBox({ keys: createLocalJWKSet(tokens.jwks), issuer, boxId: 'mine' });
     const { token } = await tokens.sign('ada', 'mine');
-    vi.setSystemTime(Date.now() - 3_000);
+    vi.useFakeTimers({ now: Date.now() - 3_000, toFake: ['Date'] });
     expect(await check(token)).toEqual({ accountId: 'ada' });
   });
 
