@@ -2177,10 +2177,19 @@ function freshInstall() {
   });
   const memories = () => JSON.parse(localStorage.getItem("test:memories") ?? "[]");
   globalThis.savedKeys = [];
+  globalThis.failsOverview = localStorage.getItem("test:fails-overview") !== null;
+  globalThis.overviewGate = Promise.resolve();
+  globalThis.holdOverview = () => {
+    globalThis.overviewGate = new Promise((resolve) => {
+      globalThis.releaseOverview = resolve;
+    });
+  };
   const answers = {
     load_documents: () => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("shell:")).map(([key, text]) => [key.slice(6), text])),
     save_document: ({ key, text }) => localStorage.setItem(`shell:${key}`, text),
     provider_overview: async () => {
+      if (globalThis.failsOverview) throw { kind: "refused", message: "agentd did not answer" };
+      await globalThis.overviewGate;
       const overview = await invoke("provider_overview");
       return { ...overview, cli: overview.cli.map(signedOut), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey), { provider: "ollama", key: null, problem: null }] };
     },
@@ -2207,9 +2216,15 @@ function chiefChat() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
     if (command === "follow" && args.botId === "chief-of-staff") {
-      globalThis.chiefHears = (text) => shellCallbacks.get(args.updates.id)({
-        index: 1, message: { kind: "events", events: [{ seq: 1, at: new Date().toISOString(), kind: "turn_started", turnId: "quick-1", text }] },
-      });
+      let index = 0;
+      const tell = (event) => {
+        index++;
+        shellCallbacks.get(args.updates.id)({
+          index, message: { kind: "events", events: [{ seq: index, at: new Date().toISOString(), turnId: "quick-1", ...event }] },
+        });
+      };
+      globalThis.chiefHears = (text) => tell({ kind: "turn_started", text });
+      globalThis.chiefIsDone = () => tell({ kind: "turn_ended", status: "completed", reason: "" });
     }
     return invoke(command, args);
   };
@@ -2465,6 +2480,82 @@ check("a message from another window ends the interview, and the next text goes 
   await t.open(installed);
   await settledWithoutWizard(t, "wizard after a restart");
   equal([await has(t, INTERVIEW), await remembered(t)], [false, []], "after a restart");
+});
+check("the interview goes on after Orbit lost and found its connection", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${agentdSwitch})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.evaluate(`setAgentd({ state: "unavailable", reason: "agentd stopped." })`);
+  await t.see("#chat", "Orbit is not connected");
+  await t.evaluate(`setAgentd({ state: "connected", url: "http://127.0.0.1" })`);
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 4");
+  equal(await remembered(t), [["Name", "Ada Example"]], "the memory");
+});
+const FIRST = ".msg:has([data-action=reply])";
+/** A Chief of Staff who heard "First" and has no provider, so every message waits for a look at the providers. */
+async function waitsForProviders(t) {
+  await beforeLoad(t, `localStorage.setItem("test:signed-out", "true"); (${standInShell})(); (${freshInstall})(); (${chiefChat})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.see(NOTICE, "No provider set up");
+  await t.evaluate(`{ chiefHears("First"); chiefIsDone(); }`);
+  await t.see(".msg", "First");
+  await t.gone(INTERVIEW);
+  await t.evaluate("holdOverview()");
+}
+check("a message that waits for the providers never takes a reply that was chosen later", async (t) => {
+  await waitsForProviders(t);
+  await t.send("Hello");
+  await t.evaluate(`document.querySelector('${FIRST} [data-action="reply"]').click()`);
+  await t.until(`document.querySelector('[data-action="reply-cancel"]')`);
+  await t.evaluate("releaseOverview()");
+  await t.wait(300);
+  equal([await t.evaluate("sent.length"), await composer(t)], [0, "Hello"], "while the message changed");
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+});
+check("Send again twice while Orbit looks at the providers sends once", async (t) => {
+  await waitsForProviders(t);
+  for (let times = 0; times < 2; times++) {
+    await t.click(FIRST, "right");
+    await t.pick("Send again");
+  }
+  await t.evaluate("releaseOverview()");
+  await t.until("sent.length > 0");
+  await t.wait(300);
+  equal(await t.evaluate("sent.length"), 1, "messages that reached agentd");
+});
+check("coming back to Orbit looks at the providers again after the first look failed", async (t) => {
+  await t.evaluate(`localStorage.setItem("test:fails-overview", "true")`);
+  await withoutProvider(t);
+  await closeWizard(t);
+  equal(await has(t, NOTICE), false, "notice before anything is known");
+  await t.evaluate(`failsOverview = false; window.dispatchEvent(new Event("focus"))`);
+  await t.see(NOTICE, "No provider set up");
+});
+function quickSwitch() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "plugin:event|listen" && args.event === "quick-chat-opened") {
+      globalThis.openQuickChat = () => shellCallbacks.get(args.handler)({ event: args.event, id: 1, payload: null });
+    }
+    return invoke(command, args);
+  };
+}
+check("Quick Chat looks at the providers each time it opens", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${quickSwitch})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await t.open(`${page}?theme=dark&quick=panel`);
+  await t.until(`document.querySelector("#composer-input") && globalThis.openQuickChat`);
+  await t.wait(300);
+  equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
+  await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); openQuickChat(); }`);
+  await t.see(NOTICE, "No provider set up");
 });
 check("the setup wizard connects a signed-in CLI, and the next message uses it", async (t) => {
   await firstLaunch(t);
