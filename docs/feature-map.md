@@ -141,6 +141,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |
 | Run a routine now | `POST /v1/routines/:id/run` | `npm run verify:live -- routines` |
 | List the runs of a routine with their outcomes | `GET /v1/routines/:id/runs` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "records why a run failed"` |
+| Give the first line of the last reply of each run | `GET /v1/routines/:id/runs` | `npx vitest run test/routines.test.ts -t "gives the first line of the last reply of each run"` |
 | Routine runs ask before gated actions | `GET /v1/approvals` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "asks before a gated action in a run, and obeys"` |
 | Stop a routine run, also across a crash | `POST /v1/sessions/:id/stop` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "when the stop of a run is committed"` |
 | Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
@@ -261,6 +262,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Run a routine now, and allow or deny what it asks | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a routine run that waits for approval still waits after a reload, and can be allowed"` |
 | Stop a routine run | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a reload in the middle of a routine run stops it"` |
 | Read the run history of a routine | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "data saved before routines had runs still opens"` |
+| See when and how each run started, how it ended and what it said, newest first, with older runs on request | Routines window | `node tools/visual/saving.mjs "the run history shows when and how each run started, how it ended and what it said, newest first"` |
+| See why Run now did not start a run, and that a paused routine waits | Routines window | `node tools/visual/saving.mjs "Run now says so when a run is still going, and a paused routine says it waits"` |
 | Filter, search and clear the Activity log | Details pane | `node tools/visual/saving.mjs "the Activity log filters by kind and by approval outcome" "the Activity log is searched and cleared, and a found entry opens its message" "the Activity log keeps the keyboard when the opened entry leaves the list" "the Activity log of a Bot that did nothing says so and has no filters" "the Activity log says when it cannot read activity" "a filter on the desktop reads older runs before it says that nothing matches"` |
 | Choose the voice and language of a Bot | Details pane | `node tools/visual/saving.mjs "the voice and the language of a Bot survive a reload"` |
 

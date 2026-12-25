@@ -92,7 +92,12 @@ const world = object<SavedWorld>(
     library: record(list(libraryItem)),
     apps: list(object<App>({ name: text, icon, note: text, on: flag }, {})),
   },
-  { runs: list(object<RoutineRun>({ id: text, routineId: text, startedAt: number, outcome: oneOf(OUTCOMES) }, {})) },
+  {
+    runs: list(object<RoutineRun>(
+      { id: text, routineId: text, startedAt: number, outcome: oneOf(OUTCOMES) },
+      { trigger: oneOf(["schedule", "manual"]), reason: text, reply: text },
+    )),
+  },
 );
 
 export const parseWorld: Parse<SavedWorld> = (input, path = "world") => {

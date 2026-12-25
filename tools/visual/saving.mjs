@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1816,6 +1816,103 @@ check("a filter on the desktop reads older runs before it says that nothing matc
   equal(await logRows(t), [["approval", "Allowed"]], "the approval in the oldest run");
   await t.click(outcomeChip("denied"));
   await t.see('.log-summary [role="status"]', "Nothing matches these filters");
+});
+
+/** Two routines from agentd: one with a run that waits and twelve older runs, and a paused one whose next run agentd refuses once. */
+function routineTimeline() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const run = (n, routineId, change) => ({ id: `turn-${n}`, routineId, sessionId: `run-${n}`, startedAt: ago(n * 20), outcome: "completed", trigger: "schedule", reason: "", reply: `Brief number ${n}`, ...change });
+  const brief = [
+    run(0, "brief", { startedAt: ago(0.2), outcome: "waiting_approval", trigger: "manual", reply: "" }),
+    run(1, "brief", { outcome: "failed", reason: "model call failed: the model is away", reply: "" }),
+    run(2, "brief", { outcome: "stopped", trigger: "manual", reason: "stopped by the user" }),
+    run(3, "brief", { reply: "## Tide is high at 9:40 and the ferry runs on time." }),
+    ...Array.from({ length: 9 }, (_, i) => run(i + 4, "brief")),
+  ];
+  globalThis.runAsked = [];
+  const answers = {
+    follow_routines: ({ updates }) => shellCallbacks.get(updates.id)({ index: 0, message: {
+      routines: [
+        { id: "brief", botId: "pip", title: "Morning brief", prompt: "Morning brief", schedule: { kind: "cron", expression: "0 9 * * 1-5", timezone: "UTC" }, paused: false },
+        { id: "weekly", botId: "pip", title: "Weekly report", prompt: "Weekly report", schedule: { kind: "interval", everySeconds: 604800 }, paused: true },
+      ],
+      runs: [...brief, run(20, "weekly", { reply: "Sent the report to the team." })],
+    } }),
+    follow_run: ({ sessionId, updates }) => {
+      const send = shellCallbacks.get(updates.id);
+      const events = sessionId !== "run-0" ? [] : [
+        { seq: 1, at: ago(0.2), kind: "turn_started", turnId: "turn-0", text: "Morning brief" },
+        { seq: 2, at: ago(0.2), kind: "tool_call", callId: "call-1", tool: "write_file", input: { path: "brief.md" }, access: "needs_approval" },
+        { seq: 3, at: ago(0.2), kind: "waiting_approval", callId: "call-1", reason: "Changes a file" },
+      ];
+      send({ index: 0, message: { kind: "opening", lastSeq: events.length } });
+      if (events.length) send({ index: 1, message: { kind: "events", events } });
+    },
+    run_routine: ({ routineId }) => {
+      runAsked.push(routineId);
+      if (runAsked.length === 1) throw { kind: "busy", message: "the last run of this routine is still active" };
+      return run(21, routineId, { outcome: "running", trigger: "manual", reply: "" });
+    },
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) : invoke(command, args));
+}
+const shoot = async (t, name) => {
+  if (process.env.ORBIT_SHOTS) await writeFile(join(process.env.ORBIT_SHOTS, `${name}.png`), await t.screenshot());
+};
+const runRows = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((el) =>
+  [el.dataset.outcome, el.querySelector(".run-trigger").innerText, el.querySelector(".run-outcome").innerText, el.querySelector(".run-summary").innerText])`);
+async function openTimeline(t) {
+  await openDesktop(t, routineTimeline);
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.act("open-routines");
+  await t.until(`document.querySelectorAll(".run").length > 0`);
+}
+
+check("the run history shows when and how each run started, how it ended and what it said, newest first", async (t) => {
+  await openTimeline(t);
+  equal((await runRows(t)).slice(0, 5), [
+    ["waiting_approval", "Started by hand", "Waiting for your approval", "Open it to allow or deny the step it asks about"],
+    ["failed", "Scheduled", "Failed", "Model call failed: the model is away"],
+    ["stopped", "Started by hand", "Stopped", "Stopped by the user"],
+    ["completed", "Scheduled", "Completed", "Tide is high at 9:40 and the ferry runs on time."],
+    ["completed", "Scheduled", "Completed", "Brief number 4"],
+  ], "the newest runs");
+  const started = `[...document.querySelectorAll(".run time")].map((el) => Date.parse(el.dateTime))`;
+  const times = await t.evaluate(started);
+  equal(times.toSorted((a, b) => b - a), times, "the order of the start times");
+  equal(await t.evaluate(`document.querySelector(".run time").innerText`), await t.evaluate(`"Today " + new Date(${times[0]}).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })`), "the start of the newest run");
+  equal(await t.evaluate(`[...document.querySelectorAll(".dialog-routines [data-page] small")].map((el) => el.innerText)`), ["Waiting for your approval", "Paused"], "the state of each routine");
+  await t.until(`document.querySelector('.run[data-outcome="waiting_approval"] [data-action="approval-allow"]')`);
+  equal(await t.evaluate(`[...document.querySelectorAll('[data-action="toggle-run"]')].map((el) => el.ariaExpanded).indexOf("true")`), 0, "the run that is open");
+  await shoot(t, "2-expanded-run");
+  await t.click('[data-action="toggle-run"]');
+  await t.gone(".run-items");
+  await shoot(t, "1-timeline");
+  equal((await runRows(t)).length, 10, "runs shown at first");
+  await t.see('[data-action="older-runs"]', "Show 3 older runs");
+  await t.act("older-runs");
+  equal((await runRows(t)).at(-1)[3], "Brief number 12", "the oldest run");
+  equal(await has(t, '[data-action="older-runs"]'), false, "Show older after the last run");
+});
+
+check("Run now says so when a run is still going, and a paused routine says it waits", async (t) => {
+  await openTimeline(t);
+  await t.act("run-routine");
+  await t.see('.routine-notice[data-notice="busy"]', "The last run is still going");
+  equal(await t.evaluate("runAsked"), [], "runs asked of agentd while Orbit knows one is active");
+  await t.click('.dialog-routines [data-page="weekly"]');
+  await t.see(".routine-when", "Paused · Every 7 days");
+  await t.see(".routine-paused", "It does not run on its schedule until you resume it");
+  equal(await has(t, ".routine-notice:not(:empty)"), false, "a notice from the other routine");
+  await shoot(t, "3-paused-routine");
+  await t.act("run-routine");
+  await t.see('.routine-notice[data-notice="busy"]', "so Orbit did not start another");
+  equal(await has(t, ".toast"), false, "a toast for the refused run");
+  await shoot(t, "4-run-now-refused");
+  await t.act("run-routine");
+  await t.see('.routine-notice[data-notice="started"]', "Run started");
+  equal(await t.evaluate("runAsked"), ["weekly", "weekly"], "runs asked of agentd");
 });
 
 check("the Activity log says when it cannot read activity", async (t) => {

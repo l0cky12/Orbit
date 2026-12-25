@@ -48,6 +48,9 @@ export interface AgentRun {
   readonly sessionId: string;
   readonly startedAt: string;
   readonly outcome: RoutineRun["outcome"];
+  readonly trigger: NonNullable<RoutineRun["trigger"]>;
+  readonly reason: string;
+  readonly reply: string;
 }
 
 export interface Listing {
