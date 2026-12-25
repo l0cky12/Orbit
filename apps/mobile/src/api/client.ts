@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentEvent, Health, Memories, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type Memory, type Selection, type SkillText } from './schema';
+import { AgentEvent, Health, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type Selection, type SkillText } from './schema';
 import { nonceFrom, proofOf } from './identity';
 import { sseReader } from './sse';
 
@@ -103,7 +103,8 @@ export class DaemonClient {
   runs = async (id: string) => (await this.#call(`/v1/routines/${seg(id)}/runs`, Runs)).runs;
 
   memories = async (): Promise<Memory[]> => (await this.#call('/v1/memories', Memories)).memories;
-  addMemory = (text: string) => this.#call('/v1/memories', z.unknown(), { method: 'POST', body: { text } });
+  addMemory = (text: string, about: { category?: string | undefined; subject?: string | undefined } = {}) =>
+    this.#call('/v1/memories', Memory, { method: 'POST', body: { text, ...about } });
   removeMemory = (id: number) => this.#call(`/v1/memories/${id}`, z.unknown(), { method: 'DELETE' });
 
   skills = () => this.#call('/v1/skills', SkillList);

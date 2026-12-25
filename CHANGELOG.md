@@ -31,6 +31,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### iPhone app
 
 - **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
+- Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
 
 #### Daemon and command line
 
