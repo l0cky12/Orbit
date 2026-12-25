@@ -59,6 +59,157 @@ test.describe("Orbit keyboard navigation", () => {
     await expect(share).toBeFocused();
   });
 
+  test("? opens the shortcuts with the navigation keys, and Escape gives focus back", async ({ page }) => {
+    await openApp(page);
+    const row = page.locator('#sidebar [data-bot="quill"]');
+    await row.focus();
+    await page.keyboard.press("?");
+    const shortcuts = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await expect(shortcuts).toBeVisible();
+    await expect(shortcuts).toContainText("Next / previous area");
+    await page.keyboard.press("Escape");
+    await expect(shortcuts).toHaveCount(0);
+    await expect(row).toBeFocused();
+  });
+
+  test("? is typed into a field and does nothing while a dialog is open", async ({ page }) => {
+    await openApp(page);
+    const composer = page.locator("#composer-input");
+    await composer.focus();
+    await page.keyboard.press("?");
+    await expect(composer).toHaveValue("?");
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toHaveCount(0);
+
+    const settings = await openSettingsPage(page, "memory");
+    await settings.locator('.settings-nav [data-page="memory"]').focus();
+    await page.keyboard.press("?");
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toHaveCount(0);
+    await settings.getByRole("searchbox", { name: "Search memory" }).focus();
+    await page.keyboard.press("?");
+    await expect(settings.getByRole("searchbox", { name: "Search memory" })).toHaveValue("?");
+  });
+
+  test("? does nothing inside the model picker", async ({ page }) => {
+    await openApp(page);
+    await page.locator('[data-action="model-picker"]').click();
+    const picker = page.getByRole("dialog", { name: "Choose a model" });
+    await picker.locator(".picker-model").first().focus();
+    await page.keyboard.press("?");
+    await expect(picker).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toHaveCount(0);
+  });
+
+  test("arrow keys, Home and End move through the sidebar Bots with a focus ring, and Enter opens one", async ({ page }) => {
+    await openApp(page);
+    const bots = page.locator("#sidebar [data-bot]");
+    await bots.first().focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(bots.nth(1)).toBeFocused();
+    expect(await focusedDescriptor(page)).toMatchObject({ focusVisible: true, outlineStyle: "solid", outlineWidth: "2px" });
+    await page.keyboard.press("End");
+    await expect(bots.last()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(bots.last()).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(bots.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await expect(bots.nth(2)).not.toHaveAttribute("aria-current");
+    await page.keyboard.press("Enter");
+    await expect(bots.nth(2)).toHaveAttribute("aria-current", "true");
+  });
+
+  test("F6 and Shift+F6 move between the sidebar, the chat and the details pane", async ({ page }) => {
+    await openApp(page);
+    await expect(page.locator("#details")).not.toHaveAttribute("inert");
+    const bot = page.locator("#sidebar [data-bot][aria-current]");
+    const composer = page.locator("#composer-input");
+    const tab = page.locator('#details [role="tab"][aria-selected="true"]');
+    await page.getByRole("button", { name: "Share" }).focus();
+    await page.keyboard.press("F6");
+    await expect(tab).toBeFocused();
+    expect(await focusedDescriptor(page)).toMatchObject({ focusVisible: true, outlineStyle: "solid", outlineWidth: "2px" });
+    await page.keyboard.press("F6");
+    await expect(bot).toBeFocused();
+    await page.keyboard.press("F6");
+    await expect(composer).toBeFocused();
+    await page.keyboard.press("Shift+F6");
+    await expect(bot).toBeFocused();
+    await page.keyboard.press("Shift+F6");
+    await expect(tab).toBeFocused();
+
+    await page.keyboard.press("Control+Alt+b");
+    await expect(page.locator("#details")).toHaveAttribute("inert");
+    await composer.focus();
+    await page.keyboard.press("F6");
+    await expect(bot).toBeFocused();
+  });
+
+  test("arrow keys move through the Details tabs, the Settings pages and the saved facts", async ({ page }) => {
+    await openApp(page);
+    await page.locator("#tab-activity").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("#tab-library")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#tab-library")).toHaveAttribute("aria-selected", "true");
+
+    await page.keyboard.press("Control+,");
+    const nav = page.getByRole("dialog", { name: "Settings" }).locator(".settings-nav [data-page]");
+    await expect(nav.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(nav.nth(1)).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(nav.last()).toBeFocused();
+    await nav.filter({ hasText: "Memory" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(nav.filter({ hasText: "Memory" })).toHaveAttribute("aria-current", "page");
+
+    const facts = page.locator(".memories [data-memory] button");
+    await expect(facts.nth(1)).toBeVisible();
+    await facts.first().focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(facts.nth(1)).toBeFocused();
+  });
+
+  test("arrow keys move through the routines of a Bot, and Enter opens one", async ({ page }) => {
+    await openApp(page, "/?bot=pip");
+    await page.locator('[data-action="open-routines"]').click();
+    const dialog = page.getByRole("dialog", { name: "Routines" });
+    const routines = dialog.getByRole("navigation", { name: "Routines" }).locator("[data-page]");
+    await expect(routines.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(routines.nth(1)).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("heading", { level: 2 })).toHaveText("Friday wrap-up");
+  });
+
+  test("closing the details pane from inside gives focus back to the control that opened it", async ({ page }) => {
+    await openApp(page);
+    const close = page.getByRole("button", { name: "Close details" });
+    await close.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#details")).toHaveAttribute("inert");
+    await expect(page.locator("#identity")).toBeFocused();
+
+    const share = page.getByRole("button", { name: "Share" });
+    await share.focus();
+    await page.keyboard.press("Control+Alt+b");
+    await expect(page.locator("#details")).not.toHaveAttribute("inert");
+    await page.keyboard.press("F6");
+    await expect(page.locator('#details [role="tab"][aria-selected="true"]')).toBeFocused();
+    await page.keyboard.press("Control+Alt+b");
+    await expect(page.locator("#details")).toHaveAttribute("inert");
+    await expect(share).toBeFocused();
+
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.keyboard.press("Control+Alt+b");
+    await expect(page.locator("#details")).not.toHaveAttribute("inert");
+    await page.keyboard.press("Shift+F6");
+    await expect(page.locator('#details [role="tab"][aria-selected="true"]')).toBeFocused();
+    await page.keyboard.press("Control+Alt+b");
+    await expect(page.locator("#identity")).toBeFocused();
+  });
+
   test("shortcuts are ignored while a dialog is open", async ({ page }) => {
     await openApp(page);
     await page.keyboard.press("Control+,");

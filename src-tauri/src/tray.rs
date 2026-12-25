@@ -1,4 +1,7 @@
-use std::sync::OnceLock;
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
 
 use ksni::{
     Handle, Icon, MenuItem, OfflineReason, Status, ToolTip, Tray, TrayMethods,
@@ -46,6 +49,7 @@ struct OrbitTray {
     daemon: Daemon,
     actions: Actions,
     shown: watch::Sender<bool>,
+    was_offline: AtomicBool,
 }
 
 impl OrbitTray {
@@ -68,6 +72,13 @@ impl OrbitTray {
 
     fn send(&self, action: Action) {
         let _ = self.actions.send(action);
+    }
+
+    /// The tray library reports a missing bar while the icon starts, but it never reports a bar that was already there.
+    fn started(&mut self) {
+        if !*self.was_offline.get_mut() {
+            self.shown.send_replace(true);
+        }
     }
 
     fn alerts(&self) -> impl Iterator<Item = MenuItem<Self>> {
@@ -164,6 +175,7 @@ impl Tray for OrbitTray {
     }
 
     fn watcher_offline(&self, _reason: OfflineReason) -> bool {
+        self.was_offline.store(true, Ordering::Relaxed);
         self.shown.send_replace(false);
         true
     }
@@ -213,16 +225,14 @@ pub async fn run(mut desktop: watch::Receiver<Desktop>, mut link: watch::Receive
                 handle = None;
             }
             None if next.tray => {
-                shown.send_replace(true);
-                let tray = OrbitTray { desktop: next, daemon, actions: actions.clone(), shown: shown.clone() };
-                handle = match tray.assume_sni_available(true).spawn().await {
-                    Ok(handle) => Some(handle),
-                    Err(error) => {
-                        eprintln!("orbit: no tray icon: {error}");
-                        shown.send_replace(false);
-                        None
+                let tray = OrbitTray { desktop: next, daemon, actions: actions.clone(), shown: shown.clone(), was_offline: false.into() };
+                match tray.assume_sni_available(true).spawn().await {
+                    Ok(tray) => {
+                        tray.update(OrbitTray::started).await;
+                        handle = Some(tray);
                     }
-                };
+                    Err(error) => eprintln!("orbit: no tray icon: {error}"),
+                }
             }
             None => {}
         }
@@ -261,7 +271,7 @@ mod tests {
     fn tray(layout: Layout, daemon: Daemon, bots: Vec<BotLine>) -> (OrbitTray, mpsc::UnboundedReceiver<Action>) {
         let (actions, sent) = mpsc::unbounded_channel();
         let desktop = Desktop { layout, tray: true, shortcut: false, bots };
-        (OrbitTray { desktop, daemon, actions, shown: watch::Sender::new(true) }, sent)
+        (OrbitTray { desktop, daemon, actions, shown: watch::Sender::new(false), was_offline: false.into() }, sent)
     }
 
     fn labels(items: &[MenuItem<OrbitTray>]) -> Vec<String> {
@@ -369,5 +379,27 @@ mod tests {
         let (tray, _sent) = tray(Layout::Card, Daemon::Connected, unread);
         assert!(matches!(tray.status(), Status::Active));
         assert_eq!(tray.tool_tip().description, "Sage has unread replies");
+    }
+
+    #[test]
+    fn a_tray_counts_as_shown_only_once_a_bar_shows_it() {
+        let shown = |tray: &OrbitTray| *tray.shown.borrow();
+        let (mut with_bar, _sent) = tray(Layout::Palette, Daemon::Connected, quiet());
+        assert!(!shown(&with_bar), "while it starts");
+        with_bar.started();
+        assert!(shown(&with_bar));
+
+        let (mut without_bar, _sent) = tray(Layout::Palette, Daemon::Connected, quiet());
+        assert!(without_bar.watcher_offline(OfflineReason::No), "it waits for a bar");
+        without_bar.started();
+        assert!(!shown(&without_bar));
+        without_bar.watcher_online();
+        assert!(shown(&without_bar));
+
+        let (mut late_bar, _sent) = tray(Layout::Palette, Daemon::Connected, quiet());
+        late_bar.watcher_offline(OfflineReason::No);
+        late_bar.watcher_online();
+        late_bar.started();
+        assert!(shown(&late_bar), "a bar that came before the start ended");
     }
 }

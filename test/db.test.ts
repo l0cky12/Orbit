@@ -10,6 +10,7 @@ import { closeLater, makeHome, onFileFinished, root } from './helpers.js';
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
+const CURRENT = 2;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
@@ -69,7 +70,7 @@ describe('a locked database', () => {
     makeOldDatabase(path);
     await writeSlowly(path, addJob('theirs'));
     const db = closeLater(openDatabase(path));
-    expect(versionOf(db)).toBe(1);
+    expect(versionOf(db)).toBe(CURRENT);
     expect(jobsIn(db)).toEqual(['job', 'theirs']);
     expect(jobsIn(closeLater(new Database(backupsOf(path)[0]!, { readonly: true })))).toEqual(['job', 'theirs']);
   });
@@ -94,7 +95,7 @@ describe('an upgrade', () => {
     expect(statSync(`${path}-wal`).size).toBeGreaterThan(0);
 
     const db = closeLater(openDatabase(path));
-    expect(versionOf(db)).toBe(1);
+    expect(versionOf(db)).toBe(CURRENT);
     expect(contentOf(db)).toMatchObject({ ...before, memories: [{ id: 1, text: 'likes tea' }, { id: 3, text: 'is in Lyon' }] });
 
     const [backup, ...others] = backupsOf(path);
@@ -114,7 +115,7 @@ describe('an upgrade', () => {
     const restored = makePath();
     renameSync(backupsOf(path)[0]!, restored);
     const db = closeLater(openDatabase(restored));
-    expect(versionOf(db)).toBe(1);
+    expect(versionOf(db)).toBe(CURRENT);
     expect(db.prepare('SELECT text FROM memories ORDER BY id').pluck().all()).toEqual(['likes tea', 'is in Lyon']);
     expect(db.prepare('SELECT id FROM routine_runs ORDER BY rowid').pluck().all()).toEqual(['z', 'a']);
   });
@@ -143,12 +144,12 @@ describe('an upgrade', () => {
     const before = { schema: schema(), content: contentOf(old) };
     const backups = [1, 2, 3].map((day) => `${path}.v0-2026010${day}T000000000Z.bak`);
     for (const backup of backups) writeFileSync(backup, '');
-    expect(() => openDatabase(path)).toThrow(/^could not upgrade the database from version 0 to version 1, so it was left unchanged: .*already exists/);
+    expect(() => openDatabase(path)).toThrow(new RegExp(`^could not upgrade the database from version 0 to version ${CURRENT}, so it was left unchanged: .*already exists`));
     expect({ schema: schema(), content: contentOf(old) }).toEqual(before);
     expect(versionOf(old)).toBe(0);
     expect(backupsOf(path)).toEqual(backups);
     old.exec('DROP INDEX one_memory_per_fact');
-    expect(versionOf(closeLater(openDatabase(path)))).toBe(1);
+    expect(versionOf(closeLater(openDatabase(path)))).toBe(CURRENT);
   });
 
   it('keeps at most four backups when upgrades keep being interrupted', ({ expect }) => {
@@ -164,7 +165,7 @@ describe('an upgrade', () => {
     const path = makePath();
     makeOldDatabase(path);
     for (const day of [1, 2, 3, 4]) mkdirSync(`${path}.v0-2026010${day}T000000000Z.bak`);
-    expect(versionOf(closeLater(openDatabase(path)))).toBe(1);
+    expect(versionOf(closeLater(openDatabase(path)))).toBe(CURRENT);
   });
 
   it('changes nothing when the commit fails', ({ expect }) => {
@@ -174,7 +175,7 @@ describe('an upgrade', () => {
     const before = contentOf(old);
     old.exec('BEGIN');
     old.prepare('SELECT * FROM events').all();
-    expect(() => openDatabase(path)).toThrow('could not upgrade the database from version 0 to version 1, so it was left unchanged: database is locked');
+    expect(() => openDatabase(path)).toThrow(`could not upgrade the database from version 0 to version ${CURRENT}, so it was left unchanged: database is locked`);
     old.exec('COMMIT');
     expect(versionOf(old)).toBe(0);
     expect(contentOf(old)).toEqual(before);
@@ -187,7 +188,7 @@ describe('an upgrade', () => {
       CREATE TABLE parents (id INTEGER PRIMARY KEY);
       CREATE TABLE children (parent INTEGER REFERENCES parents (id) DEFERRABLE INITIALLY DEFERRED);
       CREATE TRIGGER fail_at_commit AFTER DELETE ON memories BEGIN INSERT INTO children VALUES (1); END`);
-    expect(() => openDatabase(path)).toThrow(/^could not confirm the upgrade of the database from version 0 to version 1\. The old version is in .*\.bak: FOREIGN KEY constraint failed$/);
+    expect(() => openDatabase(path)).toThrow(new RegExp(`^could not confirm the upgrade of the database from version 0 to version ${CURRENT}\\. The old version is in .*\\.bak: FOREIGN KEY constraint failed$`));
     expect(backupsOf(path)).toHaveLength(1);
   });
 
@@ -225,7 +226,7 @@ describe('an upgrade', () => {
     newer.exec('CREATE TABLE future (text TEXT); PRAGMA user_version = 99');
     newer.close();
     const before = readFileSync(path);
-    expect(() => openDatabase(path)).toThrow('the database has version 99, but this agentd knows only version 1. Install a newer agentd.');
+    expect(() => openDatabase(path)).toThrow(`the database has version 99, but this agentd knows only version ${CURRENT}. Install a newer agentd.`);
     expect(readFileSync(path).equals(before)).toBe(true);
     expect(filesOf(path)).toEqual(['agentd.sqlite']);
   });

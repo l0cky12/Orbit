@@ -1,7 +1,7 @@
 export const EFFORTS = ["low", "medium", "high", "extra_high", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
-export const CLIS = ["claude-cli", "codex-cli"] as const;
+export const CLIS = ["claude-cli", "codex-cli", "grok-cli", "opencode-cli"] as const;
 export type Cli = (typeof CLIS)[number];
 
 export type LoginMethod = "browser" | "device";
@@ -16,7 +16,15 @@ export interface Login {
   readonly startedAt: string;
 }
 
-interface CliModel {
+/** The output is the last few kilobytes that the installer printed. */
+export interface Install {
+  readonly state: "pending" | "completed" | "failed" | "cancelled" | "timed_out";
+  readonly output: string;
+  readonly error: string | null;
+  readonly startedAt: string;
+}
+
+export interface ListedModel {
   readonly id: string;
   readonly name: string;
   readonly efforts: readonly Effort[];
@@ -28,9 +36,17 @@ export interface CliStatus {
   readonly name: string;
   readonly path: string | null;
   readonly version: string | null;
+  /** Why an installed program cannot be used, such as a version that is too old. */
+  readonly problem: string | null;
   readonly signedIn: boolean | null;
-  readonly models: readonly CliModel[];
+  /** Some of its models need no account. */
+  readonly worksSignedOut: boolean;
+  readonly models: readonly ListedModel[];
   readonly login: Login | null;
+  /** The preferred method comes first. */
+  readonly methods: readonly LoginMethod[];
+  /** Null when an older agentd answers, which cannot install. */
+  readonly install: { readonly command: string; readonly run: Install | null } | null;
 }
 
 export interface KeyStatus {
@@ -45,6 +61,8 @@ export interface ApiProvider {
   /** Null when agentd has no place to save a key for this provider. */
   readonly key: KeyStatus | null;
   readonly problem: string | null;
+  readonly models: readonly ListedModel[];
+  readonly modelsProblem: string | null;
 }
 
 export interface Overview {
@@ -54,7 +72,7 @@ export interface Overview {
 }
 
 export interface Selection {
-  readonly provider: Cli;
+  readonly provider: string;
   readonly model: string;
   readonly effort?: Effort;
 }
@@ -70,6 +88,9 @@ export interface ProviderService {
   startLogin(provider: Cli, method: LoginMethod): Promise<Login | null>;
   submitLoginCode(provider: Cli, code: string): Promise<Login | null>;
   cancelLogin(provider: Cli): Promise<Login | null>;
+  startInstall(provider: Cli): Promise<Install | null>;
+  installStatus(provider: Cli): Promise<Install | null>;
+  cancelInstall(provider: Cli): Promise<Install | null>;
   saveProviderKey(provider: string, value: string): Promise<ApiProvider>;
   deleteProviderKey(provider: string): Promise<ApiProvider>;
 }

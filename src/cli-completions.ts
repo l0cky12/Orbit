@@ -21,6 +21,8 @@ const COMMANDS: readonly Command[] = [
   { name: 'status', flags: { '--json': 'none' } },
   { name: 'logs', flags: { '--follow': 'none', '--lines': 'text', '--file': 'file' } },
   { name: 'completion', subcommands: SHELLS },
+  { name: 'backup', flags: { '--json': 'none' } },
+  { name: 'restore', flags: { '--dry-run': 'none', '--json': 'none' } },
 ];
 
 const FLAGS = new Map(COMMANDS.flatMap(({ flags = {} }) => Object.entries(flags)));

@@ -1,23 +1,28 @@
 import { AnthropicProvider } from './anthropic.js';
 import { noKey, type ApiKeys, type KeyStatus } from './api-keys.js';
+import { ApiModels, NOT_READ, type ModelList } from './api-models.js';
 import { claudeCli } from './claude-cli.js';
+import { CliInstalls, installCommand, type InstallView } from './cli-install.js';
 import { CliLogins, type LoginView } from './cli-login.js';
-import { CliProvider, readStatus, type CliStatus, type CliTool } from './cli-provider.js';
+import { CliProvider, loginMethods, readStatus, type CliStatus, type CliTool, type LoginMethod } from './cli-provider.js';
 import type { CliRunner } from './cli-runner.js';
 import { codexCli } from './codex-cli.js';
 import type { ProviderConfig } from './config.js';
 import { FakeProvider } from './fake.js';
 import { GeminiProvider } from './gemini.js';
+import { grokCli } from './grok-cli.js';
 import { errorMessage } from './logger.js';
 import { OpenAICompatibleProvider } from './openai-compat.js';
+import { openCodeCli } from './opencode-cli.js';
 import type { Provider } from './provider.js';
 import { nativeEffort, publicEffort, selectionSchema, type CliKind, type Selection } from './selection.js';
 
-type ApiProviderConfig = Exclude<ProviderConfig, { kind: CliKind | 'fake' }>;
-type ApiProviderView = Selection & { key: KeyStatus | null; problem: string | null };
-type Overview = { configured: Selection; api: ApiProviderView[]; cli: (CliStatus & { login: LoginView | null })[] };
+export type ApiProviderConfig = Exclude<ProviderConfig, { kind: CliKind | 'fake' }>;
+type ApiProviderView = Selection & ModelList & { key: KeyStatus | null; problem: string | null };
+type CliView = CliStatus & { worksSignedOut: boolean; methods: LoginMethod[]; login: LoginView | null; install: { command: string; run: InstallView | null } };
+type Overview = { configured: Selection; api: ApiProviderView[]; cli: CliView[] };
 
-const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli };
+const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli, 'grok-cli': grokCli, 'opencode-cli': openCodeCli };
 
 export const findCliTool = (kind: string): CliTool | undefined => Object.values(CLI_TOOLS).find((tool) => tool.kind === kind);
 
@@ -36,16 +41,19 @@ function withChoice(config: ProviderConfig, { model, effort }: Selection): Provi
 
 export class Providers {
   readonly logins: CliLogins;
+  readonly installs: CliInstalls;
   readonly selection;
   readonly #config: ProviderConfig;
   readonly #configs: ProviderConfig[];
   readonly #keys: ApiKeys;
   readonly #runner: CliRunner;
+  readonly #models = new ApiModels();
   readonly #override: Provider | undefined;
   #default: Provider | undefined;
 
   constructor(config: ProviderConfig, configs: ProviderConfig[], keys: ApiKeys, runner: CliRunner, override?: Provider) {
     this.logins = new CliLogins(runner);
+    this.installs = new CliInstalls(runner);
     this.selection = selectionSchema(configs.map(({ kind }) => kind));
     this.#config = config;
     this.#configs = configs;
@@ -62,29 +70,46 @@ export class Providers {
   }
 
   async overview(): Promise<Overview> {
-    const cli = await Promise.all(Object.values(CLI_TOOLS).map(async (tool) => ({ ...(await readStatus(tool, this.#runner)), login: this.logins.view(tool) })));
-    return { configured: selectionOf(this.#config), api: this.#configs.filter(isApiProvider).map((config) => this.#view(config)), cli };
+    const [api, cli] = await Promise.all([
+      Promise.all(this.#configs.filter(isApiProvider).map((config) => this.#view(config))),
+      Promise.all(Object.values(CLI_TOOLS).map((tool) => this.#viewCli(tool))),
+    ]);
+    return { configured: selectionOf(this.#config), api, cli };
   }
 
   findApiProvider(kind: string): ApiProviderConfig | undefined {
     return this.#configs.filter(isApiProvider).find((config) => config.kind === kind);
   }
 
-  changeKey(config: ApiProviderConfig, keyName: string, value: string | null): ApiProviderView {
+  async changeKey(config: ApiProviderConfig, keyName: string, value: string | null): Promise<ApiProviderView> {
     if (value === null) this.#keys.remove(keyName);
     else this.#keys.save(keyName, value);
     this.#default = undefined;
+    this.#models.forgetAll();
     return this.#view(config);
   }
 
-  #view(config: ApiProviderConfig): ApiProviderView {
+  async #viewCli(tool: CliTool): Promise<CliView> {
+    const status = await readStatus(tool, this.#runner);
+    return {
+      ...status,
+      worksSignedOut: tool.worksSignedOut ?? false,
+      methods: loginMethods(tool),
+      login: this.logins.view(tool),
+      install: { command: installCommand(tool), run: this.installs.view(tool) },
+    };
+  }
+
+  async #view(config: ApiProviderConfig): Promise<ApiProviderView> {
     let problem: string | null = null;
     try {
       this.#create({ ...config, model: config.model ?? 'any-model' });
     } catch (error) {
       problem = errorMessage(error);
     }
-    return { ...selectionOf(config), key: this.#keys.status(config), problem };
+    const key = this.#keys.status(config);
+    const canAsk = problem === null && key?.configured !== false;
+    return { ...selectionOf(config), key, problem, ...(canAsk ? await this.#models.list(config, this.#keys.find(config)) : NOT_READ) };
   }
 
   #create(config: ProviderConfig): Provider {

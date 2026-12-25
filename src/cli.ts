@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { createBackup, renderBackup, renderRestore, restore } from './cli-backup.js';
 import { completionScript } from './cli-completions.js';
 import { readStatus, renderDoctor, renderStatus, runDoctor } from './cli-health.js';
 import { findLogFile, readLogLines } from './cli-logs.js';
@@ -36,6 +37,8 @@ const USAGE = `Usage: agentctl <command>
   logs [--follow] [--lines <n>] [--file <path>]
                                        print the daemon log without secrets, the newest 100 lines by default
   completion <bash|zsh|fish>           print a completion script for the shell
+  backup [file] [--json]               save the database and the skills in one file, without secrets
+  restore <file> [--dry-run] [--json]  check a backup, then restore it while agentd is stopped
 
 A memory category is user_profile, world, behavior or workstream.
 Set AGENTD_HOME to use a daemon home other than ~/.agentd.
@@ -198,6 +201,7 @@ const OPTIONS = {
   follow: { type: 'boolean', default: false },
   lines: { type: 'string', default: '100' },
   file: { type: 'string' },
+  'dry-run': { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h' },
 } as const;
 
@@ -236,6 +240,21 @@ const WITHOUT_DAEMON = new Map<string, WithoutDaemon>([
     },
   ],
   ['completion', async (_, [shell]) => void process.stdout.write(completionScript(shell))],
+  [
+    'backup',
+    async (home, [file], { json }) => {
+      const backup = createBackup(home, file);
+      report(json, backup, renderBackup(backup));
+    },
+  ],
+  [
+    'restore',
+    async (home, [file], { json, 'dry-run': dryRun }) => {
+      const outcome = restore(home, file, { dryRun });
+      report(json, outcome, renderRestore(outcome));
+      process.exitCode = outcome.state === 'invalid' ? 1 : 0;
+    },
+  ],
 ]);
 
 try {
@@ -243,6 +262,7 @@ try {
   const [command = '', ...rest] = positionals;
   const home = defaultHome();
   const withoutDaemon = WITHOUT_DAEMON.get(command);
+  if (values['dry-run'] && command !== 'restore') throw new Error('only agentctl restore takes --dry-run');
   if (values.help) process.stdout.write(USAGE);
   else if (withoutDaemon) await withoutDaemon(home, rest, values);
   else await run(ApiClient.fromHome(home), positionals, values);
