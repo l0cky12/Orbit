@@ -353,7 +353,7 @@ A run asks for approval like any other session. To stop a run, send its `id` as 
 
 ### Notifications
 
-The daemon tells each registered iPhone about a reply, a turn that failed, a routine that started, and a card that needs approval. It drops the message for a Bot in `mutedBots`, and for an event inside `quietHours`. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
+The daemon tells each registered iPhone about a reply, a turn that failed, a routine that started, and a card that needs approval. It drops the message for a Bot in `mutedBots`, and for an event inside `quietHours`. A message that waits for the phone is held back during quiet hours too. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
 
 The daemon tries these channels in order, and takes the next one when a channel fails:
 
@@ -365,13 +365,14 @@ The daemon tries these channels in order, and takes the next one when a channel 
 
 | Request | Body | Reply |
 |---|---|---|
-| `GET /v1/notifications` | | `{apns, devices}`. A device never shows its push token. |
-| `PUT /v1/notifications/devices/:id` | `{name, apnsToken?, webhook?, mutedBots?, quietHours?, showPreview?}`. `:id` is a UUID that the phone makes. `quietHours` is `{start, end, timezone}`. A missing field goes back to its default. | `{device}`, with the `channel` it uses |
+| `GET /v1/notifications` | | `{devices}`. A device never shows its push token. |
+| `PUT /v1/notifications/devices/:id` | `{apnsToken?, webhook?, mutedBots?, quietHours?, showPreview?}`. `:id` is a UUID that the phone makes. `quietHours` is `{start, end, timezone}`. A missing field goes back to its default. | `{device}`, with the `channel` it uses |
 | `DELETE /v1/notifications/devices/:id` | | `{removed}` |
 | `POST /v1/notifications/devices/:id/test` | | `{channel}`. Ignores mutes and quiet hours. |
 | `POST /v1/notifications/devices/:id/collect` | `{after?}`, the number of the last message that the phone showed | `{waiting}`, without the cards that were decided |
-| `GET /v1/notifications/bots` | | `{bots}`, each with its newest `sessionId` |
-| `GET /v1/notifications/cards/:id` | | `{sessionId, callId}` |
+| `GET /v1/notifications/bots` | | `{bots}`, the 200 that were active last, each with its newest `sessionId` |
+| `GET /v1/notifications/bots/:id` | | One Bot |
+| `GET /v1/notifications/cards/:id` | | `{sessionId}`. `:id` is `<sessionId>.<callId>`, as in `orbit://card/<id>`. |
 
 ### Events
 

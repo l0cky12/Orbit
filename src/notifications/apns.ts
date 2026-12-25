@@ -42,7 +42,8 @@ export function loadApns(home: string, secrets: Secrets, logger: Logger): Apns |
   try {
     const { keyFile, ...rest } = ApnsFile.parse(JSON.parse(readPrivate(path)));
     const pem = readPrivate(resolve(home, keyFile));
-    secrets.hide({ APNS_KEY: pem });
+    /* The first and last lines are the same in every key, so they are no secret and must stay readable in a chat. */
+    secrets.hide({ APNS_KEY: pem.replace(/-----[^-]+-----/g, '').trim() });
     return new Apns({ ...rest, key: createPrivateKey(pem) });
   } catch (error) {
     logger.error('push over APNs is off, because apns.json or its key file cannot be used', { reason: error instanceof SyntaxError ? 'apns.json is not valid JSON' : errorMessage(error) });
@@ -62,7 +63,7 @@ export class Apns {
     this.#host = host;
   }
 
-  async send(token: string, { title, body, link, sessionId, collapseId }: Message, stopped: AbortSignal): Promise<void> {
+  async send(token: string, { title, body, link, sessionId, collapseId }: Message, expiresAt: Date, stopped: AbortSignal): Promise<void> {
     const signal = AbortSignal.any([stopped, AbortSignal.timeout(TIMEOUT_MS)]);
     const connection = connect(this.#host);
     try {
@@ -75,6 +76,7 @@ export class Apns {
           'apns-push-type': 'alert',
           'apns-priority': '10',
           'apns-collapse-id': collapseId,
+          'apns-expiration': String(Math.floor(expiresAt.getTime() / 1_000)),
         },
         { signal },
       );

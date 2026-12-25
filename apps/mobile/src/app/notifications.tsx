@@ -5,7 +5,6 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, StyleSheet, Switch, View } from 'react-native';
 import { problemText, type DaemonClient } from '../api/client';
 import { localZone } from '../lib/when';
-import type { Link } from '../notifications/alerts';
 import { notificationsApi, type Bot, type Channel, type Device, type NotificationSettings } from '../notifications/api';
 import { alerts } from '../notifications/phone';
 import { DEFAULT_SERVER, isTime, newWebhook, topicOf } from '../notifications/settings';
@@ -44,7 +43,6 @@ function Settings({ client, token }: { client: DaemonClient; token: string }) {
   }, [client, url, token]);
   const { data, error, replace, reload } = useResource(load);
   const [isBusy, setBusy] = useState(false);
-  const link: Link = { url, token };
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -60,7 +58,7 @@ function Settings({ client, token }: { client: DaemonClient; token: string }) {
   const show = (device: Device | null) => data && replace({ ...data, device });
   const turnOn = () =>
     run(async () => {
-      const device = await alerts.turnOn(link);
+      const device = await alerts.turnOn({ url, token });
       if (device) show(device);
       else
         Alert.alert('iOS blocks notifications from Orbit', 'Allow them in the iPhone settings, then turn them on here.', [
@@ -73,10 +71,10 @@ function Settings({ client, token }: { client: DaemonClient; token: string }) {
       await alerts.turnOff();
       show(null);
     });
-  const change: Change = (next) => void run(async () => show(await alerts.change(link, next)));
+  const change: Change = (next) => void run(async () => show(await alerts.change(next)));
   const test = () =>
     run(async () => {
-      if ((await alerts.test(link)) === 'local') await alerts.collect();
+      if ((await alerts.test()) === 'local') await alerts.collect();
     });
 
   return (
@@ -178,12 +176,13 @@ function Quiet({ hours, isBusy, onChange }: { hours: NotificationSettings['quiet
 }
 
 function Mutes({ bots, muted, isBusy, onChange }: { bots: readonly Bot[]; muted: readonly string[]; isBusy: boolean; onChange: Change }) {
-  if (bots.length === 0) return null;
+  const listed = [...bots, ...muted.filter((id) => !bots.some((bot) => bot.id === id)).map((id) => ({ id, name: 'An older chat' }))];
+  if (listed.length === 0) return null;
   return (
     <Card style={styles.card}>
       <Label variant="heading">Bots</Label>
       <Label color="textSoft">Turn off the ones that may not notify you.</Label>
-      {bots.map(({ id, name }) => (
+      {listed.map(({ id, name }) => (
         <Toggle
           key={id}
           label={name || 'Untitled chat'}

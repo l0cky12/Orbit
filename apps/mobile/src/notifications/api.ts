@@ -18,7 +18,7 @@ const Bot = z.object({ id: z.string(), name: z.string(), sessionId: z.string() }
 export type Bot = z.infer<typeof Bot>;
 
 type Requests = Pick<DaemonClient, 'request'>;
-export type Registration = NotificationSettings & { name: string; apnsToken: string | null };
+export type Registration = NotificationSettings & { apnsToken: string | null };
 
 export const notificationsApi = (client: Requests) => {
   const device = (id: string) => `/v1/notifications/devices/${seg(id)}`;
@@ -29,6 +29,7 @@ export const notificationsApi = (client: Requests) => {
     test: async (id: string) => (await client.request(`${device(id)}/test`, z.object({ channel: Channel }), { method: 'POST', body: {} })).channel,
     collect: async (id: string, after: number) => (await client.request(`${device(id)}/collect`, z.object({ waiting: z.array(Waiting) }), { method: 'POST', body: { after } })).waiting,
     bots: async () => (await client.request('/v1/notifications/bots', z.object({ bots: z.array(Bot) }))).bots,
+    bot: (id: string) => client.request(`/v1/notifications/bots/${seg(id)}`, Bot),
     card: (id: string) => client.request(`/v1/notifications/cards/${seg(id)}`, z.object({ sessionId: z.string() })),
   };
 };

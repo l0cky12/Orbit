@@ -1,6 +1,6 @@
 import { clearLastNotificationResponse, useLastNotificationResponse } from 'expo-notifications';
 import { usePathname, useRouter, type Href } from 'expo-router';
-import { useCallback, useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
 import { problemText, type DaemonClient } from '../api/client';
 import { forgetIntents, inbox, saveBots } from '../intents/files';
@@ -10,30 +10,44 @@ import { useStore } from '../state/use-store';
 import { notificationsApi } from './api';
 import { pathOf } from './links';
 import { alerts, linkOf, setOpenPath } from './phone';
+import { findChat } from './target';
 
-const COLLECT_MS = 15_000;
+const POLL_MS = 15_000;
+/** iOS can start the app for the background task while the phone is locked. The saved connection cannot be read then, and looks as if there were none. */
+let mayBeLocked = AppState.currentState !== 'active';
 let isEmptying = false;
 
-/** Connects the app to what comes from outside it: notifications, and requests from Siri, Shortcuts and the share sheet. */
 export function DeviceHooks() {
   const { current } = useStore(connection.store);
-  if (current.status === 'none') return <Disconnected />;
-  return current.status === 'connected' ? <Connected client={current.client} token={current.token} /> : null;
-}
+  const wasConnected = useRef(false);
 
-function Disconnected() {
   useEffect(() => {
-    void alerts.turnOff().catch(() => {});
+    const hasLeft = current.status === 'none' && wasConnected.current;
+    wasConnected.current = current.status === 'connected';
+    if (!hasLeft) return;
+    void alerts.disconnect().catch(() => {});
     forgetIntents();
+  }, [current.status]);
+
+  useEffect(() => {
+    if (!mayBeLocked) return;
+    const front = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') return;
+      front.remove();
+      mayBeLocked = false;
+      if (connection.store.get().current.status === 'none') void connection.restore();
+    });
+    return () => front.remove();
   }, []);
-  return null;
+
+  return current.status === 'connected' ? <Connected client={current.client} token={current.token} /> : null;
 }
 
 function Connected({ client, token }: { client: DaemonClient; token: string }) {
   const router = useRouter();
   const path = usePathname();
   const response = useLastNotificationResponse();
-  const { url } = client;
+  const announced = useRef<string | null>(null);
 
   useEffect(() => setOpenPath(path), [path]);
 
@@ -47,36 +61,48 @@ function Connected({ client, token }: { client: DaemonClient; token: string }) {
     if (link) open(pathOf(link));
   }, [response]);
 
-  const takeRequests = useCallback(async () => {
+  const takeRequests = useEffectEvent(async (isNew: boolean) => {
     if (isEmptying) return;
     isEmptying = true;
     try {
-      const { bots } = notificationsApi(client);
-      const opened = await emptyInbox({ inbox, client, bots, chats, selection: lastChoice.get().selection });
-      if (opened) open(`${pathOf({ kind: 'chat', id: opened.id })}${opened.draft ? `?draft=${encodeURIComponent(opened.draft)}` : ''}`);
+      const api = notificationsApi(client);
+      const { sent, waiting } = await emptyInbox({ inbox, client, findBot: (id) => findChat(api, 'bot', id), chats, selection: lastChoice.get().selection });
+      if (sent !== null) {
+        const target = pathOf({ kind: 'chat', id: sent });
+        /* A chat that is already on the screen does not show a message that another copy of it could not send. */
+        if (sent in connection.unsent.store.get().byChat) router.push(target as Href);
+        else open(target);
+      }
+      if (waiting !== null && waiting !== announced.current) Alert.alert('Orbit sends it later', 'This chat is still busy with an earlier message, or could not send it. Keep Orbit open, and your new message follows.');
+      announced.current = waiting;
     } catch (error) {
-      Alert.alert('Could not send it to Orbit', error instanceof InboxProblem ? error.message : `${problemText(error)} Orbit tries again when you open the app.`);
+      if (error instanceof InboxProblem) Alert.alert('Could not send it to Orbit', error.message);
+      else if (isNew) Alert.alert('Could not send it to Orbit', `${problemText(error)} Orbit tries again while the app is open.`);
     } finally {
       isEmptying = false;
     }
-  }, [client]);
+  });
 
   useEffect(() => {
     const onFront = () => {
-      void takeRequests();
+      void takeRequests(true);
       void alerts.collect().catch(() => {});
       void notificationsApi(client).bots().then(saveBots).catch(() => {});
     };
     onFront();
-    void alerts.refresh({ url, token }).catch(() => {});
+    void alerts.refresh({ url: client.url, token }).catch(() => {});
     const front = AppState.addEventListener('change', (next) => next === 'active' && onFront());
-    const asked = Linking.addEventListener('url', () => void takeRequests());
-    const timer = setInterval(() => AppState.currentState === 'active' && void alerts.collect().catch(() => {}), COLLECT_MS);
+    const asked = Linking.addEventListener('url', () => void takeRequests(true));
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      void takeRequests(false);
+      void alerts.collect().catch(() => {});
+    }, POLL_MS);
     return () => {
       front.remove();
       asked.remove();
       clearInterval(timer);
     };
-  }, [client, url, token, takeRequests]);
+  }, [client, token]);
   return null;
 }

@@ -1,4 +1,5 @@
 import { generateKeyPairSync, randomUUID, verify } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
 import { chmodSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener } from 'node:http';
@@ -76,11 +77,11 @@ function openNotifications(apns: Apns | null) {
     log.append(id, [{ kind: 'session_created', title, origin }]);
     return id;
   };
-  const register = (more: Partial<Registration>, id: string = randomUUID()) => notifications.register(id, Registration.parse({ name: 'iPhone', ...more }));
+  const register = (more: Partial<Registration>, id: string = randomUUID()) => notifications.register(id, Registration.parse(more));
   return { log, notifications, say, create, register };
 }
 
-const put = (api: ApiClient, id: string, body: object) => api.call<{ device: DeviceView }>('PUT', `/v1/notifications/devices/${id}`, { name: 'iPhone', ...body });
+const put = (api: ApiClient, id: string, body: object) => api.call<{ device: DeviceView }>('PUT', `/v1/notifications/devices/${id}`, body);
 const clock = (offsetMinutes: number) => new Date(Date.now() + offsetMinutes * 60_000).toISOString().slice(11, 16);
 const quietNow = () => ({ start: clock(-60), end: clock(60), timezone: 'UTC' });
 const quietLater = () => ({ start: clock(120), end: clock(240), timezone: 'UTC' });
@@ -96,7 +97,7 @@ describe.concurrent('device registration', () => {
 
     const second = await startInProcess(home);
     const overview = await second.api.call('GET', '/v1/notifications');
-    expect(overview).toEqual({ apns: false, devices: [device] });
+    expect(overview).toEqual({ devices: [device] });
     expect(JSON.stringify(overview)).not.toContain(APNS_TOKEN);
     expect(statSync(join(home.path, 'notifications.json')).mode & 0o777).toBe(0o600);
   });
@@ -105,10 +106,10 @@ describe.concurrent('device registration', () => {
     const { register, notifications } = openNotifications(null);
     const webhook = `https://ntfy.sh/${TOPIC}`;
     const { id } = register({ webhook });
-    register({ webhook, name: 'Renamed' }, id);
-    expect(notifications.overview().devices).toMatchObject([{ id, name: 'Renamed' }]);
+    register({ webhook, showPreview: true }, id);
+    expect(notifications.devices()).toMatchObject([{ id, showPreview: true }]);
     const reinstalled = register({ webhook });
-    expect(notifications.overview().devices.map((device) => device.id)).toEqual([reinstalled.id]);
+    expect(notifications.devices().map((device) => device.id)).toEqual([reinstalled.id]);
   });
 
   it('forgets a device', async ({ expect }) => {
@@ -128,7 +129,7 @@ describe.concurrent('device registration', () => {
     ['quiet hours of no length', { quietHours: { start: '22:00', end: '22:00', timezone: 'UTC' } }],
     ['an unknown field', { color: 'red' }],
   ] as const)('refuses %s', ([, change], { expect }) => {
-    expect(Registration.safeParse({ name: 'iPhone', ...change }).success).toBe(false);
+    expect(Registration.safeParse(change).success).toBe(false);
   });
 
   it('starts and registers without APNs when apns.json cannot be used, and keeps the key out of the log', async ({ expect }) => {
@@ -192,12 +193,12 @@ describe.concurrent('dispatch', () => {
     const routine = await api.call<{ id: string }>('POST', '/v1/routines', { title: 'Water the plants', prompt: call('write_file', { path: 'a.md', content: 'a' }), schedule: { kind: 'interval', everySeconds: 3_600 } });
     const run = await api.call<{ sessionId: string }>('POST', `/v1/routines/${routine.id}/run`, {});
     await until('the wake and the approval', () => ntfy.published.length === 3);
-    const card = (await new Session(api, run.sessionId).settled()).approvals[0]?.callId;
+    const card = `${run.sessionId}.${(await new Session(api, run.sessionId).settled()).approvals[0]?.callId}`;
     expect(ntfy.published.slice(1)).toEqual([
       { topic: TOPIC, title: 'Orbit', message: 'A routine started', click: `orbit://chat/${run.sessionId}`, priority: 3 },
       { topic: TOPIC, title: 'Orbit', message: 'A Bot needs your approval', click: `orbit://card/${card}`, priority: 4 },
     ]);
-    expect(await api.call('GET', `/v1/notifications/cards/${card}`)).toEqual({ sessionId: run.sessionId, callId: card });
+    expect(await api.call('GET', `/v1/notifications/cards/${card}`)).toEqual({ sessionId: run.sessionId });
   });
 
   it('shows the content when the user turned previews on', async ({ expect }) => {
@@ -237,7 +238,7 @@ describe.concurrent('dispatch', () => {
     const { apns, pushed, publicKey } = await fakeApns();
     const { say, create, register, notifications } = openNotifications(apns);
     const phone = register({ apnsToken: APNS_TOKEN, webhook: ntfy.topic });
-    const withoutToken = register({ name: 'Sideloaded' });
+    const withoutToken = register({});
     expect([phone.channel, withoutToken.channel]).toEqual(['apns', 'local']);
     const chat = create('Chat');
     say(chat);
@@ -263,7 +264,7 @@ describe.concurrent('dispatch', () => {
     say(chat, 'two');
     await until('the second message', () => ntfy.published.length === 2);
     expect(pushed).toHaveLength(1);
-    expect(notifications.overview().devices).toMatchObject([{ hasApnsToken: false, channel: 'webhook' }]);
+    expect(notifications.devices()).toMatchObject([{ hasApnsToken: false, channel: 'webhook' }]);
   });
 
   it('keeps a message for the phone when the webhook refuses it, and logs no topic', async ({ expect }) => {
@@ -301,6 +302,76 @@ describe.concurrent('dispatch', () => {
     expect(await collect(reply?.number)).toEqual([]);
   });
 
+  it('holds waiting messages back during quiet hours, and applies a later mute and preview setting to them', async ({ expect }) => {
+    const { notifications, say, create, register } = openNotifications(null);
+    const [chat, muted] = [create('Chat'), create('Loud')];
+    const { id } = register({ showPreview: true });
+    say(chat, 'the code is tulip');
+    say(muted);
+    await until('both messages', () => notifications.collect(id, 0)?.length === 2);
+    register({ quietHours: quietNow(), mutedBots: [muted] }, id);
+    expect(notifications.collect(id, 0)).toEqual([]);
+    register({ mutedBots: [muted] }, id);
+    expect(notifications.collect(id, 0)).toMatchObject([{ message: { sessionId: chat, body: 'A Bot replied' } }]);
+  });
+
+  it('keeps the newest reply when an older one fails later', async ({ expect }) => {
+    const answers: (() => void)[] = [];
+    const url = await listening((_request, response) => void answers.push(() => void response.writeHead(500).end()));
+    const { notifications, say, create, register } = openNotifications(null);
+    const { id } = register({ webhook: `${url}/${TOPIC}`, showPreview: true });
+    const chat = create('Chat');
+    say(chat, 'older');
+    await until('the first request', () => answers.length === 1);
+    say(chat, 'newer');
+    await sleep(50);
+    expect(notifications.collect(id, 0)).toEqual([]);
+    answers[0]?.();
+    await until('the second request', () => answers.length === 2);
+    answers[1]?.();
+    expect(await until('the message', () => (notifications.collect(id, 0)?.length ? notifications.collect(id, 0) : null))).toMatchObject([{ message: { body: 'newer' } }]);
+  });
+
+  it('keeps a message that was on its way when the daemon stopped', async ({ expect }) => {
+    let asked = 0;
+    const url = await listening(() => void asked++);
+    const home = makeHome();
+    const id = randomUUID();
+    const first = await spawnDaemon(home);
+    await put(first.api, id, { webhook: `${url}/${TOPIC}` });
+    await (await Session.create(first.api)).send('hello');
+    await until('the request', () => asked === 1);
+    await first.kill('SIGTERM');
+    const { api } = await startInProcess(home);
+    expect(await api.call('POST', `/v1/notifications/devices/${id}/collect`, {})).toMatchObject({ waiting: [{ message: { kind: 'reply' } }] });
+  });
+
+  it('tells two cards with the same call id apart', async ({ expect }) => {
+    const { log, notifications, create, register } = openNotifications(null);
+    const { id } = register({});
+    const chats = [create('One'), create('Two')];
+    for (const chat of chats) {
+      log.append(chat, [
+        { kind: 'turn_started', turnId: 't', text: 'hi', context: '' },
+        { kind: 'tool_call', turnId: 't', callId: 'call:0', tool: 'write_file', input: {}, access: 'needs_approval' },
+        { kind: 'waiting_approval', turnId: 't', callId: 'call:0', reason: 'writes a file' },
+      ]);
+    }
+    const waiting = await until('both cards', () => (notifications.collect(id, 0)?.length === 2 ? notifications.collect(id, 0) : null));
+    const cards = (waiting ?? []).map(({ message }) => notifications.card(decodeURIComponent(message.link.replace('orbit://card/', ''))));
+    expect(cards).toEqual(chats.map((sessionId) => ({ sessionId })));
+  });
+
+  it('still finds a Bot after many newer routine runs', ({ expect }) => {
+    const { log, notifications, create } = openNotifications(null);
+    const chat = create('Chief');
+    log.append(chat, [{ kind: 'turn_started', turnId: 't', text: 'hi', context: '', persona: { id: 'chief', instructions: '' } }]);
+    for (let run = 0; run < 60; run++) create('Routine: Plants', { kind: 'cron', jobId: 'plants', scheduledFor: '' });
+    expect(notifications.bots().map(({ id }) => id)).toEqual(['plants', 'chief']);
+    expect(notifications.bot('chief')).toEqual({ id: 'chief', name: 'Chief', sessionId: chat });
+    expect(notifications.bot('nobody')).toBeNull();
+  });
+
   it('lists each Bot once with its newest chat', async ({ expect }) => {
     const { notifications, create, say } = openNotifications(null);
     const chat = create('Chat');
@@ -314,7 +385,7 @@ describe.concurrent('dispatch', () => {
     expect(notifications.card('missing')).toBeNull();
   });
 
-  it('keeps the daemon and its other listeners alive when an event cannot be read', async ({ expect }) => {
+  it('goes on after a read of the events fails once', async ({ expect }) => {
     const { log, notifications, register, say, create } = openNotifications(null);
     const { id } = register({});
     const broken = vi.spyOn(log, 'readAll').mockImplementationOnce(() => {

@@ -12,8 +12,9 @@ function known<T>(found: T | null, what: string): T {
 }
 
 export const notificationRoutes = (notifications: Notifications): Route[] => [
-  ['GET', '/v1/notifications', () => ok(notifications.overview())],
+  ['GET', '/v1/notifications', () => ok({ devices: notifications.devices() })],
   ['GET', '/v1/notifications/bots', () => ok({ bots: notifications.bots() })],
+  ['GET', '/v1/notifications/bots/:id', (request) => ok(known(notifications.bot(param(request, 'id')), 'Bot'))],
   ['GET', '/v1/notifications/cards/:id', (request) => ok(known(notifications.card(param(request, 'id')), 'approval card'))],
   ['PUT', '/v1/notifications/devices/:id', async (request) => ok({ device: notifications.register(DeviceId.parse(param(request, 'id')), await request.body(Registration)) })],
   [

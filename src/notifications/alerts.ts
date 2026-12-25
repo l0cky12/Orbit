@@ -2,21 +2,24 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AgentEvent } from '../events.js';
 
-export type Bot = { id: string; name: string };
-type Kind = 'reply' | 'routine' | 'approval';
-type Alert = { kind: Kind; bot: Bot; sessionId: string; callId: string | null; at: string; summary: string; detail: string };
-
-export const Message = z.strictObject({
+export const Alert = z.strictObject({
   kind: z.enum(['reply', 'routine', 'approval', 'test']),
-  title: z.string(),
-  body: z.string(),
-  link: z.string(),
+  bot: z.strictObject({ id: z.string(), name: z.string() }),
   sessionId: z.string().nullable(),
   callId: z.string().nullable(),
-  /** A later message with the same id takes the place of the earlier one on the iPhone. */
-  collapseId: z.string(),
+  summary: z.string(),
+  detail: z.string(),
 });
-export type Message = z.infer<typeof Message>;
+export type Alert = z.infer<typeof Alert>;
+type Bot = Alert['bot'];
+
+export type Message = Pick<Alert, 'kind' | 'sessionId'> & {
+  title: string;
+  body: string;
+  link: string;
+  /** A later message with the same id takes the place of the earlier one on the iPhone. */
+  collapseId: string;
+};
 
 const MAX_BODY_CHARS = 240;
 
@@ -25,14 +28,13 @@ function shorten(text: string): string {
   return chars.length > MAX_BODY_CHARS ? `${chars.slice(0, MAX_BODY_CHARS - 1).join('')}…` : chars.join('');
 }
 
-/** The persona that the desktop app sends, or the routine that woke the session, or the chat itself when it has neither. */
-export function botOf(events: readonly AgentEvent[]): Bot {
+export const withoutPrefix = (title: string) => title.replace(/^(?:Routine|Scheduled): /, '');
+
+/** The persona that the desktop app sends, or the routine that woke the session, or the chat itself when it has neither. `BOTS` in notifications.ts must agree. */
+function botOf(events: readonly AgentEvent[]): Bot {
   let bot = { id: '', name: '' };
   for (const event of events) {
-    if (event.kind === 'session_created') {
-      const isWake = event.origin.kind === 'cron';
-      bot = { id: event.origin.kind === 'cron' ? event.origin.jobId : event.sessionId, name: isWake ? event.title.replace(/^(?:Routine|Scheduled): /, '') : event.title };
-    }
+    if (event.kind === 'session_created') bot = event.origin.kind === 'cron' ? { id: event.origin.jobId, name: withoutPrefix(event.title) } : { id: event.sessionId, name: event.title };
     if (event.kind === 'turn_started' && event.persona) bot = { ...bot, id: event.persona.id };
   }
   return bot;
@@ -43,47 +45,53 @@ function lastReply(events: readonly AgentEvent[], turnId: string): string {
   return said?.kind === 'assistant_message' ? said.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join(' ') : '';
 }
 
-export const canAlert = ({ kind }: AgentEvent) => kind === 'session_created' || kind === 'waiting_approval' || kind === 'turn_ended';
-
-/** `events` are the events of the same session up to and including `event`. */
-export function alertFor(event: AgentEvent, events: readonly AgentEvent[]): Alert | null {
-  const about = { bot: botOf(events), sessionId: event.sessionId, at: event.at, callId: null };
+/** `readSession` gives the events of the same session up to and including `event`. It runs only for an event that matters, because a session can be long. */
+export function alertFor(event: AgentEvent, readSession: () => readonly AgentEvent[]): Alert | null {
+  const { sessionId } = event;
   switch (event.kind) {
     case 'session_created':
-      return event.origin.kind === 'cron' ? { ...about, kind: 'routine', summary: 'A routine started', detail: 'Started' } : null;
+      return event.origin.kind === 'cron' ? { kind: 'routine', bot: botOf([event]), sessionId, callId: null, summary: 'A routine started', detail: 'Started' } : null;
     case 'waiting_approval': {
+      const events = readSession();
       const call = events.find((other) => other.kind === 'tool_call' && other.callId === event.callId);
       const tool = call?.kind === 'tool_call' ? call.tool : 'A tool';
-      return { ...about, kind: 'approval', callId: event.callId, summary: 'A Bot needs your approval', detail: `Needs your approval: ${tool} ${event.reason}` };
+      return { kind: 'approval', bot: botOf(events), sessionId, callId: event.callId, summary: 'A Bot needs your approval', detail: shorten(`Needs your approval: ${tool} ${event.reason}`) };
     }
-    case 'turn_ended':
+    case 'turn_ended': {
       if (event.status === 'cancelled') return null;
-      if (event.status === 'failed') return { ...about, kind: 'reply', summary: 'A Bot could not finish', detail: `Could not finish: ${event.reason}` };
-      return { ...about, kind: 'reply', summary: 'A Bot replied', detail: lastReply(events, event.turnId) || 'Replied' };
+      const events = readSession();
+      const about = { kind: 'reply' as const, bot: botOf(events), sessionId, callId: null };
+      if (event.status === 'failed') return { ...about, summary: 'A Bot could not finish', detail: shorten(`Could not finish: ${event.reason}`) };
+      return { ...about, summary: 'A Bot replied', detail: shorten(lastReply(events, event.turnId)) || 'Replied' };
+    }
     default:
       return null;
   }
 }
 
+/** Call ids are unique only in their session, so the id of a card names both. */
+export const cardId = (sessionId: string, callId: string) => `${sessionId}.${callId}`;
+
+const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32);
+export const collapseIdOf = ({ kind, sessionId, callId }: Alert) => digest(`${kind === 'test' ? kind : sessionId} ${callId ?? ''}`);
+
+function linkOf({ sessionId, callId }: Alert): string {
+  if (sessionId === null) return 'orbit://chat/new';
+  return callId === null ? `orbit://chat/${encodeURIComponent(sessionId)}` : `orbit://card/${encodeURIComponent(cardId(sessionId, callId))}`;
+}
+
 /** Without a preview the message names no chat and no tool, because it can pass through a push server and show on a locked screen. */
-export function messageOf({ kind, bot, sessionId, callId, summary, detail }: Alert, showPreview: boolean): Message {
+export function messageOf(alert: Alert, showPreview: boolean): Message {
+  const { kind, bot, sessionId, summary, detail } = alert;
   return {
     kind,
     title: (showPreview && shorten(bot.name)) || 'Orbit',
-    body: showPreview ? shorten(detail) : summary,
-    link: callId === null ? `orbit://chat/${encodeURIComponent(sessionId)}` : `orbit://card/${encodeURIComponent(callId)}`,
+    body: showPreview ? detail : summary,
+    link: linkOf(alert),
     sessionId,
-    callId,
-    collapseId: createHash('sha256').update(callId ?? sessionId).digest('hex').slice(0, 32),
+    collapseId: collapseIdOf(alert),
   };
 }
 
-export const TEST_MESSAGE: Message = {
-  kind: 'test',
-  title: 'Orbit',
-  body: 'Notifications work on this iPhone.',
-  link: 'orbit://chat/new',
-  sessionId: null,
-  callId: null,
-  collapseId: 'orbit-test',
-};
+const WORKS = 'Notifications work on this iPhone.';
+export const TEST_ALERT: Alert = { kind: 'test', bot: { id: '', name: '' }, sessionId: null, callId: null, summary: WORKS, detail: WORKS };

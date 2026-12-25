@@ -7,23 +7,23 @@ const SAVED_AS = 'orbit.notifications';
 /** The background task runs without the app's own connection, which the phone cannot read while it is locked. So this entry has a copy. */
 const Saved = z.object({ deviceId: z.string(), url: z.string(), token: z.string(), shown: z.number().int() });
 type Saved = z.infer<typeof Saved>;
-export type Link = { url: string; token: string };
+export type Computer = Pick<Saved, 'url' | 'token'>;
 
 export type Phone = {
-  name: string;
   allow(): Promise<boolean>;
   /** Null when this build cannot receive pushes from Apple, as with a free Apple Account. */
   pushToken(): Promise<string | null>;
   show(message: Message): Promise<void>;
   watch(): Promise<void>;
+  /** Also gives up the push token, so that Apple refuses what a computer still sends. */
   unwatch(): Promise<void>;
 };
 
 const DEFAULTS: NotificationSettings = { webhook: null, mutedBots: [], quietHours: null, showPreview: false };
 
-export type Alerts = ReturnType<typeof createAlerts>;
+const isMissing = (error: unknown) => error instanceof DaemonError && error.status === 404;
 
-export function createAlerts({ vault, phone, api, newId }: { vault: Vault; phone: Phone; api: (link: Link) => NotificationsApi; newId: () => string }) {
+export function createAlerts({ vault, phone, api, newId }: { vault: Vault; phone: Phone; api: (computer: Computer) => NotificationsApi; newId: () => string }) {
   let last: Promise<unknown> = Promise.resolve();
   /** One change at a time, so that the timer in front and the background task do not show the same message twice. */
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -33,56 +33,76 @@ export function createAlerts({ vault, phone, api, newId }: { vault: Vault; phone
   };
 
   async function read(): Promise<Saved | null> {
+    const text = await vault.read(SAVED_AS);
     try {
-      return Saved.parse(JSON.parse((await vault.read(SAVED_AS)) ?? 'null'));
+      return Saved.parse(JSON.parse(text ?? 'null'));
     } catch {
       return null;
     }
   }
   const save = (saved: Saved) => vault.write(SAVED_AS, JSON.stringify(saved));
 
-  async function register(link: Link, saved: Saved, change: Partial<NotificationSettings>): Promise<Device> {
-    const known = (await api(link).devices()).find(({ id }) => id === saved.deviceId);
+  const removeFrom = ({ deviceId, ...computer }: Saved) =>
+    api(computer)
+      .remove(deviceId)
+      .catch((error: unknown) => {
+        if (!isMissing(error)) throw error;
+      });
+
+  async function register(saved: Saved, change: Partial<NotificationSettings> = {}): Promise<Device> {
+    const known = (await api(saved).devices()).find(({ id }) => id === saved.deviceId);
     const { webhook, mutedBots, quietHours, showPreview } = known ?? DEFAULTS;
-    const device = await api(link).register(saved.deviceId, { webhook, mutedBots, quietHours, showPreview, ...change, name: phone.name, apnsToken: await phone.pushToken() });
+    const device = await api(saved).register(saved.deviceId, { webhook, mutedBots, quietHours, showPreview, ...change, apnsToken: await phone.pushToken() });
+    const before = await read();
+    if (!known && before && before.url !== saved.url) await removeFrom(before).catch(() => {});
     /* A computer that does not know this phone counts its messages from 1 again. */
-    await save({ ...saved, ...link, shown: known ? saved.shown : 0 });
+    await save({ ...saved, shown: known ? saved.shown : 0 });
     return device;
+  }
+
+  async function forget() {
+    await vault.remove(SAVED_AS);
+    await phone.unwatch();
   }
 
   return {
     /** Null when the user did not allow notifications. */
-    turnOn: (link: Link) =>
+    turnOn: (computer: Computer) =>
       inTurn(async () => {
         if (!(await phone.allow())) return null;
-        const device = await register(link, { ...((await read()) ?? { deviceId: newId(), shown: 0 }), ...link }, {});
+        const device = await register({ ...((await read()) ?? { deviceId: newId(), shown: 0 }), ...computer });
         await phone.watch();
         return device;
       }),
     /** Registers again at each start, because Apple can replace the push token and the computer can lose its list. */
-    refresh: (link: Link) =>
+    refresh: (computer: Computer) =>
       inTurn(async () => {
         const saved = await read();
-        if (!saved) return null;
-        return register(link, saved, {});
+        return saved && register({ ...saved, ...computer });
       }),
-    change: (link: Link, change: Partial<NotificationSettings>) =>
+    change: (change: Partial<NotificationSettings>) =>
       inTurn(async () => {
         const saved = await read();
-        return saved && register(link, saved, change);
+        return saved && register(saved, change);
       }),
-    test: (link: Link) =>
+    test: () =>
       inTurn(async () => {
         const saved = await read();
-        return saved && api(link).test(saved.deviceId);
+        return saved && api(saved).test(saved.deviceId);
       }),
+    /** Fails when the computer does not answer, because it would go on sending. */
     turnOff: () =>
       inTurn(async () => {
         const saved = await read();
-        if (!saved) return;
-        await vault.remove(SAVED_AS);
-        await phone.unwatch();
-        await api(saved).remove(saved.deviceId).catch(() => {});
+        if (saved) await removeFrom(saved);
+        await forget();
+      }),
+    /** For when the user disconnects. The token has to go now, whether or not the computer answers. */
+    disconnect: () =>
+      inTurn(async () => {
+        const saved = await read();
+        await forget();
+        if (saved) await removeFrom(saved).catch(() => {});
       }),
     /** Shows the messages that no push channel took. */
     collect: () =>
@@ -92,12 +112,13 @@ export function createAlerts({ vault, phone, api, newId }: { vault: Vault; phone
         const waiting = await api(saved)
           .collect(saved.deviceId, saved.shown)
           .catch((error: unknown) => {
-            if (error instanceof DaemonError && error.status === 404) return [];
+            if (isMissing(error)) return [];
             throw error;
           });
-        for (const { message } of waiting) await phone.show(message);
-        const newest = waiting.at(-1);
-        if (newest) await save({ ...saved, shown: newest.number });
+        for (const { number, message } of waiting) {
+          await phone.show(message);
+          await save({ ...saved, shown: number });
+        }
         return waiting.length;
       }),
   };

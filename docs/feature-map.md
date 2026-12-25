@@ -185,7 +185,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Quiet hours | `quietHours` | `npx vitest run test/notifications.test.ts -t "delivers nothing inside them, and everything outside them"` |
 | APNs first, then ntfy, then the phone collects | `apns.json`, `POST /v1/notifications/devices/:id/collect` | `npx vitest run test/notifications.test.ts -t "falls back from APNs to the webhook"` |
 | Send a test | `POST /v1/notifications/devices/:id/test` | `npx vitest run test/notifications.test.ts -t "keeps a message for the phone when the webhook refuses it"` |
-| The newest chat of each Bot | `orbit://bot/<id>`, `GET /v1/notifications/bots` | `npx vitest run test/notifications.test.ts -t "lists each Bot once with its newest chat"` |
+| The newest chat of each Bot | `orbit://bot/<id>`, `GET /v1/notifications/bots`, `GET /v1/notifications/bots/:id` | `npx vitest run test/notifications.test.ts -t "still finds a Bot after many newer routine runs"` |
 
 ### Providers
 

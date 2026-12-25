@@ -2,7 +2,7 @@ export type OrbitLink = { kind: 'bot' | 'chat' | 'card'; id: string };
 
 const ORBIT = /^orbit:/i;
 const LINK = /^orbit:\/\/(bot|chat|card)\/([^/?#]+)\/?(?:[?#].*)?$/i;
-const MAX_ID = 200;
+const MAX_ID = 300;
 
 /** Any app or web page can open a link, so a link only names something to show. It never carries text to send. */
 export function parseLink(url: unknown): OrbitLink | null {

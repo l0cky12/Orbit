@@ -14,12 +14,12 @@ import { Notice, Screen, Trouble } from '../../../ui/Screen';
 export default function OpenLink() {
   const { kind, id } = useLocalSearchParams<{ kind: string; id: string }>();
   const { current } = useStore(connection.store);
-  if (current.status !== 'connected') return <Redirect href="/" />;
+  if (current.status !== 'connected' || (kind !== 'bot' && kind !== 'card')) return <Redirect href="/" />;
   return <Target key={`${kind}/${id}`} client={current.client} kind={kind} id={id} />;
 }
 
-function Target({ client, kind, id }: { client: DaemonClient; kind: string; id: string }) {
-  const find = useCallback(() => findChat({ ...notificationsApi(client), session: client.session }, kind, id), [client, kind, id]);
+function Target({ client, kind, id }: { client: DaemonClient; kind: 'bot' | 'card'; id: string }) {
+  const find = useCallback(() => findChat(notificationsApi(client), kind, id), [client, kind, id]);
   const { data, error, reload } = useResource(find);
   if (data) return <Redirect href={pathOf({ kind: 'chat', id: data }) as Href} />;
   const isGone = error instanceof DaemonError && error.problem === 'rejected' && error.status === 404;

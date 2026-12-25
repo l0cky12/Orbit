@@ -67,7 +67,7 @@ for _ in $(seq 50); do
 	[ -n "$card" ] && break
 	sleep 0.2
 done
-maestro test --test-output-dir ../e2e-output -e "CHAT=$chat" -e "CARD=$card" links.yaml
+maestro test --test-output-dir ../e2e-output -e "CHAT=$chat" -e "CARD=$chat.$card" links.yaml
 
 kill "$relay"
 wait "$relay" 2> /dev/null || true

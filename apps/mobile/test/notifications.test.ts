@@ -14,6 +14,7 @@ function setup({ allowed = true, token = null as string | null } = {}) {
   let waiting: { number: number; message: Message }[] = [];
   const shown: string[] = [];
   const watching = { current: false };
+  const computer = { answers: true };
   const missing = () => new DaemonError('rejected', 'there is no such device', 404);
   const api: NotificationsApi = {
     devices: async () => [...devices.values()],
@@ -24,26 +25,32 @@ function setup({ allowed = true, token = null as string | null } = {}) {
       devices.set(id, device);
       return device;
     },
-    remove: async (id) => devices.delete(id),
+    async remove(id) {
+      if (!computer.answers) throw new DaemonError('unreachable', 'Cannot reach Orbit.');
+      if (!devices.delete(id)) throw missing();
+    },
     test: async () => 'local',
     async collect(id, after) {
       if (!devices.has(id)) throw missing();
       return waiting.filter(({ number }) => number > after);
     },
     bots: async () => [],
+    bot: async () => Promise.reject(missing()),
     card: async () => Promise.reject(missing()),
   };
   const phone: Phone = {
-    name: 'iPhone',
     allow: async () => allowed,
     pushToken: async () => token,
-    show: async ({ body }) => void shown.push(body),
+    async show({ body }) {
+      if (body === 'broken') throw new Error('iOS refused it');
+      shown.push(body);
+    },
     watch: async () => void (watching.current = true),
     unwatch: async () => void (watching.current = false),
   };
   const vault = memoryVault();
   const alerts = createAlerts({ vault, phone, api: () => api, newId: () => 'phone-1' });
-  return { alerts, devices, registered, shown, watching, vault, setWaiting: (next: typeof waiting) => (waiting = next) };
+  return { alerts, api, computer, devices, registered, shown, watching, vault, setWaiting: (next: typeof waiting) => (waiting = next) };
 }
 
 test('registers without a push token on a free account, and collects in the background', async () => {
@@ -63,8 +70,8 @@ test('registers nothing when the user does not allow notifications', async () =>
 test('sends the push token with every change, and keeps the other settings', async () => {
   const { alerts, registered } = setup({ token: 'abcd' });
   await alerts.turnOn(link);
-  await alerts.change(link, { mutedBots: ['loud'] });
-  await alerts.change(link, { showPreview: true });
+  await alerts.change({ mutedBots: ['loud'] });
+  await alerts.change({ showPreview: true });
   expect(registered.at(-1)).toMatchObject({ apnsToken: 'abcd', mutedBots: ['loud'], showPreview: true });
 });
 
@@ -89,13 +96,73 @@ test('starts to count again when the computer lost its list of phones', async ()
   expect(shown).toEqual(['before', 'after']);
 });
 
-test('turning off forgets the copy of the token, even when the computer does not answer', async () => {
-  const { alerts, devices, vault, watching } = setup();
+test('does not show a message again when a later one fails', async () => {
+  const { alerts, shown, setWaiting } = setup();
   await alerts.turnOn(link);
+  setWaiting([{ number: 1, message: message('one') }, { number: 2, message: message('broken') }]);
+  await expect(alerts.collect()).rejects.toThrow('iOS refused it');
+  setWaiting([{ number: 1, message: message('one') }, { number: 3, message: message('three') }]);
+  await alerts.collect();
+  expect(shown).toEqual(['one', 'three']);
+});
+
+test('stays on when the computer cannot be told to stop, and goes off when it can', async () => {
+  const { alerts, computer, devices, vault, watching } = setup();
+  await alerts.turnOn(link);
+  computer.answers = false;
+  await expect(alerts.turnOff()).rejects.toThrow('Cannot reach Orbit');
+  expect(watching.current).toBe(true);
+  computer.answers = true;
   await alerts.turnOff();
   expect([vault.saved, devices.size, watching.current]).toEqual([{}, 0, false]);
   expect(await alerts.refresh(link)).toBeNull();
   expect(await alerts.collect()).toBe(0);
+});
+
+test('goes off when the computer already forgot the phone', async () => {
+  const { alerts, devices, vault } = setup();
+  await alerts.turnOn(link);
+  devices.clear();
+  await alerts.turnOff();
+  expect(vault.saved).toEqual({});
+});
+
+test('disconnecting deletes the copy of the token, even when the computer does not answer', async () => {
+  const { alerts, computer, vault, watching } = setup();
+  await alerts.turnOn(link);
+  computer.answers = false;
+  await alerts.disconnect();
+  expect([vault.saved, watching.current]).toEqual([{}, false]);
+});
+
+test('moves to another computer, and tells the old one to stop', async () => {
+  const removedFrom: string[] = [];
+  const base = setup();
+  const vault = memoryVault();
+  const known = new Map<string, Device[]>();
+  const phone: Phone = { allow: async () => true, pushToken: async () => null, show: async () => {}, watch: async () => {}, unwatch: async () => {} };
+  const settings = { webhook: null, mutedBots: [], quietHours: null, showPreview: false };
+  const alerts = createAlerts({
+    vault,
+    phone,
+    newId: () => 'phone-1',
+    api: ({ url }) => ({
+      ...base.api,
+      devices: async () => known.get(url) ?? [],
+      async register(id) {
+        const device: Device = { ...settings, id, channel: 'local' };
+        known.set(url, [device]);
+        return device;
+      },
+      remove: async () => void removedFrom.push(url),
+    }),
+  });
+  await alerts.turnOn(link);
+  await alerts.refresh({ url: 'https://other.ts.net', token: 'other' });
+  expect(removedFrom).toEqual([link.url]);
+  known.set('http://renamed:7718', known.get('https://other.ts.net') ?? []);
+  await alerts.refresh({ url: 'http://renamed:7718', token: 'other' });
+  expect(removedFrom).toEqual([link.url]);
 });
 
 test('makes a long random topic, and refuses a server that is not https', () => {

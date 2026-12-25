@@ -51,7 +51,7 @@ afterAll(async () => {
 
 test('a sideloaded phone gets the approval card and the reply, and each link leads to the chat', async () => {
   const shown: Message[] = [];
-  const phone = { name: 'iPhone', allow: async () => true, pushToken: async () => null, show: async (message: Message) => void shown.push(message), watch: async () => {}, unwatch: async () => {} };
+  const phone = { allow: async () => true, pushToken: async () => null, show: async (message: Message) => void shown.push(message), watch: async () => {}, unwatch: async () => {} };
   const api = notificationsApi(client);
   const alerts = createAlerts({ vault: memoryVault(), phone, api: () => api, newId: randomUUID });
   expect(await alerts.turnOn(link)).toMatchObject({ channel: 'local' });
@@ -62,16 +62,15 @@ test('a sideloaded phone gets the approval card and the reply, and each link lea
   await collected(1);
   const card = parseLink(shown[0]?.link);
   expect(card?.kind).toBe('card');
-  const source = { ...api, session: client.session };
-  expect(await findChat(source, 'card', card?.id ?? '')).toBe(id);
-  expect(await findChat(source, 'bot', id)).toBe(id);
-  await expect(findChat(source, 'bot', 'nobody')).rejects.toMatchObject({ status: 404 });
+  expect(await findChat(api, 'card', card?.id ?? '')).toBe(id);
+  expect(await findChat(api, 'bot', id)).toBe(id);
+  await expect(findChat(api, 'bot', 'nobody')).rejects.toMatchObject({ status: 404 });
 
-  await client.decide(id, card?.id ?? '', 'approve');
+  await client.decide(id, card?.id.replace(`${id}.`, '') ?? '', 'approve');
   await collected(2);
   expect(parseLink(shown[1]?.link)).toEqual({ kind: 'chat', id });
 
-  await alerts.change(link, { mutedBots: [id] });
+  await alerts.change({ mutedBots: [id] });
   await client.post(id, { text: 'hello', turnId: 'two' });
   await vi.waitFor(async () => expect((await client.session(id)).status).toBe('idle'), wait);
   expect(await alerts.collect()).toBe(0);
@@ -84,8 +83,8 @@ test('an image from the share sheet reaches the chat of the Bot', async () => {
   const data = nodeRandomBytes(3_000).toString('base64');
   const files = new Map([['1.json', JSON.stringify({ text: 'What is this?', botId: id, image: '1.jpg' })]]);
   const inbox = { names: () => [...files.keys()], read: async (name: string) => files.get(name) ?? '', image: async () => ({ data, bytes: 3_000 }), remove: (name: string) => void files.delete(name) };
-  const { bots } = notificationsApi(client);
-  expect(await emptyInbox({ inbox, client, bots, chats: createChats(createUnsent(memoryVault())), selection: null })).toEqual({ id, draft: '' });
+  const api = notificationsApi(client);
+  expect(await emptyInbox({ inbox, client, findBot: (bot) => findChat(api, 'bot', bot), chats: createChats(createUnsent(memoryVault())), selection: null })).toEqual({ sent: id, waiting: null });
   const asked = (await client.events(id, 0)).find((event) => event.kind === 'turn_started');
   const [, path = ''] = /^Attached file: (\S+) \(image\/jpeg, 3 KB\)$/m.exec(asked?.kind === 'turn_started' ? asked.text : '') ?? [];
   expect(readFileSync(join(home, 'workspace', path)).toString('base64')).toBe(data);

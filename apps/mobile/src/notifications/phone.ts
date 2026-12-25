@@ -17,7 +17,6 @@ const TOKEN_WAIT_MS = 10_000;
 const options: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 
 const phone: Phone = {
-  name: 'iPhone',
   allow: async () => (await Notifications.requestPermissionsAsync()).granted,
   pushToken: () =>
     Promise.race([
@@ -33,6 +32,7 @@ const phone: Phone = {
   watch: () => BackgroundTask.registerTaskAsync(TASK, { minimumInterval: EVERY_MINUTES }),
   async unwatch() {
     if (await TaskManager.isTaskRegisteredAsync(TASK)) await BackgroundTask.unregisterTaskAsync(TASK);
+    await Notifications.unregisterForNotificationsAsync();
   },
 };
 
@@ -43,7 +43,7 @@ export const alerts = createAlerts({
     remove: (key) => SecureStore.deleteItemAsync(key, options),
   },
   phone,
-  api: (link) => notificationsApi(new DaemonClient({ ...link, fetch: (url, init) => fetch(url, init), randomBytes: getRandomBytes })),
+  api: ({ url, token }) => notificationsApi(new DaemonClient({ url, token, fetch: (url, init) => fetch(url, init), randomBytes: getRandomBytes })),
   newId: randomUUID,
 });
 

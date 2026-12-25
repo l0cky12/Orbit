@@ -2,18 +2,17 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { Secrets } from '../secrets.js';
-import { Message } from './alerts.js';
-import { Registration } from './registration.js';
+import { Alert, collapseIdOf } from './alerts.js';
+import { Registration, topicOf } from './registration.js';
 
 const MAX_WAITING = 50;
 
-const Waiting = z.strictObject({ number: z.number().int().positive(), message: Message });
+const Waiting = z.strictObject({ number: z.number().int().positive(), alert: Alert });
 export type Waiting = z.infer<typeof Waiting>;
 const Device = Registration.extend({ id: z.string(), lastNumber: z.number().int().nonnegative(), waiting: z.array(Waiting) });
 export type Device = z.infer<typeof Device>;
 const DevicesFile = z.strictObject({ devices: z.array(Device) });
 
-/** Keeps the registered iPhones, and the messages that wait for a phone to collect them, in a file that only the user can read. */
 export class Devices {
   readonly #path: string;
   readonly #secrets: Secrets;
@@ -49,12 +48,14 @@ export class Devices {
     this.#change(id, (device) => (device.apnsToken === token ? { ...device, apnsToken: null } : device));
   }
 
-  queue(id: string, message: Message): void {
+  /** Returns the number of the new entry. A later alert about the same chat or card replaces the earlier one. */
+  queue({ id }: Device, alert: Alert): number {
+    const number = (this.get(id)?.lastNumber ?? 0) + 1;
     this.#change(id, (device) => {
-      const number = device.lastNumber + 1;
-      const waiting = [...device.waiting.filter((other) => other.message.collapseId !== message.collapseId), { number, message }];
+      const waiting = [...device.waiting.filter((other) => collapseIdOf(other.alert) !== collapseIdOf(alert)), { number, alert }];
       return { ...device, lastNumber: number, waiting: waiting.slice(-MAX_WAITING) };
     });
+    return number;
   }
 
   dropWaiting(id: string, isDone: (waiting: Waiting) => boolean): void {
@@ -76,7 +77,7 @@ export class Devices {
   }
 
   #hideTargets(): void {
-    const targets = this.#devices.flatMap(({ apnsToken, webhook }) => [...(apnsToken ? [apnsToken] : []), ...(webhook ? [webhook.slice(webhook.lastIndexOf('/') + 1)] : [])]);
+    const targets = this.#devices.flatMap(({ apnsToken, webhook }) => [...(apnsToken ? [apnsToken] : []), ...(webhook ? [topicOf(webhook)] : [])]);
     this.#secrets.hideRotating('PUSH_TARGET', targets);
   }
 

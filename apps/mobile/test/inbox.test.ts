@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest';
-import { emptyInbox, parseRequest, type Inbox } from '../src/intents/inbox';
-import { DaemonClient } from '../src/api/client';
+import { emptyInbox, type Inbox } from '../src/intents/inbox';
+import { DaemonClient, DaemonError } from '../src/api/client';
 import { createChats } from '../src/state/chat';
 import { createUnsent } from '../src/state/connection';
 import { fakeFetch, frame, json, memoryVault, randomBytes, type Sent } from './helpers';
 
 const at = '2026-01-01T00:00:00.000Z';
-const bots = async () => [{ id: 'chief', name: 'Chief', sessionId: 'chat-1' }];
+const findBot = async (id: string) => (id === 'chief' ? 'chat-1' : Promise.reject(new DaemonError('rejected', 'there is no such Bot', 404)));
 
-function setup(files: Record<string, object | string>, { isRunning = false, refuse = '' } = {}) {
+function setup(files: Record<string, object | string>, { isRunning = false, refuse = '', refuseWith = 413 } = {}) {
   const left = new Map(Object.entries(files).map(([name, content]) => [name, typeof content === 'string' ? content : JSON.stringify(content)]));
   const inbox: Inbox = {
     names: () => [...left.keys()].sort(),
@@ -16,44 +16,59 @@ function setup(files: Record<string, object | string>, { isRunning = false, refu
     image: async () => ({ data: 'aGk=', bytes: 2_400 }),
     remove: (name) => void left.delete(name),
   };
-  const session = { id: 'chat-1', title: 'Chief', origin: { kind: 'chat' }, status: 'idle', lastSeq: isRunning ? 2 : 1 };
-  const events = [
+  const session = { id: 'chat-1', title: 'Chief', origin: { kind: 'chat' }, status: 'idle', lastSeq: 1 };
+  const events: { seq: number; [key: string]: unknown }[] = [
     { kind: 'session_created', seq: 1, at, title: 'Chief' },
     ...(isRunning ? [{ kind: 'turn_started', seq: 2, at, turnId: 't', text: 'busy' }] : []),
   ];
-  const { fetch, sent } = fakeFetch(({ url, method }: Sent, signal) => {
+  const finishTurn = () => events.push({ kind: 'turn_ended', seq: events.length + 1, at, turnId: 't', status: 'completed', reason: '' });
+  const { fetch, sent } = fakeFetch(({ url, method, body }: Sent, signal) => {
     const { pathname } = new URL(url);
-    if (refuse && pathname === refuse) return json({ error: 'the request body is too large' }, 413);
+    if (refuse && pathname === refuse) return json({ error: 'the request body is too large' }, refuseWith);
     if (pathname === '/v1/attachments') return json({ path: 'attachments/0011aabb/shared.jpg' }, 201);
-    if (pathname.endsWith('/messages')) return json({ result: 'started' }, 202);
+    if (pathname.endsWith('/messages')) {
+      const { turnId, text } = body as { turnId: string; text: string };
+      events.push({ kind: 'turn_started', seq: events.length + 1, at, turnId, text });
+      return json({ result: 'started' }, 202);
+    }
     if (pathname.endsWith('/stream'))
       return new Response(
         new ReadableStream({
           start(controller) {
-            for (const event of events) controller.enqueue(new TextEncoder().encode(frame(event)));
-            signal.addEventListener('abort', () => controller.error(new Error('stopped')));
+            let next = 0;
+            const push = () => {
+              for (const event of events.slice(next)) controller.enqueue(new TextEncoder().encode(frame(event)));
+              next = events.length;
+            };
+            push();
+            const timer = setInterval(push, 5);
+            signal.addEventListener('abort', () => {
+              clearInterval(timer);
+              controller.error(new Error('stopped'));
+            });
           },
         }),
       );
-    return json(method === 'POST' ? { ...session, id: 'new-chat' } : session);
+    return json(method === 'POST' ? { ...session, id: 'new-chat' } : { ...session, lastSeq: events.length });
   });
   const client = new DaemonClient({ url: 'http://100.64.0.1:7718', token: 'secret', fetch, randomBytes });
   const unsent = createUnsent(memoryVault());
-  const run = () => emptyInbox({ inbox, client, bots, chats: createChats(unsent), selection: null });
+  const chats = createChats(unsent);
+  const run = () => emptyInbox({ inbox, client, findBot, chats, selection: null, patienceMs: 1_000 });
   const messages = () => sent.filter(({ url }) => url.endsWith('/messages')).map(({ url, body }) => [new URL(url).pathname.split('/')[3], (body as { text: string }).text]);
-  return { run, left, messages, unsent };
+  return { run, left, messages, unsent, finishTurn };
 }
 
 test('Ask Orbit starts a new chat with the question', async () => {
   const { run, left, messages } = setup({ '1.json': { text: ' What is next? ' } });
-  expect(await run()).toEqual({ id: 'new-chat', draft: '' });
+  expect(await run()).toEqual({ sent: 'new-chat', waiting: null });
   expect(messages()).toEqual([['new-chat', 'What is next?']]);
   expect(left.size).toBe(0);
 });
 
 test('Send to Bot posts a link to the chat of the Bot', async () => {
   const { run, messages } = setup({ '1.json': { text: 'https://example.com/a?b=c', botId: 'chief' } });
-  expect(await run()).toEqual({ id: 'chat-1', draft: '' });
+  expect(await run()).toEqual({ sent: 'chat-1', waiting: null });
   expect(messages()).toEqual([['chat-1', 'https://example.com/a?b=c']]);
 });
 
@@ -63,18 +78,30 @@ test('uploads a shared image, and names it the way agentd reads it', async () =>
   expect(messages()).toEqual([['chat-1', 'I am sharing this image with you.\n\nAttached file: attachments/0011aabb/shared.jpg (image/jpeg, 2 KB)']]);
 });
 
-test('puts the text in the message field when the Bot is still working', async () => {
-  const { run, left, messages } = setup({ '1.json': { text: 'later', botId: 'chief' } }, { isRunning: true });
-  expect(await run()).toEqual({ id: 'chat-1', draft: 'later' });
-  expect(messages()).toEqual([]);
+test('keeps every request for a Bot that is still working, and sends them one by one', async () => {
+  const { run, left, messages, finishTurn } = setup({ '1.json': { text: 'one', botId: 'chief' }, '2.json': { text: 'two', botId: 'chief' } }, { isRunning: true });
+  expect(await run()).toEqual({ sent: null, waiting: 'chat-1' });
+  expect([messages(), left.size]).toEqual([[], 2]);
+  finishTurn();
+  expect(await run()).toEqual({ sent: 'chat-1', waiting: 'chat-1' });
+  expect(messages()).toEqual([['chat-1', 'one']]);
+  finishTurn();
+  expect(await run()).toEqual({ sent: 'chat-1', waiting: null });
+  expect(messages().map(([, text]) => text)).toEqual(['one', 'two']);
   expect(left.size).toBe(0);
 });
 
-test('keeps a new question as a draft when an older one was not sent yet', async () => {
-  const { run, messages, unsent } = setup({ '1.json': { text: 'second' } });
+test('starts a chat of its own for each question', async () => {
+  const { run, messages } = setup({ '1.json': { text: 'one' }, '2.json': { text: 'two' } });
+  await run();
+  expect(messages().map(([, text]) => text)).toEqual(['one', 'two']);
+});
+
+test('keeps a new question while an older one was not sent yet', async () => {
+  const { run, left, messages, unsent } = setup({ '1.json': { text: 'second' } });
   unsent.keep('new', { turnId: 'x', text: 'first', problem: 'offline' });
-  expect(await run()).toEqual({ id: 'new', draft: 'second' });
-  expect(messages()).toEqual([]);
+  expect(await run()).toEqual({ sent: null, waiting: 'new' });
+  expect([messages(), left.size]).toEqual([[], 1]);
 });
 
 test('drops a request for a Bot that is gone, and an image that is refused', async () => {
@@ -85,10 +112,15 @@ test('drops a request for a Bot that is gone, and an image that is refused', asy
   expect([gone.left.size, large.left.size]).toEqual([0, 0]);
 });
 
+test('keeps an image while Orbit does not run on the computer', async () => {
+  const { run, left } = setup({ '1.json': { text: '', image: '1.jpg' } }, { refuse: '/v1/attachments', refuseWith: 502 });
+  await expect(run()).rejects.toBeInstanceOf(DaemonError);
+  expect(left.size).toBe(1);
+});
+
 test('throws away a file it cannot read, and still sends the next one', async () => {
-  const { run, left, messages } = setup({ '1.json': '{"text":', '2.json': { text: '  ' }, '3.json': { text: 'fine' } });
+  const { run, left, messages } = setup({ '1.json': '{"text":', '2.json': { text: '  ' }, '3.json': '[]', '4.json': { text: 'fine' } });
   await run();
   expect(messages()).toEqual([['new-chat', 'fine']]);
   expect(left.size).toBe(0);
-  expect(parseRequest('[]')).toBeNull();
 });

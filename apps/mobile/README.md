@@ -132,11 +132,11 @@ Orbit on your computer picks the first way that works for your phone:
 | [ntfy](https://ntfy.sh), a free app from the App Store | Nothing. It works with a sideloaded Orbit. | At once |
 | Background refresh | Nothing | When iOS lets the app run, which can take hours. While the app is open, within 15 seconds. |
 
-With a free Apple Account, set up ntfy: tap **Set up ntfy**, copy the topic, and subscribe to it in the ntfy app. Whoever knows the topic can read what is sent there, so Orbit makes a long random one. To use your own ntfy server, type its `https://` address first.
+With a free Apple Account, set up ntfy: tap **Set up ntfy**, copy the topic, and subscribe to it in the ntfy app. Whoever knows the topic can read what is sent there, so Orbit makes a long random one. To use your own ntfy server, type its `https://` address first. The server needs [`upstream-base-url`](https://docs.ntfy.sh/config/#ios-instant-notifications), otherwise iOS delivers late.
 
 A notification says only that something happened, for example "A Bot needs your approval". **Show what the message says** adds the name of the chat and the text. The text then passes through Apple or the ntfy server.
 
-For background refresh, the app keeps a second copy of the address and token in the keychain, which it can read while the phone is locked, after the first unlock. **Turn off** and **Disconnect** delete it.
+For background refresh, the app keeps a second copy of the address and token in the keychain, which it can read while the phone is locked, after the first unlock. **Turn off** and **Disconnect** delete it. If the computer does not answer while you disconnect, it goes on sending to ntfy, so unsubscribe from the topic there too.
 
 ### Apple push
 
@@ -158,7 +158,7 @@ Never add these two files to the repository.
 |---|---|
 | `orbit://bot/<id>` | The newest chat of a Bot or a routine |
 | `orbit://chat/<id>` | One chat |
-| `orbit://card/<id>` | The chat with that approval card |
+| `orbit://card/<id>` | The chat with that approval card. The id is the id of the chat, a dot, and the id of the call. |
 
 A link only opens something. It never sends or approves anything. An unknown link opens the app and does nothing else.
 
