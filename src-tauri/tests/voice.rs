@@ -159,7 +159,7 @@ fn assert_has(text: &str, part: &str) {
 async fn an_empty_computer_says_what_it_needs() {
     let mut computer = Computer::new();
     assert_has(&missing(computer.voice().status(&computer.base()).await.engine), "Install whisper.cpp");
-    assert_has(&missing(computer.voice().status(&sherpa()).await.engine), "no speech model named \"m\"");
+    assert_has(&missing(computer.voice().status(&sherpa()).await.engine), "Choose a speech model");
     computer.catalog["models"]["m"] = catalog_entry("moonshine", &["tokens.txt"]);
     let status = computer.voice().status(&sherpa()).await;
     assert_has(&missing(status.engine), "not downloaded yet");
@@ -174,8 +174,8 @@ async fn a_ready_computer_says_what_it_uses() {
 
     computer.sherpa_model("moonshine", MOONSHINE);
     let status = computer.voice().status(&sherpa()).await;
-    assert_has(&missing(status.engine), "sherpa-onnx-offline was not found");
-    assert_eq!(status.installed, ["m"]);
+    assert_has(&missing(status.engine), "The program that runs this model is not downloaded yet. Choose Use");
+    assert_eq!(status.installed, [""; 0], "Use would choose this model without downloading its program");
     let program = computer.program("sherpa-onnx-offline", "");
     assert_eq!(computer.voice().status(&sherpa()).await.engine, Check::Ready(program));
 }
@@ -190,6 +190,7 @@ async fn custom_paths_must_be_full_and_of_the_right_kind() {
     assert_has(&missing(check("my-whisper", &model).await), "not a full path");
     assert_has(&missing(check(&model, &model).await), "not a program that can run");
     assert_has(&missing(check("", "").await), "Enter the full path");
+    assert_eq!(check("", "ggml-base.bin").await, Check::Ready(text(&computer.at("models/ggml-base.bin"))));
 
     fs::write(&model, "<html>").unwrap();
     assert_has(&missing(check("", &model).await), "not a whisper.cpp model");
@@ -585,7 +586,7 @@ fn speech_providers(configured: bool) -> Value {
 async fn a_cloud_provider_gets_the_recording_through_agentd() {
     let daemon = Daemon::answering(|line| match line {
         "GET /v1/speech-providers" => (200, speech_providers(true)),
-        _ => (200, json!({ "text": " Call the printer. " })),
+        _ => (200, json!({ "text": " Call the printer. [DRAFT] (urgent) " })),
     })
     .await;
     let mut computer = Computer::new();
@@ -593,7 +594,7 @@ async fn a_cloud_provider_gets_the_recording_through_agentd() {
     computer.program("parec", MICROPHONE);
     assert_eq!(computer.voice().status(&cloud()).await.engine, Check::Ready("nova-3".into()));
 
-    assert_eq!(computer.dictate(cloud()).await.unwrap(), "Call the printer.");
+    assert_eq!(computer.dictate(cloud()).await.unwrap(), "Call the printer. [DRAFT] (urgent)");
     let (line, body) = daemon.asked().pop().unwrap();
     assert_eq!((line.as_str(), &body["provider"]), ("POST /v1/transcriptions", &json!("deepgram")));
     let wav = BASE64_STANDARD.decode(body["sound"].as_str().unwrap()).unwrap();
@@ -644,8 +645,25 @@ async fn the_first_connected_microphone_in_the_list_records() {
         fs::read_to_string(computer.at("used")).unwrap()
     };
     assert_has(&used(&["unplugged", "desk", "usb"]).await, "--device=desk ");
-    assert!(!used(&["unplugged"]).await.contains("--device"));
-    assert!(!used(&[]).await.contains("--device"));
+    assert_has(&used(&["unplugged"]).await, "--device=usb ");
+    assert_has(&used(&[]).await, "--device=usb ");
+}
+
+#[tokio::test]
+async fn what_the_computer_plays_is_never_recorded_as_a_microphone() {
+    let computer = Computer::ready(HEARS);
+    computer.program("pactl", r#"echo '[{"name":"speakers.monitor","description":"Monitor of Speakers"}]'"#);
+    assert_eq!(computer.dictate(computer.base()).await.unwrap_err(), "No microphone is connected");
+}
+
+#[tokio::test]
+async fn microphones_that_cannot_be_listed_are_named_and_the_system_chooses_one() {
+    let computer = Computer::ready(HEARS);
+    let trouble = async || computer.voice().microphones().await.unwrap_err();
+    assert_eq!(trouble().await, "The microphones could not be listed. pactl: it was not found");
+    computer.program("pactl", "echo 'Connection refused' >&2; exit 1");
+    assert_eq!(trouble().await, "The microphones could not be listed. pactl: Connection refused");
+    assert!(computer.dictate(computer.base()).await.is_ok());
 }
 
 #[tokio::test]
@@ -654,7 +672,7 @@ async fn a_microphone_that_does_not_open_gives_its_place_to_the_next() {
     with_two_microphones(&computer);
     computer.program("parec", &format!("case $1 in --device=desk) echo 'Device busy' >&2; exit 1;; esac; {MICROPHONE}"));
     let voice = computer.voice();
-    voice.start(1, computer.base(), &["desk".into(), "usb".into()]).await.unwrap();
+    voice.start(1, computer.base(), &["desk".into()]).await.unwrap();
     assert!(voice.finish(1).await.is_ok());
 }
 

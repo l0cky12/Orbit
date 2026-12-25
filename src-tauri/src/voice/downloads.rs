@@ -3,11 +3,11 @@
 use std::{
     collections::BTreeMap,
     env::consts::ARCH,
+    ffi::OsString,
     fs,
     io::{self, BufRead, BufReader},
     os::unix::fs::symlink,
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
     time::Duration,
 };
 
@@ -15,7 +15,12 @@ use bzip2::read::BzDecoder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tar::Archive;
-use tokio::{fs::File, io::AsyncWriteExt, sync::oneshot, task::spawn_blocking};
+use tokio::{
+    fs::File,
+    io::AsyncWriteExt,
+    sync::{Mutex, MutexGuard, watch},
+    task::spawn_blocking,
+};
 
 use super::{
     Answer, full_path, is_program, plain,
@@ -46,8 +51,8 @@ struct Content {
 }
 
 #[derive(Clone, Deserialize)]
-pub struct Model {
-    pub kind: Kind,
+struct Model {
+    kind: Kind,
     folder: String,
     repo: String,
     commit: String,
@@ -76,12 +81,14 @@ pub enum Adopted {
     File(PathBuf),
 }
 
-/// Holds at most one download. Dropping its sender ends it, and the files that are complete stay for the next try.
+/// The files that are complete stay for the next try when a download ends early.
 pub struct Downloads {
     models: PathBuf,
     catalog: Catalog,
     http: reqwest::Client,
-    running: Mutex<Option<oneshot::Sender<()>>>,
+    /// Held until a download has stopped writing, which can be a while after it was cancelled.
+    writing: Mutex<()>,
+    cancelled: watch::Sender<bool>,
 }
 
 struct Missing {
@@ -92,41 +99,52 @@ struct Missing {
 impl Downloads {
     pub fn new(models: PathBuf, catalog: Catalog) -> Self {
         let http = reqwest::Client::builder().connect_timeout(CONNECTS_WITHIN).read_timeout(NEXT_BYTES_WITHIN).build();
-        Self { models, catalog, http: http.expect("the HTTP client has a fixed, valid setup"), running: Mutex::default() }
+        Self {
+            models,
+            catalog,
+            http: http.expect("the HTTP client has a fixed, valid setup"),
+            writing: Mutex::default(),
+            cancelled: watch::Sender::default(),
+        }
     }
 
     pub fn installed(&self) -> Vec<String> {
         self.catalog.models.iter().filter(|(_, model)| self.is_complete(model)).map(|(id, _)| id.clone()).collect()
     }
 
-    /// The kind of a downloaded model and its folder.
-    pub fn model(&self, id: &str) -> Answer<(Kind, PathBuf)> {
+    /// What sherpa-onnx has to be told to run the model.
+    pub fn arguments(&self, id: &str, language: &str) -> Answer<Vec<OsString>> {
         let model = self.known(id)?;
         if !self.is_complete(model) {
             return Err("This model is not downloaded yet. Choose Use next to it in Voice settings.".into());
         }
-        Ok((model.kind, self.models.join(&model.folder)))
+        model.kind.arguments(&self.models.join(&model.folder), model.files.keys(), language)
     }
 
     /// Does nothing when all of it is here already.
     pub async fn install(&self, id: &str, needs_program: bool, progress: impl FnMut(Progress)) -> Answer {
         let model = self.known(id)?;
-        let (cancel, cancelled) = oneshot::channel();
-        {
-            let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-            if running.as_ref().is_some_and(|other| !other.is_closed()) {
-                return Err("Another model is still downloading".into());
-            }
-            *running = Some(cancel);
-        }
-        tokio::select! {
-            done = self.fetch_all(model, needs_program, progress) => done,
-            _ = cancelled => Err("The download was cancelled".into()),
-        }
+        let _writing = self.only_writer()?;
+        self.cancelled.send_replace(false);
+        self.fetch_all(model, needs_program, progress).await
     }
 
     pub fn cancel(&self) {
-        *self.running.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.cancelled.send_replace(true);
+    }
+
+    fn only_writer(&self) -> Answer<MutexGuard<'_, ()>> {
+        self.writing.try_lock().map_err(|_| "Another model is still downloading".into())
+    }
+
+    async fn unless_cancelled(&self, work: impl Future<Output = Answer>) -> Answer {
+        let mut cancelled = self.cancelled.subscribe();
+        let cancelled = async { drop(cancelled.wait_for(|cancelled| *cancelled).await) };
+        tokio::select! {
+            biased;
+            () = cancelled => Err("The download was cancelled".into()),
+            done = work => done,
+        }
     }
 
     /// Links the files instead of copying them, so a model that another app downloaded takes no more space.
@@ -139,6 +157,7 @@ impl Downloads {
         let folder = if found.is_dir() { path } else { path.parent().unwrap_or(&path).to_owned() };
         for (id, model) in &self.catalog.models {
             if is_complete(&folder, model) && matches(folder.clone(), model.clone()).await? {
+                let _writing = self.only_writer()?;
                 self.link(&folder, model).map_err(plain)?;
                 return Ok(Adopted::Model(id.clone()));
             }
@@ -197,12 +216,13 @@ impl Downloads {
             }
         };
         if let Some(archive) = &program {
-            self.fetch(archive, &mut arrived).await?;
+            self.unless_cancelled(self.fetch(archive, &mut arrived)).await?;
             let (archive, models) = (archive.place.clone(), self.models.clone());
-            spawn_blocking(move || unpack(&archive, &models)).await.map_err(plain)?.map_err(plain)?;
+            spawn_blocking(move || unpack(archive, &models)).await.map_err(plain)?.map_err(plain)?;
+            self.unless_cancelled(async { Ok(()) }).await?;
         }
         for file in &files {
-            self.fetch(file, &mut arrived).await?;
+            self.unless_cancelled(self.fetch(file, &mut arrived)).await?;
         }
         Ok(())
     }
@@ -218,8 +238,8 @@ impl Downloads {
         let name = place.file_name().unwrap_or_default().display();
         let failed = |error: reqwest::Error| format!("{name} could not be downloaded: {}", error.without_url());
         let mut answer = self.http.get(url).send().await.and_then(reqwest::Response::error_for_status).map_err(failed)?;
-        let part = part_of(place);
-        let mut file = File::create(&part).await.map_err(plain)?;
+        let part = Temporary(part_of(place));
+        let mut file = File::from_std(fs::File::create(&part.0).map_err(plain)?);
         let mut sum = Sha256::new();
         let mut size = 0;
         while let Some(bytes) = answer.chunk().await.map_err(failed)? {
@@ -233,10 +253,9 @@ impl Downloads {
         }
         file.sync_all().await.map_err(plain)?;
         if size != content.bytes || hex(sum) != content.sha256 {
-            let _ = fs::remove_file(&part);
             return Err(format!("{name} arrived damaged. Try again."));
         }
-        fs::rename(part, place).map_err(plain)
+        fs::rename(&part.0, place).map_err(plain)
     }
 }
 
@@ -279,28 +298,37 @@ fn part_of(place: &Path) -> PathBuf {
     name.into()
 }
 
+/// A file that is gone when its work ends, unless it was given its final name.
+struct Temporary(PathBuf);
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 /// Takes the program and its libraries. The program gets its name last, so it is there only when everything is.
-fn unpack(archive: &Path, models: &Path) -> io::Result<()> {
+fn unpack(archive: PathBuf, models: &Path) -> io::Result<()> {
+    let archive = Temporary(archive);
     let place = models.join(SHERPA.place);
     let (bin, libraries) = (models.join("sherpa-onnx/bin"), models.join("sherpa-onnx/lib"));
     fs::create_dir_all(&bin)?;
     fs::create_dir_all(&libraries)?;
-    let part = part_of(&place);
-    let mut found = Archive::new(BzDecoder::new(fs::File::open(archive)?));
+    let part = Temporary(part_of(&place));
+    let mut found = Archive::new(BzDecoder::new(fs::File::open(&archive.0)?));
     for entry in found.entries()? {
         let mut entry = entry?;
         let path = entry.path()?.into_owned();
         let Some(name) = path.file_name() else { continue };
         let inside = path.parent().and_then(Path::file_name).unwrap_or_default();
         if inside == "bin" && name == SHERPA.name {
-            entry.unpack(&part)?;
+            entry.unpack(&part.0)?;
         } else if inside == "lib" && !entry.header().entry_type().is_dir() {
             entry.unpack(libraries.join(name))?;
         }
     }
-    if !is_program(&part) {
+    if !is_program(&part.0) {
         return Err(io::Error::other("The sherpa-onnx download holds no program"));
     }
-    fs::rename(part, place)?;
-    fs::remove_file(archive)
+    fs::rename(&part.0, place)
 }

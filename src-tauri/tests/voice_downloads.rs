@@ -30,20 +30,24 @@ fn content(bytes: &[u8]) -> serde_json::Value {
     json!({ "bytes": bytes.len(), "sha256": sum(bytes) })
 }
 
-/// The release has more programs than the one that Orbit needs.
-fn release() -> Vec<u8> {
+type Entry<'a> = (&'a str, &'a [u8], u32);
+const PROGRAM: Entry = ("release/bin/sherpa-onnx-offline", b"#!/bin/sh\n", 0o755);
+/// It has more programs than the one that Orbit needs.
+const RELEASE: &[Entry] = &[
+    ("release/bin/another-program", b"no", 0o755),
+    PROGRAM,
+    ("release/lib/libonnxruntime.so", b"library", 0o644),
+    ("release/README.md", b"words", 0o644),
+];
+
+fn release(entries: &[Entry]) -> Vec<u8> {
     let mut archive = tar::Builder::new(BzEncoder::new(Vec::new(), Compression::fast()));
-    for (path, text, mode) in [
-        ("release/bin/another-program", "no", 0o755),
-        ("release/bin/sherpa-onnx-offline", "#!/bin/sh\n", 0o755),
-        ("release/lib/libonnxruntime.so", "library", 0o644),
-        ("release/README.md", "words", 0o644),
-    ] {
+    for (path, content, mode) in entries {
         let mut header = tar::Header::new_gnu();
-        header.set_size(text.len() as u64);
-        header.set_mode(mode);
+        header.set_size(content.len() as u64);
+        header.set_mode(*mode);
         header.set_cksum();
-        archive.append_data(&mut header, path, text.as_bytes()).unwrap();
+        archive.append_data(&mut header, path, *content).unwrap();
     }
     archive.into_inner().unwrap().finish().unwrap()
 }
@@ -60,9 +64,12 @@ struct Store {
 
 impl Store {
     async fn open() -> Self {
+        Self::holding(release(RELEASE)).await
+    }
+
+    async fn holding(release: Vec<u8>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let host = format!("http://{}", listener.local_addr().unwrap());
-        let release = release();
         let catalog = json!({
             "host": host,
             "runtimes": { ARCH: { "url": format!("{host}/release.tar.bz2"), "bytes": release.len(), "sha256": sum(&release) } },
@@ -140,7 +147,7 @@ async fn use_downloads_the_program_and_the_model_with_progress() {
     let mut steps: Vec<Progress> = vec![];
     store.downloads.install("small", true, |step| steps.push(step)).await.unwrap();
 
-    let total = (release().len() + WEIGHTS.len() + TOKENS.len()) as u64;
+    let total = (release(RELEASE).len() + WEIGHTS.len() + TOKENS.len()) as u64;
     assert_eq!(steps.last(), Some(&Progress { done: total, total }));
     assert!(steps.is_sorted_by_key(|step| step.done));
     assert_eq!(store.downloads.installed(), ["small"]);
@@ -194,10 +201,47 @@ async fn cancel_ends_the_download_and_another_can_start() {
     store.downloads.cancel();
     let ended = timeout(Duration::from_secs(5), running).await.expect("the download went on").unwrap();
     assert_eq!(ended.unwrap_err(), "The download was cancelled");
+    assert_eq!(store.names("small-model"), ["model.ort"], "a file that is not complete stayed");
 
     store.put("/maker/small/resolve/c0/tokens.txt", TOKENS);
     store.install().await.unwrap();
     assert_eq!(store.names("small-model"), ["model.ort", "tokens.txt"]);
+}
+
+/// The archive is large enough that the cancel arrives while it is unpacked.
+#[tokio::test]
+async fn a_cancelled_download_holds_its_place_until_it_stops_writing() {
+    let mut noise = 1_u32;
+    let bytes = std::iter::repeat_with(|| {
+        noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        noise.to_be_bytes()[0]
+    });
+    let library: Vec<_> = bytes.take(4_000_000).collect();
+    let store = Store::holding(release(&[PROGRAM, ("release/lib/large.so", &library, 0o644)])).await;
+    let has_archive = || store.home.path().join("models/sherpa-onnx.tar.bz2").exists();
+    let first = tokio::spawn({
+        let downloads = store.downloads.clone();
+        async move { downloads.install("small", true, |_| {}).await }
+    });
+    while !has_archive() {
+        assert!(!first.is_finished(), "the archive was unpacked too fast to cancel");
+        tokio::task::yield_now().await;
+    }
+    store.downloads.cancel();
+    assert_eq!(store.install().await.unwrap_err(), "Another model is still downloading");
+    assert_eq!(first.await.unwrap().unwrap_err(), "The download was cancelled");
+    assert_eq!(store.names(""), ["sherpa-onnx", "small-model"]);
+    assert_eq!(store.names("small-model"), [""; 0]);
+    store.install().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_release_without_the_program_leaves_nothing_behind() {
+    let store = Store::holding(release(&[("release/README.md", b"words", 0o644)])).await;
+    let trouble = store.downloads.install("small", true, |_| {}).await.unwrap_err();
+    assert_eq!(trouble, "The sherpa-onnx download holds no program");
+    assert_eq!(store.names("sherpa-onnx/bin"), [""; 0]);
+    assert_eq!(store.names(""), ["sherpa-onnx", "small-model"]);
 }
 
 fn write(folder: &Path, name: &str, bytes: &[u8]) -> String {

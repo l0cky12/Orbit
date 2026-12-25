@@ -26,12 +26,11 @@ const MOST_THREADS: usize = 4;
 /// A program that Orbit runs, and its place in the models folder.
 pub struct Tool {
     pub name: &'static str,
-    pub project: &'static str,
     pub place: &'static str,
 }
 
-pub const WHISPER: Tool = Tool { name: "whisper-cli", project: "whisper.cpp", place: "whisper.cpp/build/bin/whisper-cli" };
-pub const SHERPA: Tool = Tool { name: "sherpa-onnx-offline", project: "sherpa-onnx", place: "sherpa-onnx/bin/sherpa-onnx-offline" };
+pub const WHISPER: Tool = Tool { name: "whisper-cli", place: "whisper.cpp/build/bin/whisper-cli" };
+pub const SHERPA: Tool = Tool { name: "sherpa-onnx-offline", place: "sherpa-onnx/bin/sherpa-onnx-offline" };
 
 /// The families that sherpa-onnx reads, each with files and options of its own.
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -73,14 +72,10 @@ impl Kind {
     }
 
     /// The options that name every file of the model. Some models put their own name before each file name.
-    pub fn arguments(self, folder: &Path, language: &str) -> Answer<Vec<OsString>> {
-        let names: Vec<_> = fs::read_dir(folder)
-            .map_err(|error| unread(folder, &error))?
-            .filter_map(|file| file.ok()?.file_name().into_string().ok())
-            .collect();
+    pub fn arguments<'a>(self, folder: &Path, names: impl Iterator<Item = &'a String> + Clone, language: &str) -> Answer<Vec<OsString>> {
         let mut arguments: Vec<OsString> = self.options(language).into_iter().map(Into::into).collect();
         for (option, file) in self.files() {
-            let found = names.iter().find(|name| name.strip_suffix(file).is_some_and(|before| before.is_empty() || before.ends_with('-')));
+            let found = names.clone().find(|name| name.strip_suffix(file).is_some_and(|before| before.is_empty() || before.ends_with('-')));
             let path = folder.join(found.ok_or_else(|| format!("{} has no {file}", folder.display()))?);
             let mut argument = OsString::from(format!("--{option}="));
             argument.push(path);

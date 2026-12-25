@@ -31,7 +31,7 @@ pub struct Recorder {
     device: fn(&str) -> Vec<String>,
     lister: &'static str,
     list: &'static [&'static str],
-    read: fn(&str) -> Vec<Microphone>,
+    read: fn(&str) -> Answer<Vec<Microphone>>,
 }
 
 const RECORDERS: [Recorder; 3] = [
@@ -68,26 +68,30 @@ impl Recorder {
         device.into_iter().chain(self.arguments.iter().map(ToString::to_string)).collect()
     }
 
-    /// The system's own choice comes first. A computer that cannot list its microphones still records with that choice.
-    pub async fn microphones(&self, search: &[PathBuf]) -> Vec<Microphone> {
-        let Some(lister) = on_path(search, self.lister) else { return vec![] };
-        let mut found = (self.read)(&output_of(&lister, self.list).await);
-        if self.lister == "pactl" {
-            let chosen = output_of(&lister, &["get-default-source"]).await;
+    /// The system's own choice comes first.
+    pub async fn microphones(&self, search: &[PathBuf]) -> Answer<Vec<Microphone>> {
+        let unlisted = |reason: String| format!("The microphones could not be listed. {}: {reason}", self.lister);
+        let lister = on_path(search, self.lister).ok_or_else(|| unlisted("it was not found".into()))?;
+        let listing = output_of(&lister, self.list).await.map_err(unlisted)?;
+        let mut found = (self.read)(&listing).map_err(unlisted)?;
+        if self.lister == "pactl"
+            && let Ok(chosen) = output_of(&lister, &["get-default-source"]).await
+        {
             found.sort_by_key(|microphone| microphone.id != chosen.trim());
         }
-        found
+        Ok(found)
     }
 }
 
-async fn output_of(program: &Path, arguments: &[&str]) -> String {
+async fn output_of(program: &Path, arguments: &[&str]) -> Answer<String> {
     let mut command = child(program);
     let output = timeout(LISTS_WITHIN, command.args(arguments).stdin(Stdio::null()).output()).await;
-    output.ok().and_then(Result::ok).map(|output| String::from_utf8_lossy(&output.stdout).into_owned()).unwrap_or_default()
+    let output = output.map_err(|_| "it did not answer")?.map_err(plain)?;
+    if output.status.success() { Ok(String::from_utf8_lossy(&output.stdout).into_owned()) } else { Err(complaint(&output)) }
 }
 
-fn items(json: &str) -> Vec<Value> {
-    serde_json::from_str(json).unwrap_or_default()
+fn items(json: &str) -> Answer<Vec<Value>> {
+    serde_json::from_str(json).map_err(|error| format!("its answer cannot be read: {error}"))
 }
 
 fn text<'a>(value: &'a Value, path: &str) -> Option<&'a str> {
@@ -95,16 +99,16 @@ fn text<'a>(value: &'a Value, path: &str) -> Option<&'a str> {
 }
 
 /// A monitor records what the computer plays, so it is not a microphone.
-fn pulse(json: &str) -> Vec<Microphone> {
+fn pulse(json: &str) -> Answer<Vec<Microphone>> {
     let microphone = |source: &Value| {
         let id = text(source, "/name").filter(|id| !id.ends_with(".monitor"))?;
         Some(Microphone { id: id.into(), name: text(source, "/description").unwrap_or(id).into() })
     };
-    items(json).iter().filter_map(microphone).collect()
+    Ok(items(json)?.iter().filter_map(microphone).collect())
 }
 
-fn pipewire(json: &str) -> Vec<Microphone> {
-    let objects = items(json);
+fn pipewire(json: &str) -> Answer<Vec<Microphone>> {
+    let objects = items(json)?;
     let chosen = objects.iter().find_map(|object| {
         let settings = object.pointer("/metadata")?.as_array()?;
         settings
@@ -114,16 +118,16 @@ fn pipewire(json: &str) -> Vec<Microphone> {
     });
     let microphone = |object: &Value| {
         let property = |name: &str| object.pointer("/info/props")?.get(name)?.as_str();
-        let id = property("node.name").filter(|_| property("media.class") == Some("Audio/Source"))?;
+        let id = property("node.name").filter(|_| matches!(property("media.class"), Some("Audio/Source" | "Audio/Source/Virtual")))?;
         Some(Microphone { id: id.into(), name: property("node.description").unwrap_or(id).into() })
     };
     let mut found: Vec<_> = objects.iter().filter_map(microphone).collect();
     found.sort_by_key(|microphone| Some(microphone.id.as_str()) != chosen);
-    found
+    Ok(found)
 }
 
 /// arecord writes the name of a device at the start of a line, and what it is on the indented lines below.
-fn alsa(listing: &str) -> Vec<Microphone> {
+fn alsa(listing: &str) -> Answer<Vec<Microphone>> {
     let mut lines = listing.lines().peekable();
     let mut found = vec![];
     while let Some(id) = lines.next() {
@@ -132,21 +136,31 @@ fn alsa(listing: &str) -> Vec<Microphone> {
             found.push(Microphone { id: id.into(), name: name.unwrap_or(id).into() });
         }
     }
-    found
+    Ok(found)
 }
 
 pub fn recorders(search: &[PathBuf]) -> impl Iterator<Item = (Recorder, PathBuf)> {
     RECORDERS.into_iter().filter_map(|recorder| Some((recorder, on_path(search, recorder.name)?)))
 }
 
-/// Tries the connected ones of the wanted microphones in their order, and then the system's own choice.
+/// Tries the connected ones of the wanted microphones in their order, and then the other ones.
+/// The system's own choice can be what the computer plays, so it records only when the microphones cannot be listed.
 pub async fn open_microphone(search: &[PathBuf], wanted: &[String]) -> Answer<Recording> {
     let mut trouble = None;
     for (recorder, program) in recorders(search) {
-        let connected = if wanted.is_empty() { vec![] } else { recorder.microphones(search).await };
-        let wanted = wanted.iter().filter(|id| connected.iter().any(|microphone| microphone.id == **id));
-        for microphone in wanted.map(|id| Some(id.as_str())).chain([None]) {
-            match Recording::open(&program, &recorder.arguments_for(microphone)).await {
+        let choices = match recorder.microphones(search).await {
+            Ok(connected) if connected.is_empty() => {
+                trouble.get_or_insert("No microphone is connected".into());
+                continue;
+            }
+            Ok(mut connected) => {
+                connected.sort_by_key(|microphone| wanted.iter().position(|id| *id == microphone.id).unwrap_or(wanted.len()));
+                connected.into_iter().map(|microphone| Some(microphone.id)).collect()
+            }
+            Err(_) => vec![None],
+        };
+        for microphone in choices {
+            match Recording::open(&program, &recorder.arguments_for(microphone.as_deref())).await {
                 Ok(recording) => return Ok(recording),
                 Err(reason) => trouble.get_or_insert(format!("The microphone could not be opened. {}: {reason}", recorder.name)),
             };
@@ -209,8 +223,8 @@ mod tests {
     #[test]
     fn pulse_lists_microphones_without_monitors() {
         let json = r#"[{"name":"out.monitor","description":"Monitor of Speakers"},{"name":"usb","description":"Yeti"},{"name":"bare","description":""}]"#;
-        assert_eq!(ids(&pulse(json)), [("usb", "Yeti"), ("bare", "bare")]);
-        assert_eq!(pulse("Failure: no such option"), []);
+        assert_eq!(ids(&pulse(json).unwrap()), [("usb", "Yeti"), ("bare", "bare")]);
+        assert!(pulse("Failure: no such option").is_err());
     }
 
     #[test]
@@ -219,14 +233,15 @@ mod tests {
             {"info":{"props":{"media.class":"Audio/Source","node.name":"built-in","node.description":"Built-in"}}},
             {"info":{"props":{"media.class":"Audio/Sink","node.name":"speakers"}}},
             {"info":{"props":{"media.class":"Audio/Source","node.name":"usb"}}},
+            {"info":{"props":{"media.class":"Audio/Source/Virtual","node.name":"quiet"}}},
             {"metadata":[{"key":"default.audio.source","value":{"name":"usb"}}]}]"#;
-        assert_eq!(ids(&pipewire(json)), [("usb", "usb"), ("built-in", "Built-in")]);
+        assert_eq!(ids(&pipewire(json).unwrap()), [("usb", "usb"), ("built-in", "Built-in"), ("quiet", "quiet")]);
     }
 
     #[test]
     fn alsa_lists_the_default_and_the_plug_devices() {
         let listing = "null\n    Discard all samples\ndefault\nhw:CARD=PCH,DEV=0\n    HDA Intel\nplughw:CARD=PCH,DEV=0\n    HDA Intel PCH\n    Hardware device";
-        assert_eq!(ids(&alsa(listing)), [("default", "default"), ("plughw:CARD=PCH,DEV=0", "HDA Intel PCH")]);
+        assert_eq!(ids(&alsa(listing).unwrap()), [("default", "default"), ("plughw:CARD=PCH,DEV=0", "HDA Intel PCH")]);
     }
 
     #[test]

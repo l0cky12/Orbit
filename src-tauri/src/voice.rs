@@ -1,5 +1,4 @@
 use std::{
-    ffi::OsString,
     fs,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     os::unix::fs::PermissionsExt,
@@ -43,7 +42,7 @@ type Answer<T = ()> = Result<T, String>;
 pub enum Engine {
     /// One of the models that Orbit downloads. Only Canary needs a language.
     Model { id: String, language: String },
-    /// A whisper.cpp model. An empty program means the one that `Voice::program` finds.
+    /// A whisper.cpp model. A bare name is a file in the models folder, and an empty program means the one that Orbit finds.
     File { program: String, path: String },
     /// An empty model leaves the choice to the server.
     Server { address: String, model: String },
@@ -70,7 +69,7 @@ impl From<Answer<String>> for Check {
 #[derive(Debug, Serialize)]
 pub struct Status {
     pub engine: Check,
-    /// The models in the list that are here, whichever one the engine uses.
+    /// The models in the list that can run, whichever one the engine uses.
     pub installed: Vec<String>,
 }
 
@@ -121,20 +120,21 @@ impl Voice {
     }
 
     pub async fn status(&self, engine: &Engine) -> Status {
-        Status { engine: self.ready(engine).await.into(), installed: self.downloads.installed() }
+        let installed = if self.found(&SHERPA).is_some() { self.downloads.installed() } else { vec![] };
+        Status { engine: self.ready(engine).await.into(), installed }
     }
 
     /// Downloads what the model still needs. That can be only the program, when the model came from another app.
     pub async fn install(&self, id: &str, progress: impl FnMut(Progress)) -> Answer {
-        self.downloads.install(id, self.program(&SHERPA, "").is_err(), progress).await
+        self.downloads.install(id, self.found(&SHERPA).is_none(), progress).await
     }
 
     pub async fn microphones(&self) -> Answer<Vec<Microphone>> {
         let recorder = recorders(&self.search).next().ok_or_else(no_recorder)?.0;
-        Ok(recorder.microphones(&self.search).await)
+        recorder.microphones(&self.search).await
     }
 
-    /// Records with the first of the microphones that is connected, or with the system's own choice.
+    /// Records with the first of the microphones that is connected, or with another one.
     pub async fn start(&self, id: u32, engine: Engine, microphones: &[String]) -> Answer {
         let ready = async { self.ready(&engine).await.map(drop) };
         self.listen(id, ready, microphones, Some(engine.clone())).await
@@ -218,28 +218,34 @@ impl Voice {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn program(&self, tool: &Tool, chosen: &str) -> Answer<PathBuf> {
-        let Tool { name, project, place } = tool;
+    fn found(&self, tool: &Tool) -> Option<PathBuf> {
+        let set_up = Some(self.place.join(tool.place)).filter(|file| is_program(file));
+        set_up.or_else(|| on_path(&self.search, tool.name))
+    }
+
+    fn sherpa(&self) -> Answer<PathBuf> {
+        let missing = "The program that runs this model is not downloaded yet. Choose Use next to the model in Voice settings.";
+        self.found(&SHERPA).ok_or_else(|| missing.into())
+    }
+
+    fn whisper(&self, chosen: &str) -> Answer<PathBuf> {
         if chosen.is_empty() {
-            let set_up = Some(self.place.join(place)).filter(|file| is_program(file));
-            return set_up
-                .or_else(|| on_path(&self.search, name))
-                .ok_or_else(|| format!("{name} was not found. Install {project}, or enter the full path of its {name} program."));
+            let missing = "whisper-cli was not found. Install whisper.cpp, or enter the full path of its whisper-cli program.";
+            return self.found(&WHISPER).ok_or_else(|| missing.into());
         }
         let path = full_path(chosen)?;
         if is_program(&path) { Ok(path) } else { Err(format!("{chosen} is not a program that can run")) }
     }
 
-    /// What the engine uses, or why it cannot work yet.
     async fn ready(&self, engine: &Engine) -> Answer<String> {
         match engine {
             Engine::Model { id, language } => {
-                self.sherpa_model(id, language)?;
-                self.program(&SHERPA, "").map(shown)
+                self.downloads.arguments(id, language)?;
+                self.sherpa().map(shown)
             }
             Engine::File { program, path } => {
-                self.program(&WHISPER, program)?;
-                whisper_model(path).map(shown)
+                self.whisper(program)?;
+                self.whisper_model(path).map(shown)
             }
             Engine::Server { address, .. } => reach(address).await.map(|url| url.to_string()),
             Engine::Cloud { provider } => {
@@ -255,23 +261,32 @@ impl Voice {
         }
     }
 
-    fn sherpa_model(&self, id: &str, language: &str) -> Answer<Vec<OsString>> {
-        let (kind, folder) = self.downloads.model(id)?;
-        kind.arguments(&folder, language)
+    fn whisper_model(&self, path: &str) -> Answer<PathBuf> {
+        if path.is_empty() {
+            return Err("Enter the full path of a model file".into());
+        }
+        let path = if path.contains('/') { full_path(path)? } else { self.place.join(path) };
+        check_whisper_model(&path)?;
+        Ok(path)
     }
 
     async fn transcribe(&self, engine: &Engine, sound: &[u8]) -> Answer<String> {
         let limit = SHORTEST_WAIT_FOR_TEXT + Duration::from_secs(4 * sound.len() as u64 / u64::from(BYTES_PER_SECOND));
         let writing = async {
             match engine {
-                Engine::Model { id, language } => run_sherpa(&self.program(&SHERPA, "")?, self.sherpa_model(id, language)?, sound).await,
-                Engine::File { program, path } => run_whisper(&self.program(&WHISPER, program)?, &whisper_model(path)?, sound).await,
+                Engine::Model { id, language } => run_sherpa(&self.sherpa()?, self.downloads.arguments(id, language)?, sound).await,
+                Engine::File { program, path } => run_whisper(&self.whisper(program)?, &self.whisper_model(path)?, sound).await,
                 Engine::Server { address, model } => self.ask_server(address, model, sound).await,
                 Engine::Cloud { provider } => self.client.transcribe(provider, &wav(sound)).await.map_err(ApiError::into_message),
             }
         };
-        let text = timeout(limit, writing).await.map_err(|_| format!("No text came within {} seconds", limit.as_secs()))??;
-        let words = words_of(&text);
+        let words = if matches!(engine, Engine::Cloud { .. }) {
+            // agentd has a time limit of its own, and says which provider was late.
+            writing.await?.trim().to_owned()
+        } else {
+            let text = timeout(limit, writing).await.map_err(|_| format!("No text came within {} seconds", limit.as_secs()))??;
+            words_of(&text)
+        };
         if words.is_empty() { Err("No words were heard".into()) } else { Ok(words) }
     }
 
@@ -354,15 +369,6 @@ fn is_sound(line: &str) -> bool {
     [('[', ']'), ('(', ')')].into_iter().any(|(open, close)| {
         line.strip_prefix(open).and_then(|rest| rest.strip_suffix(close)).is_some_and(|inside| !inside.contains(close))
     })
-}
-
-fn whisper_model(path: &str) -> Answer<PathBuf> {
-    if path.is_empty() {
-        return Err("Enter the full path of a model file".into());
-    }
-    let path = full_path(path)?;
-    check_whisper_model(&path)?;
-    Ok(path)
 }
 
 fn wav(sound: &[u8]) -> Vec<u8> {
