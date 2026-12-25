@@ -24,5 +24,6 @@ export function agentdClient(send: typeof fetch = (...request) => fetch(...reque
     startLogin: (name) => change("POST", `${at(name)}/login`, {}),
     finishLogin: (name, callbackUrl) => change("POST", `${at(name)}/login/code`, { callbackUrl }),
     cancelLogin: (name) => change("POST", `${at(name)}/login/cancel`, {}),
+    check: (name) => change("POST", `${at(name)}/check`, {}),
   };
 }

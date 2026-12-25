@@ -48,7 +48,9 @@ test.describe("Orbit routines", () => {
 
     const runs = dialog.locator("[data-run]");
     await expect(runs).toHaveCount(1);
-    await expect(dialog.getByRole("button", { name: "Run now" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Run now" }).click();
+    await expect(dialog.locator('.routine-notice[data-notice="busy"]')).toContainText("The last run is still going");
+    await expect(runs).toHaveCount(1);
     await expect(runs.first().locator('[data-action="toggle-run"] [role="status"]')).toHaveText("Waiting for your approval");
     await expect(runs.first().locator(".run-items")).toContainText('Save the notes from "Morning brief"?');
   });

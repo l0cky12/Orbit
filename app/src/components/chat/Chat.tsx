@@ -49,7 +49,7 @@ export function Chat({ bot }: { bot: Bot }) {
   const mode = useView((v): ComposerMode => (v.voiceChat ? "voice" : v.recording ? "dictate" : "idle"));
   const replyId = useView((v) => v.replyTo);
   const target = items.find(({ id }) => id === replyId);
-  const setup = useSetup(bot.id);
+  const setup = useSetup(bot);
 
   useScrolling({ botId: bot.id, items, ready, status, dockKey: `${mode} ${target?.id} ${setup.noProvider} ${setup.question !== null}` });
   const matches = useMatches(items);

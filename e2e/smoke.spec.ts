@@ -49,7 +49,7 @@ test.describe("Orbit smoke", () => {
     const picker = page.getByRole("dialog", { name: "Choose a model" });
     await expect(picker).toBeVisible();
     await expect(picker.getByRole("textbox", { name: "Search models" })).toBeVisible();
-    await picker.locator('.picker-model[data-model="claude-cli:sonnet"]').click();
+    await picker.locator('.picker-model[data-model="claude-cli:claude-sonnet-5-6"]').click();
     await expect(trigger).toContainText("Sonnet");
     await expect(trigger).toHaveAttribute("aria-label", /Model: Sonnet/);
     await page.keyboard.press("Escape");
@@ -67,8 +67,8 @@ test.describe("Orbit smoke", () => {
     await settings.locator('.settings-nav [data-page="providers"]').click();
     await expect(settings.getByRole("heading", { name: "Providers & Subscriptions" })).toBeVisible();
     await expect(settings.getByRole("heading", { name: "CLI subscriptions" })).toBeVisible();
-    await expect(settings.locator('[data-cli="claude-cli"]')).toContainText("Claude Code");
-    await expect(settings.locator('[data-cli="codex-cli"]')).toContainText("Codex");
+    await expect(settings.locator('[data-provider="claude-cli"]')).toContainText("Claude Code");
+    await expect(settings.locator('[data-provider="codex-cli"]')).toContainText("Codex");
     await expect(settings.getByRole("heading", { name: "API key providers" })).toBeVisible();
     await expect(settings.getByRole("button", { name: "Set up Anthropic" })).toBeVisible();
     await settings.getByRole("button", { name: "Set up Anthropic" }).click();

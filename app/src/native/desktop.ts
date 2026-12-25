@@ -8,17 +8,22 @@ import { isNative, shell, troubleOf, type Desktop, type DesktopStatus } from "./
 import type { News } from "./core";
 import { placeOfRun } from "./routines";
 
-const desktop = createStore<{ readonly status: DesktopStatus | null }>({ status: null });
+export const desktop = createStore<{ readonly status: DesktopStatus | null }>({ status: null });
 export const useDesktopStatus = () => useStore(desktop, ({ status }) => status);
 export const useIsReachable = () => useStore(desktop, ({ status }) => !isNative || status?.agentd.state === "connected");
 
 let asked = 0;
-async function refreshStatus() {
+export async function refreshStatus() {
   const mine = ++asked;
   const status = await shell.desktopStatus();
   if (mine !== asked) return;
   desktop.set({ status });
   native?.setAgentd(status.agentd);
+}
+
+export async function setOpenAtLogin(on: boolean) {
+  await shell.setOpenAtLogin(on).catch((error: unknown) => toast(troubleOf(error)));
+  await refreshStatus();
 }
 
 export async function watchStatus() {

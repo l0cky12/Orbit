@@ -1,5 +1,6 @@
 import { byKind, flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { paths, type IconName } from "../lib/icon-paths";
+import { EFFORTS, type Selection } from "./providers/types";
 import {
   COLORS, OUTCOMES, SHAPES,
   type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type Routine,
@@ -39,7 +40,10 @@ const bot = object<Bot>(
     suggestions: list(object<Suggestion>({ icon, label: text }, {})),
     voice: object<Voice>({ name: text, speed: number }, {}),
   },
-  { apps: record(flag), section: text, primary: flag, shared: flag, resting: flag, unread: flag, pinned: flag, hidden: flag },
+  {
+    apps: record(flag), section: text, primary: flag, shared: flag, resting: flag, unread: flag, pinned: flag, hidden: flag,
+    instructions: text, selection: object<Selection>({ provider: text, model: text }, { effort: oneOf(EFFORTS) }),
+  },
 );
 
 const id = text;
@@ -92,7 +96,12 @@ const world = object<SavedWorld>(
     library: record(list(libraryItem)),
     apps: list(object<App>({ name: text, icon, note: text, on: flag }, {})),
   },
-  { runs: list(object<RoutineRun>({ id: text, routineId: text, startedAt: number, outcome: oneOf(OUTCOMES) }, {})) },
+  {
+    runs: list(object<RoutineRun>(
+      { id: text, routineId: text, startedAt: number, outcome: oneOf(OUTCOMES) },
+      { trigger: oneOf(["schedule", "manual"]), reason: text, reply: text },
+    )),
+  },
 );
 
 export const parseWorld: Parse<SavedWorld> = (input, path = "world") => {

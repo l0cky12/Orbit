@@ -1,4 +1,4 @@
-.dialog.dialog-onboarding { width: 600px; background: var(--glass-sky); }
+.dialog.dialog-onboarding { width: 600px; }
 .onboarding { display: flex; flex-direction: column; max-height: calc(100vh - 26px); }
 .onboarding > header { padding: 30px 60px 18px 30px; }
 .onboarding h2 { outline: none; font-size: 26px; font-weight: var(--weight-medium); line-height: 32px; letter-spacing: -0.7px; }
@@ -7,25 +7,20 @@
 .onboarding > footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 18px 30px 24px; }
 .onboarding > footer .pill:first-child { margin-right: auto; }
 
-.onboarding .cli-list { box-shadow: inset 0 1px var(--glass-lip); }
-.onboarding .providers h3 { margin-bottom: 12px; }
-.onboarding .cli-row .pill { width: 84px; }
-.onboarding .cli-row .pill.is-solid:hover { background: color-mix(in srgb, var(--solid) 88%, var(--bg-center)); color: var(--solid-text); }
+.onboarding .providers header { padding: 0 15px 7px; }
+.onboarding .providers h3 { color: var(--text-soft); font-size: var(--label-size); line-height: var(--label-line); }
 .onboarding-key { margin-top: 18px; }
 .onboarding-key summary { width: fit-content; border-radius: 6px; color: var(--text-soft); font-size: 14px; line-height: 20px; }
 .onboarding-key summary:hover { color: var(--text); }
 .onboarding-key > :not(summary) { margin-top: 12px; }
 .onboarding-brands { display: flex; flex-wrap: wrap; gap: 8px; }
-.onboarding-brands .pill[aria-pressed="true"] { border-color: var(--accent); background: var(--glass-pick); color: var(--glass-pick-text); }
+.onboarding-brands .pill[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
 
-.onboarding [data-check] .cli-row { flex-wrap: nowrap; }
-.onboarding [data-check] .cli-row > span:first-child { flex: 1; }
-.onboarding [data-check] .cli-row > .provider-chip { flex: none; }
-.onboarding-note { padding-top: 6px; }
-.onboarding .onboarding-note .picker-trigger { max-width: 100%; margin: 2px 0 0; }
+.onboarding [data-check] > .onboarding-note { margin: 0 0 12px; }
+.onboarding .onboarding-note .picker-trigger { max-width: 100%; padding: 0 11px; background: var(--composer-button-fill); color: var(--text); font-size: 13px; }
 .onboarding .onboarding-note p { margin: 0; font-size: 13px; line-height: 19px; }
 .onboarding .onboarding-note .picker-trigger + p { margin-top: 8px; }
-.onboarding-command { display: block; margin: 10px 0 8px; padding: 9px 12px; overflow-wrap: anywhere; border-radius: 10px; background: var(--glass-shade); font-size: 12px; user-select: text; }
+.onboarding-command { display: block; margin: 10px 0 8px; padding: 9px 12px; overflow-wrap: anywhere; border-radius: 10px; background: var(--field); font-size: 12px; user-select: text; }
 
 .demo-bar {
   position: fixed; top: 64px; left: 50%; z-index: 4; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); padding: 6px 14px; border: 1px solid var(--menu-border);

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { QUESTIONS } from "../../core/interview";
+import type { Bot } from "../../core/types";
 import { lacksProvider } from "../../core/providers/readiness";
 import { useIsReachable } from "../../native/desktop";
 import { focusComposer } from "../../ui/actions";
@@ -7,7 +8,7 @@ import { interview, useQuestion } from "../../ui/interview";
 import { providers, useChoice, useProviders } from "../../ui/models";
 import { openSettings } from "../dialogs/settings";
 
-export function useNoProvider(): boolean {
+export function useNoProvider({ selection }: Bot): boolean {
   const { overview } = useProviders();
   const choice = useChoice();
   const reachable = useIsReachable();
@@ -20,7 +21,7 @@ export function useNoProvider(): boolean {
     return () => window.removeEventListener("focus", check);
   }, [reachable]);
 
-  return overview !== null && lacksProvider(overview, choice);
+  return overview !== null && lacksProvider(overview, choice ?? selection);
 }
 
 function InterviewBar({ question }: { question: number }) {
@@ -49,7 +50,7 @@ interface Setup {
   question: number | null;
 }
 
-export const useSetup = (botId: string): Setup => ({ noProvider: useNoProvider(), question: useQuestion(botId) });
+export const useSetup = (bot: Bot): Setup => ({ noProvider: useNoProvider(bot), question: useQuestion(bot.id) });
 
 export function SetupBars({ noProvider, question }: Setup) {
   return (

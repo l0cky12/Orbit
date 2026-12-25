@@ -22,8 +22,8 @@ export function placeListing({ bots, conversations }: MockWorld, { routines, run
         .filter((routine) => ownerOf(routine) === bot.id)
         .map(({ id, title, schedule, paused }) => ({ id, title, when: whenText(schedule), on: !paused })),
     })),
-    runs: runs.toReversed().map(({ sessionId, routineId, startedAt, outcome }) => ({
-      id: sessionId, routineId, startedAt: Date.parse(startedAt), outcome,
+    runs: runs.toReversed().map(({ sessionId, routineId, startedAt, outcome, trigger, reason, reply }) => ({
+      id: sessionId, routineId, startedAt: Date.parse(startedAt), outcome, trigger, reason, reply,
     })),
     conversations: Object.fromEntries(
       [...ids, ...runs.map(({ sessionId }) => sessionId)].map((id) => [id, conversations[id] ?? []]),

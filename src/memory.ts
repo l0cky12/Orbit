@@ -3,14 +3,19 @@ import { factKey, MEMORY_CATEGORIES, normalized, oneLine, secretIn, type MemoryC
 import { estimateTokens } from './provider.js';
 import type { Secrets } from './secrets.js';
 
-export type Memory = { id: number; text: string; category: MemoryCategory; subject: string | null; createdAt: string; updatedAt: string };
+/** The Bot that saved a fact and alone reads it. Null is the shared scope, which every Bot reads. */
+export type Scope = string | null;
+export const ALL_SCOPES = Symbol('all scopes');
+type Reader = Scope | typeof ALL_SCOPES;
+
+export type Memory = { id: number; text: string; category: MemoryCategory; subject: string | null; scope: Scope; createdAt: string; updatedAt: string };
 export type Fact = { text: string; category?: MemoryCategory | undefined; subject?: string | undefined };
 export type MemoryFilter = { query?: string | undefined; category?: MemoryCategory | undefined; subject?: string | undefined };
-type Source = { sessionId: string; callId: string };
+type Source = { sessionId: string; callId: string; scope: Scope };
 
 export class MemoryRefused extends Error {}
 
-const COLUMNS = 'id, text, category, subject, created_at AS createdAt, updated_at AS updatedAt';
+const COLUMNS = 'id, text, category, subject, scope, created_at AS createdAt, updated_at AS updatedAt';
 
 const HEADINGS: Record<MemoryCategory, string> = {
   user_profile: 'About the user:',
@@ -33,12 +38,13 @@ export class MemoryStore {
     this.#tokenBudget = tokenBudget;
   }
 
-  list(): Memory[] {
-    return this.#secrets.redactDeep(this.#db.prepare<[], Memory>(`SELECT ${COLUMNS} FROM memories ORDER BY id`).all());
+  list(reader: Reader = ALL_SCOPES): Memory[] {
+    const all = this.#db.prepare<[], Memory>(`SELECT ${COLUMNS} FROM memories ORDER BY id`).all();
+    return this.#secrets.redactDeep(reader === ALL_SCOPES ? all : all.filter((memory) => memory.scope === null || memory.scope === reader));
   }
 
-  search({ query = '', category, subject }: MemoryFilter): Memory[] {
-    const inScope = this.list().filter(
+  search({ query = '', category, subject }: MemoryFilter, reader: Reader): Memory[] {
+    const inScope = this.list(reader).filter(
       (memory) => (!category || memory.category === category) && (!subject || normalized(memory.subject ?? '') === normalized(subject)),
     );
     const phrase = oneLine(query.normalize('NFKC').toLowerCase());
@@ -67,26 +73,29 @@ export class MemoryStore {
     this.check({ text, subject: subject ?? undefined });
     const key = factKey(text, subject);
     return this.#db.transaction(() => {
-      const existing = this.#db.prepare<[string], { id: number }>('SELECT id FROM memories WHERE fact_key = ?').get(key);
+      const existing = this.#db
+        .prepare<[string, Scope], { id: number }>('SELECT id FROM memories WHERE fact_key = ? AND (scope IS NULL OR scope = ?) ORDER BY scope IS NULL LIMIT 1')
+        .get(key, source.scope);
       const now = new Date().toISOString();
+      if (source.scope === null) this.#db.prepare('DELETE FROM memories WHERE fact_key = ? AND scope IS NOT NULL').run(key);
       if (existing) {
         this.#db.prepare('UPDATE memories SET category = COALESCE(?, category), updated_at = ? WHERE id = ?').run(given.category ?? null, now, existing.id);
         return { memory: this.#get(existing.id), isNew: false };
       }
       const fact = { text, category: given.category ?? ('world' as const), subject };
-      const used = estimateTokens(renderFacts([...this.list(), fact]));
+      const used = estimateTokens(renderFacts([...this.list(source.scope), fact]));
       if (used > this.#tokenBudget) {
         throw new MemoryRefused(`memory is full: this fact would take it to ${used} of ${this.#tokenBudget} estimated tokens. Ask the user to delete old memories.`);
       }
       const { lastInsertRowid } = this.#db
-        .prepare('INSERT INTO memories (text, category, subject, fact_key, session_id, call_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(text, fact.category, subject, key, source.sessionId, source.callId, now, now);
+        .prepare('INSERT INTO memories (text, category, subject, scope, fact_key, session_id, call_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(text, fact.category, subject, source.scope, key, source.sessionId, source.callId, now, now);
       return { memory: this.#get(Number(lastInsertRowid)), isNew: true };
     }).immediate();
   }
 
-  find({ text, subject }: Fact): Memory {
-    const same = this.list().filter((memory) => normalized(memory.text) === normalized(text) && (!subject || normalized(memory.subject ?? '') === normalized(subject)));
+  find({ text, subject }: Fact, reader: Scope): Memory {
+    const same = this.list(reader).filter((memory) => normalized(memory.text) === normalized(text) && (!subject || normalized(memory.subject ?? '') === normalized(subject)));
     const [memory] = same;
     if (!memory) throw new MemoryRefused('there is no saved fact with this text. Use memory_recall to get the exact text.');
     if (same.length > 1) throw new MemoryRefused('more than one saved fact has this text. Give the subject too.');
@@ -97,8 +106,8 @@ export class MemoryStore {
     return this.#db.prepare('DELETE FROM memories WHERE id = ?').run(id).changes > 0;
   }
 
-  section(): string {
-    const newest = this.list().sort(newestFirst);
+  section(reader: Scope): string {
+    const newest = this.list(reader).sort(newestFirst);
     let kept = newest;
     while (kept.length > 0 && estimateTokens(renderFacts(kept)) > this.#tokenBudget) kept = kept.slice(0, -1);
     const facts = renderFacts(kept.sort((one, other) => one.id - other.id));

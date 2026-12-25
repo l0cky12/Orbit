@@ -12,7 +12,7 @@ import { createNative, type News, withoutMessage } from "../native/core";
 import { openShellStorage } from "../native/documents";
 import { announce, toast } from "./overlay-state";
 import { params, showsSample } from "./params";
-import { firstView, freshChat, parseView, savedPart, THEMES, type SavedView, type View } from "./state";
+import { firstView, freshChat, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
 
 const TROUBLE = {
   unreadable: "Saved data could not be read. Orbit started over and kept the old copy.",
@@ -128,6 +128,9 @@ function save() {
   });
 }
 view.subscribe(save);
+
+const selector = SELECTORS.find((each) => each === params.selector);
+if (selector) view.set({ prefs: { ...view.get().prefs, selector } });
 
 export async function refreshSaved() {
   await shellStorage?.refresh();

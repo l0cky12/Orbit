@@ -34,3 +34,9 @@
 .connector-remove { height: 32px; margin-top: 20px; }
 .connector-cli { display: grid; justify-items: start; gap: 10px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--field-border); }
 .connector-cli p, .connector-cli code { overflow-wrap: anywhere; }
+.settings-page .setting-row > .connector-badge { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--text-soft); font-size: var(--label-size); white-space: nowrap; }
+.connector-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+.connector-badge[data-health="connected"]::before { background: var(--accent); }
+.connector-badge[data-health="needs_sign_in"]::before { background: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.connector-badge[data-health="error"] { color: var(--danger); }
+.connector-badge[data-health="error"]::before { background: var(--danger); }

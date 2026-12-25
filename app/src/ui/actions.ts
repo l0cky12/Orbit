@@ -42,8 +42,10 @@ export const writeMessage = (botId: string, text: string) => view.set(patchDraft
 
 const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
 
+const ownModelOf = (botId: string) => core.snapshot().bots.find(({ id }) => id === botId)?.selection;
+
 function send(message: { readonly botId: string; readonly text: string; readonly replyTo?: string }) {
-  const model = currentChoice();
+  const model = currentChoice(ownModelOf(message.botId));
   core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
 
@@ -51,12 +53,12 @@ const waitingActs = new Map<string, () => void>();
 /** Only the last act for a Bot counts, so a second click while Orbit looks for a model does not send twice. */
 function onceModelIsKnown(botId: string, act: () => void) {
   waitingActs.delete(botId);
-  if (!needsProviders()) return act();
+  if (!needsProviders(ownModelOf(botId))) return act();
   waitingActs.set(botId, act);
   void providers.load().then(() => {
     if (waitingActs.get(botId) !== act) return;
     waitingActs.delete(botId);
-    if (hasNoProvider()) toast(NO_PROVIDER);
+    if (hasNoProvider(ownModelOf(botId))) toast(NO_PROVIDER);
     else act();
   });
 }

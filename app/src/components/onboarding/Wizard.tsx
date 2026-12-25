@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { brandOf, brands, currentOf, modelsOf, type BrandId, type Model } from "../../core/providers/catalog";
+import { brandOf, currentOf, modelsOf, type BrandId, type Model } from "../../core/providers/catalog";
 import type { CliStatus, Overview } from "../../core/providers/types";
 import type { AgentdState } from "../../native/bridge";
 import { useDesktopStatus } from "../../native/desktop";
 import { copyText } from "../../ui/actions";
 import { build } from "../../ui/build";
 import { chooseModel, providers, useChoice } from "../../ui/models";
-import { Chip, CliRow, KeyForm, useLiveProviders } from "../dialogs/providers";
-import { BrandLogo } from "../models/BrandLogo";
-import { PickerTrigger } from "../models/ModelPicker";
+import { CliRow } from "../dialogs/provider-cli";
+import { keyBrands, KeyForm } from "../dialogs/provider-keys";
+import { Chip, ProviderRow, type Tone } from "../dialogs/provider-row";
+import { useLiveProviders } from "../dialogs/providers";
+import { PickerTrigger } from "../models/PickerTrigger";
 import { firstModelOf, readinessOf, type Readiness } from "../../core/providers/readiness";
 
 const SANDBOX_TEST = "bwrap --ro-bind / / --unshare-all true && echo Sandbox ready";
-
-type Tone = Parameters<typeof Chip>[0]["tone"];
 
 interface UseRowProps {
   provider: string;
@@ -24,17 +24,14 @@ interface UseRowProps {
 }
 
 const UseRow = ({ provider, name, note, status, onUse }: UseRowProps) => (
-  <li className="cli" data-use={provider}>
-    <div className="cli-row">
-      <BrandLogo provider={provider} />
-      <span>
-        <b>{name}</b>
-        <small>{note}</small>
-      </span>
-      <Chip tone="good">{status}</Chip>
-      <button className="pill is-solid" aria-label={`Use ${name}`} onClick={onUse}>Use</button>
-    </div>
-  </li>
+  <ProviderRow
+    provider={provider}
+    name={name}
+    note={<small>{note}</small>}
+    tone="good"
+    status={status}
+    action={<button className="pill is-solid" data-use={provider} aria-label={`Use ${name}`} onClick={onUse}>Use</button>}
+  />
 );
 
 function CliEntry({ cli, overview, onUse }: { cli: CliStatus; overview: Overview; onUse: (model: Model) => void }) {
@@ -53,7 +50,7 @@ function ConfiguredEntry({ overview, onUse }: { overview: Overview; onUse: (mode
 
 function ApiKey({ overview }: { overview: Overview }) {
   const [picked, setPicked] = useState<BrandId | null>(null);
-  const keyed = brands.flatMap((brand) => {
+  const keyed = keyBrands.flatMap((brand) => {
     const entry = overview.api?.find(({ provider }) => provider === brand.id);
     return entry?.key ? [{ brand, status: entry.key, problem: entry.problem }] : [];
   });
@@ -69,7 +66,7 @@ function ApiKey({ overview }: { overview: Overview }) {
           </button>
         ))}
       </div>
-      <KeyForm {...shown} used={overview.configured.provider === shown.brand.id} key={shown.brand.id} />
+      <KeyForm {...shown} key={shown.brand.id} />
     </>
   );
 }
@@ -89,10 +86,10 @@ function Connect({ onNext }: { onNext: () => void }) {
         </button>
       </header>
       {trouble && <p className="providers-trouble" role="alert">{trouble}</p>}
-      {!overview && !trouble && <p role="status">Looking for Claude Code and Codex on this computer</p>}
+      {!overview && !trouble && <p role="status">Looking for CLIs on this computer</p>}
       {overview && (
         <>
-          <ul className="cli-list">
+          <ul className="setting-card">
             <ConfiguredEntry overview={overview} onUse={use} />
             {overview.cli.map((cli) => <CliEntry cli={cli} overview={overview} onUse={use} key={cli.provider} />)}
           </ul>
@@ -124,8 +121,8 @@ const CHECKED = {
 } satisfies Record<Readiness["state"], [Tone, string]>;
 
 const CheckRow = ({ id, label, tone, status, children }: { id: string; label: string; tone: Tone; status: string; children: ReactNode }) => (
-  <li className="cli" data-check={id}>
-    <div className="cli-row">
+  <li className="provider" data-check={id}>
+    <div className="setting-row">
       <span>
         <b>{label}</b>
       </span>
@@ -146,9 +143,9 @@ function Check() {
   const [agentdTone, agentdStatus, agentdNote] = agentdRow(desktop?.agentd ?? { state: "connecting" });
   return (
     <div className="providers">
-      <ul className="cli-list">
+      <ul className="setting-card">
         <CheckRow id="model" label="Model" tone={tone} status={status}>
-          <PickerTrigger />
+          <PickerTrigger look="c" />
           {readiness.state !== "ready" && <p>{readiness.reason}</p>}
         </CheckRow>
         {build.simulated ? (
