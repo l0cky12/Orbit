@@ -2170,7 +2170,11 @@ function freshInstall() {
     key: { name: "OPENAI_API_KEY", configured, source: configured ? "secrets.json" : null, shadowedBy: null },
   });
   let hasKey = localStorage.getItem("test:key") !== null;
-  const signedOut = (cli) => (localStorage.getItem("test:signed-out") ? { ...cli, signedIn: false } : cli);
+  const signedOut = (cli) => ({
+    ...cli,
+    ...(localStorage.getItem("test:signed-out") && { signedIn: false }),
+    ...(localStorage.getItem("test:no-models") && { models: [] }),
+  });
   const memories = () => JSON.parse(localStorage.getItem("test:memories") ?? "[]");
   globalThis.savedKeys = [];
   const answers = {
@@ -2181,10 +2185,12 @@ function freshInstall() {
       return { ...overview, cli: overview.cli.map(signedOut), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey), { provider: "ollama", key: null, problem: null }] };
     },
     list_memories: memories,
-    add_memory: ({ memory }) => {
+    add_memory: async ({ memory }) => {
       if (globalThis.refusesMemories) throw { kind: "refused", message: "agentd is not running" };
-      const added = { ...memory, id: Math.max(0, ...memories().map(({ id }) => id)) + 1, createdAt: new Date().toISOString() };
-      localStorage.setItem("test:memories", JSON.stringify([...memories(), added]));
+      const known = memories().find(({ subject, text }) => subject === memory.subject && text === memory.text);
+      const added = known ?? { ...memory, id: Math.max(0, ...memories().map(({ id }) => id)) + 1, createdAt: new Date().toISOString() };
+      if (!known) localStorage.setItem("test:memories", JSON.stringify([...memories(), added]));
+      if (globalThis.keepsQuiet) await new Promise(() => {});
       return added;
     },
     delete_memory: ({ memoryId }) => localStorage.setItem("test:memories", JSON.stringify(memories().filter(({ id }) => id !== memoryId))),
@@ -2231,6 +2237,13 @@ const savedBots = async (t, key) => JSON.parse(await stored(t, key)).value.world
 const remembered = async (t) => JSON.parse((await stored(t, "test:memories")) ?? "[]").map(({ subject, text }) => [subject, text]);
 const NOTICE = "#no-provider";
 const INTERVIEW = "#interview-bar";
+const chosenModel = (t) => t.evaluate(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.model ?? null`);
+async function sendsWith(t, text, provider) {
+  await t.evaluate("sent.length = 0");
+  await t.send(text);
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("sent[0].selection?.provider ?? null"), provider, `the provider that got ${text}`);
+}
 /** The page that is asked while it goes away cannot answer, so only the next one counts. */
 async function goes(t, action, selector) {
   await t.evaluate(`setTimeout(() => document.querySelector('[data-action="${action}"]').click()) && true`);
@@ -2318,12 +2331,31 @@ check("a skipped interview gives the composer back and does not return", async (
   await settledWithoutWizard(t, "wizard after a skipped interview");
   equal([await has(t, INTERVIEW), await remembered(t)], [false, []], "after a restart");
 });
+check("an answer that was on its way when Orbit closed is saved once and leaves the composer empty", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.evaluate("keepsQuiet = true");
+  await t.send("Ada Example");
+  await t.see(".msg", "Ada Example");
+  await t.until(`localStorage.getItem("test:memories")`);
+  equal([await composer(t), await has(t, INTERVIEW)], ["", true], "while the answer is on its way");
+  await t.open(installed);
+  await t.see(INTERVIEW, "Question 2 of 4");
+  equal([await composer(t), await remembered(t)], ["", [["Name", "Ada Example"]]], "after a restart");
+});
+check("saved preferences without saved Bots do not bring the sample Bots back", async (t) => {
+  await useOrbit(t);
+  await t.evaluate(`{ const { value: { world: _world, ...value }, ...rest } = JSON.parse(localStorage.getItem("orbit")); localStorage.setItem("shell:orbit", JSON.stringify({ ...rest, value })); }`);
+  await firstLaunch(t);
+  await settledWithoutWizard(t, "wizard for a known user");
+  equal(await listedBots(t), ["chief-of-staff"], "the Bots");
+});
 check("a notice leads to Provider settings until a provider is set up", async (t) => {
   await withoutProvider(t);
   await closeWizard(t);
   await t.see(NOTICE, "No provider set up");
   await t.until(`localStorage.getItem("shell:orbit")`);
-  equal(await t.evaluate(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.model ?? null`), null, "a model that nobody chose");
+  equal(await chosenModel(t), null, "a model that nobody chose");
   await t.act("open-providers");
   await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
   await t.evaluate(`localStorage.removeItem("test:signed-out")`);
@@ -2355,30 +2387,57 @@ check("a signed-in CLI is used at once, without a notice", async (t) => {
   equal((await t.evaluate("sent[0].selection")).provider, "claude-cli", "the provider");
   equal(await has(t, NOTICE), false, "notice");
 });
-check("the first model is chosen once, and again after Start over", async (t) => {
-  const prefs = `JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs`;
-  const sendsWith = async (text, provider) => {
-    await t.send(text);
-    await t.until("sent.length === 1");
-    equal(await t.evaluate("sent[0].selection?.provider ?? null"), provider, `the provider that got ${text}`);
-  };
+check("a signed-in CLI that lists no model leaves the notice", async (t) => {
+  await t.evaluate(`localStorage.setItem("test:no-models", "true")`);
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.see(NOTICE, "No provider set up");
+});
+check("a new Orbit follows the providers until the user picks a model", async (t) => {
   await t.evaluate(`localStorage.setItem("test:key", "true"); localStorage.setItem("test:signed-out", "true")`);
   await firstLaunch(t);
   await closeWizard(t);
-  await t.until(`${prefs}?.modelSettled === true`);
   await t.act("skip-interview");
+  await sendsWith(t, "Hello", null);
   await t.evaluate(`localStorage.removeItem("test:key"); localStorage.removeItem("test:signed-out")`);
   await t.open(installed);
   await settledWithoutWizard(t, "wizard after a restart");
-  await sendsWith("Hello", null);
+  await sendsWith(t, "Hello again", "claude-cli");
+  equal(await chosenModel(t), null, "a model that nobody chose");
+  await openPicker(t);
+  await press(t, '[data-shelf="anthropic"]');
+  await press(t, model("claude-cli:sonnet"));
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.model?.model === "sonnet"`);
+  await t.evaluate(`localStorage.setItem("test:key", "true")`);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a choice");
+  await sendsWith(t, "And now", "claude-cli");
+});
+check("Start over in an Orbit from before the Chief of Staff lets the Chief use a signed-in CLI", async (t) => {
+  await useOrbit(t);
+  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  await firstLaunch(t);
+  await settledWithoutWizard(t, "wizard for a known user");
+  await sendsWith(t, "Hello", null);
   await askForReset(t, "Start over", "Start over?");
   await t.click('.dialog-small [type="submit"]');
   await t.gone(".dialog-small");
   await t.key("Escape");
   await t.gone("dialog[open]");
-  await t.until(`${prefs}?.model?.provider === "claude-cli"`);
-  await t.evaluate("sent.length = 0");
-  await sendsWith("Hello again", "claude-cli");
+  equal(await listedBots(t), ["chief-of-staff"], "the Bots");
+  await sendsWith(t, "Hello again", "claude-cli");
+});
+check("Quick Chat sends to a CLI that signed in after the notice showed", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await t.open(`${page}?theme=dark&quick=panel`);
+  await t.see(NOTICE, "No provider set up");
+  await t.evaluate(`localStorage.removeItem("test:signed-out")`);
+  await sendsWith(t, "Hello", "claude-cli");
+  await t.gone(NOTICE);
 });
 check("every Quick Chat window has room for the notice", async (t) => {
   await withoutProvider(t);
