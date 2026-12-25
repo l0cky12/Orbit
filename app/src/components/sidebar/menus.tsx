@@ -48,7 +48,7 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
   openMenu(
     anchor,
     [
-      { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", disabled: primary, run: update({ pinned: !bot.pinned }) },
+      { label: bot.pinned ? "Unpin" : "Pin", icon: "pin", disabled: primary, run: update(bot.pinned ? { pinned: false } : { pinned: true, hidden: false }) },
       sectionEntry(bot),
       { label: bot.unread ? "Mark as read" : "Mark as unread", icon: "bell", run: update({ unread: !bot.unread }) },
       { label: "New window", icon: "window", run: () => toast(build.notes.newWindow) },
@@ -57,17 +57,13 @@ export function openBotMenu(anchor: Anchor, bot: Bot) {
       { label: "Export as Markdown", icon: "download", disabled: loading, run: () => download(bot.id, "md") },
       { label: "Export as JSON", icon: "download", disabled: loading, run: () => download(bot.id, "json") },
       "-",
-      { label: "Hide from sidebar", icon: "eyeOff", disabled: primary, run: update({ hidden: true }) },
+      bot.hidden
+        ? { label: "Unarchive", icon: "columns", run: update({ hidden: false }) }
+        : { label: "Archive", icon: "eyeOff", disabled: primary, run: update({ hidden: true, pinned: false }) },
       { label: "Delete", icon: "trash", danger: true, disabled: primary, run: () => confirmDelete(bot.id) },
     ],
     { width: 199 },
   );
-}
-
-function showHiddenBots() {
-  const hidden = core.snapshot().bots.filter((bot) => bot.hidden);
-  if (!hidden.length) toast("No hidden Bots");
-  for (const bot of hidden) core.updateBot({ botId: bot.id, patch: { hidden: false } });
 }
 
 const THEME_LABELS = { system: "Follow system", light: "Light", dark: "Dark" } satisfies Record<Theme, string>;
@@ -90,7 +86,6 @@ export function openAccountMenu(anchor: Anchor) {
         icon: "more",
         sub: [
           { label: "Keyboard shortcuts", icon: "keyboard", run: openShortcuts },
-          { label: "Hidden Bots", icon: "eyeOff", run: showHiddenBots },
           { label: "About Orbit", icon: "star", run: openAbout },
         ],
       },

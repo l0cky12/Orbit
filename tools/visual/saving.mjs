@@ -1,5 +1,6 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { suite } from "./checks.mjs";
@@ -139,14 +140,19 @@ check("a reaction survives a reload, and so does taking it back", async (t) => {
   await reload(t);
   equal(await has(t, ".reaction"), false, "reaction");
 });
-check("pinned, hidden and unread Bots survive a reload", async (t) => {
+check("pinned, archived and unread Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Pin");
-  await botMenu(t, "fern", "Hide from sidebar");
+  await botMenu(t, "fern", "Archive");
   await botMenu(t, "tally", "Mark as unread");
   await reload(t);
   await t.until(`document.querySelector('#pinned [data-bot="juno"]')`);
-  await t.gone('#sidebar [data-bot="fern"]');
+  equal(await has(t, '#roster [data-bot="fern"]'), false, "the archived Bot in the main list");
   await t.until(`document.querySelector('#sidebar [data-bot="tally"] .unread')`);
+  await t.click("#archived summary");
+  await botMenu(t, "fern", "Unarchive");
+  await t.until(`document.querySelector('#roster [data-bot="fern"]')`);
+  await reload(t);
+  equal([await has(t, '#roster [data-bot="fern"]'), await has(t, "#archived")], [true, false], "the Bot in the main list and an Archived list");
 });
 check("a new section and its Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Move to new section");
@@ -1358,7 +1364,7 @@ check("a new skill never replaces one with the same folder", async (t) => {
   equal(await t.evaluate(`document.querySelector('.skill-editor [name="instructions"]').value`), "Replace it.", "the typed text");
 });
 
-const optionNames = (t) => t.evaluate(`[...document.querySelectorAll(".skill-picker [data-skill]")].map((el) => el.dataset.skill)`);
+const optionNames = (t, menu = ".skill-picker") => t.evaluate(`[...document.querySelectorAll("${menu} [data-skill]")].map((el) => el.dataset.skill)`);
 const isMarked = (t, slug) => t.until(`(() => {
   const marked = document.querySelectorAll('.skill-picker [aria-selected="true"]');
   return marked.length === 1 && marked[0].dataset.skill === ${js(slug)} && document.querySelector(".skill-picker input").getAttribute("aria-activedescendant") === marked[0].id;
@@ -1418,8 +1424,8 @@ check("the skill picker says when nothing matches, keeps Tab inside and closes w
   await t.see(".dialog-settings .skills", "Weekly report");
 });
 
-const skillPickerFits = (t) => t.evaluate(`(() => {
-  const box = document.querySelector(".skill-menu").getBoundingClientRect();
+const skillPickerFits = (t, menu = ".skill-menu") => t.evaluate(`(() => {
+  const box = document.querySelector("${menu}").getBoundingClientRect();
   return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= document.querySelector(".composer").getBoundingClientRect().top;
 })()`);
 check("the skill picker fits a narrow window", async (t) => {
@@ -1764,14 +1770,29 @@ function standInShell() {
     desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null, openAtLogin: false }),
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
+    "plugin:event|listen": ({ event, handler }) => void globalThis.shellEvents.set(event, callbacks.get(handler)),
   };
   globalThis.shellCallbacks = callbacks;
   globalThis.sent = [];
   globalThis.isTauri = true;
+  globalThis.shellEvents = new Map();
+  globalThis.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   globalThis.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "main" } },
     transformCallback: (run) => callbacks.set(callbacks.size + 1, run).size,
     unregisterCallback: () => {},
     invoke: async (command, args) => answers[command]?.(args) ?? null,
+  };
+}
+
+/** Runs after standInShell. Keeps the attachments it was asked to save. */
+function keepSaved() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.saved = [];
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command !== "save_attachment") return invoke(command, args);
+    globalThis.saved.push(args);
+    return `attachments/0a1b2c3d/${args.name}`;
   };
 }
 
@@ -1861,6 +1882,298 @@ check("the skill picker says when skills load, cannot be read or are missing", a
     const row = document.querySelector('[data-skill="skill-39"]').getBoundingClientRect();
     return row.bottom <= document.querySelector(".skill-options").getBoundingClientRect().bottom;
   })()`), true, "the marked row in view");
+});
+
+function standInSearch() {
+  const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
+  const callbacks = new Map();
+  const at = "2026-07-01T09:00:00.000Z";
+  const events = Array.from({ length: 60 }, (_, i) => {
+    const seq = i + 1;
+    return { seq, at, kind: "assistant_message", content: [{ type: "text", text: seq === 7 ? "The **harbor** opens at six" : `Message ${seq}\n\nabout harbors` }] };
+  });
+  globalThis.finder = { asked: [], down: false, seqs: [7] };
+  globalThis.__TAURI_INTERNALS__.transformCallback = (run) => {
+    const id = transformCallback(run);
+    callbacks.set(id, run);
+    return id;
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "search_messages") {
+      finder.asked.push(args);
+      if (finder.down) throw { message: "agentd did not answer" };
+      const hits = finder.seqs.map((seq) => ({ botId: "juno", seq, snippet: ["The **", "harbor", "** opens at six"] }));
+      return { hits, total: hits.length };
+    }
+    if (command !== "follow" || args.botId !== "juno") return invoke(command, args);
+    const tell = callbacks.get(args.updates.id);
+    tell({ index: 0, message: { kind: "opening", lastSeq: 60 } });
+    finder.arrive = () => tell({ index: 1, message: { kind: "events", events } });
+    finder.write = (seq, text) => tell({ index: 2, message: { kind: "events", events: [{ ...events[0], seq, content: [{ type: "text", text }] }] } });
+  };
+}
+const messageRows = `[...document.querySelectorAll(".palette-row")].filter((row) => row.innerText.includes("arbor")).map((row) => row.innerText)`;
+const FOUND_ROW = ["The harbor opens at six\nJuno"];
+const junoIsOpen = `document.querySelector('#sidebar [data-bot="juno"]').getAttribute("aria-current") === "true"`;
+const jumpedInView = (id = "t7") => `(() => {
+  const box = document.querySelector('.msg[data-id="${id}"][data-jumped]')?.getBoundingClientRect();
+  return Boolean(box) && box.top > 0 && box.bottom < innerHeight;
+})()`;
+
+check("the desktop palette shows what agentd found and opens the conversation at that message", async (t) => {
+  await openDesktop(t, standInSearch);
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  equal(await t.evaluate("finder.asked.at(-1).query"), "harbor", "the query");
+  await t.key("Enter");
+  await t.until(junoIsOpen);
+  equal(await has(t, '.msg[data-id="t7"]'), false, "the message before its conversation arrives");
+  await t.evaluate("finder.arrive()");
+  await t.until(jumpedInView());
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.gone('.msg[data-id="t7"]');
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  await t.key("Enter");
+  await t.until(jumpedInView());
+});
+
+check("a message that agentd finds before the window has it is opened when it arrives", async (t) => {
+  await openDesktop(t, standInSearch);
+  await t.evaluate("finder.arrive(); finder.seqs = [61]");
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  await t.key("Enter");
+  await t.until(junoIsOpen);
+  await t.see(".chat", "Message 60");
+  await t.evaluate(`finder.write(61, "The **harbor** opens at six")`);
+  await t.until(jumpedInView("t61"));
+});
+
+check("the desktop palette marks the best message when agentd answers", async (t) => {
+  await openDesktop(t, standInSearch);
+  await t.evaluate("finder.arrive(); finder.seqs = [7, 1]");
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 2`);
+  equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "0", "the marked row");
+  await t.key("ArrowDown");
+  equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "1", "the marked row after an arrow key");
+});
+
+check("the conversation opened from a search result is open after a reload", async (t) => {
+  await openPalette(t, "night train to the coast");
+  await t.key("Enter");
+  await t.gone("dialog[open]");
+  await t.until(junoIsOpen);
+  await reload(t);
+  await t.until(junoIsOpen);
+});
+
+check("the desktop palette searches the loaded conversations while agentd does not answer", async (t) => {
+  await openDesktop(t, standInSearch);
+  await t.evaluate("finder.arrive(); finder.down = true");
+  await openPalette(t, "arbor");
+  await t.until("finder.asked.length > 0");
+  await t.see(".palette-list", "Messages · first 20 of 60");
+  await t.until(`${messageRows}.length === 20`);
+});
+
+check("the desktop palette drops an old answer when agentd stops answering", async (t) => {
+  await openDesktop(t, standInSearch);
+  await t.evaluate("finder.arrive()");
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  await t.evaluate("finder.down = true; finder.asked.length = 0");
+  await t.type("s");
+  await t.key("Backspace");
+  equal(await t.evaluate(`${messageRows}.length`), 20, "messages before agentd is asked again");
+  await t.until("finder.asked.length > 0");
+  await t.see(".palette-list", "Messages · first 20 of 60");
+});
+
+const slashMarks = (t, slug) => t.until(`(() => {
+  const marked = document.querySelectorAll('.slash-menu [role="listbox"] [aria-selected="true"]');
+  const field = document.activeElement;
+  return marked.length === 1 && marked[0].dataset.skill === ${js(slug)} && field.id === "composer-input" && field.getAttribute("aria-activedescendant") === marked[0].id;
+})()`);
+const slashShows = (t, slug) => t.until(`(() => {
+  const list = document.querySelector(".slash-menu .skill-options")?.getBoundingClientRect();
+  const row = document.querySelector('.slash-menu [data-skill="${slug}"]')?.getBoundingClientRect();
+  return row && list.top >= 0 && row.top >= list.top - 1 && row.bottom <= list.bottom + 1;
+})()`);
+const sentTexts = (t) => t.evaluate(`[...document.querySelectorAll(".msg.from-user")].map((el) => el.innerText.trim())`);
+const frameOf = (t, menu) => t.evaluate(`(({ backgroundColor, border, boxShadow }) => ({ backgroundColor, border, boxShadow }))(getComputedStyle(document.querySelector("${menu}")))`);
+async function retypeWithSlash(t, text) {
+  await t.click("#composer-input");
+  await t.evaluate(`document.activeElement.select()`);
+  await t.key("Backspace");
+  await t.type(text);
+  await t.until(`document.querySelector(".slash-menu")`);
+}
+
+check("a slash opens the skills, filters them and Enter picks without sending", async (t) => {
+  const before = await sentTexts(t);
+  await retypeWithSlash(t, "/");
+  await slashMarks(t, "meeting-notes");
+  equal(await optionNames(t, ".slash-menu"), ["meeting-notes", "weekly-report"], "every skill");
+  const frame = await frameOf(t, ".slash-menu");
+  await t.key("ArrowDown");
+  await slashMarks(t, "weekly-report");
+  await t.key("ArrowDown");
+  await slashMarks(t, "meeting-notes");
+  await t.key("ArrowUp");
+  await slashMarks(t, "weekly-report");
+  await t.type("meet");
+  await slashMarks(t, "meeting-notes");
+  equal(await optionNames(t, ".slash-menu"), ["meeting-notes"], "skills for meet");
+  await t.key("Enter");
+  await t.gone(".slash-menu");
+  await t.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", autoRepeat: true });
+  await t.key("Shift");
+  const picked = await composer(t);
+  equal(await sentTexts(t), before, "the messages after a pick");
+  await retypeWithSlash(t, "/");
+  await t.key("Backspace");
+  await t.gone(".slash-menu");
+  equal(await composer(t), "", "the message before the skill picker opens");
+  await openSkillPicker(t);
+  equal(frame, await frameOf(t, ".skill-menu"), "the frame of the list and of the skill picker");
+  await t.click('.skill-picker [data-skill="meeting-notes"]');
+  await writes(t);
+  equal(picked, await composer(t), "the message from the slash and from the skill picker");
+  await t.type("what shipped?");
+  await t.key("Enter");
+  await t.until(`document.getElementById("composer-input").value === ""`);
+  equal((await sentTexts(t)).length, before.length + 1, "the messages after Enter with the list closed");
+});
+
+check("Tab and the mouse pick a skill after a slash, and the rest of the message stays", async (t) => {
+  await retypeWithSlash(t, "what shipped? /week");
+  await slashMarks(t, "weekly-report");
+  await t.key("Tab");
+  await writes(t);
+  equal(await composer(t), "Use the weekly-report skill: what shipped? ", "the message after Tab");
+  await t.type("/");
+  await slashMarks(t, "meeting-notes");
+  await t.click('.slash-menu [data-skill="meeting-notes"]');
+  await t.gone(".slash-menu");
+  await writes(t);
+  equal(await composer(t), "Use the meeting-notes skill: what shipped? ", "the message after a click");
+  await retypeWithSlash(t, "/wekly");
+  for (let i = 0; i < 3; i++) await t.key("ArrowLeft");
+  await t.type("e");
+  await slashMarks(t, "weekly-report");
+  await t.key("Enter");
+  await writes(t);
+  equal(await composer(t), "Use the weekly-report skill: ", "the message after a pick inside the command");
+});
+
+check("the skills after a slash close when another Bot opens, and stay closed on the way back", async (t) => {
+  await retypeWithSlash(t, "/me");
+  await t.key("ArrowDown", { alt: true });
+  await t.gone(".slash-menu");
+  await t.key("ArrowUp", { alt: true });
+  await t.until(`document.getElementById("composer-input").value === "/me"`);
+  equal(await has(t, ".slash-menu"), false, "the list on the way back");
+  await t.key("ArrowDown", { alt: true });
+  await t.until(`document.getElementById("composer-input").value !== "/me"`);
+  await retypeWithSlash(t, "/me");
+  await t.key("ArrowUp", { alt: true });
+  await t.gone(".slash-menu");
+  equal(await composer(t), "/me", "the same message for the other Bot");
+});
+
+check("Escape closes the skills after a slash and keeps the text, and a path does not open them", async (t) => {
+  const before = await sentTexts(t);
+  await retypeWithSlash(t, "/me");
+  await t.key("Escape");
+  await t.gone(".slash-menu");
+  await writes(t);
+  equal(await composer(t), "/me", "the message after Escape");
+  await t.type("et");
+  equal([await composer(t), await has(t, ".slash-menu")], ["/meet", false], "the message and the list after more letters");
+  await t.key("Enter");
+  await t.until(`document.getElementById("composer-input").value === ""`);
+  equal((await sentTexts(t)).length, before.length + 1, "the messages after Enter");
+  await retypeWithSlash(t, "/etc");
+  await t.type("/hosts and/or");
+  await t.gone(".slash-menu");
+  await retypeWithSlash(t, "/");
+  await t.click(".chat-head .identity");
+  await t.gone(".slash-menu");
+});
+
+check("the skills after a slash say when they load, cannot be read or are missing", async (t) => {
+  await openHeldSkills(t);
+  await retypeWithSlash(t, "/");
+  await t.see('.slash-menu [role="status"]', "Loading skills");
+  await t.key("Enter");
+  equal([await composer(t), await t.evaluate("sent.length")], ["/", 0], "the message while skills load");
+  await answerSkills(t, "reject", NO_ANSWER);
+  await t.see('.slash-menu [role="alert"]', "agentd did not answer");
+  await t.key("Tab");
+  await t.until(`document.activeElement.matches('.slash-menu [data-action="retry-skills"]')`);
+  await t.key("Enter");
+  await t.until(`document.activeElement.id === "composer-input"`);
+  await t.see('.slash-menu [role="status"]', "Loading skills");
+  equal(await has(t, '.slash-menu [role="alert"]'), false, "the old error while skills load again");
+  await answerSkills(t, "resolve", { skills: [], broken: [] });
+  await t.see('.slash-menu [role="status"]', "There are no skills yet.");
+  await t.key("Escape");
+  await retypeWithSlash(t, "/");
+  await answerSkills(t, "resolve", { skills: [], broken: [BROKEN] });
+  await t.see('.slash-menu [role="status"]', "None of your skills can be used.");
+  await t.key("Escape");
+  await retypeWithSlash(t, "/invoices");
+  await answerSkills(t, "resolve", { skills: [{ slug: "trip", name: "Trip", description: "Use for travel." }], broken: [] });
+  await t.see('.slash-menu [role="status"]', "No skills match \u201cinvoices\u201d.");
+  equal(await t.evaluate(`document.getElementById("composer-input").hasAttribute("aria-controls")`), false, "a list to control");
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("sent[0].text"), "/invoices", "the message sent when nothing matches");
+  await retypeWithSlash(t, "/trip");
+  await answerSkills(t, "reject", NO_ANSWER);
+  await t.see('.slash-menu [role="alert"]', "agentd did not answer");
+  await slashMarks(t, "trip");
+  equal(await has(t, '[data-action="retry-skills"]'), false, "a button that Tab cannot reach");
+});
+
+const LONG_SKILLS = Array.from({ length: 40 }, (_, i) => ({ slug: `skill-${i}`, name: `Skill ${i}`, description: "Use it often. ".repeat(40) }));
+
+check("the skills after a slash fit a narrow window", async (t) => {
+  await openHeldSkills(t);
+  await retypeWithSlash(t, "/");
+  await answerSkills(t, "resolve", { skills: LONG_SKILLS, broken: [] });
+  await slashMarks(t, "skill-0");
+  equal(await skillPickerFits(t, ".slash-menu"), true, "the list above the composer");
+  await t.key("ArrowUp");
+  await slashMarks(t, "skill-39");
+  await slashShows(t, "skill-39");
+}, { width: 380, height: 420 });
+
+check("the skills after a slash fit the Quick Chat windows with a message box, also with a long message", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${heldSkills})();`);
+  for (const [layout, width, height] of [["panel", 400, 680], ["card", 380, 460], ["strip", 920, 220]]) {
+    await t.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await t.open(`${page}?theme=dark&quick=${layout}`);
+    await t.until(`document.querySelector(".quick.is-${layout}")`);
+    await retypeWithSlash(t, "/");
+    await answerSkills(t, "resolve", { skills: LONG_SKILLS, broken: [] });
+    await slashMarks(t, "skill-0");
+    equal(await skillPickerFits(t, ".slash-menu"), true, `the list above the composer in ${layout}`);
+    await retypeWithSlash(t, "a line\n".repeat(9) + "/");
+    await slashShows(t, "skill-0");
+    await t.key("ArrowUp");
+    await slashMarks(t, "skill-39");
+    await slashShows(t, "skill-39");
+    await retypeWithSlash(t, "/39");
+    await t.key("Enter");
+    await t.gone(".slash-menu");
+    await t.type("go");
+    await t.key("Enter");
+    await t.until("sent.length === 1");
+    equal(await t.evaluate("sent[0].text"), "Use the skill-39 skill: go", `the message sent from ${layout}`);
+  }
 });
 
 function agentdSwitch() {
@@ -2219,6 +2532,89 @@ check("the Memory page shows one category at a time", async (t) => {
   await factsBecome(t, ["The beta opens in September"]);
 });
 
+const memoryTool = (t, name) => press(t, `[data-memory-tool="${name}"]:not(:disabled)`);
+async function shootMemory(t, name, selector) {
+  if (!process.env.ORBIT_SHOTS) return;
+  await t.evaluate(`document.querySelector(${js(selector)}).scrollIntoView({ block: "start" })`);
+  await t.until(`!document.querySelector(".toast:not(.is-closing)")?.checkVisibility()`, 8000);
+  await shoot(t, name);
+}
+const confirmDialog = (t) => press(t, `${OPEN_DIALOG} [type="submit"]`);
+async function chooseMemoryFile(t, name, content) {
+  await t.evaluate(`{
+    const files = new DataTransfer();
+    files.items.add(new File([${js(content)}], ${js(name)}));
+    const input = document.querySelector("[data-memory-file]");
+    input.files = files.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }`);
+}
+
+check("Select mode deletes the chosen facts after one confirmation that counts them", async (t) => {
+  await openMemory(t);
+  const [first, second, third] = await savedFacts(t);
+  await memoryTool(t, "select");
+  await t.click('label[data-memory="1"]');
+  await t.click('label[data-memory="2"]');
+  await t.see(".memory-tools", "2 selected");
+  await shootMemory(t, "memory-select", ".memory-search");
+  await memoryTool(t, "delete-selected");
+  await t.see(OPEN_DIALOG, "Delete 2 facts?");
+  await confirmDialog(t);
+  await seesToast(t, "Deleted 2 facts");
+  await t.see(".memory-tools", "0 selected");
+  equal(await savedFacts(t), [third], `the facts left after deleting ${first} and ${second}`);
+  await t.click("[data-select-all]");
+  await t.see(".memory-tools", "1 selected");
+  await memoryTool(t, "done");
+  await t.until(`document.querySelector("[data-memory] .round")`);
+});
+
+check("the duplicate finder keeps the chosen fact of a group and deletes the rest", async (t) => {
+  await openMemory(t);
+  const before = await savedFacts(t);
+  await press(t, '.memory-add [name="fact"]');
+  await t.type("prefers short answers, result first!");
+  await t.key("Enter");
+  await seesToast(t, "Saved to memory");
+  await memoryTool(t, "duplicates");
+  await t.see(".memory-tools", "1 group of near-duplicates.");
+  equal(await t.evaluate(`[...document.querySelectorAll("[data-duplicate] b")].map((el) => el.innerText)`), ["prefers short answers, result first!", before[0]], "the group");
+  await t.click('[data-duplicate="1"]');
+  await shootMemory(t, "memory-duplicates", ".memory-tools");
+  await memoryTool(t, "keep-one");
+  await t.see(OPEN_DIALOG, `Keeps "${before[0]}".`);
+  await confirmDialog(t);
+  await seesToast(t, "Deleted 1 fact");
+  await t.see(".memory-tools", "No near-duplicates.");
+  await memoryTool(t, "done");
+  await factsBecome(t, before);
+});
+
+check("memory exports as JSON and imports only the new facts of a file", async (t) => {
+  await keepLastFile(t);
+  await openMemory(t);
+  const before = await savedFacts(t);
+  await t.see('[data-memory-tool="export"]', "Export all");
+  await shootMemory(t, "memory-export", ".memory-search");
+  await memoryTool(t, "export");
+  await seesToast(t, "Downloading orbit-memories-");
+  const file = JSON.parse(await savedFile(t));
+  equal([file.format, file.memories.map(({ text }) => text), Object.keys(file.memories[0])], ["orbit-memories", before, ["text", "category", "subject", "createdAt", "updatedAt"]], "the export");
+
+  await chooseMemoryFile(t, "broken.json", "{");
+  await t.see(".memory-trouble", "This file is not complete JSON.");
+  equal(await savedFacts(t), before, "the facts after a broken file");
+
+  file.memories.push({ text: "Standup is at ten", category: "workstream", subject: "Sample team" }, { text: "", category: "world" });
+  await chooseMemoryFile(t, "memories.json", js(file));
+  await t.see("[data-import-preview]", "memories.json: 1 new, 3 already saved, 1 invalid.");
+  await shootMemory(t, "memory-import-preview", "[data-import-preview]");
+  await memoryTool(t, "import-new");
+  await seesToast(t, "Imported 1 fact");
+  await factsBecome(t, ["Standup is at ten", ...before]);
+});
+
 /** Runs after standInShell. agentd starts out missing, and `workspace.files` is what it lists later. */
 function standInWorkspace() {
   const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
@@ -2517,6 +2913,83 @@ check("crash and health reports are off until the user turns them on, and the ch
   equal(await t.evaluate("left"), [], "requests that left the page while reports are off");
 });
 
+/** Runs after freshInstall. check_for_update answers with `release` or throws `refusal`. install_update reports half the download, then waits for finishInstall() and throws `installTrouble`. */
+function updaterShell() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  Object.assign(globalThis, { release: null, refusal: null, installTrouble: null, checked: [], installs: [] });
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "installed_version") return "0.2.0";
+    if (command === "check_for_update") {
+      globalThis.checked.push(args.channel);
+      if (globalThis.refusal) throw globalThis.refusal;
+      return globalThis.release;
+    }
+    if (command !== "install_update") return invoke(command, args);
+    globalThis.installs.push([args.channel, args.version]);
+    globalThis.shellCallbacks.get(args.progress.id)({ index: 0, message: { done: 512, total: 1024 } });
+    await new Promise((resolve) => (globalThis.finishInstall = resolve));
+    throw globalThis.installTrouble;
+  };
+}
+const RELEASE = { version: "0.3.0", date: "2026-12-20T10:00:00Z", notes: "Faster start.\n\n- The tray remembers its place\n- <img src=x onerror=alert(1)> stays text" };
+async function openUpdates(t) {
+  await reload(t);
+  await t.key(",", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Installed version");
+}
+async function updatesApp(t) {
+  await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${updaterShell})();`);
+  await openUpdates(t);
+}
+const channelShown = (t) => t.evaluate(`document.querySelector('[data-pick="update-channel"]').innerText.trim()`);
+
+check("the desktop Updates section shows the installed version and keeps the chosen channel", async (t) => {
+  await updatesApp(t);
+  await t.see(OPEN_DIALOG, "0.2.0");
+  equal(await channelShown(t), "Stable", "the first channel");
+  await t.select("Channel", "Nightly");
+  await t.until(`localStorage.getItem("shell:update_channel")?.includes("nightly")`);
+  await openUpdates(t);
+  equal(await channelShown(t), "Nightly", "the channel after a restart");
+  await t.evaluate(`release = ${js(RELEASE)}`);
+  await t.act("check-for-update");
+  await t.see(OPEN_DIALOG, "Orbit 0.3.0 is available");
+  equal(await t.evaluate("checked"), ["nightly"], "the channels that were checked");
+});
+check("an available update shows its notes as text and installs with progress, and a refused one says why", async (t) => {
+  await updatesApp(t);
+  await t.act("check-for-update");
+  await t.see(OPEN_DIALOG, "Orbit is up to date");
+  await t.evaluate(`release = ${js(RELEASE)}`);
+  await t.act("check-for-update");
+  await t.see(OPEN_DIALOG, "Orbit 0.3.0 is available");
+  await t.see(".update-notes", "<img src=x onerror=alert(1)> stays text");
+  equal(await has(t, ".update-notes img"), false, "markup in the notes");
+  await t.act("install-update");
+  await t.see(OPEN_DIALOG, "Downloaded 50%");
+  equal(await t.evaluate("installs"), [["stable", "0.3.0"]], "the installs");
+  await t.evaluate(`installTrouble = { kind: "signature", message: "InvalidSignature" }; finishInstall()`);
+  await t.see('.update-trouble[role="alert"]', "signature did not verify. Nothing was installed.");
+});
+check("an update check that fails says why", async (t) => {
+  await updatesApp(t);
+  await t.select("Channel", "Nightly");
+  await t.evaluate(`refusal = { kind: "unpublished", message: "Could not fetch a valid release JSON from the remote" }`);
+  await t.act("check-for-update");
+  await t.see('.update-trouble[role="alert"]', "No nightly release has been published yet.");
+  await t.evaluate(`refusal = { kind: "offline", message: "error sending request" }`);
+  await t.act("check-for-update");
+  await t.see(".update-trouble", "Orbit cannot reach the release server.");
+  await t.evaluate(`refusal = { kind: "unconfigured", message: "this build has no public key for update signatures" }`);
+  await t.act("check-for-update");
+  await t.see(".update-trouble", "without the key that verifies them");
+});
+check("the browser build says that updates apply only to the desktop app", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Updates apply only to the desktop app.");
+  equal(await has(t, '[data-action="check-for-update"]'), false, "a check button in the browser");
+});
+
 const COMPUTER = ".dialog-computer[open]";
 const runningReport = () => ({
   orbitVersion: "0.2.0", nodeVersion: "v24.24.0",
@@ -2592,6 +3065,301 @@ check("the computer view in the browser preview says that live status needs the 
   await t.act("open-computer");
   await t.see(COMPUTER, "Live status needs the desktop app");
   equal(await has(t, `${COMPUTER} [data-action="refresh-computer"], ${COMPUTER} [data-action="copy-diagnostics"]`), false, "live actions in the preview");
+});
+
+/** Runs after freshInstall. */
+function localVoice() {
+  const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
+  const callbacks = new Map();
+  globalThis.__TAURI_INTERNALS__.transformCallback = (run) => {
+    const id = transformCallback(run);
+    callbacks.set(id, run);
+    return id;
+  };
+  const ready = (detail) => ({ state: "ready", detail });
+  Object.assign(globalThis, {
+    voice: {
+      status: { runtime: ready("/usr/bin/whisper-cli"), model: ready("/models/ggml-base.bin"), microphone: ready("Found parec"), folder: "/models", installed: ["ggml-base.bin"] },
+      hardware: {
+        os: "linux", arch: "x86_64", cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000,
+        gpus: [{ name: "AMD Radeon Vega", vendor: "amd", memory: 512, compute: null }], acceleration: "cpu",
+      },
+      spoken: "Hello from my microphone", refused: null, held: false,
+    },
+    voiceCalls: [],
+  });
+  const answers = {
+    voice_status: async () => {
+      while (globalThis.voice.checking) await new Promise((resolve) => setTimeout(resolve, 20));
+      return globalThis.voice.status;
+    },
+    detect_hardware: () => {
+      if (!globalThis.voice.hardware) throw { kind: "refused", message: "The processor could not be read" };
+      return globalThis.voice.hardware;
+    },
+    start_dictation: () => {
+      if (globalThis.voice.refused) throw { kind: "refused", message: globalThis.voice.refused };
+    },
+    finish_dictation: async () => {
+      while (globalThis.voice.held) await new Promise((resolve) => setTimeout(resolve, 20));
+      if (globalThis.voice.crash) throw { kind: "refused", message: globalThis.voice.crash };
+      return globalThis.voice.spoken;
+    },
+    cancel_dictation: () => {},
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "plugin:event|listen" && args.event === "main-hidden") globalThis.hideMain = () => callbacks.get(args.handler)({ payload: null });
+    if (!(command in answers)) return invoke(command, args);
+    globalThis.voiceCalls.push([command, args]);
+    return answers[command](args);
+  };
+}
+const NOTHING_INSTALLED = {
+  runtime: { state: "missing", detail: "whisper-cli was not found. Install whisper.cpp." },
+  model: { state: "missing", detail: "No model at /models/ggml-base.bin" },
+  microphone: { state: "missing", detail: "No recorder was found." }, folder: "/models", installed: [],
+};
+const DRAFT = `document.getElementById("composer-input").value`;
+const hearsVoice = (t) => t.see(".composer-note", "Listening on this computer");
+const voiceCalls = (t) => t.evaluate("voiceCalls.map(([command]) => command)");
+const COMMANDS = `[...document.querySelectorAll('[data-action="copy-command"]')].map((button) => button.ariaLabel)`;
+const useModel = async (t, id) => {
+  await press(t, `[data-use-model="${id}"]`);
+  await t.until(`document.querySelector('[data-use-model="${id}"][aria-pressed="true"]')`);
+};
+const checkIs = (t, name, text) => t.see(`[data-check="${name}"]`, text);
+async function openVoice(t) {
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
+  await t.key(",", { ctrl: true });
+  await press(t, '.settings-nav [data-page="voice"]');
+  await t.see(OPEN_DIALOG, "Local Voice-to-Text");
+}
+async function pickVoice(t, name, label) {
+  await press(t, `[data-pick="${name}"]`);
+  await t.pick(label);
+}
+async function desktopVoice(t) {
+  await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${localVoice})();`);
+  await t.open(t.url);
+  await openVoice(t);
+}
+async function useLocalVoice(t) {
+  await desktopVoice(t);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await checkIs(t, "runtime", "Found");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+}
+
+check("the Voice page keeps the engine, the model and the paths after a reload", async (t) => {
+  await desktopVoice(t);
+  equal(await has(t, '[data-use-model]'), false, "local choices while the engine is built in");
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await useModel(t, "file");
+  await checkIs(t, "runtime", "Found");
+  await press(t, '[name="modelPath"]');
+  await t.type("/models/mine.bin");
+  await press(t, '[name="whisperPath"]');
+  await t.type("/opt/whisper-cli");
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.voice?.whisperPath === "/opt/whisper-cli"`);
+  await t.open(t.url);
+  await openVoice(t);
+  const typed = (name) => t.evaluate(`document.querySelector('[name="${name}"]').value`);
+  equal([await typed("modelPath"), await typed("whisperPath")], ["/models/mine.bin", "/opt/whisper-cli"], "the paths");
+  await t.until(`voiceCalls.some(([command]) => command === "voice_status")`);
+  equal(await t.evaluate(`voiceCalls.findLast(([command]) => command === "voice_status")`), ["voice_status", { engine: { runtime: "whisper", program: "/opt/whisper-cli", model: { file: "/models/mine.bin" } } }], "the engine that is checked");
+  await useModel(t, "server");
+  await checkIs(t, "runtime", "Found");
+  await press(t, '[name="serverUrl"]');
+  await t.type("http://127.0.0.1:9/inference");
+  await t.until(`voiceCalls.at(-1)[1].engine?.address === "http://127.0.0.1:9/inference"`);
+  await t.see(OPEN_DIALOG, "The server answers. Test it below.");
+});
+check("the setup steps stay in place while a typed path is checked", async (t) => {
+  await desktopVoice(t);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await useModel(t, "file");
+  await checkIs(t, "runtime", "Found");
+  await t.see(OPEN_DIALOG, "Ready to dictate");
+  await press(t, '[name="modelPath"]');
+  const top = `document.querySelector('[name="modelPath"]').getBoundingClientRect().top`;
+  const before = await t.evaluate(top);
+  await t.evaluate("voice.checking = true");
+  await t.type("/models/mine.bin");
+  await t.see(OPEN_DIALOG, "Checking");
+  equal(await has(t, '[data-check="runtime"]'), true, "the steps");
+  equal(await t.evaluate(top), before, "the place of the field");
+  await t.evaluate("voice.checking = false");
+  await t.see(OPEN_DIALOG, "Ready to dictate");
+});
+check("the Voice page says what is missing, and checks again", async (t) => {
+  await desktopVoice(t);
+  await t.evaluate(`globalThis.found = voice.status; voice.status = ${js(NOTHING_INSTALLED)}`);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  for (const name of ["runtime", "model", "microphone"]) await checkIs(t, name, "Missing");
+  await t.see(OPEN_DIALOG, "Not ready");
+  await t.see(OPEN_DIALOG, "whisper-cli was not found. Install whisper.cpp.");
+  await t.see(OPEN_DIALOG, "No model at /models/ggml-base.bin");
+  await t.see(OPEN_DIALOG, "No recorder was found.");
+  equal(await t.evaluate(COMMANDS), ["Copy: Build whisper.cpp", "Copy: Download the model"], "the steps that are left");
+  await t.evaluate(`navigator.clipboard.writeText = async (text) => { globalThis.copied = text; }`);
+  await t.act("copy-command");
+  await seesToast(t, "Copied. Run it in a terminal, then come back.");
+  equal(await t.evaluate(`copied === document.querySelector('[data-action="copy-command"]').closest(".setting-row").querySelector("code").textContent`), true, "the command that is shown is the one that is copied");
+  await t.evaluate("voice.status = found");
+  await t.act("check-voice");
+  await checkIs(t, "runtime", "Found");
+  await t.see(OPEN_DIALOG, "Ready to dictate");
+  equal(await t.evaluate(COMMANDS), [], "steps for a finished setup");
+});
+check("the Voice page recommends models for this computer, and guides through the one that is chosen", async (t) => {
+  await desktopVoice(t);
+  await t.evaluate(`Object.assign(voice.status, { runtime: { state: "missing", detail: "sherpa-onnx-offline was not found" }, model: { state: "missing", detail: "No model yet" } })`);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await t.see(OPEN_DIALOG, "AMD Ryzen 7 5800U");
+  await t.see(OPEN_DIALOG, "8 cores, 16 GB of memory. AMD Radeon Vega");
+  await t.see(OPEN_DIALOG, "Best fit: Parakeet v3");
+  await useModel(t, "parakeet-v3");
+  await t.see(OPEN_DIALOG, "Set up Parakeet v3");
+  equal(await t.evaluate("document.activeElement.dataset.action"), "check-voice", "the focus moves to the setup of the chosen model");
+  await t.until(`${COMMANDS}.join() === "Copy: Install sherpa-onnx,Copy: Download the model"`);
+  await pickVoice(t, "voiceTarget", "3x RTX 5090 server");
+  await t.see(OPEN_DIALOG, "3x NVIDIA GeForce RTX 5090, 32 GB");
+  await t.see(OPEN_DIALOG, "Best fit: Qwen3-ASR 1.7B");
+  await useModel(t, "qwen3-asr");
+  await t.see(OPEN_DIALOG, "This model may not run on this computer");
+  await t.until(`${COMMANDS}.join() === "Copy: Install vLLM,Copy: Start it and keep it open"`);
+});
+check("the model list opens whole, marks what is installed and says what does not fit", async (t) => {
+  await desktopVoice(t);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await t.see(OPEN_DIALOG, "Best fit:");
+  await t.act("all-models");
+  for (const family of ["Moonshine", "NVIDIA Parakeet", "NVIDIA Canary", "SenseVoice", "Distil-Whisper", "Faster-Whisper", "Large speech models"]) {
+    equal(await t.evaluate(`[...document.querySelectorAll("dialog[open] h3")].some(({ textContent }) => textContent === ${js(family)})`), true, family);
+  }
+  await t.until(`document.querySelector('[data-use-model="base"]').closest(".setting-row").textContent.includes("Installed")`);
+  equal(await has(t, '[data-fit="no"]'), true, "models that need more than this computer has");
+});
+check("the Voice page still guides when the hardware cannot be read", async (t) => {
+  await desktopVoice(t);
+  await t.evaluate("voice.hardware = null");
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await t.see(OPEN_DIALOG, "The processor could not be read. Pick a similar computer above.");
+  await checkIs(t, "runtime", "Found");
+  await pickVoice(t, "voiceTarget", "Laptop, no GPU");
+  await t.see(OPEN_DIALOG, "Best fit: Parakeet v3");
+  await t.evaluate(`voice.status.runtime = { state: "missing", detail: "sherpa-onnx-offline was not found" }`);
+  await useModel(t, "parakeet-v3");
+  await t.until(`${COMMANDS}[0] === "Copy: Install sherpa-onnx"`);
+});
+check("the microphone test shows the words or the reason", async (t) => {
+  await desktopVoice(t);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await checkIs(t, "microphone", "Found");
+  await t.act("test-voice");
+  await t.see('[data-action="test-voice"]', "Stop");
+  await t.act("test-voice");
+  await t.see(".voice-heard", "Hello from my microphone");
+  await t.until(`document.querySelector(".voice-heard").getBoundingClientRect().bottom <= document.querySelector("dialog[open]").getBoundingClientRect().bottom`);
+  await t.evaluate(`voice.refused = "The microphone could not be opened"`);
+  await t.act("test-voice");
+  await t.see(".voice-heard.is-trouble", "The microphone could not be opened");
+  await t.see('[data-action="test-voice"]', "Record");
+  await t.evaluate("voice.refused = null");
+  await t.act("test-voice");
+  await t.see('[data-action="test-voice"]', "Stop");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.until(`voiceCalls.at(-1)[0] === "cancel_dictation"`);
+});
+check("the microphone test ends the dictation of the composer, and hiding the window ends the test", async (t) => {
+  await useLocalVoice(t);
+  await t.act("dictate");
+  await hearsVoice(t);
+  await openVoice(t);
+  await checkIs(t, "microphone", "Found");
+  await t.act("test-voice");
+  await t.see('[data-action="test-voice"]', "Stop");
+  await t.gone(".composer-note");
+  await t.evaluate("hideMain()");
+  await t.see('[data-action="test-voice"]', "Record");
+  equal((await voiceCalls(t)).filter((command) => command.endsWith("_dictation")), ["start_dictation", "cancel_dictation", "start_dictation", "cancel_dictation"], "the calls");
+  equal(await t.evaluate(DRAFT), "", "the draft");
+});
+check("a local dictation lands after the words that are already in the composer", async (t) => {
+  await useLocalVoice(t);
+  await t.click("#composer-input");
+  await t.type("Note:");
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await t.until(`${DRAFT} === "Note: Hello from my microphone"`);
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  await t.type(". Thanks");
+  equal(await t.evaluate(DRAFT), "Note: Hello from my microphone. Thanks", "what is typed after a dictation");
+  await t.type(" ");
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await t.until(`${DRAFT} === "Note: Hello from my microphone. Thanks Hello from my microphone"`);
+});
+check("a cancelled local dictation leaves the draft alone, also while it is written", async (t) => {
+  await useLocalVoice(t);
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-cancel");
+  await t.until(`voiceCalls.at(-1)[0] === "cancel_dictation"`);
+  await t.evaluate("voice.held = true; voiceCalls.length = 0");
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await t.see(".composer-note", "Writing the text");
+  const first = await t.evaluate(`document.querySelector("#sidebar [aria-current]").dataset.bot`);
+  await t.click("#sidebar [data-bot]:not([aria-current])");
+  await t.until(`voiceCalls.at(-1)[0] === "cancel_dictation"`);
+  await t.evaluate("voice.held = false");
+  await t.wait(200);
+  equal(await voiceCalls(t), ["start_dictation", "finish_dictation", "cancel_dictation"], "the calls");
+  equal(await t.evaluate(DRAFT), "", "the draft of the next Bot");
+  await t.click(`#sidebar [data-bot="${first}"]`);
+  await t.until(`document.querySelector("#sidebar [aria-current]").dataset.bot === "${first}"`);
+  equal(await t.evaluate(DRAFT), "", "the draft of the Bot that listened");
+});
+check("a local dictation that cannot start or crashes says why and gives the composer back", async (t) => {
+  await useLocalVoice(t);
+  await t.evaluate(`voice.refused = "whisper-cli was not found"`);
+  await t.act("dictate");
+  await seesToast(t, "whisper-cli was not found");
+  await t.gone(".composer-note");
+  await t.evaluate(`Object.assign(voice, { refused: null, crash: "The transcription failed" })`);
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await seesToast(t, "The transcription failed");
+  equal(await t.evaluate(DRAFT), "", "the draft");
+});
+check("the desktop app without Local AI still says that voice is not available", async (t) => {
+  await desktopVoice(t);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.act("dictate");
+  await seesToast(t, "Voice is not available in the desktop app yet");
+  equal(await voiceCalls(t), [], "calls to the local engine");
+});
+check("the browser says that Local AI needs the desktop app and keeps its simulated dictation", async (t) => {
+  await openVoice(t);
+  await pickVoice(t, "voiceEngine", "Local AI");
+  await t.see(OPEN_DIALOG, "Needs the desktop app");
+  equal(await has(t, '[data-action="test-voice"]'), false, "a test that cannot run");
+  await t.see(OPEN_DIALOG, "Best fit:");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.act("dictate");
+  await seesToast(t, "Local AI needs the desktop app, so this dictation is simulated");
+  await t.see(".composer-note", "Simulated dictation");
+  await t.act("dictate-done");
+  await t.until(`${DRAFT} === "Could you put together a short plan for the launch week?"`);
 });
 
 const LOGIN = `${OPEN_DIALOG} [data-toggle="login"]`;
@@ -3122,6 +3890,8 @@ for (const [name, size] of Object.entries({ "a wide window": {}, "a small window
     await botMenu(t, "fern", "Move to new section");
     await fill(t, "name", "A section with a very long name indeed");
     await submit(t);
+    await botMenu(t, "juno", "Archive");
+    await t.click("#archived summary");
     for (let step = 0; step < 2; step++) {
       await t.until(`${sidebarMotion} === 0`);
       equal(await t.evaluate(sidebarFaults), [], `faults at ${await t.evaluate(`document.getElementById("sidebar").offsetWidth`)} wide`);
@@ -3129,5 +3899,293 @@ for (const [name, size] of Object.entries({ "a wide window": {}, "a small window
     }
   }, size);
 
+const files = await mkdtemp(join(tmpdir(), "orbit-files-"));
+const fileAt = (name) => join(files, name);
+await writeFile(fileAt("report.pdf"), "%PDF-1.7\n");
+await writeFile(fileAt("main.rs"), "fn main() {}\n");
+await writeFile(fileAt("song.mp3"), "ID3\0\0\0");
+await writeFile(fileAt("huge.pdf"), "%PDF-1.7\n");
+await truncate(fileAt("huge.pdf"), 10_000_001);
+
+const drawing = (width, height) => `(() => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: ${width}, height: ${height} });
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#3b6ef5";
+  pen.fillRect(0, 0, ${width}, ${height});
+  pen.fillStyle = "#f5b83b";
+  pen.fillRect(${width} / 8, ${height} / 4, ${width} / 2, ${height} / 2);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+})()`;
+async function drawFile(t, name) {
+  const base64 = await t.evaluate(`${drawing(320, 200)}.then((blob) => blob.bytes()).then((bytes) => bytes.toBase64())`);
+  await writeFile(fileAt(name), base64, "base64");
+}
+async function drag(t, type, names, place = "#chat") {
+  const { x, y } = await t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
+  await t.call("Input.dispatchDragEvent", { type, x, y, data: { items: [], files: names.map(fileAt), dragOperationsMask: 1 } });
+}
+async function drop(t, names, place) {
+  await drag(t, "dragEnter", names, place);
+  await drag(t, "dragOver", names, place);
+  await drag(t, "drop", names, place);
+}
+async function paste(t) {
+  await t.click("#composer-input");
+  await t.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "v", modifiers: 2, windowsVirtualKeyCode: 86, commands: ["paste"] });
+}
+async function copy(t, items) {
+  const { targetInfo: { browserContextId } } = await t.call("Target.getTargetInfo");
+  await t.call("Browser.grantPermissions", { browserContextId, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+  await t.evaluate(`navigator.clipboard.write([new ClipboardItem(${items})])`);
+}
+const waiting = (t) => t.evaluate(`[...document.querySelectorAll(".pending-files li")].map((el) => el.querySelector("img")?.alt ?? el.innerText.replace("\\n", ", "))`);
+const waitsFor = (t, count) => t.until(`document.querySelectorAll(".pending-files li").length === ${count}`);
+const imageShows = (t, place) => t.until(`document.querySelector(${js(`${place} img`)})?.naturalWidth === 320`);
+
+const savedFiles = `new Promise((resolve, reject) => {
+  const opening = indexedDB.open("orbit-attachments");
+  opening.onerror = () => reject(opening.error);
+  opening.onsuccess = () => {
+    const all = opening.result.transaction("files").objectStore("files").getAll();
+    all.onsuccess = () => { opening.result.close(); resolve(all.result.map(atob)); };
+  };
+})`;
+
+check("files dropped on the chat wait above the composer, and are in the sent message after a reload", async (t) => {
+  await drawFile(t, "drawing.png");
+  await drag(t, "dragEnter", ["drawing.png"]);
+  await drag(t, "dragOver", ["drawing.png"]);
+  await t.until(`getComputedStyle(document.getElementById("chat"), "::after").content.includes("Drop files")`);
+  await drop(t, ["drawing.png", "report.pdf", "main.rs"]);
+  await waitsFor(t, 3);
+  equal(await has(t, "[data-dropping]"), false, "the drop area");
+  equal(await waiting(t), ["drawing.png", "report.pdf, PDF, 9 bytes", "main.rs, RS, 13 bytes"], "the waiting files");
+  await imageShows(t, ".pending-files");
+  await t.until(`document.getElementById("messages").lastElementChild.getBoundingClientRect().bottom <= document.querySelector(".pending-files").getBoundingClientRect().top`);
+  await t.send("Look at these");
+  await waitsFor(t, 0);
+  const isSent = async () => {
+    await t.see(".msg.from-user .bubble", "Look at these");
+    await imageShows(t, ".sent-files");
+    equal(await t.evaluate(`[...document.querySelectorAll(".sent-files .attached-file b")].map((el) => el.innerText)`), ["report.pdf", "main.rs"], "the sent files");
+    equal(await t.evaluate(`[...document.querySelectorAll(".bubble")].some((el) => el.innerText.includes("Attached file"))`), false, "a reference in a bubble");
+  };
+  await isSent();
+  await t.until(`document.querySelector("#composer[data-mode=idle]")`);
+  await t.wait(400);
+  await reload(t);
+  await isSent();
+  const kept = await t.evaluate(savedFiles);
+  equal(kept.filter((content) => content.length < 100).sort(), ["%PDF-1.7\n", "fn main() {}\n"], "the content of the sent files");
+});
+const holdSaving = (t) => t.evaluate(`(() => {
+  const open = indexedDB.open.bind(indexedDB);
+  indexedDB.open = (...asked) => {
+    const opening = {};
+    window.letSave = (fails) => {
+      const real = open(...asked);
+      real.onupgradeneeded = () => { opening.result = real.result; opening.onupgradeneeded(); };
+      real.onsuccess = () => {
+        if (fails) { opening.error = new Error("The disk is full."); opening.onerror(); }
+        else { opening.result = real.result; opening.onsuccess(); }
+      };
+      indexedDB.open = open;
+    };
+    return opening;
+  };
+})()`);
+const draftIs = (t, text) => t.until(`document.getElementById("composer-input").value === ${js(text)}`);
+const otherBot = (t) => t.evaluate(`[...document.querySelectorAll("#sidebar [data-bot]")].map((el) => el.dataset.bot).find((id) => id !== Orbit.state.selected)`);
+const holdReading = (t) => t.evaluate(`(() => {
+  const read = Blob.prototype.arrayBuffer;
+  const held = new Promise((resolve) => { window.letRead = resolve; });
+  Blob.prototype.arrayBuffer = async function () { await held; return read.call(this); };
+})()`);
+check("a file that cannot be saved is refused by name, and the draft stays", async (t) => {
+  await writeDraft(t, "Look at this");
+  await holdSaving(t);
+  await drop(t, ["main.rs"]);
+  await t.until("window.letSave");
+  await t.evaluate("letSave(true)");
+  await seesToast(t, "main.rs could not be saved. The disk is full.");
+  await waitsFor(t, 0);
+  await draftIs(t, "Look at this");
+});
+check("Send does nothing while a file is still being added", async (t) => {
+  await holdReading(t);
+  await drop(t, ["main.rs"]);
+  await t.send("Look at this");
+  await seesToast(t, "A file is still being added.");
+  await draftIs(t, "Look at this");
+  equal(await t.evaluate(`[...document.querySelectorAll(".msg.from-user")].some((el) => el.innerText.includes("Look at this"))`), false, "a message without its file");
+  await t.evaluate("letRead()");
+  await waitsFor(t, 1);
+  await t.click(".send-button");
+  await t.see(".sent-files", "main.rs");
+  await draftIs(t, "");
+  await waitsFor(t, 0);
+});
+check("Reset drops the waiting files, and a file that is still being added", async (t) => {
+  await drop(t, ["main.rs"]);
+  await waitsFor(t, 1);
+  await holdReading(t);
+  await drop(t, ["report.pdf", "main.rs"]);
+  await askForReset(t);
+  await t.click('.dialog-small [type="submit"]');
+  await waitsFor(t, 0);
+  await t.send("After the reset");
+  await t.until(`[...document.querySelectorAll(".msg.from-user")].some((el) => el.innerText.includes("After the reset"))`);
+  await t.evaluate("letRead()");
+  await t.wait(300);
+  equal(await waiting(t), [], "the waiting files");
+  await t.until(`${savedFiles}.then((saved) => saved.length === 0)`);
+});
+const pasteCopied = (t, name, type) => t.evaluate(`(() => {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", "copied words");
+  clipboardData.setData("text/html", "<b>copied words</b>");
+  clipboardData.items.add(new File(["fn main() {}"], ${js(name)}, { type: ${js(type)} }));
+  return document.getElementById("composer-input").dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+})()`);
+check("a picture that comes with copied text is left out, and a real file is not", async (t) => {
+  equal(await pasteCopied(t, "image.png", "image/png"), true, "the text is pasted");
+  equal(await pasteCopied(t, "photo.png", "image/png"), false, "the text is pasted");
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["photo.png, PNG, 12 bytes"], "the waiting files");
+});
+check("a pasted screenshot can be sent without text, and pasted text stays text", async (t) => {
+  await copy(t, `{ "image/png": ${drawing(320, 200)} }`);
+  await paste(t);
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["image.png"], "the waiting files");
+  await copy(t, `{ "text/plain": "plain words" }`);
+  await paste(t);
+  await t.until(`document.getElementById("composer-input").value === "plain words"`);
+  equal((await waiting(t)).length, 1, "the waiting files");
+  await t.evaluate(`document.getElementById("composer-input").select()`);
+  await t.key("Backspace");
+  await t.click(".send-button");
+  await imageShows(t, ".sent-files");
+  equal(await t.evaluate(`document.querySelector(".sent-files").previousElementSibling?.className ?? null`), null, "a bubble without text");
+});
+check("a file of a wrong type or over the limit is refused by name, and the others are kept", async (t) => {
+  await drop(t, ["song.mp3", "report.pdf"]);
+  await seesToast(t, "song.mp3 can't be attached. Use an image");
+  await waitsFor(t, 1);
+  await drop(t, ["huge.pdf"]);
+  await seesToast(t, "huge.pdf is too large");
+  await seesToast(t, "PDFs can be up to 10 MB");
+  equal(await waiting(t), ["report.pdf, PDF, 9 bytes"], "the waiting files");
+});
+check("a waiting file can be removed, stays with its Bot, and is not added outside the chat", async (t) => {
+  await drop(t, ["report.pdf", "main.rs"]);
+  await waitsFor(t, 2);
+  await t.click('[aria-label="Remove report.pdf"]');
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 13 bytes"], "the waiting files");
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  await t.until(`${savedFiles}.then((saved) => saved.length === 1 && saved[0].startsWith("fn main"))`);
+  const other = await otherBot(t);
+  const first = await t.evaluate("Orbit.state.selected");
+  await t.select_bot(other);
+  await waitsFor(t, 0);
+  await t.select_bot(first);
+  await waitsFor(t, 1);
+  await drop(t, ["report.pdf"], "#sidebar");
+  await t.wait(200);
+  equal((await waiting(t)).length, 1, "the waiting files");
+});
+const fromShell = (text) => [...Buffer.from(text)].map((byte) => String.fromCharCode(256 + byte)).join("");
+
+const tell = (t, event, payload) => t.evaluate(`shellEvents.get(${js(event)})?.({ event: ${js(event)}, id: 1, payload: ${js(payload)} })`);
+const middleOf = (t, place) => t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
+
+check("the desktop app takes the files that its shell read, and only over the chat", async (t) => {
+  await openDesktop(t, keepSaved);
+  const [chat, sidebar] = [await middleOf(t, "#chat"), await middleOf(t, "#sidebar")];
+  const isMarked = () => has(t, "#chat[data-dropping]");
+  await tell(t, "tauri://drag-enter", { paths: ["https://example.com/"], position: chat });
+  await tell(t, "tauri://drag-over", { position: chat });
+  equal(await isMarked(), false, "the drop area under a link");
+  await tell(t, "tauri://drag-enter", { paths: ["/tmp/main.rs"], position: sidebar });
+  equal(await isMarked(), false, "the drop area under a file over the sidebar");
+  await tell(t, "tauri://drag-over", { position: chat });
+  equal(await isMarked(), true, "the drop area under a file");
+  const file = { name: "main.rs", size: 7, data: fromShell("// \u00e9\r\n") };
+  await tell(t, "files-dropped", { ...sidebar, ids: [0] });
+  await tell(t, "file-read", { id: 0, ...file });
+  await tell(t, "files-dropped", { ...chat, ids: [1, 2, 3] });
+  await tell(t, "file-read", { id: 1, ...file });
+  await tell(t, "file-read", { id: 2, name: "folder", size: 1, data: null });
+  await tell(t, "file-read", { id: 3, name: "huge.pdf", size: 25_000_000, data: fromShell("%PDF-1.7\n") });
+  await seesToast(t, "folder could not be read. huge.pdf is too large (25.0 MB). PDFs can be up to 10 MB.");
+  equal([await isMarked(), await waiting(t)], [false, ["main.rs, RS, 7 bytes"]], "the drop area and the waiting files");
+  equal(await t.evaluate("saved"), [{ name: "main.rs", data: Buffer.from("// \u00e9\r\n").toString("base64") }], "the saved files");
+});
+check("a file that the shell still reads goes to the Bot it was dropped on, and that Bot's message waits for it", async (t) => {
+  await openDesktop(t, keepSaved);
+  const [first, other] = await t.evaluate(`["[aria-current]", ":not([aria-current])"].map((which) => document.querySelector("#sidebar [data-bot]" + which).dataset.bot)`);
+  const choose = (id) => t.click(`#sidebar [data-bot="${id}"]`);
+  await tell(t, "files-dropped", { ...await middleOf(t, "#chat"), ids: [7] });
+  await t.send("Look at this");
+  await seesToast(t, "A file is still being added.");
+  equal(await t.evaluate("sent"), [], "the sent messages");
+  await choose(other);
+  await tell(t, "file-read", { id: 7, name: "main.rs", size: 3, data: fromShell("// ") });
+  await t.until("saved.length === 1");
+  await t.wait(200);
+  equal(await waiting(t), [], "the waiting files of the other Bot");
+  await choose(first);
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 3 bytes"], "the waiting files");
+});
+check("the desktop app says that it cannot read copied files", async (t) => {
+  await openDesktop(t);
+  await t.evaluate(`(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/uri-list", "");
+    document.getElementById("composer-input").dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  })()`);
+  await seesToast(t, "Orbit can't read copied files here. Drop them on the chat instead.");
+});
+check("Quick Chat refuses a file and says where to attach it", async (t) => {
+  await beforeLoad(t, `(${standInShell})()`);
+  await t.open(`${page}?quick=panel`);
+  await t.until(`document.querySelector(".quick.is-panel")`);
+  await drop(t, ["main.rs"]);
+  await seesToast(t, "Attach them in the main Orbit window.");
+  await t.until(`shellEvents.has("files-dropped")`);
+  equal(await t.evaluate(`shellEvents.has("file-read")`), false, "Quick Chat gets the content of files that were dropped on the main window");
+  equal(await waiting(t), [], "the waiting files");
+});
+check("Enter picks a skill after a slash and keeps the waiting file, then sends both", async (t) => {
+  const before = await sentTexts(t);
+  await drop(t, ["main.rs"]);
+  await waitsFor(t, 1);
+  await retypeWithSlash(t, "/meet");
+  await slashMarks(t, "meeting-notes");
+  await t.key("Enter");
+  await t.gone(".slash-menu");
+  equal([(await sentTexts(t)).length, await waiting(t)], [before.length, ["main.rs, RS, 13 bytes"]], "the messages and the waiting files after a pick");
+  await t.type("what shipped?");
+  await t.key("Enter");
+  await waitsFor(t, 0);
+  await t.until(`document.querySelectorAll(".msg.from-user").length === ${before.length + 1}`);
+  const sent = (await sentTexts(t)).at(-1);
+  equal(["main.rs", "what shipped?"].every((part) => sent.includes(part)), true, `the file and the text in ${js(sent)}`);
+});
+check("Attach files in the plus menu opens the file picker", async (t) => {
+  await t.call("Page.setInterceptFileChooserDialog", { enabled: true });
+  const opened = t.once("Page.fileChooserOpened");
+  await t.act("composer-menu");
+  await t.pick("Attach files");
+  const { backendNodeId, mode } = await opened;
+  equal(mode, "selectMultiple", "the picker");
+  await t.call("DOM.setFileInputFiles", { backendNodeId, files: [fileAt("main.rs")] });
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 13 bytes"], "the waiting files");
+});
+
 await run(process.argv.slice(2));
 server.close();
+await rm(files, { recursive: true });

@@ -1,11 +1,14 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
+import type { LocalEngine } from "../core/voice/config";
+import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 
@@ -15,6 +18,31 @@ export const isNative = isTauri() && !isDemo;
 
 export const QUICK_LAYOUTS = ["palette", "panel", "card", "strip"] as const;
 export type QuickLayout = (typeof QUICK_LAYOUTS)[number];
+
+/** Where the pointer is, in CSS pixels. */
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Files that somebody dropped. Each one arrives when the shell has read it. */
+interface FileDrop extends Point {
+  readonly files: readonly Promise<DroppedFile>[];
+}
+
+export interface DroppedFile {
+  readonly id: number;
+  readonly name: string;
+  readonly size: number;
+  /** One character for each byte, 256 above it, or null when the shell did not read the file. Above 10 MB, only the first bytes. */
+  readonly data: string | null;
+}
+
+/** In `snippet`, every second part is a match. */
+export type FoundMessages = {
+  readonly hits: readonly { readonly botId: string; readonly seq: number; readonly snippet: readonly string[] }[];
+  readonly total: number;
+};
 
 export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
@@ -64,6 +92,7 @@ export interface BotLine {
   readonly name: string;
   readonly status: string;
   readonly waiting: boolean;
+  readonly unread: boolean;
 }
 
 export interface Desktop {
@@ -113,6 +142,40 @@ export interface DesktopStatus {
   readonly openAtLogin: boolean | null;
 }
 
+export type ReleaseChannel = "stable" | "nightly";
+
+export interface UpdateOffer {
+  readonly version: string;
+  /** Plain text or Markdown, written by whoever published the release. */
+  readonly notes: string;
+  readonly date: string | null;
+}
+
+export interface UpdateProgress {
+  readonly done: number;
+  readonly total: number | null;
+}
+
+export type UpdateTrouble = "unconfigured" | "unpublished" | "offline" | "signature" | "changed" | "failed";
+
+export interface UpdateProblem {
+  readonly kind: UpdateTrouble;
+  readonly message: string;
+}
+
+export interface VoiceCheck {
+  readonly state: "ready" | "missing";
+  readonly detail: string;
+}
+
+export interface VoiceStatus {
+  readonly runtime: VoiceCheck;
+  readonly model: VoiceCheck | null;
+  readonly microphone: VoiceCheck;
+  readonly folder: string;
+  readonly installed: readonly string[];
+}
+
 export type ToolRuleChoice = "allow" | "ask" | "deny";
 export interface ToolRule {
   readonly name: string;
@@ -135,6 +198,36 @@ function channelTo<T>(run: (message: T) => void) {
   const channel = new Channel<T>();
   channel.onmessage = run;
   return channel;
+}
+
+const arriving = new Map<number, (file: DroppedFile) => void>();
+let arrivals: Promise<unknown> | undefined;
+
+/** It keeps listening when the chat changes, because a file can arrive after that. Quick Chat stays out, because Tauri runs an event in each window that listens for its name. */
+const listenForArrivals = (target: string) =>
+  arrivals ??= params.quick !== null ? Promise.resolve() : listen<DroppedFile>("file-read", ({ payload }) => {
+    arriving.get(payload.id)?.(payload);
+    arriving.delete(payload.id);
+  }, { target });
+
+/** Files over this window. `over` gets null when they leave, and stays null for a dragged text or link. */
+export function listenForFiles(over: (at: Point | null) => void, drop: (drop: FileDrop) => void) {
+  const target = getCurrentWindow().label;
+  let hasFiles = false;
+  const move = (event: string) =>
+    listen<{ position: Point; paths?: string[] }>(event, ({ payload: { position, paths } }) => {
+      if (paths) hasFiles = paths.some((path) => path.startsWith("/"));
+      over(hasFiles ? position : null);
+    }, { target });
+  const listening = listenForArrivals(target).then(() => Promise.all([
+    move("tauri://drag-enter"),
+    move("tauri://drag-over"),
+    listen("tauri://drag-leave", () => over(null), { target }),
+    listen<Point & { readonly ids: readonly number[] }>("files-dropped", ({ payload: { x, y, ids } }) => {
+      drop({ x, y, files: ids.map((id) => new Promise((resolve) => arriving.set(id, resolve))) });
+    }, { target }),
+  ]));
+  return () => void listening.then((stops) => stops.forEach((stop) => stop()));
 }
 
 export const shell = {
@@ -177,13 +270,21 @@ export const shell = {
 
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
 
+  installedVersion: () => invoke<string>("installed_version"),
+  checkForUpdate: (channel: ReleaseChannel) => invoke<UpdateOffer | null>("check_for_update", { channel }),
+  installUpdate: (channel: ReleaseChannel, version: string, onProgress: (progress: UpdateProgress) => void) =>
+    invoke<void>("install_update", { channel, version, progress: channelTo(onProgress) }),
+
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
   addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
 
+  searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
+
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
   saveLibraryFile: (path: string) => invoke<string>("save_library_file", { path }),
+  saveAttachment: (name: string, data: string) => invoke<string>("save_attachment", { name, data }),
   deleteLibraryFile: (path: string) => invoke<void>("delete_library_file", { path }),
 
   listSkills: () => invoke<SkillList>("list_skills"),
@@ -202,6 +303,12 @@ export const shell = {
   startConnectorLogin: (name: string) => invoke<Connector>("start_connector_login", { name }),
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
   cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
+
+  detectHardware: () => invoke<Hardware>("detect_hardware"),
+  voiceStatus: (engine: LocalEngine) => invoke<VoiceStatus>("voice_status", { engine }),
+  startDictation: (id: number, engine: LocalEngine) => invoke<void>("start_dictation", { id, engine }),
+  finishDictation: (id: number) => invoke<string>("finish_dictation", { id }),
+  cancelDictation: (id: number) => invoke<void>("cancel_dictation", { id }),
 
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),
@@ -223,5 +330,6 @@ export const shell = {
   onDesktopChanged: (run: () => void) => listen("desktop-changed", run),
   onQuickChatOpened: (run: (botId: string | null) => void) => listen<string | null>("quick-chat-opened", ({ payload }) => run(payload)),
   onBotOpened: (run: (threadId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
+  onMainHidden: (run: () => void) => listen("main-hidden", run),
 };
 export type Shell = typeof shell;

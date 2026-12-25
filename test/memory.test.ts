@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
-import { openDatabase, type Db } from '../src/db.js';
+import { openDatabase, SCHEMA, type Db } from '../src/db.js';
 import { secretIn } from '../src/facts.js';
 import { MemoryStore, type Memory } from '../src/memory.js';
 import { estimateTokens } from '../src/provider.js';
@@ -56,12 +56,13 @@ describe('the memory migration', () => {
     new MemoryStore(first, new Secrets({}), 8_000).save({ text: 'likes tea', category: 'user_profile' }, nextSource());
     first.close();
     const second = closeLater(openDatabase(path));
-    expect(versionOf(second)).toBe(2);
+    expect(versionOf(second)).toBe(3);
     expect(new MemoryStore(second, new Secrets({}), 8_000).list()).toMatchObject([{ text: 'likes tea', category: 'user_profile' }]);
   });
 
   it('keeps every fact of a version 1 database and shares it with every Bot', ({ expect }) => {
     const { path, old } = makeOldDatabase([]);
+    old.exec(SCHEMA);
     old.exec(`
       ALTER TABLE memories ADD COLUMN category TEXT NOT NULL DEFAULT 'world';
       ALTER TABLE memories ADD COLUMN subject TEXT;
@@ -75,7 +76,7 @@ describe('the memory migration', () => {
     old.close();
     const db = closeLater(openDatabase(path));
     const store = new MemoryStore(db, new Secrets({}), 8_000);
-    expect(versionOf(db)).toBe(2);
+    expect(versionOf(db)).toBe(3);
     expect(store.list()).toEqual([
       { id: 7, text: 'ships in May', category: 'workstream', subject: 'Orbit', scope: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-02-01T00:00:00.000Z' },
     ]);

@@ -1,0 +1,42 @@
+import { plainTextOf } from '../lib/markdown';
+import type { ChatState } from '../state/chat';
+import { statusOf, type Entry } from '../state/transcript';
+
+type Resend = { label: 'Send again' | 'Ask again'; text: string };
+
+export type MessageAction =
+  | { kind: 'copy'; label: 'Copy' | 'Copy as Markdown'; text: string; done: string }
+  | ({ kind: 'send'; isDisabled: boolean } & Resend);
+
+type Shown = Pick<ChatState, 'phase' | 'outgoing' | 'transcript'>;
+
+export const canSend = ({ phase, outgoing, transcript }: Shown): boolean => statusOf(transcript) === null && outgoing === null && (phase === 'new' || phase === 'ready');
+
+function resendOf(entries: readonly Entry[], at: number): Resend | null {
+  const entry = entries[at];
+  if (entry?.kind === 'user') return entry.text.trim() ? { label: 'Send again', text: entry.text } : null;
+  if (entry?.kind !== 'assistant' || entries.slice(at + 1).some(({ kind }) => kind === 'assistant')) return null;
+  const question = entries.slice(0, at).filter((other) => other.kind === 'user').at(-1);
+  return question?.text.trim() ? { label: 'Ask again', text: question.text } : null;
+}
+
+const REPLY_QUOTE = /^> .+\n\n(?=[\s\S])/;
+
+export function actionsOf(state: Shown, entryId: string): readonly MessageAction[] {
+  const { entries } = state.transcript;
+  const at = entries.findIndex(({ id }) => id === entryId);
+  const entry = entries[at];
+  if (entry?.kind !== 'user' && entry?.kind !== 'assistant') return [];
+  const words = entry.kind === 'user' ? entry.text.replace(REPLY_QUOTE, '') : entry.text;
+  const resend = resendOf(entries, at);
+  return [
+    { kind: 'copy', label: 'Copy', text: plainTextOf(words), done: 'Copied message' },
+    { kind: 'copy', label: 'Copy as Markdown', text: entry.text, done: 'Copied as Markdown' },
+    ...(resend ? [{ kind: 'send' as const, ...resend, isDisabled: !canSend(state) }] : []),
+  ];
+}
+
+export function resendTextOf(state: Shown, entryId: string): string | null {
+  const action = actionsOf(state, entryId).find(({ kind }) => kind === 'send');
+  return action?.kind === 'send' && !action.isDisabled ? action.text : null;
+}

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
+import { Attachments } from '../src/attachments.js';
 import type { ApiClient } from '../src/client.js';
 import { loadConfig } from '../src/config.js';
 import { openDatabase } from '../src/db.js';
@@ -32,11 +33,12 @@ function makeClockRig() {
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
   const provider = new FakeProvider();
+  const workspace = new Workspace(config.workspace);
   const tools = new ToolRegistry(
-    builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, skills, canRunCommands: false }),
+    builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: false }),
     new McpServers({ config, secrets, log: logger, wasApproved: () => false }),
   );
-  const engine = new Engine({ log, tools, memory, skills, secrets, providers: { resolve: () => provider }, limits: config, logger });
+  const engine = new Engine({ log, tools, memory, skills, secrets, providers: { resolve: () => provider }, attachments: new Attachments(workspace), limits: config, logger });
   onFileFinished(async () => {
     await engine.stop();
     db.close();

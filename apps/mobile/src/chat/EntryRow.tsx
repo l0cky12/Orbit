@@ -1,32 +1,34 @@
 import { memo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import type { Outgoing } from '../state/chat';
 import type { Entry } from '../state/transcript';
 import { Button } from '../ui/Button';
+import { holdProps, type Hold } from '../ui/hold';
 import { Label } from '../ui/Label';
 import { Markdown } from '../ui/Markdown';
 import { radius, space, useTheme } from '../ui/theme';
 import { ApprovalCard, CallPill, type Decide } from './CallCard';
 
-function UserBubble({ text, isPending = false }: { text: string; isPending?: boolean }) {
+function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: string; isPending?: boolean }) {
   const theme = useTheme();
   return (
-    <View style={[styles.user, { backgroundColor: theme.accentFill, opacity: isPending ? 0.6 : 1 }]}>
-      <Label selectable style={styles.userText}>
+    <Pressable testID="user-message" accessibilityRole="text" {...holdProps(onLongPress)} style={[styles.user, { backgroundColor: theme.accentFill, opacity: isPending ? 0.6 : 1 }]}>
+      <Label selectable={!onLongPress} style={styles.userText}>
         {text}
       </Label>
-    </View>
+    </Pressable>
   );
 }
 
-type Props = { entry: Entry; isDeciding: boolean; onDecide: Decide; onOpenActivity: () => void };
+type Props = { entry: Entry; isDeciding: boolean; onDecide: Decide; onOpenActivity: () => void; onOpenMenu: (entryId: string) => void };
 
-export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, onOpenActivity }: Props) {
+export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, onOpenActivity, onOpenMenu }: Props) {
+  const openMenu = () => onOpenMenu(entry.id);
   switch (entry.kind) {
     case 'user':
-      return <UserBubble text={entry.text} />;
+      return <UserBubble text={entry.text} onLongPress={openMenu} />;
     case 'assistant':
-      return <Markdown text={entry.text} />;
+      return <Markdown text={entry.text} onLongPress={openMenu} />;
     case 'call':
       return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={isDeciding} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
     case 'note':

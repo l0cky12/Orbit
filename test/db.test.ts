@@ -10,7 +10,7 @@ import { closeLater, makeHome, onFileFinished, root } from './helpers.js';
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 2;
+const CURRENT = 3;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 

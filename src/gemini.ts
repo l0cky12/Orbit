@@ -59,6 +59,7 @@ function toWire(messages: Message[]): unknown[] {
   const names = new Map(messages.flatMap(({ content }) => content.flatMap((block) => (block.type === 'tool_use' ? [[block.id, block.name] as const] : []))));
   const userPart = (block: UserBlock) => {
     if (block.type === 'text') return { text: block.text };
+    if (block.type === 'image' && block.mediaType === 'image/gif') return { text: 'There is a GIF image here, which this model cannot read.' };
     if (block.type === 'image') return { inlineData: { mimeType: block.mediaType, data: block.data } };
     return { functionResponse: { id: block.tool_use_id, name: names.get(block.tool_use_id), response: { [block.is_error ? 'error' : 'output']: block.content } } };
   };
