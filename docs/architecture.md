@@ -145,7 +145,7 @@ The checks use these options in the page address.
 | `bot=quill` | Opens a Bot |
 | `layout=wide` | Uses the wider right pane and messages of some captures |
 | `freeze` | Stops all motion, and neither reads nor writes saved data |
-| `agentd` | Connects the Connectors page to an `agentd` behind the same address |
+| `agentd` | Connects the Connectors and BYO Cloud pages to an `agentd` behind the same address |
 | `slow=1500` | Delays the first load and each conversation by 1500 ms, which shows the loading states |
 
 The page also has a global object, `Orbit`, that the checks use to set up a scene.
@@ -388,7 +388,23 @@ The page in `app/src/components/connectors/` uses the `ConnectorsClient` interfa
 `client.ts` has the one for the desktop app. It calls the commands in `src-tauri/src/connectors.rs`, which pass each request to `agentd` and add its token. The page never sees that token, and the shell opens a sign-in page in the browser itself.
 `sample.ts` simulates connectors in a browser. It connects to nothing and keeps no key.
 `agentd.ts` calls the HTTP API, and the page uses it when the address has the `agentd` option.
-It sends no token, so a server on the same address has to add the token and pass the request on. `scripts/verify/connectors-flow.mjs` has one.
+It sends no token, so a server on the same address has to add the token and pass the request on. `servePage` in `scripts/verify/harness.mjs` does that.
+
+## Boxes in your own cloud
+
+`agentd` creates and controls the boxes through the web API of each cloud. [Reference](reference.md#boxes-in-your-own-cloud) explains what each cloud does and lists the routes.
+
+| File | Contents |
+| --- | --- |
+| `src/boxes/byo-types.ts` | The `ByoBoxProvider` interface, and the table with the regions, sizes, and prices of each cloud |
+| `src/boxes/byo-boxes.ts` | The tokens in the keychain, and one provider for each cloud |
+| `src/boxes/fly-provider.ts`, `src/boxes/hetzner-provider.ts` | One cloud each |
+| `src/boxes/byo-api.ts` | One request to a cloud, with secrets removed from its errors |
+| `src/boxes/byo-image.ts` | The check that everyone can download the image |
+
+A cloud is the only record of its boxes. `agentd` finds them by the app name on Fly.io and by a label on Hetzner, so it touches nothing else in the account.
+The page in `app/src/components/byo-boxes/` has the same three kinds of client as the Connectors page. `src-tauri/src/byo_boxes.rs` has the commands for the desktop app.
+The tests and `npm run verify:live -- byo-boxes` use the stand-ins in `test/fake-clouds.ts`. They never reach a real cloud.
 
 ## Planned application
 

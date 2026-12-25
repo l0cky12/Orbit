@@ -30,6 +30,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
+| `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 
 The `kind` of the provider decides which other keys it takes:
@@ -182,6 +183,27 @@ The model sees the slug, the name, and the description of each skill at the star
 This catalog has up to 8,000 bytes, with up to 300 bytes for each description. After that, the model calls `skill_list` to see the others.
 A session that has already started gets a new catalog only after its next summary.
 
+## Boxes in your own cloud
+
+A box is a Debian 13 computer with `agentd` and a desktop, which runs in your own account at a cloud. The cloud bills you directly.
+
+| | Fly.io (`fly`) | Hetzner Cloud (`hetzner`) |
+|---|---|---|
+| You need | An organization token | A project token with read and write access, and a Tailscale auth key for each box |
+| Runs on | One Machine with a 10 GB volume | One Debian 13 server with Docker |
+| Reached at | `https://<app>.fly.dev` | Port 7720 in your tailnet. The firewall of the server accepts nothing from the internet. |
+| When nobody is connected | It sleeps, even if a Bot is still working. Opening it wakes it. | It keeps running. |
+| Cost when stopped | The disk, about $1.80 a month | The same as when it runs |
+
+The daemon keeps the cloud tokens, and a key for each box, in the Secret Service of the computer. Without one, it keeps them in its own encrypted file, and the key of that file is on the same disk. It never writes them in plain text, and never shows a cloud token again.
+Only the computer that created a box has its key, so only that computer can connect to it. A computer with the same cloud token can still list, start, stop, and destroy it.
+The daemon does not keep the Tailscale key. Hetzner keeps it in the user data of the server, so use a key that works once.
+
+The daemon checks that everyone can download `byoBoxImage` before it creates anything. If Fly.io cannot create the whole box, the daemon deletes the parts it made. If that fails too, the box stays in the list as `unhealthy`, and you must destroy it to end its cost.
+On Hetzner, all boxes share a firewall named `orbit-box`. It is free, and the daemon never deletes it.
+A box has a `state` of `starting`, `running`, `stopping`, `stopped`, or `unhealthy`. On Hetzner, `running` means that the server is on. The box in it needs a few more minutes the first time, and never answers if the Tailscale key was used or expired.
+An `unhealthy` box did not start, or is not complete. Its `region` and `size` are `null` if the cloud does not know them.
+
 ## Commands
 
 | Command | Result |
@@ -276,6 +298,14 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |
 | `POST /v1/connectors/:name/login/cancel` | | `{connector}` |
+| `GET /v1/byo-boxes` | | `{clouds}`, each with its regions, sizes, prices, and a `status` of `no_token`, `ready` with its `boxes`, `error` with a `message` when the cloud does not list the boxes, or `keychain_error` with a `message` |
+| `PUT /v1/byo-boxes/:cloud/token` | `{value}` | `{cloud}`. The daemon saves the token only if the cloud accepts it. |
+| `DELETE /v1/byo-boxes/:cloud/token` | | `{cloud}`. The boxes keep running, and keep costing money. |
+| `POST /v1/byo-boxes/:cloud/boxes` | `{name, region, size, tailscaleKey?}` | 201 and `{box}`. Hetzner needs the `tailscaleKey`. |
+| `POST /v1/byo-boxes/:cloud/boxes/:box/start` | | `{box}` |
+| `POST /v1/byo-boxes/:cloud/boxes/:box/stop` | | `{box}` |
+| `POST /v1/byo-boxes/:cloud/boxes/:box/connect` | | `{connection}`, with a `desktopUrl` that works for 10 minutes, and the `address` and `token` for the iPhone app in `phone` |
+| `DELETE /v1/byo-boxes/:cloud/boxes/:box` | | `{removed}`. Deletes the files in the box too. |
 | `GET /oauth/callback` | | A page that says whether the sign-in worked |
 
 An installation has a `state` of `pending`, `completed`, `failed`, `cancelled`, or `timed_out`, an `error`, and the last 8 KB of `output`. `POST /v1/providers/:provider/install` runs the command that `GET /v1/providers` shows in `install.command`. That command is `npm install --global --prefix ~/.local` with one package, and it never uses `sudo`.
