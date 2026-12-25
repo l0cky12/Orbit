@@ -6,6 +6,7 @@ import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/tran
 import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Config } from '../config.js';
+import { SLACK_SERVER } from '../connectors/slack/tools.js';
 import { isGoogleServer } from '../google/services.js';
 import { errorMessage, type Logger } from '../logger.js';
 import { checkBeforeSend, serverEnv, type ListedTool, type McpServers } from '../mcp.js';
@@ -164,6 +165,7 @@ export class Connectors {
     const { name, server, preset } = 'preset' in input ? this.#fromPreset(input) : { ...input, preset: undefined };
     if (this.#isReserved(name)) throw new ConnectorProblem('conflict', `mcpServers in the config file already has a server named ${name}`);
     if (isGoogleServer(name)) throw new ConnectorProblem('conflict', `Orbit uses the name ${name} for a Google service`);
+    if (name === SLACK_SERVER) throw new ConnectorProblem('conflict', `Orbit uses the name ${name} for Slack`);
     this.#refuseOpenCall(name);
     const connector = { ...(preset !== undefined && { preset }), enabled: true, safeTools: [], server };
     this.#hide(name, secretsOf(connector));

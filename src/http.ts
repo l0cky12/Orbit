@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { Readable } from 'node:stream';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
+import type { SlackApps } from './connectors/slack/apps.js';
 import { approvalHistory, everyEvent, toCsv } from './approvals-audit.js';
 import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
 import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
@@ -93,6 +94,7 @@ export type ApiDeps = {
   attachments: Attachments;
   connectors: Connectors;
   google: GoogleApps;
+  slack: SlackApps;
   tools: ToolRegistry;
   policy: ToolPolicy;
   linkPreviews: LinkPreviews;
@@ -109,7 +111,7 @@ export const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const filePath = (request: Request) => FilePath.parse(Object.fromEntries(request.url.searchParams)).path;
 export const param = (request: Request, name: string) => request.params[name] ?? '';
 
-async function readBody(incoming: IncomingMessage, maxBytes: number): Promise<unknown> {
+async function readBytes(incoming: IncomingMessage, maxBytes: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of incoming as AsyncIterable<Buffer>) {
@@ -117,9 +119,14 @@ async function readBody(incoming: IncomingMessage, maxBytes: number): Promise<un
     if (size <= maxBytes) chunks.push(chunk);
   }
   if (size > maxBytes) throw new HttpError(413, 'the request body is too large');
-  if (size === 0) return {};
+  return Buffer.concat(chunks);
+}
+
+async function readBody(incoming: IncomingMessage, maxBytes: number): Promise<unknown> {
+  const bytes = await readBytes(incoming, maxBytes);
+  if (bytes.length === 0) return {};
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return JSON.parse(bytes.toString('utf8'));
   } catch {
     throw new HttpError(400, 'the request body is not valid JSON');
   }
@@ -552,6 +559,18 @@ function identityProof(incoming: IncomingMessage, token: string): string | null 
   return createHmac('sha256', token).update(`${nonce}:${incoming.socket.localPort}`).digest('hex');
 }
 
+/** Slack calls this through a public address, so it has no token and any Host. The signature of the request takes their place. */
+async function slackHook({ slack }: ApiDeps, incoming: IncomingMessage, response: ServerResponse, path: string): Promise<Extract<Reply, { status: number }> | null> {
+  const team = incoming.method === 'POST' ? matchPath('/slack/events/:team', path)?.team : undefined;
+  if (team === undefined) return null;
+  if (!(Number(incoming.headers['content-length']) <= MAX_BODY_BYTES)) {
+    response.setHeader('connection', 'close');
+    throw new HttpError(413, 'the request body is too large');
+  }
+  const header = (name: string) => String(incoming.headers[name] ?? '');
+  return slack.receiveHook(team, { signature: header('x-slack-signature'), timestamp: header('x-slack-request-timestamp'), body: await readBytes(incoming, MAX_BODY_BYTES) });
+}
+
 const SKILL_STATUS: Record<SkillError['kind'], number> = { invalid: 400, missing: 404, exists: 409 };
 
 const BYO_STATUS: Record<ByoProblem, number> = {
@@ -612,6 +631,8 @@ export function createApi(deps: ApiDeps): Server {
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishLogin(url.searchParams).then(() => null), response);
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response);
+    const hooked = await slackHook(deps, incoming, response, url.pathname);
+    if (hooked) return send(response, hooked);
     if (!isLocal(incoming) || !hasToken(incoming, deps.token)) throw new HttpError(401, 'send the token from the daemon home as a Bearer token');
     const streamed = url.pathname === '/v1/stream' ? {} : matchPath('/v1/sessions/:id/stream', url.pathname);
     if (streamed && incoming.method === 'GET') {

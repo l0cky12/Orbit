@@ -12,7 +12,7 @@ type RoutineChange = { [K in keyof RoutineDraft]?: RoutineDraft[K] | undefined }
 export type Routine = RoutineDraft & { id: string; paused: boolean; nextRunAt: string | null; createdAt: string; updatedAt: string };
 
 export type RunOutcome = 'running' | 'waiting_approval' | 'completed' | 'stopped' | 'failed';
-type RunStart = { id: string; routineId: string; trigger: 'schedule' | 'manual'; scheduledFor: string | null; startedAt: string; sessionId: string };
+type RunStart = { id: string; routineId: string; trigger: 'schedule' | 'manual' | 'event'; scheduledFor: string | null; startedAt: string; sessionId: string };
 /** `reply` is the first line of the run's last reply, or empty before it replies. */
 export type RoutineRun = RunStart & { outcome: RunOutcome; reason: string; reply: string };
 
@@ -110,11 +110,12 @@ export class Routines {
     return rows.map((row) => this.#toRun(row));
   }
 
-  runNow(id: string, now = new Date()): RoutineRun | 'active' | null {
+  /** `event` is what started the run, when that was not the user. The model reads it after the instructions of the routine. */
+  runNow(id: string, now = new Date(), event?: string): RoutineRun | 'active' | null {
     const routine = this.#stored(id);
     if (!routine) return null;
     if (this.#isBusy(id)) return 'active';
-    const run = this.#db.transaction(() => this.#start(routine, { trigger: 'manual', scheduledFor: null }, now)).immediate();
+    const run = this.#db.transaction(() => this.#start(event === undefined ? routine : { ...routine, prompt: `${routine.prompt}\n\n${event}` }, { trigger: event === undefined ? 'manual' : 'event', scheduledFor: null }, now)).immediate();
     return { ...run, outcome: 'running', reason: '', reply: '' };
   }
 
