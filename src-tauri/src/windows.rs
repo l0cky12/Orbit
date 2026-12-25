@@ -62,11 +62,7 @@ pub fn builder<'a, R: Runtime>(
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()))
         .on_navigation(|url| route(Request::Navigation, url) == Route::Page)
         .on_new_window(|url, _| {
-            if route(Request::NewWindow, &url) == Route::Browser {
-                open_in_browser(&url);
-            } else {
-                eprintln!("orbit: did not open a link that is not a plain web address");
-            }
+            open_web_page(&url);
             NewWindowResponse::Deny
         })
 }
@@ -99,6 +95,14 @@ pub fn show_minimized<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     window.minimize()?;
     window.show()?;
     window.minimize()
+}
+
+pub fn open_web_page(url: &Url) {
+    if route(Request::NewWindow, url) == Route::Browser {
+        open_in_browser(url);
+    } else {
+        eprintln!("orbit: did not open a link that is not a plain web address");
+    }
 }
 
 fn open_in_browser(url: &Url) {

@@ -1,4 +1,5 @@
 const COMMANDS: &[&str] = &[
+    "act_on_cloud",
     "add_connector",
     "add_memory",
     "ask_about_screen",
@@ -11,6 +12,7 @@ const COMMANDS: &[&str] = &[
     "captured_region",
     "check_connector",
     "check_for_update",
+    "cloud_view",
     "collect_diagnostics",
     "connector_cli_login",
     "connector_overview",

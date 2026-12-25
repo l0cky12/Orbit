@@ -10,6 +10,7 @@ import { approvalHistory, everyEvent, toCsv } from './approvals-audit.js';
 import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
 import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
+import { CloudAction, CloudProblem, type OrbitCloud } from './cloud/cloud.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
@@ -75,6 +76,7 @@ class HttpError extends Error {
 }
 
 export type ApiDeps = {
+  cloud: OrbitCloud;
   engine: Engine;
   providers: Providers;
   log: EventLog;
@@ -142,7 +144,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, tools, policy, linkPreviews }: ApiDeps): Route[] {
+function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, tools, policy, linkPreviews }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -191,6 +193,8 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
   };
   return [
     ['GET', '/v1/health', () => ok({ status: 'ok' })],
+    ['GET', '/v1/cloud', async () => ok(await cloud.view())],
+    ['POST', '/v1/cloud', async (request) => ok(await cloud.act(await request.body(CloudAction)))],
     ['GET', '/v1/sessions', () => ok({ sessions: log.recentSessionIds(50).map((id) => engine.view(id)) })],
     [
       'POST',
@@ -492,6 +496,7 @@ const LIBRARY_STATUS: Record<LibraryError['kind'], number> = { refused: 400, mis
 
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
+  if (error instanceof CloudProblem) return new HttpError(error.kind === 'refused' ? 400 : 502, error.message);
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
   if (error instanceof InvalidSchedule || error instanceof MemoryRefused) return new HttpError(400, error.message);

@@ -1,6 +1,7 @@
 pub mod agentd;
 pub mod attachments;
 mod autostart;
+pub mod cloud;
 mod commands;
 pub mod connectors;
 mod desktop;

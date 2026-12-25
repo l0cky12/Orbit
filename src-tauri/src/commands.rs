@@ -13,6 +13,7 @@ use tauri::{
 use crate::{
     Followed, Shell,
     agentd::{self, ApiError, Decision, Link, Message},
+    cloud::CloudView,
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
@@ -32,13 +33,14 @@ use crate::{
     skills::{Skill, SkillList, SkillText},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{self, Engine},
-    windows::QUICK_CHAT,
+    windows::{QUICK_CHAT, open_web_page},
 };
 
 type Answer<T = ()> = Result<T, ApiError>;
 
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        act_on_cloud,
         add_connector,
         add_memory,
         ask_about_screen,
@@ -51,6 +53,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         captured_region,
         check_connector,
         check_for_update,
+        cloud_view,
         collect_diagnostics,
         connector_cli_login,
         connector_overview,
@@ -322,6 +325,20 @@ async fn save_skill(shell: State<'_, Shell>, slug: String, text: SkillText) -> A
 #[tauri::command]
 async fn delete_skill(shell: State<'_, Shell>, slug: String) -> Answer {
     shell.client.delete_skill(&slug).await
+}
+
+#[tauri::command]
+async fn cloud_view(shell: State<'_, Shell>) -> Answer<CloudView> {
+    shell.client.cloud().await
+}
+
+#[tauri::command]
+async fn act_on_cloud(shell: State<'_, Shell>, action: Value) -> Answer<CloudView> {
+    let answer = shell.client.act_on_cloud(action).await?;
+    if let Some(page) = answer.open {
+        open_web_page(&page);
+    }
+    Ok(answer.view)
 }
 
 #[tauri::command]

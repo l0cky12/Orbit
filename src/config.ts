@@ -77,6 +77,7 @@ const ConfigFile = z.strictObject({
   commandTimeoutMs: z.number().int().positive().default(60_000),
   outputLimitBytes: z.number().int().positive().default(32_768),
   mcpServers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), McpServerConfig).default({}),
+  cloudUrl: ApiBase.optional(),
 });
 
 export type Config = Omit<z.infer<typeof ConfigFile>, 'workspace'> & { home: string; workspace: string };
