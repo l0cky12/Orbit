@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { load } from "./vite.mjs";
 
 const { createFirstRun } = await load("/src/components/onboarding/first-run.ts");
-const { firstModelOf, lacksProvider, readinessOf } = await load("/src/components/onboarding/readiness.ts");
+const { firstModelOf, lacksProvider, readinessOf, startingModel } = await load("/src/components/onboarding/readiness.ts");
 const { sampleOverview } = await load("/src/core/providers/sample.ts");
 
 const memory = () => {
@@ -91,6 +91,24 @@ test("a server that needs no key counts only when agentd is set to use it", () =
   assert.equal(lacksProvider({ ...stock, configured: { provider: "ollama", model: "llama", effort: null } }), false);
 });
 
-test("a CLI that does not say whether it is signed in raises no notice", () => {
-  assert.equal(lacksProvider(overviewOf({ cli: [{ ...claude, signedIn: null }], api: undefined })), false);
+test("a CLI that does not say whether it is signed in counts only when chat uses it", () => {
+  const silent = { cli: [{ ...claude, signedIn: null }], api: undefined };
+  const configured = overviewOf({ ...silent, configured: { provider: "claude-cli", model: "opus", effort: null } });
+  assert.equal(lacksProvider(configured), false);
+  assert.equal(lacksProvider(overviewOf(silent)), true);
+  assert.equal(lacksProvider(overviewOf(silent), { provider: "claude-cli", model: "opus" }), false);
+});
+
+test("a new Orbit starts with the configured model when it can answer, or else with a signed-in CLI", () => {
+  const signedIn = { ...claude, signedIn: true };
+  const startsWith = (overview) => startingModel(overview)?.provider;
+  assert.equal(startsWith({ ...withApi({}), cli: [signedIn] }), "openai");
+  assert.equal(startsWith({ ...withApi({ problem: "openai has no API key" }), cli: [signedIn] }), "claude-cli");
+  assert.equal(startsWith({ ...withApi({ problem: "openai has no API key" }), cli: [{ ...claude, signedIn: false }] }), undefined);
+});
+
+test("a new Orbit does not pass over a configured CLI that is silent about its sign-in", () => {
+  const cli = [{ ...claude, signedIn: null }, { ...codex, path: "/usr/bin/codex", signedIn: true, models: claude.models }];
+  const overview = overviewOf({ cli, api: undefined, configured: { provider: "claude-cli", model: "opus", effort: null } });
+  assert.equal(startingModel(overview), undefined);
 });

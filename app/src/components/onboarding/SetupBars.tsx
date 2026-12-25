@@ -3,14 +3,15 @@ import { QUESTIONS } from "../../core/interview";
 import { useIsReachable } from "../../native/desktop";
 import { focusComposer } from "../../ui/actions";
 import { interview, useQuestion } from "../../ui/interview";
-import { providers, useProviders } from "../../ui/models";
+import { providers, useChoice, useProviders } from "../../ui/models";
 import { openSettings } from "../dialogs/settings";
 import { lacksProvider } from "./readiness";
 
-function useNoProvider(): boolean {
+export function useNoProvider(): boolean {
   const { overview } = useProviders();
+  const choice = useChoice();
   const reachable = useIsReachable();
-  const none = overview !== null && lacksProvider(overview);
+  const none = overview !== null && lacksProvider(overview, choice);
 
   useEffect(() => {
     if (reachable) void providers.load();
@@ -40,6 +41,13 @@ function InterviewBar({ question }: { question: number }) {
   );
 }
 
+export const NoProvider = ({ action, onOpen }: { action: string; onOpen: () => void }) => (
+  <div className="setup-bar" id="no-provider" role="status">
+    <span>No provider set up</span>
+    <button className="link-button" data-action="open-providers" onClick={onOpen}>{action}</button>
+  </div>
+);
+
 interface Setup {
   noProvider: boolean;
   question: number | null;
@@ -50,12 +58,7 @@ export const useSetup = (botId: string): Setup => ({ noProvider: useNoProvider()
 export function SetupBars({ noProvider, question }: Setup) {
   return (
     <>
-      {noProvider && (
-        <div className="setup-bar" id="no-provider" role="status">
-          <span>No provider set up</span>
-          <button className="link-button" data-action="open-providers" onClick={() => openSettings("providers")}>Open Provider settings</button>
-        </div>
-      )}
+      {noProvider && <NoProvider action="Open Provider settings" onOpen={() => openSettings("providers")} />}
       {question !== null && <InterviewBar question={question} />}
     </>
   );

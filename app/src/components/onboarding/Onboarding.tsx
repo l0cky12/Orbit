@@ -1,16 +1,16 @@
-import { useEffect, useRef } from "react";
-import { currentOf } from "../../core/providers/catalog";
+import { useEffect } from "react";
+import { CHIEF_OF_STAFF } from "../../core/fresh";
 import { isDemo, isNative } from "../../native/bridge";
 import { useIsReachable } from "../../native/desktop";
 import { focusComposer } from "../../ui/actions";
 import { closeDialog, openDialog, overlays } from "../../ui/overlay-state";
-import { interview } from "../../ui/interview";
-import { chooseModel, useChoice, useProviders } from "../../ui/models";
+import { interview, useQuestion } from "../../ui/interview";
+import { chooseModel, useProviders } from "../../ui/models";
 import { params, showsSample } from "../../ui/params";
-import { hadSavedData, hasChief, uiStorage } from "../../ui/session";
+import { hadSavedData, hasChief, uiStorage, useItems, useView } from "../../ui/session";
 import { createFirstRun } from "./first-run";
 import "./onboarding.css";
-import { firstModelOf, readinessOf } from "./readiness";
+import { startingModel } from "./readiness";
 import { Wizard } from "./Wizard";
 
 const CLASS = "dialog-onboarding";
@@ -39,25 +39,31 @@ export function openOnboarding() {
   });
 }
 
-/** A new Orbit uses a signed-in CLI by itself. That happens once, so a model that the user picks later stays. */
+/** A new Orbit chooses its first model by itself, once. Later choices belong to the user. Start over clears the preferences, so it chooses again. */
 function useFirstModel() {
   const { overview } = useProviders();
-  const choice = useChoice();
-  const isDone = useRef(false);
+  const isSettled = useView(({ prefs }) => prefs.modelSettled ?? prefs.model !== undefined);
   useEffect(() => {
-    if (choice) isDone.current = true;
-    if (!isNative || isDone.current || !overview || !hasChief()) return;
-    const current = currentOf(choice, overview);
-    if (current && readinessOf(current.provider, overview).state === "ready") return;
-    const model = overview.cli.flatMap((cli) => firstModelOf(cli, overview) ?? [])[0];
+    if (!isNative || isSettled || !overview || !hasChief()) return;
+    const model = startingModel(overview);
     if (model) chooseModel(model, null);
-  }, [overview, choice]);
+  }, [overview, isSettled]);
+}
+
+/** Quick Chat can write to the Chief of Staff during the interview. From then on, typed text is meant for that conversation. */
+function useInterviewEnd() {
+  const hasMessages = useItems(CHIEF_OF_STAFF.id).length > 0;
+  const isAsking = useQuestion(CHIEF_OF_STAFF.id) !== null;
+  useEffect(() => {
+    if (hasMessages) interview.end();
+  }, [hasMessages, isAsking]);
 }
 
 /** Only the desktop app opens the wizard by itself, because the browser preview has nothing to set up. */
 export function Onboarding() {
   const reachable = useIsReachable();
   useFirstModel();
+  useInterviewEnd();
   useEffect(() => {
     const isFirstRun = isNative && firstRun.begin();
     const isNew = isNative ? isFirstRun : !hadSavedData;

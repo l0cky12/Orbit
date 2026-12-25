@@ -19,7 +19,7 @@ export const useChoice = () => useView((v) => v.prefs.model);
 export function chooseModel(model: Model, wanted: Effort | null) {
   const { model: _before, ...prefs } = view.get().prefs;
   const choice = choose(model, wanted);
-  view.set({ prefs: { ...prefs, ...(choice && { model: choice }) } });
+  view.set({ prefs: { ...prefs, modelSettled: true, ...(choice && { model: choice }) } });
 }
 
 export function toggleFavorite(key: string) {

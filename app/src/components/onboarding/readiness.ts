@@ -1,5 +1,5 @@
-import { modelsOf, type Model } from "../../core/providers/catalog";
-import type { CliStatus, Overview } from "../../core/providers/types";
+import { currentOf, modelsOf, type Model } from "../../core/providers/catalog";
+import type { CliStatus, ModelChoice, Overview } from "../../core/providers/types";
 
 export type Readiness =
   | { readonly state: "ready" }
@@ -24,13 +24,29 @@ export function readinessOf(provider: string, { api, cli }: Overview): Readiness
   return READY;
 }
 
-/** Chat can use any CLI, but only the API provider that agentd is set to use, so a key for another one does not help. */
-export const lacksProvider = (overview: Overview): boolean =>
-  overview.cli.every((cli) => cliReadiness(cli).state === "missing") && readinessOf(overview.configured.provider, overview).state !== "ready";
+const isSilentCli = (provider: string | undefined, { cli }: Overview) =>
+  cli.some((each) => each.provider === provider && cliReadiness(each).state === "unknown");
+
+/**
+ * Chat can use any CLI, but only the API provider that agentd is set to use, so a key for another one does not help.
+ * A CLI that does not say whether it is signed in gets the benefit of the doubt only when the next message goes to it.
+ */
+export const lacksProvider = (overview: Overview, choice?: ModelChoice): boolean =>
+  overview.cli.every((cli) => cliReadiness(cli).state !== "ready")
+  && readinessOf(overview.configured.provider, overview).state !== "ready"
+  && !isSilentCli(currentOf(choice, overview)?.provider, overview);
 
 /** The model that a signed-in CLI starts with. The configured one wins, because somebody chose it. */
 export function firstModelOf(cli: CliStatus, overview: Overview): Model | undefined {
   if (cliReadiness(cli).state !== "ready") return undefined;
   const models = modelsOf(overview).filter(({ provider }) => provider === cli.provider);
   return models.find(({ isConfigured }) => isConfigured) ?? models[0];
+}
+
+/** What a new Orbit starts with: the configured model when it can answer, or else a signed-in CLI. Nothing yet while the configured CLI is silent. */
+export function startingModel(overview: Overview): Model | undefined {
+  const { provider } = overview.configured;
+  if (readinessOf(provider, overview).state === "ready") return modelsOf(overview).find(({ isConfigured }) => isConfigured);
+  if (isSilentCli(provider, overview)) return undefined;
+  return overview.cli.flatMap((cli) => firstModelOf(cli, overview) ?? [])[0];
 }
