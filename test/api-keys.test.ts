@@ -7,6 +7,7 @@ import { loadConfig } from '../src/config.js';
 import type { SessionView } from '../src/engine.js';
 import type { Selection } from '../src/selection.js';
 import { call, makeHome, Session, spawnDaemon, type DaemonProcess, type Home } from './helpers.js';
+import { installStubs } from './stubs.js';
 import { callPart, candidate, claude, delta, sse, startServer, type Responder } from './model-server.js';
 
 type ProviderView = Selection & { key: KeyStatus | null; problem: string | null };
@@ -36,12 +37,23 @@ const VARIABLES = [
 ];
 
 type Server = Awaited<ReturnType<typeof startServer>>;
+const noModels = startServer();
 const addressOf = (kind: string, { url }: Server) => (kind === 'anthropic' ? url.replace('/v1', '') : url);
 const keySent = ({ received }: Server) => {
   const { authorization, 'x-api-key': anthropic, 'x-goog-api-key': gemini } = received.at(-1)?.headers ?? {};
   return authorization?.replace('Bearer ', '') ?? anthropic ?? gemini;
 };
-const start = (home: Home, env: Record<string, string> = {}) => spawnDaemon(home, { env: { ...NO_KEYS, ...env } });
+
+/** Keeps each daemon off the internet and away from the programs of this computer. */
+async function start(home: Home, env: Record<string, string> = {}): Promise<DaemonProcess> {
+  const path = join(home.path, 'config.json');
+  const { provider, providers = [], ...config } = JSON.parse(readFileSync(path, 'utf8')) as { provider: { kind: string }; providers?: { kind: string }[] };
+  const known = [provider, ...providers].map(({ kind }) => kind);
+  const server = await noModels;
+  const others = PROVIDERS.flatMap(({ kind }) => (known.includes(kind) || kind === 'openai-compatible' ? [] : [{ kind, baseURL: addressOf(kind, server) }]));
+  writeFileSync(path, JSON.stringify({ ...config, provider, providers: [...providers, ...others] }));
+  return spawnDaemon(home, { env: { ...NO_KEYS, PATH: installStubs(home).path, ...env } });
+}
 const save = (api: ApiClient, kind: string, value: unknown) => api.call<ProviderView>('PUT', `/v1/providers/${kind}/key`, { value });
 const remove = (api: ApiClient, kind: string) => api.call<ProviderView>('DELETE', `/v1/providers/${kind}/key`);
 const list = async (api: ApiClient) => (await api.call<{ api: ProviderView[] }>('GET', '/v1/providers')).api;
@@ -215,14 +227,15 @@ describe.concurrent('provider for each turn', () => {
     const noKey = (kind: string, name: string) => `${kind} has no API key: set ${name} in the daemon environment or in secrets.json`;
     const badKey = 'the API key of gemini in GEMINI_API_KEY must have only characters that an HTTP header can carry';
     const noServer = 'openai-compatible has no server: set baseURL for it in config.json and restart the daemon';
+    const noList = { models: [], modelsProblem: null };
     expect(await list(daemon.api)).toEqual([
-      { provider: 'anthropic', model: 'claude-opus-5-6', effort: 'medium', key: missing('ANTHROPIC_API_KEY'), problem: null },
-      { provider: 'openai', key: missing('OPENAI_API_KEY'), problem: noKey('openai', 'OPENAI_API_KEY') },
-      { provider: 'xai', key: inFile('XAI_API_KEY'), problem: null },
-      { provider: 'openrouter', key: missing('OPENROUTER_API_KEY'), problem: noKey('openrouter', 'OPENROUTER_API_KEY') },
-      { provider: 'ollama', key: null, problem: null },
-      { provider: 'openai-compatible', key: null, problem: noServer },
-      { provider: 'gemini', key: inFile('GEMINI_API_KEY'), problem: badKey },
+      { provider: 'anthropic', model: 'claude-opus-5-6', effort: 'medium', key: missing('ANTHROPIC_API_KEY'), problem: null, ...noList },
+      { provider: 'openai', key: missing('OPENAI_API_KEY'), problem: noKey('openai', 'OPENAI_API_KEY'), ...noList },
+      { provider: 'xai', key: inFile('XAI_API_KEY'), problem: null, ...noList },
+      { provider: 'openrouter', key: missing('OPENROUTER_API_KEY'), problem: noKey('openrouter', 'OPENROUTER_API_KEY'), ...noList },
+      { provider: 'ollama', key: null, problem: null, ...noList },
+      { provider: 'openai-compatible', key: null, problem: noServer, ...noList },
+      { provider: 'gemini', key: inFile('GEMINI_API_KEY'), problem: badKey, ...noList },
     ]);
     const session = await Session.create(daemon.api);
     const failures = { openai: noKey('openai', 'OPENAI_API_KEY'), gemini: badKey, 'openai-compatible': noServer };

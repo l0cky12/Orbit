@@ -6,8 +6,9 @@ import { isSimulated } from "./client";
 import { openConnector } from "./ConnectorDialog";
 import { EnableSwitch } from "./EnableSwitch";
 import { openCustom, openPreset } from "./ConnectorForm";
+import { HealthBadge, ReconnectButton } from "./Health";
 import { useOverview, usePolling, useTrouble } from "./state";
-import { iconOf, summaryOf, titleOf } from "./words";
+import { iconOf, noteOf, titleOf } from "./words";
 
 const Tile = ({ preset }: { preset: string | null }) => (
   <i className="app-tile">
@@ -16,9 +17,11 @@ const Tile = ({ preset }: { preset: string | null }) => (
 );
 
 function ConnectorRow({ connector, presets }: { connector: Connector; presets: readonly Preset[] }) {
-  const { name, preset } = connector;
+  const { name, preset, status } = connector;
   return (
-    <Row label={titleOf(connector, presets)} note={summaryOf(connector)} lead={<Tile preset={preset} />}>
+    <Row label={titleOf(connector, presets)} note={noteOf(connector)} lead={<Tile preset={preset} />}>
+      <HealthBadge connector={connector} />
+      {status === "error" && <ReconnectButton name={name} />}
       <button className="pill is-quiet" data-connector={name} aria-label={`Manage ${name}`} onClick={() => openConnector(name)}>
         Manage
       </button>

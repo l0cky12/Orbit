@@ -5,6 +5,7 @@ import { ask, Field, textIn } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import { Switch } from "../Switch";
 import { EnableSwitch } from "./EnableSwitch";
+import { HealthSection, reconnect } from "./Health";
 import { Secret } from "./Secret";
 import { change, changeOrTell, titleFor, useConnector, useTrouble } from "./state";
 import { oauthOf, statusOf, usesToken } from "./words";
@@ -73,13 +74,6 @@ function SignIn({ connector: { name, login, server } }: { connector: Connector }
     </div>
   );
 }
-
-const reconnect = (name: string) =>
-  changeOrTell(async (client) => {
-    const connector = await client.reconnect(name);
-    toast(`Checking ${titleFor(name)} again`);
-    return connector;
-  });
 
 const replaceToken = (name: string, form: HTMLFormElement) =>
   changeOrTell(async (client) => {
@@ -150,6 +144,7 @@ function ConnectorPage({ name }: { name: string }) {
       </Section>
       {enabled && oauthOf(server) && <SignIn connector={connector} />}
       {usesToken(server) && <ReplaceToken name={name} />}
+      {enabled && <HealthSection connector={connector} />}
       {tools.length > 0 && <Tools connector={connector} />}
       <button className="pill is-danger connector-remove" data-action="disconnect" onClick={() => confirmDisconnect(name)}>
         Disconnect

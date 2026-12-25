@@ -9,8 +9,9 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { createRelay } from '../../relay/orbit-relay.mjs';
 import { DaemonClient } from '../../src/api/client';
 import { draftOf, findSkills, readInstructions, saveDraft } from '../../src/lib/skills';
-import { randomBytes } from '../helpers';
+import { memoryVault, randomBytes } from '../helpers';
 import { createChat, type Chat } from '../../src/state/chat';
+import { createUnsent } from '../../src/state/connection';
 import { callsOf } from '../../src/state/transcript';
 import { draftOf as memoryDraftOf, editMemory } from '../../src/memory/edit';
 
@@ -48,7 +49,7 @@ afterAll(async () => {
 });
 
 test('a chat runs an approved call, and the reply arrives through the stream', async () => {
-  const chat = createChat({ client, sessionId: null });
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
   chat.resume();
   await chat.send(call('write_file', { path: 'hello.txt', content: 'hi from the phone' }));
   await vi.waitFor(() => expect(callsOf(chat.store.get().transcript)[0]?.state).toBe('needs_approval'), wait);
@@ -61,7 +62,7 @@ test('a chat runs an approved call, and the reply arrives through the stream', a
 });
 
 test('stop ends a turn that waits for you', async () => {
-  const chat = createChat({ client, sessionId: null });
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
   chat.resume();
   await chat.send(call('write_file', { path: 'never.txt', content: 'x' }));
   await vi.waitFor(() => expect(callsOf(chat.store.get().transcript)[0]?.state).toBe('needs_approval'), wait);
@@ -87,7 +88,7 @@ test('routines list, pause and run', async () => {
 });
 
 test('memories list and delete, and adding one works or says that the daemon is too old', async () => {
-  const chat = createChat({ client, sessionId: null });
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
   chat.resume();
   await chat.send(call('remember', { fact: 'likes tea' }));
   await vi.waitFor(() => expect(callsOf(chat.store.get().transcript)[0]?.state).toBe('needs_approval'), wait);
