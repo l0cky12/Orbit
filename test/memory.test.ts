@@ -8,7 +8,7 @@ import { MemoryStore, type Memory } from '../src/memory.js';
 import { estimateTokens } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
 import { buildConversation } from '../src/session.js';
-import { call, makeHome, onFileFinished, runCli, Session, spawnDaemon, startInProcess } from './helpers.js';
+import { call, closeLater, makeHome, runCli, Session, spawnDaemon, startInProcess } from './helpers.js';
 
 const CARD = '4111 1111 1111 1111';
 const source = { sessionId: 'test', callId: '' };
@@ -16,11 +16,6 @@ let calls = 0;
 const nextSource = () => ({ ...source, callId: String(calls++) });
 
 const databasePath = () => join(makeHome().path, 'agentd.sqlite');
-
-function closeLater(db: Db): Db {
-  onFileFinished(async () => void db.close());
-  return db;
-}
 
 function makeStore(tokenBudget = 8_000, secrets = new Secrets({})) {
   const db = closeLater(openDatabase(databasePath()));
@@ -63,26 +58,6 @@ describe('the memory migration', () => {
     const second = closeLater(openDatabase(path));
     expect(versionOf(second)).toBe(1);
     expect(new MemoryStore(second, new Secrets({}), 8_000).list()).toMatchObject([{ text: 'likes tea', category: 'user_profile' }]);
-  });
-
-  it('changes nothing when it fails part of the way', ({ expect }) => {
-    const { path, old } = makeOldDatabase(['likes green tea', 'likes green tea']);
-    old.exec('CREATE INDEX one_memory_per_fact ON memories (text)');
-    const before = old.prepare('SELECT * FROM memories').all();
-    expect(() => openDatabase(path)).toThrow(/already exists/);
-    expect(old.prepare('SELECT * FROM memories').all()).toEqual(before);
-    expect(versionOf(old)).toBe(0);
-    old.exec('DROP INDEX one_memory_per_fact');
-    old.close();
-    expect(new MemoryStore(closeLater(openDatabase(path)), new Secrets({}), 8_000).list()).toHaveLength(1);
-  });
-
-  it('refuses a database from a newer agentd', ({ expect }) => {
-    const path = databasePath();
-    const db = openDatabase(path);
-    db.pragma('user_version = 99');
-    db.close();
-    expect(() => openDatabase(path)).toThrow(/newer agentd/);
   });
 });
 

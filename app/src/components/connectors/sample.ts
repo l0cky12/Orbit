@@ -1,4 +1,5 @@
-import type { Connector, ConnectorsClient, ConnectorTool, NewConnector, Preset, ServerInput, ServerView } from "./client";
+import type { CliLogin, CliProgram, Connector, ConnectorTool, NewConnector, Preset, ServerInput, ServerView } from "../../core/connectors/types";
+import type { ConnectorsClient } from "./client";
 import { oauthOf } from "./words";
 
 const presets: readonly Preset[] = [
@@ -7,10 +8,11 @@ const presets: readonly Preset[] = [
     setup: "Create a personal access token on GitHub. The token decides what Orbit can reach.",
     setupUrl: "https://github.com/settings/personal-access-tokens/new",
     fields: [{ name: "token", label: "Personal access token", secret: true }],
+    cli: { program: "gh", command: "gh auth login" },
   },
   {
     id: "google-workspace", label: "Google Workspace", description: "Gmail, Drive or Calendar, through the servers that Google hosts. Each app signs in on its own.",
-    setup: "Create an OAuth client for a web application in the Google Cloud console and add the redirect address below to it.",
+    setup: "In the Google Cloud console, turn on the API and the MCP service of the app. Then create an OAuth client for a web application, mark it for use by an AI-powered agent, and add the redirect address below to it.",
     setupUrl: "https://developers.google.com/workspace/guides/configure-mcp-servers",
     fields: [
       {
@@ -20,8 +22,29 @@ const presets: readonly Preset[] = [
       { name: "clientId", label: "Client ID", secret: false },
       { name: "clientSecret", label: "Client secret", secret: true },
     ],
+    cli: null,
+  },
+  {
+    id: "vercel", label: "Vercel", description: "Teams, projects, deployments and build logs. Orbit can only read them.",
+    setup: "Create an access token on Vercel. Its scope decides which teams Orbit can reach.",
+    setupUrl: "https://vercel.com/account/settings/tokens",
+    fields: [{ name: "token", label: "Access token", secret: true }],
+    cli: { program: "vercel", command: "vercel login" },
+  },
+  {
+    id: "tailscale", label: "Tailscale", description: "The devices in your tailnet. Orbit can only read them.",
+    setup: "Create an API access token on Tailscale. It stops working after at most 90 days, and then you replace it here.",
+    setupUrl: "https://login.tailscale.com/admin/settings/keys",
+    fields: [{ name: "token", label: "API access token", secret: true }],
+    cli: { program: "tailscale", command: "sudo tailscale up" },
   },
 ];
+
+const cliLogins: Readonly<Record<CliProgram, CliLogin>> = {
+  gh: { state: "ready", account: "sample-user" },
+  vercel: { state: "signed_out", error: "vercel is not signed in" },
+  tailscale: { state: "missing" },
+};
 
 const tools: readonly ConnectorTool[] = [
   { name: "search", description: "Finds items by their text.", readOnly: true, safe: false },
@@ -42,9 +65,12 @@ const viewOf = (server: ServerInput): ServerView => {
 
 const placeOf = (input: NewConnector): Pick<Connector, "name" | "preset" | "server"> => {
   if ("name" in input) return { name: input.name, preset: null, server: viewOf(input.server) };
-  const { preset, values } = input;
-  if (preset === "github") return { name: preset, preset, server: { type: "http", url: "https://github.example/mcp", auth: { type: "token", header: "Authorization", hasToken: true } } };
-  return { name: `google-${values.service}`, preset, server: { type: "http", url: "https://google.example/mcp", auth: { type: "oauth", hasClient: true, signedIn: false } } };
+  const { preset } = input;
+  if (preset === "google-workspace" && "values" in input)
+    return { name: `google-${input.values.service}`, preset, server: { type: "http", url: "https://google.example/mcp", auth: { type: "oauth", hasClient: true, signedIn: false } } };
+  const program = presets.find(({ id }) => id === preset)?.cli?.program;
+  const auth = "cli" in input && program ? ({ type: "cli", program } as const) : ({ type: "token", hasToken: true } as const);
+  return { name: preset, preset, server: { type: "service", url: `https://${preset}.example`, auth } };
 };
 
 const needsSignIn = ({ server }: Connector) => oauthOf(server)?.signedIn === false;
@@ -81,10 +107,13 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
     add: async (input) => connect({ ...placeOf(input), enabled: true, status: "connecting", error: null, toolCount: null, tools: [], login: null }),
     async update(name, change) {
       const connector = find(name);
+      if ("token" in change) return connector.enabled ? connect(connector) : connector;
       if ("safe" in change) return save({ ...connector, tools: connector.tools.map((tool) => ({ ...tool, safe: change.safe[tool.name] ?? tool.safe })) });
       if (change.enabled) return connect({ ...connector, enabled: true });
       return save({ ...connector, enabled: false, status: "disabled", toolCount: null, tools: [] });
     },
+    cliLogin: async (program) => cliLogins[program],
+    reconnect: async (name) => connect(find(name)),
     remove: async (name) => void connectors.delete(name),
     async startLogin(name) {
       const waiting = save({ ...find(name), login: { state: "pending", url: "about:blank", error: null } });

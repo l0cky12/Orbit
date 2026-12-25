@@ -1284,12 +1284,14 @@ describe.concurrent('the connector routes', () => {
 describe.concurrent('presets', () => {
   const builtIn = (id: string, values: Record<string, string>) => presets.find((preset) => preset.id === id)?.build(values);
 
-  it('offer GitHub and Google Workspace, and say which fields are secret', async ({ expect }) => {
+  it('offer the four services, and say which fields are secret', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const listed = (await overview(api)).presets;
     expect(listed.map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([
       ['github', ['token']],
       ['google-workspace', ['clientSecret']],
+      ['vercel', ['token']],
+      ['tailscale', ['token']],
     ]);
   });
 

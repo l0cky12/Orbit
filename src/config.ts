@@ -84,6 +84,7 @@ export type ProviderConfig = z.infer<typeof SelectableProvider> | Config['provid
 export const mcpFolder = (home: string) => join(home, 'mcp');
 
 export const defaultHome = () => resolve(process.env.AGENTD_HOME ?? join(homedir(), '.agentd'));
+export const workspaceDirectory = (home: string, workspace: string | undefined) => resolve(home, workspace ?? 'workspace');
 
 function readJson(path: string): unknown {
   try {
@@ -112,7 +113,7 @@ export function readConfigFile(home: string): Config {
   const kinds = [file.provider, ...file.providers].map(({ kind }) => kind);
   const repeated = kinds.find((kind, index) => kinds.indexOf(kind) !== index);
   if (repeated) throw new Error(`${path} has more than one entry for the provider ${repeated}`);
-  const config = { ...file, home: realPath(home), workspace: realPath(resolve(home, workspace ?? 'workspace')) };
+  const config = { ...file, home: realPath(home), workspace: realPath(workspaceDirectory(home, workspace)) };
   if (isInside(config.workspace, config.home)) throw new Error(`the workspace ${config.workspace} must not contain the daemon home ${config.home}`);
   if (isInside(join(config.home, 'cli'), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${join(config.home, 'cli')}, which agentd empties when it starts`);
   if (isInside(mcpFolder(config.home), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${mcpFolder(config.home)}, where MCP servers start`);
