@@ -5,6 +5,7 @@ import { firstSpeech, type SpeechProvider } from "../../core/voice/read-aloud";
 import { isNative } from "../../native/bridge";
 import { providers, useProviders } from "../../ui/models";
 import { useView } from "../../ui/session";
+import { stopReading } from "../chat/reading";
 import { PickRow, Section, setPref, type Choice } from "./setting-rows";
 
 const HERE: readonly Choice<SpeechProvider>[] = [
@@ -26,13 +27,18 @@ function noteOf(speech: SpeechProvider, overview: Overview | null): string {
   return `${key} Play sends the text of that reply to ${name}, which reads it with an AI voice at normal speed.`;
 }
 
+function pick(speech: SpeechProvider) {
+  stopReading();
+  setPref("speech", speech);
+}
+
 export function ReadAloudSettings() {
   const speech = useView((v) => v.prefs.speech ?? firstSpeech);
   const { overview } = useProviders();
   useEffect(() => void providers.load(), []);
   return (
     <Section title="Read aloud">
-      <PickRow label="Speech provider" name="speech" note={noteOf(speech, overview)} choices={CHOICES} value={speech} onPick={(next) => setPref("speech", next)} />
+      <PickRow label="Speech provider" name="speech" note={noteOf(speech, overview)} choices={CHOICES} value={speech} onPick={pick} />
     </Section>
   );
 }

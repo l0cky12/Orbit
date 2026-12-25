@@ -14,7 +14,7 @@ const INSTRUCTION_CHOICES: readonly Choice<Cleanup["instructions"]>[] = [
   { value: "builtin", label: "Built-in" },
   { value: "custom", label: "Your own" },
 ];
-const NOTE = "Sends the transcript, your dictionary and the nearby draft text to the cleanup model. The audio is never sent.";
+const NOTE = "Sends the transcript and the nearby draft text to the cleanup model. The audio is never sent.";
 const SAME_AS_CHAT = "";
 
 const change = (patch: Partial<Cleanup>) => setPref("cleanup", { ...firstCleanup, ...view.get().prefs.cleanup, ...patch });

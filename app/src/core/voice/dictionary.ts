@@ -42,6 +42,8 @@ function patternOf(word: string): string {
   return `${isCased(word[0]) ? "(?<![\\p{L}\\p{N}])" : ""}${parts.join("")}${tail}${isCased(word.at(-1)) ? "(?![\\p{L}\\p{N}])" : ""}`;
 }
 
+export const wordsIn = (words: readonly string[], text: string) => mergeWords(words).filter((word) => new RegExp(patternOf(word), "iu").test(text));
+
 /** The first spelling of a word wins, but every spelling is recognized. */
 export function correctWith(words: readonly string[], transcript: string): string {
   if (words.length === 0) return transcript;

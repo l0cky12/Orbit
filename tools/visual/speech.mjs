@@ -11,12 +11,12 @@ function standIn() {
   };
   const end = (utterance) => setTimeout(() => {
     if (current !== utterance) return;
-    if (globalThis.voiceOf.paused) return end(utterance);
+    if (globalThis.voiceOf.paused || globalThis.voiceOf.held) return end(utterance);
     current = null;
     utterance.onend?.();
     next();
   }, globalThis.voiceOf.ms);
-  globalThis.voiceOf = { said: [], ms: 150, paused: false, voices: [{ name: "Sample voice", lang: "en-US", localService: true }] };
+  globalThis.voiceOf = { said: [], ms: 150, paused: false, held: false, voices: [{ name: "Sample voice", lang: "en-US", localService: true }] };
   globalThis.SpeechSynthesisUtterance = class {
     constructor(text) {
       this.text = text;

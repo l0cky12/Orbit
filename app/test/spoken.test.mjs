@@ -6,7 +6,9 @@ import { load } from "./vite.mjs";
 await openUsedWindow("");
 const { currentBot, start, view } = await load("/src/ui/session.ts");
 const { firstCleanup } = await load("/src/core/voice/cleanup.ts");
+const { finishDictation } = await load("/src/ui/actions.ts");
 const { dropSpoken, prepareSpoken, tidySpoken } = await load("/src/ui/spoken.ts");
+const { sharedWords } = await load("/src/ui/shared-words.ts");
 answers.follow = ({ updates }) => updates.onmessage({ kind: "opening", lastSeq: 0 });
 await start();
 
@@ -24,6 +26,43 @@ test("the first dictation waits for the shared dictionary", async () => {
   await settled();
   words.release(["TypeScript"]);
   assert.equal(await spoken, "we use TypeScript");
+});
+
+test("the words of settings that open during the first dictation still count", async () => {
+  const lists = [];
+  answers.list_dictionary = () => new Promise((resolve) => lists.push(resolve));
+  prepareSpoken();
+  void sharedWords.load();
+  const spoken = tidySpoken(currentBot().id, "ask ada lovelace");
+  await settled();
+  lists[0](["TypeScript"]);
+  await settled();
+  lists[1](["TypeScript", "Ada Lovelace"]);
+  assert.equal(await spoken, "ask Ada Lovelace");
+});
+
+test("a new recording cannot start before the text of the last one is written", async () => {
+  const words = held();
+  answers.list_dictionary = () => words.promise;
+  view.set({ recording: "simulated", drafts: {} });
+  prepareSpoken();
+  finishDictation();
+  assert.equal(view.get().recording, "writing");
+  finishDictation();
+  words.release([]);
+  await settled();
+  assert.equal(view.get().recording, null);
+  assert.equal(view.get().drafts[currentBot().id], "Could you put together a short plan for the launch week?");
+});
+
+test("cleanup gets the dictionary words that were said, and no other", async () => {
+  const sent = [];
+  answers.clean_transcript = ({ spoken }) => (sent.push(spoken), spoken.transcript);
+  answers.list_dictionary = () => ["Secret Project", "Ann"];
+  view.set({ prefs: { ...view.get().prefs, dictionary: ["TypeScript", "Dr. Private"], cleanup: { ...firstCleanup, on: true } } });
+  prepareSpoken();
+  await tidySpoken(currentBot().id, "the annual type script plan");
+  assert.deepEqual(sent.map(({ transcript, words }) => ({ transcript, words })), [{ transcript: "the annual TypeScript plan", words: ["TypeScript"] }]);
 });
 
 test("a dictation that is cancelled before the cleanup model is known sends nothing", async () => {

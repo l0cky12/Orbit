@@ -3907,7 +3907,7 @@ check("the browser says that Local AI needs the desktop app and keeps its simula
 
 function spokenWords() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
-  Object.assign(globalThis, { shared: ["agentd"], dictionaryTrouble: null, cleaned: "Hello, from my microphone.", cleanupTrouble: null, cleanupHeld: false, cleanups: [], asked: [], speechTrouble: null });
+  Object.assign(globalThis, { shared: ["agentd"], dictionaryTrouble: null, cleaned: "Hello, from my microphone.", cleanupTrouble: null, cleanupHeld: false, cleanups: [], asked: [], speechHeld: false, speechTrouble: null });
   const trouble = (message) => ({ kind: "refused", message });
   const answers = {
     list_dictionary: () => {
@@ -3922,8 +3922,9 @@ function spokenWords() {
       if (globalThis.cleanupTrouble) throw trouble(globalThis.cleanupTrouble);
       return globalThis.cleaned;
     },
-    synthesize_speech: ({ provider, text }) => {
+    synthesize_speech: async ({ provider, text }) => {
       globalThis.asked.push([provider, text]);
+      while (globalThis.speechHeld && globalThis.asked.length > 1) await new Promise((resolve) => setTimeout(resolve, 20));
       if (globalThis.speechTrouble) throw trouble(globalThis.speechTrouble);
       return new Int16Array(4_800).buffer;
     },
@@ -3989,7 +3990,7 @@ check("both dictionaries take words and drop them, and a dictation is written wi
 });
 check("cleanup sends the text and the nearby draft, and writes the answer", async (t) => {
   await useSpokenWords(t);
-  await addWords(t, "personal", "TypeScript");
+  await addWords(t, "personal", "TypeScript, microphone");
   await pickVoice(t, "voiceEngine", "Local AI");
   equal(await has(t, '[data-pick="cleanup-model"]'), false, "cleanup choices while it is off");
   await press(t, '[data-toggle="cleanup"]');
@@ -4007,7 +4008,7 @@ check("cleanup sends the text and the nearby draft, and writes the answer", asyn
   await t.evaluate("cleanupHeld = false");
   await t.until(`${DRAFT} === "Note: Hello, from my microphone."`);
   const [{ selection, ...sent }] = await t.evaluate("cleanups");
-  equal(sent, { transcript: "Hello from my microphone", words: ["TypeScript", "agentd"], draft: "Note:", cue: "scratch that, sorry", instructions: "Use British spelling." }, "what is sent");
+  equal(sent, { transcript: "Hello from my microphone", words: ["microphone"], draft: "Note:", cue: "scratch that, sorry", instructions: "Use British spelling." }, "what is sent");
   await t.evaluate(`cleanupTrouble = "The model refused"`);
   await dictateHere(t);
   await seesToast(t, "Added without cleanup. The model refused");
@@ -4034,8 +4035,10 @@ check("Copy and Play sit on a reply, and Play turns into Stop until the reply is
   await press(t, `${reply} [data-action="copy-message"]`);
   await seesToast(t, "Copied message");
   equal(await t.evaluate("copied.length > 0"), true, "the copied text");
+  await t.evaluate("voiceOf.held = true");
   await press(t, `${reply} [data-action="read-aloud"]`);
   await t.until(`document.querySelector('${reply} [aria-label="Stop reading"]')`);
+  await t.evaluate("voiceOf.held = false");
   await t.until(`!Orbit.state.reading`);
   const squash = (text) => text.replace(/\s+/g, "");
   const shown = await t.evaluate(`document.querySelector('${reply} .bubble').innerText`);
@@ -4058,15 +4061,23 @@ check("a hosted voice gets the text of the reply only, and says why it fails", a
   await t.until("globalThis.replyHere");
   await t.evaluate(`replyHere("The build is **green**.\\n\\n\`\`\`sh\\nnpm test\\n\`\`\`\\n\\nShip it today.")`);
   const reply = '.msg.from-bot:has([data-action="read-aloud"])';
+  await t.evaluate("speechHeld = true");
   await press(t, `${reply} [data-action="read-aloud"]`);
   await t.see("#status", "Reading aloud");
   await t.until("CSS.highlights.has('reading')");
+  await t.evaluate("speechHeld = false");
   await t.gone('[data-action="read-stop"]');
   equal(await t.evaluate("asked"), [["xai", "The build is green."], ["xai", "Ship it today."]], "what is sent, without the code");
   await t.evaluate(`speechTrouble = "xai has no API key"`);
   await press(t, `${reply} [data-action="read-aloud"]`);
   await seesToast(t, "xai has no API key");
   await t.gone('[data-action="read-stop"]');
+  await t.evaluate("speechTrouble = null; speechHeld = true; asked.length = 0");
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await t.until("CSS.highlights.has('reading')");
+  await openVoice(t);
+  await pickVoice(t, "speech", "This computer");
+  await t.until("!CSS.highlights.has('reading')");
 });
 
 const LOGIN = `${OPEN_DIALOG} [data-toggle="login"]`;

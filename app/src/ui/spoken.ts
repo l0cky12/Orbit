@@ -1,6 +1,6 @@
 import { selectionOf } from "../core/providers/catalog";
 import { spokenText, type Cleanup } from "../core/voice/cleanup";
-import { correctWith, mergeWords } from "../core/voice/dictionary";
+import { correctWith, wordsIn } from "../core/voice/dictionary";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { currentChoice, needsProviders, providers } from "./models";
 import { toast } from "./overlay-state";
@@ -30,6 +30,7 @@ async function cleanUp(cleanup: Cleanup, botId: string, transcript: string, word
 export async function tidySpoken(botId: string, transcript: string): Promise<string | null> {
   const turn = ++latest;
   const isDropped = () => turn !== latest;
+  view.set({ recording: "writing" });
   await listed;
   if (isDropped()) return null;
   const { cleanup, dictionary = [] } = view.get().prefs;
@@ -38,7 +39,7 @@ export async function tidySpoken(botId: string, transcript: string): Promise<str
   if (!cleanup?.on) return corrected;
   view.set({ recording: "cleaning" });
   try {
-    const cleaned = await cleanUp(cleanup, botId, corrected, mergeWords(words), isDropped);
+    const cleaned = await cleanUp(cleanup, botId, corrected, wordsIn(words, corrected), isDropped);
     return isDropped() ? null : cleaned;
   } catch (error) {
     if (isDropped()) return null;
