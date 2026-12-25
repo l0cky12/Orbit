@@ -67,6 +67,8 @@ test("cleanup is off at first and sends only text", () => {
   const chatModel = { provider: "anthropic", model: "chat-model" };
   const sent = spokenText(firstCleanup, { transcript: "hello", draft: "a".repeat(1_500), words: ["Zod"], chatModel });
   assert.deepEqual(sent, { transcript: "hello", draft: "a".repeat(1_000), words: ["Zod"], cue: "scratch that", selection: chatModel });
+  const cut = spokenText(firstCleanup, { transcript: "hello", draft: `😀${"a".repeat(999)}`, words: [], chatModel });
+  assert.ok(cut.draft.isWellFormed(), "an emoji at the edge is not sent as half a character");
 });
 
 test("a chosen cleanup model goes before the model of the chat, and empty instructions are the built-in ones", () => {

@@ -49,7 +49,7 @@ export function spokenText({ instructions, custom, cue, model }: Cleanup, { tran
   const selection = model ? selectionOf(model) : chatModel;
   return {
     transcript, words,
-    draft: draft.slice(-NEARBY_CHARS),
+    draft: draft.slice(-NEARBY_CHARS).toWellFormed(),
     cue: cue.trim(),
     ...(own && { instructions: own }),
     ...(selection && { selection }),

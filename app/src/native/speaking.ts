@@ -28,6 +28,10 @@ async function hasVoices(): Promise<boolean> {
 }
 
 function speakHere(passages: readonly string[], speed: number, { onPassage, onEnd, onTrouble }: SpeakingEvents): Speaking {
+  if (!("speechSynthesis" in window)) {
+    onTrouble(NO_VOICES);
+    return { pause() {}, resume() {}, stop() {} };
+  }
   let isOver = false;
   const finish = (say: () => void) => {
     if (isOver) return;

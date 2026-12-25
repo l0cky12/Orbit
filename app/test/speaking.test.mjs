@@ -95,6 +95,14 @@ test("a computer without a voice says so instead of a silent reading", async () 
   assert.equal(queue.length, 0);
 });
 
+test("a webview without speech says so and can still be stopped", () => {
+  delete globalThis.speechSynthesis;
+  const speaking = speak("system", ["One."], 1, events);
+  speaking.stop();
+  assert.equal(heard.length, 1);
+  assert.match(heard[0].trouble, /found no voice on this computer/);
+});
+
 test("a hosted voice is asked for one passage ahead and plays them in order", async () => {
   speak("xai", ["One.", "Two.", "Three."], 1, events);
   await settled();
