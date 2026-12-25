@@ -2,6 +2,7 @@ import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { factKey } from './facts.js';
+import { indexMessages } from './search.js';
 
 export type Db = Database.Database;
 
@@ -85,7 +86,7 @@ function describeMemories(db: Db): void {
 }
 
 // SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
-const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [describeMemories];
+const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [describeMemories, indexMessages];
 
 function migrate(db: Db): void {
   db.transaction(() => {

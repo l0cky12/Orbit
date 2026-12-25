@@ -61,7 +61,7 @@ describe('the memory migration', () => {
     new MemoryStore(first, new Secrets({}), 8_000).save({ text: 'likes tea', category: 'user_profile' }, nextSource());
     first.close();
     const second = closeLater(openDatabase(path));
-    expect(versionOf(second)).toBe(1);
+    expect(versionOf(second)).toBe(2);
     expect(new MemoryStore(second, new Secrets({}), 8_000).list()).toMatchObject([{ text: 'likes tea', category: 'user_profile' }]);
   });
 
