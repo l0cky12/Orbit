@@ -78,6 +78,7 @@ The model sees only the name of a secret. `agentd` fills in the value when an ap
 - On a computer that several people use, another user can pretend to be `agentd` while it is not running, and receive the token. This finding is still open.
 - A secret that a command changes, for example by printing half of it, can stay visible in its output.
 - The model service that you choose receives your conversations.
+- A cloud speech provider that you choose for voice-to-text receives your recordings.
 - A flaw in the Linux kernel can let a program out of the sandbox.
 
 Read a call before you allow it. [Design](docs/design.md) explains these limits in detail, and the [security audit before v1](docs/security-audit.md) lists each finding with its state.
