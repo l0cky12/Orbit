@@ -7,6 +7,7 @@ import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { Settlement } from "../core/question-card";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
 import type { LocalEngine } from "../core/voice/config";
@@ -244,6 +245,7 @@ export const shell = {
     invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
+  settleQuestionCard: (card: { id: string; isRun: boolean; callId: string; settlement: Settlement }) => invoke<void>("settle_question_card", card),
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
   resetConversations: () => invoke<void>("reset_conversations"),
 
