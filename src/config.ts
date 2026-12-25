@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSyn
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
+import { BoxImage } from './boxes/byo-image.js';
 import { ModelName } from './selection.js';
 
 const McpServerConfig = z.strictObject({
@@ -76,6 +77,7 @@ const ConfigFile = z.strictObject({
   memoryTokenBudget: z.number().int().positive().default(8_000),
   commandTimeoutMs: z.number().int().positive().default(60_000),
   outputLimitBytes: z.number().int().positive().default(32_768),
+  byoBoxImage: BoxImage.default('ghcr.io/l0cky12/orbit-box:debian13'),
   mcpServers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), McpServerConfig).default({}),
 });
 
