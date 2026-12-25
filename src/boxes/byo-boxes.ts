@@ -34,7 +34,6 @@ export class ByoBoxes {
   readonly #send: Send;
   readonly #known = new Map<string, string | null>();
   readonly #busy = new Set<CloudId>();
-  #keychain: Promise<Keychain> | null = null;
 
   constructor({ image, secrets, openKeychain, send = fetch }: Options) {
     this.#image = image;
@@ -166,10 +165,8 @@ export class ByoBoxes {
   /** The keychain opens at the first use, because opening it can ask the user to unlock it. */
   async #use<T>(run: (keychain: Keychain) => Promise<T>): Promise<T> {
     try {
-      this.#keychain ??= this.#openKeychain();
-      return await run(await this.#keychain);
+      return await run(await this.#openKeychain());
     } catch (error) {
-      this.#keychain = null;
       throw new ByoError('failed', `cannot use the keychain: ${this.#secrets.redact(error instanceof Error ? error.message : String(error))}`);
     }
   }
