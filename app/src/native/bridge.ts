@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
+import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { Memory, NewMemory } from "../core/memories/types";
@@ -332,6 +333,14 @@ export const shell = {
   startGoogleLogin: (service: GoogleServiceId, account?: string) => invoke<GoogleOverview>("start_google_login", { service, account }),
   cancelGoogleLogin: () => invoke<GoogleOverview>("cancel_google_login"),
   removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),
+
+  slackOverview: () => invoke<SlackOverview>("slack_overview"),
+  connectSlack: (workspace: NewSlackWorkspace) => invoke<void>("connect_slack", { workspace }),
+  removeSlackWorkspace: (workspace: string) => invoke<void>("remove_slack_workspace", { workspace }),
+  setSlackDelivery: (workspace: string, channels: readonly string[]) => invoke<void>("set_slack_delivery", { workspace, channels }),
+  addSlackTrigger: (trigger: SlackTriggerDraft) => invoke<void>("add_slack_trigger", { trigger }),
+  updateSlackTrigger: (id: string, change: SlackTriggerChange) => invoke<void>("update_slack_trigger", { id, change }),
+  removeSlackTrigger: (id: string) => invoke<void>("remove_slack_trigger", { id }),
 
   detectHardware: () => invoke<Hardware>("detect_hardware"),
   voiceStatus: (engine: SpeechEngine) => invoke<VoiceStatus>("voice_status", { engine }),

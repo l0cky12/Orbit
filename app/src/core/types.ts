@@ -30,7 +30,7 @@ export interface RoutineRun {
   readonly startedAt: number;
   readonly outcome: (typeof OUTCOMES)[number];
   /** Only agentd tells these; a run of the offline demo has none. */
-  readonly trigger?: "schedule" | "manual";
+  readonly trigger?: "schedule" | "manual" | "event";
   /** Why a stopped or failed run ended. */
   readonly reason?: string;
   /** The first line of the run's last reply. */

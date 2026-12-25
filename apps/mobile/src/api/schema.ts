@@ -72,7 +72,7 @@ export const Routines = z.object({ routines: z.array(Routine) });
 export const Run = z.object({
   id: z.string(),
   sessionId: z.string(),
-  trigger: z.enum(['schedule', 'manual']),
+  trigger: z.enum(['schedule', 'manual', 'event']),
   startedAt: z.string(),
   outcome: z.enum(['running', 'waiting_approval', 'completed', 'stopped', 'failed']),
   reason: z.string(),

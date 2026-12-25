@@ -8,6 +8,7 @@ import { EnableSwitch } from "./EnableSwitch";
 import { openCustom, openPreset } from "./ConnectorForm";
 import { GoogleSection } from "./google/GoogleSection";
 import { HealthBadge, ReconnectButton } from "./Health";
+import { SlackSection } from "./slack/SlackSection";
 import { useOverview, usePolling, useTrouble } from "./state";
 import { iconOf, noteOf, titleOf } from "./words";
 
@@ -58,6 +59,7 @@ export function ConnectorsPage() {
         </Section>
       )}
       <GoogleSection />
+      <SlackSection />
       <Section title="Add a connector">
         {presets.map((preset) => (
           <PresetRow key={preset.id} preset={preset} connected={connectors.some((connector) => connector.preset === preset.id)} />

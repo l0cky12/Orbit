@@ -103,7 +103,7 @@ const world = object<SavedWorld>(
   {
     runs: list(object<RoutineRun>(
       { id: text, routineId: text, startedAt: number, outcome: oneOf(OUTCOMES) },
-      { trigger: oneOf(["schedule", "manual"]), reason: text, reply: text },
+      { trigger: oneOf(["schedule", "manual", "event"]), reason: text, reply: text },
     )),
   },
 );
