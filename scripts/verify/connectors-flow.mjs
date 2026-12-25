@@ -33,7 +33,7 @@ const startRemoteMcp = () =>
   });
 
 // The page never holds agentd's token, so its server adds the token to each request.
-const servePage = (agent) =>
+export const servePage = (agent) =>
   listen(async (request, response) => {
     if (!request.url.startsWith('/v1/')) {
       return response.writeHead(200, { 'content-type': 'text/html' }).end(readFileSync(join(root, 'app/dist/index.html')));

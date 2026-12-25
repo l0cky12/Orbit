@@ -7,8 +7,9 @@ import { appFlows } from './verify/app-flows.mjs';
 import { connectorsFlow } from './verify/connectors-flow.mjs';
 import { daemonFlows } from './verify/daemon-flows.mjs';
 import { root, runFlow } from './verify/harness.mjs';
+import { questionCardsFlow } from './verify/question-cards-flow.mjs';
 
-const pageFlows = [...appFlows, connectorsFlow];
+const pageFlows = [...appFlows, connectorsFlow, questionCardsFlow];
 const flows = [...daemonFlows, ...pageFlows];
 const names = flows.map(({ name }) => name).join(', ');
 const artifacts = join(root, 'artifacts/verify-live');

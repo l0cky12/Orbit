@@ -55,6 +55,17 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Stop a model call | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "ends a turn during a model call, and the session answers the next message"` |
 | Stop kills the command and its children | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "kills the running command and everything it started, and runs no later call"` |
 
+### Question cards
+
+| Feature | Reached through | Check |
+|---|---|---|
+| A Bot asks on a card with buttons | `ask_question` | `npm run verify:live -- question-cards` |
+| Read the cards of a session | `GET /v1/sessions/:id/question-cards` | `npm run verify:live -- question-cards` |
+| Answer or skip a card in the chat | `POST /v1/sessions/:id/question-cards/:callId` | `npm run verify:live -- question-cards` |
+| An answer that does not fit the card is refused | `POST /v1/sessions/:id/question-cards/:callId` | `npx vitest run test/question-cards.test.ts -t "refuses"` |
+| Two devices answer, the Bot goes on once | `POST /v1/sessions/:id/question-cards/:callId` | `npx vitest run test/question-cards.test.ts -t "records one answer and starts one turn when two devices send at the same time"` |
+| Cards survive a restart | `agentd` | `npx vitest run test/question-cards.test.ts -t "keeps pending, answered and dismissed cards after agentd restarts"` |
+
 ### Tool rules and approval history
 
 | Feature | Reached through | Check |
