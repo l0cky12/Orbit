@@ -24,7 +24,7 @@ export async function testConnectors(load) {
     await client.overview();
     await client.add({ preset: "github", values: { token: "sample-token" } });
     await client.add({ preset: "vercel", cli: true });
-    await client.cliLogins();
+    await client.cliLogin("vercel");
     await client.update("notes", { enabled: false });
     await client.update("notes", { token: "new-sample-token" });
     await client.reconnect("notes");
@@ -36,7 +36,7 @@ export async function testConnectors(load) {
       ["GET", "/v1/connectors", undefined],
       ["POST", "/v1/connectors", { preset: "github", values: { token: "sample-token" } }],
       ["POST", "/v1/connectors", { preset: "vercel", cli: true }],
-      ["GET", "/v1/connectors/cli", undefined],
+      ["GET", "/v1/connectors/cli/vercel", undefined],
       ["PATCH", "/v1/connectors/notes", { enabled: false }],
       ["PATCH", "/v1/connectors/notes", { token: "new-sample-token" }],
       ["POST", "/v1/connectors/notes/reconnect", {}],
@@ -112,6 +112,16 @@ export async function testConnectors(load) {
     answers[1]({ connectors: [{ ...gmail, preset: "mail" }], presets: [{ id: "mail", label: "Gmail", fields: [] }] });
     await Promise.all([added, polled]);
     assert.equal(titleFor("google-gmail"), "Gmail");
+  });
+
+  test("the answer to a change is on the page even when the refresh after it fails", async () => {
+    const drive = { name: "google-drive", preset: null, status: "connected", login: null };
+    pageClient.overview = async () => ({ connectors: [drive], presets: [{ id: "files", label: "Drive", fields: [] }] });
+    await change(async () => undefined);
+    assert.equal(titleFor("google-drive"), "google-drive");
+    pageClient.overview = async () => Promise.reject(new Error("agentd is gone"));
+    await change(async () => ({ ...drive, preset: "files", status: "connecting" }));
+    assert.equal(titleFor("google-drive"), "Drive");
   });
 
   test("a connector is titled by its app, and the user's own server by its name", async () => {

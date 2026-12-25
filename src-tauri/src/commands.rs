@@ -38,7 +38,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         captured_picture,
         captured_region,
         collect_diagnostics,
-        connector_cli_logins,
+        connector_cli_login,
         connector_overview,
         create_routine,
         create_skill,
@@ -268,8 +268,8 @@ async fn connector_overview(shell: State<'_, Shell>) -> Answer<ConnectorOverview
 }
 
 #[tauri::command]
-async fn connector_cli_logins(shell: State<'_, Shell>) -> Answer<BTreeMap<String, CliSignIn>> {
-    shell.client.connector_cli_logins().await
+async fn connector_cli_login(shell: State<'_, Shell>, program: String) -> Answer<CliSignIn> {
+    shell.client.connector_cli_login(&program).await
 }
 
 #[tauri::command]

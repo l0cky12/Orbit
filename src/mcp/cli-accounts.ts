@@ -11,7 +11,8 @@ export type CliLogin = { state: 'missing' } | { state: 'signed_out' | 'failed'; 
 
 const CLI_TIMEOUT_MS = 20_000;
 const MAX_SAID_LENGTH = 300;
-const SIGNED_OUT = /no oauth token found|not authorized|no existing credentials|logged out|bad credentials|HTTP 401|token is not valid/i;
+const SIGNED_OUT = /no oauth token found|no existing credentials|logged out|bad credentials|HTTP 401|token is not valid/i;
+const LIKE_A_TOKEN = /(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{20,}/gi;
 const ESCAPE_CODES = /\x1b\[[0-9;]*m/g;
 
 export const SIGN_IN_COMMANDS: Record<CliProgram, string> = { gh: 'gh auth login', vercel: 'vercel login', tailscale: 'sudo tailscale up' };
@@ -37,9 +38,12 @@ type RunningTailscale = { tailnet: string; self: z.infer<typeof Node>; peers: z.
 
 const signedOut = (program: CliProgram) => new SignInNeeded(`${program} is not signed in; run "${SIGN_IN_COMMANDS[program]}" in a terminal, then reconnect`);
 
-function saidBy({ stderr, stdout }: CommandResult): string {
-  const text = [stderr, stdout].map(({ bytes }) => bytes.toString('utf8').replace(ESCAPE_CODES, '').trim()).find(Boolean);
-  return (text ?? 'it printed nothing').slice(0, MAX_SAID_LENGTH);
+const textOf = ({ bytes }: CommandResult['stderr']) => bytes.toString('utf8').replace(ESCAPE_CODES, '').trim();
+
+/** Leaves out stdout, where these tools print tokens, and hides what looks like a token: Orbit does not know its value yet, so it cannot redact it. */
+function reasonFrom(result: CommandResult): string {
+  const said = textOf(result.stderr).replace(LIKE_A_TOKEN, '[hidden]').slice(0, MAX_SAID_LENGTH);
+  return said || 'it gave no reason';
 }
 
 function parseJson<T>(program: CliProgram, text: string, schema: z.ZodType<T>): T {
@@ -51,16 +55,11 @@ function parseJson<T>(program: CliProgram, text: string, schema: z.ZodType<T>): 
 }
 
 /** Uses the sign-ins of the command-line tools on this computer. Orbit never saves their tokens. */
-export class CliLogins {
+export class CliAccounts {
   readonly #runner: CliRunner;
 
   constructor(runner: CliRunner) {
     this.#runner = runner;
-  }
-
-  async inspectAll(signal: AbortSignal): Promise<Record<CliProgram, CliLogin>> {
-    const [gh, vercel, tailscale] = await Promise.all(CliProgram.options.map((program) => this.#inspect(program, signal)));
-    return { gh: gh!, vercel: vercel!, tailscale: tailscale! };
   }
 
   async githubToken(signal: AbortSignal): Promise<string> {
@@ -80,7 +79,7 @@ export class CliLogins {
     return { tailnet: status.CurrentTailnet?.Name ?? '', self: status.Self, peers: Object.values(status.Peer ?? {}) };
   }
 
-  async #inspect(program: CliProgram, signal: AbortSignal): Promise<CliLogin> {
+  async inspect(program: CliProgram, signal: AbortSignal): Promise<CliLogin> {
     if (this.#runner.find(program) === null) return { state: 'missing' };
     try {
       return { state: 'ready', account: await this.#account(program, signal) };
@@ -102,8 +101,7 @@ export class CliLogins {
     if (outcome.kind === 'exited' && outcome.code === 0) return stdout.bytes.toString('utf8');
     if (outcome.kind === 'timed_out') throw new Error(`${program} did not answer within ${CLI_TIMEOUT_MS / 1000} seconds`);
     if (outcome.kind === 'killed') throw new Error(`${program} was stopped by ${outcome.signal}`);
-    const said = saidBy(result);
-    if (SIGNED_OUT.test(said)) throw signedOut(program);
-    throw new Error(`${program} failed: ${said}`);
+    if (SIGNED_OUT.test(`${textOf(result.stderr)}\n${textOf(stdout)}`)) throw signedOut(program);
+    throw new Error(`${program} failed: ${reasonFrom(result)}`);
   }
 }

@@ -8,7 +8,7 @@ const COMMANDS: &[&str] = &[
     "captured_picture",
     "captured_region",
     "collect_diagnostics",
-    "connector_cli_logins",
+    "connector_cli_login",
     "connector_overview",
     "create_routine",
     "create_skill",

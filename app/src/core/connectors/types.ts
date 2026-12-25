@@ -20,7 +20,6 @@ export type CliLogin =
   | { readonly state: "missing" }
   | { readonly state: "signed_out" | "failed"; readonly error: string }
   | { readonly state: "ready"; readonly account: string };
-export type CliLogins = Readonly<Record<CliProgram, CliLogin>>;
 
 export type ServerView =
   | { readonly type: "stdio"; readonly command: string; readonly args: readonly string[]; readonly env: readonly string[]; readonly secretEnv: readonly string[] }

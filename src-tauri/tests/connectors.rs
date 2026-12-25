@@ -58,19 +58,22 @@ async fn the_overview_shows_every_kind_of_server() {
 #[tokio::test(flavor = "multi_thread")]
 async fn each_action_asks_its_own_route() {
     let daemon = Daemon::answering(|line| match line {
-        "GET /v1/connectors/cli" => (
-            200,
-            json!({ "logins": { "gh": { "state": "ready", "account": "octocat" }, "vercel": { "state": "signed_out", "error": "run vercel login" }, "tailscale": { "state": "missing" } } }),
-        ),
+        "GET /v1/connectors/cli/gh" => (200, json!({ "login": { "state": "ready", "account": "octocat" } })),
+        "GET /v1/connectors/cli/vercel" => (200, json!({ "login": { "state": "signed_out", "error": "run vercel login" } })),
+        "GET /v1/connectors/cli/tailscale" => (200, json!({ "login": { "state": "missing" } })),
         line if line.starts_with("DELETE") => (200, json!({ "removed": "tickets" })),
         _ => (200, json!({ "connector": by_token() })),
     })
     .await;
     let client = &daemon.client;
-    let logins = serde_json::to_value(client.connector_cli_logins().await.unwrap()).unwrap();
-    assert_eq!(logins["gh"], json!({ "state": "ready", "account": "octocat" }));
-    assert_eq!(logins["vercel"], json!({ "state": "signed_out", "error": "run vercel login" }));
-    assert_eq!(logins["tailscale"], json!({ "state": "missing" }));
+    let logins = [
+        ("gh", json!({ "state": "ready", "account": "octocat" })),
+        ("vercel", json!({ "state": "signed_out", "error": "run vercel login" })),
+        ("tailscale", json!({ "state": "missing" })),
+    ];
+    for (program, login) in logins {
+        assert_eq!(serde_json::to_value(client.connector_cli_login(program).await.unwrap()).unwrap(), login);
+    }
     client.add_connector(json!({ "preset": "github", "cli": true })).await.unwrap();
     client.update_connector("tickets", json!({ "token": "a-new-token" })).await.unwrap();
     client.reconnect_connector("tickets").await.unwrap();
@@ -79,7 +82,9 @@ async fn each_action_asks_its_own_route() {
     client.cancel_connector_login("tickets").await.unwrap();
     client.remove_connector("tickets").await.unwrap();
     let expected = [
-        ("GET /v1/connectors/cli", Value::Null),
+        ("GET /v1/connectors/cli/gh", Value::Null),
+        ("GET /v1/connectors/cli/vercel", Value::Null),
+        ("GET /v1/connectors/cli/tailscale", Value::Null),
         ("POST /v1/connectors", json!({ "preset": "github", "cli": true })),
         ("PATCH /v1/connectors/tickets", json!({ "token": "a-new-token" })),
         ("POST /v1/connectors/tickets/reconnect", json!({})),

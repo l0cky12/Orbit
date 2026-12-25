@@ -1,6 +1,6 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { CliLogins, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
+import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
@@ -169,7 +169,7 @@ export const shell = {
   deleteSkill: (slug: string) => invoke<void>("delete_skill", { slug }),
 
   connectorOverview: () => invoke<ConnectorOverview>("connector_overview"),
-  connectorCliLogins: () => invoke<CliLogins>("connector_cli_logins"),
+  connectorCliLogin: (program: CliProgram) => invoke<CliLogin>("connector_cli_login", { program }),
   addConnector: (connector: NewConnector) => invoke<Connector>("add_connector", { connector }),
   updateConnector: (name: string, change: ConnectorChange) => invoke<Connector>("update_connector", { name, change }),
   reconnectConnector: (name: string) => invoke<Connector>("reconnect_connector", { name }),

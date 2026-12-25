@@ -29,15 +29,26 @@ function refresh(): Promise<void> {
   return mine;
 }
 
-export async function change<T>(run: (connected: ConnectorsClient) => Promise<T>): Promise<T> {
+function show(changed: Connector): void {
+  const { overview } = shown.get();
+  if (!overview) return;
+  const isKnown = overview.connectors.some(({ name }) => name === changed.name);
+  const connectors = isKnown ? overview.connectors.map((old) => (old.name === changed.name ? changed : old)) : [...overview.connectors, changed];
+  shown.set({ overview: { ...overview, connectors } });
+}
+
+/** Shows the answer to the change at once, so an old "Connected" does not stay when the refresh after it fails. */
+export async function change<T extends Connector | void>(run: (connected: ConnectorsClient) => Promise<T>): Promise<T> {
   try {
-    return await run(client);
+    const answer = await run(client);
+    if (answer) show(answer);
+    return answer;
   } finally {
     await refresh();
   }
 }
 
-export const changeOrTell = (run: (connected: ConnectorsClient) => Promise<unknown>) => void change(run).catch((error: unknown) => toast(troubleOf(error)));
+export const changeOrTell = (run: (connected: ConnectorsClient) => Promise<Connector | void>) => void change(run).catch((error: unknown) => toast(troubleOf(error)));
 
 const isBusy = ({ status, login }: Connector) => status === "connecting" || login?.state === "pending";
 

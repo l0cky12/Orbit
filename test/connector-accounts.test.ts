@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
-import type { CliProgram } from '../src/mcp/cli-logins.js';
+import type { CliProgram } from '../src/mcp/cli-accounts.js';
 import type { Connectors } from '../src/mcp/connectors.js';
 import { presets, type Preset } from '../src/mcp/presets.js';
 import { call, makeHome, onFileFinished, Session, startInProcess, until } from './helpers.js';
@@ -15,10 +15,11 @@ import { MockHttpMcp } from './mock-http-mcp.js';
 
 type View = ReturnType<Connectors['view']>;
 type Overview = ReturnType<Connectors['overview']>;
-type CliState = { signedIn: boolean; token?: string; broken?: boolean };
+type CliState = { signedIn: boolean; token?: string; broken?: string; printed?: string };
 
 const GOOD = 'mock-good-token-71c3';
 const BAD = 'mock-bad-token-90fe';
+const LEAKED = 'gho_mock0leaked0token0from0a0tool';
 const GOOGLE_SECRET = 'mock-google-secret-5a1d';
 const PROGRAMS: CliProgram[] = ['gh', 'vercel', 'tailscale'];
 
@@ -78,10 +79,11 @@ class MockService {
 
 const cliScript = (folder: string, program: CliProgram) => `#!${process.execPath}
 const { readFileSync } = require('node:fs');
-const { signedIn, token, broken } = JSON.parse(readFileSync(${JSON.stringify(join(folder, `${program}.json`))}, 'utf8'));
+const { signedIn, token, broken, printed = '' } = JSON.parse(readFileSync(${JSON.stringify(join(folder, `${program}.json`))}, 'utf8'));
 const fail = (text) => { process.stderr.write(text + '\\n'); process.exit(1); };
 const [first, second] = process.argv.slice(2);
-if (broken) fail('the disk is full');
+process.stdout.write(printed);
+if (broken) fail(broken);
 if (${JSON.stringify(program)} === 'gh') {
   if (!signedIn) fail('no oauth token found for github.com');
   console.log(first === 'auth' ? token : 'mock-octocat');
@@ -181,6 +183,20 @@ describe.concurrent('an account connected with a token', () => {
   });
 });
 
+describe.concurrent('a new token', () => {
+  it('is refused while a chat waits for an approval, so the call cannot run with another account', async ({ expect }) => {
+    const { api, mcp } = await start();
+    await change(api, 'POST', '', { preset: 'github', values: { token: GOOD } });
+    const session = await Session.create(api);
+    await session.send(call('mcp__github__write_note', {}));
+    await expect(change(api, 'PATCH', '/github', { token: 'mock-other-account-31d0' })).rejects.toThrow('open call to github');
+    await session.approveAll();
+    expect((await session.results()).at(-1)).toMatchObject({ status: 'ok' });
+    mcp.wanted = { header: 'Authorization', value: 'Bearer mock-other-account-31d0' };
+    expect(await change(api, 'PATCH', '/github', { token: 'mock-other-account-31d0' })).toMatchObject({ status: 'connected' });
+  });
+});
+
 describe.concurrent('an account connected through a command-line tool', () => {
   it.for(byCli)('$name: follows the sign-in of $program', async ({ name, program, tools }, { expect }) => {
     const { api, clis, saved } = await start();
@@ -188,7 +204,7 @@ describe.concurrent('an account connected through a command-line tool', () => {
     expect(await change(api, 'POST', '', { preset: name, cli: true })).toMatchObject({ name, status: 'needs_sign_in', error: expect.stringContaining(`${program} is not signed in; run "`) });
     clis.set(program, { signedIn: true, token: GOOD });
     expect(await reconnect(api, name)).toMatchObject({ status: 'connected', error: null, toolCount: tools });
-    clis.set(program, { signedIn: true, broken: true });
+    clis.set(program, { signedIn: true, broken: 'the disk is full' });
     expect(await reconnect(api, name)).toMatchObject({ status: 'error', error: `${program} failed: the disk is full` });
     expect(JSON.stringify(await overview(api))).not.toContain(GOOD);
     expect(saved()).not.toContain(GOOD);
@@ -199,13 +215,23 @@ describe.concurrent('an account connected through a command-line tool', () => {
   it('reports the sign-in of every tool, and never its token', async ({ expect }) => {
     const { api, clis } = await start({ clis: fakeClis(['gh', 'vercel']) });
     clis.set('vercel', { signedIn: false });
-    const answer = await api.call('GET', '/v1/connectors/cli');
-    expect(answer).toEqual({
-      logins: { gh: { state: 'ready', account: 'mock-octocat' }, vercel: { state: 'signed_out', error: expect.stringContaining('vercel login') }, tailscale: { state: 'missing' } },
-    });
-    clis.set('gh', { signedIn: true, broken: true });
-    clis.set('vercel', { signedIn: true, broken: true });
-    expect(await api.call('GET', '/v1/connectors/cli')).toMatchObject({ logins: { gh: { state: 'failed', error: 'gh failed: the disk is full' }, vercel: { state: 'failed' } } });
+    const inspect = (program: string) => api.call('GET', `/v1/connectors/cli/${program}`);
+    expect(await inspect('gh')).toEqual({ login: { state: 'ready', account: 'mock-octocat' } });
+    expect(await inspect('vercel')).toEqual({ login: { state: 'signed_out', error: expect.stringContaining('vercel login') } });
+    expect(await inspect('tailscale')).toEqual({ login: { state: 'missing' } });
+    await expect(inspect('curl')).rejects.toThrow('connectors do not use this program');
+    clis.set('gh', { signedIn: true, broken: 'the disk is full' });
+    clis.set('vercel', { signedIn: true, broken: 'Error: Not authorized (403)' });
+    expect(await inspect('gh')).toEqual({ login: { state: 'failed', error: 'gh failed: the disk is full' } });
+    expect(await inspect('vercel')).toEqual({ login: { state: 'failed', error: 'vercel failed: Error: Not authorized (403)' } });
+  });
+
+  it('hides a token that a failing tool prints', async ({ expect }) => {
+    const { api, clis } = await start();
+    clis.set('gh', { signedIn: true, broken: `cannot use ${LEAKED} here`, printed: LEAKED });
+    expect(await api.call('GET', '/v1/connectors/cli/gh')).toEqual({ login: { state: 'failed', error: 'gh failed: cannot use [hidden] here' } });
+    clis.set('gh', { signedIn: true, broken: ' ', printed: 'short-token' });
+    expect(await change(api, 'POST', '', { preset: 'github', cli: true })).toMatchObject({ status: 'error', error: 'gh failed: it gave no reason' });
   });
 
   it('asks for a sign-in when GitHub refuses the token of gh', async ({ expect }) => {

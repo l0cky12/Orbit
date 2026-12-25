@@ -112,7 +112,7 @@ A server with a token or a sign-in must use `https`, unless it runs on this comp
 | `tailscale` | `token`, an API access token | `tailscale` | The daemon, which reads the web API of Tailscale, or the Tailscale program on this computer |
 
 For Vercel and Tailscale, the reply shows a `server` of the type `service`, which you cannot add in the `{name, server}` form. Its tools only read.
-`GET /v1/connectors/cli` reports the sign-in of each program. A `state` is `missing`, `signed_out`, `failed`, or `ready`. With `ready` comes the `account`, and with `signed_out` and `failed` comes the `error`.
+`GET /v1/connectors/cli/:program` reports the sign-in of `gh`, `vercel`, or `tailscale` on this computer. A `state` is `missing`, `signed_out`, `failed`, or `ready`. With `ready` comes the `account`, and with `signed_out` and `failed` comes the `error`.
 
 Google needs an OAuth client that you make in the Google Cloud console. Add the `redirectUrl` from `GET /v1/connectors` to that client.
 Each Google app is its own connector, with its own sign-in.
@@ -245,7 +245,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/skills/:slug` | | `{removed}` |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
-| `GET /v1/connectors/cli` | | `{logins}`, with the sign-ins of `gh`, `vercel`, and `tailscale` on this computer |
+| `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh`, `vercel`, or `tailscale` on this computer |
 | `PATCH /v1/connectors/:name` | `{enabled?, safe?, token?}`. `token` replaces the token of a connector that uses one, and connects again. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. `enabled: true` changes nothing on a connector that is already on. | `{connector}` |
 | `DELETE /v1/connectors/:name` | | `{removed}` |
 | `POST /v1/connectors/:name/reconnect` | | 202 and `{connector}`. Closes the connection and opens it again. |

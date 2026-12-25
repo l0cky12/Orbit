@@ -76,15 +76,17 @@ function SignIn({ connector: { name, login, server } }: { connector: Connector }
 
 const reconnect = (name: string) =>
   changeOrTell(async (client) => {
-    await client.reconnect(name);
+    const connector = await client.reconnect(name);
     toast(`Checking ${titleFor(name)} again`);
+    return connector;
   });
 
 const replaceToken = (name: string, form: HTMLFormElement) =>
   changeOrTell(async (client) => {
-    await client.update(name, { token: textIn(new FormData(form), "token").trim() });
+    const connector = await client.update(name, { token: textIn(new FormData(form), "token").trim() });
     form.reset();
     toast("Token replaced");
+    return connector;
   });
 
 const ReplaceToken = ({ name }: { name: string }) => (

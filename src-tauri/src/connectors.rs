@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::time::Duration;
 
 use reqwest::Method;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -141,8 +141,8 @@ struct Changed {
 }
 
 #[derive(Deserialize)]
-struct CliSignIns {
-    logins: BTreeMap<String, CliSignIn>,
+struct Inspected {
+    login: CliSignIn,
 }
 
 /// The app opens this link in the browser of the user. A server on this computer may sign in without https.
@@ -166,9 +166,9 @@ impl Client {
         understood(self.call(Method::GET, "/v1/connectors", None).await?)
     }
 
-    pub async fn connector_cli_logins(&self) -> Result<BTreeMap<String, CliSignIn>, ApiError> {
-        let answer = self.call_within(SLOW_WITHIN, Method::GET, "/v1/connectors/cli", None).await?;
-        Ok(understood::<CliSignIns>(answer)?.logins)
+    pub async fn connector_cli_login(&self, program: &str) -> Result<CliSignIn, ApiError> {
+        let answer = self.call_within(SLOW_WITHIN, Method::GET, &path_of(&["connectors", "cli", program]), None).await?;
+        Ok(understood::<Inspected>(answer)?.login)
     }
 
     pub async fn add_connector(&self, connector: Value) -> Result<Connector, ApiError> {

@@ -12,7 +12,7 @@ import { CliRunner } from '../src/cli-runner.js';
 import { codexCli } from '../src/codex-cli.js';
 import { loadConfig } from '../src/config.js';
 import type { McpServer, McpServers } from '../src/mcp.js';
-import { CliLogins } from '../src/mcp/cli-logins.js';
+import { CliAccounts } from '../src/mcp/cli-accounts.js';
 import { Connectors } from '../src/mcp/connectors.js';
 import { ConnectorStore } from '../src/mcp/store.js';
 import { Secrets } from '../src/secrets.js';
@@ -62,7 +62,7 @@ async function redirectedConnector(target: (own: string) => string) {
   let opened: McpServer | undefined;
   const mcp = { put: (_: string, added: McpServer) => void (opened = added), list: async () => [] } as unknown as McpServers;
   const log = { info() {}, error() {} };
-  const connectors = new Connectors({ config: loadConfig(home.path), store: new ConnectorStore(home.path), mcp, secrets: new Secrets({}), log, presets: [], hasOpenCall: () => false, cliLogins: new CliLogins(new CliRunner(home.path)) });
+  const connectors = new Connectors({ config: loadConfig(home.path), store: new ConnectorStore(home.path), mcp, secrets: new Secrets({}), log, presets: [], hasOpenCall: () => false, cliAccounts: new CliAccounts(new CliRunner(home.path)) });
   connectors.add({ name: 'notes', server: { type: 'http', url: `http://127.0.0.1:${portOf(server)}/mcp`, auth: { type: 'token', header: 'X-Api-Key', token: FAKE_SECRET } } });
   const transport = opened?.open() as StreamableHTTPClientTransport;
   await transport.start();

@@ -10,7 +10,7 @@ import { errorMessage, type Logger } from '../logger.js';
 import { checkBeforeSend, serverEnv, type ListedTool, type McpServers } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
-import { SIGN_IN_COMMANDS, type CliLogins } from './cli-logins.js';
+import { SIGN_IN_COMMANDS, type CliAccounts, type CliProgram } from './cli-accounts.js';
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from './fetch.js';
 import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
 import { valuesSchema, type Preset } from './presets.js';
@@ -105,7 +105,7 @@ export class Connectors {
   readonly #secrets: Secrets;
   readonly #log: Logger;
   readonly #presets: Preset[];
-  readonly #cliLogins: CliLogins;
+  readonly #cliAccounts: CliAccounts;
   readonly #closing = new AbortController();
   readonly #hasOpenCall: (name: string) => boolean;
   readonly #live = new Map<string, Live>();
@@ -114,14 +114,14 @@ export class Connectors {
   readonly #renewedAt = new Map<string, number[]>();
   #origin = '';
 
-  constructor(deps: { config: Config; store: ConnectorStore; mcp: McpServers; secrets: Secrets; log: Logger; presets: Preset[]; cliLogins: CliLogins; hasOpenCall(name: string): boolean }) {
+  constructor(deps: { config: Config; store: ConnectorStore; mcp: McpServers; secrets: Secrets; log: Logger; presets: Preset[]; cliAccounts: CliAccounts; hasOpenCall(name: string): boolean }) {
     this.#config = deps.config;
     this.#store = deps.store;
     this.#mcp = deps.mcp;
     this.#secrets = deps.secrets;
     this.#log = deps.log;
     this.#presets = deps.presets;
-    this.#cliLogins = deps.cliLogins;
+    this.#cliAccounts = deps.cliAccounts;
     this.#hasOpenCall = deps.hasOpenCall;
     for (const [name, connector] of this.#store.entries()) this.#hide(name, secretsOf(connector));
   }
@@ -139,8 +139,8 @@ export class Connectors {
     });
   }
 
-  async inspectCliLogins() {
-    return this.#secrets.redactDeep(await this.#cliLogins.inspectAll(this.#closing.signal));
+  async inspectCli(program: CliProgram) {
+    return this.#secrets.redactDeep(await this.#cliAccounts.inspect(program, this.#closing.signal));
   }
 
   view(name: string) {
@@ -150,7 +150,7 @@ export class Connectors {
   add(input: z.infer<typeof AddConnector>) {
     const { name, server, preset } = 'preset' in input ? this.#fromPreset(input) : { ...input, preset: undefined };
     if (this.#isReserved(name)) throw new ConnectorProblem('conflict', `mcpServers in the config file already has a server named ${name}`);
-    if (this.#hasOpenCall(name)) throw new ConnectorProblem('conflict', `a chat still has an open call to ${name}; answer it or stop that chat first`);
+    this.#refuseOpenCall(name);
     const connector = { ...(preset !== undefined && { preset }), enabled: true, safeTools: [], server };
     this.#hide(name, secretsOf(connector));
     this.#store.put(name, connector);
@@ -162,6 +162,7 @@ export class Connectors {
 
   update(name: string, { enabled, safe = {}, token }: z.infer<typeof UpdateConnector>) {
     const connector = this.#find(name);
+    if (token !== undefined) this.#refuseOpenCall(name);
     const readOnly = readOnlyNames(this.#live.get(name)?.tools ?? []);
     const safeTools = new Set(connector.safeTools);
     for (const [tool, isSafe] of Object.entries(safe)) {
@@ -281,6 +282,11 @@ export class Connectors {
     return connector;
   }
 
+  /** A call that waits for an approval must not run with the account of a later token. */
+  #refuseOpenCall(name: string): void {
+    if (this.#hasOpenCall(name)) throw new ConnectorProblem('conflict', `a chat still has an open call to ${name}; answer it or stop that chat first`);
+  }
+
   #oauthServer(name: string): HttpServer & { auth: OAuth } {
     const { server } = this.#find(name);
     if (server.type !== 'http' || server.auth.type !== 'oauth') throw new ConnectorProblem('conflict', 'this connector does not sign in with OAuth');
@@ -340,7 +346,7 @@ export class Connectors {
   #open(name: string, server: ConnectorServer, live: Live): Transport {
     if (server.type === 'stdio') return this.#openStdio(name, server);
     if (server.type === 'http') return this.#openHttp(name, server, live);
-    return openService(server, this.#cliLogins, (error) => this.#fail(live, error));
+    return openService(server, this.#cliAccounts, (error) => this.#fail(live, error));
   }
 
   #openStdio(name: string, { command, args, env, secretEnv }: StdioServer): Transport {
@@ -367,7 +373,7 @@ export class Connectors {
   }
 
   async #sendAsGh(name: string, input: string | URL, init?: RequestInit): Promise<Response> {
-    const token = await this.#cliLogins.githubToken(init?.signal ?? this.#closing.signal);
+    const token = await this.#cliAccounts.githubToken(init?.signal ?? this.#closing.signal);
     this.#hide(ghOf(name), [token]);
     const response = await request(input, withHeader(init, 'Authorization', `Bearer ${token}`));
     if (response.status !== 401) return response;

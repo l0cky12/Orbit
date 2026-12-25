@@ -328,7 +328,7 @@ One sign-in runs for each program at a time. It ends after 15 minutes, on cancel
 | `src/mcp/fetch.ts` | The size limit for an answer from a remote server |
 | `src/mcp/presets.ts` | GitHub, Google Workspace, Vercel, and Tailscale |
 | `src/mcp/services.ts` | The tools for Vercel and Tailscale, as MCP servers inside the daemon |
-| `src/mcp/cli-logins.ts` | The sign-ins of `gh`, `vercel`, and `tailscale` on this computer |
+| `src/mcp/cli-accounts.ts` | The sign-ins of `gh`, `vercel`, and `tailscale` on this computer |
 
 The page in `app/src/components/connectors/` uses the `ConnectorsClient` interface, which has three implementations.
 `client.ts` has the one for the desktop app. It calls the commands in `src-tauri/src/connectors.rs`, which pass each request to `agentd` and add its token. The page never sees that token, and the shell opens a sign-in page in the browser itself.

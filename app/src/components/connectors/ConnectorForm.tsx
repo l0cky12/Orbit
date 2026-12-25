@@ -104,10 +104,7 @@ function CliSignIn({ preset, cli: { program, command } }: { preset: string; cli:
   useEffect(() => {
     let watching = true;
     const show = (found: CliLogin) => watching && setLogin(found);
-    client.cliLogins().then(
-      (logins) => show(logins[program]),
-      (error: unknown) => show({ state: "failed", error: troubleOf(error) }),
-    );
+    client.cliLogin(program).then(show, (error: unknown) => show({ state: "failed", error: troubleOf(error) }));
     return () => {
       watching = false;
     };

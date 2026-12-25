@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { CliProgram } from './cli-logins.js';
+import type { CliProgram } from './cli-accounts.js';
 import { oauth, SecretText, type ConnectorServer } from './store.js';
 
 type Field = { name: string; label: string; secret: boolean; options?: { value: string; label: string }[] };

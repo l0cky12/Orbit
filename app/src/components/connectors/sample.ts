@@ -1,4 +1,4 @@
-import type { CliLogins, Connector, ConnectorTool, NewConnector, Preset, ServerInput, ServerView } from "../../core/connectors/types";
+import type { CliLogin, CliProgram, Connector, ConnectorTool, NewConnector, Preset, ServerInput, ServerView } from "../../core/connectors/types";
 import type { ConnectorsClient } from "./client";
 import { oauthOf } from "./words";
 
@@ -40,7 +40,7 @@ const presets: readonly Preset[] = [
   },
 ];
 
-const cliLogins: CliLogins = {
+const cliLogins: Readonly<Record<CliProgram, CliLogin>> = {
   gh: { state: "ready", account: "sample-user" },
   vercel: { state: "signed_out", error: "vercel is not signed in" },
   tailscale: { state: "missing" },
@@ -112,7 +112,7 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
       if (change.enabled) return connect({ ...connector, enabled: true });
       return save({ ...connector, enabled: false, status: "disabled", toolCount: null, tools: [] });
     },
-    cliLogins: async () => cliLogins,
+    cliLogin: async (program) => cliLogins[program],
     reconnect: async (name) => connect(find(name)),
     remove: async (name) => void connectors.delete(name),
     async startLogin(name) {

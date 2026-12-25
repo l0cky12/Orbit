@@ -1,4 +1,4 @@
-import type { CliLogins, Connector, Overview } from "../../core/connectors/types";
+import type { CliLogin, Connector, Overview } from "../../core/connectors/types";
 import type { ConnectorsClient } from "./client";
 
 /** Calls the page's own origin. The proxy that serves the page adds the Bearer token, so the page never holds it. */
@@ -18,7 +18,7 @@ export function agentdClient(send: typeof fetch = (...request) => fetch(...reque
     overview: () => call<Overview>("GET", ""),
     add: (connector) => change("POST", "", connector),
     update: (name, patch) => change("PATCH", at(name), patch),
-    cliLogins: async () => (await call<{ logins: CliLogins }>("GET", "/cli")).logins,
+    cliLogin: async (program) => (await call<{ login: CliLogin }>("GET", `/cli/${program}`)).login,
     reconnect: (name) => change("POST", `${at(name)}/reconnect`, {}),
     remove: async (name) => void (await call("DELETE", at(name))),
     startLogin: (name) => change("POST", `${at(name)}/login`, {}),

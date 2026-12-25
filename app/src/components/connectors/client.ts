@@ -1,11 +1,11 @@
-import type { CliLogins, Connector, ConnectorChange, NewConnector, Overview } from "../../core/connectors/types";
+import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview } from "../../core/connectors/types";
 import { isNative, shell } from "../../native/bridge";
 import { agentdClient } from "./agentd";
 import { sampleClient } from "./sample";
 
 export interface ConnectorsClient {
   overview(): Promise<Overview>;
-  cliLogins(): Promise<CliLogins>;
+  cliLogin(program: CliProgram): Promise<CliLogin>;
   add(connector: NewConnector): Promise<Connector>;
   update(name: string, change: ConnectorChange): Promise<Connector>;
   reconnect(name: string): Promise<Connector>;
@@ -19,7 +19,7 @@ export const isSimulated = !isNative && !new URLSearchParams(location.search).ha
 
 const desktopClient: ConnectorsClient = {
   overview: shell.connectorOverview,
-  cliLogins: shell.connectorCliLogins,
+  cliLogin: shell.connectorCliLogin,
   add: shell.addConnector,
   update: shell.updateConnector,
   reconnect: shell.reconnectConnector,

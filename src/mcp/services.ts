@@ -4,7 +4,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { checkBeforeSend } from '../mcp.js';
-import type { CliLogins } from './cli-logins.js';
+import type { CliAccounts } from './cli-accounts.js';
 import { guarded, sendWithoutRedirect, withTimeLimit } from './fetch.js';
 import { SignInNeeded } from './oauth.js';
 import type { ServiceServer } from './store.js';
@@ -13,7 +13,7 @@ type Read = (path: string, signal: AbortSignal) => Promise<unknown>;
 type ServiceTool = { name: string; description: string; input: z.ZodObject; run(input: unknown, signal: AbortSignal): Promise<unknown> };
 type Service = { check(signal: AbortSignal): Promise<unknown>; tools: ServiceTool[] };
 
-const CHECK_TIMEOUT_MS = 15_000;
+const CHECK_TIMEOUT_MS = 25_000;
 const CALL_TIMEOUT_MS = 60_000;
 const MAX_REFUSAL_LENGTH = 300;
 const LABELS = { vercel: 'Vercel', tailscale: 'Tailscale' };
@@ -112,10 +112,10 @@ function tailscale(read: Read): Service {
   };
 }
 
-function localTailscale(logins: CliLogins): Service {
+function localTailscale(accounts: CliAccounts): Service {
   const status = (signal: AbortSignal) => {
     checkBeforeSend();
-    return logins.tailscale(signal);
+    return accounts.tailscale(signal);
   };
   return {
     check: status,
@@ -137,18 +137,18 @@ function httpRead(label: string, base: string, token: string): Read {
   };
 }
 
-function serviceOf({ service, url, auth }: ServiceServer, logins: CliLogins): Service {
+function serviceOf({ service, url, auth }: ServiceServer, accounts: CliAccounts): Service {
   if (auth.type === 'token') return (service === 'vercel' ? vercel : tailscale)(httpRead(LABELS[service], url, auth.token));
-  if (service === 'tailscale') return localTailscale(logins);
+  if (service === 'tailscale') return localTailscale(accounts);
   return vercel((path, signal) => {
     checkBeforeSend();
-    return logins.vercel(path, signal);
+    return accounts.vercel(path, signal);
   });
 }
 
-/** Serves a web API as an MCP server inside the daemon. Each tool list first asks the service whether the sign-in still works. */
-export function openService(server: ServiceServer, logins: CliLogins, failed: (error: unknown) => void): Transport {
-  const { check, tools } = serviceOf(server, logins);
+/** Serves a web API as an MCP server inside the daemon. Each tool list first asks the service whether the sign-in still works. The check runs on our side, because a SignInNeeded does not survive the trip through JSON-RPC. */
+export function openService(server: ServiceServer, accounts: CliAccounts, failed: (error: unknown) => void): Transport {
+  const { check, tools } = serviceOf(server, accounts);
   const mcp = new McpServer({ name: server.service, version: '0.1.0' });
   for (const { name, description, input, run } of tools) {
     mcp.registerTool(name, { description, inputSchema: input, annotations: { readOnlyHint: true } }, async (values, { signal }) => {

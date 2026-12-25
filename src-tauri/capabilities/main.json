@@ -14,7 +14,7 @@
     "allow-cancel-connector-login",
     "allow-cancel-login",
     "allow-collect-diagnostics",
-    "allow-connector-cli-logins",
+    "allow-connector-cli-login",
     "allow-connector-overview",
     "allow-create-routine",
     "allow-create-skill",

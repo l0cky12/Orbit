@@ -9,7 +9,7 @@ import { EventLog } from './events.js';
 import { createApi, listen } from './http.js';
 import { Library } from './library.js';
 import { createLogger, errorMessage } from './logger.js';
-import { CliLogins } from './mcp/cli-logins.js';
+import { CliAccounts } from './mcp/cli-accounts.js';
 import { Connectors } from './mcp/connectors.js';
 import { presets, type Preset } from './mcp/presets.js';
 import { ConnectorStore } from './mcp/store.js';
@@ -79,7 +79,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     secrets,
     log: logger,
     presets: override.presets ?? presets,
-    cliLogins: new CliLogins(cliRunner),
+    cliAccounts: new CliAccounts(cliRunner),
     hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
   });
   const problem = await sandboxProblem(config.home, config.workspace);
