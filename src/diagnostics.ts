@@ -4,7 +4,7 @@ import { arch, homedir, platform, release } from 'node:os';
 import { join } from 'node:path';
 import { parseEnv, promisify } from 'node:util';
 import { z } from 'zod';
-import { CONNECTORS_KEY, defaultHome, readEndpoint } from './config.js';
+import { CONNECTORS_KEY, defaultHome, readEndpoint, workspaceDirectory } from './config.js';
 import { MIN_SECRET_LENGTH, Secrets } from './secrets.js';
 
 const REDACTED = '[redacted]';
@@ -166,11 +166,12 @@ type DaemonReport = {
   home: string;
   state: 'running' | 'stopped' | 'unknown';
   url: string | null;
+  workspace: string | null;
   config: 'readable' | 'missing' | 'invalid';
   provider: string | null;
 };
 
-const ConfigSummary = z.object({ provider: z.object({ kind: z.string().regex(/^[a-z-]{1,40}$/) }).optional() });
+const ConfigSummary = z.object({ provider: z.object({ kind: z.string().regex(/^[a-z-]{1,40}$/) }).optional(), workspace: z.string().optional() });
 
 // A running daemon holds a lock on lock.sqlite. The kernel lists it, so nothing here opens the file and gets in the way of a daemon that starts.
 function daemonState(home: string): DaemonReport['state'] {
@@ -185,11 +186,14 @@ function describeDaemon(home: string): DaemonReport {
   const text = readText(join(home, 'config.json'));
   const parsed = ConfigSummary.safeParse(attempt(() => JSON.parse(text ?? '') as unknown));
   const missing = attempt(() => statSync(join(home, 'config.json'), { throwIfNoEntry: false }) === undefined) ?? false;
+  const config = missing ? 'missing' : parsed.success ? 'readable' : 'invalid';
+  const workspace = workspaceDirectory(home, parsed.data?.workspace);
   return {
     home,
     state: daemonState(home),
     url: attempt(() => readEndpoint(home)),
-    config: missing ? 'missing' : parsed.success ? 'readable' : 'invalid',
+    workspace: config === 'invalid' ? null : (attempt(() => realpathSync(workspace)) ?? workspace),
+    config,
     provider: parsed.data?.provider?.kind ?? null,
   };
 }
