@@ -5,7 +5,7 @@ import type { IconName } from "../../lib/icon-paths";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
 import { useView, useWorld, view } from "../../ui/session";
-import { ACCENTS, LANGUAGES, type Theme } from "../../ui/state";
+import { ACCENTS, LANGUAGES, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
 import { ConnectorsPage } from "../connectors/ConnectorsPage";
 import { Icon } from "../Icon";
@@ -15,7 +15,7 @@ import { Caps } from "./Caps";
 import { DesktopSections } from "./desktop-settings";
 import { Memory } from "./memory";
 import { Providers } from "./providers";
-import { Fact, PickRow, Row, Section, setPref, ToggleRow, type Choice } from "./setting-rows";
+import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
 import { Skills } from "./skills";
 import { Updates } from "./updates";
@@ -30,7 +30,16 @@ const THEME_CHOICES: readonly Choice<Theme>[] = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ];
-const ACCENT_CHOICES = named(ACCENTS);
+const BOT_COLORS = "conic-gradient(var(--bot-red-fill) 0 25%, var(--bot-amber-fill) 0 50%, var(--bot-teal-fill) 0 75%, var(--bot-purple-fill) 0)";
+const ACCENT_CHOICES = ACCENTS.map((value): Swatch<Accent> => ({
+  value,
+  label: value,
+  tone: value === "Bot color" ? BOT_COLORS : `var(--bot-${value.toLowerCase()}-fill)`,
+}));
+const DENSITY_CHOICES: readonly Choice<Density>[] = [
+  { value: "cozy", label: "Cozy" },
+  { value: "compact", label: "Compact" },
+];
 const LANGUAGE_CHOICES = named(LANGUAGES);
 const SEND_CHOICES: readonly Choice<boolean>[] = [
   { value: false, label: "Enter" },
@@ -64,13 +73,18 @@ const LaterSections = () => (
 function General() {
   const theme = useView((v) => v.theme);
   const accent = useView((v) => v.prefs.accent);
+  const density = useView((v) => v.prefs.density);
   const language = useView((v) => v.prefs.language);
   const modifierSend = useView((v) => v.prefs.modifierSend);
   return (
     <>
       <Section title="Appearance">
         <PickRow label="Theme" name="theme" choices={THEME_CHOICES} value={theme} onPick={(value) => view.set({ theme: value })} />
-        <PickRow label="Accent" name="accent" choices={ACCENT_CHOICES} value={accent} onPick={(value) => setPref("accent", value)} />
+        <SwatchRow label="Accent" name="accent" choices={ACCENT_CHOICES} value={accent} onPick={(value) => setPref("accent", value)} />
+        <PickRow
+          label="Density" name="density" note="Space between messages and list rows" choices={DENSITY_CHOICES} value={density}
+          onPick={(value) => setPref("density", value)}
+        />
         <PickRow label="Language" name="language" choices={LANGUAGE_CHOICES} value={language} onPick={(value) => setPref("language", value)} />
       </Section>
       <Section title="Input">
