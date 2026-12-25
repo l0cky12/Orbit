@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { lastChoice, useClient } from '../state/app';
-import { createChat } from '../state/chat';
+import { chats, lastChoice, useClient } from '../state/app';
 import { callsOf } from '../state/transcript';
 import { useFocusedEffect } from '../state/use-focused-effect';
 import { useStore } from '../state/use-store';
@@ -9,7 +8,7 @@ import { haptics } from '../ui/haptics';
 
 export function useChat(sessionId: string | null) {
   const client = useClient();
-  const [chat] = useState(() => createChat({ client, sessionId, selection: lastChoice.get().selection }));
+  const [chat] = useState(() => chats.open({ client, sessionId, selection: lastChoice.get().selection }));
   const state = useStore(chat.store);
 
   useFocusedEffect(
