@@ -5,7 +5,7 @@ import { selectionOf } from "../core/providers/catalog";
 import { isWaiting } from "../core/routines";
 import { localEngine, type VoiceConfig } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
-import { dictate, type Dictation } from "../native/dictation";
+import { cancelActiveDictation, dictate, type Dictation } from "../native/dictation";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { params } from "./params";
@@ -111,10 +111,7 @@ function dictateLocally(voice: VoiceConfig) {
   dictation = dictate(localEngine(voice), {
     onPhase: (recording) => view.set({ recording }),
     onText: (spoken) => writeSpoken(bot.id, spoken),
-    onTrouble(reason) {
-      view.set({ recording: null });
-      toast(reason);
-    },
+    onTrouble: toast,
   });
 }
 
@@ -130,7 +127,7 @@ export function startDictation() {
   else view.set({ recording: "simulated" });
 }
 export function cancelDictation() {
-  dictation?.cancel();
+  cancelActiveDictation();
   view.set({ recording: null });
 }
 export function finishDictation() {

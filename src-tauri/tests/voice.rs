@@ -2,23 +2,30 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
+    process::Command,
     sync::Arc,
+    thread,
     time::{Duration, Instant},
 };
 
 use orbit_desktop::voice::{Check, Engine, Model, Size, Voice};
+use serde_json::json;
 use tempfile::TempDir;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
+    runtime,
     sync::oneshot,
-    time::sleep,
+    time::{sleep, timeout},
 };
 
 /// Gives a second of a loud sound, then waits like a recorder with an open microphone.
 const MICROPHONE: &str = "yes loud | head -c 32000; exec sleep 30";
 const MUTED: &str = "head -c 32000 /dev/zero; exec sleep 30";
-const HEARS: &str = "printf '\\n Plan the launch week.\\n [BLANK_AUDIO]\\n And invite the team.'";
+const HEARS: &str = "echo '
+[00:00:00.000 --> 00:00:02.000]   Plan the launch week.
+[00:00:02.000 --> 00:00:04.000]   [BLANK_AUDIO]
+[00:00:04.000 --> 00:00:06.000]   And invite the team.'";
 
 /// A computer that has only the programs and the models that a test puts there.
 struct Computer {
@@ -119,7 +126,7 @@ async fn a_ready_computer_says_what_it_uses() {
     let status = computer.voice().status(&base()).await;
     assert_eq!(status.runtime, Check::Ready(text(&computer.at("whisper-cli"))));
     assert_eq!(status.model, Some(Check::Ready(text(&computer.at("ggml-base.bin")))));
-    assert_eq!(status.microphone, Check::Ready("Records with parec".into()));
+    assert_eq!(status.microphone, Check::Ready("Found parec. The test below checks the microphone itself.".into()));
     assert_eq!(status.installed, [Size::Base]);
 }
 
@@ -142,6 +149,33 @@ async fn custom_paths_must_be_full_and_of_the_right_kind() {
     let (runtime, picked) = checks(&model, &model).await;
     assert_has(&missing(runtime), "not a program that can run");
     assert_has(&missing(picked), "not a whisper.cpp model");
+
+    let pipe = text(&computer.at("pipe"));
+    assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    let (_, picked) = timeout(Duration::from_secs(10), checks("", &pipe)).await.expect("the pipe was opened");
+    assert_has(&missing(picked), "not a whisper.cpp model");
+}
+
+#[tokio::test]
+async fn the_page_and_the_shell_use_the_same_words() {
+    let engine = |json| serde_json::from_value::<Engine>(json).unwrap();
+    assert!(matches!(
+        engine(json!({ "runtime": "whisper", "program": "/w", "model": { "file": "/m.bin" } })),
+        Engine::Whisper { program, model: Model::File(file) } if program == "/w" && file == "/m.bin"
+    ));
+    assert!(matches!(
+        engine(json!({ "runtime": "server", "address": "http://localhost/", "model": "" })),
+        Engine::Server { address, model } if address == "http://localhost/" && model.is_empty()
+    ));
+
+    let computer = Computer::new();
+    computer.model("ggml-base.bin");
+    let status = computer.voice().status(&engine(json!({ "runtime": "whisper", "program": "", "model": { "size": "base" } }))).await;
+    let status = serde_json::to_value(status).unwrap();
+    assert_eq!(status["runtime"]["state"], "missing");
+    assert_eq!(status["model"], json!({ "state": "ready", "detail": computer.at("ggml-base.bin") }));
+    assert_eq!(status["microphone"]["state"], "missing");
+    assert_eq!((&status["folder"], &status["installed"]), (&json!(computer.home.path()), &json!(["base"])));
 }
 
 #[tokio::test]
@@ -154,7 +188,7 @@ async fn whisper_gets_a_wav_of_the_recording_and_gives_only_the_words() {
 
     assert_eq!(computer.dictate(base()).await.unwrap(), "Plan the launch week. And invite the team.");
     let arguments = fs::read_to_string(computer.at("arguments")).unwrap();
-    assert_eq!(arguments.trim(), format!("-m {} -f /dev/stdin -nt -np -l auto", text(&computer.at("ggml-base.bin"))));
+    assert_eq!(arguments.trim(), format!("-m {} -f /dev/stdin -np -l auto", text(&computer.at("ggml-base.bin"))));
     let wav = fs::read(computer.at("heard.wav")).unwrap();
     assert_eq!((&wav[..4], &wav[8..16], &wav[36..40]), (&b"RIFF"[..], &b"WAVEfmt "[..], &b"data"[..]));
     assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()) as usize, wav.len() - 44);
@@ -180,6 +214,24 @@ async fn a_recorder_that_fails_gives_its_place_to_the_next() {
 
     computer.program("arecord", MICROPHONE);
     assert_eq!(computer.dictate(base()).await.unwrap(), "Plan the launch week. And invite the team.");
+}
+
+#[tokio::test]
+async fn a_recorder_that_gives_no_sound_does_not_hold_the_dictation() {
+    let computer = Computer::ready(HEARS);
+    computer.program("parec", "exec >&-; exec sleep 30");
+    assert_has(&computer.dictate(base()).await.unwrap_err(), "no sound arrived");
+}
+
+#[tokio::test]
+async fn a_recorder_that_ends_during_the_dictation_is_named() {
+    let computer = Computer::ready(HEARS);
+    let note = format!("echo $$ > {}", text(&computer.at("recorder")));
+    computer.program("parec", &format!("{note}; yes loud | head -c 32000; sleep 0.2; echo 'Device lost' >&2; exit 1"));
+    let voice = computer.voice();
+    voice.start(1, base()).await.unwrap();
+    computer.wait_until_running("recorder", false).await;
+    assert_eq!(voice.finish(1).await.unwrap_err(), "The microphone stopped during the dictation. Device lost");
 }
 
 #[tokio::test]
@@ -243,6 +295,22 @@ async fn cancel_ends_the_recorder_and_the_transcription() {
     computer.wait_until_running("transcriber", false).await;
 }
 
+/// The signal comes when the thread that started the program ends, as each thread of Orbit does when Orbit crashes.
+#[tokio::test]
+async fn a_crash_ends_the_recorder() {
+    let computer = Computer::ready(HEARS);
+    computer.program("parec", &format!("echo $$ > {}; {MICROPHONE}", text(&computer.at("recorder"))));
+    let voice = computer.voice();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let runtime = runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            runtime.block_on(voice.start(1, base())).unwrap();
+            assert!(computer.is_running("recorder"));
+        });
+    });
+    computer.wait_until_running("recorder", false).await;
+}
+
 #[tokio::test]
 async fn a_new_dictation_takes_the_place_of_the_old_one() {
     let computer = Computer::ready(HEARS);
@@ -287,6 +355,19 @@ async fn a_local_server_gets_the_recording() {
     assert!(request.starts_with("POST /v1/audio/transcriptions "), "{request:.80}");
     assert_has(&request, "name=\"file\"; filename=\"dictation.wav\"");
     assert_has(&request, "name=\"model\"\r\n\r\nsmall\r\n");
+
+    let (address, _request) = speech_server("HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n{\"text\":\"Call again.\"}").await;
+    let by_name = address.replace("127.0.0.1", "localhost");
+    assert_eq!(computer.dictate(server(&by_name)).await.unwrap(), "Call again.");
+}
+
+#[tokio::test]
+async fn an_endless_answer_is_cut_off() {
+    let computer = Computer::new();
+    computer.program("parec", MICROPHONE);
+    let answer = format!("HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n{}", "a".repeat(4 << 20));
+    let (address, _request) = speech_server(answer.leak()).await;
+    assert_eq!(computer.dictate(server(&address)).await.unwrap_err(), "The speech server sent more than a text");
 }
 
 #[tokio::test]

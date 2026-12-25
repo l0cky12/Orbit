@@ -3,7 +3,7 @@ import { QUICK_LAYOUTS, type QuickLayout } from "../native/bridge";
 import { CLIS, EFFORTS, type ModelChoice } from "../core/providers/types";
 import type { Color } from "../core/types";
 import { parseVoice, type VoiceConfig } from "../core/voice/config";
-import type { Listening } from "../native/dictation";
+import type { DictationPhase } from "../native/dictation";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -83,7 +83,7 @@ export interface View extends SavedView {
   readonly expandedGroups: Readonly<Record<string, boolean>>;
   readonly find: Find | null;
   readonly replyTo: string | null;
-  readonly recording: "simulated" | Listening | null;
+  readonly recording: "simulated" | DictationPhase | null;
   readonly voiceChat: boolean;
   readonly voiceMuted: boolean;
   readonly reading: { readonly id: string; readonly paused: boolean } | null;

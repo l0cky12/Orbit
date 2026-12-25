@@ -1,10 +1,11 @@
 import type { LocalEngine } from "../core/voice/config";
 import { shell, troubleOf } from "./bridge";
 
-export type Listening = "opening" | "listening" | "writing";
+export type DictationPhase = "opening" | "listening" | "writing";
 
 interface Listener {
-  onPhase(phase: Listening): void;
+  /** Null when the dictation is over, however it ended. */
+  onPhase(phase: DictationPhase | null): void;
   onText(text: string): void;
   onTrouble(reason: string): void;
 }
@@ -18,31 +19,37 @@ export interface Dictation {
 const LONGEST_MS = 5 * 60_000;
 
 let lastId = 0;
+let active: Dictation | null = null;
 
-/** Tells the listener exactly one end, a text or a trouble, and nothing after a cancel. */
+export const cancelActiveDictation = () => active?.cancel();
+
+/** Cancels the dictation before it, because the shell runs one at a time. Gives at most one text or trouble, and none after a cancel. */
 export function dictate(engine: LocalEngine, { onPhase, onText, onTrouble }: Listener): Dictation {
+  active?.cancel();
   const id = ++lastId;
-  let phase: Listening | "over" = "opening";
+  let phase: DictationPhase | null = "opening";
   let limit: ReturnType<typeof setTimeout> | undefined;
 
-  const enter = (next: Listening) => {
+  const enter = (next: DictationPhase | null) => {
     phase = next;
     onPhase(next);
   };
   const end = (tell?: () => void) => {
-    if (phase === "over") return;
-    phase = "over";
+    if (!phase) return;
     clearTimeout(limit);
+    active = null;
+    enter(null);
     tell?.();
   };
   const fail = (error: unknown) => end(() => onTrouble(troubleOf(error)));
 
   const write = async () => {
+    if (!phase) return;
     const text = await shell.finishDictation(id);
     end(() => onText(text));
   };
   const finish = () => {
-    if (phase === "writing" || phase === "over") return;
+    if (phase === "writing" || !phase) return;
     enter("writing");
     clearTimeout(limit);
     opened.then(write).catch(fail);
@@ -56,12 +63,13 @@ export function dictate(engine: LocalEngine, { onPhase, onText, onTrouble }: Lis
     limit = setTimeout(finish, LONGEST_MS);
   }, fail);
 
-  return {
+  active = {
     finish,
     cancel() {
-      if (phase === "over") return;
+      if (!phase) return;
       end();
       opened.then(() => shell.cancelDictation(id)).catch(() => {});
     },
   };
+  return active;
 }

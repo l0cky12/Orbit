@@ -1,7 +1,7 @@
 use std::{
     fs::{self, File},
     io::{self, Read, Seek, Write},
-    net::TcpStream,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Output, Stdio},
@@ -17,12 +17,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::{
     io::AsyncReadExt,
+    net::TcpStream,
     process::{Child, Command},
     sync::oneshot,
-    task::{JoinHandle, spawn_blocking},
+    task::JoinHandle,
     time::timeout,
 };
 use url::{Host, Url};
+
+use crate::agentd::end_with_this_thread;
 
 const SAMPLES_PER_SECOND: u32 = 16_000;
 const BYTES_PER_SECOND: u32 = SAMPLES_PER_SECOND * 2;
@@ -30,6 +33,10 @@ const LONGEST_RECORDING: u64 = 6 * 60 * BYTES_PER_SECOND as u64;
 const FIRST_SOUND_WITHIN: Duration = Duration::from_secs(5);
 const SERVER_ACCEPTS_WITHIN: Duration = Duration::from_secs(1);
 const SHORTEST_WAIT_FOR_TEXT: Duration = Duration::from_secs(60);
+const LONGEST_ANSWER: usize = 1024 * 1024;
+
+const LOCALHOST: &str = "localhost";
+const LOOPBACK: [IpAddr; 2] = [IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST)];
 
 const TRANSCRIBER: &str = "whisper-cli";
 const MODEL_MARK: &[u8; 4] = b"lmgg";
@@ -116,6 +123,18 @@ enum Stage {
     Listening { recording: Box<Recording>, engine: Engine },
 }
 
+fn working(id: u32) -> (Session, oneshot::Receiver<()>) {
+    let (cancel, cancelled) = oneshot::channel();
+    (Session { id, stage: Stage::Working { _cancel: cancel } }, cancelled)
+}
+
+async fn unless_cancelled<T>(cancelled: oneshot::Receiver<()>, work: impl Future<Output = Answer<T>>) -> Answer<T> {
+    tokio::select! {
+        done = work => done,
+        _ = cancelled => Err(ended()),
+    }
+}
+
 /// Holds at most one dictation. Dropping its session ends the program that it runs.
 pub struct Voice {
     models: PathBuf,
@@ -126,7 +145,8 @@ pub struct Voice {
 
 impl Voice {
     pub fn new(models: PathBuf, search: Vec<PathBuf>) -> Self {
-        let http = reqwest::Client::builder().no_proxy().redirect(Policy::none()).build();
+        let here = LOOPBACK.map(|ip| SocketAddr::new(ip, 0));
+        let http = reqwest::Client::builder().no_proxy().redirect(Policy::none()).resolve_to_addrs(LOCALHOST, &here).build();
         Self { models, search, http: http.expect("the HTTP client has a fixed, valid setup"), session: Mutex::default() }
     }
 
@@ -135,7 +155,11 @@ impl Voice {
             Engine::Whisper { program, model } => (self.transcriber(program).map(shown), Some(self.model(model).map(shown).into())),
             Engine::Server { address, .. } => (reach(address).await.map(|url| url.to_string()), None),
         };
-        let microphone = self.recorders().next().map(|(name, ..)| format!("Records with {name}")).ok_or_else(no_recorder);
+        let microphone = self
+            .recorders()
+            .next()
+            .map(|(name, ..)| format!("Found {name}. The test below checks the microphone itself."))
+            .ok_or_else(no_recorder);
         let installed = Size::ALL.into_iter().filter(|size| self.model(&Model::Size(*size)).is_ok()).collect();
         Status { runtime: runtime.into(), model, microphone: microphone.into(), folder: self.models.clone(), installed }
     }
@@ -153,15 +177,17 @@ impl Voice {
             }
             self.open_microphone().await
         };
-        match self.unless_cancelled(id, opening).await {
+        let (working, cancelled) = working(id);
+        *self.lock() = Some(working);
+        match unless_cancelled(cancelled, opening).await {
             Ok(recording) => self.settle(id, Some(Stage::Listening { recording: Box::new(recording), engine })),
             Err(reason) => self.settle(id, None).and(Err(reason)),
         }
     }
 
     pub async fn finish(&self, id: u32) -> Answer<String> {
-        let (recording, engine) = self.take_recording(id)?;
-        let text = self.unless_cancelled(id, async { self.transcribe(&engine, &recording.stop().await?).await }).await;
+        let (recording, engine, cancelled) = self.take_recording(id)?;
+        let text = unless_cancelled(cancelled, async { self.transcribe(&engine, &recording.stop().await?).await }).await;
         self.settle(id, None)?;
         text
     }
@@ -175,15 +201,6 @@ impl Voice {
         *self.lock() = None;
     }
 
-    async fn unless_cancelled<T>(&self, id: u32, work: impl Future<Output = Answer<T>>) -> Answer<T> {
-        let (cancel, cancelled) = oneshot::channel();
-        *self.lock() = Some(Session { id, stage: Stage::Working { _cancel: cancel } });
-        tokio::select! {
-            done = work => done,
-            _ = cancelled => Err(ended()),
-        }
-    }
-
     /// Fails when a newer dictation has taken the place of this one.
     fn settle(&self, id: u32, next: Option<Stage>) -> Answer {
         let mut session = self.lock();
@@ -194,9 +211,15 @@ impl Voice {
         Ok(())
     }
 
-    fn take_recording(&self, id: u32) -> Answer<(Recording, Engine)> {
-        match self.lock().take_if(|session| session.id == id && matches!(session.stage, Stage::Listening { .. })) {
-            Some(Session { stage: Stage::Listening { recording, engine }, .. }) => Ok((*recording, engine)),
+    /// Leaves a working session behind under the same lock, so a cancel always finds the dictation.
+    fn take_recording(&self, id: u32) -> Answer<(Recording, Engine, oneshot::Receiver<()>)> {
+        let mut session = self.lock();
+        match session.take_if(|session| session.id == id && matches!(session.stage, Stage::Listening { .. })) {
+            Some(Session { stage: Stage::Listening { recording, engine }, .. }) => {
+                let (working, cancelled) = working(id);
+                *session = Some(working);
+                Ok((*recording, engine, cancelled))
+            }
             _ => Err(ended()),
         }
     }
@@ -225,12 +248,11 @@ impl Voice {
             Model::File(path) if path.is_empty() => return Err("Enter the full path of a model file".into()),
             Model::File(path) => full_path(path)?,
         };
-        let mut mark = [0; MODEL_MARK.len()];
-        match File::open(&path).and_then(|mut file| file.read_exact(&mut mark)) {
-            Ok(()) if mark == *MODEL_MARK => Ok(path),
+        match is_model(&path) {
+            Ok(true) => Ok(path),
+            Ok(false) => Err(format!("{} is not a whisper.cpp model", path.display())),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Err(format!("No model at {}", path.display())),
-            Err(error) if error.kind() != io::ErrorKind::UnexpectedEof => Err(format!("{} cannot be read: {error}", path.display())),
-            _ => Err(format!("{} is not a whisper.cpp model", path.display())),
+            Err(error) => Err(format!("{} cannot be read: {error}", path.display())),
         }
     }
 
@@ -272,15 +294,31 @@ impl Voice {
             form = form.text("model", model.to_owned());
         }
         let unanswered = |error: reqwest::Error| format!("The speech server did not answer: {}", error.without_url());
-        let answer = self.http.post(local_url(address)?).multipart(form).send().await.map_err(unanswered)?;
+        let (url, _) = local(address)?;
+        let mut answer = self.http.post(url).multipart(form).send().await.map_err(unanswered)?;
         let status = answer.status();
-        let body = answer.text().await.map_err(unanswered)?;
+        let mut body = Vec::new();
+        while let Some(part) = answer.chunk().await.map_err(unanswered)? {
+            body.extend_from_slice(&part);
+            if body.len() > LONGEST_ANSWER {
+                return Err("The speech server sent more than a text".into());
+            }
+        }
+        let body = String::from_utf8_lossy(&body);
         if !status.is_success() {
             return Err(format!("The speech server answered {status}. {}", body.lines().next().unwrap_or_default()));
         }
         let text = serde_json::from_str::<Value>(&body).ok().and_then(|json| Some(json.get("text")?.as_str()?.to_owned()));
         text.ok_or_else(|| "The speech server answered without a text".into())
     }
+}
+
+/// Ends with the dictation, and with Orbit when Orbit quits or crashes.
+fn child(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    command.kill_on_drop(true);
+    end_with_this_thread(command.as_std_mut());
+    command
 }
 
 struct Recording {
@@ -290,20 +328,17 @@ struct Recording {
 
 impl Recording {
     async fn open(program: &Path, arguments: &[&str]) -> Answer<Self> {
-        let mut recorder = Command::new(program)
-            .args(arguments)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(plain)?;
+        let mut recorder =
+            child(program).args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(plain)?;
         let mut stdout = recorder.stdout.take().expect("stdout is piped");
         let mut sound = Vec::new();
-        let first = timeout(FIRST_SOUND_WITHIN, stdout.read_buf(&mut sound)).await;
-        if first.map_err(|_| "no sound arrived")?.map_err(plain)? == 0 {
-            return Err(complaint(&recorder.wait_with_output().await.map_err(plain)?));
-        }
+        let opening = async {
+            if stdout.read_buf(&mut sound).await.map_err(plain)? > 0 {
+                return Ok(recorder);
+            }
+            Err(complaint(&recorder.wait_with_output().await.map_err(plain)?))
+        };
+        let recorder = timeout(FIRST_SOUND_WITHIN, opening).await.map_err(|_| "no sound arrived")??;
         let sound = tokio::spawn(async move {
             stdout.take(LONGEST_RECORDING).read_to_end(&mut sound).await?;
             Ok(sound)
@@ -312,8 +347,15 @@ impl Recording {
     }
 
     async fn stop(mut self) -> Answer<Vec<u8>> {
-        self.recorder.kill().await.map_err(plain)?;
+        let ended_early = self.recorder.try_wait().map_err(plain)?.is_some();
+        if !ended_early {
+            self.recorder.start_kill().map_err(plain)?;
+        }
+        let output = self.recorder.wait_with_output().await.map_err(plain)?;
         let mut sound = self.sound.await.map_err(plain)?.map_err(plain)?;
+        if ended_early && (sound.len() as u64) < LONGEST_RECORDING {
+            return Err(format!("The microphone stopped during the dictation. {}", complaint(&output)));
+        }
         sound.truncate(sound.len() / 2 * 2);
         Ok(sound)
     }
@@ -326,12 +368,11 @@ async fn run_whisper(program: &Path, model: &Path, sound: &[u8]) -> Answer<Strin
     recording.write_all(&wav_header(sound.len())).map_err(plain)?;
     recording.write_all(sound).map_err(plain)?;
     recording.rewind().map_err(plain)?;
-    let output = Command::new(program)
+    let output = child(program)
         .arg("-m")
         .arg(model)
-        .args(["-f", "/dev/stdin", "-nt", "-np", "-l", "auto"])
+        .args(["-f", "/dev/stdin", "-np", "-l", "auto"])
         .stdin(recording)
-        .kill_on_drop(true)
         .output()
         .await
         .map_err(|error| format!("{} could not start: {error}", program.display()))?;
@@ -347,10 +388,23 @@ fn complaint(output: &Output) -> String {
     last.map_or_else(|| format!("It ended with {}", output.status), str::to_owned)
 }
 
-/// Whisper writes a sound without words as a line like `[BLANK_AUDIO]` or `(wind blowing)`.
+/// whisper-cli writes a line for each segment, like `[00:00:00.000 --> 00:00:11.000]   And so`.
+/// A segment without words is a sound like `[BLANK_AUDIO]` or `(wind blowing)`.
 fn words_of(text: &str) -> String {
-    let is_sound = |line: &str| (line.starts_with('[') && line.ends_with(']')) || (line.starts_with('(') && line.ends_with(')'));
-    text.lines().map(str::trim).filter(|line| !line.is_empty() && !is_sound(line)).collect::<Vec<_>>().join(" ")
+    text.lines().map(without_time).filter(|line| !line.is_empty() && !is_sound(line)).collect::<Vec<_>>().join(" ")
+}
+
+fn without_time(line: &str) -> &str {
+    match line.split_once(']') {
+        Some((time, words)) if time.contains(" --> ") => words.trim(),
+        _ => line.trim(),
+    }
+}
+
+fn is_sound(line: &str) -> bool {
+    [('[', ']'), ('(', ')')].into_iter().any(|(open, close)| {
+        line.strip_prefix(open).and_then(|rest| rest.strip_suffix(close)).is_some_and(|inside| !inside.contains(close))
+    })
 }
 
 fn wav_header(sound_bytes: usize) -> [u8; 44] {
@@ -376,45 +430,51 @@ fn wav_header(sound_bytes: usize) -> [u8; 44] {
 }
 
 async fn reach(address: &str) -> Answer<Url> {
-    let url = local_url(address)?;
-    let target = url.clone();
-    let connecting = spawn_blocking(move || {
-        let mut trouble = None;
-        for socket in target.socket_addrs(|| None)? {
-            match TcpStream::connect_timeout(&socket, SERVER_ACCEPTS_WITHIN) {
-                Ok(_) => return Ok(()),
-                Err(error) => trouble = Some(error),
-            }
-        }
-        Err(trouble.unwrap_or_else(|| io::ErrorKind::NotFound.into()))
-    });
-    match connecting.await.map_err(plain)? {
-        Ok(()) => Ok(url),
-        Err(error) => Err(format!("No speech server answers at {url}: {error}")),
-    }
+    let (url, sockets) = local(address)?;
+    let trouble = match timeout(SERVER_ACCEPTS_WITHIN, TcpStream::connect(&sockets[..])).await {
+        Ok(Ok(_)) => return Ok(url),
+        Ok(Err(error)) => plain(error),
+        Err(late) => plain(late),
+    };
+    Err(format!("No speech server answers at {url}: {trouble}"))
 }
 
-fn local_url(address: &str) -> Answer<Url> {
+/// Never asks a name server, because the answer for `localhost` could be another computer.
+fn local(address: &str) -> Answer<(Url, Vec<SocketAddr>)> {
     if address.is_empty() {
         return Err("Enter the address of your speech server".into());
     }
     let url = Url::parse(address).map_err(|error| format!("{address} is not an address: {error}"))?;
-    let is_here = match url.host() {
-        Some(Host::Domain(name)) => name == "localhost",
-        Some(Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(Host::Ipv6(ip)) => ip.is_loopback(),
-        None => false,
+    let hosts = match url.host() {
+        Some(Host::Domain(LOCALHOST)) => LOOPBACK.to_vec(),
+        Some(Host::Ipv4(ip)) if ip.is_loopback() => vec![ip.into()],
+        Some(Host::Ipv6(ip)) if ip.is_loopback() => vec![ip.into()],
+        _ => vec![],
     };
-    if url.scheme() == "http" && is_here {
-        Ok(url)
-    } else {
-        Err("Use an http address on this computer, such as http://127.0.0.1:8080/inference. Orbit never sends recordings elsewhere.".into())
+    match url.port_or_known_default() {
+        Some(port) if url.scheme() == "http" && !hosts.is_empty() => {
+            Ok((url, hosts.into_iter().map(|ip| SocketAddr::new(ip, port)).collect()))
+        }
+        _ => {
+            Err("Use an http address on this computer, such as http://127.0.0.1:8080/inference. Orbit never sends recordings elsewhere."
+                .into())
+        }
     }
 }
 
 fn full_path(path: &str) -> Answer<PathBuf> {
     let path = PathBuf::from(path);
     if path.is_absolute() { Ok(path) } else { Err(format!("{} is not a full path. Start it with /.", path.display())) }
+}
+
+/// Opening a named pipe would wait for a writer, so only a regular file is opened.
+fn is_model(path: &Path) -> io::Result<bool> {
+    if !fs::metadata(path)?.is_file() {
+        return Ok(false);
+    }
+    let mut mark = Vec::new();
+    File::open(path)?.take(MODEL_MARK.len() as u64).read_to_end(&mut mark)?;
+    Ok(mark == MODEL_MARK)
 }
 
 fn is_program(path: &Path) -> bool {

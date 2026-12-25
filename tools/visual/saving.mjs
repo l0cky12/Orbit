@@ -2407,11 +2407,17 @@ check("the computer view in the browser preview says that live status needs the 
 
 /** Runs after freshInstall. The test sets what the local engine finds and hears, and no microphone or model is needed. */
 function localVoice() {
-  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
+  const callbacks = new Map();
+  globalThis.__TAURI_INTERNALS__.transformCallback = (run) => {
+    const id = transformCallback(run);
+    callbacks.set(id, run);
+    return id;
+  };
   const ready = (detail) => ({ state: "ready", detail });
   Object.assign(globalThis, {
     voice: {
-      status: { runtime: ready("/usr/bin/whisper-cli"), model: ready("/models/ggml-base.bin"), microphone: ready("Records with parec"), folder: "/models", installed: ["base"] },
+      status: { runtime: ready("/usr/bin/whisper-cli"), model: ready("/models/ggml-base.bin"), microphone: ready("Found parec"), folder: "/models", installed: ["base"] },
       spoken: "Hello from my microphone", refused: null, held: false,
     },
     voiceCalls: [],
@@ -2429,6 +2435,7 @@ function localVoice() {
     cancel_dictation: () => {},
   };
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "plugin:event|listen" && args.event === "main-hidden") globalThis.hideMain = () => callbacks.get(args.handler)({ payload: null });
     if (!(command in answers)) return invoke(command, args);
     globalThis.voiceCalls.push([command, args]);
     return answers[command](args);
@@ -2521,6 +2528,19 @@ check("the microphone test shows the words or the reason", async (t) => {
   await t.gone("dialog[open]");
   await t.until(`voiceCalls.at(-1)[0] === "cancel_dictation"`);
 });
+check("the microphone test ends the dictation of the composer, and hiding the window ends the test", async (t) => {
+  await useLocalVoice(t);
+  await t.act("dictate");
+  await hearsVoice(t);
+  await openVoice(t);
+  await t.act("test-voice");
+  await t.see('[data-action="test-voice"]', "Stop");
+  await t.gone(".composer-note");
+  await t.evaluate("hideMain()");
+  await t.see('[data-action="test-voice"]', "Record");
+  equal((await voiceCalls(t)).filter((command) => command !== "voice_status"), ["start_dictation", "start_dictation", "cancel_dictation", "cancel_dictation"], "the calls");
+  equal(await t.evaluate(DRAFT), "", "the draft");
+});
 check("a local dictation lands after the words that are already in the composer", async (t) => {
   await useLocalVoice(t);
   await t.click("#composer-input");
@@ -2587,7 +2607,7 @@ check("the browser says that Local AI needs the desktop app and keeps its simula
   await seesToast(t, "Local AI needs the desktop app, so this dictation is simulated");
   await t.see(".composer-note", "Simulated dictation");
   await t.act("dictate-done");
-  await t.until(`${DRAFT}.length > 3`);
+  await t.until(`${DRAFT} === "Could you put together a short plan for the launch week?"`);
 });
 
 check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {

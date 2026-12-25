@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { downloadCommand, firstVoice, localEngine, type LocalEngine, type Size, type VoiceConfig } from "../../core/voice/config";
 import { shell, troubleOf, type VoiceCheck, type VoiceStatus } from "../../native/bridge";
-import { dictate, type Dictation, type Listening } from "../../native/dictation";
+import { dictate, type Dictation, type DictationPhase } from "../../native/dictation";
 import { copyText } from "../../ui/actions";
 import { build } from "../../ui/build";
 import { useView, view } from "../../ui/session";
@@ -133,20 +133,16 @@ function StatusSection({ engine, size }: { engine: LocalEngine; size: Size | nul
 const TRY_LABELS = { opening: "Opening", listening: "Stop", writing: "Writing" };
 
 function TrySection({ engine }: { engine: LocalEngine }) {
-  const [phase, setPhase] = useState<Listening | null>(null);
+  const [phase, setPhase] = useState<DictationPhase | null>(null);
   const [result, setResult] = useState<{ readonly text: string } | { readonly trouble: string } | null>(null);
   const dictation = useRef<Dictation>(null);
   useEffect(() => () => dictation.current?.cancel(), []);
-  const settle = (next: typeof result) => {
-    setPhase(null);
-    setResult(next);
-  };
   const start = () => {
     setResult(null);
     dictation.current = dictate(engine, {
       onPhase: setPhase,
-      onText: (text) => settle({ text }),
-      onTrouble: (trouble) => settle({ trouble }),
+      onText: (text) => setResult({ text }),
+      onTrouble: (trouble) => setResult({ trouble }),
     });
   };
   return (
@@ -189,17 +185,16 @@ export function Voice() {
           {voice.runtime === "whisper" ? <Whisper model={voice.model} /> : <Server />}
         </Section>
       )}
-      {isLocal && !build.localVoice && (
-        <Section title="Status">
-          <Fact label="Needs the desktop app" value="Not ready" note="A browser page cannot start a local model. Until then, Dictate stays simulated here." />
-        </Section>
-      )}
-      {isLocal && build.localVoice && (
+      {isLocal && (build.localVoice ? (
         <>
           <StatusSection engine={engine} size={size} />
           <TrySection engine={engine} />
         </>
-      )}
+      ) : (
+        <Section title="Status">
+          <Fact label="Needs the desktop app" value="Not ready" note="A browser page cannot start a local model. Until then, Dictate stays simulated here." />
+        </Section>
+      ))}
     </>
   );
 }

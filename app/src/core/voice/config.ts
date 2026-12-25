@@ -37,5 +37,9 @@ export function localEngine({ runtime, model, modelPath, programPath, serverUrl,
 
 const quoted = (path: string) => `'${path.replaceAll("'", `'\\''`)}'`;
 
-export const downloadCommand = (size: Size, folder: string) =>
-  `curl -L --fail --create-dirs -o ${quoted(`${folder}/ggml-${size}.bin`)} https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${size}.bin`;
+/** A download that stops halfway keeps the name `.part`, so it never counts as an installed model. */
+export function downloadCommand(size: Size, folder: string) {
+  const name = `ggml-${size}.bin`;
+  const file = quoted(`${folder}/${name}`);
+  return `curl -L --fail --create-dirs -o ${file}.part https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${name} && mv ${file}.part ${file}`;
+}

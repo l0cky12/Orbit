@@ -6,7 +6,7 @@ globalThis.location = new URL("http://orbit.test/");
 globalThis.window = globalThis;
 const { downloadCommand, firstVoice, localEngine } = await load("/src/core/voice/config.ts");
 const { firstView, parseView } = await load("/src/ui/state.ts");
-const { dictate } = await load("/src/native/dictation.ts");
+const { cancelActiveDictation, dictate } = await load("/src/native/dictation.ts");
 
 const reopened = (prefs) => parseView(JSON.parse(JSON.stringify({ ...firstView, prefs }))).prefs;
 const settled = () => new Promise((resolve) => setImmediate(resolve));
@@ -52,7 +52,7 @@ test("the engine holds only what the chosen runtime needs", () => {
 });
 
 test("the download command keeps a folder with a space and a quote in one argument", () => {
-  assert.match(downloadCommand("tiny", "/home/o'neil/my models"), / -o '\/home\/o'\\''neil\/my models\/ggml-tiny\.bin' https:\/\/\S+\/ggml-tiny\.bin$/);
+  assert.match(downloadCommand("tiny", "/home/o'neil/my models"), / -o ('\/home\/o'\\''neil\/my models\/ggml-tiny\.bin')\.part https:\/\/\S+\/ggml-tiny\.bin && mv \1\.part \1$/);
 });
 
 test("a dictation opens, listens, writes and gives its text", async () => {
@@ -62,7 +62,7 @@ test("a dictation opens, listens, writes and gives its text", async () => {
   dictation.finish();
   await settled();
   await answer("finish_dictation", "resolve", "Hello there");
-  assert.deepEqual(heard, ["opening", "listening", "writing", { text: "Hello there" }]);
+  assert.deepEqual(heard, ["opening", "listening", "writing", null, { text: "Hello there" }]);
   assert.deepEqual(commands(), ["start_dictation", "finish_dictation"]);
   assert.equal(asked[1].args.id, asked[0].args.id);
 });
@@ -74,7 +74,7 @@ test("finishing before the microphone is open waits for it", async () => {
   assert.deepEqual(commands(), ["start_dictation"]);
   await answer("start_dictation", "resolve");
   await answer("finish_dictation", "resolve", "Quick");
-  assert.deepEqual(heard, ["opening", "writing", { text: "Quick" }]);
+  assert.deepEqual(heard, ["opening", "writing", null, { text: "Quick" }]);
 });
 
 test("a microphone that cannot open, and a transcription that fails, are each told once", async () => {
@@ -82,7 +82,7 @@ test("a microphone that cannot open, and a transcription that fails, are each to
   await answer("start_dictation", "reject", { kind: "refused", message: "No recorder was found" });
   closed.dictation.finish();
   await settled();
-  assert.deepEqual(closed.heard, ["opening", { trouble: "No recorder was found" }]);
+  assert.deepEqual(closed.heard, ["opening", null, { trouble: "No recorder was found" }]);
 
   asked = [];
   const crashed = listen();
@@ -90,14 +90,21 @@ test("a microphone that cannot open, and a transcription that fails, are each to
   crashed.dictation.finish();
   await settled();
   await answer("finish_dictation", "reject", { message: "The transcription failed" });
-  assert.deepEqual(crashed.heard, ["opening", "listening", "writing", { trouble: "The transcription failed" }]);
+  assert.deepEqual(crashed.heard, ["opening", "listening", "writing", null, { trouble: "The transcription failed" }]);
 });
 
 test("nothing is told after a cancel, and the shell closes the microphone", async () => {
   const early = listen();
   early.dictation.cancel();
   await answer("start_dictation", "resolve");
-  assert.deepEqual([early.heard, commands()], [["opening"], ["start_dictation", "cancel_dictation"]]);
+  assert.deepEqual([early.heard, commands()], [["opening", null], ["start_dictation", "cancel_dictation"]]);
+
+  asked = [];
+  const hasty = listen();
+  hasty.dictation.finish();
+  hasty.dictation.cancel();
+  await answer("start_dictation", "resolve");
+  assert.deepEqual([hasty.heard, commands()], [["opening", "writing", null], ["start_dictation", "cancel_dictation"]]);
 
   asked = [];
   const late = listen();
@@ -106,7 +113,22 @@ test("nothing is told after a cancel, and the shell closes the microphone", asyn
   await settled();
   late.dictation.cancel();
   await answer("finish_dictation", "resolve", "Too late");
-  assert.deepEqual([late.heard, commands()], [["opening", "listening", "writing"], ["start_dictation", "finish_dictation", "cancel_dictation"]]);
+  assert.deepEqual([late.heard, commands()], [["opening", "listening", "writing", null], ["start_dictation", "finish_dictation", "cancel_dictation"]]);
+});
+
+test("a new dictation ends the one before it, and the old one can no longer end the new one", async () => {
+  const first = listen();
+  await answer("start_dictation", "resolve");
+  const second = listen();
+  assert.deepEqual(first.heard, ["opening", "listening", null]);
+  first.dictation.cancel();
+  first.dictation.finish();
+  asked.at(-1).resolve();
+  await settled();
+  assert.deepEqual(second.heard, ["opening", "listening"]);
+  assert.deepEqual(commands(), ["start_dictation", "start_dictation", "cancel_dictation"]);
+  cancelActiveDictation();
+  assert.deepEqual(second.heard, ["opening", "listening", null]);
 });
 
 test("a dictation is written by itself after five minutes", async (t) => {
@@ -116,5 +138,5 @@ test("a dictation is written by itself after five minutes", async (t) => {
   t.mock.timers.tick(5 * 60_000);
   await settled();
   await answer("finish_dictation", "resolve", "A long story");
-  assert.deepEqual(heard, ["opening", "listening", "writing", { text: "A long story" }]);
+  assert.deepEqual(heard, ["opening", "listening", "writing", null, { text: "A long story" }]);
 });
