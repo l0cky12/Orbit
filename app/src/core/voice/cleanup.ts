@@ -31,9 +31,6 @@ export interface SpokenText {
   readonly selection?: Selection;
 }
 
-/** agentd hides saved secrets in this text and sends only the end of it to the model. */
-const DRAFT_CHARS = 20_000;
-
 interface Spoken {
   readonly transcript: string;
   readonly draft: string;
@@ -45,8 +42,7 @@ export function spokenText({ instructions, custom, cue, model }: Cleanup, { tran
   const own = instructions === "custom" && custom.trim();
   const selection = model ? selectionOf(model) : chatModel;
   return {
-    transcript, words,
-    draft: draft.slice(-DRAFT_CHARS).toWellFormed(),
+    transcript, draft, words,
     cue: cue.trim(),
     ...(own && { instructions: own }),
     ...(selection && { selection }),

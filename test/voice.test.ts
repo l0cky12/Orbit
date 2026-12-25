@@ -81,16 +81,17 @@ describe('transcript cleanup', () => {
     expect(own).not.toContain('Fix punctuation');
   });
 
-  it('hides saved secrets, also where the draft is cut, and accepts a word that is longer than a dictionary word', async ({ expect }) => {
+  it('hides saved secrets, also where the draft is cut, keeps emoji whole, and accepts a word that is longer than a dictionary word', async ({ expect }) => {
     const provider = says('ok');
-    const secret = 'review-secret-7Q2M9K4X8P6N';
+    const secret = `review-secret-${'7Q2M9K4X'.repeat(2_500)}8P6N`;
     const { api } = await startInProcess(makeHome({}, { REVIEW_KEY: secret }), provider);
     const word = 'long '.repeat(18).trim();
-    await api.call('POST', '/v1/voice/cleanup', { transcript: `use ${secret}`, draft: `${secret} ${'a'.repeat(985)}`, words: [word] });
+    await api.call('POST', '/v1/voice/cleanup', { transcript: 'use this', draft: `${secret} ${'a'.repeat(985)}`, words: [word] });
     await api.call('POST', '/v1/voice/cleanup', { transcript: 'and now', draft: `Key: ${secret}` });
+    await api.call('POST', '/v1/voice/cleanup', { transcript: 'and then', draft: `😀${'a'.repeat(999)}` });
     const sent = JSON.stringify(provider.requests);
     expect(sent).not.toContain('8P6N');
-    expect(sent).toContain('use [redacted:REVIEW_KEY]');
+    expect(sent).toContain('😀');
     expect(sent).toContain('Key: [redacted:REVIEW_KEY]');
     expect(sent).toContain(word);
   });

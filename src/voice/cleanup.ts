@@ -5,7 +5,7 @@ import { MAX_WORDS } from './dictionary.js';
 
 export const CleanupRequest = z.strictObject({
   transcript: z.string().trim().min(1).max(20_000),
-  draft: z.string().max(20_000).default(''),
+  draft: z.string().default(''),
   words: z.array(z.string().max(20_000)).max(2 * MAX_WORDS).default([]),
   cue: z.string().trim().max(60).default(''),
   instructions: z.string().trim().min(1).max(2_000).optional(),
@@ -24,10 +24,10 @@ const RULES = [
   'cue is what the speaker says to correct themselves. It may be several cues, separated by commas. When one introduces a correction, remove the cue and the words it replaces, and keep the correction. "Meet on Monday, scratch that, Tuesday" becomes "Meet on Tuesday". Keep the cue when it is an ordinary part of the sentence.',
 ].join('\n');
 
-/** The draft is cut after its secrets are hidden, because half a secret is not recognized. */
+/** The draft is cut here, after its secrets are hidden, because half a secret is not recognized. */
 export async function cleanTranscript(provider: Provider, secrets: Secrets, asked: z.infer<typeof CleanupRequest>, signal: AbortSignal): Promise<string> {
   const { instructions, ...hidden } = secrets.redactDeep(asked);
-  const spoken = { ...hidden, draft: hidden.draft.slice(-NEARBY_CHARS) };
+  const spoken = { ...hidden, draft: [...hidden.draft].slice(-NEARBY_CHARS).join('') };
   const reply = await provider.complete(
     {
       system: `${RULES}\n\nHow to edit:\n${instructions ?? BUILT_IN}`,

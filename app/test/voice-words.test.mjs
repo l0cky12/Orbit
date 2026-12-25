@@ -109,10 +109,8 @@ test("a list that cannot be read keeps the words that are known", async () => {
 test("cleanup is off at first and sends only text", () => {
   assert.equal(firstCleanup.on, false);
   const chatModel = { provider: "anthropic", model: "chat-model" };
-  const sent = spokenText(firstCleanup, { transcript: "hello", draft: "a".repeat(20_500), words: ["Zod"], chatModel });
-  assert.deepEqual(sent, { transcript: "hello", draft: "a".repeat(20_000), words: ["Zod"], cue: "scratch that", selection: chatModel });
-  const cut = spokenText(firstCleanup, { transcript: "hello", draft: `😀${"a".repeat(19_999)}`, words: [], chatModel });
-  assert.ok(cut.draft.isWellFormed(), "an emoji at the edge is not sent as half a character");
+  const sent = spokenText(firstCleanup, { transcript: "hello", draft: "Hi team,", words: ["Zod"], chatModel });
+  assert.deepEqual(sent, { transcript: "hello", draft: "Hi team,", words: ["Zod"], cue: "scratch that", selection: chatModel });
 });
 
 test("a chosen cleanup model goes before the model of the chat, and empty instructions are the built-in ones", () => {
