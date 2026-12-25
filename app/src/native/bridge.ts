@@ -3,9 +3,11 @@ import { listen } from "@tauri-apps/api/event";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { Memory, NewMemory } from "../core/memories/types";
-import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
+import type { LocalEngine } from "../core/voice/config";
+import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 
@@ -64,6 +66,7 @@ export interface BotLine {
   readonly name: string;
   readonly status: string;
   readonly waiting: boolean;
+  readonly unread: boolean;
 }
 
 export interface Desktop {
@@ -109,7 +112,34 @@ export interface DesktopStatus {
     readonly shortcut: string | null;
     readonly example: string;
   } | null;
+  /** Null when the login entry cannot be read. */
+  readonly openAtLogin: boolean | null;
 }
+
+export interface VoiceCheck {
+  readonly state: "ready" | "missing";
+  readonly detail: string;
+}
+
+export interface VoiceStatus {
+  readonly runtime: VoiceCheck;
+  readonly model: VoiceCheck | null;
+  readonly microphone: VoiceCheck;
+  readonly folder: string;
+  readonly installed: readonly string[];
+}
+
+export type ToolRuleChoice = "allow" | "ask" | "deny";
+export interface ToolRule {
+  readonly name: string;
+  readonly description: string;
+  readonly available: boolean;
+  readonly default: "allow" | "ask";
+  readonly reason: string;
+  readonly rule: ToolRuleChoice | null;
+  readonly allowRefused: string | null;
+}
+export type HistoryFormat = "csv" | "json";
 
 export const troubleOf = (error: unknown): string =>
   typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error);
@@ -151,8 +181,15 @@ export const shell = {
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
   submitLoginCode: (provider: Cli, code: string) => invoke<Login | null>("submit_login_code", { provider, code }),
   cancelLogin: (provider: Cli) => invoke<Login | null>("cancel_login", { provider }),
+  startInstall: (provider: Cli) => invoke<Install | null>("start_install", { provider }),
+  installStatus: (provider: Cli) => invoke<Install | null>("install_status", { provider }),
+  cancelInstall: (provider: Cli) => invoke<Install | null>("cancel_install", { provider }),
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
+
+  listToolRules: () => invoke<ToolRule[]>("list_tool_rules"),
+  setToolRule: (name: string, rule: ToolRuleChoice | null) => invoke<void>("set_tool_rule", { name, rule }),
+  exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),
 
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
 
@@ -176,13 +213,21 @@ export const shell = {
   addConnector: (connector: NewConnector) => invoke<Connector>("add_connector", { connector }),
   updateConnector: (name: string, change: ConnectorChange) => invoke<Connector>("update_connector", { name, change }),
   reconnectConnector: (name: string) => invoke<Connector>("reconnect_connector", { name }),
+  checkConnector: (name: string) => invoke<Connector>("check_connector", { name }),
   removeConnector: (name: string) => invoke<void>("remove_connector", { name }),
   startConnectorLogin: (name: string) => invoke<Connector>("start_connector_login", { name }),
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
   cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
 
+  detectHardware: () => invoke<Hardware>("detect_hardware"),
+  voiceStatus: (engine: LocalEngine) => invoke<VoiceStatus>("voice_status", { engine }),
+  startDictation: (id: number, engine: LocalEngine) => invoke<void>("start_dictation", { id, engine }),
+  finishDictation: (id: number) => invoke<string>("finish_dictation", { id }),
+  cancelDictation: (id: number) => invoke<void>("cancel_dictation", { id }),
+
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),
+  setOpenAtLogin: (on: boolean) => invoke<void>("set_open_at_login", { on }),
   notify: (notice: Notice) => invoke<void>("notify", { notice }),
   showQuickChat: (botId: string) => invoke<void>("show_quick_chat", { botId }),
   hideQuickChat: () => invoke<void>("hide_quick_chat"),
@@ -200,5 +245,6 @@ export const shell = {
   onDesktopChanged: (run: () => void) => listen("desktop-changed", run),
   onQuickChatOpened: (run: (botId: string | null) => void) => listen<string | null>("quick-chat-opened", ({ payload }) => run(payload)),
   onBotOpened: (run: (threadId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
+  onMainHidden: (run: () => void) => listen("main-hidden", run),
 };
 export type Shell = typeof shell;

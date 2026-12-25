@@ -54,6 +54,8 @@ const tools: readonly ConnectorTool[] = [
 
 const CONNECT_MS = 400;
 const SIGN_IN_MS = 2500;
+const LATENCY_MS = 42;
+const unchecked = { checkedAt: null, latencyMs: null, toolErrors: [] };
 
 const viewOf = (server: ServerInput): ServerView => {
   if (server.type === "stdio") return { ...server, env: Object.keys(server.env), secretEnv: Object.keys(server.secretEnv) };
@@ -96,6 +98,8 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
     }, connectMs);
     return waiting;
   };
+  const check = (connector: Connector) =>
+    save({ ...connector, health: { ...connector.health, checkedAt: new Date().toISOString(), latencyMs: connector.status === "connected" ? LATENCY_MS : null } });
   const signIn = (connector: Connector) => {
     const { server } = connector;
     if (server.type !== "http" || server.auth.type !== "oauth") throw new Error("this connector has no sign-in");
@@ -104,7 +108,7 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
 
   return {
     overview: async () => ({ redirectUrl: "http://127.0.0.1:7777/oauth/callback", presets, connectors: [...connectors.values()] }),
-    add: async (input) => connect({ ...placeOf(input), enabled: true, status: "connecting", error: null, toolCount: null, tools: [], login: null }),
+    add: async (input) => connect({ ...placeOf(input), enabled: true, status: "connecting", error: null, toolCount: null, tools: [], login: null, health: unchecked }),
     async update(name, change) {
       const connector = find(name);
       if ("token" in change) return connector.enabled ? connect(connector) : connector;
@@ -122,5 +126,6 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
     },
     finishLogin: async (name) => signIn(find(name)),
     cancelLogin: async (name) => save({ ...find(name), login: null }),
+    check: async (name) => check(find(name)),
   };
 }

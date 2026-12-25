@@ -28,6 +28,25 @@ export function statusOf({ status, toolCount, server }: Connector): string {
 
 export const summaryOf = (connector: Connector) => [statusOf(connector), connector.error].filter(Boolean).join(": ");
 
+const BADGES: Readonly<Record<Connector["status"], string>> = {
+  connected: "Connected",
+  connecting: "Connecting",
+  needs_sign_in: "Needs sign-in",
+  error: "Error",
+  disabled: "Disabled",
+};
+
+export const badgeOf = ({ status, health }: Connector) =>
+  status === "connected" && health.latencyMs !== null ? `${BADGES[status]}, ${health.latencyMs} ms` : BADGES[status];
+
+export const clockOf = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+export function noteOf(connector: Connector): string {
+  const { status, toolCount, health } = connector;
+  if (status !== "connected") return summaryOf(connector);
+  return health.checkedAt ? `${tools(toolCount ?? 0)}, checked at ${clockOf(health.checkedAt)}` : tools(toolCount ?? 0);
+}
+
 export function titleOf({ name, preset }: Connector, presets: readonly Preset[]): string {
   const found = presets.find(({ id }) => id === preset);
   const service = found?.fields.flatMap(({ options }) => options ?? []).find(({ value }) => name.endsWith(`-${value}`));

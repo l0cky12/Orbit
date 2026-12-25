@@ -1,13 +1,16 @@
 pub mod agentd;
+mod autostart;
 mod commands;
 pub mod connectors;
 mod desktop;
 pub mod follow;
+pub mod hardware;
 mod hyprland;
 pub mod library;
 pub mod memories;
 mod notify;
 mod point_and_chat;
+pub mod policies;
 pub mod providers;
 mod quick_chat;
 pub mod routines;
@@ -16,35 +19,43 @@ pub mod skills;
 mod sse;
 pub mod store;
 mod tray;
+pub mod voice;
 mod windows;
 
 use std::{
     collections::HashMap,
+    env,
     error::Error,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
-use tauri::{App, AppHandle, Emitter, Manager, RunEvent, Window, WindowEvent, async_runtime};
+use tauri::{
+    App, AppHandle, Emitter, Manager, RunEvent, Webview, Window, WindowEvent, async_runtime,
+    webview::{PageLoadEvent, PageLoadPayload},
+};
 use tokio::{
     signal::unix::{SignalKind, signal},
     sync::{mpsc, watch},
-    time::timeout,
+    time::{sleep, timeout},
 };
 
 use crate::{
     agentd::{Client, Launch, Link},
+    autostart::Autostart,
     desktop::{Action, Desktop},
     hyprland::Hyprland,
     notify::Notifier,
     point_and_chat::PointAndChat,
     shortcut::Shortcut,
     store::{Documents, Sessions},
+    voice::Voice,
     windows::{MAIN, POINT_AND_CHAT, QUICK_CHAT},
 };
 
 const SETTINGS_WITHIN: Duration = Duration::from_secs(5);
+const TRAY_WITHIN: Duration = Duration::from_secs(10);
 
 #[derive(PartialEq, Eq, Hash)]
 enum Followed {
@@ -57,6 +68,7 @@ type Follows = HashMap<(String, Followed), async_runtime::JoinHandle<()>>;
 
 struct Shell {
     client: Arc<Client>,
+    autostart: Autostart,
     documents: Documents,
     launch: Option<Launch>,
     log: PathBuf,
@@ -67,6 +79,7 @@ struct Shell {
     notifier: Notifier,
     hyprland: Option<Hyprland>,
     point_and_chat: PointAndChat,
+    voice: Voice,
     follows: Mutex<Follows>,
     in_quick_chat: Mutex<Option<String>>,
 }
@@ -96,6 +109,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(commands::handler())
         .setup(setup)
+        .on_page_load(on_page_load)
         .on_window_event(on_window_event)
         .build(tauri::generate_context!())
         .expect("Orbit could not start")
@@ -112,6 +126,7 @@ fn asked_for(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
     arguments.into_iter().find_map(|argument| match argument.as_str() {
         "--quick-chat" => Some(Action::ToggleQuickChat),
         "--point-and-chat" => Some(Action::TogglePointAndChat),
+        autostart::AT_LOGIN => Some(Action::AtLogin),
         _ => None,
     })
 }
@@ -121,8 +136,14 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let documents = Documents::open(data.join("documents"))?;
     let sessions = Sessions::open(data.join("sessions.json"))?;
     let app_id = app.config().identifier.clone();
+    let env = app.env();
+    let program = autostart::program(tauri::utils::platform::current_exe()?, env.appimage, env.appdir);
+    let autostart = Autostart::new(&app.path().config_dir()?, &app_id, program);
+    if let Err(error) = autostart.follow_update() {
+        eprintln!("orbit: {error}");
+    }
     let hyprland = Hyprland::detect();
-    let first = asked_for(std::env::args());
+    let first = asked_for(env::args());
     let main_first = first.is_none();
 
     let (link, linked) = watch::channel(Link::Connecting);
@@ -134,7 +155,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
 
     let (launch, log) = (Launch::find(), data.join("agentd.log"));
     let supervisor = async_runtime::spawn(agentd::supervise(agentd::home(), launch.clone(), log.clone(), link, quitting));
-    async_runtime::spawn(tray::run(desktop.subscribe(), actions.clone(), tray_shown));
+    async_runtime::spawn(tray::run(desktop.subscribe(), linked.clone(), actions.clone(), tray_shown));
     async_runtime::spawn(shortcut::run(app_id.clone(), desktop.subscribe(), actions.clone(), shortcut_state));
     async_runtime::spawn(act(app.handle().clone(), asked, desktop.subscribe()));
     async_runtime::spawn(report_changes(app.handle().clone(), linked.clone(), tray.clone(), shortcut.clone()));
@@ -150,6 +171,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     app.manage(Supervisor { quit, task: Mutex::new(Some(supervisor)) });
     app.manage(Shell {
         client,
+        autostart,
         documents,
         launch,
         log,
@@ -160,11 +182,16 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         shortcut,
         hyprland,
         point_and_chat: PointAndChat::default(),
+        voice: Voice::new(data.join("voice-models"), search_path()),
         follows: Mutex::default(),
         in_quick_chat: Mutex::default(),
     });
     windows::create_main(app.handle(), decorated, main_first)?;
     Ok(())
+}
+
+fn search_path() -> Vec<PathBuf> {
+    env::var_os("PATH").map(|path| env::split_paths(&path).collect()).unwrap_or_default()
 }
 
 async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut desktop: watch::Receiver<Desktop>) {
@@ -178,6 +205,10 @@ async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut des
                 async_runtime::spawn(point_and_chat::toggle(app.clone()));
                 Ok(())
             }
+            Action::AtLogin => {
+                async_runtime::spawn(stay_in_tray(app.clone()));
+                Ok(())
+            }
             Action::Main(bot) => windows::open_main(&app, bot.as_deref()),
             Action::Quit => {
                 app.exit(0);
@@ -187,6 +218,17 @@ async fn act(app: AppHandle, mut asked: mpsc::UnboundedReceiver<Action>, mut des
         if let Err(error) = done {
             eprintln!("orbit: {error}");
         }
+    }
+}
+
+/// At login the bar can start after Orbit. Without a tray the window has to appear, or nothing would lead to Orbit.
+async fn stay_in_tray(app: AppHandle) {
+    sleep(TRAY_WITHIN).await;
+    if *app.state::<Shell>().tray.borrow() {
+        return;
+    }
+    if let Err(error) = windows::show_minimized(&app) {
+        eprintln!("orbit: {error}");
     }
 }
 
@@ -221,12 +263,24 @@ async fn quit_on_signal(app: AppHandle) {
     app.exit(0);
 }
 
+/// A page that reloads forgets its dictation, so the microphone must not stay open for it.
+fn on_page_load(webview: &Webview, load: &PageLoadPayload<'_>) {
+    if webview.label() == MAIN
+        && load.event() == PageLoadEvent::Started
+        && let Some(shell) = webview.try_state::<Shell>()
+    {
+        shell.voice.stop();
+    }
+}
+
 fn on_window_event(window: &Window, event: &WindowEvent) {
     let shell = window.state::<Shell>();
     match (window.label(), event) {
         (MAIN, WindowEvent::CloseRequested { api, .. }) => {
             api.prevent_close();
             if *shell.tray.borrow() {
+                shell.voice.stop();
+                let _ = window.emit_to(MAIN, "main-hidden", ());
                 let _ = window.hide();
             } else {
                 window.app_handle().exit(0);

@@ -14,12 +14,14 @@ import { confirmReset } from "./bot-dialogs";
 import { Caps } from "./Caps";
 import { DesktopSections } from "./desktop-settings";
 import { Memory } from "./memory";
+import { Permissions } from "./permissions";
 import { Providers } from "./providers";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
 import { Skills } from "./skills";
+import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -158,13 +160,6 @@ function Roster() {
   );
 }
 
-const Permissions = () => (
-  <Section title="Without asking, Bots may">
-    <ToggleRow label="Read connected apps" name="reads" />
-    <ToggleRow label="Write to connected apps" name="writes" note="Off means every write shows an approval card" />
-  </Section>
-);
-
 const Vault = () => (
   <Section title="Stored keys">
     <Fact label="Nothing stored" value="" note="agentd reads provider keys itself. This window never holds them." />
@@ -178,6 +173,7 @@ interface Shown {
 export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<Pick<Shown, "skillSlug">> }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
+  { id: "voice", label: "Voice", title: "Local Voice-to-Text", icon: "mic", Content: Voice },
   { id: "account", label: "Account", icon: "person", Content: Account },
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },

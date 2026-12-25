@@ -364,3 +364,12 @@ test("a Bot keeps its instructions, model and avatar after a restart", async () 
   reopened.core.send({ botId: bot, text: "Hello" });
   assert.deepEqual(reopened.calls.at(-1)[1].selection, sonnet);
 });
+
+test("a Bot keeps a model that runs with an API key after a restart", async () => {
+  const { core, bot, written } = await openCore();
+  const selection = { provider: "openrouter", model: "z-ai/glm-5:free" };
+  core.updateBot({ botId: bot, patch: { selection } });
+  await settled();
+  const saved = parseWorld(JSON.parse(JSON.stringify(written.at(-1))));
+  assert.deepEqual(saved.bots.find(({ id }) => id === bot).selection, selection);
+});

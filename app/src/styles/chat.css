@@ -318,6 +318,7 @@ textarea.draft-text { margin: 8px -9px 0; width: calc(100% + 18px); padding: 7px
 .composer { position: relative; display: flex; align-items: center; min-height: var(--composer-height); padding: 0 calc(var(--composer-inset) - 1px); border: 1px solid var(--composer-border); border-radius: calc(var(--composer-height) / 2); background: var(--composer); box-shadow: var(--shadow-composer); }
 .composer.is-tall { align-items: flex-end; padding-block: calc((var(--composer-height) - var(--composer-button)) / 2 - 1px); }
 .composer textarea { flex: 1; min-width: 0; height: 20px; margin: 0 8px; padding: 0; overflow-y: auto; resize: none; scrollbar-width: thin; line-height: 20px; }
+.composer textarea::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer.is-tall textarea { margin-block: 4px; }
 .composer textarea:focus-visible, .composer input:focus-visible { outline: none; }
 .composer-button { display: grid; place-items: center; flex: none; width: var(--composer-button); height: var(--composer-button); border-radius: 50%; background: var(--composer-button-fill); color: var(--text-soft); transition: background var(--time-hover), transform var(--time-press); }
@@ -336,6 +337,9 @@ textarea.draft-text { margin: 8px -9px 0; width: calc(100% + 18px); padding: 7px
 .send-button { opacity: 0; transform: scale(0.7); pointer-events: none; }
 .has-text .send-button { opacity: 1; transform: none; pointer-events: auto; }
 .has-text .voice-button { opacity: 0; transform: scale(0.7); pointer-events: none; }
+.picker-menu.slash-menu { --slash-room: 150px; position: absolute; bottom: min(100% + 10px, 100vh - 110px); left: 0; z-index: 3; display: flex; flex-direction: column; width: min(460px, 100%); max-height: clamp(80px, 100vh - var(--slash-room) - var(--dock-grow), 340px); padding: 6px 0; }
+.quick .slash-menu { --slash-room: 110px; }
+.slash-menu > :is(.picker-notice, .skill-status:not(:empty)) { padding: 8px 17px; }
 .composer-note { flex: none; margin-right: 10px; color: var(--text-faint); font-size: var(--small-size); }
 .voice-face { display: flex; }
 .composer .is-end, .composer [data-action="dictate-done"] { margin-left: 8px; }
