@@ -23,7 +23,7 @@ use super::{
 const WHISPER_MARK: &[u8; 4] = b"lmgg";
 const MOST_THREADS: usize = 4;
 
-/// A program that Orbit runs, and where the setup guide on the Voice page puts it.
+/// A program that Orbit runs, and its place in the models folder.
 pub struct Tool {
     pub name: &'static str,
     pub project: &'static str,
@@ -40,8 +40,6 @@ pub enum Kind {
     Moonshine,
     Transducer,
     Canary,
-    SenseVoice,
-    NemoCtc,
     Whisper,
 }
 
@@ -60,8 +58,6 @@ impl Kind {
                 ("tokens", "tokens.txt"),
             ],
             Self::Canary => &[("canary-encoder", "encoder.int8.onnx"), ("canary-decoder", "decoder.int8.onnx"), ("tokens", "tokens.txt")],
-            Self::SenseVoice => &[("sense-voice-model", "model.int8.onnx"), ("tokens", "tokens.txt")],
-            Self::NemoCtc => &[("nemo-ctc-model", "model.int8.onnx"), ("tokens", "tokens.txt")],
             Self::Whisper => {
                 &[("whisper-encoder", "encoder.int8.onnx"), ("whisper-decoder", "decoder.int8.onnx"), ("tokens", "tokens.txt")]
             }
@@ -72,8 +68,7 @@ impl Kind {
         match self {
             Self::Transducer => vec!["--model-type=nemo_transducer".into()],
             Self::Canary => vec![format!("--canary-src-lang={language}"), format!("--canary-tgt-lang={language}")],
-            Self::SenseVoice => vec!["--sense-voice-use-itn=true".into()],
-            Self::Moonshine | Self::NemoCtc | Self::Whisper => vec![],
+            Self::Moonshine | Self::Whisper => vec![],
         }
     }
 

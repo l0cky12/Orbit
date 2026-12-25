@@ -30,8 +30,13 @@ use crate::{
     search_path,
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
+    speech::SpeechProvider,
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
-    voice::{self, Engine},
+    voice::{
+        self, Engine,
+        downloads::{self, Adopted},
+        microphones::Microphone,
+    },
     windows::QUICK_CHAT,
 };
 
@@ -41,9 +46,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         add_connector,
         add_memory,
+        adopt_model,
         ask_about_screen,
         cancel_connector_login,
         cancel_dictation,
+        cancel_download,
         cancel_install,
         cancel_login,
         capture_again,
@@ -63,12 +70,15 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_provider_key,
         delete_routine,
         delete_skill,
+        delete_speech_key,
         desktop_status,
         detect_hardware,
         dismiss_point_and_chat,
+        download_model,
         export_approvals,
         finish_connector_login,
         finish_dictation,
+        finish_microphone_test,
         follow,
         follow_routines,
         follow_run,
@@ -79,6 +89,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         installed_version,
         list_library_files,
         list_memories,
+        list_microphones,
         list_skills,
         list_tool_rules,
         load_documents,
@@ -101,16 +112,19 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_library_file,
         save_provider_key,
         save_skill,
+        save_speech_key,
         search_messages,
         send_message,
         set_open_at_login,
         set_tool_rule,
         show_point_and_chat,
         show_quick_chat,
+        speech_providers,
         start_connector_login,
         start_dictation,
         start_install,
         start_login,
+        start_microphone_test,
         stop_run,
         stop_turn,
         submit_login_code,
@@ -593,8 +607,53 @@ async fn voice_status(shell: State<'_, Shell>, engine: Engine) -> Answer<voice::
 }
 
 #[tauri::command]
-async fn start_dictation(shell: State<'_, Shell>, id: u32, engine: Engine) -> Answer {
-    shell.voice.start(id, engine).await.map_err(ApiError::Refused)
+async fn download_model(shell: State<'_, Shell>, id: String, progress: Channel<downloads::Progress>) -> Answer {
+    shell.voice.install(&id, |step| drop(progress.send(step))).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+fn cancel_download(shell: State<'_, Shell>) {
+    shell.voice.downloads.cancel();
+}
+
+#[tauri::command]
+async fn adopt_model(shell: State<'_, Shell>, path: String) -> Answer<Adopted> {
+    shell.voice.downloads.adopt(&path).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn speech_providers(shell: State<'_, Shell>) -> Answer<Vec<SpeechProvider>> {
+    shell.client.speech_providers().await
+}
+
+#[tauri::command]
+async fn save_speech_key(shell: State<'_, Shell>, provider: String, value: String) -> Answer<SpeechProvider> {
+    shell.client.save_speech_key(&provider, &value).await
+}
+
+#[tauri::command]
+async fn delete_speech_key(shell: State<'_, Shell>, provider: String) -> Answer<SpeechProvider> {
+    shell.client.delete_speech_key(&provider).await
+}
+
+#[tauri::command]
+async fn list_microphones(shell: State<'_, Shell>) -> Answer<Vec<Microphone>> {
+    shell.voice.microphones().await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn start_microphone_test(shell: State<'_, Shell>, id: u32, microphones: Vec<String>) -> Answer {
+    shell.voice.start_test(id, &microphones).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn finish_microphone_test(shell: State<'_, Shell>, id: u32) -> Answer<Response> {
+    shell.voice.finish_test(id).await.map(Response::new).map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn start_dictation(shell: State<'_, Shell>, id: u32, engine: Engine, microphones: Vec<String>) -> Answer {
+    shell.voice.start(id, engine, &microphones).await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]
