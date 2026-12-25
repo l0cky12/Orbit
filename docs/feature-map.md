@@ -325,3 +325,10 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Put the sample data back | Settings | `node tools/visual/saving.mjs "Settings can put the sample back, and Cancel changes nothing"` |
 | Screen readers hear new messages | Live region | `node tools/visual/saving.mjs "each new message of a Bot is announced once, and the rest of the conversation is not"` |
 | Every button works | All Bots and tabs | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every button works for"` |
+
+### iPhone app
+
+The features of the iPhone app have their checks in `apps/mobile`. Run them there with `npm test` and `npm run test:live`:
+
+- Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
+- Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`
