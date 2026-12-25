@@ -28,6 +28,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
+- Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 
 #### iPhone app
 
@@ -111,3 +112,4 @@ These changes are not on `main`. Some of them may move to a later version.
 [#51]: https://github.com/l0cky12/grok-bot-clone/pull/51
 [#65]: https://github.com/l0cky12/grok-bot-clone/pull/65
 [#70]: https://github.com/l0cky12/grok-bot-clone/pull/70
+[#86]: https://github.com/l0cky12/grok-bot-clone/pull/86
