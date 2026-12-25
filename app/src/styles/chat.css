@@ -328,6 +328,9 @@ textarea.draft-text { margin: 8px -9px 0; width: calc(100% + 18px); padding: 7px
 .send-button { opacity: 0; transform: scale(0.7); pointer-events: none; }
 .has-text .send-button { opacity: 1; transform: none; pointer-events: auto; }
 .has-text .voice-button { opacity: 0; transform: scale(0.7); pointer-events: none; }
+.picker-menu.slash-menu { --slash-room: 150px; position: absolute; bottom: min(100% + 10px, 100vh - 110px); left: 0; z-index: 3; display: flex; flex-direction: column; width: min(460px, 100%); max-height: clamp(80px, 100vh - var(--slash-room) - var(--dock-grow), 340px); padding: 6px 0; }
+.quick .slash-menu { --slash-room: 110px; }
+.slash-menu > :is(.picker-notice, .skill-status:not(:empty)) { padding: 8px 17px; }
 .composer-note { flex: none; margin-right: 10px; color: var(--text-faint); font-size: var(--small-size); }
 .voice-face { display: flex; }
 .composer .is-end, .composer [data-action="dictate-done"] { margin-left: 8px; }
