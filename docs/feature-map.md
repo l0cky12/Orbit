@@ -203,7 +203,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Feature | Reached through | Check |
 |---|---|---|
 | A new Orbit has only the Chief of Staff, which interviews the user | First start | `node tools/visual/saving.mjs "a new Orbit has only the Chief of Staff"` |
-| Skip the interview | Skip interview, above the composer | `node tools/visual/saving.mjs "a skipped interview gives the composer back"` |
+| Skip the interview | Skip interview, above the composer | `node tools/visual/saving.mjs "a skipped interview gives the composer back" "skipping the interview works while"` |
 | See that no provider is set up, and open its settings | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to Provider settings" "a signed-in CLI is used at once, without a notice"` |
 | Keep a message until a provider is set up | Composer, Enter | `node tools/visual/saving.mjs "a message without a provider stays in the composer" "Point & Chat asks nothing until a provider is set up"` |
 | Keep the Bots of an older Orbit | Update | `node tools/visual/saving.mjs "an Orbit from before the Chief of Staff keeps every Bot"` |
