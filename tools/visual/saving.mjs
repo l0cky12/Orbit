@@ -2513,6 +2513,7 @@ check("the Voice page says what is missing, and checks again", async (t) => {
 check("the microphone test shows the words or the reason", async (t) => {
   await desktopVoice(t);
   await pickVoice(t, "voiceEngine", "Local AI");
+  await checkIs(t, "microphone", "Ready");
   await t.act("test-voice");
   await t.see('[data-action="test-voice"]', "Stop");
   await t.act("test-voice");
@@ -2533,6 +2534,7 @@ check("the microphone test ends the dictation of the composer, and hiding the wi
   await t.act("dictate");
   await hearsVoice(t);
   await openVoice(t);
+  await checkIs(t, "microphone", "Ready");
   await t.act("test-voice");
   await t.see('[data-action="test-voice"]', "Stop");
   await t.gone(".composer-note");
