@@ -67,6 +67,10 @@ export interface Bot extends Look {
   readonly language: string;
   /** The apps this Bot was given or refused. Every other app follows `World.apps`. */
   readonly apps?: Readonly<Record<string, boolean>>;
+  /** What the user tells this Bot to be and do. agentd adds it to the Bot's system prompt. */
+  readonly instructions?: string;
+  /** The model for the Bot's messages when the chat bar has no choice. Without it agentd uses its configured model. */
+  readonly selection?: Selection | undefined;
   readonly section?: string;
   readonly primary?: boolean;
   readonly shared?: boolean;
@@ -77,7 +81,7 @@ export interface Bot extends Look {
 }
 
 export type BotPatch = Partial<
-  Pick<Bot, "name" | "shape" | "color" | "about" | "voice" | "language" | "apps" | "pinned" | "hidden" | "unread">
+  Pick<Bot, "name" | "shape" | "color" | "about" | "instructions" | "selection" | "voice" | "language" | "apps" | "pinned" | "hidden" | "unread">
 >;
 
 export type Sender = "bot" | "user";

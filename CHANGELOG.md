@@ -23,6 +23,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Search results that open the conversation at the message ([#22])
 - Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
+- Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
 - Filters and search in the activity log, by kind, by how an approval was decided, and by text
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones

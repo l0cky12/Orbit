@@ -14,6 +14,8 @@ export interface Memory {
   readonly category: MemoryCategory;
   /** The person, project or thing that the fact is about. */
   readonly subject: string | null;
+  /** The id of the Bot that saved the fact and alone reads it. Null means every Bot reads it. */
+  readonly scope: string | null;
   readonly updatedAt: string;
 }
 

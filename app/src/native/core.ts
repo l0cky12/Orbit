@@ -274,7 +274,9 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       const turnId = again?.[0] ?? crypto.randomUUID();
       refused.delete(turnId);
       undelivered.add(turnId);
-      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, ...(selection && { selection }) }).then(
+      const model = selection ?? bot.selection;
+      const instructions = bot.instructions ?? "";
+      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, instructions, ...(model && { selection: model }) }).then(
         () => void undelivered.delete(turnId),
         (error: unknown) => {
           if (!undelivered.delete(turnId)) return;
