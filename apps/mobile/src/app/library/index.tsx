@@ -5,7 +5,7 @@ import { relativeTime } from '../../lib/when';
 import { findFiles, groupRows, type FileKind } from '../../library/rows';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
-import { IconButton } from '../../ui/Button';
+import { BackButton } from '../../ui/BackButton';
 import { Capped } from '../../ui/Capped';
 import { Field } from '../../ui/Field';
 import { Card } from '../../ui/Glass';
@@ -24,7 +24,7 @@ export default function LibraryScreen() {
   const { data, error, reload } = resource;
   const [query, setQuery] = useState('');
   const rows = useMemo(() => findFiles(data?.files ?? [], query), [data, query]);
-  const lead = <IconButton icon="chevron.left" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings'))} />;
+  const lead = <BackButton fallback="/settings" />;
 
   if (isUnsupported(error)) {
     return (

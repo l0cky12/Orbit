@@ -5,7 +5,7 @@ import { shareAsync } from 'expo-sharing';
 import { useState } from 'react';
 import { Alert } from 'react-native';
 import { DaemonError } from '../api/client';
-import { haptics } from '../ui/haptics';
+import { haptics } from './haptics';
 
 export type SharedFile = { name: string; content: string | AsyncIterable<Uint8Array> };
 

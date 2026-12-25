@@ -16,7 +16,8 @@ import { callsOf } from '../../src/state/transcript';
 import { readConversations } from '../../src/backup/conversations';
 import { backupFile } from '../../src/backup/export';
 import { htmlFile } from '../../src/backup/html';
-import { countMessages, previewImport, readImport } from '../../src/backup/import';
+import { readImport } from '../../src/backup/import';
+import { countMessages, previewImport } from '../../src/backup/preview';
 import { draftOf as memoryDraftOf, editMemory } from '../../src/memory/edit';
 
 const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url));

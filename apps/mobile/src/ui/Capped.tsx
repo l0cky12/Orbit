@@ -3,7 +3,7 @@ import { Button } from './Button';
 
 type CappedProps<T> = { items: readonly T[]; step: number; children: (shown: readonly T[]) => ReactNode };
 
-/** Shows a long list `step` items at a time, because a page draws all that it holds. */
+/** A ScrollView draws every child at once, so a long list shows `step` items at a time. */
 export function Capped<T>({ items, step, children }: CappedProps<T>) {
   const [limit, setLimit] = useState(step);
   const hidden = items.length - limit;

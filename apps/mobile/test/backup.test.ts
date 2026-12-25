@@ -5,7 +5,8 @@ import { CopyError, createCopies, type CopyFiles } from '../src/backup/copies';
 import { itemsOf } from '../src/backup/events';
 import { backupFile, safeName } from '../src/backup/export';
 import { htmlFile } from '../src/backup/html';
-import { countMessages, MAX_IMPORT_CONVERSATIONS, MAX_IMPORT_MB, MB, previewImport, readImport } from '../src/backup/import';
+import { MAX_IMPORT_CONVERSATIONS, MAX_IMPORT_MB, MB, readImport } from '../src/backup/import';
+import { countMessages, previewImport } from '../src/backup/preview';
 import type { Conversation, Item } from '../src/backup/items';
 
 const HOSTILE = '</style></title></pre><script>alert(1)</script><img src=x onerror="alert(1)"> "\'&`';
@@ -182,6 +183,7 @@ describe('import', () => {
     ['a list', [], 'This file is not an Orbit conversation or backup. Choose a JSON file that Orbit exported.'],
     ['null', 'null', 'This file is not an Orbit conversation or backup. Choose a JSON file that Orbit exported.'],
     ['a newer version', backup({ version: 2 }), 'This file has version 2. This Orbit reads only version 1.'],
+    ['no version', backup({ version: undefined }), 'This file has an unknown version. This Orbit reads only version 1.'],
     ['a version that is text', backup({ version: '1' }), 'This file has an unknown version. This Orbit reads only version 1.'],
     ['no conversations', backup({ conversations: [] }), 'This backup has no conversations.'],
     ['too many conversations', backup({ conversations: Array(MAX_IMPORT_CONVERSATIONS + 1).fill(conversation([])) }), 'This backup has more than 1000 conversations.'],

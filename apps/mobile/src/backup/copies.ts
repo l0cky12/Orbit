@@ -63,7 +63,6 @@ export function createCopies({ files, newId, now = () => new Date() }: { files: 
       return { copies: saved.map(({ copy }) => copy).sort(newest), unreadable };
     },
 
-    /** Saves all of the conversations or none of them. */
     add: (conversations: readonly ImportedConversation[]): Promise<void> =>
       inTurn(async () => {
         const { saved } = await loaded();

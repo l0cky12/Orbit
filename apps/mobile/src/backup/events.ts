@@ -1,5 +1,5 @@
 import type { AgentEvent } from '../api/schema';
-import { visible } from '../lib/calls';
+import { field, oneLine, visible } from '../lib/calls';
 import type { Item, ItemOf } from './items';
 
 const GAP_MS = 30 * 60_000;
@@ -7,13 +7,6 @@ const SHOWN_OUTPUT = 600;
 const QUOTE = /^> (.+)\n\n([\s\S]+)$/;
 const RUNNING = [{ label: 'Running', active: true }];
 const OUTCOME = { ok: 'Done', error: 'Failed', denied: 'Denied', interrupted: 'Interrupted', cancelled: 'Stopped' } as const;
-
-const oneLine = (text: string) => visible(text).replaceAll('\n', '\\n');
-
-function field(input: unknown, name: string): string {
-  const value: unknown = typeof input === 'object' && input !== null ? Reflect.get(input, name) : undefined;
-  return oneLine(Array.isArray(value) ? value.join(' ') : typeof value === 'string' ? value : '');
-}
 
 function describe(tool: string, input: unknown): { title: string; app: string } {
   const path = field(input, 'path');
@@ -56,8 +49,8 @@ function userMessage(seq: number, text: string): Item {
 const runOf = (callId: string) => `${callId}:run`;
 
 /**
- * The items that the desktop app shows for the same events, with the same ids. So a backup from the phone and one from the
- * desktop hold the same conversation. Keep it the same as `addEvents` in app/src/native/events.ts.
+ * Copies `addEvents` in app/src/native/events.ts, item ids included, so that a backup from the phone and one from the desktop
+ * hold the same conversation.
  */
 export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const items: Item[] = [];
@@ -65,10 +58,11 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
   let lastAt = 0;
 
   const add = (item: Item) => void places.set(`${item.kind} ${item.id}`, items.push(item) - 1);
-  const find = <K extends Item['kind']>(kind: K, id: string) => items[places.get(`${kind} ${id}`) ?? -1] as ItemOf<K> | undefined;
+  const placeOf = (kind: Item['kind'], id: string) => places.get(`${kind} ${id}`) ?? -1;
+  const find = <K extends Item['kind']>(kind: K, id: string) => items[placeOf(kind, id)] as ItemOf<K> | undefined;
   const edit = <K extends Item['kind']>(kind: K, id: string, change: (item: ItemOf<K>) => Partial<ItemOf<K>>) => {
     const item = find(kind, id);
-    if (item) items[places.get(`${kind} ${id}`) as number] = { ...item, ...change(item) };
+    if (item) items[placeOf(kind, id)] = { ...item, ...change(item) };
   };
 
   for (const event of events) {

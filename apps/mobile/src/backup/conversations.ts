@@ -8,7 +8,6 @@ type Source = Pick<DaemonClient, 'events'>;
 /** agentd has no Bots, so each chat is a conversation of its own, with the chat's id and title. */
 export const nameOf = ({ title }: Pick<Session, 'title'>): string => title || 'Untitled chat';
 
-/** Reads the whole chat, one page at a time. */
 export async function readConversation(client: Source, session: Pick<Session, 'id' | 'title' | 'lastSeq'>): Promise<Conversation> {
   const events: AgentEvent[] = [];
   let after = 0;

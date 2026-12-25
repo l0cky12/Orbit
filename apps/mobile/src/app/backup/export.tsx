@@ -1,20 +1,18 @@
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator } from 'react-native';
 import type { Session } from '../../api/schema';
 import { nameOf, readConversation } from '../../backup/conversations';
 import { htmlFile } from '../../backup/html';
-import { useShare } from '../../library/share';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
-import { IconButton } from '../../ui/Button';
+import { BackButton } from '../../ui/BackButton';
 import { Card } from '../../ui/Glass';
 import { Label } from '../../ui/Label';
 import { Row } from '../../ui/Row';
 import { Screen, Trouble } from '../../ui/Screen';
+import { useShare } from '../../ui/use-share';
 
 export default function ExportScreen() {
-  const router = useRouter();
   const client = useClient();
   const resource = useResource(client.sessions);
   const { data, error, reload } = resource;
@@ -24,13 +22,13 @@ export default function ExportScreen() {
   const exportChat = (session: Session) => {
     setChosen(session.id);
     void share(async () => {
-      const { name, text } = htmlFile(await readConversation(client, session), new Date());
+      const { name, text } = htmlFile(await readConversation(client, session));
       return { name, content: text };
     });
   };
 
   return (
-    <Screen title="Export one chat" resource={resource} lead={<IconButton icon="chevron.left" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/backup'))} />}>
+    <Screen title="Export one chat" resource={resource} lead={<BackButton fallback="/backup" />}>
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       <Label color="textSoft">Choose a chat to share as a web page. Any browser can open it, but Orbit cannot import it again.</Label>
       {data && data.length > 0 && (
@@ -40,7 +38,8 @@ export default function ExportScreen() {
               key={session.id}
               icon="bubble.left"
               title={nameOf(session)}
-              {...(isSharing ? session.id === chosen && { end: <ActivityIndicator size="small" /> } : { onPress: () => exportChat(session) })}
+              end={isSharing && session.id === chosen ? <ActivityIndicator size="small" /> : undefined}
+              {...(!isSharing && { onPress: () => exportChat(session) })}
             />
           ))}
         </Card>

@@ -6,12 +6,13 @@ import { readConversations } from '../../backup/conversations';
 import { CopyError } from '../../backup/copies';
 import { chooseImport, copies, type ChosenFile } from '../../backup/device';
 import { backupFile } from '../../backup/export';
-import { countMessages, previewImport, type ImportedConversation, type ImportedCopy, type ImportState } from '../../backup/import';
+import type { ImportedConversation, ImportedCopy } from '../../backup/import';
+import { countMessages, previewImport, type ImportState } from '../../backup/preview';
 import { relativeTime } from '../../lib/when';
-import { useShare } from '../../library/share';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
-import { Button, IconButton } from '../../ui/Button';
+import { BackButton } from '../../ui/BackButton';
+import { Button } from '../../ui/Button';
 import { Capped } from '../../ui/Capped';
 import { Card } from '../../ui/Glass';
 import { haptics } from '../../ui/haptics';
@@ -19,6 +20,7 @@ import { Label } from '../../ui/Label';
 import { Chip, Row } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
 import { space } from '../../ui/theme';
+import { useShare } from '../../ui/use-share';
 
 /** agentd lists only this many chats, the latest ones. */
 const LISTED = 50;
@@ -40,7 +42,7 @@ function BackupCard() {
       setProgress('Reading your chats');
       const latest = await client.sessions();
       const conversations = await readConversations(client, latest, (read) => setProgress(`Read ${read} of ${count(latest.length, 'chat')}`));
-      const { name, text } = backupFile(conversations, new Date());
+      const { name, text } = backupFile(conversations);
       return { name, content: text };
     });
 
@@ -144,7 +146,7 @@ export default function BackupScreen() {
   const saved = data?.copies ?? [];
 
   return (
-    <Screen title="Backup and import" lead={<IconButton icon="chevron.left" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/settings'))} />}>
+    <Screen title="Backup and import" lead={<BackButton fallback="/settings" />}>
       <BackupCard />
       {data && <ImportCard saved={data.copies} onImported={reload} />}
       {error ? <Label color="danger">The imported copies on this phone could not be read.</Label> : null}

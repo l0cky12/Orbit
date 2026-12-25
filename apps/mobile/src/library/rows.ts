@@ -35,7 +35,6 @@ const rowOf = ({ path, type, size, modifiedAt }: LibraryFile): FileRow => {
   return { path, name, folder: path.slice(0, -name.length - 1), kind: kindOf(type), size: sizeText(size), modifiedAt: Date.parse(modifiedAt) };
 };
 
-/** The files whose path has every word of `query`, newest first. */
 export function findFiles(files: readonly LibraryFile[], query: string): FileRow[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return files
@@ -44,7 +43,6 @@ export function findFiles(files: readonly LibraryFile[], query: string): FileRow
     .sort((a, b) => b.modifiedAt - a.modifiedAt || (a.path < b.path ? -1 : 1));
 }
 
-/** Puts rows that are sorted by time under the day they last changed. */
 export function groupRows(rows: readonly FileRow[], now = Date.now()): FileGroup[] {
   const groups = new Map<string, FileRow[]>();
   for (const row of rows) {

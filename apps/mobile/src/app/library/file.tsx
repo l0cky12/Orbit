@@ -1,20 +1,21 @@
-import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Image, StyleSheet, View } from 'react-native';
 import { problemText } from '../../api/client';
 import type { LibraryPreview } from '../../api/schema';
 import { relativeTime } from '../../lib/when';
 import { nameIn, sizeText } from '../../library/rows';
-import { useShare } from '../../library/share';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
-import { Button, IconButton } from '../../ui/Button';
+import { BackButton, useLeave } from '../../ui/BackButton';
+import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Glass';
 import { haptics } from '../../ui/haptics';
 import { Label } from '../../ui/Label';
 import { LongMarkdown, LongText } from '../../ui/LongText';
 import { Notice, Screen, Trouble } from '../../ui/Screen';
 import { space } from '../../ui/theme';
+import { useShare } from '../../ui/use-share';
 
 const NOT_SUPPORTED = 'Orbit cannot show this type of file.';
 
@@ -55,7 +56,6 @@ function Preview({ file, preview }: LibraryPreview) {
 
 export default function LibraryFileScreen() {
   const { path } = useLocalSearchParams<{ path: string }>();
-  const router = useRouter();
   const navigation = useNavigation();
   const client = useClient();
   const resource = useResource(useCallback(() => client.previewFile(path), [client, path]));
@@ -63,7 +63,7 @@ export default function LibraryFileScreen() {
   const { isSharing, share } = useShare();
   const [isDeleting, setDeleting] = useState(false);
   const name = nameIn(path);
-  const leave = () => (router.canGoBack() ? router.back() : router.replace('/library'));
+  const leave = useLeave('/library');
 
   const remove = async () => {
     setDeleting(true);
@@ -84,7 +84,7 @@ export default function LibraryFileScreen() {
     ]);
 
   return (
-    <Screen title={name} resource={resource} lead={<IconButton icon="chevron.left" label="Back" onPress={leave} />}>
+    <Screen title={name} resource={resource} lead={<BackButton fallback="/library" />}>
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {data && (
         <>
