@@ -3,16 +3,34 @@ import { CHIEF_OF_STAFF } from "../core/fresh";
 import { createInterview } from "../core/interview";
 import type { Item } from "../core/types";
 import { useStore } from "../lib/store";
-import { troubleOf } from "../native/bridge";
+import { isNative, shell, troubleOf } from "../native/bridge";
 import { memoryService } from "./memories";
 import { announce, toast } from "./overlay-state";
-import { onTrouble, savedToDisk, uiStorage, useItems, view, withTextBack } from "./session";
+import { core, onTrouble, savedToDisk, saveNow, uiStorage, useItems, view, withTextBack } from "./session";
+
+const nameNow = () => core.snapshot().bots.find(({ id }) => id === CHIEF_OF_STAFF.id)?.name ?? CHIEF_OF_STAFF.name;
+
+function rename(name: string) {
+  core.updateBot({ botId: CHIEF_OF_STAFF.id, patch: { name } });
+  return saveNow();
+}
 
 export const interview = createInterview({
   storage: uiStorage,
   written: () => savedToDisk("interview"),
   memory: memoryService,
-  onSaid: (text) => announce(`${CHIEF_OF_STAFF.name}: ${text}`),
+  /** The title of a session never changes, so agentd gets the name only when the disk has it. */
+  async nameBot(name) {
+    const before = nameNow();
+    try {
+      if (!(await rename(name))) throw new Error("Orbit could not save the name on this computer");
+      if (isNative) await shell.openSession(CHIEF_OF_STAFF.id, name);
+    } catch (error) {
+      await rename(before);
+      throw error;
+    }
+  },
+  onSaid: (text) => announce(`${nameNow()}: ${text}`),
   onSaving(answer) {
     const { drafts } = view.get();
     if (drafts[CHIEF_OF_STAFF.id]?.trim() === answer) view.set({ drafts: { ...drafts, [CHIEF_OF_STAFF.id]: "" } });
@@ -24,7 +42,11 @@ export const interview = createInterview({
   onTrouble,
 });
 
-export const isInterviewing = (botId: string) => botId === CHIEF_OF_STAFF.id && interview.get().question !== null;
+/** A skipped interview can still be saving the Bot's name. A message sent before that would give agentd a name that can be refused. */
+export function isInterviewing(botId: string) {
+  const { question, saving } = interview.get();
+  return botId === CHIEF_OF_STAFF.id && (question !== null || saving);
+}
 
 const NO_ITEMS: readonly Item[] = [];
 

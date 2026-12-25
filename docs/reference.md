@@ -8,6 +8,8 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 |---|---|
 | `config.json` | Your configuration. Optional. |
 | `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
+| `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
+| `keychain/` | The refresh tokens of Google accounts in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, cron jobs, routines, and the runs of both. |
@@ -30,6 +32,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
+| `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 
 The `kind` of the provider decides which other keys it takes:
@@ -271,6 +274,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files` |
 | `PUT /v1/skills/:slug` | `{name, description, instructions}` | The skill, which is created if it is missing |
 | `DELETE /v1/skills/:slug` | | `{removed}` |
+| `GET /v1/google` | | `{configured, services, login}`. Each service has its `accounts`, and an account has a `problem` if it needs a new sign-in. |
+| `POST /v1/google/login` | `{service, account?}`. `account` is the ID of an account to reconnect. | 202 and the overview. Open `login.url` in a browser. |
+| `POST /v1/google/login/cancel` | | The overview |
+| `DELETE /v1/google/:service/accounts/:account` | | `{removed}`. Revokes the sign-in if this was the last service of the account. |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
 | `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh`, `vercel`, or `tailscale` on this computer |

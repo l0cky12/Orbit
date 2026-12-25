@@ -1,0 +1,287 @@
+import { z } from 'zod';
+import type { GoogleUrls } from './oauth.js';
+import type { ServiceId } from './services.js';
+
+type Api = Exclude<keyof GoogleUrls, 'authorize' | 'token' | 'revoke'>;
+type Query = Record<string, string | number | boolean | string[] | undefined>;
+type Ask = { api: Api; path: string; method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; query?: Query; body?: unknown };
+/** Sends one request as the account that the call names. */
+export type Google = (request: Ask) => Promise<unknown>;
+
+export type GoogleTool = { name: string; description: string; readOnly: boolean; input: z.ZodObject; run(input: unknown, google: Google): Promise<unknown> };
+
+type Shape<Input extends z.ZodRawShape> = z.infer<z.ZodObject<Input>>;
+
+function tool<Input extends z.ZodRawShape>(readOnly: boolean, name: string, description: string, shape: Input, run: (input: Shape<Input>, google: Google) => Promise<unknown>): GoogleTool {
+  const input = z.object(shape);
+  return { name, description, readOnly, input, run: (values, google) => run(input.parse(values), google) };
+}
+const reads = <Input extends z.ZodRawShape>(name: string, description: string, shape: Input, run: (input: Shape<Input>, google: Google) => Promise<unknown>) => tool(true, name, description, shape, run);
+const writes = <Input extends z.ZodRawShape>(name: string, description: string, shape: Input, run: (input: Shape<Input>, google: Google) => Promise<unknown>) => tool(false, name, description, shape, run);
+
+async function asked<T>(schema: z.ZodType<T>, answer: Promise<unknown>): Promise<T> {
+  const result = schema.safeParse(await answer);
+  if (!result.success) throw new Error('Google answered in a form that Orbit does not know');
+  return result.data;
+}
+
+const Id = z.string().regex(/^[\w-]{1,200}$/, 'must be an ID');
+const FileId = Id.describe('The ID of the file, from a find tool or from its address');
+const Limit = z.number().int().min(1).max(50).default(10);
+const Line = z.string().max(500).regex(/^[^\r\n]*$/, 'must be one line');
+const Search = z.string().min(1).max(500);
+const Values = z.array(z.array(z.union([z.string(), z.number(), z.boolean()]))).min(1).describe('Rows of cells. A text that starts with = is a formula.');
+const Range = z.string().min(1).max(300).describe('A range in A1 notation, such as Budget!A1:D20');
+const at = (id: string) => encodeURIComponent(id);
+const text = z.string().optional();
+
+type Part = { mimeType?: string | undefined; body?: { data?: string | undefined } | undefined; parts?: Part[] | undefined };
+const Part: z.ZodType<Part> = z.lazy(() => z.object({ mimeType: text, body: z.object({ data: text }).optional(), parts: z.array(Part).optional() }));
+const Header = z.object({ name: z.string(), value: z.string() });
+const Message = z.object({
+  id: z.string(),
+  threadId: z.string(),
+  snippet: text,
+  labelIds: z.array(z.string()).optional(),
+  payload: z.intersection(Part, z.object({ headers: z.array(Header).default([]) })).optional(),
+});
+const MessageList = z.object({ messages: z.array(z.object({ id: z.string() })).default([]) });
+const SHOWN_HEADERS = ['From', 'To', 'Cc', 'Date', 'Subject', 'Message-ID'];
+
+function headersOf({ payload }: z.infer<typeof Message>): Record<string, string> {
+  const shown = (payload?.headers ?? []).flatMap(({ name, value }) => {
+    const known = SHOWN_HEADERS.find((header) => header.toLowerCase() === name.toLowerCase());
+    return known ? [[known, value]] : [];
+  });
+  return Object.fromEntries(shown);
+}
+
+function textIn(part: Part | undefined, mimeType: string): string {
+  if (!part) return '';
+  if (part.mimeType === mimeType && part.body?.data) return Buffer.from(part.body.data, 'base64url').toString();
+  return (part.parts ?? []).map((inner) => textIn(inner, mimeType)).filter(Boolean).join('\n');
+}
+
+const summaryOf = (message: z.infer<typeof Message>) => ({ id: message.id, threadId: message.threadId, ...headersOf(message), snippet: message.snippet, labels: message.labelIds });
+
+const ENCODED_WORD_CHARACTERS = 10;
+
+/** Splits by character, because one encoded word may hold at most 75 characters of a header. */
+function headerText(value: string): string {
+  if (/^[\x20-\x7e]*$/.test(value)) return value;
+  const characters = [...value];
+  const words = Array.from({ length: Math.ceil(characters.length / ENCODED_WORD_CHARACTERS) }, (_, index) =>
+    characters.slice(index * ENCODED_WORD_CHARACTERS, (index + 1) * ENCODED_WORD_CHARACTERS).join(''),
+  );
+  return words.map((word) => `=?UTF-8?B?${Buffer.from(word).toString('base64')}?=`).join('\r\n ');
+}
+
+const Addresses = z.array(z.email()).max(50);
+const mail = {
+  to: Addresses.min(1),
+  cc: Addresses.default([]),
+  bcc: Addresses.default([]),
+  subject: Line,
+  body: z.string().max(200_000).describe('Plain text'),
+  replyTo: Id.optional().describe('The ID of the message that this one answers, from search_messages'),
+};
+
+async function compose(input: Shape<typeof mail>, google: Google) {
+  const answered = input.replyTo === undefined ? null : await asked(Message, google({ api: 'gmail', path: `/users/me/messages/${at(input.replyTo)}`, query: { format: 'metadata', metadataHeaders: ['Message-ID'] } }));
+  const messageId = /^<[^\s<>]+>$/.exec(answered ? (headersOf(answered)['Message-ID'] ?? '') : '')?.[0];
+  const lines = [
+    `To: ${input.to.join(', ')}`,
+    ...(input.cc.length > 0 ? [`Cc: ${input.cc.join(', ')}`] : []),
+    ...(input.bcc.length > 0 ? [`Bcc: ${input.bcc.join(', ')}`] : []),
+    `Subject: ${headerText(input.subject)}`,
+    ...(messageId ? [`In-Reply-To: ${messageId}`, `References: ${messageId}`] : []),
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    Buffer.from(input.body).toString('base64').replace(/.{76}/g, '$&\r\n'),
+  ];
+  return { raw: Buffer.from(lines.join('\r\n')).toString('base64url'), ...(answered && { threadId: answered.threadId }) };
+}
+
+const gmail: GoogleTool[] = [
+  reads('search_messages', 'Searches the mail of an account, newest first. Returns headers and a snippet of each message.', { query: Search.describe('A Gmail search, such as from:ana is:unread newer_than:7d'), limit: Limit }, async ({ query, limit }, google) => {
+    const { messages } = await asked(MessageList, google({ api: 'gmail', path: '/users/me/messages', query: { q: query, maxResults: limit } }));
+    const read = ({ id }: { id: string }) => asked(Message, google({ api: 'gmail', path: `/users/me/messages/${at(id)}`, query: { format: 'metadata', metadataHeaders: SHOWN_HEADERS } }));
+    return (await Promise.all(messages.map(read))).map(summaryOf);
+  }),
+  reads('read_message', 'Reads one message as text. Attachments are left out.', { id: Id }, async ({ id }, google) => {
+    const message = await asked(Message, google({ api: 'gmail', path: `/users/me/messages/${at(id)}`, query: { format: 'full' } }));
+    return { ...summaryOf(message), body: textIn(message.payload, 'text/plain') || textIn(message.payload, 'text/html') };
+  }),
+  writes('create_draft', 'Saves a draft. Nothing is sent.', mail, async (input, google) =>
+    asked(z.object({ id: z.string() }), google({ api: 'gmail', method: 'POST', path: '/users/me/drafts', body: { message: await compose(input, google) } })),
+  ),
+  writes('send_message', 'Sends a message from this account.', mail, async (input, google) =>
+    asked(z.object({ id: z.string(), threadId: z.string() }), google({ api: 'gmail', method: 'POST', path: '/users/me/messages/send', body: await compose(input, google) })),
+  ),
+];
+
+const When = z.object({ date: text, dateTime: text, timeZone: text });
+const Event = z.object({
+  id: z.string(),
+  status: text,
+  summary: text,
+  description: text,
+  location: text,
+  htmlLink: text,
+  start: When.optional(),
+  end: When.optional(),
+  attendees: z.array(z.object({ email: text, responseStatus: text })).optional(),
+});
+const CalendarId = z.string().min(1).max(300).default('primary').describe('The ID of a calendar, from list_calendars');
+const EventId = z.string().regex(/^[\w-]{1,1024}$/, 'must be the ID of an event');
+const Time = z.union([z.iso.datetime({ offset: true }), z.iso.date()]).describe('A time with its offset, such as 2026-05-01T09:00:00+02:00, or a date for a whole day');
+const eventFields = {
+  title: Line.optional(),
+  start: Time.optional(),
+  end: Time.optional(),
+  location: Line.optional(),
+  description: z.string().max(8_000).optional(),
+  attendees: Addresses.optional().describe('Google emails these people about the event'),
+};
+const whenOf = (time: string | undefined) => time && (time.includes('T') ? { dateTime: time, date: null } : { date: time, dateTime: null });
+
+const eventBody = ({ title, start, end, location, description, attendees }: Shape<typeof eventFields>) => ({
+  summary: title,
+  start: whenOf(start),
+  end: whenOf(end),
+  location,
+  description,
+  attendees: attendees?.map((email) => ({ email })),
+});
+const tellGuests = { sendUpdates: 'all' };
+
+const calendar: GoogleTool[] = [
+  reads('list_calendars', 'Lists the calendars of an account.', {}, (_, google) =>
+    asked(z.object({ items: z.array(z.object({ id: z.string(), summary: text, timeZone: text, accessRole: text, primary: z.boolean().optional() })).default([]) }), google({ api: 'calendar', path: '/users/me/calendarList' })),
+  ),
+  reads(
+    'list_events',
+    'Lists the events of a calendar in the order they start. Repeated events appear once for each time.',
+    { calendarId: CalendarId, from: z.iso.datetime({ offset: true }), until: z.iso.datetime({ offset: true }), query: Search.optional(), limit: Limit },
+    ({ calendarId, from, until, query, limit }, google) =>
+      asked(
+        z.object({ timeZone: text, items: z.array(Event).default([]) }),
+        google({ api: 'calendar', path: `/calendars/${at(calendarId)}/events`, query: { timeMin: from, timeMax: until, q: query, maxResults: limit, singleEvents: true, orderBy: 'startTime' } }),
+      ),
+  ),
+  writes('create_event', 'Adds an event to a calendar.', { calendarId: CalendarId, ...eventFields, title: Line, start: Time, end: Time }, ({ calendarId, ...event }, google) =>
+    asked(Event, google({ api: 'calendar', method: 'POST', path: `/calendars/${at(calendarId)}/events`, query: tellGuests, body: eventBody(event) })),
+  ),
+  writes('update_event', 'Changes the given fields of an event. A new list of attendees replaces the old one.', { calendarId: CalendarId, eventId: EventId, ...eventFields }, ({ calendarId, eventId, ...event }, google) =>
+    asked(Event, google({ api: 'calendar', method: 'PATCH', path: `/calendars/${at(calendarId)}/events/${at(eventId)}`, query: tellGuests, body: eventBody(event) })),
+  ),
+  writes('delete_event', 'Deletes an event and tells its attendees.', { calendarId: CalendarId, eventId: EventId }, async ({ calendarId, eventId }, google) => {
+    await google({ api: 'calendar', method: 'DELETE', path: `/calendars/${at(calendarId)}/events/${at(eventId)}`, query: tellGuests });
+    return { deleted: eventId };
+  }),
+];
+
+const fileFields = 'id,name,description,createdTime,modifiedTime,webViewLink,shared,owners(displayName,emailAddress),lastModifyingUser(displayName,emailAddress)';
+const Person = z.object({ displayName: text, emailAddress: text });
+const File = z.object({
+  id: z.string(),
+  name: text,
+  description: text,
+  createdTime: text,
+  modifiedTime: text,
+  webViewLink: text,
+  shared: z.boolean().optional(),
+  owners: z.array(Person).optional(),
+  lastModifyingUser: Person.optional(),
+});
+const allDrives = { supportsAllDrives: true };
+
+function finds(name: string, what: string, mimeType: string): GoogleTool {
+  return reads(name, `Lists the ${what} of an account, the last changed first.`, { name: Search.optional().describe('Words from the name'), limit: Limit }, ({ name: wanted, limit }, google) => {
+    const named = wanted === undefined ? '' : ` and name contains '${wanted.replace(/[\\']/g, String.raw`\$&`)}'`;
+    return asked(
+      z.object({ files: z.array(File).default([]) }),
+      google({
+        api: 'drive',
+        path: '/files',
+        query: { q: `mimeType='application/vnd.google-apps.${mimeType}' and trashed=false${named}`, pageSize: limit, orderBy: 'modifiedTime desc', fields: `files(${fileFields})`, includeItemsFromAllDrives: true, ...allDrives },
+      }),
+    );
+  });
+}
+
+const rangeOf = (id: string, range: string) => `/spreadsheets/${at(id)}/values/${at(range)}`;
+const Written = z.object({ updatedRange: text, updatedRows: z.number().optional(), updatedCells: z.number().optional() });
+const asTyped = { valueInputOption: 'USER_ENTERED' };
+
+const sheets: GoogleTool[] = [
+  finds('find_spreadsheets', 'spreadsheets', 'spreadsheet'),
+  reads('get_spreadsheet', 'Shows the title and the sheets of a spreadsheet.', { id: FileId }, ({ id }, google) =>
+    asked(
+      z.object({
+        properties: z.object({ title: text }),
+        sheets: z.array(z.object({ properties: z.object({ title: text, gridProperties: z.object({ rowCount: z.number(), columnCount: z.number() }).partial().optional() }) })).default([]),
+      }),
+      google({ api: 'sheets', path: `/spreadsheets/${at(id)}`, query: { fields: 'properties.title,sheets.properties(title,gridProperties(rowCount,columnCount))' } }),
+    ),
+  ),
+  reads('read_range', 'Reads cells of a spreadsheet.', { id: FileId, range: Range }, ({ id, range }, google) =>
+    asked(z.object({ range: text, values: z.array(z.array(z.unknown())).default([]) }), google({ api: 'sheets', path: rangeOf(id, range) })),
+  ),
+  writes('write_range', 'Replaces cells of a spreadsheet.', { id: FileId, range: Range, values: Values }, ({ id, range, values }, google) =>
+    asked(Written, google({ api: 'sheets', method: 'PUT', path: rangeOf(id, range), query: asTyped, body: { values } })),
+  ),
+  writes('append_rows', 'Adds rows below the table that the range is in.', { id: FileId, range: Range, values: Values }, ({ id, range, values }, google) =>
+    asked(z.object({ updates: Written }), google({ api: 'sheets', method: 'POST', path: `${rangeOf(id, range)}:append`, query: { ...asTyped, insertDataOption: 'INSERT_ROWS' }, body: { values } })),
+  ),
+  writes('create_spreadsheet', 'Creates an empty spreadsheet.', { title: Line }, ({ title }, google) =>
+    asked(z.object({ spreadsheetId: z.string(), spreadsheetUrl: text }), google({ api: 'sheets', method: 'POST', path: '/spreadsheets', body: { properties: { title } } })),
+  ),
+];
+
+type Block = {
+  paragraph?: { elements?: { textRun?: { content?: string | undefined } | undefined }[] | undefined } | undefined;
+  table?: { tableRows?: { tableCells?: { content?: Block[] | undefined }[] | undefined }[] | undefined } | undefined;
+};
+const Block: z.ZodType<Block> = z.lazy(() =>
+  z.object({
+    paragraph: z.object({ elements: z.array(z.object({ textRun: z.object({ content: text }).optional() })).optional() }).optional(),
+    table: z.object({ tableRows: z.array(z.object({ tableCells: z.array(z.object({ content: z.array(Block).optional() })).optional() })).optional() }).optional(),
+  }),
+);
+
+const textOf = (blocks: Block[] = []): string =>
+  blocks
+    .map(({ paragraph, table }) => {
+      const rows = table?.tableRows?.map(({ tableCells = [] }) => `${tableCells.map(({ content }) => textOf(content).trim()).join('\t')}\n`) ?? [];
+      return [...(paragraph?.elements ?? []).map(({ textRun }) => textRun?.content ?? ''), ...rows].join('');
+    })
+    .join('');
+
+const docs: GoogleTool[] = [
+  finds('find_documents', 'documents', 'document'),
+  reads('read_document', 'Reads the text of the first tab of a document.', { id: FileId }, async ({ id }, google) => {
+    const { title, body } = await asked(z.object({ title: text, body: z.object({ content: z.array(Block).optional() }).optional() }), google({ api: 'docs', path: `/documents/${at(id)}` }));
+    return { title, text: textOf(body?.content) };
+  }),
+  writes('append_text', 'Adds text to the end of a document.', { id: FileId, text: z.string().min(1).max(200_000) }, async ({ id, text: added }, google) => {
+    await google({ api: 'docs', method: 'POST', path: `/documents/${at(id)}:batchUpdate`, body: { requests: [{ insertText: { endOfSegmentLocation: {}, text: added } }] } });
+    return { appended: added.length };
+  }),
+  writes('create_document', 'Creates an empty document. Add its text with append_text.', { title: Line }, ({ title }, google) =>
+    asked(z.object({ documentId: z.string(), title: text }), google({ api: 'docs', method: 'POST', path: '/documents', body: { title } })),
+  ),
+];
+
+const sites: GoogleTool[] = [
+  finds('list_sites', 'Google Sites', 'site'),
+  reads('get_site', 'Shows the name, owner, last change and address of a site. Google has no API for the content of its pages.', { id: FileId }, async ({ id }, google) => {
+    const { mimeType, ...site } = await asked(File.extend({ mimeType: z.string() }), google({ api: 'drive', path: `/files/${at(id)}`, query: { fields: `mimeType,${fileFields}`, ...allDrives } }));
+    if (mimeType !== 'application/vnd.google-apps.site') throw new Error('this file is not a Google Site');
+    return site;
+  }),
+];
+
+export const TOOLS: Record<ServiceId, GoogleTool[]> = { gmail, calendar, sheets, docs, sites };

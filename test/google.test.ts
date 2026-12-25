@@ -1,0 +1,459 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it, onTestFinished, vi } from 'vitest';
+import { ApiClient } from '../src/client.js';
+import { startDaemon } from '../src/daemon.js';
+import { FakeProvider } from '../src/fake.js';
+import { GoogleAccounts } from '../src/google/accounts.js';
+import type { GoogleApps } from '../src/google/apps.js';
+import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, GoogleOAuth } from '../src/google/oauth.js';
+import { scopesOf, type ServiceId } from '../src/google/services.js';
+import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
+import { Secrets } from '../src/secrets.js';
+import { call, everythingServer, makeHome, onFileFinished, Session, type Home } from './helpers.js';
+import { ANA, BO, CLIENT, MockGoogle } from './mock-google.js';
+
+type Overview = ReturnType<GoogleApps['overview']>;
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const CREDENTIALS = { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret };
+
+async function boot(home: Home, google: MockGoogle, vault: Keychain = new EncryptedFileKeychain(home.path)) {
+  const daemon = await startDaemon(home.path, { provider: new FakeProvider(), google: { urls: google.urls, openVault: async () => vault } });
+  onFileFinished(() => daemon.stop().catch(() => {}));
+  return { daemon, api: new ApiClient(daemon.url, daemon.token) };
+}
+
+async function start(config: Record<string, unknown> = {}) {
+  const google = await MockGoogle.start();
+  const home = makeHome(config, CREDENTIALS);
+  const vault = new EncryptedFileKeychain(home.path);
+  return { google, home, vault, ...(await boot(home, google, vault)) };
+}
+
+const overview = (api: ApiClient) => api.call<Overview>('GET', '/v1/google');
+const startLogin = async (api: ApiClient, service: ServiceId, account?: string) =>
+  (await api.call<Overview>('POST', '/v1/google/login', { service, ...(account !== undefined && { account }) })).login?.url ?? '';
+
+async function connect(api: ApiClient, service: ServiceId, account?: string): Promise<Overview> {
+  await fetch(await startLogin(api, service, account));
+  return overview(api);
+}
+
+const accountsOf = ({ services }: Overview, service: ServiceId) => services.find(({ id }) => id === service)?.accounts ?? [];
+const emailsOf = (view: Overview, service: ServiceId) => accountsOf(view, service).map(({ email }) => email);
+const covers = (scopes: string[] = [], ...services: ServiceId[]) => scopesOf(services).every((scope) => scopes.includes(scope));
+
+describe('signing in to Google', () => {
+  it('uses PKCE and a loopback address, and asks for consent only for the first account', async ({ expect }) => {
+    const { api, daemon, google } = await start();
+    const page = new URL(await startLogin(api, 'gmail'));
+    const asked = page.searchParams;
+    expect(Object.fromEntries(asked)).toMatchObject({
+      client_id: CLIENT.id,
+      redirect_uri: `${daemon.url}/callback`,
+      response_type: 'code',
+      code_challenge_method: 'S256',
+      access_type: 'offline',
+      include_granted_scopes: 'true',
+      prompt: 'select_account consent',
+    });
+    expect(asked.get('redirect_uri')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+    expect(asked.get('code_challenge')).toHaveLength(createHash('sha256').digest('base64url').length);
+    expect(page.href).not.toContain(CLIENT.secret);
+
+    expect((await fetch(page)).status).toBe(200);
+    expect(await overview(api)).toMatchObject({ configured: true, login: null });
+    expect(emailsOf(await overview(api), 'gmail')).toEqual([ANA.email]);
+
+    await connect(api, 'calendar', ANA.sub);
+    expect(google.authorizations.at(-1)?.get('login_hint')).toBe(ANA.email);
+    expect(google.authorizations.at(-1)?.has('prompt')).toBe(false);
+  });
+
+  it('refuses a callback with a wrong state, and a second use of the right one', async ({ expect }) => {
+    const { api, daemon } = await start();
+    const page = await startLogin(api, 'gmail');
+    expect((await fetch(`${daemon.url}/callback?code=stolen&state=guess`)).status).toBe(400);
+    const back = (await fetch(page, { redirect: 'manual' })).headers.get('location') ?? '';
+    expect((await fetch(back)).status).toBe(200);
+    expect((await fetch(back)).status).toBe(400);
+    expect(emailsOf(await overview(api), 'gmail')).toEqual([ANA.email]);
+  });
+
+  it('refuses a code that was made for another verifier', async ({ expect }) => {
+    const { api } = await start();
+    const page = new URL(await startLogin(api, 'gmail'));
+    page.searchParams.set('code_challenge', createHash('sha256').update('another verifier').digest('base64url'));
+    expect((await fetch(page)).status).toBe(400);
+    expect((await overview(api)).login).toMatchObject({ state: 'failed', url: null });
+    expect(emailsOf(await overview(api), 'gmail')).toEqual([]);
+  });
+
+  it('says what to do when the user leaves a box unticked', async ({ expect }) => {
+    const { api, google } = await start();
+    google.unticked = ['gmail.compose'];
+    const { login } = await connect(api, 'gmail');
+    expect(login).toMatchObject({ state: 'failed', error: expect.stringContaining('leave every box ticked') });
+    expect(google.authorizations).toHaveLength(1);
+  });
+
+  it('forgets a sign-in that the user cancels, and says so when Google refuses one', async ({ expect }) => {
+    const { api, daemon } = await start();
+    const page = await startLogin(api, 'docs');
+    expect((await api.call<Overview>('POST', '/v1/google/login/cancel', {})).login).toBeNull();
+    expect((await fetch(page)).status).toBe(400);
+    const state = new URL(await startLogin(api, 'docs')).searchParams.get('state');
+    await fetch(`${daemon.url}/callback?error=admin_policy_enforced&state=${state}`);
+    expect((await overview(api)).login).toMatchObject({ state: 'failed', error: 'The administrator of this Google account blocks this access.' });
+  });
+
+  it('is off without an OAuth client, and never shows that a client is missing as an account problem', async ({ expect }) => {
+    const { api } = await boot(makeHome(), await MockGoogle.start());
+    expect(await overview(api)).toMatchObject({ configured: false, login: null });
+    await expect(startLogin(api, 'gmail')).rejects.toThrow(/not set up/);
+  });
+});
+
+describe('cancelling while Orbit saves', () => {
+  it('says that it is too late, and keeps the account', async ({ expect }) => {
+    const { api, vault } = await start();
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const save = vault.set.bind(vault);
+    const saving = vi.spyOn(vault, 'set').mockImplementation(async (name, value) => gate.then(() => save(name, value)));
+    const page = fetch(await startLogin(api, 'gmail'));
+    await vi.waitFor(() => expect(saving).toHaveBeenCalled());
+    await expect(api.call('POST', '/v1/google/login/cancel', {})).rejects.toThrow(/is saving it/);
+    open();
+    expect((await page).status).toBe(200);
+    expect(emailsOf(await overview(api), 'gmail')).toEqual([ANA.email]);
+  });
+});
+
+describe('one refresh token for each account', () => {
+  it('goes on to a sign-in for every service when Google does not merge the scopes', async ({ expect }) => {
+    const { api, google, vault } = await start();
+    await connect(api, 'gmail');
+    const view = await connect(api, 'calendar');
+    expect(google.authorizations).toHaveLength(3);
+    const last = google.authorizations.at(-1);
+    expect(last?.get('login_hint')).toBe(ANA.email);
+    expect(last?.has('prompt')).toBe(false);
+    expect(covers(last?.get('scope')?.split(' '), 'gmail', 'calendar')).toBe(true);
+    expect([emailsOf(view, 'gmail'), emailsOf(view, 'calendar')]).toEqual([[ANA.email], [ANA.email]]);
+    const names = await vault.list();
+    expect(names).toEqual([`google-refresh-token:${ANA.sub}`]);
+    expect(covers(google.live.get((await vault.get(names[0] ?? '')) ?? '')?.scopes, 'gmail', 'calendar')).toBe(true);
+  });
+
+  it('needs one sign-in when Google does merge them', async ({ expect }) => {
+    const { api, google, vault } = await start();
+    google.mergesScopes = true;
+    await connect(api, 'gmail');
+    await connect(api, 'sheets');
+    expect(google.authorizations).toHaveLength(2);
+    expect(await vault.list()).toHaveLength(1);
+  });
+
+  it('keeps the saved token when Google sends no new one and the saved one covers both services', async ({ expect }) => {
+    const { api, google, vault } = await start();
+    await connect(api, 'docs');
+    const saved = await vault.get(`google-refresh-token:${ANA.sub}`);
+    google.refreshTokens = 'with consent';
+    const view = await connect(api, 'sites');
+    expect(emailsOf(view, 'sites')).toEqual([ANA.email]);
+    expect(await vault.get(`google-refresh-token:${ANA.sub}`)).toBe(saved);
+  });
+
+  it('asks again with consent when Google sends no token for an account that has none saved', async ({ expect }) => {
+    const { api, google } = await start();
+    await connect(api, 'gmail');
+    google.refreshTokens = 'with consent';
+    google.user = BO;
+    const view = await connect(api, 'gmail');
+    expect(google.authorizations.map((query) => query.get('prompt'))).toEqual(['select_account consent', 'select_account', 'consent']);
+    expect(emailsOf(view, 'gmail')).toEqual([ANA.email, BO.email]);
+  });
+
+  it('never replaces a wide token with a narrow one', async ({ expect }) => {
+    const { api, google, vault } = await start();
+    await connect(api, 'gmail');
+    const saved = await vault.get(`google-refresh-token:${ANA.sub}`);
+    google.unticked = ['gmail.readonly'];
+    const view = await connect(api, 'calendar');
+    expect(view.login).toMatchObject({ state: 'failed', error: expect.stringContaining('fewer permissions') });
+    expect([emailsOf(view, 'gmail'), emailsOf(view, 'calendar')]).toEqual([[ANA.email], []]);
+    expect(await vault.get(`google-refresh-token:${ANA.sub}`)).toBe(saved);
+  });
+
+  it('keeps tokens out of plain files, answers and secrets that a command can use', async ({ expect }) => {
+    const { api, home, vault, google } = await start();
+    await connect(api, 'gmail');
+    const token = (await vault.get(`google-refresh-token:${ANA.sub}`)) ?? '';
+    expect(google.live.has(token)).toBe(true);
+    const files = ['google-accounts.json', 'secrets.json', 'keychain/secrets.enc'].map((name) => readFileSync(join(home.path, name), 'utf8'));
+    expect(files.join('')).not.toContain(token);
+    expect(statSync(join(home.path, 'google-accounts.json')).mode & 0o077).toBe(0);
+    const shown = JSON.stringify(await overview(api));
+    for (const hidden of [token, CLIENT.secret]) expect(shown).not.toContain(hidden);
+    const session = await Session.create(api);
+    await session.send(call('write_file', { path: 'a.txt', content: `{{secret:${CLIENT_SECRET_NAME}}}` }));
+    await session.approveAll();
+    expect(home.read('a.txt') ?? '').not.toContain(CLIENT.secret);
+  });
+
+  it('keeps the accounts over a restart, and leaves the keychain alone until it needs a token', async ({ expect }) => {
+    const { api, google, home, vault, daemon } = await start();
+    await connect(api, 'gmail');
+    await daemon.stop();
+    const reads = vi.spyOn(vault, 'get');
+    const again = await boot(home, google, vault);
+    expect(emailsOf(await overview(again.api), 'gmail')).toEqual([ANA.email]);
+    expect(reads).not.toHaveBeenCalled();
+  });
+});
+
+describe('several accounts', () => {
+  it('lists the accounts of each service on their own, and removes them one by one', async ({ expect }) => {
+    const { api, google, vault } = await start();
+    await connect(api, 'gmail');
+    google.user = BO;
+    await connect(api, 'gmail');
+    await connect(api, 'calendar');
+    let view = await overview(api);
+    expect(emailsOf(view, 'gmail')).toEqual([ANA.email, BO.email]);
+    expect(emailsOf(view, 'calendar')).toEqual([BO.email]);
+    expect(await vault.list()).toHaveLength(2);
+
+    await api.call('DELETE', `/v1/google/gmail/accounts/${BO.sub}`);
+    view = await overview(api);
+    expect([emailsOf(view, 'gmail'), emailsOf(view, 'calendar')]).toEqual([[ANA.email], [BO.email]]);
+    expect(google.revoked).toEqual([]);
+
+    const token = await vault.get(`google-refresh-token:${BO.sub}`);
+    await api.call('DELETE', `/v1/google/calendar/accounts/${BO.sub}`);
+    expect(google.revoked).toEqual([token]);
+    expect(await vault.list()).toEqual([`google-refresh-token:${ANA.sub}`]);
+    await expect(api.call('DELETE', `/v1/google/calendar/accounts/${BO.sub}`)).rejects.toThrow(/no such account/);
+  });
+
+  it('asks before each call, and sends it as the account that the call names', async ({ expect }) => {
+    const { api, google } = await start();
+    await connect(api, 'gmail');
+    google.user = BO;
+    await connect(api, 'gmail');
+    google.answers = {
+      'GET /gmail/users/me/messages': { messages: [{ id: 'm1' }] },
+      'GET /gmail/users/me/messages/m1': { id: 'm1', threadId: 't1', snippet: 'See you', payload: { headers: [{ name: 'Subject', value: 'Lunch' }, { name: 'X-Other', value: 'left-out' }] } },
+    };
+    const session = await Session.create(api);
+    const waiting = await session.send(call('mcp__orbit-gmail__search_messages', { account: BO.email, query: 'lunch' }));
+    expect(waiting.approvals).toHaveLength(1);
+    expect(google.requests).toEqual([]);
+    await session.approveAll();
+    const [result] = await session.results();
+    expect(result).toMatchObject({ status: 'ok', output: expect.stringContaining('Lunch') });
+    expect(result?.output).not.toContain('left-out');
+    expect(google.requests.map(({ email }) => email)).toEqual([BO.email, BO.email]);
+  });
+
+  it('sends a call once more with a new token when Google rejects the old one', async ({ expect }) => {
+    const { api, google } = await start();
+    await connect(api, 'sheets');
+    google.answers = { 'PUT /sheets/spreadsheets/s1/values/A1': { updatedCells: 1 } };
+    google.dropAccessTokens();
+    const session = await Session.create(api);
+    await session.send(call('mcp__orbit-sheets__write_range', { account: ANA.email, id: 's1', range: 'A1', values: [['x']] }));
+    await session.approveAll();
+    expect((await session.results())[0]).toMatchObject({ status: 'ok' });
+    expect(google.requests).toMatchObject([{ email: ANA.email, body: { values: [['x']] } }]);
+    expect(google.refreshes).toHaveLength(1);
+  });
+
+  it('refuses a second Google account with the address of a saved one', async ({ expect }) => {
+    const { api, google } = await start();
+    await connect(api, 'gmail');
+    google.user = { sub: '2001', email: ANA.email };
+    const view = await connect(api, 'gmail');
+    expect(view.login?.error).toContain('now belongs to another Google account');
+    expect(accountsOf(view, 'gmail').map(({ id }) => id)).toEqual([ANA.sub]);
+  });
+
+  it('leaves a connector alone that already has the name of a Google server', async ({ expect }) => {
+    const google = await MockGoogle.start();
+    const server = { type: 'stdio', command: process.execPath, args: [everythingServer], env: {}, secretEnv: {} };
+    const home = makeHome({}, CREDENTIALS);
+    writeFileSync(join(home.path, 'secrets.json'), JSON.stringify({ ...CREDENTIALS, 'mcp-connectors': { 'orbit-sites': { enabled: true, safeTools: [], server } } }));
+    const { api } = await boot(home, google);
+    await connect(api, 'sites');
+    const session = await Session.create(api);
+    await session.send(call('mcp__orbit-sites__echo', { message: 'still here' }));
+    await session.approveAll();
+    expect((await session.results())[0]).toMatchObject({ status: 'ok', output: expect.stringContaining('still here') });
+  });
+
+  it('refuses a call for an account that this service does not have', async ({ expect }) => {
+    const { api, google } = await start();
+    await connect(api, 'gmail');
+    const session = await Session.create(api);
+    await session.send(call('mcp__orbit-gmail__search_messages', { account: BO.email, query: 'lunch' }));
+    await session.approveAll();
+    expect((await session.results())[0]?.status).toBe('error');
+    expect(google.requests).toEqual([]);
+  });
+});
+
+describe('a sign-in that ends', () => {
+  it.for(['invalid_grant', 'admin_policy_enforced'])('shows Reconnect after %s, and one sign-in brings every service back', async (error, { expect }) => {
+    const { api, google, vault, daemon, home } = await start();
+    google.answers = { 'GET /drive/files': { files: [] } };
+    await connect(api, 'docs');
+    await connect(api, 'sites', ANA.sub);
+    await daemon.stop();
+    const { api: restarted } = await boot(home, google, vault);
+    google.refusal = { status: 400, error };
+    const session = await Session.create(restarted);
+    const list = call('mcp__orbit-sites__list_sites', { account: ANA.email });
+    await session.send(list);
+    await session.approveAll();
+    expect((await session.results())[0]).toMatchObject({ status: 'error', output: expect.stringContaining('Reconnect') });
+    const view = await overview(restarted);
+    for (const service of ['docs', 'sites'] as const) expect(accountsOf(view, service)[0]?.problem).toEqual(expect.any(String));
+    expect(view.login).toBeNull();
+    expect(await vault.list()).toEqual([]);
+
+    const asked = google.refreshes.length;
+    await session.send(list);
+    await session.approveAll();
+    expect(google.refreshes).toHaveLength(asked);
+
+    google.refusal = null;
+    const fixed = await connect(restarted, 'sites', ANA.sub);
+    expect(google.authorizations.at(-1)?.get('prompt')).toBe('consent');
+    for (const service of ['docs', 'sites'] as const) expect(accountsOf(fixed, service)).toEqual([{ ...accountsOf(view, service)[0], problem: null }]);
+  });
+
+  it('changes nothing when the user reconnects with another account', async ({ expect }) => {
+    const { api, google } = await start();
+    await connect(api, 'gmail');
+    google.user = BO;
+    const view = await connect(api, 'gmail', ANA.sub);
+    expect(view.login?.error).toContain('a different account');
+    expect(emailsOf(view, 'gmail')).toEqual([ANA.email]);
+  });
+});
+
+describe('renewing tokens', () => {
+  async function setUp() {
+    const google = await MockGoogle.start();
+    const home = makeHome();
+    const vault = new EncryptedFileKeychain(home.path);
+    const oauth = new GoogleOAuth(CLIENT, google.urls, new AbortController().signal);
+    const make = () => new GoogleAccounts({ home: home.path, oauth, openVault: async () => vault, secrets: new Secrets({}), log: { info: () => {}, error: () => {} } });
+    google.live.set('mock-first-refresh-token', { user: ANA, scopes: scopesOf(['gmail']) });
+    const accounts = make();
+    const tokens = await oauth.refresh('mock-first-refresh-token');
+    await accounts.accept({ ...tokens, refreshToken: 'mock-first-refresh-token', id: ANA.sub, email: ANA.email }, 'gmail');
+    google.refreshes.length = 0;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
+    return { google, vault, accounts, make, home };
+  }
+  const closeGate = (google: MockGoogle) => {
+    let open = () => {};
+    google.tokenGate = new Promise((resolve) => (open = resolve));
+    return open;
+  };
+  const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+  it('sends one renewal for calls that arrive together', async ({ expect }) => {
+    const { accounts, google } = await setUp();
+    pass(56 * MINUTE);
+    const open = closeGate(google);
+    const calls = Promise.all(Array.from({ length: 20 }, () => accounts.accessToken(ANA.sub)));
+    await vi.waitFor(() => expect(google.refreshes).toHaveLength(1));
+    open();
+    expect(new Set(await calls).size).toBe(1);
+    expect(google.refreshes).toHaveLength(1);
+  });
+
+  it('makes a removal wait for a running renewal, which cannot bring the account back', async ({ expect }) => {
+    const { accounts, google, vault } = await setUp();
+    pass(56 * MINUTE);
+    const open = closeGate(google);
+    const token = accounts.accessToken(ANA.sub);
+    const removed = accounts.drop(ANA.sub, 'gmail');
+    open();
+    await expect(token).resolves.toEqual(expect.any(String));
+    await expect(removed).resolves.toBe(true);
+    expect(accounts.isEmpty).toBe(true);
+    expect(await vault.list()).toEqual([]);
+    await expect(accounts.accessToken(ANA.sub)).rejects.toThrow(/no longer connected/);
+  });
+
+  it('renews in the background within five minutes of the end or after a sleep, and not before', async ({ expect }) => {
+    const { accounts, google } = await setUp();
+    pass(54 * MINUTE);
+    await accounts.renewExpiring();
+    expect(google.refreshes).toHaveLength(0);
+    pass(2 * MINUTE);
+    await accounts.renewExpiring();
+    expect(google.refreshes).toHaveLength(1);
+    pass(2 * 60 * MINUTE);
+    await accounts.renewExpiring();
+    expect(google.refreshes).toHaveLength(2);
+  });
+
+  it('keeps the current token, and no Reconnect, while Google is only unavailable', async ({ expect }) => {
+    const { accounts, google } = await setUp();
+    google.refusal = { status: 503, error: 'temporarily_unavailable' };
+    pass(56 * MINUTE);
+    await expect(accounts.accessToken(ANA.sub)).resolves.toEqual(expect.any(String));
+    pass(10 * MINUTE);
+    await expect(accounts.accessToken(ANA.sub)).rejects.toThrow('Google answered 503');
+    expect(accounts.get(ANA.sub)?.ended).toBeNull();
+    google.refusal = null;
+    await expect(accounts.accessToken(ANA.sub)).resolves.toEqual(expect.any(String));
+  });
+
+  it('replaces a token that Google rejects', async ({ expect }) => {
+    const { accounts, google } = await setUp();
+    const first = await accounts.accessToken(ANA.sub);
+    const [second, third] = await Promise.all([accounts.accessToken(ANA.sub, first), accounts.accessToken(ANA.sub, first)]);
+    expect(second).not.toBe(first);
+    expect(third).toBe(second);
+    expect(google.refreshes).toHaveLength(1);
+  });
+
+  it('uses an idle account now and then, so that Google keeps it', async ({ expect }) => {
+    const { make, google } = await setUp();
+    const accounts = make();
+    pass(29 * DAY);
+    await accounts.renewIdle(30);
+    expect(google.refreshes).toHaveLength(0);
+    pass(2 * DAY);
+    await accounts.renewIdle(30);
+    await accounts.renewIdle(30);
+    expect(google.refreshes).toHaveLength(1);
+  });
+
+  it('asks for a new sign-in while the keychain does not return the token, and recovers when it does', async ({ expect }) => {
+    const { make, vault, google } = await setUp();
+    const hidden = vi.spyOn(vault, 'get').mockResolvedValueOnce(null);
+    const accounts = make();
+    await expect(accounts.accessToken(ANA.sub)).rejects.toThrow(/keychain/);
+    expect(accounts.get(ANA.sub)?.ended).toBe('missing');
+    expect(google.refreshes).toHaveLength(0);
+    hidden.mockRestore();
+    await expect(accounts.accessToken(ANA.sub)).resolves.toEqual(expect.any(String));
+    expect(accounts.get(ANA.sub)?.ended).toBeNull();
+  });
+
+  it('names the file when the saved accounts cannot be read', async ({ expect }) => {
+    const { make, home } = await setUp();
+    writeFileSync(join(home.path, 'google-accounts.json'), '{');
+    expect(make).toThrow(/google-accounts\.json is not valid/);
+  });
+});
