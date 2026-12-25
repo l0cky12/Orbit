@@ -205,7 +205,7 @@ The Chief of Staff of a new Orbit asks four short questions, one at a time.
 `core/interview.ts` holds the questions. They are scripted, so the interview works before a provider is set up.
 Each answer becomes a fact in the memory of `agentd`, which every later conversation can use.
 The interview keeps its position in a document under the key `interview`, so it goes on after a restart and does not ask an answered question again.
-The document also holds an answer while that answer is on its way to the memory. When Orbit closes before the answer is confirmed, the interview sends the same answer again, and `agentd` keeps one copy of it.
+The document also holds an answer while that answer is on its way to the memory. The answer waits until the document is on the disk, because a memory that is ahead of the document would make the next start ask again. When Orbit closes before the answer is confirmed, the interview sends the same answer again, and `agentd` keeps one copy of it.
 Before it saves an answer, the interview reads the document again. When another tab went further or skipped the interview, it follows that tab, saves nothing, and leaves the text in the composer.
 The user can skip one question or the whole interview. The first real message to the Chief of Staff, for example from Quick Chat, ends the interview. An Orbit that already has saved data is never interviewed.
 
@@ -213,7 +213,8 @@ The user can skip one question or the whole interview. The first real message to
 A signed-in CLI that lists a model counts. A CLI that does not say whether it is signed in counts only when the next message goes to it. Of the API providers, only the one that `agentd` is set to use counts, because a key for another provider answers no message.
 A new Orbit picks its model by itself: the configured model when its provider is ready, or else the first model of a signed-in CLI. It never picks a provider that is not ready.
 `picksModel` in the preferences marks such an Orbit. The pick itself is not saved. `ui/models.ts` works it out from the latest look at the providers, so the picker, the notice and every message agree in each window.
-A message that has no ready provider makes Orbit look at the providers once more before it sends.
+A message that has no ready provider makes Orbit look at the providers once more before it sends. Only the last message that waits for a Bot is sent.
+Quick Chat looks at the providers each time it opens. The main window looks again when it gets the focus and no provider was ready, or the last look failed.
 The mark goes away when the user picks a model, and Start over sets it again. An Orbit from before this version has no mark and keeps the model it had.
 
 ### Interface to shell
