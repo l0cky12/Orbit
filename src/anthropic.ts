@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { ANTHROPIC_KEY_NAME, noKey, type FoundKey } from './api-keys.js';
 import { isToolUse, objectInput, RequestRejected, type AssistantBlock, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider, type StopReason, type UserBlock } from './provider.js';
+import { publicEffort, type ListedModel } from './selection.js';
 
 const MAX_OUTPUT_TOKENS = 64_000;
 const REJECTED_STATUSES: unknown[] = [400, 413];
@@ -43,6 +44,26 @@ function failureFrom(error: unknown, keyName = ANTHROPIC_KEY_NAME): unknown {
   return error;
 }
 
+const createClient = (baseURL: string | undefined, key: FoundKey | undefined) =>
+  new Anthropic({ logLevel: 'off', fetchOptions: { redirect: 'manual' }, ...(baseURL !== undefined && { baseURL }), ...(key?.source === 'secrets.json' && { apiKey: key.value }) });
+
+function effortsOf({ capabilities }: Anthropic.ModelInfo): ListedModel['efforts'] {
+  const levels = capabilities?.effort.supported ? Object.entries(capabilities.effort) : [];
+  return levels.flatMap(([level, support]) => (typeof support === 'object' && support?.supported ? (publicEffort(level) ?? []) : []));
+}
+
+export async function listAnthropicModels(baseURL: string | undefined, key: FoundKey | undefined, signal: AbortSignal): Promise<ListedModel[]> {
+  try {
+    const models: ListedModel[] = [];
+    for await (const model of createClient(baseURL, key).models.list({ limit: 1_000 }, { signal, maxRetries: 0 })) {
+      models.push({ id: model.id, name: model.display_name, efforts: effortsOf(model), defaultEffort: null });
+    }
+    return models;
+  } catch (error) {
+    throw error instanceof Anthropic.APIConnectionError ? new Error('cannot reach anthropic') : failureFrom(error, key?.name);
+  }
+}
+
 export class AnthropicProvider implements Provider {
   readonly #client: Anthropic;
   readonly #keyName: string | undefined;
@@ -50,7 +71,7 @@ export class AnthropicProvider implements Provider {
   readonly #effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
   constructor(options: { model: string; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; baseURL?: string | undefined }, key?: FoundKey) {
-    this.#client = new Anthropic({ logLevel: 'off', fetchOptions: { redirect: 'manual' }, ...(options.baseURL !== undefined && { baseURL: options.baseURL }), ...(key?.source === 'secrets.json' && { apiKey: key.value }) });
+    this.#client = createClient(options.baseURL, key);
     this.#keyName = key?.name;
     this.#model = options.model;
     this.#effort = options.effort;

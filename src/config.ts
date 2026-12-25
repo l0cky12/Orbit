@@ -56,6 +56,8 @@ function realProviders<Model extends z.ZodType, Address extends z.ZodType>(model
     }),
     z.strictObject({ kind: z.literal('claude-cli'), ...subscription }),
     z.strictObject({ kind: z.literal('codex-cli'), ...subscription }),
+    z.strictObject({ kind: z.literal('grok-cli'), ...subscription }),
+    z.strictObject({ kind: z.literal('opencode-cli'), ...subscription }),
   ] as const;
 }
 

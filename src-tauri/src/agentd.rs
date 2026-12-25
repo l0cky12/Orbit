@@ -22,7 +22,7 @@ use tokio::{
 };
 
 use crate::{
-    providers::{ApiProvider, Cli, Login, LoginAnswer, LoginMethod, Overview, Selection},
+    providers::{ApiProvider, Cli, Install, Login, LoginAnswer, LoginMethod, Overview, Selection},
     store::Sessions,
 };
 
@@ -34,8 +34,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 const STABLE_AFTER: Duration = Duration::from_secs(60);
 const STOP_WITHIN: Duration = Duration::from_secs(5);
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
-/// agentd asks each command line tool for up to 10 seconds before it answers.
-const OVERVIEW_WITHIN: Duration = Duration::from_secs(30);
+/// agentd asks each command line tool twice, for up to 20 seconds each time, before it answers.
+const OVERVIEW_WITHIN: Duration = Duration::from_secs(45);
 const DIAGNOSTICS_WITHIN: Duration = Duration::from_secs(15);
 
 pub fn home() -> PathBuf {
@@ -358,6 +358,24 @@ pub enum Decision {
     Deny,
 }
 
+#[derive(Clone, Copy)]
+pub struct Message<'a> {
+    pub turn_id: &'a str,
+    pub text: &'a str,
+    pub selection: Option<&'a Selection>,
+    pub instructions: &'a str,
+}
+
+impl Message<'_> {
+    fn body(&self, bot: &str) -> Value {
+        let mut body = json!({ "text": self.text, "turnId": self.turn_id, "persona": { "id": bot, "instructions": self.instructions } });
+        if let Some(selection) = self.selection {
+            body["selection"] = json!(selection);
+        }
+        body
+    }
+}
+
 pub struct Client {
     http: reqwest::Client,
     link: watch::Receiver<Link>,
@@ -426,12 +444,9 @@ impl Client {
         Ok(session.to_owned())
     }
 
-    pub async fn send(&self, bot: &str, bot_name: &str, turn_id: &str, text: &str, selection: Option<&Selection>) -> Result<(), ApiError> {
+    pub async fn send(&self, bot: &str, bot_name: &str, message: &Message<'_>) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
-        let mut body = json!({ "text": text, "turnId": turn_id });
-        if let Some(selection) = selection {
-            body["selection"] = json!(selection);
-        }
+        let body = message.body(bot);
         let post = async |session: &str| {
             let path = format!("/v1/sessions/{session}/messages");
             match self.call(reqwest::Method::POST, &path, Some(body.clone())).await {
@@ -477,6 +492,19 @@ impl Client {
     pub async fn cancel_login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {
         let path = format!("{}/cancel", cli.login_path());
         login_in(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
+    }
+
+    pub async fn install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
+        understood(self.call(reqwest::Method::GET, cli.install_path(), None).await?)
+    }
+
+    pub async fn start_install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
+        understood(self.call(reqwest::Method::POST, cli.install_path(), Some(json!({}))).await?)
+    }
+
+    pub async fn cancel_install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
+        let path = format!("{}/cancel", cli.install_path());
+        understood(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
     }
 
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
