@@ -22,7 +22,7 @@ use tokio::{
 };
 
 use crate::{
-    providers::{ApiProvider, Cli, Login, LoginAnswer, LoginMethod, Overview, Selection},
+    providers::{ApiProvider, Cli, Install, Login, LoginAnswer, LoginMethod, Overview, Selection},
     store::Sessions,
 };
 
@@ -34,8 +34,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 const STABLE_AFTER: Duration = Duration::from_secs(60);
 const STOP_WITHIN: Duration = Duration::from_secs(5);
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
-/// agentd asks each command line tool for up to 10 seconds before it answers.
-const OVERVIEW_WITHIN: Duration = Duration::from_secs(30);
+/// agentd asks each command line tool twice, for up to 20 seconds each time, before it answers.
+const OVERVIEW_WITHIN: Duration = Duration::from_secs(45);
 const DIAGNOSTICS_WITHIN: Duration = Duration::from_secs(15);
 
 pub fn home() -> PathBuf {
@@ -478,6 +478,19 @@ impl Client {
     pub async fn cancel_login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {
         let path = format!("{}/cancel", cli.login_path());
         login_in(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
+    }
+
+    pub async fn install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
+        understood(self.call(reqwest::Method::GET, cli.install_path(), None).await?)
+    }
+
+    pub async fn start_install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
+        understood(self.call(reqwest::Method::POST, cli.install_path(), Some(json!({}))).await?)
+    }
+
+    pub async fn cancel_install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
+        let path = format!("{}/cancel", cli.install_path());
+        understood(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
     }
 
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {

@@ -1,6 +1,7 @@
 const COMMANDS: &[&str] = &[
     "add_memory",
     "ask_about_screen",
+    "cancel_install",
     "cancel_login",
     "capture_again",
     "captured_picture",
@@ -22,6 +23,7 @@ const COMMANDS: &[&str] = &[
     "follow_run",
     "forget_bot",
     "hide_quick_chat",
+    "install_status",
     "list_library_files",
     "list_memories",
     "list_skills",
@@ -43,6 +45,7 @@ const COMMANDS: &[&str] = &[
     "send_message",
     "show_point_and_chat",
     "show_quick_chat",
+    "start_install",
     "start_login",
     "stop_run",
     "stop_turn",
