@@ -1,9 +1,10 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { StyleSheet, Switch, View } from 'react-native';
+import { Alert, StyleSheet, Switch, View } from 'react-native';
 import { problemText } from '../../api/client';
-import type { Run } from '../../api/schema';
+import type { Routine, Run } from '../../api/schema';
 import { relativeTime, scheduleText } from '../../lib/when';
+import { RoutineEditor } from '../../routines/RoutineEditor';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
 import { Button, IconButton } from '../../ui/Button';
@@ -26,6 +27,7 @@ const OUTCOMES = {
 export default function RoutineScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const navigation = useNavigation();
   const client = useClient();
   const theme = useTheme();
   const load = useCallback(async () => {
@@ -33,8 +35,9 @@ export default function RoutineScreen() {
     return { routine, runs };
   }, [client, id]);
   const resource = useResource(load, REFRESH_MS);
-  const { data, error, reload } = resource;
-  const [busy, setBusy] = useState<'run' | 'pause' | null>(null);
+  const { data, error, reload, replace } = resource;
+  const [busy, setBusy] = useState<'run' | 'pause' | 'delete' | null>(null);
+  const [isEditing, setEditing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   const act = async (what: 'run' | 'pause', work: () => Promise<unknown>) => {
@@ -51,9 +54,33 @@ export default function RoutineScreen() {
     setBusy(null);
   };
   const openRun = (sessionId: string) => router.push({ pathname: '/chat/[id]', params: { id: sessionId } });
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/routines'));
+
+  const remove = async () => {
+    setBusy('delete');
+    try {
+      await client.removeRoutine(id);
+      haptics.good();
+      if (navigation.isFocused()) leave();
+    } catch (failure) {
+      haptics.bad();
+      Alert.alert('Could not delete it', problemText(failure));
+      setBusy(null);
+    }
+  };
+  const confirmRemove = ({ title }: Routine) =>
+    Alert.alert(`Delete ${title}?`, 'This stops the run that is working now and deletes the list of runs. You cannot undo this.', [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => void remove() },
+    ]);
 
   return (
-    <Screen title={data?.routine.title ?? 'Routine'} resource={resource} lead={<IconButton icon="chevron.left" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/routines'))} />}>
+    <Screen
+      title={data?.routine.title ?? 'Routine'}
+      resource={resource}
+      lead={<IconButton icon="chevron.left" label="Back" onPress={leave} />}
+      action={data && <IconButton icon="pencil" label="Edit routine" disabled={busy !== null} onPress={() => setEditing(true)} />}
+    >
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {data && (
         <>
@@ -99,6 +126,17 @@ export default function RoutineScreen() {
               );
             })}
           </Card>
+          <Button label="Delete routine" icon="trash" kind="danger" isBusy={busy === 'delete'} disabled={busy !== null} onPress={() => confirmRemove(data.routine)} />
+          {isEditing && (
+            <RoutineEditor
+              routine={data.routine}
+              onClose={() => setEditing(false)}
+              onSaved={(routine) => {
+                setEditing(false);
+                replace({ ...data, routine });
+              }}
+            />
+          )}
         </>
       )}
     </Screen>

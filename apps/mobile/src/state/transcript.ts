@@ -2,6 +2,7 @@ import type { AgentEvent, Selection } from '../api/schema';
 import { describeCall, visible, type CallKind } from '../lib/calls';
 
 export type CallState = 'queued' | 'needs_approval' | 'running' | 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled' | 'blocked';
+export type Approval = 'waiting' | 'allowed' | 'denied' | 'stopped';
 export type Call = {
   kind: 'call';
   id: string;
@@ -12,6 +13,8 @@ export type Call = {
   reason: string;
   output: string;
   state: CallState;
+  /** Null for a call that never needed an answer. It outlives `state`, which moves on when an allowed call runs. */
+  approval: Approval | null;
   at: number;
   startedAt: number | null;
   endedAt: number | null;
@@ -65,6 +68,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
           reason: '',
           output: '',
           state: event.access === 'needs_approval' ? 'needs_approval' : event.access === 'rejected' ? 'blocked' : 'queued',
+          approval: event.access === 'needs_approval' ? 'waiting' : null,
           at,
           startedAt: null,
           endedAt: null,
@@ -74,13 +78,18 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         edit(event.callId, () => ({ reason: event.reason }));
         break;
       case 'approval_decided':
-        edit(event.callId, () => ({ state: event.decision === 'approve' ? 'queued' : 'denied' }));
+        edit(event.callId, () => (event.decision === 'approve' ? { state: 'queued', approval: 'allowed' } : { state: 'denied', approval: 'denied' }));
         break;
       case 'tool_started':
         edit(event.callId, () => ({ state: 'running', startedAt: at }));
         break;
       case 'tool_result':
-        edit(event.callId, ({ state }) => ({ state: state === 'blocked' ? 'blocked' : event.status, output: visible(event.output.trim()), endedAt: at }));
+        edit(event.callId, ({ state, approval }) => ({
+          state: state === 'blocked' ? 'blocked' : event.status,
+          approval: approval === 'waiting' ? 'stopped' : approval,
+          output: visible(event.output.trim()),
+          endedAt: at,
+        }));
         break;
       case 'turn_ended':
         turnId = null;
