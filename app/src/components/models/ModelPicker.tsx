@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { openInOrbit, quickLayout } from "../../native/quick-chat";
-import { brandOf, brands, currentOf, EFFORT_NAMES, modelsOf, whyEmpty, type BrandId, type Model } from "../../core/providers/catalog";
+import { brandOf, brands, currentOf, EFFORT_NAMES, enabledOf, listedKeyOf, modelsOf, needsSignIn, whyEmpty, type BrandId, type Model } from "../../core/providers/catalog";
 import type { Effort, Overview } from "../../core/providers/types";
-import { chooseModel, providers, toggleFavorite, useChoice, useFavorites, useProviders } from "../../ui/models";
-import { openMenu } from "../../ui/overlay-state";
+import { chooseModel, providers, toggleFavorite, useChoice, useDisabledModels, useFavorites, useProviders } from "../../ui/models";
 import { openSettings } from "../dialogs/settings";
 import { Icon } from "../Icon";
 import { keepTabInside } from "../overlays/keep-tab-inside";
@@ -19,6 +18,9 @@ const manageProviders = () => (quickLayout ? openInOrbit() : openSettings("provi
 
 const matches = ({ name, provider }: Model, query: string) =>
   `${name} ${brandOf(provider)?.name ?? provider}`.toLowerCase().includes(query);
+
+/** A brand with a CLI can list the same model twice, once from the CLI and once from the API. */
+const isApiTwin = ({ provider }: Model) => brandOf(provider)?.cli !== undefined && brandOf(provider)?.id === provider;
 
 const focusIn = (el: Element | null | undefined, selector: string) => el?.querySelector<HTMLElement>(selector)?.focus();
 
@@ -50,8 +52,9 @@ interface RowProps {
 const ModelRow = ({ model, index, chosen, favorite, onChoose, onStar }: RowProps) => (
   <li className="picker-row">
     <button className="picker-model" data-stop data-model={model.key} aria-pressed={chosen} onClick={onChoose}>
-      <BrandLogo provider={model.provider} badged />
-      <span>{model.name}</span>
+      <BrandLogo provider={model.provider} />
+      <span title={model.name}>{model.name}</span>
+      {isApiTwin(model) && <small>API</small>}
       {index < SHORTCUTS && <kbd>Ctrl+{index + 1}</kbd>}
     </button>
     <button
@@ -60,7 +63,7 @@ const ModelRow = ({ model, index, chosen, favorite, onChoose, onStar }: RowProps
       aria-label={favorite ? `Remove ${model.name} from favorites` : `Add ${model.name} to favorites`}
       onClick={onStar}
     >
-      <Icon name="star" size={15} />
+      <Icon name="star" size={14} />
     </button>
   </li>
 );
@@ -79,11 +82,11 @@ function Rail({ shelf, hasOther, onPick }: RailProps) {
   );
   return (
     <nav className="picker-rail" aria-label="Providers" data-pane="rail">
-      {button("favorites", "Favorites", <Icon name="star" size={22} />)}
-      {brands.map(({ id, name }) => button(id, name, <BrandLogo provider={id} badged />))}
+      {button("favorites", "Favorites", <Icon name="star" size={17} />)}
+      {brands.map(({ id, name }) => button(id, name, <BrandLogo provider={id} />))}
       {hasOther && button("other", "Other", <BrandLogo provider="other" />)}
       <button data-stop data-action="manage-providers" aria-label="Manage providers" title="Manage providers" onClick={manageProviders}>
-        <Icon name="plus" size={22} />
+        <Icon name="gear" size={17} />
       </button>
     </nav>
   );
@@ -106,7 +109,7 @@ const Reasoning = ({ name, model, effort }: ReasoningProps) => (
         <button data-stop data-effort={each} aria-pressed={each === effort} onClick={() => chooseModel(model, each)} key={each}>
           <span>{EFFORT_NAMES[each]}</span>
           {each === model.defaultEffort && <small>Default</small>}
-          {each === effort && <Icon name="check" size={16} />}
+          {each === effort && <Icon name="check" size={14} />}
         </button>
       ))}
       {model && !model.selection && <p>This model and its reasoning level come from agentd's own configuration.</p>}
@@ -122,8 +125,18 @@ const Notice = ({ children, action, onAction }: { children: ReactNode; action?: 
   </div>
 );
 
-function Empty({ shelf, query, overview }: { shelf: Shelf; query: string; overview: Overview }) {
+interface EmptyProps {
+  readonly shelf: Shelf;
+  readonly query: string;
+  readonly overview: Overview;
+  /** The whole picker, or this shelf, has only models that are switched off. */
+  readonly off: "all" | "shelf" | null;
+}
+
+function Empty({ shelf, query, overview, off }: EmptyProps) {
+  if (off === "all") return <Notice action="Choose models" onAction={manageProviders}>Every model is switched off.</Notice>;
   if (query) return <Notice>No matching models</Notice>;
+  if (off) return <Notice action="Choose models" onAction={manageProviders}>Every model here is switched off.</Notice>;
   const brand = brands.find(({ id }) => id === shelf);
   if (!brand) return <Notice>Star a model to keep it here.</Notice>;
   return <Notice action="Open provider settings" onAction={manageProviders}>{whyEmpty(brand, overview)}</Notice>;
@@ -131,7 +144,7 @@ function Empty({ shelf, query, overview }: { shelf: Shelf; query: string; overvi
 
 const SignedOut = ({ listed, overview }: { listed: readonly Model[]; overview: Overview }) =>
   overview.cli
-    .filter(({ provider, signedIn }) => signedIn === false && listed.some((model) => model.provider === provider))
+    .filter((cli) => needsSignIn(cli) && listed.some(({ provider }) => provider === cli.provider))
     .map(({ provider, name }) => (
       <Notice action="Sign in" onAction={manageProviders} key={provider}>{name} is signed out, so its models can't answer yet.</Notice>
     ));
@@ -139,20 +152,22 @@ const SignedOut = ({ listed, overview }: { listed: readonly Model[]; overview: O
 export function ModelPicker() {
   const root = useRef<HTMLDivElement>(null);
   const { overview, checking, trouble } = useProviders();
-  const favorites = useFavorites();
-  const [picked, setPicked] = useState<Shelf | null>(() => (favorites.length ? "favorites" : null));
+  const saved = useFavorites();
+  const disabled = useDisabledModels();
+  const [picked, setPicked] = useState<Shelf | null>(() => (saved.length ? "favorites" : null));
   const [search, setSearch] = useState("");
   useEffect(() => void providers.load(), []);
 
   const models = overview ? modelsOf(overview) : [];
+  const favorites = saved.map((key) => listedKeyOf(key, models));
   const current = currentOf(useChoice(), overview);
   const effort = current?.effort ?? null;
   const shelf = picked ?? (current ? brandOf(current.provider)?.id ?? "other" : "favorites");
   const query = search.trim().toLowerCase();
-  const listed = models.filter((model) => {
-    if (query) return matches(model, query);
-    return shelf === "favorites" ? favorites.includes(model.key) : shelfOf(model) === shelf;
-  });
+  const enabled = enabledOf(models, disabled);
+  const isOnShelf = (model: Model) => (shelf === "favorites" ? favorites.includes(model.key) : shelfOf(model) === shelf);
+  const listed = enabled.filter((model) => (query ? matches(model, query) : isOnShelf(model)));
+  const off = enabled.length === 0 ? "all" : models.some(isOnShelf) ? "shelf" : null;
 
   const pickModel = (model: Model) => chooseModel(model, model.isConfigured ? null : effort);
   const pickShelf = (next: Shelf) => {
@@ -161,7 +176,7 @@ export function ModelPicker() {
     focusIn(root.current, "input");
   };
   const star = ({ key }: Model) => {
-    toggleFavorite(key);
+    toggleFavorite(saved[favorites.indexOf(key)] ?? key);
     /* The row leaves this shelf with the focus in it, and Escape only works while the focus is in the menu. */
     if (shelf === "favorites" && !query) focusIn(root.current, "input");
   };
@@ -182,7 +197,7 @@ export function ModelPicker() {
       <Rail shelf={shelf} hasOther={models.some((model) => shelfOf(model) === "other")} onPick={pickShelf} />
       <section className="picker-models" aria-label="Models" data-pane="models" aria-busy={checking}>
         <label className="picker-search">
-          <Icon name="search" size={19} />
+          <Icon name="search" size={15} />
           <input
             type="text"
             aria-label="Search models"
@@ -210,39 +225,10 @@ export function ModelPicker() {
               />
             ))}
           </ul>
-          {overview && listed.length === 0 && <Empty shelf={shelf} query={query} overview={overview} />}
+          {overview && listed.length === 0 && <Empty shelf={shelf} query={query} overview={overview} off={off} />}
         </div>
       </section>
       <Reasoning name={current?.name ?? ""} model={models.find(({ key }) => key === current?.key)} effort={effort} />
     </div>
-  );
-}
-
-export function PickerTrigger() {
-  const { overview } = useProviders();
-  const current = currentOf(useChoice(), overview);
-  const name = current?.name ?? "Default model";
-  const effort = current?.effort;
-  const open = (anchor: HTMLElement) =>
-    openMenu(anchor, [{ body: <ModelPicker /> }], {
-      side: "above",
-      frame: anchor.closest("form"),
-      lift: 13,
-      className: "picker-menu",
-      dialogLabel: "Choose a model",
-    });
-  return (
-    <button
-      type="button"
-      className="picker-trigger"
-      data-action="model-picker"
-      aria-label={`Model: ${name}${effort ? `, ${EFFORT_NAMES[effort]} reasoning` : ""}`}
-      aria-haspopup="dialog"
-      onClick={({ currentTarget }) => open(currentTarget)}
-    >
-      <BrandLogo provider={current?.provider ?? ""} />
-      <span>{effort ? `${name} · ${EFFORT_NAMES[effort]}` : name}</span>
-      <Icon name="chevronUp" size={12} />
-    </button>
   );
 }

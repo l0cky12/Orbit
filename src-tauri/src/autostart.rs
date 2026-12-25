@@ -1,0 +1,305 @@
+use std::{
+    collections::HashMap,
+    ffi::OsString,
+    fs, io,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
+
+use crate::store::replace_file;
+
+pub const AT_LOGIN: &str = "--at-login";
+
+pub struct Autostart {
+    entry: PathBuf,
+    app_id: String,
+    program: Program,
+}
+
+pub struct Program {
+    file: PathBuf,
+    flags: &'static str,
+}
+
+impl Autostart {
+    pub fn new(config: &Path, app_id: &str, program: Program) -> Self {
+        Self { entry: config.join("autostart").join(format!("{app_id}.desktop")), app_id: app_id.to_owned(), program }
+    }
+
+    pub fn is_on(&self) -> io::Result<bool> {
+        let text = self.read()?;
+        let entry = fields(&text);
+        Ok(wanted(&entry) && entry.get("TryExec").is_none_or(|program| Path::new(program).is_relative() || can_run(Path::new(program))))
+    }
+
+    pub fn set(&self, on: bool) -> io::Result<()> {
+        if on { self.register() } else { self.remove() }
+    }
+
+    /// A new AppImage usually has a new name, so an entry that is on would keep starting the old one, or nothing.
+    pub fn follow_update(&self) -> io::Result<()> {
+        let text = self.read()?;
+        let entry = fields(&text);
+        let moved = entry.get("TryExec").is_some_and(|program| Path::new(program) != self.program.file);
+        if wanted(&entry) && moved { self.register() } else { Ok(()) }
+    }
+
+    fn read(&self) -> io::Result<String> {
+        match fs::read(&self.entry) {
+            Ok(text) => Ok(String::from_utf8_lossy(&text).into_owned()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            Err(error) => Err(self.explain("read", &error)),
+        }
+    }
+
+    fn register(&self) -> io::Result<()> {
+        if !can_run(&self.program.file) {
+            let gone = format!("Orbit is no longer at {}. Quit Orbit and start it again first.", self.program.file.display());
+            return Err(io::Error::new(io::ErrorKind::NotFound, gone));
+        }
+        let text = entry(&self.app_id, &self.program)?;
+        self.entry
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| replace_file(&self.entry, &text))
+            .map_err(|error| self.explain("write", &error))
+    }
+
+    fn remove(&self) -> io::Result<()> {
+        match fs::remove_file(&self.entry) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(self.explain("remove", &error)),
+            _ => Ok(()),
+        }
+    }
+
+    fn explain(&self, verb: &str, error: &io::Error) -> io::Error {
+        io::Error::new(error.kind(), format!("Orbit cannot {verb} {}: {}", self.entry.display(), error.kind()))
+    }
+}
+
+/// An AppImage runs from a mount that is gone after it quits, so its file has to be started instead.
+/// Programs started by another AppImage inherit its variables, so they count only when Orbit runs from that mount.
+/// Without FUSE there is no mount. The user then starts the file with a flag that it does not pass on to Orbit.
+pub fn program(running: PathBuf, appimage: Option<OsString>, appdir: Option<OsString>) -> Program {
+    let mount = appdir.and_then(|folder| fs::canonicalize(folder).ok());
+    match (appimage, mount) {
+        (Some(image), Some(mount)) if running.starts_with(&mount) => {
+            let extracted = mount.file_name().is_some_and(|name| name.to_string_lossy().starts_with("appimage_extracted_"));
+            Program { file: image.into(), flags: if extracted { "--appimage-extract-and-run " } else { "" } }
+        }
+        _ => Program { file: running, flags: "" },
+    }
+}
+
+/// GNOME does not start a program with a percent sign in its path, even when the entry escapes it.
+fn entry(app_id: &str, Program { file, flags }: &Program) -> io::Result<String> {
+    let plain = |path: &&str| !path.contains(|c: char| matches!(c, '\\' | '%' | '=') || c.is_control());
+    let program = file.to_str().filter(plain).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, format!("The file and folder of Orbit need a simpler name: {}", file.display()))
+    })?;
+    let quoted = program.replace('"', r#"\\""#).replace('`', r"\\`").replace('$', r"\\$");
+    Ok(format!(
+        "[Desktop Entry]\n\
+        Type=Application\n\
+        Name=Orbit\n\
+        Comment=Chat with your Bots\n\
+        TryExec={program}\n\
+        Exec=\"{quoted}\" {flags}{AT_LOGIN}\n\
+        Icon={app_id}\n\
+        Terminal=false\n\
+        StartupNotify=false\n"
+    ))
+}
+
+fn fields(entry: &str) -> HashMap<&str, &str> {
+    entry
+        .lines()
+        .skip_while(|line| line.trim() != "[Desktop Entry]")
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter_map(|line| line.split_once('='))
+        .map(|(key, value)| (key.trim(), value.trim()))
+        .collect()
+}
+
+/// Desktops keep an entry that the user turned off in their own settings.
+fn wanted(entry: &HashMap<&str, &str>) -> bool {
+    entry.contains_key("Exec") && entry.get("Hidden") != Some(&"true") && entry.get("X-GNOME-Autostart-enabled") != Some(&"false")
+}
+
+fn can_run(program: &Path) -> bool {
+    fs::metadata(program).is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+
+    const APP_ID: &str = "io.github.l0cky12.Orbit";
+
+    fn at(file: impl Into<PathBuf>) -> Program {
+        Program { file: file.into(), flags: "" }
+    }
+
+    fn started_from(home: &TempDir, name: &str) -> Autostart {
+        let file = home.path().join(name);
+        fs::write(&file, "").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        Autostart::new(&home.path().join("config"), APP_ID, at(file))
+    }
+
+    fn installed() -> (TempDir, Autostart) {
+        let home = tempfile::tempdir().unwrap();
+        let autostart = started_from(&home, "orbit");
+        (home, autostart)
+    }
+
+    fn files(folder: &Path) -> Vec<PathBuf> {
+        fs::read_dir(folder).unwrap().map(|file| file.unwrap().path()).collect()
+    }
+
+    #[test]
+    fn turning_it_on_writes_one_entry_and_turning_it_off_removes_it() {
+        let (home, autostart) = installed();
+        assert!(!autostart.is_on().unwrap());
+        for _ in 0..2 {
+            autostart.set(true).unwrap();
+            assert!(autostart.is_on().unwrap());
+        }
+        let folder = home.path().join("config/autostart");
+        assert_eq!(files(&folder), [folder.join("io.github.l0cky12.Orbit.desktop")]);
+        for _ in 0..2 {
+            autostart.set(false).unwrap();
+            assert!(!autostart.is_on().unwrap());
+        }
+        assert_eq!(files(&folder), [] as [PathBuf; 0]);
+    }
+
+    #[test]
+    fn the_entry_starts_the_program_with_the_login_flag() {
+        assert_eq!(
+            entry(APP_ID, &at("/usr/bin/orbit")).unwrap(),
+            "[Desktop Entry]\nType=Application\nName=Orbit\nComment=Chat with your Bots\nTryExec=/usr/bin/orbit\n\
+            Exec=\"/usr/bin/orbit\" --at-login\nIcon=io.github.l0cky12.Orbit\nTerminal=false\nStartupNotify=false\n"
+        );
+    }
+
+    #[test]
+    fn a_path_with_special_characters_is_escaped() {
+        let text = entry(APP_ID, &at("/home/me/My \"$Apps\"/`Orbit`.AppImage")).unwrap();
+        assert!(text.contains("TryExec=/home/me/My \"$Apps\"/`Orbit`.AppImage\n"), "{text}");
+        assert!(text.contains(r#"Exec="/home/me/My \\"\\$Apps\\"/\\`Orbit\\`.AppImage" --at-login"#), "{text}");
+    }
+
+    #[test]
+    fn a_path_that_an_entry_cannot_hold_is_refused() {
+        for path in ["/home/me/a\nb/orbit", "/home/me/back\\slash/orbit", "/home/me/100%/orbit", "/home/me/a=b/orbit"] {
+            assert!(entry(APP_ID, &at(path)).unwrap_err().to_string().contains("simpler name"), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn an_entry_that_changed_outside_orbit_is_read_again() {
+        let (home, autostart) = installed();
+        autostart.set(true).unwrap();
+        let written = fs::read_to_string(&autostart.entry).unwrap();
+        for off in ["Hidden=true\n", "X-GNOME-Autostart-enabled=false\n"] {
+            fs::write(&autostart.entry, format!("{written}{off}")).unwrap();
+            assert!(!autostart.is_on().unwrap(), "{off}");
+            autostart.set(true).unwrap();
+            assert!(autostart.is_on().unwrap(), "turned on again after {off}");
+        }
+        fs::write(&autostart.entry, format!("{written}[Desktop Action other]\nHidden=true\n")).unwrap();
+        assert!(autostart.is_on().unwrap(), "another group");
+        fs::write(&autostart.entry, "").unwrap();
+        assert!(!autostart.is_on().unwrap(), "an empty file");
+        autostart.set(true).unwrap();
+        fs::set_permissions(home.path().join("orbit"), fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(!autostart.is_on().unwrap(), "the program may not run");
+        fs::remove_file(home.path().join("orbit")).unwrap();
+        assert!(!autostart.is_on().unwrap(), "the program is gone");
+        assert!(autostart.set(true).unwrap_err().to_string().starts_with("Orbit is no longer at "));
+        fs::remove_file(&autostart.entry).unwrap();
+        assert!(!autostart.is_on().unwrap(), "the entry is gone");
+    }
+
+    #[test]
+    fn after_an_update_the_entry_starts_the_orbit_that_runs_now() {
+        for keeps_the_old_file in [true, false] {
+            let home = tempfile::tempdir().unwrap();
+            let old = started_from(&home, "Orbit_1.AppImage");
+            let new = started_from(&home, "Orbit_2.AppImage");
+            new.follow_update().unwrap();
+            assert!(!new.is_on().unwrap(), "an update does not turn it on");
+            old.set(true).unwrap();
+            if !keeps_the_old_file {
+                fs::remove_file(&old.program.file).unwrap();
+            }
+            new.follow_update().unwrap();
+            assert!(new.is_on().unwrap());
+            assert!(fs::read_to_string(&new.entry).unwrap().contains("Orbit_2.AppImage\" --at-login"));
+        }
+    }
+
+    #[test]
+    fn an_update_leaves_an_entry_that_the_user_turned_off_or_changed() {
+        let (home, old) = installed();
+        old.set(true).unwrap();
+        let written = fs::read_to_string(&old.entry).unwrap();
+        let new = started_from(&home, "new");
+        for (running, text) in [(&new, format!("{written}Hidden=true\n")), (&old, format!("{written}X-GNOME-Autostart-Delay=5\n"))] {
+            fs::write(&old.entry, &text).unwrap();
+            running.follow_update().unwrap();
+            assert_eq!(fs::read_to_string(&old.entry).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn a_change_that_fails_says_where_and_leaves_the_entry_as_it_was() {
+        let (home, autostart) = installed();
+        fs::write(home.path().join("config"), "a file in the way").unwrap();
+        let error = autostart.set(true).unwrap_err().to_string();
+        assert!(error.starts_with("Orbit cannot write ") && error.contains("autostart/io.github.l0cky12.Orbit.desktop"), "{error}");
+
+        fs::remove_file(home.path().join("config")).unwrap();
+        fs::create_dir_all(&autostart.entry).unwrap();
+        assert!(autostart.is_on().unwrap_err().to_string().starts_with("Orbit cannot read "));
+        assert!(autostart.set(false).unwrap_err().to_string().starts_with("Orbit cannot remove "));
+    }
+
+    #[test]
+    fn a_folder_without_write_permission_keeps_the_switch_on() {
+        let (_home, autostart) = installed();
+        autostart.set(true).unwrap();
+        let folder = autostart.entry.parent().unwrap();
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o500)).unwrap();
+        let removed = autostart.set(false);
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+        if !rustix::process::geteuid().is_root() {
+            assert!(removed.unwrap_err().to_string().ends_with(": permission denied"));
+            assert!(autostart.is_on().unwrap());
+        }
+    }
+
+    #[test]
+    fn an_appimage_is_started_by_its_file_and_an_installed_orbit_by_its_own_path() {
+        let folder = tempfile::tempdir().unwrap();
+        let exec = |running: PathBuf, appdir: &Path| {
+            let text = entry(APP_ID, &program(running, Some("/home/me/Orbit.AppImage".into()), Some(appdir.into()))).unwrap();
+            text.lines().find_map(|line| line.strip_prefix("Exec=")).unwrap().to_owned()
+        };
+        for (name, expected) in [
+            (".mount_OrbitAbCdEf", r#""/home/me/Orbit.AppImage" --at-login"#),
+            ("appimage_extracted_0123abcd", r#""/home/me/Orbit.AppImage" --appimage-extract-and-run --at-login"#),
+        ] {
+            let appdir = folder.path().join(name);
+            fs::create_dir(&appdir).unwrap();
+            let inside = appdir.canonicalize().unwrap().join("usr/bin/orbit");
+            assert_eq!(exec(inside, &appdir), expected);
+            assert_eq!(exec("/usr/bin/orbit".into(), &appdir), r#""/usr/bin/orbit" --at-login"#, "started by another AppImage");
+        }
+        assert_eq!(program("/usr/bin/orbit".into(), None, None).file, Path::new("/usr/bin/orbit"));
+    }
+}

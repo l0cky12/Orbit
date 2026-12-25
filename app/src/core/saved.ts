@@ -1,6 +1,6 @@
 import { byKind, flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { paths, type IconName } from "../lib/icon-paths";
-import { CLIS, EFFORTS, type Selection } from "./providers/types";
+import { EFFORTS, type Selection } from "./providers/types";
 import {
   COLORS, OUTCOMES, SHAPES,
   type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type Routine,
@@ -42,7 +42,7 @@ const bot = object<Bot>(
   },
   {
     apps: record(flag), section: text, primary: flag, shared: flag, resting: flag, unread: flag, pinned: flag, hidden: flag,
-    instructions: text, selection: object<Selection>({ provider: oneOf(CLIS), model: text }, { effort: oneOf(EFFORTS) }),
+    instructions: text, selection: object<Selection>({ provider: text, model: text }, { effort: oneOf(EFFORTS) }),
   },
 );
 

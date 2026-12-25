@@ -12,11 +12,12 @@ const boxOf = (anchor: Anchor) =>
     ? anchor.getBoundingClientRect()
     : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y };
 
-function place(el: HTMLElement, anchor: Anchor, { side = "below", frame, lift }: Pick<MenuOptions, "side" | "frame" | "lift">) {
+function place(el: HTMLElement, anchor: Anchor, { side = "below", frame, lift, alignEnd = side === "end" }: Pick<MenuOptions, "side" | "frame" | "lift" | "alignEnd">) {
   const box = boxOf(anchor);
   const onElement = anchor instanceof Element;
   const { offsetWidth: width, offsetHeight: height } = el;
-  let { left } = frame ? frame.getBoundingClientRect() : box;
+  const span = frame ? frame.getBoundingClientRect() : box;
+  let left = alignEnd ? span.right - width : span.left;
   let top = box.bottom + (onElement ? 4 : 0);
   if (side === "right") {
     left = box.right + 2;
@@ -24,15 +25,14 @@ function place(el: HTMLElement, anchor: Anchor, { side = "below", frame, lift }:
     if (left + width > innerWidth - EDGE) left = box.left - width - 2;
   } else if (side === "above") {
     top = frame && lift !== undefined ? frame.getBoundingClientRect().top - height - lift : box.top - height - 5;
-  } else {
-    if (side === "end") left = box.right - width;
-    if (top + height > innerHeight - EDGE) top = box.top - height - (side === "end" || onElement ? 4 : 0);
+  } else if (top + height > innerHeight - EDGE) {
+    top = box.top - height - (side === "end" || onElement ? 4 : 0);
   }
   left = Math.max(EDGE, Math.min(left, innerWidth - width - EDGE));
   top = Math.max(EDGE, Math.min(top, innerHeight - height - EDGE));
   el.style.left = `${left}px`;
   el.style.top = `${top}px`;
-  el.style.transformOrigin = `${side === "end" ? "right" : "left"} ${top < box.top ? "bottom" : "top"}`;
+  el.style.transformOrigin = `${alignEnd ? "right" : "left"} ${top < box.top ? "bottom" : "top"}`;
 }
 
 const buttonsOf = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
