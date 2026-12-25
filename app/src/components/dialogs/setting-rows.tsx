@@ -15,7 +15,7 @@ export const Section = ({ title, children }: { title?: string; children: ReactNo
 
 interface RowProps {
   label: string;
-  note?: string | undefined;
+  note?: ReactNode;
   source?: string;
   lead?: ReactNode;
   children: ReactNode;

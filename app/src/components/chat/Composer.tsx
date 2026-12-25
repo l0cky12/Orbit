@@ -12,6 +12,7 @@ import { keepEndAboveFiles, onPasteFiles, sendWithFiles, useFileDrop, usePending
 import { PendingFiles } from "./AttachmentViews";
 import { fitComposer } from "./fit-composer";
 import { openComposerMenu } from "./menus";
+import { SlashMenu, useSlashMenu } from "./SlashMenu";
 
 export type ComposerMode = "voice" | "dictate" | "idle";
 
@@ -45,7 +46,7 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
         onSubmit={onSubmit}
         onPaste={(event) => onPasteFiles(bot.id, event)}
       >
-        {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : mode === "dictate" ? <Dictation /> : <Writing bot={bot} draft={draft} />}
+        {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : mode === "dictate" ? <Dictating /> : <Writing bot={bot} draft={draft} />}
       </form>
     </>
   );
@@ -53,11 +54,13 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
 
 function Writing({ bot, draft }: { bot: Bot; draft: string }) {
   const asked = useItems(bot.id).some((item) => item.kind === "question" && item.state === "open");
+  const slash = useSlashMenu(bot.id, draft);
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    slash.onKeyDown(event);
+    if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     if (view.get().prefs.modifierSend && !event.ctrlKey) return;
     event.preventDefault();
-    sendWithFiles(bot.id, draft);
+    if (!event.repeat) sendWithFiles(bot.id, draft);
   };
   return (
     <>
@@ -77,9 +80,14 @@ function Writing({ bot, draft }: { bot: Bot; draft: string }) {
         aria-label="Message"
         placeholder={asked ? "Type your answer, or talk about something else" : `Message ${bot.name}`}
         value={draft}
-        onChange={({ target }) => writeMessage(bot.id, target.value)}
+        onChange={({ target }) => {
+          writeMessage(bot.id, target.value);
+          slash.track(target);
+        }}
         onKeyDown={onKeyDown}
+        {...slash.field}
       />
+      {slash.menu && <SlashMenu {...slash.menu} />}
       <PickerTrigger />
       <button type="button" className="composer-button" data-action="dictate" aria-label="Dictate" data-tip="Dictate  Ctrl D" onClick={startDictation}>
         <Icon name="mic" size={17} />
@@ -96,18 +104,31 @@ function Writing({ bot, draft }: { bot: Bot; draft: string }) {
   );
 }
 
-const Dictation = () => (
-  <>
-    <button type="button" className="composer-button" data-action="dictate-cancel" aria-label="Cancel dictation" onClick={cancelDictation}>
-      <Icon name="close" size={15} />
-    </button>
-    <Wave />
-    <small className="composer-note">Simulated dictation</small>
-    <button type="button" className="composer-button is-fill" data-action="dictate-done" aria-label="Use dictated text" onClick={finishDictation}>
-      <Icon name="check" size={16} />
-    </button>
-  </>
-);
+const DICTATION_NOTES = {
+  simulated: "Simulated dictation",
+  opening: "Opening the microphone",
+  listening: "Listening on this computer",
+  writing: "Writing the text",
+};
+
+const Dictating = () => {
+  const recording = useView((v) => v.recording) ?? "simulated";
+  return (
+    <>
+      <button type="button" className="composer-button" data-action="dictate-cancel" aria-label="Cancel dictation" onClick={cancelDictation}>
+        <Icon name="close" size={15} />
+      </button>
+      <Wave />
+      <small className="composer-note" role="status">{DICTATION_NOTES[recording]}</small>
+      <button
+        type="button" className="composer-button is-fill" data-action="dictate-done" aria-label="Use dictated text"
+        disabled={recording === "writing"} onClick={finishDictation}
+      >
+        <Icon name="check" size={16} />
+      </button>
+    </>
+  );
+};
 
 const VoiceChat = ({ bot, muted }: { bot: Bot; muted: boolean }) => (
   <>
