@@ -14,6 +14,7 @@ export interface Memory {
   readonly category: MemoryCategory;
   /** The person, project or thing that the fact is about. */
   readonly subject: string | null;
+  readonly createdAt: string;
   readonly updatedAt: string;
 }
 

@@ -3,9 +3,9 @@ import type { Memory, MemoryService } from "./types";
 const UPDATED = "2026-07-01T09:00:00.000Z";
 
 const sampleMemories: readonly Memory[] = [
-  { id: 1, text: "Prefers short answers with the result first", category: "behavior", subject: null, updatedAt: UPDATED },
-  { id: 2, text: "Works in the Europe/Berlin time zone", category: "user_profile", subject: null, updatedAt: UPDATED },
-  { id: 3, text: "The beta opens in September", category: "workstream", subject: "Sample app", updatedAt: UPDATED },
+  { id: 1, text: "Prefers short answers with the result first", category: "behavior", subject: null, createdAt: UPDATED, updatedAt: UPDATED },
+  { id: 2, text: "Works in the Europe/Berlin time zone", category: "user_profile", subject: null, createdAt: UPDATED, updatedAt: UPDATED },
+  { id: 3, text: "The beta opens in September", category: "workstream", subject: "Sample app", createdAt: UPDATED, updatedAt: UPDATED },
 ];
 
 const folded = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -25,7 +25,8 @@ export function createSampleMemories(): MemoryService {
     },
     async addMemory(added) {
       const same = memories.find((memory) => keyOf(memory) === keyOf(added));
-      const memory: Memory = { subject: null, ...added, id: same?.id ?? ++lastId, updatedAt: new Date().toISOString() };
+      const now = new Date().toISOString();
+      const memory: Memory = { subject: null, ...added, id: same?.id ?? ++lastId, createdAt: same?.createdAt ?? now, updatedAt: now };
       memories = [memory, ...memories.filter((each) => each !== same)];
       return memory;
     },
