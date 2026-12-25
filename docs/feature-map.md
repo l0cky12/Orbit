@@ -53,6 +53,19 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Stop a model call | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "ends a turn during a model call, and the session answers the next message"` |
 | Stop kills the command and its children | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "kills the running command and everything it started, and runs no later call"` |
 
+### Tool rules and approval history
+
+| Feature | Reached through | Check |
+|---|---|---|
+| List tools with their default and rule | `GET /v1/tools`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "keeps the default for a tool without a rule"` |
+| Allow a tool without a card | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow runs a tool that needs approval without a card"` |
+| Ask before a safe tool | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
+| Deny a tool, and deny wins | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "deny"` |
+| Secrets and network commands still ask | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow still asks before a call uses a secret"` |
+| Clear a rule | `DELETE /v1/tools/:name/rule`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "clears a rule"` |
+| Rules survive a restart | `agentd` | `npx vitest run test/tool-policy.test.ts -t "keeps rules after the daemon restarts"` |
+| Export the approval history as CSV or JSON | `GET /v1/approvals/history`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "exports the history as JSON and CSV without secrets"` |
+
 ### Tools
 
 | Feature | Reached through | Check |

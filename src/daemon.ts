@@ -15,6 +15,7 @@ import { presets, type Preset } from './mcp/presets.js';
 import { ConnectorStore } from './mcp/store.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
+import { ToolPolicy } from './policy.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
 import { Providers } from './providers.js';
@@ -85,7 +86,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
-  const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), mcp);
+  const policy = new ToolPolicy(config.home);
+  const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), mcp, policy);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const engine = new Engine({ log, tools, memory, skills, secrets, providers, limits: config, logger });
   const cron = new CronScheduler({
@@ -100,7 +102,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, routines, memory, skills, library: new Library(workspace), connectors, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, skills, library: new Library(workspace), connectors, tools, policy, token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
