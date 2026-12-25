@@ -2519,6 +2519,8 @@ check("the interview goes on after Orbit lost and found its connection", async (
   equal(await remembered(t), [["Name", "Ada Example"]], "the memory");
 });
 const FIRST = ".msg:has([data-action=reply])";
+const SIGN_IN = `localStorage.removeItem("test:signed-out")`;
+const HELD = "Not sent. Set up a provider in Provider settings first.";
 /** A Chief of Staff who heard "First" and has no provider, so every message waits for a look at the providers. */
 async function waitsForProviders(t) {
   await beforeLoad(t, `localStorage.setItem("test:signed-out", "true"); (${standInShell})(); (${freshInstall})(); (${chiefChat})();`);
@@ -2538,6 +2540,7 @@ check("a message that waits for the providers never takes a reply that was chose
   await t.evaluate("releaseOverview()");
   await t.wait(300);
   equal([await t.evaluate("sent.length"), await composer(t)], [0, "Hello"], "while the message changed");
+  await t.evaluate(SIGN_IN);
   await t.key("Enter");
   await t.until("sent.length === 1");
 });
@@ -2547,6 +2550,7 @@ check("Send again twice while Orbit looks at the providers sends once", async (t
     await t.click(FIRST, "right");
     await t.pick("Send again");
   }
+  await t.evaluate(SIGN_IN);
   await t.evaluate("releaseOverview()");
   await t.until("sent.length > 0");
   await t.wait(300);
@@ -2565,6 +2569,82 @@ check("a message that is sent at once replaces the one that waited for the provi
   await t.evaluate("releaseOverview()");
   await t.wait(300);
   equal(await t.evaluate("sent.length"), 1, "messages that reached agentd");
+});
+check("a message without a provider stays in the composer until a provider is set up", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.see(NOTICE, "No provider set up");
+  await t.send("Hello");
+  await seesToast(t, HELD);
+  equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], "messages that reached agentd, and the composer");
+  await t.evaluate(SIGN_IN);
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  equal([await t.evaluate("sent[0].selection.provider"), await composer(t)], ["claude-cli", ""], "the provider, and the composer");
+});
+check("Send again without a provider sends nothing", async (t) => {
+  await waitsForProviders(t);
+  await t.evaluate("releaseOverview()");
+  await t.click(FIRST, "right");
+  await t.pick("Send again");
+  await seesToast(t, HELD);
+  equal(await t.evaluate("sent"), [], "messages that reached agentd");
+});
+check("every Quick Chat window keeps a message that has no provider", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  for (const layout of ["palette", "panel", "card", "strip"]) {
+    await t.open(`${page}?theme=dark&quick=${layout}`);
+    await t.see(NOTICE, "No provider set up");
+    await t.send("Hello");
+    await seesToast(t, HELD);
+    equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], `messages that reached agentd, and the composer of ${layout}`);
+    await t.evaluate(`document.getElementById("composer-input").select()`);
+  }
+});
+check("a new Orbit in a browser gives no simulated reply without a provider", async (t) => {
+  await t.evaluate(`localStorage.clear()`);
+  await t.open(new URL("/", t.url).href);
+  await t.see(NOTICE, "No provider set up");
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.send("Hello");
+  await seesToast(t, HELD);
+  await t.wait(1500);
+  equal([await composer(t), await has(t, FIRST)], ["Hello", false], "the composer, and messages in the chat");
+});
+/** Runs after freshInstall. The captured screen is one pixel, and every question about it is recorded. */
+function capturedScreen() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  globalThis.asked = [];
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "captured_picture") return Uint8Array.from(atob(pixel), (byte) => byte.charCodeAt(0)).buffer;
+    if (command === "ask_about_screen") return void globalThis.asked.push(args.question);
+    return invoke(command, args);
+  };
+}
+check("Point & Chat asks nothing until a provider is set up", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.picksModel`);
+  await beforeLoad(t, `(${capturedScreen})();`);
+  await t.open(`${page}?theme=dark&point=screen`);
+  await t.see(".pac", "");
+  await t.type("Where do I export?");
+  await t.key("Enter");
+  await t.see(".pac-trouble", HELD);
+  equal(await t.evaluate("asked"), [], "questions that reached agentd");
+  await t.evaluate(SIGN_IN);
+  await t.click('[aria-label="Question about your screen"]');
+  await t.key("Enter");
+  await t.until("asked.length > 0");
+  equal(await t.evaluate("asked[0].selection.provider"), "claude-cli", "the provider");
 });
 check("coming back to Orbit looks at the providers again after the first look failed", async (t) => {
   await t.evaluate(`localStorage.setItem("test:fails-overview", "true")`);
