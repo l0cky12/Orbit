@@ -1,5 +1,5 @@
 import type { Run, ServerName, VoiceModel } from "./catalog";
-import { cardsFor, usableCards, type Hardware } from "./recommend";
+import { cardsFor, type Hardware } from "./recommend";
 
 export interface Command {
   readonly label: string;
@@ -10,6 +10,8 @@ export interface Command {
 }
 
 const WHISPER_PAGE = "https://github.com/ggml-org/whisper.cpp";
+const HUGGING_FACE = "https://huggingface.co";
+const WHISPER_MODELS = `${HUGGING_FACE}/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1`;
 const SHERPA_PAGE = "https://github.com/k2-fsa/sherpa-onnx/releases";
 const SHERPA_VERSION = "v2.0.4";
 const SHERPA_PROGRAMS: Readonly<Record<string, { name: string; sha256: string }>> = {
@@ -28,22 +30,15 @@ const quoted = (path: string) => `'${path.replaceAll("'", `'\\''`)}'`;
 /** Runs in a subshell, so the terminal of the user stays in its own folder and keeps its Python. */
 const inFolder = (folder: string, ...steps: string[]) => `(mkdir -p ${quoted(folder)} && cd ${quoted(folder)} && ${steps.join(" && ")})`;
 
-/** Until a download is complete and checked it is called `.part`, so it never counts as installed. */
 const checked = (url: string, file: string, sha256: string) => [
-  `curl -L --fail -o ${file}.part ${url}`,
-  `echo '${sha256}  ${file}.part' | sha256sum -c`,
+  `curl -L --fail -o ${file} ${url}`,
+  `echo '${sha256}  ${file}' | sha256sum -c`,
 ];
-/** An incomplete folder from before is kept beside the new one, because `mv` does not replace a folder that has files. */
-const unpacked = (url: string, name: string, sha256: string) => {
-  const archive = `${name}.tar.bz2`;
-  return [
-    ...checked(url, archive, sha256),
-    `mkdir -p ${name}.part`,
-    `tar -xjf ${archive}.part -C ${name}.part --strip-components=1`,
-    `mv -T --backup=numbered ${name}.part ${name}`,
-    `rm ${archive}.part`,
-  ];
-};
+/**
+ * Until a folder is complete and checked it is called `.part`, so it never counts as installed.
+ * An incomplete folder from before is kept beside the new one, because `mv` does not replace a folder that has files.
+ */
+const filled = (name: string, ...steps: string[]) => [`mkdir -p ${name}.part`, ...steps, `mv -T --backup=numbered ${name}.part ${name}`];
 
 const WHISPER_BUILDS: Readonly<Record<Hardware["acceleration"], { flag: string; needs: string }>> = {
   cuda: { flag: " -DGGML_CUDA=1", needs: ", plus the CUDA toolkit" },
@@ -75,7 +70,12 @@ export function programCommand(runtime: "whisper" | "sherpa", hardware: Hardware
     label: "Install sherpa-onnx",
     note: program ? "About 45 MB. One program runs every model of this kind." : "Download it for your system, then enter where the program is.",
     command: program
-      ? inFolder(folder, ...unpacked(`${SHERPA_PAGE}/download/${SHERPA_VERSION}/${program.name}.tar.bz2`, "sherpa-onnx", program.sha256))
+      ? inFolder(
+          folder,
+          ...checked(`${SHERPA_PAGE}/download/${SHERPA_VERSION}/${program.name}.tar.bz2`, "sherpa-onnx.tar.bz2", program.sha256),
+          ...filled("sherpa-onnx", "tar -xjf sherpa-onnx.tar.bz2 -C sherpa-onnx.part --strip-components=1"),
+          "rm sherpa-onnx.tar.bz2",
+        )
       : null,
     page: SHERPA_PAGE,
   };
@@ -87,11 +87,12 @@ export function modelCommand(run: Exclude<Run, { runtime: "server" }>, downloadM
   const label = "Download the model";
   const note = `${megabytes(downloadMb)}. Needs the internet once, then it works offline.`;
   if (run.runtime === "sherpa") {
-    const url = `${SHERPA_PAGE}/download/asr-models/${run.folder}.tar.bz2`;
-    return { label, note, command: inFolder(folder, ...unpacked(url, run.folder, run.sha256)), page: url };
+    const page = `${HUGGING_FACE}/${run.repo}`;
+    const files = Object.entries(run.files).flatMap(([file, sha256]) => checked(`${page}/resolve/${run.commit}/${file}`, `${run.folder}.part/${file}`, sha256));
+    return { label, note, command: inFolder(folder, ...filled(run.folder, ...files)), page: `${page}/tree/${run.commit}` };
   }
-  const url = `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${run.file}`;
-  return { label, note, command: inFolder(folder, ...checked(url, run.file, run.sha256), `mv ${run.file}.part ${run.file}`), page: url };
+  const url = `${WHISPER_MODELS}/${run.file}`;
+  return { label, note, command: inFolder(folder, ...checked(url, `${run.file}.part`, run.sha256), `mv ${run.file}.part ${run.file}`), page: url };
 }
 
 interface Server {
@@ -120,12 +121,11 @@ export const SERVERS: Readonly<Record<ServerName, Server>> = {
     ],
   },
   vllm: {
-    name: "vLLM", address: at(8000), page: "https://docs.vllm.ai", needs: "Needs uv and the NVIDIA driver.",
+    name: "vLLM", address: at(8000), page: "https://docs.vllm.ai", needs: "Needs uv, the NVIDIA driver and an RTX 20 series card or newer.",
     commands: ({ model: name, flags }, model, hardware, folder) => {
       const cards = cardsFor(model, hardware) ?? [];
-      const picks = cards.length > 0 && cards.length < usableCards(hardware).length;
       const serve = [
-        "VLLM_NO_USAGE_STATS=1", picks && `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=${cards.join(",")}`,
+        "VLLM_NO_USAGE_STATS=1", cards.length > 0 && `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=${cards.join(",")}`,
         `vllm serve ${name} --host 127.0.0.1`, flags, cards.length > 1 && `--tensor-parallel-size ${cards.length}`,
       ];
       return [

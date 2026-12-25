@@ -41,13 +41,15 @@ test("the shell gets each kind of engine in the form that its own tests read", (
   }
 });
 
+const checksumsOf = ({ sha256, files = {} }) => (sha256 ? [sha256] : Object.values(files));
+
 test("the catalog reaches from a phone to a server, and every entry is complete", () => {
   assert.equal(new Set(MODELS.map(({ id }) => id)).size, MODELS.length);
   assert.deepEqual(values("platforms"), new Set(["linux", "macos", "windows", "ios"]));
   assert.deepEqual(values("backends"), new Set(["cpu", "cuda", "rocm", "vulkan", "metal", "coreml", "mlx", "onnx"]));
   assert.deepEqual(values("accuracy"), new Set(ACCURACIES));
   for (const { id, run, downloadMb, memoryGb, vramGb, cpu, gpu } of MODELS) {
-    if (run.runtime !== "server") assert.match(run.sha256, /^[0-9a-f]{64}$/, id);
+    for (const sha256 of checksumsOf(run)) assert.match(sha256, /^[0-9a-f]{64}$/, id);
     assert.ok(downloadMb > 0 && memoryGb > 0, id);
     assert.ok(cpu || gpu, `${id} runs somewhere`);
     assert.equal(vramGb !== null, gpu !== null, `${id} names its GPU memory`);
@@ -74,7 +76,7 @@ test("a model that does not fit says why, and two cards can share the largest on
 });
 
 test("a computer whose memory and graphics are unknown still gets a recommendation", () => {
-  const unknown = { os: "linux", arch: "x86_64", cpu: "", cores: 0, memory: 0, gpus: [{ name: "Some card", vendor: "intel", memory: null }], acceleration: "cpu" };
+  const unknown = { os: "linux", arch: "x86_64", cpu: "", cores: 0, memory: 0, gpus: [{ name: "Some card", vendor: "intel", memory: null, compute: null }], acceleration: "cpu" };
   assert.notEqual(best(unknown).length, 0);
 });
 
@@ -91,26 +93,39 @@ test("no setup command asks for an administrator, skips a checksum or opens a se
       const script = commands.join("\n");
       assert.doesNotMatch(script, /sudo|0\.0\.0\.0|undefined/, model.id);
       if (model.run.runtime === "server") assert.match(script, /--host 127\.0\.0\.1/, model.id);
-      else assert.match(commands.at(-1), new RegExp(`${model.run.sha256}.*sha256sum -c`), model.id);
+      else {
+        assert.match(commands.at(-1), /\/resolve\/[0-9a-f]{40}\//, `${model.id} comes from a commit, which never changes`);
+        for (const sha256 of checksumsOf(model.run)) assert.match(commands.at(-1), new RegExp(`${sha256} [^&]*sha256sum -c`), model.id);
+      }
       for (const command of commands) execFileSync("sh", ["-n", "-c", command]);
     }
   }
 });
 
-const withCards = (...sizes) => ({ ...shell.hardware, gpus: sizes.map((gb) => ({ name: `${gb} GB card`, vendor: "nvidia", memory: gb * 1024 })) });
+const card = (gb, compute = 12) => ({ name: `${gb} GB card`, vendor: "nvidia", memory: gb * 1024, compute });
+const withCards = (...sizes) => ({ ...shell.hardware, gpus: sizes.map((gb) => card(gb)) });
 
 test("a model is split in equal parts, and only over cards that can each hold one", () => {
   const voxtral = modelOf("voxtral-small");
   const serve = (hardware) => commandsOf(voxtral, hardware).at(-1);
-  assert.match(serve(withCards(32, 32)), /NO_USAGE_STATS=1 vllm serve .*--tensor-parallel-size 2/);
+  assert.match(serve(withCards(32, 32)), /CUDA_VISIBLE_DEVICES=0,1 vllm serve .*--tensor-parallel-size 2/);
   assert.match(serve(withCards(8, 32, 32)), /CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1,2 .*--tensor-parallel-size 2/);
   assert.match(serve(withCards(8, 141)), /CUDA_VISIBLE_DEVICES=1 /);
-  assert.doesNotMatch(serve(withCards(141)), /tensor-parallel|CUDA_/);
+  assert.doesNotMatch(serve(withCards(141)), /tensor-parallel/);
   assert.match(fit(voxtral, withCards(48, 8)).reason, /equal parts on 2/);
 });
 
+test("a card that is too old for vLLM gets another model", () => {
+  const old = { ...shell.hardware, gpus: [card(11, 6.1)] };
+  assert.deepEqual(best(old), ["parakeet-v3", "moonshine-tiny"]);
+  assert.match(fit(modelOf("qwen3-asr"), old).reason, /RTX 20 series or newer/);
+  assert.equal(fit(modelOf("large"), old).on, "GPU");
+  assert.equal(fit(modelOf("qwen3-asr"), { ...old, gpus: [card(11, 7.5)] }).on, "GPU");
+  assert.match(commandsOf(modelOf("qwen3-asr"), { ...old, gpus: [...old.gpus, card(8)] }).at(-1), /CUDA_VISIBLE_DEVICES=1 /);
+});
+
 test("only the cards that the acceleration can use count", () => {
-  const radeon = { name: "AMD GPU", vendor: "amd", memory: 96 * 1024 };
+  const radeon = { name: "AMD GPU", vendor: "amd", memory: 96 * 1024, compute: null };
   const { gpus } = withCards(8);
   assert.ok("reason" in fit(modelOf("voxtral-small"), { ...shell.hardware, gpus: [radeon, ...gpus] }));
   assert.equal(fit(modelOf("large"), { ...shell.hardware, acceleration: "vulkan", gpus: [...gpus, radeon] }).on, "GPU");
@@ -126,17 +141,14 @@ test("a download repairs a model folder that lost its files, and keeps what was 
   const folder = mkdtempSync(join(tmpdir(), "orbit voice "));
   t.after(() => rmSync(folder, { recursive: true }));
   const { run, downloadMb } = modelOf("moonshine-tiny");
-  const [programs, models, archived] = ["programs", "models", "archived"].map((name) => join(folder, name));
-  for (const each of [programs, join(models, run.folder), join(archived, run.folder)]) mkdirSync(each, { recursive: true });
+  const [programs, models] = ["programs", "models"].map((name) => join(folder, name));
+  for (const each of [programs, join(models, run.folder)]) mkdirSync(each, { recursive: true });
   writeFileSync(join(models, run.folder, "mine.txt"), "");
-  writeFileSync(join(archived, run.folder, "tokens.txt"), "");
-  const archive = join(folder, "model.tar.bz2");
-  execFileSync("tar", ["-cjf", archive, "-C", archived, run.folder]);
-  writeFileSync(join(programs, "curl"), `#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\ncp '${archive}' "$2"\n`, { mode: 0o755 });
+  writeFileSync(join(programs, "curl"), `#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\necho a file > "$2"\n`, { mode: 0o755 });
   writeFileSync(join(programs, "sha256sum"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
 
   execFileSync("sh", ["-c", modelCommand(run, downloadMb, models).command], { env: { ...process.env, PATH: `${programs}:${process.env.PATH}` }, stdio: "pipe" });
-  assert.deepEqual(readdirSync(join(models, run.folder)), ["tokens.txt"]);
+  assert.deepEqual(readdirSync(join(models, run.folder)).toSorted(), Object.keys(run.files).toSorted());
   assert.deepEqual(readdirSync(join(models, `${run.folder}.~1~`)), ["mine.txt"]);
 });
 

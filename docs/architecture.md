@@ -300,7 +300,7 @@ Small models lose their way in long recordings, so sherpa-onnx gets a recording 
 A speech server must be on this computer. The shell refuses any other address, so the sound cannot leave the machine.
 The page can name another program and another model file. The shell starts that program without a command line shell, and always with the same options.
 The microphone also closes when the page reloads, when the main window goes to the tray, and after a time limit.
-Orbit does not install a runtime or download a model. The Voice page shows each missing step with a command to copy. The commands need no `sudo`. They check the SHA-256 of the sherpa-onnx program and of every sherpa-onnx and ggml model, and they build whisper.cpp from a fixed release.
+Orbit does not install a runtime or download a model. The Voice page shows each missing step with a command to copy. The commands need no `sudo`. They check the SHA-256 of the sherpa-onnx program and of every sherpa-onnx and ggml model, and they build whisper.cpp from a fixed release. The model files come from a fixed commit on Hugging Face, because the files of a GitHub release can be replaced.
 Quick Chat has no permission for these commands.
 
 ### Quick Chat layouts

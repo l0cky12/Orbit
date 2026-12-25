@@ -23,12 +23,14 @@ pub enum Vendor {
     Intel,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Serialize)]
 pub struct Gpu {
     pub name: String,
     pub vendor: Vendor,
     /// In MiB. The system does not always say, and a GPU that shares the memory of the computer has none of its own.
     pub memory: Option<u64>,
+    /// The CUDA compute capability, which an old driver does not say.
+    pub compute: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -41,7 +43,7 @@ pub enum Acceleration {
     Cpu,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Serialize)]
 pub struct Hardware {
     pub os: &'static str,
     pub arch: &'static str,
@@ -88,15 +90,25 @@ fn values<'a>(text: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> {
 /// In the order that CUDA uses with `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
 async fn nvidia(search: &[PathBuf]) -> Vec<Gpu> {
     let Some(program) = on_path(search, "nvidia-smi") else { return vec![] };
-    let asking = child(&program).args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]).output();
-    match timeout(GPU_ANSWERS_WITHIN, asking).await {
-        Ok(Ok(output)) if output.status.success() => String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .filter_map(|line| line.rsplit_once(','))
-            .map(|(name, memory)| Gpu { name: name.trim().to_owned(), vendor: Vendor::Nvidia, memory: memory.trim().parse().ok() })
-            .collect(),
-        _ => vec![],
+    for fields in ["name,memory.total,compute_cap", "name,memory.total"] {
+        let asking = child(&program).args([&format!("--query-gpu={fields}"), "--format=csv,noheader,nounits"]).output();
+        if let Ok(Ok(output)) = timeout(GPU_ANSWERS_WITHIN, asking).await
+            && output.status.success()
+        {
+            return String::from_utf8_lossy(&output.stdout).lines().filter_map(nvidia_card).collect();
+        }
     }
+    vec![]
+}
+
+fn nvidia_card(line: &str) -> Option<Gpu> {
+    let mut values = line.split(',').map(str::trim);
+    Some(Gpu {
+        name: values.next()?.to_owned(),
+        vendor: Vendor::Nvidia,
+        memory: values.next()?.parse().ok(),
+        compute: values.next().and_then(|compute| compute.parse().ok()),
+    })
 }
 
 fn cards(folder: &Path) -> Vec<Gpu> {
@@ -113,6 +125,7 @@ fn cards(folder: &Path) -> Vec<Gpu> {
                 name: read(device.join("product_name")).filter(|name| !name.is_empty()).unwrap_or_else(|| unnamed.into()),
                 vendor,
                 memory: read(device.join("mem_info_vram_total")).and_then(|bytes| bytes.parse::<u64>().ok()).map(|bytes| bytes / MIB),
+                compute: None,
             })
         })
         .collect()

@@ -2420,7 +2420,7 @@ function localVoice() {
       status: { runtime: ready("/usr/bin/whisper-cli"), model: ready("/models/ggml-base.bin"), microphone: ready("Found parec"), folder: "/models", installed: ["ggml-base.bin"] },
       hardware: {
         os: "linux", arch: "x86_64", cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000,
-        gpus: [{ name: "AMD Radeon Vega", vendor: "amd", memory: 512 }], acceleration: "cpu",
+        gpus: [{ name: "AMD Radeon Vega", vendor: "amd", memory: 512, compute: null }], acceleration: "cpu",
       },
       spoken: "Hello from my microphone", refused: null, held: false,
     },

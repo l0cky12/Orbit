@@ -358,8 +358,8 @@ impl Recording {
     }
 
     async fn stop(self) -> Answer<Vec<u8>> {
-        let Self { mut recorder, group, sound } = self;
-        let ended_early = recorder.try_wait().map_err(plain)?.is_some() || sound.is_finished();
+        let Self { recorder, group, sound } = self;
+        let ended_early = sound.is_finished();
         drop(group);
         let closing = async { Ok((recorder.wait_with_output().await.map_err(plain)?, sound.await.map_err(plain)?.map_err(plain)?)) };
         let closed: Answer<_> = timeout(RECORDER_CLOSES_WITHIN, closing).await.map_err(|_| "The microphone did not close")?;
