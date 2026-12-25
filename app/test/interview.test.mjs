@@ -9,7 +9,7 @@ const { createMock } = await load("/src/core/mock.ts");
 const { parseWorld } = await load("/src/core/saved.ts");
 const { openDocument } = await load("/src/lib/storage.ts");
 
-const ANSWERS = ["Ada Example", "Ada", "Keep answers short", "I work in the mornings"];
+const ANSWERS = ["Ada Example", "Pip"];
 
 function computer() {
   const texts = new Map();
@@ -18,11 +18,12 @@ function computer() {
     memory: createSampleMemories([]),
     storage,
     written: () => [...texts.values()].join(),
+    names: [],
   };
 }
 
-const open = ({ storage, memory }, { onTrouble = () => {}, onSaving = () => {}, onRefused = () => {}, written = async () => true, ...changed } = {}) =>
-  createInterview({ storage: () => storage, written, memory: { ...memory, ...changed }, onSaid() {}, onSaving, onRefused, onTrouble });
+const open = ({ storage, memory, names }, { onTrouble = () => {}, onSaving = () => {}, onRefused = () => {}, written = async () => true, addMemory = memory.addMemory, nameBot = async (name) => void names.push(name) } = {}) =>
+  createInterview({ storage: () => storage, written, memory: { addMemory }, nameBot, onSaid() {}, onSaving, onRefused, onTrouble });
 
 async function launch(disk, { isNew = false, ...options } = {}) {
   const interview = open(disk, options);
@@ -50,7 +51,7 @@ function slowMemory(disk) {
 
 const lastLine = (interview) => interview.get().items.at(-1).md;
 
-test("a new Orbit has one Chief of Staff and nothing else", async () => {
+test("a fresh install has exactly one Bot, the Chief of Staff, and nothing else", async () => {
   const core = createMock({ saved: { read: freshWorld, write() {} }, delay: 0 });
   await core.load();
   const { bots, conversations, library, apps } = core.snapshot();
@@ -64,21 +65,76 @@ test("a new world survives being saved and read", () => {
   assert.deepEqual(parseWorld(JSON.parse(JSON.stringify(freshWorld()))), freshWorld());
 });
 
-test("the Chief of Staff asks one question at a time and every answer is remembered", async () => {
+test("a fresh install asks for the name of the user, then for the name of the Bot, and keeps both", async () => {
   const disk = computer();
   const interview = await launch(disk, { isNew: true });
-  for (const [index, answer] of ANSWERS.entries()) {
-    assert.equal(interview.get().question, index);
-    assert.equal(lastLine(interview), QUESTIONS[index].ask);
-    await interview.answer(answer);
-  }
+  assert.deepEqual(QUESTIONS.map(({ ask }) => ask), ["What's your name?", "What would you like to call me?"]);
+  assert.equal(lastLine(interview), QUESTIONS[0].ask);
+  await interview.answer(ANSWERS[0]);
+  assert.deepEqual([await factsIn(disk), disk.names], [[["user_profile", "Name", ANSWERS[0]]], []]);
+
+  assert.equal(lastLine(interview), QUESTIONS[1].ask);
+  await interview.answer(ANSWERS[1]);
   assert.equal(interview.get().question, null);
-  const expected = QUESTIONS.map(({ fact }, index) => [fact.category, fact.subject, ANSWERS[index]]).sort();
-  assert.deepEqual(await factsIn(disk), expected);
+  assert.deepEqual([await factsIn(disk), disk.names], [[["user_profile", "Name", ANSWERS[0]]], [ANSWERS[1]]]);
 
   const reopened = await launch(disk);
   assert.deepEqual(reopened.get().items, []);
-  assert.deepEqual(await factsIn(disk), expected);
+  assert.deepEqual([(await factsIn(disk)).length, disk.names], [1, [ANSWERS[1]]]);
+});
+
+test("a skipped question leaves the Bot its name", async () => {
+  const disk = computer();
+  const interview = await launch(disk, { isNew: true });
+  await interview.answer(ANSWERS[0]);
+  interview.skipQuestion();
+  assert.equal(interview.get().question, null);
+  assert.deepEqual(disk.names, []);
+});
+
+test("a Bot takes a name on one line, and a name that is too long is given back", async () => {
+  const disk = computer();
+  const refused = [];
+  const interview = await launch(disk, { isNew: true, onRefused: (answer, error) => refused.push([answer, error.message]) });
+  interview.skipQuestion();
+  const long = "a".repeat(41);
+  await interview.answer(long);
+  assert.deepEqual(refused, [[long, "A name can have at most 40 characters"]]);
+  assert.equal(interview.get().question, 1);
+  await interview.answer(" Pip \n the  second ");
+  assert.deepEqual(disk.names, ["Pip the second"]);
+  assert.equal(interview.get().question, null);
+});
+
+test("a Bot name that agentd refuses is given back, and its question stays open", async () => {
+  const disk = computer();
+  const refused = [];
+  const nameBot = () => Promise.reject(new Error("agentd is not running"));
+  const interview = await launch(disk, { isNew: true, nameBot, onRefused: (answer, error) => refused.push([answer, error.message]) });
+  interview.skipQuestion();
+  await interview.answer(ANSWERS[1]);
+  assert.deepEqual(refused, [[ANSWERS[1], "agentd is not running"]]);
+  assert.equal(interview.get().question, 1);
+});
+
+test("a Bot name that was on its way when Orbit closed is given again at the next launch", async () => {
+  const disk = computer();
+  const interview = await launch(disk, { isNew: true, nameBot: () => new Promise(() => {}) });
+  interview.skipQuestion();
+  void interview.answer(ANSWERS[1]);
+  const reopened = await launch(disk);
+  assert.deepEqual([reopened.get().question, disk.names], [null, [ANSWERS[1]]]);
+});
+
+test("an answer to a question of an older Orbit never becomes the name of the Bot", async () => {
+  for (const [settled, open] of [[0, 0], [1, 1], [2, null], [3, null]]) {
+    const disk = computer();
+    openDocument({ storage: () => disk.storage, key: "interview", version: 1, parse: (value) => value, onTrouble() {} })
+      .write({ settled, remembers: settled > 0, ended: false, pending: "Keep answers short" });
+    const interview = await launch(disk);
+    assert.equal(interview.get().question, open, `settled: ${settled}`);
+    assert.deepEqual([await factsIn(disk), disk.names], [[], []], `settled: ${settled}`);
+  }
 });
 
 test("an interview that was cut off goes on with the open question and repeats no answer", async () => {
@@ -141,7 +197,7 @@ test("an answer that was saved just before Orbit closed is not asked for again",
   const reopened = await launch(disk);
   assert.equal(reopened.get().question, 1);
   reopened.skipAll();
-  assert.match(lastLine(reopened), /Your answers are in Memory/);
+  assert.match(lastLine(reopened), /What I know about you is in Memory/);
   assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
 });
 
@@ -155,7 +211,7 @@ test("an answer that is still on its way when Orbit opens again is saved once, a
   assert.equal(reopened.get().question, 1);
   await reopened.answer(ANSWERS[1]);
   await slow.land();
-  assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]], ["user_profile", "Wants to be called", ANSWERS[1]]]);
+  assert.deepEqual([await factsIn(disk), disk.names], [[["user_profile", "Name", ANSWERS[0]]], [ANSWERS[1]]]);
 });
 
 test("an answer reaches the memory only after the disk knows that it is on its way", async () => {
@@ -210,12 +266,12 @@ for (const [how, end] of [["lands", (save) => save()], ["is refused", (_save, re
     const late = older.answer(ANSWERS[0]);
     await new Promise(setImmediate);
     await newer.answer("Someone else");
-    void (await launch(disk, { addMemory: slowMemory(disk).addMemory })).answer(ANSWERS[1]);
+    void (await launch(disk, { nameBot: () => new Promise(() => {}) })).answer(ANSWERS[1]);
     finish();
     await late;
     const reopened = await launch(disk);
-    assert.equal(reopened.get().question, 2);
-    assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]], ["user_profile", "Wants to be called", ANSWERS[1]]]);
+    assert.equal(reopened.get().question, null);
+    assert.deepEqual([await factsIn(disk), disk.names], [[["user_profile", "Name", ANSWERS[0]]], [ANSWERS[1]]]);
   });
 }
 

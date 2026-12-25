@@ -129,6 +129,14 @@ function save() {
 }
 view.subscribe(save);
 
+/** Writes the Bots list even when it did not change, because the disk can have refused the same list before. */
+export async function saveNow() {
+  const next = content();
+  if (!orbit.write(next)) return false;
+  lastSaved = JSON.stringify(next);
+  return savedToDisk("orbit");
+}
+
 const selector = SELECTORS.find((each) => each === params.selector);
 if (selector) view.set({ prefs: { ...view.get().prefs, selector } });
 

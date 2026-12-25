@@ -97,6 +97,13 @@ pub fn show_minimized<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     window.minimize()
 }
 
+/// Starts a sign-in after agentd made its address. By then WebKit has forgotten the click, so the page cannot open it.
+pub fn open_sign_in(address: &str) {
+    if let Ok(url) = Url::parse(address) {
+        open_web_page(&url);
+    }
+}
+
 pub fn open_web_page(url: &Url) {
     if route(Request::NewWindow, url) == Route::Browser {
         open_in_browser(url);

@@ -6,6 +6,7 @@ mod commands;
 pub mod connectors;
 mod desktop;
 pub mod follow;
+pub mod google;
 pub mod hardware;
 mod hyprland;
 pub mod library;

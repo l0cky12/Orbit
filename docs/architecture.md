@@ -201,14 +201,15 @@ The shell holds the token of `agentd`, and the page cannot read it.
 
 ### First run
 
-The Chief of Staff of a new Orbit asks four short questions, one at a time.
+The Chief of Staff of a new Orbit asks for the name of the user, and then what the user wants to call it.
 `core/interview.ts` holds the questions. They are scripted, so the interview works before a provider is set up.
-Each answer becomes a fact in the memory of `agentd`, which every later conversation can use.
+The name of the user becomes a fact in the memory of `agentd`, which every later conversation can use.
+The name of the Bot goes to the Bots list first. When that list is on the disk, the name goes to `agentd` as the title of the Bot's session. When the disk or `agentd` refuses, the Bot gets its old name back. Every message from the desktop also carries the current name of its Bot, in front of the instructions in `persona`, so the model knows a later name too. The title of a session never changes.
 The interview keeps its position in a document under the key `interview`, so it goes on after a restart and does not ask an answered question again.
-The document also holds an answer while that answer is on its way to the memory. The answer waits until the document is on the disk, because a memory that is ahead of the document would make the next start ask again. When Orbit closes before the answer is confirmed, the interview sends the same answer again, and `agentd` keeps one copy of it. An answer that the disk, the browser storage or the memory refuses goes back to the composer.
+The document also holds an answer while that answer is on its way. The answer waits until the document is on the disk, because a memory that is ahead of the document would make the next start ask again. When Orbit closes before the answer is confirmed, the interview sends the same answer again, and `agentd` keeps one copy of the fact and one session for the Bot. An answer that the disk, the browser storage or `agentd` refuses goes back to the composer.
 Before it saves an answer, the interview reads the document again. When another tab went further or skipped the interview, it follows that tab, saves nothing, and leaves the text in the composer.
 When another tab is still saving an answer to the same question, that answer settles the question, even if the user skips it here.
-The user can skip one question or the whole interview. The first real message to the Chief of Staff, for example from Quick Chat, ends the interview. An answer that is on its way when the interview ends or is skipped is still saved, and the next launch asks nothing more. An Orbit that already has saved data is never interviewed.
+The user can skip one question or the whole interview. The first real message to the Chief of Staff, for example from Quick Chat, ends the interview. An answer that is on its way when the interview ends or is skipped is still saved, and the next launch asks nothing more. Until it is saved, a message to the Chief of Staff stays in the composer of the main window. An Orbit that already has saved data is never interviewed.
 
 `components/onboarding/SetupBars.tsx` shows "No provider set up" above the composer while no provider can answer, with a button that opens the Provider settings. Quick Chat shows the same notice, and its button opens the Provider settings in the main window.
 A signed-in CLI that lists a model counts. A CLI that does not say whether it is signed in counts only when the next message goes to it. An API provider with a key, or a local server that needs none, counts when it lists a model or gets the next message. A rejected key and a server that is off list no model.
@@ -377,6 +378,7 @@ One sign-in runs for each program at a time. It ends after 15 minutes, on cancel
 | --- | --- |
 | `src/mcp.ts` | One client for each MCP server, from the configuration or a connector |
 | `src/mcp/connectors.ts` | Adding, changing, and signing in to connectors, and their status |
+| `src/google/` | The Google sign-in, one refresh token for each account, and the tools of the five services |
 | `src/mcp/store.ts` | The stored form of a connector, and its place in `secrets.json` |
 | `src/mcp/oauth.ts` | The sign-in and its renewal, with the OAuth functions of the MCP SDK |
 | `src/mcp/fetch.ts` | The size limit for an answer from a remote server |

@@ -15,6 +15,8 @@ import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
+import { CALLBACK_PATH, StartGoogleLogin, type GoogleApps } from './google/apps.js';
+import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
 import type { LinkPreviews } from './link-preview.js';
 import { errorMessage, type Logger } from './logger.js';
@@ -88,6 +90,7 @@ export type ApiDeps = {
   library: Library;
   attachments: Attachments;
   connectors: Connectors;
+  google: GoogleApps;
   tools: ToolRegistry;
   policy: ToolPolicy;
   linkPreviews: LinkPreviews;
@@ -144,7 +147,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, tools, policy, linkPreviews }: ApiDeps): Route[] {
+function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, google, tools, policy, linkPreviews }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -341,6 +344,18 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       },
     ],
     ['POST', '/v1/connectors/:name/login/cancel', (request) => ok({ connector: connectors.cancelLogin(param(request, 'name')) })],
+    ['GET', '/v1/google', () => ok(google.overview())],
+    ['POST', '/v1/google/login', async (request) => ok(google.startLogin(await request.body(StartGoogleLogin)), 202)],
+    ['POST', '/v1/google/login/cancel', () => ok(google.cancelLogin())],
+    [
+      'DELETE',
+      '/v1/google/:service/accounts/:account',
+      async (request) => {
+        const service = ServiceId.safeParse(param(request, 'service'));
+        if (!service.success) throw new HttpError(404, 'there is no such Google service');
+        return removed(await google.remove(service.data, param(request, 'account')), 'account');
+      },
+    ],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
     [
       'POST',
@@ -506,12 +521,15 @@ function toHttpError(error: unknown): HttpError | null {
   return null;
 }
 
-async function finishSignIn(connectors: Connectors, answer: URLSearchParams, response: ServerResponse): Promise<void> {
-  const [status, text] = await connectors.finishLogin(answer).then(
-    () => [200, 'You are signed in. You can close this page and go back to Orbit.'] as const,
-    () => [400, 'The sign-in did not work. Go back to Orbit to see why, then try again.'] as const,
+type SignInAnswer = { status: number; text: string; location?: string };
+
+async function finishSignIn(finished: Promise<string | null>, response: ServerResponse): Promise<void> {
+  const { status, text, location } = await finished.then(
+    (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Orbit.' } : { status: 302, text: 'Google needs one more answer.', location: next }),
+    (): SignInAnswer => ({ status: 400, text: 'The sign-in did not work. Go back to Orbit to see why, then try again.' }),
   );
   response.writeHead(status, {
+    ...(location !== undefined && { location }),
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
     'content-security-policy': "default-src 'none'",
@@ -531,7 +549,8 @@ export function createApi(deps: ApiDeps): Server {
       return;
     }
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
-    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors, url.searchParams, response);
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishLogin(url.searchParams).then(() => null), response);
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response);
     if (!isLocal(incoming) || !hasToken(incoming, deps.token)) throw new HttpError(401, 'send the token from the daemon home as a Bearer token');
     const streamed = url.pathname === '/v1/stream' ? {} : matchPath('/v1/sessions/:id/stream', url.pathname);
     if (streamed && incoming.method === 'GET') {

@@ -8,8 +8,10 @@ import { CronScheduler } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
 import { Engine } from './engine.js';
 import { EventLog } from './events.js';
+import { GoogleApps } from './google/apps.js';
+import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
 import { createApi, listen } from './http.js';
-import { openKeychain, type KeychainKind } from './keychain.js';
+import { openKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
 import { LinkPreviews } from './link-preview.js';
 import { createLogger, errorMessage } from './logger.js';
@@ -35,7 +37,13 @@ const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
 
-type Override = { provider?: Provider; presets?: Preset[]; cliFolders?: string[]; keychain?: KeychainKind };
+type Override = {
+  provider?: Provider;
+  presets?: Preset[];
+  cliFolders?: string[];
+  keychain?: KeychainKind;
+  google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> };
+};
 
 export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
   const config = loadConfig(home);
@@ -57,9 +65,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const token = loadOrCreateToken(config.home);
   const stored = loadSecrets(config.home);
   const configs = providerConfigs(config);
-  const keyNames = configs.map(savedKeyName);
+  const keyNames = [...configs.map(savedKeyName), CLIENT_ID_NAME, CLIENT_SECRET_NAME];
+  const googleClient = findClient(stored);
   const injectable = Object.fromEntries(Object.entries(stored).filter(([name]) => !keyNames.includes(name)));
-  const secrets = new Secrets(injectable, { DAEMON_TOKEN: token });
+  const secrets = new Secrets(injectable, { DAEMON_TOKEN: token, ...(googleClient && { [CLIENT_SECRET_NAME]: googleClient.secret }) });
   const keys = new ApiKeys(config.home, stored, secrets, configs);
   const logger = createLogger(secrets.redactDeep);
   const orphans = killOwned(config.home);
@@ -78,15 +87,27 @@ async function start(config: Config, override: Override, releases: (() => void)[
     wasApproved: ({ sessionId, callId }) => callsOf(sessionId).some((call) => call.callId === callId && call.access === 'needs_approval'),
   });
   const cliRunner = new CliRunner(config.home, override.cliFolders);
+  const connectorStore = new ConnectorStore(config.home);
   const connectors = new Connectors({
     config,
-    store: new ConnectorStore(config.home),
+    store: connectorStore,
     mcp,
     secrets,
     log: logger,
     presets: override.presets ?? presets,
     cliAccounts: new CliAccounts(cliRunner),
     hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
+  });
+  const google = new GoogleApps({
+    config,
+    mcp,
+    secrets,
+    log: logger,
+    client: googleClient,
+    urls: GOOGLE_URLS,
+    openVault: () => openKeychain({ home: config.home }),
+    isTaken: (server) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined,
+    ...override.google,
   });
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
@@ -114,11 +135,12 @@ async function start(config: Config, override: Override, releases: (() => void)[
     openKeychain: () => openKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) }),
   });
 
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, tools, policy, linkPreviews: new LinkPreviews(), token, logger });
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), token, logger });
   releases.push(() => void server.close());
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
   connectors.start(url);
+  google.start(url);
   engine.resume();
   const tick = () => {
     for (const [name, scheduler] of Object.entries({ cron, routines })) {
@@ -142,7 +164,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       server.close();
       server.closeAllConnections();
       await Promise.all([engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
-      await connectors.close();
+      await Promise.all([connectors.close(), google.close()]);
       killOwned(config.home);
       release(releases);
       logger.info('daemon stopped');
