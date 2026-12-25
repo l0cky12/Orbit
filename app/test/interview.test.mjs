@@ -358,11 +358,11 @@ test("the browser keeps its memory after a reload", async () => {
   const { storage } = computer();
   const reload = () => openMemories(storage);
   const first = reload();
-  await first.addMemory({ text: "Ada", category: "user_profile" });
+  const { id } = await first.addMemory({ text: "Ada", category: "user_profile" });
   await first.addMemory({ text: "Early", category: "behavior", subject: "Hours" });
-  await first.deleteMemory(1);
+  await first.deleteMemory(id);
   await reload().addMemory({ text: "Late", category: "behavior" });
-  assert.deepEqual((await reload().listMemories("")).map(({ id, text, subject }) => [id, text, subject]), [[3, "Late", null], [2, "Early", "Hours"]]);
+  assert.deepEqual((await reload().listMemories("")).map(({ text, subject }) => [text, subject]), [["Late", null], ["Early", "Hours"]]);
 });
 
 test("two tabs keep the facts of each other", async () => {
@@ -371,7 +371,19 @@ test("two tabs keep the facts of each other", async () => {
   await first.addMemory({ text: "Ada", category: "user_profile" });
   await second.addMemory({ text: "Early", category: "behavior" });
   const kept = await first.listMemories("");
-  assert.deepEqual(kept.map(({ id, text }) => [id, text]), [[2, "Early"], [1, "Ada"]]);
+  assert.deepEqual(kept.map(({ text }) => text), ["Early", "Ada"]);
+  assert.notEqual(kept[0].id, kept[1].id);
+});
+
+test("a new fact never takes the number of a deleted one, which another tab can still show", async () => {
+  const { storage } = computer();
+  const [first, second] = [openMemories(storage), openMemories(storage)];
+  const shown = await second.addMemory({ text: "Ada", category: "user_profile" });
+  await first.deleteMemory(shown.id);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await first.addMemory({ text: "Early", category: "behavior" });
+  await second.deleteMemory(shown.id);
+  assert.deepEqual((await first.listMemories("")).map(({ text }) => text), ["Early"]);
 });
 
 test("a browser that refuses to save leaves the question open", async () => {
