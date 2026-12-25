@@ -38,7 +38,7 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
       data-mode={mode}
       onSubmit={onSubmit}
     >
-      {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : mode === "dictate" ? <Dictation /> : <Writing bot={bot} draft={draft} />}
+      {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : mode === "dictate" ? <Dictating /> : <Writing bot={bot} draft={draft} />}
     </form>
   );
 }
@@ -95,18 +95,31 @@ function Writing({ bot, draft }: { bot: Bot; draft: string }) {
   );
 }
 
-const Dictation = () => (
-  <>
-    <button type="button" className="composer-button" data-action="dictate-cancel" aria-label="Cancel dictation" onClick={cancelDictation}>
-      <Icon name="close" size={15} />
-    </button>
-    <Wave />
-    <small className="composer-note">Simulated dictation</small>
-    <button type="button" className="composer-button is-fill" data-action="dictate-done" aria-label="Use dictated text" onClick={finishDictation}>
-      <Icon name="check" size={16} />
-    </button>
-  </>
-);
+const DICTATION_NOTES = {
+  simulated: "Simulated dictation",
+  opening: "Opening the microphone",
+  listening: "Listening on this computer",
+  writing: "Writing the text",
+};
+
+const Dictating = () => {
+  const recording = useView((v) => v.recording) ?? "simulated";
+  return (
+    <>
+      <button type="button" className="composer-button" data-action="dictate-cancel" aria-label="Cancel dictation" onClick={cancelDictation}>
+        <Icon name="close" size={15} />
+      </button>
+      <Wave />
+      <small className="composer-note" role="status">{DICTATION_NOTES[recording]}</small>
+      <button
+        type="button" className="composer-button is-fill" data-action="dictate-done" aria-label="Use dictated text"
+        disabled={recording === "writing"} onClick={finishDictation}
+      >
+        <Icon name="check" size={16} />
+      </button>
+    </>
+  );
+};
 
 const VoiceChat = ({ bot, muted }: { bot: Bot; muted: boolean }) => (
   <>

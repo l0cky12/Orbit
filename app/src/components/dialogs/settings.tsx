@@ -20,8 +20,9 @@ import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice
 import { openShare } from "./share";
 import { Skills } from "./skills";
 import { Updates } from "./updates";
+import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -180,6 +181,7 @@ interface Shown {
 export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<Pick<Shown, "skillSlug">> }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
+  { id: "voice", label: "Voice", title: "Local Voice-to-Text", icon: "mic", Content: Voice },
   { id: "account", label: "Account", icon: "person", Content: Account },
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },

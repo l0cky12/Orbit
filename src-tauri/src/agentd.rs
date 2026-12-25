@@ -174,8 +174,7 @@ impl Launch {
         let stderr = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(log)?;
         let mut command = Command::new(&self.program);
         command.args(&self.script).env("AGENTD_HOME", home).stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr);
-        // SAFETY: the closure makes one system call, and touches no memory or lock of the parent.
-        unsafe { command.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?)) };
+        end_with_this_thread(&mut command);
 
         let (report, reported) = mpsc::channel();
         let (end, ended) = oneshot::channel();
@@ -616,6 +615,12 @@ async fn accepted(answer: reqwest::Response) -> Result<reqwest::Response, ApiErr
         409 => ApiError::Busy(message),
         _ => ApiError::Refused(message),
     })
+}
+
+/// Linux sends the signal when the thread that starts the command ends, so a crash of the shell also ends the command.
+pub(crate) fn end_with_this_thread(command: &mut Command) {
+    // SAFETY: the closure makes one system call, and touches no memory or lock of the parent.
+    unsafe { command.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?)) };
 }
 
 #[cfg(test)]
