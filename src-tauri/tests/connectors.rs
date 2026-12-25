@@ -8,6 +8,10 @@ fn connector(server: &Value) -> Value {
     json!({
         "name": "tickets", "preset": null, "enabled": true, "server": server, "status": "connected", "error": null, "toolCount": 1,
         "tools": [{ "name": "read", "description": "Read a ticket", "readOnly": true, "safe": false }], "login": null,
+        "health": {
+            "checkedAt": "2026-12-24T10:00:00.000Z", "latencyMs": 37,
+            "toolErrors": [{ "at": "2026-12-24T09:59:00.000Z", "tool": "read", "message": "not now" }],
+        },
     })
 }
 
@@ -77,6 +81,7 @@ async fn each_action_asks_its_own_route() {
     client.add_connector(json!({ "preset": "github", "cli": true })).await.unwrap();
     client.update_connector("tickets", json!({ "token": "a-new-token" })).await.unwrap();
     client.reconnect_connector("tickets").await.unwrap();
+    client.check_connector("tickets").await.unwrap();
     client.start_connector_login("tickets").await.unwrap();
     client.finish_connector_login("tickets", "http://127.0.0.1:7777/oauth/callback?code=1").await.unwrap();
     client.cancel_connector_login("tickets").await.unwrap();
@@ -88,6 +93,7 @@ async fn each_action_asks_its_own_route() {
         ("POST /v1/connectors", json!({ "preset": "github", "cli": true })),
         ("PATCH /v1/connectors/tickets", json!({ "token": "a-new-token" })),
         ("POST /v1/connectors/tickets/reconnect", json!({})),
+        ("POST /v1/connectors/tickets/check", json!({})),
         ("POST /v1/connectors/tickets/login", json!({})),
         ("POST /v1/connectors/tickets/login/code", json!({ "callbackUrl": "http://127.0.0.1:7777/oauth/callback?code=1" })),
         ("POST /v1/connectors/tickets/login/cancel", json!({})),

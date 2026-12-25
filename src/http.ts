@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
+import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
@@ -14,7 +15,7 @@ import { LibraryError, type FileContent, type Library } from './library.js';
 import { errorMessage, type Logger } from './logger.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
-import { MemoryRefused, type MemoryStore } from './memory.js';
+import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
@@ -55,6 +56,7 @@ const FindMemories = z.object({ query: z.string().max(500).optional(), category:
 const FindMessages = z.object({ query: z.string().max(500), sessions: z.array(z.string()).optional(), limit: z.coerce.number().int().min(1).max(100).default(20) });
 const FilePath = z.object({ path: z.string().min(1).max(4_096) });
 const MemoryId = z.coerce.number().int().positive();
+const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
 
 class HttpError extends Error {
   readonly status: number;
@@ -121,13 +123,18 @@ const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
   stopping: [503, 'agentd is stopping'],
 };
 
+const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
+  running: [409, 'an installation of this provider is already running'],
+  stopping: [503, 'agentd is stopping'],
+};
+
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
 function routes({ engine, providers, log, cron, routines, memory, search, skills, library, connectors }: ApiDeps): Route[] {
-  const { logins } = providers;
+  const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
-  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection });
+  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional() });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
@@ -139,13 +146,13 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
     if (!program.success) throw new HttpError(404, 'connectors do not use this program');
     return program.data;
   };
-  const changeKey = (request: Request, value: string | null) => {
+  const changeKey = async (request: Request, value: string | null) => {
     const config = providers.findApiProvider(param(request, 'provider'));
     if (!config) throw new HttpError(400, 'there is no such API-key provider');
     const keyName = savedKeyName(config);
     if (keyName === undefined) throw new HttpError(400, `${config.kind} has no key name: set apiKeyName for it in config.json and restart the daemon`);
     try {
-      return ok(providers.changeKey(config, keyName, value));
+      return ok(await providers.changeKey(config, keyName, value));
     } catch (error) {
       throw new HttpError(500, `cannot change secrets.json: ${error instanceof z.ZodError ? 'it must hold only names with text values' : errorMessage(error)}`);
     }
@@ -180,9 +187,10 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
       '/v1/sessions/:id/messages',
       async (request) => {
         const message = await request.body(PostMessage);
-        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection);
+        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
+        if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
         return ok({ result }, 202);
       },
     ],
@@ -248,12 +256,32 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
         return ok({ login });
       },
     ],
+    ['GET', '/v1/providers/:provider/install', (request) => ok(installs.view(cliTool(request)))],
+    [
+      'POST',
+      '/v1/providers/:provider/install',
+      (request) => {
+        const install = installs.start(cliTool(request));
+        if (typeof install === 'string') throw new HttpError(...INSTALL_REFUSALS[install]);
+        return ok(install, 202);
+      },
+    ],
+    [
+      'POST',
+      '/v1/providers/:provider/install/cancel',
+      async (request) => {
+        const install = await installs.cancel(cliTool(request));
+        if (!install) throw new HttpError(409, 'no installation of this provider is running');
+        return ok(install);
+      },
+    ],
     ['GET', '/v1/connectors', () => ok(connectors.overview())],
     ['GET', '/v1/connectors/cli/:program', async (request) => ok({ login: await connectors.inspectCli(connectorProgram(request)) })],
     ['POST', '/v1/connectors', async (request) => ok({ connector: connectors.add(await request.body(AddConnector)) }, 201)],
     ['PATCH', '/v1/connectors/:name', async (request) => ok({ connector: connectors.update(param(request, 'name'), await request.body(UpdateConnector)) })],
     ['DELETE', '/v1/connectors/:name', (request) => removed(connectors.remove(param(request, 'name')), 'connector')],
     ['POST', '/v1/connectors/:name/reconnect', (request) => ok({ connector: connectors.reconnect(param(request, 'name')) }, 202)],
+    ['POST', '/v1/connectors/:name/check', async (request) => ok({ connector: await connectors.check(param(request, 'name')) })],
     ['POST', '/v1/connectors/:name/login', async (request) => ok({ connector: await connectors.startLogin(param(request, 'name')) }, 202)],
     [
       'POST',
@@ -314,12 +342,12 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
         return ok(search.find(FindMessages.parse({ ...Object.fromEntries(searchParams), sessions })));
       },
     ],
-    ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams))) })],
+    ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams)), ALL_SCOPES) })],
     [
       'POST',
       '/v1/memories',
       async (request) => {
-        const saved = memory.save(await request.body(AddMemory), { sessionId: 'api', callId: randomUUID() });
+        const saved = memory.save(await request.body(AddMemory), { sessionId: 'api', callId: randomUUID(), scope: null });
         return ok(saved.memory, saved.isNew ? 201 : 200);
       },
     ],

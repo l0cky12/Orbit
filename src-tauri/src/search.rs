@@ -72,7 +72,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        agentd::{Launch, Link, supervise},
+        agentd::{Launch, Link, Message, supervise},
         store::Sessions,
     };
 
@@ -92,8 +92,9 @@ mod tests {
 
         let bots = ["pip".to_owned(), "fern".to_owned(), "new".to_owned()];
         assert_eq!(client.search_messages("tide", &bots).await.unwrap(), Found::default());
-        client.send("pip", "Pip", "turn-1", "low tide & x=y", None).await.unwrap();
-        client.send("fern", "Fern", "turn-2", "high tide", None).await.unwrap();
+        let message = |turn_id, text| Message { turn_id, text, selection: None, instructions: "" };
+        client.send("pip", "Pip", &message("turn-1", "low tide & x=y")).await.unwrap();
+        client.send("fern", "Fern", &message("turn-2", "high tide")).await.unwrap();
 
         assert_eq!(client.search_messages("tide", &bots).await.unwrap().total, 2);
         let found = client.search_messages("tide & x=y", &bots).await.unwrap();

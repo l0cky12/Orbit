@@ -128,7 +128,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       clearInterval(timer);
       server.close();
       server.closeAllConnections();
-      await Promise.all([engine.stop(), providers.logins.close(), mcp.close()]);
+      await Promise.all([engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
       await connectors.close();
       killOwned(config.home);
       release(releases);
