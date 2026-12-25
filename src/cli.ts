@@ -61,6 +61,8 @@ function describe(event: AgentEvent): string | null {
   switch (event.kind) {
     case 'turn_started':
       return `> ${event.text}`;
+    case 'turn_steered':
+      return `> ${event.text}`;
     case 'assistant_message':
       return event.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join('\n') || null;
     case 'tool_call':

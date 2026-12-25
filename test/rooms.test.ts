@@ -1,0 +1,145 @@
+import { describe, it } from 'vitest';
+import type { ApiClient } from '../src/client.js';
+import { mentioned } from '../src/multi-agent/mentions.js';
+import type { RoomView } from '../src/multi-agent/rooms.js';
+import type { Provider } from '../src/provider.js';
+import { Cast, enlist, gate, quietRoom, readRoom, syncBots } from './cast.js';
+import { makeHome, startInProcess, until, type Home } from './helpers.js';
+
+const say = (api: ApiClient, room: RoomView, text: string, id?: string) => api.call<{ result: string }>('POST', `/v1/rooms/${room.id}/messages`, { text, ...(id && { id }) });
+const lines = ({ messages }: RoomView) => messages.map(({ kind, authorName, text }) => (kind === 'note' ? `* ${text}` : `${authorName}: ${text}`));
+
+async function openRoom(provider: Provider, home: Home = makeHome()) {
+  const { api, daemon } = await startInProcess(home, provider);
+  const bots = await enlist(api, 'Pip', 'Quill', 'Marlow');
+  const { room } = await api.call<{ room: RoomView }>('POST', '/v1/rooms', { title: 'Launch', members: ['bot-pip', 'bot-quill', 'bot-marlow'] });
+  return { api, daemon, bots, room, home };
+}
+
+describe('mentioned', () => {
+  const bots = [{ id: 'bot-1', name: 'Pip' }, { id: 'bot-2', name: 'Pip Two' }, { id: 'bot-3', name: 'Chief of Staff' }, { id: 'bot-4', name: 'Zoë' }];
+  it.for([
+    ['@Pip look', ['bot-1']],
+    ['ask @pip two, please', ['bot-2']],
+    ['@Chief of Staff and @Pip', ['bot-1', 'bot-3']],
+    ['(@bot-4) or @zoë?', ['bot-4']],
+    ['mail me@Pip.example or @Pipeline', []],
+    ['Pip without a sign', []],
+  ] as const)('finds the Bots in %s', ([text, ids], { expect }) => expect(mentioned(text, bots).map(({ id }) => id)).toEqual(ids));
+});
+
+describe.concurrent('a group room', () => {
+  it('sends a message to each Bot it names, and to the first Bot when it names none', async ({ expect }) => {
+    const provider = new Cast(({ who }) => `${who} here`);
+    const { api, room } = await openRoom(provider);
+    await say(api, room, 'hello all');
+    expect(lines(await quietRoom(api, room.id))).toEqual(['You: hello all', 'Pip: Pip here']);
+    await say(api, room, '@Quill and @marlow, report');
+    const after = await until('both answers', async () => {
+      const now = await readRoom(api, room.id);
+      return now.messages.length === 5 && now;
+    });
+    expect(lines(after).slice(3).sort()).toEqual(['Marlow: Marlow here', 'Quill: Quill here']);
+    expect(provider.heardBy('Pip')).toHaveLength(1);
+    const heard = provider.heardBy('Quill')[0];
+    expect(heard).toContain('{"from":"the user","text":"hello all"}');
+    expect(heard).toContain('{"from":"Pip","text":"Pip here"}');
+    expect(heard).toContain('You are Quill in the group room "Launch" with the user and @Pip, @Marlow.');
+  });
+
+  it('passes the turn between Bots by name, and stops when nobody is named', async ({ expect }) => {
+    const { api, room } = await openRoom(new Cast(({ who }) => (who === 'Pip' ? '@Quill please check this' : 'Checked, all good')));
+    await say(api, room, 'prepare the launch');
+    await until('the second Bot', async () => (await readRoom(api, room.id)).messages.length === 3);
+    expect(lines(await quietRoom(api, room.id))).toEqual(['You: prepare the launch', 'Pip: @Quill please check this', 'Quill: Checked, all good']);
+  });
+
+  it('ends an endless exchange after the hop budget, survives a restart, and still answers the user', async ({ expect }) => {
+    const home = makeHome();
+    const endless = () => new Cast(({ who, heard }) => (heard.includes('calm down') ? 'Quiet now' : who === 'Pip' ? '@Quill your turn' : '@Pip your turn'));
+    const { api, room, daemon } = await openRoom(endless(), home);
+    await say(api, room, 'talk');
+    const full = await until('the guard', async () => {
+      const now = await readRoom(api, room.id);
+      return now.messages.at(-1)?.kind === 'note' && now;
+    });
+    expect(full.messages.filter(({ kind }) => kind === 'agent')).toHaveLength(7);
+    expect(lines(full).at(-1)).toContain('answered each other 6 times');
+    await daemon.stop();
+
+    const { api: again } = await startInProcess(home, endless());
+    const restored = await readRoom(again, room.id);
+    expect(lines(restored)).toEqual(lines(full));
+    expect(restored.members.map(({ name }) => name)).toEqual(['Pip', 'Quill', 'Marlow']);
+    await say(again, restored, 'calm down');
+    expect(lines(await until('an answer', async () => {
+      const now = await readRoom(again, room.id);
+      return now.messages.at(-1)?.text === 'Quiet now' && now;
+    })).at(-1)).toBe('Pip: Quiet now');
+  });
+
+  it('counts the hops of a chain that a restart interrupts', async ({ expect }) => {
+    const home = makeHome();
+    const third = gate();
+    let turns = 0;
+    const first = await openRoom(new Cast(async ({ who, signal }) => {
+      if (++turns === 3) {
+        third.open();
+        await new Promise((_, reject) => signal.addEventListener('abort', reject));
+      }
+      return who === 'Pip' ? '@Quill your turn' : '@Pip your turn';
+    }), home);
+    await say(first.api, first.room, 'talk');
+    await third.opened;
+    await first.daemon.stop();
+    const { api } = await startInProcess(home, new Cast(({ who }) => (who === 'Pip' ? '@Quill your turn' : '@Pip your turn')));
+    const full = await until('the guard', async () => {
+      const now = await readRoom(api, first.room.id);
+      return now.messages.at(-1)?.kind === 'note' && now;
+    });
+    expect(full.messages.filter(({ kind }) => kind === 'agent')).toHaveLength(7);
+  });
+
+  it('takes a repeated message once', async ({ expect }) => {
+    const provider = new Cast(() => 'fine');
+    const { api, room } = await openRoom(provider);
+    const results = await Promise.all([say(api, room, 'hello', 'm1'), say(api, room, 'hello', 'm1')]);
+    expect(results.map(({ result }) => result).sort()).toEqual(['duplicate', 'posted']);
+    expect(lines(await quietRoom(api, room.id))).toEqual(['You: hello', 'Pip: fine']);
+    expect(provider.scenes).toHaveLength(1);
+  });
+
+  it('shows an approval, stops on request and stays usable', async ({ expect }) => {
+    const { api, room } = await openRoom(new Cast(({ heard }) => (heard.includes('write') ? { tool: 'write_file', input: { path: 'a.txt', content: 'a' } } : 'fine')));
+    await say(api, room, 'write it');
+    const asking = await until('the approval', async () => {
+      const now = await readRoom(api, room.id);
+      return now.approvals.length === 1 && now;
+    });
+    expect(asking.approvals[0]).toMatchObject({ agentId: 'bot-pip', tool: 'write_file' });
+    expect(asking.members[0]?.status).toBe('waiting_approval');
+    await api.call('POST', `/v1/rooms/${room.id}/stop`, {});
+    await until('the note', async () => lines(await readRoom(api, room.id)).at(-1) === '* Pip was stopped.');
+    await say(api, room, 'hello');
+    await until('an answer', async () => lines(await readRoom(api, room.id)).at(-1) === 'Pip: fine');
+  });
+
+  it('checks its members, loses a deleted Bot, and can be deleted', async ({ expect }) => {
+    const { api, room, bots } = await openRoom(new Cast(({ who }) => `${who} here`));
+    const create = (members: string[]) => api.call('POST', '/v1/rooms', { title: 'x', members });
+    await expect(create(['bot-pip'])).rejects.toThrow('400: a room needs at least two Bots');
+    await expect(create(['bot-pip', 'bot-nobody'])).rejects.toThrow('404: there is no Bot bot-nobody');
+    await syncBots(api, { Quill: bots.Quill!, Marlow: bots.Marlow! });
+    expect((await readRoom(api, room.id)).members.map(({ name }) => name)).toEqual(['Quill', 'Marlow']);
+    await say(api, room, 'who leads now?');
+    expect(lines(await quietRoom(api, room.id)).at(-1)).toBe('Quill: Quill here');
+    await api.call('DELETE', `/v1/rooms/${room.id}`);
+    await expect(readRoom(api, room.id)).rejects.toThrow('404: there is no such room');
+  });
+
+  it('keeps the sessions of its Bots out of the list of chats', async ({ expect }) => {
+    const { api, bots } = await openRoom(new Cast(() => 'fine'));
+    const { sessions } = await api.call<{ sessions: { id: string }[] }>('GET', '/v1/sessions');
+    expect(sessions.map(({ id }) => id).sort()).toEqual(Object.values(bots).map(({ id }) => id).sort());
+  });
+});

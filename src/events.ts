@@ -4,7 +4,13 @@ import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js'
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
 
-export type SessionOrigin = { kind: 'chat' } | { kind: 'cron'; jobId: string; scheduledFor: string };
+export type SessionOrigin =
+  | { kind: 'chat' }
+  | { kind: 'cron'; jobId: string; scheduledFor: string }
+  | { kind: 'room'; roomId: string }
+  | { kind: 'subagent'; parentSessionId: string };
+/** Who wrote the text of a turn, when it was not the user. */
+export type TurnSource = { kind: 'teammate'; id: string; name: string } | { kind: 'subagent'; id: string; title: string; status: 'completed' | 'failed' | 'stopped' };
 export type Decision = 'approve' | 'deny';
 export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled';
 export type TurnStatus = 'completed' | 'failed' | 'cancelled';
@@ -13,7 +19,8 @@ export type Persona = { id: string; instructions: string };
 export type EventBody =
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
   | { kind: 'segment_started'; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; memory?: string }
-  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; from?: TurnSource }
+  | { kind: 'turn_steered'; turnId: string; text: string }
   | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; usage: Usage; model: string }
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }
@@ -80,7 +87,7 @@ export class EventLog {
 
   recentSessionIds(limit: number): string[] {
     return this.#db
-      .prepare<[number], { session_id: string }>(`SELECT session_id FROM events WHERE kind = 'session_created' ORDER BY seq DESC LIMIT ?`)
+      .prepare<[number], { session_id: string }>(`SELECT session_id FROM events WHERE kind = 'session_created' AND COALESCE(json_extract(body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent') ORDER BY seq DESC LIMIT ?`)
       .all(limit)
       .map((row) => row.session_id);
   }

@@ -27,6 +27,9 @@ import { MemoryStore } from './memory.js';
 import { ToolPolicy } from './policy.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
+import { Orchestrator } from './multi-agent/orchestrator.js';
+import { addMultiAgentRoutes } from './multi-agent/routes.js';
+import { orchestrationTools } from './multi-agent/tools.js';
 import { Providers } from './providers.js';
 import { Routines } from './routines/routines.js';
 import { MessageSearch } from './search.js';
@@ -113,10 +116,15 @@ async function start(config: Config, override: Override, releases: (() => void)[
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
-  const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), mcp, policy);
+  const tools = new ToolRegistry(
+    [...builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), ...orchestrationTools(() => team, { outputLimitBytes: config.outputLimitBytes, secrets })],
+    mcp,
+    policy,
+  );
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const attachments = new Attachments(workspace);
   const engine = new Engine({ log, tools, memory, skills, secrets, providers, attachments, limits: config, logger });
+  const team = new Orchestrator({ db, log, engine, secrets, logger, outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -135,12 +143,15 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addNotificationRoutes(server, notifications);
+  addMultiAgentRoutes(server, team, providers.selection);
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
   connectors.start(url);
   google.start(url);
   engine.resume();
+  team.start();
   const tick = () => {
+    team.reconcile();
     for (const [name, scheduler] of Object.entries({ cron, routines })) {
       try {
         scheduler.tick();
@@ -159,6 +170,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     config,
     async stop() {
       clearInterval(timer);
+      team.stop();
       server.close();
       server.closeAllConnections();
       await Promise.all([engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);

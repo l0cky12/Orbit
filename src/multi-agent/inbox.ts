@@ -1,0 +1,106 @@
+import { randomUUID } from 'node:crypto';
+import type { Db } from '../db.js';
+import type { TurnSource } from '../events.js';
+import type { Secrets } from '../secrets.js';
+
+export const HOP_BUDGET = 6;
+export const SPAWN_BUDGET = 20;
+const BUDGETS = { hops: HOP_BUDGET, spawns: SPAWN_BUDGET };
+
+type Kind = 'teammate' | 'room' | 'subagent' | 'steer';
+/** `ref` is the message of the room that a `room` item delivers. */
+export type InboxItem = { id: string; ref: string | null; sessionId: string; kind: Kind; source: TurnSource | null; text: string; chainId: string };
+type NewItem = Omit<InboxItem, 'id' | 'ref' | 'source'> & { dedupeKey: string; wakes: boolean; ref?: string; source?: TurnSource };
+type Row = Omit<InboxItem, 'source'> & { source: string | null };
+
+const COLUMNS = 'id, ref, session_id AS sessionId, kind, source, text, chain_id AS chainId';
+const toItem = (row: Row): InboxItem => ({ ...row, source: row.source === null ? null : (JSON.parse(row.source) as TurnSource) });
+
+/**
+ * Everything that agentd itself has to tell a session. An item that wakes becomes a turn with the id of the item, so the
+ * event log refuses to start it twice. Any other item joins the next turn, in the transaction that starts that turn.
+ */
+export class Inbox {
+  readonly #db: Db;
+  readonly #secrets: Secrets;
+
+  constructor(db: Db, secrets: Secrets) {
+    this.#db = db;
+    this.#secrets = secrets;
+  }
+
+  has(dedupeKey: string): boolean {
+    return this.#db.prepare('SELECT 1 FROM agent_inbox WHERE dedupe_key = ?').get(dedupeKey) !== undefined;
+  }
+
+  put({ sessionId, kind, ref, source, text, chainId, dedupeKey, wakes }: NewItem): void {
+    this.#db
+      .prepare(
+        `INSERT INTO agent_inbox (id, dedupe_key, ref, session_id, kind, source, text, wakes, chain_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (dedupe_key) DO NOTHING`,
+      )
+      .run(randomUUID(), dedupeKey, ref ?? null, sessionId, kind, source ? JSON.stringify(this.#secrets.redactDeep(source)) : null, this.#secrets.redact(text), wakes ? 1 : 0, chainId, new Date().toISOString());
+  }
+
+  find(id: string): InboxItem | null {
+    const row = this.#db.prepare<[string], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE id = ?`).get(id);
+    return row ? toItem(row) : null;
+  }
+
+  sessionsToWake(): string[] {
+    return this.#db
+      .prepare<[], { sessionId: string }>(`SELECT DISTINCT session_id AS sessionId FROM agent_inbox WHERE state = 'waiting' AND wakes = 1`)
+      .all()
+      .map(({ sessionId }) => sessionId);
+  }
+
+  nextWake(sessionId: string): InboxItem | null {
+    const row = this.#db.prepare<[string], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE state = 'waiting' AND wakes = 1 AND session_id = ? ORDER BY seq LIMIT 1`).get(sessionId);
+    return row ? toItem(row) : null;
+  }
+
+  isWaiting(sessionId: string): boolean {
+    return this.nextWake(sessionId) !== null;
+  }
+
+  running(): InboxItem[] {
+    return this.#db.prepare<[], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE state = 'running' ORDER BY seq`).all().map(toItem);
+  }
+
+  start(id: string): void {
+    this.#db.prepare(`UPDATE agent_inbox SET state = 'running', turn_id = id WHERE id = ?`).run(id);
+  }
+
+  finish(id: string): void {
+    this.#db.prepare(`UPDATE agent_inbox SET state = 'done' WHERE id = ?`).run(id);
+  }
+
+  takeQueued(sessionId: string, turnId: string): InboxItem[] {
+    return this.#take(sessionId, turnId, 'wakes = 0');
+  }
+
+  takeSteering(sessionId: string, turnId: string): InboxItem[] {
+    return this.#take(sessionId, turnId, `kind = 'steer'`);
+  }
+
+  drop(sessionId: string): void {
+    this.#db.prepare(`DELETE FROM agent_inbox WHERE state = 'waiting' AND session_id = ?`).run(sessionId);
+  }
+
+  /** The user starts a new chain with each message. A turn that agentd started stays in the chain of its item. */
+  chainOf(turnId: string): string {
+    return this.find(turnId)?.chainId ?? turnId;
+  }
+
+  spend(chainId: string, what: keyof typeof BUDGETS): boolean {
+    this.#db.prepare('INSERT INTO agent_chains (id) VALUES (?) ON CONFLICT (id) DO NOTHING').run(chainId);
+    return this.#db.prepare(`UPDATE agent_chains SET ${what} = ${what} + 1 WHERE id = ? AND ${what} < ?`).run(chainId, BUDGETS[what]).changes === 1;
+  }
+
+  #take(sessionId: string, turnId: string, which: string): InboxItem[] {
+    const where = `state = 'waiting' AND session_id = ? AND ${which}`;
+    const items = this.#db.prepare<[string], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE ${where} ORDER BY seq`).all(sessionId).map(toItem);
+    this.#db.prepare(`UPDATE agent_inbox SET state = 'done', turn_id = ? WHERE ${where}`).run(turnId, sessionId);
+    return items;
+  }
+}
