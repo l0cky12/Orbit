@@ -7,7 +7,11 @@ const only = async (client) => (await client.overview()).connectors[0];
 export async function testConnectors(load) {
   const { agentdClient } = await load("/src/components/connectors/agentd.ts");
   const { sampleClient } = await load("/src/components/connectors/sample.ts");
-  const { readLines, readPairs, statusOf, titleOf } = await load("/src/components/connectors/words.ts");
+  const { readLines, readPairs, statusOf, summaryOf, titleOf } = await load("/src/components/connectors/words.ts");
+  globalThis.location = new URL("http://orbit.test/");
+  globalThis.requestAnimationFrame = setImmediate;
+  const { client: pageClient } = await load("/src/components/connectors/client.ts");
+  const { change, titleFor } = await load("/src/components/connectors/state.ts");
   const quick = () => sampleClient({ connectMs: 0, signInMs: 0 });
 
   test("each action calls its agentd route and sends no token of its own", async () => {
@@ -19,7 +23,11 @@ export async function testConnectors(load) {
     });
     await client.overview();
     await client.add({ preset: "github", values: { token: "sample-token" } });
+    await client.add({ preset: "vercel", cli: true });
+    await client.cliLogin("vercel");
     await client.update("notes", { enabled: false });
+    await client.update("notes", { token: "new-sample-token" });
+    await client.reconnect("notes");
     await client.startLogin("notes");
     await client.finishLogin("notes", "http://127.0.0.1:7777/oauth/callback?code=1");
     await client.cancelLogin("notes");
@@ -27,7 +35,11 @@ export async function testConnectors(load) {
     assert.deepEqual(calls, [
       ["GET", "/v1/connectors", undefined],
       ["POST", "/v1/connectors", { preset: "github", values: { token: "sample-token" } }],
+      ["POST", "/v1/connectors", { preset: "vercel", cli: true }],
+      ["GET", "/v1/connectors/cli/vercel", undefined],
       ["PATCH", "/v1/connectors/notes", { enabled: false }],
+      ["PATCH", "/v1/connectors/notes", { token: "new-sample-token" }],
+      ["POST", "/v1/connectors/notes/reconnect", {}],
       ["POST", "/v1/connectors/notes/login", {}],
       ["POST", "/v1/connectors/notes/login/code", { callbackUrl: "http://127.0.0.1:7777/oauth/callback?code=1" }],
       ["POST", "/v1/connectors/notes/login/cancel", {}],
@@ -38,6 +50,21 @@ export async function testConnectors(load) {
   test("a refused change fails with the reason agentd gave", async () => {
     const client = agentdClient(async () => Response.json({ error: "there is no such connector" }, { status: 404 }));
     await assert.rejects(client.remove("notes"), /there is no such connector/);
+  });
+
+  test("an answer that agentd did not write says so in words", async () => {
+    const page = agentdClient(async () => new Response("<html>Bad gateway</html>", { status: 502 }));
+    await assert.rejects(page.reconnect("notes"), /agentd gave no usable answer \(HTTP 502\)/);
+    const wrongServer = agentdClient(async () => new Response("<html>Orbit</html>"));
+    await assert.rejects(wrongServer.overview(), /agentd gave no usable answer \(HTTP 200\)/);
+  });
+
+  test("a connector that lost its sign-in says what it needs, and never that it is connected", () => {
+    const waiting = (server) => ({ status: "needs_sign_in", error: "the service refused it", toolCount: null, server });
+    assert.equal(summaryOf(waiting({ type: "service", auth: { type: "token" } })), "Needs a new token: the service refused it");
+    assert.equal(summaryOf(waiting({ type: "http", auth: { type: "oauth" } })), "Needs you to sign in: the service refused it");
+    assert.equal(summaryOf(waiting({ type: "service", auth: { type: "cli" } })), "Needs you to sign in: the service refused it");
+    assert.equal(summaryOf({ ...waiting({ type: "stdio" }), status: "error", error: "it stopped" }), "Could not connect: it stopped");
   });
 
   test("the simulated GitHub connector connects and does not keep the token", async () => {
@@ -67,6 +94,34 @@ export async function testConnectors(load) {
     const { tools, ...connector } = await only(client);
     assert.deepEqual(tools, []);
     assert.equal(statusOf(connector), "Turned off");
+  });
+
+  test("a change is on the page when it ends, even when a poll asks after it", async () => {
+    const answers = [];
+    pageClient.overview = () => new Promise((resolve) => answers.push(resolve));
+    const gmail = { name: "google-gmail", preset: null, status: "connecting", login: null };
+    const poll = () => change(async () => undefined);
+    let ended = false;
+    const added = change(async () => gmail).then(() => (ended = true));
+    await settled();
+    const polled = poll();
+    await settled();
+    answers[0]({ connectors: [], presets: [] });
+    await settled();
+    assert.equal(ended, false);
+    answers[1]({ connectors: [{ ...gmail, preset: "mail" }], presets: [{ id: "mail", label: "Gmail", fields: [] }] });
+    await Promise.all([added, polled]);
+    assert.equal(titleFor("google-gmail"), "Gmail");
+  });
+
+  test("the answer to a change is on the page even when the refresh after it fails", async () => {
+    const drive = { name: "google-drive", preset: null, status: "connected", login: null };
+    pageClient.overview = async () => ({ connectors: [drive], presets: [{ id: "files", label: "Drive", fields: [] }] });
+    await change(async () => undefined);
+    assert.equal(titleFor("google-drive"), "google-drive");
+    pageClient.overview = async () => Promise.reject(new Error("agentd is gone"));
+    await change(async () => ({ ...drive, preset: "files", status: "connecting" }));
+    assert.equal(titleFor("google-drive"), "Drive");
   });
 
   test("a connector is titled by its app, and the user's own server by its name", async () => {
