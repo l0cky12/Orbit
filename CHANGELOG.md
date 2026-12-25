@@ -27,6 +27,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Schedule builder in the routine dialog, which shows the next five runs before you save
 - Gmail, Google Calendar, Sheets, Docs, and Sites in **Settings > Connectors**, with several accounts for each and one sign-in for each account
+- Slack in **Settings > Connectors**, with several workspaces over Socket Mode or the Events API. A message, a mention, or a reaction can start a routine, and a routine can post its reply to a channel that you allow. Everything else that a Bot posts waits for your approval
 - Search results that open the conversation at the message ([#22])
 - Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])

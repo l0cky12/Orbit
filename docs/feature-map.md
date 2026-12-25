@@ -121,6 +121,14 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Cancel a Google sign-in | `POST /v1/google/login/cancel` | `npx vitest run test/google.test.ts -t "forgets a sign-in that the user cancels, and says so when Google refuses one"` |
 | Google tokens renew themselves, or ask for Reconnect | `agentd` | `npx vitest run test/google.test.ts -t "sends one renewal for calls that arrive together"`, `npx vitest run test/google.test.ts -t "asks for a new sign-in while the keychain does not return the token, and recovers when it does"` |
 | Gmail, Calendar, Sheets, Docs, and Sites tools | `mcp__orbit-<service>__<tool>` | `npx vitest run test/google-tools.test.ts` |
+| Connect several Slack workspaces, replace their tokens, and remove them | `GET /v1/slack`, `POST /v1/slack/workspaces`, `DELETE /v1/slack/workspaces/:team` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "connects several workspaces, shares the link of one app, and removes them one by one"` |
+| Slack events over Socket Mode, which reconnects by itself | `agentd` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "opens a new link when Slack asks for one, and loses no event in between"`, `npx vitest run test/slack.test.ts -t "comes back when the link breaks or goes silent, and stops when Slack refuses the token"` |
+| Slack events over the Events API, only with a valid signature | `POST /slack/events/:team` | `npx vitest run test/slack.test.ts -t "answers the check of the address, and starts a routine from a signed event"`, `npx vitest run test/slack.test.ts -t "refuses a request with a wrong signature, an old one, and one for a workspace that uses Socket Mode"` |
+| A Slack event starts a routine, after a local filter | `POST /v1/slack/triggers`, `PATCH /v1/slack/triggers/:id`, `DELETE /v1/slack/triggers/:id` | `npm run verify:live -- slack`, `npx vitest run test/slack-triggers.test.ts`, `npx vitest run test/slack-source.test.ts` |
+| Orbit never reacts to its own Slack messages | `agentd` | `npx vitest run test/slack-triggers.test.ts -t "wakes no model for an event that does not match, or that Orbit posted"`, `npx vitest run test/slack-source.test.ts -t "never passes on what Orbit itself posted, in any connected workspace"` |
+| Slack tools that ask before they read or post | `mcp__orbit-slack__<tool>` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "shows the draft and posts nothing until the user approves it"`, `npx vitest run test/slack.test.ts -t "reads and searches a channel once the user approves"` |
+| A routine posts its reply to a Slack channel that its instructions name | `PUT /v1/slack/workspaces/:team/delivery` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "delivers the reply of a routine once, and only to a channel that its instructions and the list name"`, `npx vitest run test/slack.test.ts -t "takes no delivery line from the text of an event"` |
+| Slack tokens stay in the keychain | `keychain/`, Secret Service | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "keeps tokens only in the keychain, and out of files, answers and logs"` |
 | Keys and tokens stay private | `secrets.json` | `npx vitest run test/connectors.test.ts -t "keeps every key and token out of responses, events and logs, and in a file that only the owner can read"` |
 
 ### Workspace files
@@ -404,6 +412,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Create, edit and delete skills | Settings, Skills | `node tools/visual/saving.mjs "Settings creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
 | See where a skill comes from, and why the list is empty | Settings, Skills | `node tools/visual/saving.mjs "Settings shows where a skill comes from" "Settings says when skills load, cannot be read or are missing"` |
 | Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |
+| Connect Slack, set up its triggers and delivery channels, and see its health | Settings, Connectors, Slack | `npm run verify:live -- slack` |
 | Health badges, Check now, Reconnect and recent tool errors | Settings, Connectors | `npx vitest run test/connector-health.test.ts` |
 | Run Orbit in your own Fly.io or Hetzner account, with its state and cost | Settings, BYO Cloud | `npm run verify:live -- byo-boxes` |
 | See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |

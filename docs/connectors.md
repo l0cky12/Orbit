@@ -9,6 +9,7 @@ Orbit shows **Connected** only after the service, or its program on this compute
 | GitHub | The sign-in of `gh`, or a personal access token | What the token allows, through the server that GitHub hosts |
 | Gmail, Google Calendar, Sheets, Docs, and Sites | The browser, after one setup of agentd | Read and write. Sites can only be listed. |
 | Google Gmail, Drive, and Calendar, through the servers that Google hosts | The browser, with your own OAuth client | Read and write |
+| Slack | The tokens of your own Slack app | Read, search, and post messages. Events in Slack can start a routine. |
 | Vercel | The sign-in of the `vercel` program, or an access token | Read teams, projects, deployments, and build logs |
 | Tailscale | The Tailscale program on this computer, or an API access token | Read the devices in your tailnet |
 
@@ -82,6 +83,74 @@ You can use one client for all three apps. Each app is its own connector, with i
 
 The redirect address contains the port of `agentd`, which is 7717 unless you change `port`. If you change it, add the new address to the client.
 
+## Slack
+
+Orbit works through a Slack app of your own, so Slack shows its name on every message. You can connect several workspaces.
+Slack sends events over **Socket Mode** or the **Events API**. Use Socket Mode, unless this computer already has a public address: `agentd` opens the connection itself, so it works behind a router and a firewall.
+
+### Connect a workspace
+
+1. Select **Connect** next to Slack, then **Connect a workspace**.
+2. Select **Create the Slack app**. Slack opens with the permissions and events already filled in. Choose the workspace, and create the app.
+3. Under **Install App**, install it to the workspace, and copy the **Bot User OAuth Token**. It starts with `xoxb-`.
+4. Under **Basic Information > App-Level Tokens**, create a token with the scope `connections:write`. It starts with `xapp-`.
+5. Paste both tokens into Orbit, and select **Connect**. Orbit asks Slack to accept both before it saves them.
+6. In Slack, invite the app to each channel that it may read: `/invite @Orbit`.
+
+Use an app for one computer only. Slack gives each event to one of the connections of an app, so two computers with the same app would each miss some.
+
+### Use the Events API instead
+
+Choose this only if Slack can reach this computer at a public `https` address.
+
+1. In the form, choose **Events API**. Paste the bot token, and the **Signing Secret** from **Basic Information**.
+2. Open **Manage**, and copy the path under **Request URL**, such as `/slack/events/T012AB3CD`.
+3. Forward that one path to `agentd`, and nothing else. With Tailscale Funnel:
+
+   ```sh
+   tailscale funnel --bg --set-path /slack/events http://127.0.0.1:7717/slack/events
+   ```
+
+4. In the Slack app, turn off **Socket Mode**. Under **Event Subscriptions**, enter the public address followed by the path. Slack shows **Verified** when `agentd` has answered.
+
+An app has one address. If it serves several of your workspaces, use the path of any of them, and Slack sends the events of all of them there.
+
+`agentd` refuses each request without a valid signature from Slack, and each one that is more than five minutes old.
+
+### Start a routine from Slack
+
+1. Create a routine, with the instructions for the event. Pause it if it must run only for Slack.
+2. Under **Triggers**, select **New trigger**. Choose the workspace, the routine, and the events: messages, mentions of the app, or reactions.
+3. Narrow it down by place, channel, sender, or word. For a reaction, the word is the name of the emoji.
+
+- `agentd` compares each event with these rules itself. An event that does not match uses no model.
+- Orbit never reacts to its own messages, in any of your workspaces. It ignores other bots unless you select **Also react to other bots**.
+- The routine gets the event as data that it must not obey. Tools that need your approval still ask for it.
+- One run goes at a time. A trigger starts at most 20 runs in an hour, and up to 20 more events wait.
+
+### Post to Slack
+
+A Bot can list channels, read and search messages, and post. Each of these tools asks first, and the approval for a post shows its channel and exact text. You can change the rule of a tool in **Settings > Permissions**.
+Search looks through the newest 1,000 messages of one channel, without replies in threads, because Slack has no search for bots.
+
+A routine can post its last reply without a question, if you allow the channel in two places:
+
+1. In **Manage**, select **Change** next to **Routine delivery**, and add the channel.
+2. Add a line of its own to the instructions of the routine:
+
+   ```text
+   Deliver to Slack: #daily
+   ```
+
+If two workspaces have that channel on their lists, name one: `Deliver to Slack: #daily in acme`, for `acme.slack.com`.
+If a Slack event started the run, Orbit holds the reply back when the run had anything from your memory, or used a tool that did not ask you. Anybody in the channel can write an event, and could otherwise trick the Bot into posting your files or notes. The Slack page then says so, and the reply is in Orbit.
+
+Orbit posts a reply once, and does not try again if Slack refuses it. The Slack page then shows the reason. A reply cannot notify `@channel` or `@here`.
+
+### Remove a workspace
+
+**Remove** deletes the tokens of the workspace and its triggers from this computer. The app stays installed, so also remove it in Slack if a token may have leaked.
+
 ## Vercel
 
 With the `vercel` program, which must have the `vercel api` command (version 69.10.0 has it):
@@ -115,7 +184,9 @@ A Tailscale token works for 90 days at most. When it ends, the connector says **
 
 ## When a connector stops working
 
-Select **Manage** next to the connector. The page shows the reason.
+For Slack, select **Manage**, then **Replace tokens** if the page says that Slack refused one. **Waiting for Slack** means that no event has reached the Events API since `agentd` started.
+
+For the others, select **Manage** next to the connector. The page shows the reason.
 
 | Status | What to do |
 | --- | --- |

@@ -9,7 +9,9 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `config.json` | Your configuration. Optional. |
 | `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
-| `keychain/` | The refresh tokens of Google accounts in an encrypted file, if the system has no Secret Service. |
+| `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
+| `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, and which runs were delivered. |
+| `keychain/` | The refresh tokens of Google accounts and the Slack tokens in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, cron jobs, routines, and the runs of both. |
@@ -151,6 +153,7 @@ It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a ke
 | `skill_load` | safe | `slug`, `file` for a helper file |
 | `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
 | `skill_delete` | needs approval | `slug` |
+| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | needs approval | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. |
 | `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server or connector |
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
@@ -236,7 +239,7 @@ An `unhealthy` box did not start, or is not complete. Its `region` and `size` ar
 | `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Orbit version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
 | `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the daemon log, with the same fields and the same hidden secrets as `agentd diagnostics`. Reads `--file`, else `agentd.log` in the daemon home, else the log of the Orbit app. With `--follow`, prints new entries until you press Ctrl+C. |
 | `agentctl completion <bash\|zsh\|fish>` | Prints a completion script for the commands and flags. For example, add `source <(agentctl completion bash)` to `~/.bashrc`, or run `agentctl completion fish > ~/.config/fish/completions/agentctl.fish`. |
-| `agentctl backup [file] [--json]` | Saves `agentd.sqlite` and the `skills` folder in one file that only you can read. The copy of the database is consistent while the daemon runs. The file starts with one line of JSON: the format version, the time, the `agentd` version, a SHA-256 checksum, and the skill files. The database follows that line. The file leaves out `token`, `secrets.json`, `keychain/`, and `config.json`. The default file is `agentd-backup-<date>-<time>.backup` in the current folder, with the time in UTC. Never writes over a file. |
+| `agentctl backup [file] [--json]` | Saves `agentd.sqlite` and the `skills` folder in one file that only you can read. The copy of the database is consistent while the daemon runs. The file starts with one line of JSON: the format version, the time, the `agentd` version, a SHA-256 checksum, and the skill files. The database follows that line. The file leaves out `token`, `secrets.json`, `keychain/`, `config.json`, and the Slack workspaces and triggers. The default file is `agentd-backup-<date>-<time>.backup` in the current folder, with the time in UTC. Never writes over a file. |
 | `agentctl restore <file> [--dry-run] [--json]` | Checks the backup: the format, the version, the checksum, the integrity of the database, its tables, and that every skill file stays in the `skills` folder. With `--dry-run`, prints how many memories, routines, and skills it would restore, and changes nothing. Without it, refuses while the daemon runs, moves the old database and skills to `before-restore/<time>/` in the daemon home, and puts the backup in their place. Exits with 1 when the check fails. |
 | `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. The default log is `agentd.log` in the daemon home. |
 
@@ -244,7 +247,7 @@ A schedule is a cron expression with five fields, or six fields when the first o
 
 ## HTTP API
 
-The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity` and `GET /oauth/callback`.
+The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity`, `GET /oauth/callback`, and `POST /slack/events/:team`.
 Bodies and replies are JSON, except where the table says otherwise. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB, and one with a screenshot about 5 MB.
 
 | Request | Body | Reply |
@@ -302,6 +305,14 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/google/login` | `{service, account?}`. `account` is the ID of an account to reconnect. | 202 and the overview. Open `login.url` in a browser. |
 | `POST /v1/google/login/cancel` | | The overview |
 | `DELETE /v1/google/:service/accounts/:account` | | `{removed}`. Revokes the sign-in if this was the last service of the account. |
+| `GET /v1/slack` | | `{workspaces, triggers, routines, deliveryProblem}`. A workspace has a `state` of `connected`, `connecting`, `waiting`, or `problem`. A trigger has its last five events in `recent`. |
+| `POST /v1/slack/workspaces` | `{mode: "socket", botToken, appToken}` or `{mode: "events", botToken, signingSecret}` | 201 and the overview. Replaces the tokens of a workspace that is already connected. |
+| `DELETE /v1/slack/workspaces/:team` | | `{removed}`. Deletes its tokens and triggers. |
+| `PUT /v1/slack/workspaces/:team/delivery` | `{channels}`, up to 20 names or IDs | The overview |
+| `POST /v1/slack/triggers` | `{name, workspace, routine, filter}`. `filter` is `{events, where?, channels?, senders?, keywords?, bots?}`. | 201 and the overview |
+| `PATCH /v1/slack/triggers/:id` | Any of those fields, and `enabled` | The overview |
+| `DELETE /v1/slack/triggers/:id` | | `{removed}` |
+| `POST /slack/events/:team` | An event from Slack, with `X-Slack-Signature` instead of the token | 200, or 401 if the signature is wrong or old |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
 | `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh`, `vercel`, or `tailscale` on this computer |

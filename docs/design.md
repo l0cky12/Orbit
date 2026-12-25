@@ -201,6 +201,18 @@ Only `invalid_grant` and `admin_policy_enforced` end a sign-in. The daemon then 
 
 Each call names its account, so the approval shows whose data it reaches.
 
+### Slack
+
+`src/connectors/slack/` holds the workspaces, and `src/triggers/` turns their events into runs of routines. The tokens are in the same keychain as those of Google. No answer, file, or log line contains one.
+
+`POST /slack/events/:team` is the one address that may face the internet, so it needs no token and no local `Host`. The daemon checks the HMAC signature over the raw body, and its age, before it reads the JSON.
+
+Anybody in a channel can write an event, so an event never adds rights. It reaches the routine between two random markers, as data. The delivery line counts only in the saved instructions of a routine, never in an event.
+The reply to an event can go to a channel without a question. The daemon therefore holds it back if the run had memory in its context, or used a tool that did not ask the user.
+The daemon stores an event before it answers Slack, and looks up the names of its channel and sender afterwards. It repeats a lookup that fails for up to an hour. It marks an event as started before the run, so a crash can lose a run but cannot repeat one. The same holds for a delivery.
+
+Triggers and matches are in `slack.sqlite`, not in the main database. `SlackTriggerEvent` has the fields that a general trigger engine needs (`source`, `type`, `dedupeKey`, `payload`, and `receivedAt`), so such an engine can take over the queue later.
+
 ## When the database is locked
 
 If another program holds a write lock on the database for more than five seconds, a session can stop in the middle of a turn. The log says so, and the session continues when you restart the daemon.
