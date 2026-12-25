@@ -124,7 +124,6 @@ export class DaemonClient {
   previewFile = (path: string) => this.#call(`/v1/library/preview?path=${seg(path)}`, LibraryPreview, { timeoutMs: PREVIEW_MS });
   removeFile = (path: string) => this.#call(`/v1/library?path=${seg(path)}`, z.unknown(), { method: 'DELETE' });
 
-  /** The newest version, unless `version` names an older one. */
   page = (id: string, version: number | null, theme: 'light' | 'dark') => this.#call(`/v1/pages/${seg(id)}?theme=${theme}${version === null ? '' : `&version=${version}`}`, PageView, { timeoutMs: PREVIEW_MS });
   exportPage = (id: string, version: number, format: PageFormat) => this.#call(`/v1/pages/${seg(id)}/export?format=${format}&version=${version}`, PageFile, { timeoutMs: PREVIEW_MS });
   sharePage = async (id: string, isShared: boolean) => (await this.#call(`/v1/pages/${seg(id)}/share`, PageShare, { method: isShared ? 'PUT' : 'DELETE' })).share;

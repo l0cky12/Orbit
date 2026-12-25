@@ -1,8 +1,8 @@
-const LIGHT = {
+export const LIGHT = {
   surface: '#fcfcfc', card: '#ffffff', line: '#e8e8e8', text: '#1c1c1c', soft: '#5f5f5f', link: '#1067d8', code: '#f5f5f5', good: '#006c10', bad: '#c02f30',
   s1: '#257de0', s2: '#f47230', s3: '#00b894', s4: '#f2a600', s5: '#ee7fac', s6: '#008a17', s7: '#6a4ce2', s8: '#ec4647',
 };
-const DARK: typeof LIGHT = {
+export const DARK: typeof LIGHT = {
   surface: '#121212', card: '#1b1b1b', line: '#2b2b2b', text: '#f5f5f5', soft: '#acacac', link: '#6ba6fb', code: '#1b1b1b', good: '#4cc765', bad: '#ff7474',
   s1: '#338ced', s2: '#e76624', s3: '#00a888', s4: '#d28e05', s5: '#e24d8b', s6: '#0aac23', s7: '#9887ef', s8: '#eb6263',
 };

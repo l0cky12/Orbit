@@ -3,6 +3,7 @@ import type { PageView } from "../../core/pages";
 import { createStore, useStore } from "../../lib/store";
 import { shell, troubleOf } from "../../native/bridge";
 import { useItems, useTheme } from "../../ui/session";
+import { closeArtifact } from "../chat/ArtifactPanel";
 
 interface Viewer {
   readonly id: string | null;
@@ -16,7 +17,10 @@ interface Viewer {
 const CLOSED: Viewer = { id: null, version: null, isFull: false, changes: 0 };
 const viewer = createStore<Viewer>(CLOSED);
 
-export const openPage = (id: string) => viewer.set({ id, version: null });
+export function openPage(id: string) {
+  closeArtifact();
+  viewer.set({ id, version: null });
+}
 export const closePage = () => viewer.set(CLOSED);
 export const showVersion = (version: number | null) => viewer.set({ version });
 export const toggleFull = () => viewer.set({ isFull: !viewer.get().isFull });

@@ -1,11 +1,10 @@
 import { z } from 'zod';
 import type { Route } from '../http.js';
-import type { Diagrams } from './diagrams.js';
-import { pageHtml, safeMarkdown } from './render.js';
+import type { PageRenderer } from './render.js';
 import { sharePath } from './share.js';
 import type { PageStore } from './store.js';
 
-export type PageDeps = { pages: PageStore; diagrams: Diagrams; findRelay: () => Promise<string | null> };
+export type PageDeps = { pages: PageStore; renderer: PageRenderer; findRelay: () => Promise<string | null> };
 
 const Version = z.coerce.number().int().positive().optional();
 const View = z.object({ version: Version, theme: z.enum(['light', 'dark', 'auto']).default('auto') });
@@ -16,7 +15,7 @@ const fileName = (title: string, version: number, extension: string) => {
   return `${[...words].slice(0, 60).join('') || 'page'}-v${version}.${extension}`;
 };
 
-export function pageRoutes({ pages, diagrams, findRelay }: PageDeps, localUrl: () => string): Route[] {
+export function pageRoutes({ pages, renderer, findRelay }: PageDeps, localUrl: () => string): Route[] {
   const ok = (body: unknown) => ({ status: 200, body });
   const query = (url: URL) => Object.fromEntries(url.searchParams);
   const shareOf = async (id: string) => {
@@ -34,8 +33,9 @@ export function pageRoutes({ pages, diagrams, findRelay }: PageDeps, localUrl: (
       async ({ params: { id = '' }, url }) => {
         const { version, theme } = View.parse(query(url));
         const page = pages.get(id, version);
-        const { content: _, ...revision } = page;
-        return ok({ ...revision, latest: pages.get(id).version, html: await pageHtml(page, diagrams, theme), revisions: pages.revisions(id), share: await shareOf(id) });
+        const revisions = pages.revisions(id);
+        const [html, share] = await Promise.all([renderer.html(page, theme), shareOf(id)]);
+        return ok({ id, version: page.version, title: page.title, updatedAt: page.updatedAt, latest: revisions[0]?.version, html, revisions, share });
       },
     ],
     [
@@ -45,8 +45,8 @@ export function pageRoutes({ pages, diagrams, findRelay }: PageDeps, localUrl: (
         const { version, format } = Export.parse(query(url));
         const page = pages.get(id, version);
         return format === 'html'
-          ? ok({ name: fileName(page.title, page.version, 'html'), type: 'text/html', text: await pageHtml(page, diagrams) })
-          : ok({ name: fileName(page.title, page.version, 'md'), type: 'text/markdown', text: safeMarkdown(page.content) });
+          ? ok({ name: fileName(page.title, page.version, 'html'), type: 'text/html', text: await renderer.html(page) })
+          : ok({ name: fileName(page.title, page.version, 'md'), type: 'text/markdown', text: renderer.markdown(page) });
       },
     ],
     [

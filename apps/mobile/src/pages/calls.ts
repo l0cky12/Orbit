@@ -16,15 +16,12 @@ const PageRef = z.object({ id: z.string(), title: z.string(), version: z.number(
 export const PageCall = z.object({ change: z.enum(['created', 'updated']), page: PageRef.optional() });
 export type PageCall = z.infer<typeof PageCall>;
 
-export function describePageTool(tool: string, input: unknown): { title: string; icon: CallKind; app: PageTool['app'] } | null {
+export function describePageTool(tool: string, input: unknown): { title: string; icon: CallKind; app: PageTool['app']; pageCall?: PageCall } | null {
   const found = Object.hasOwn(TOOLS, tool) ? TOOLS[tool] : undefined;
-  return found ? { title: found.title(field(input, 'title')), icon: found.icon, app: found.app } : null;
+  if (!found) return null;
+  const { title, icon, app, change } = found;
+  return { title: title(field(input, 'title')), icon, app, ...(change && { pageCall: { change } }) };
 }
-
-export const pageCallOf = (tool: string): PageCall | undefined => {
-  const change = Object.hasOwn(TOOLS, tool) ? TOOLS[tool]?.change : undefined;
-  return change && { change };
-};
 
 function pageIn(output: string) {
   try {
@@ -34,9 +31,10 @@ function pageIn(output: string) {
   }
 }
 
-/** The Page that a call left. Only the tools that write Pages can leave one, so another tool cannot print its way to a card. */
-export function writtenPage({ tool, state, output }: { tool: string; state: string; output: string }): Required<PageCall> | null {
-  const call = pageCallOf(tool);
-  const page = call && state === 'ok' ? pageIn(output) : undefined;
+/** Only the call that `describePageTool` marked can leave a Page, so another tool cannot print its way to a card. */
+export function endedPageCall(call: PageCall | undefined, isOk: boolean, output: string): Required<PageCall> | null {
+  const page = call && isOk ? pageIn(output) : undefined;
   return call && page ? { ...call, page } : null;
 }
+
+export const writtenPage = ({ tool, state, output }: { tool: string; state: string; output: string }) => endedPageCall(describePageTool(tool, null)?.pageCall, state === 'ok', output);

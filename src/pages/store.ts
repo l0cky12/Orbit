@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Db } from '../db.js';
 import type { Secrets } from '../secrets.js';
 
-/** The store owns its tables instead of a numbered entry in `MIGRATIONS`, because branches that each add an entry would claim the same version. */
+/** This only makes the tables. A later change to them needs an entry in `MIGRATIONS` in src/db.ts, because `IF NOT EXISTS` leaves an old table as it is. */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS page_revisions (
   page_id TEXT NOT NULL,
@@ -71,16 +71,18 @@ export class PageStore {
   }
 
   create(draft: Draft, source: Source): Page {
-    return this.#db.transaction(() => this.#madeBy(source) ?? this.#add(`page_${randomBytes(8).toString('hex')}`, 1, draft, source)).immediate();
+    return this.#db.transaction(() => this.madeBy(source) ?? this.#add(`page_${randomBytes(8).toString('hex')}`, 1, draft, source)).immediate();
   }
 
-  edit(id: string, change: (page: Page) => Draft, source: Source): Page {
+  /** Saves the version after `readVersion`, which the draft was made from. */
+  edit(id: string, readVersion: number, given: Draft, source: Source): Page {
     return this.#db
       .transaction(() => {
-        const made = this.#madeBy(source);
+        const made = this.madeBy(source);
         if (made) return made;
         const page = this.get(id);
-        const draft = this.#clean(change(page));
+        if (page.version !== readVersion) throw new PageError('refused', `the Page is at version ${page.version} now, not ${readVersion}. Read it again, then edit it`);
+        const draft = this.#clean(given);
         if (draft.title === page.title && draft.content === page.content) throw new PageError('refused', 'the edit changes nothing, so no new version was saved');
         return this.#add(id, page.version + 1, draft, source);
       })
@@ -93,13 +95,15 @@ export class PageStore {
 
   share(id: string): string {
     this.get(id);
-    this.#db
-      .prepare('INSERT INTO page_shares (page_id, token, created_at) VALUES (?, ?, ?) ON CONFLICT (page_id) DO NOTHING')
-      .run(id, randomBytes(32).toString('base64url'), new Date().toISOString());
-    return this.sharedAs(id) ?? '';
+    const known = this.sharedAs(id);
+    if (known !== null) return known;
+    const token = randomBytes(32).toString('base64url');
+    this.#db.prepare('INSERT INTO page_shares (page_id, token, created_at) VALUES (?, ?, ?)').run(id, token, new Date().toISOString());
+    return token;
   }
 
   unshare(id: string): void {
+    this.get(id);
     this.#db.prepare('DELETE FROM page_shares WHERE page_id = ?').run(id);
   }
 
@@ -113,7 +117,7 @@ export class PageStore {
 
   #exists = (id: string) => this.#db.prepare('SELECT 1 FROM page_revisions WHERE page_id = ? LIMIT 1').get(id) !== undefined;
 
-  #madeBy({ sessionId, callId }: Source): Page | null {
+  madeBy({ sessionId, callId }: Source): Page | null {
     const made = this.#db.prepare<[string, string], Page>(`SELECT ${REVISION}, content FROM page_revisions WHERE session_id = ? AND call_id = ?`).get(sessionId, callId);
     return made ? this.#clean(made) : null;
   }

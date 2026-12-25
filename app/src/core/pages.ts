@@ -30,7 +30,6 @@ export interface PageView extends PageRevision {
   readonly latest: number;
   /** A document without scripts, which agentd made. */
   readonly html: string;
-  /** Newest first. */
   readonly revisions: readonly PageRevision[];
   readonly share: PageShare | null;
 }
@@ -42,7 +41,6 @@ export interface PageFile {
   readonly text: string;
 }
 
-/** Null for the tools that have nothing to do with Pages. */
 export function describePageTool(tool: string, title: string): { title: string; app: IconName; pageCall?: PageCall } | null {
   switch (tool) {
     case "write_page":

@@ -8,7 +8,7 @@ import { sanitizeSvg } from "./sanitize-svg";
 const panel = createStore<{ readonly shown: Artifact | null; readonly source: boolean }>({ shown: null, source: false });
 
 export const openArtifact = (shown: Artifact) => panel.set({ shown, source: false });
-const closeArtifact = () => panel.set({ shown: null });
+export const closeArtifact = () => panel.set({ shown: null });
 
 const TITLES = { html: "HTML preview", svg: "SVG preview" } as const;
 

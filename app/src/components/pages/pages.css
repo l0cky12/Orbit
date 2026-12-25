@@ -7,12 +7,10 @@
 .page-card-text b { font-size: var(--chat-size); font-weight: var(--weight-medium); line-height: 22px; }
 .page-card-text small { color: var(--text-soft); font-size: var(--label-size); }
 
-.page-panel { position: relative; display: flex; flex-direction: column; flex: 0 1 46%; min-width: 340px; max-width: 860px; height: 100%; border-left: var(--divider-width) solid var(--divider-details); background: var(--bg-center); }
-.app:not(.is-narrow):has(.page-panel) .chat { min-width: 380px; }
-@media (max-width: 1340px) { .app:not(.is-narrow) .page-panel ~ .details { display: none; } }
+.page-panel { position: relative; display: flex; flex-direction: column; flex: 0 1 46%; min-width: 260px; max-width: 860px; height: 100%; border-left: var(--divider-width) solid var(--divider-details); background: var(--bg-center); }
+.app:not(.is-narrow):has(.page-panel) .chat { min-width: 340px; }
 .page-panel[data-full] { position: absolute; inset: 0; z-index: 8; max-width: none; width: 100%; border-left: 0; }
-.app.is-narrow .page-panel:not([data-full]) { position: absolute; inset: 0 0 0 auto; z-index: 7; width: min(100%, 720px); box-shadow: var(--shadow-menu); }
-.page-panel ~ .artifact { display: none; }
+.app.is-narrow .page-panel:not([data-full]) { position: absolute; inset: 0 0 0 auto; z-index: 4; width: min(100%, 720px); box-shadow: var(--shadow-menu); }
 .page-head { display: flex; align-items: center; gap: 6px; flex: none; height: var(--header-height); padding: 0 12px; }
 .page-versions { gap: 6px; margin-right: auto; }
 .page-head > .round:first-child { margin-left: auto; }

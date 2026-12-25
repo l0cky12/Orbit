@@ -1,6 +1,6 @@
 import type { AgentEvent } from '../api/schema';
 import { field, oneLine, visible } from '../lib/calls';
-import { describePageTool, pageCallOf, writtenPage } from '../pages/calls';
+import { describePageTool, endedPageCall, type PageCall } from '../pages/calls';
 import type { Item, ItemOf } from './items';
 
 const GAP_MS = 30 * 60_000;
@@ -9,7 +9,9 @@ const QUOTE = /^> (.+)\n\n([\s\S]+)$/;
 const RUNNING = [{ label: 'Running', active: true }];
 const OUTCOME = { ok: 'Done', error: 'Failed', denied: 'Denied', interrupted: 'Interrupted', cancelled: 'Stopped' } as const;
 
-function describe(tool: string, input: unknown): { title: string; app: string } {
+function describe(tool: string, input: unknown): { title: string; app: string; pageCall?: PageCall } {
+  const pageTool = describePageTool(tool, input);
+  if (pageTool) return pageTool;
   const path = field(input, 'path');
   const slug = field(input, 'slug');
   switch (tool) {
@@ -56,7 +58,6 @@ const runOf = (callId: string) => `${callId}:run`;
 export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const items: Item[] = [];
   const places = new Map<string, number>();
-  const tools = new Map<string, string>();
   let lastAt = 0;
 
   const add = (item: Item) => void places.set(`${item.kind} ${item.id}`, items.push(item) - 1);
@@ -80,10 +81,8 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         break;
       }
       case 'tool_call': {
-        const { title, app } = describePageTool(event.tool, event.input) ?? describe(event.tool, event.input);
-        const pageCall = pageCallOf(event.tool);
+        const { title, app, pageCall } = describe(event.tool, event.input);
         const tool = { id: event.callId, kind: 'tool', at, title, app, ...(pageCall && { pageCall }) } as const;
-        tools.set(event.callId, event.tool);
         if (event.access === 'needs_approval') {
           const detail = visible(JSON.stringify(event.input, null, 2) ?? '');
           add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: title, expanded: true, ...(pageCall && { pageCall }) });
@@ -106,10 +105,12 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
       case 'tool_result': {
         const { callId, status } = event;
         const output = event.output.trim();
-        const written = writtenPage({ tool: tools.get(callId) ?? '', state: status, output });
         const label = (output.length > SHOWN_OUTPUT ? `${output.slice(0, SHOWN_OUTPUT)}…` : output) || OUTCOME[status];
         for (const id of [callId, runOf(callId)]) {
-          edit('tool', id, ({ took }) => ({ state: 'done', took: took ?? OUTCOME[status], steps: [{ label, done: status === 'ok' }], ...(written && { pageCall: written }) }));
+          edit('tool', id, ({ took, pageCall: before }) => {
+            const pageCall = endedPageCall(before, status === 'ok', output);
+            return { state: 'done', took: took ?? OUTCOME[status], steps: [{ label, done: status === 'ok' }], ...(pageCall && { pageCall }) };
+          });
         }
         edit('approval', callId, ({ state }) => (state === 'open' ? { state: status === 'cancelled' ? 'stopped' : 'denied' } : {}));
         break;

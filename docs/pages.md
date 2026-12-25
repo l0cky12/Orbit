@@ -10,12 +10,14 @@ This document lists what a Page can hold, how the viewers show it, and how it is
 |---|---|---|
 | `write_page` | `title`, `content` | `{id, title, version}` |
 | `edit_page` | `id`, and `title`, `content`, or `replacements`. `version` is optional. | `{id, title, version}` |
-| `read_page` | `id`, `fromLine?` | A line of JSON with the `id`, `title`, `version`, and `updatedAt`, then the content |
+| `read_page` | `id`, `offset?` | A line of JSON with the `id`, `title`, `version`, and `updatedAt`, then the content |
 | `list_pages` | | One line of JSON for each Page, with the newest change first |
 
 The four tools run without a question, because they change only Pages. To be asked first, or to turn one off, set a rule for it under **Settings > Permissions**.
 
 `edit_page` saves the next version of the same Page. Each entry in `replacements` is `{find, replace}`, and `find` must be on the Page exactly once. If you give the `version` that you read, the edit is refused when the Page has changed since then.
+
+`read_page` cuts a long Page at `outputLimitBytes`, and says which `offset` gives the rest.
 
 A call that fails says why and saves nothing. An unknown `id` is an error.
 
@@ -56,10 +58,10 @@ The content of a Page is untrusted, because a web page or a file can mislead the
 
 - `agentd` makes the HTML, and every viewer, export, and link uses that one result. A tag in the content becomes text. The only links that work are `https`, `http`, and `mailto`. An image becomes a link.
 - The result has no scripts. Its content security policy allows none, and no request to another address. Charts react through CSS alone.
-- A diagram is an SVG inside `<img>`, where a browser runs no script and loads nothing. A separate thread draws it and is ended after 5 seconds, because the layout of a dense diagram can take minutes.
-- The desktop app shows the document in a sandboxed frame without scripts or an origin. The iPhone app shows it in a web view with JavaScript off. A link opens in your browser.
-- The Markdown export writes tags and unsafe links as text, so another Markdown viewer does not run them either.
-- `agentd` removes known secrets when it saves a Page, and again when it reads one.
+- A diagram is an SVG inside `<img>`, where a browser runs no script and loads nothing. One separate thread draws diagrams, and it is ended when one takes too long, because the layout of a dense diagram can take a minute.
+- The desktop app shows the document in a sandboxed frame without scripts or an origin. The iPhone app shows it in a web view with JavaScript off. A web link opens in your browser. The desktop app does not open `mailto` links.
+- The Markdown export writes tags and unsafe links as text and images as links, so another Markdown viewer does not run or load them either.
+- `agentd` removes known secrets when it saves a Page, when it reads one, and from the finished HTML. It refuses to save a Page that writes a secret with escapes, such as `sk\_live`.
 
 ## Code
 
@@ -70,4 +72,4 @@ The content of a Page is untrusted, because a web page or a file can mislead the
 | `apps/mobile/src/pages/` | Card, viewer, and menu of the iPhone app |
 | `src-tauri/src/pages.rs` | The three commands of the desktop shell |
 
-The store makes its own two tables, `page_revisions` and `page_shares`, instead of an entry in `MIGRATIONS` in `src/db.ts`. Two branches that each add an entry claim the same version number, and a database from one of them then skips the entry of the other.
+The store makes its own two tables, `page_revisions` and `page_shares`, when `agentd` starts. A later change to them needs an entry in `MIGRATIONS` in `src/db.ts`.

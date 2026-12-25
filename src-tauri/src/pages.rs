@@ -67,7 +67,6 @@ fn with_query(path: &str, version: Option<u32>, name: &str, value: &str) -> Stri
 }
 
 impl Client {
-    /// The newest version, unless `version` names an older one.
     pub async fn page(&self, id: &str, version: Option<u32>, theme: Theme) -> Result<Page, ApiError> {
         let theme = match theme {
             Theme::Light => "light",

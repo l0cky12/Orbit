@@ -1,8 +1,11 @@
 import MarkdownIt from 'markdown-it';
+import type { Secrets } from '../secrets.js';
 import { blockOf, BlockProblem, type Block } from './blocks.js';
-import { chartHtml, escapeHtml, kpiHtml } from './chart.js';
-import type { Diagrams, Drawing } from './diagrams.js';
-import type { Page } from './store.js';
+import { chartHtml, kpiHtml } from './chart.js';
+import { Diagrams, TIME_LIMIT_MS, type Drawing } from './diagrams.js';
+import { escapeHtml } from './html.js';
+import { SAFE_LINK, safeMarkdown } from './markdown.js';
+import { PageError, type Page } from './store.js';
 import { STYLE } from './style.js';
 
 export type Theme = 'light' | 'dark' | 'auto';
@@ -11,9 +14,9 @@ export type Theme = 'light' | 'dark' | 'auto';
 export const PAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 
 const MAX_BLOCKS = 40;
-const SAFE_LINK = /^(?:https?:\/\/|mailto:)/i;
 
 type Drawings = ReadonlyMap<string, Drawing>;
+type Fence = { info: string; content: string; line: number };
 
 /** `html: false` turns every tag in a Page into text, so the only tags in the result are the ones made in this folder and by markdown-it. */
 const markdown = new MarkdownIt({ html: false, linkify: true });
@@ -41,14 +44,18 @@ rules.table_open = () => '<div class="table"><table>\n';
 rules.table_close = () => '</table></div>\n';
 rules.fence = (tokens, index, _, drawings: Drawings) => {
   const { info = '', content = '' } = tokens[index] ?? {};
-  try {
-    const block = blockOf(info, content);
-    return block ? blockHtml(block, drawings) : codeHtml(content);
-  } catch (error) {
-    if (!(error instanceof BlockProblem)) throw error;
-    return codeHtml(content);
-  }
+  const block = readBlock(info, content);
+  return block === null || block instanceof BlockProblem ? codeHtml(content) : blockHtml(block, drawings);
 };
+
+function readBlock(info: string, content: string): Block | BlockProblem | null {
+  try {
+    return blockOf(info, content);
+  } catch (error) {
+    if (error instanceof BlockProblem) return error;
+    throw error;
+  }
+}
 
 const codeHtml = (code: string) => `<pre><code>${escapeHtml(code)}</code></pre>\n`;
 
@@ -69,37 +76,43 @@ function drawingHtml(source: string, drawing: Drawing | undefined): string {
   return `<figure class="drawing"><div class="scroll">${image('light')}${image('dark')}</div><details><summary>Show source</summary>${codeHtml(source)}</details></figure>\n`;
 }
 
-const fencesIn = (content: string) => markdown.parse(content, {}).filter(({ type }) => type === 'fence');
-
-const diagramsIn = (content: string) => fencesIn(content).flatMap(({ info, content: source }) => (/^\s*mermaid\b/i.test(info) ? [source] : []));
-
-/** What a Bot must change before the Page can be saved, or null. */
-export async function problemWith(content: string, diagrams: Diagrams): Promise<string | null> {
-  const fences = fencesIn(content);
-  const sources: string[] = [];
-  let blocks = 0;
-  for (const { info, content: source, map } of fences) {
-    const place = `the ${info.trim()} block on line ${(map?.[0] ?? 0) + 1}`;
-    try {
-      const block = blockOf(info, source);
-      if (block && ++blocks > MAX_BLOCKS) return `a Page holds at most ${MAX_BLOCKS} charts, KPI rows and diagrams`;
-      if (block?.kind === 'mermaid') sources.push(source);
-    } catch (error) {
-      if (error instanceof BlockProblem) return `${place} ${error.message}`;
-      throw error;
-    }
-  }
-  for (const drawing of (await diagrams.draw(sources)).values()) {
-    if ('problem' in drawing) return `a mermaid block cannot be drawn: ${drawing.problem}`;
-  }
-  return null;
+function parse(content: string) {
+  const tokens = markdown.parse(content, {});
+  const fences: Fence[] = tokens.filter(({ type }) => type === 'fence').map(({ info, content: source, map }) => ({ info: info.trim(), content: source, line: (map?.[0] ?? 0) + 1 }));
+  const blocks = fences.map((fence) => ({ fence, block: readBlock(fence.info, fence.content) }));
+  const diagrams = blocks.flatMap(({ block }) => (block !== null && !(block instanceof BlockProblem) && block.kind === 'mermaid' ? [block.source] : []));
+  return { tokens, blocks, diagrams };
 }
 
-export async function pageHtml({ title, content, version, updatedAt }: Page, diagrams: Diagrams, theme: Theme = 'auto'): Promise<string> {
-  const repeated = `# ${title}\n`;
-  const body = markdown.render(content.startsWith(repeated) ? content.slice(repeated.length) : content, await diagrams.draw(diagramsIn(content)));
-  const day = new Date(updatedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-  return `<!doctype html>
+type Parsed = ReturnType<typeof parse>;
+
+export class PageRenderer {
+  readonly #diagrams = new Diagrams();
+  readonly #secrets: Pick<Secrets, 'redact'>;
+
+  constructor(secrets: Pick<Secrets, 'redact'>) {
+    this.#secrets = secrets;
+  }
+
+  /** What a Bot must change before the Page can be saved, or null. */
+  async problemWith(content: string): Promise<string | null> {
+    const parsed = parse(content);
+    for (const { fence, block } of parsed.blocks) if (block instanceof BlockProblem) return `the ${fence.info} block on line ${fence.line} ${block.message}`;
+    if (parsed.blocks.filter(({ block }) => block !== null).length > MAX_BLOCKS) return `a Page holds at most ${MAX_BLOCKS} charts, KPI rows and diagrams`;
+    const drawings = await this.#diagrams.draw(parsed.diagrams, TIME_LIMIT_MS.save);
+    for (const { fence } of parsed.blocks) {
+      const drawing = drawings.get(fence.content);
+      if (drawing && 'problem' in drawing) return `the ${fence.info} block on line ${fence.line} cannot be drawn: ${drawing.problem}`;
+    }
+    return this.#hidesSecret(parsed, drawings) ? 'it holds a stored secret, written so that Orbit cannot remove it' : null;
+  }
+
+  async html({ title, content, version, updatedAt }: Page, theme: Theme = 'auto'): Promise<string> {
+    const repeated = `# ${title}\n`;
+    const { tokens, diagrams } = parse(content.startsWith(repeated) ? content.slice(repeated.length) : content);
+    const body = bodyOf(tokens, await this.#diagrams.draw(diagrams, TIME_LIMIT_MS.show));
+    const day = new Date(updatedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+    return this.#secrets.redact(`<!doctype html>
 <html lang="en" data-theme="${theme}">
 <head>
 <meta charset="utf-8">
@@ -115,44 +128,19 @@ export async function pageHtml({ title, content, version, updatedAt }: Page, dia
 ${body}</main>
 </body>
 </html>
-`;
+`);
+  }
+
+  markdown({ content }: Page): string {
+    if (this.#hidesSecret(parse(content), new Map())) throw new PageError('refused', 'this Page holds a stored secret, written so that Orbit cannot remove it from the Markdown. Export it as HTML.');
+    return safeMarkdown(content);
+  }
+
+  /** The store removes a secret that is written plainly. An escape in Markdown or JSON hides one from it until the Page is drawn. */
+  #hidesSecret({ tokens }: Parsed, drawings: Drawings): boolean {
+    const body = bodyOf(tokens, drawings);
+    return this.#secrets.redact(body) !== body;
+  }
 }
 
-const TAG = String.raw`<(?!https?://[^\s<>]*>)(?=[a-z/!?])`;
-const UNSAFE_LINK = /\](\(|:)(?=\s*(?!https?:\/\/|mailto:|\s))/gi;
-const withoutUnsafeLinks = (text: string) => text.replace(UNSAFE_LINK, String.raw`]\$1`);
-
-/** A viewer that runs HTML and follows every link. */
-const trusting = new MarkdownIt({ html: true });
-trusting.validateLink = () => true;
-
-const isInert = (content: string) =>
-  trusting
-    .parse(content, {})
-    .flatMap((token) => [token, ...(token.children ?? [])])
-    .every((token) => !token.type.startsWith('html_') && SAFE_LINK.test(token.attrGet('href') ?? token.attrGet('src') ?? 'https://'));
-
-/**
- * Another Markdown viewer may run the HTML that Orbit shows as text. This writes that HTML, and the links Orbit refuses, so
- * that every viewer shows them as text too. Code keeps its characters unless the result would then hold a tag or an unsafe link.
- */
-export function safeMarkdown(content: string): string {
-  const code = new Set<number>();
-  const spans = new Set<string>();
-  for (const { type, map, children } of markdown.parse(content, {})) {
-    if (map && type === 'fence') for (let line = map[0]; line < map[1]; line++) code.add(line);
-    for (const child of children ?? []) if (child.type === 'code_inline' && child.content.includes('<')) spans.add(`${child.markup}${child.content}${child.markup}`);
-  }
-  const kept = [...spans].sort((a, b) => b.length - a.length).map((span) => span.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`));
-  const tagOutsideCode = new RegExp([...kept, TAG].join('|'), 'gi');
-  const parts: { isCode: boolean; lines: string[] }[] = [];
-  for (const [index, line] of content.split('\n').entries()) {
-    const isCode = code.has(index);
-    if (parts.at(-1)?.isCode === isCode) parts.at(-1)?.lines.push(line);
-    else parts.push({ isCode, lines: [line] });
-  }
-  const safe = parts
-    .map(({ isCode, lines }) => (isCode ? lines.join('\n') : withoutUnsafeLinks(lines.join('\n').replace(tagOutsideCode, (found) => (found === '<' ? '&lt;' : found)))))
-    .join('\n');
-  return isInert(safe) ? safe : withoutUnsafeLinks(content.replace(new RegExp(TAG, 'gi'), '&lt;'));
-}
+const bodyOf = (tokens: Parsed['tokens'], drawings: Drawings) => markdown.renderer.render(tokens, markdown.options, drawings);

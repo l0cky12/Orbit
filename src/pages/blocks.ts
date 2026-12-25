@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 const Text = z.string().trim().min(1).max(120);
 const Unit = z.string().trim().max(12).default('');
-const Value = z.number().finite();
+/** A sum of these is still a number that can be drawn. */
+const Value = z.number().min(-1e15).max(1e15);
 
 const Series = z.strictObject({ name: Text, values: z.array(Value.nullable()).min(1).max(60) });
 
@@ -70,7 +71,6 @@ function parsed<Schema extends z.ZodType>(schema: Schema, source: string): z.inf
   return result.data;
 }
 
-/** Null for a fence that is ordinary code. */
 export function blockOf(info: string, source: string): Block | null {
   switch (info.trim().split(/\s+/)[0]?.toLowerCase()) {
     case 'chart':
