@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type SkillText } from './schema';
+import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type Settlement, type SkillText } from './schema';
 import { nonceFrom, proofOf } from './identity';
 import { sseReader } from './sse';
 
@@ -95,6 +95,9 @@ export class DaemonClient {
     this.#call(`/v1/sessions/${seg(id)}/stop`, z.object({ result: z.enum(['stopped', 'not_running']) }), { method: 'POST', body: { turnId } });
   decide = (id: string, callId: string, decision: 'approve' | 'deny') =>
     this.#call(`/v1/sessions/${seg(id)}/approvals/${seg(callId)}`, z.unknown(), { method: 'POST', body: { decision } });
+
+  settleQuestionCard = (id: string, callId: string, settlement: Settlement) =>
+    this.#call(`/v1/sessions/${seg(id)}/question-cards/${seg(callId)}`, z.unknown(), { method: 'POST', body: settlement });
 
   overview = () => this.#call('/v1/providers', Overview, { timeoutMs: OVERVIEW_MS });
 

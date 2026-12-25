@@ -1,5 +1,6 @@
 import type { AgentEvent } from '../api/schema';
 import { field, oneLine, visible } from '../lib/calls';
+import { cardIn, plainQuestionsIn } from '../question-card/card';
 import type { Item, ItemOf } from './items';
 
 const GAP_MS = 30 * 60_000;
@@ -55,6 +56,7 @@ const runOf = (callId: string) => `${callId}:run`;
 export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const items: Item[] = [];
   const places = new Map<string, number>();
+  const cards = plainQuestionsIn(events);
   let lastAt = 0;
 
   const add = (item: Item) => void places.set(`${item.kind} ${item.id}`, items.push(item) - 1);
@@ -70,7 +72,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
     switch (event.kind) {
       case 'turn_started':
         if (at - lastAt > GAP_MS) add({ id: `time${event.seq}`, kind: 'time', label: new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), at });
-        add(userMessage(event.seq, event.text));
+        if (!event.card || !cards.has(event.card.callId)) add(userMessage(event.seq, event.text));
         break;
       case 'assistant_message': {
         const md = event.content.flatMap(({ type, text }) => (type === 'text' && text?.trim() ? [text] : [])).join('\n\n');
@@ -84,7 +86,8 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
           const detail = visible(JSON.stringify(event.input, null, 2) ?? '');
           add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: title, expanded: true });
         } else if (event.access === 'rejected') add({ ...tool, state: 'done', took: 'Blocked', steps: [] });
-        else add({ ...tool, state: 'running', steps: [{ label: 'Waiting' }] });
+        else if (!cardIn(event)) add({ ...tool, state: 'running', steps: [{ label: 'Waiting' }] });
+        cards.get(event.callId)?.forEach(add);
         break;
       }
       case 'waiting_approval':

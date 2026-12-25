@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { QuestionCardView, type Settle } from '../question-card/QuestionCardView';
 import type { Outgoing } from '../state/chat';
 import type { Entry } from '../state/transcript';
 import { Button } from '../ui/Button';
@@ -20,9 +21,9 @@ function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: str
   );
 }
 
-type Props = { entry: Entry; isDeciding: boolean; onDecide: Decide; onOpenActivity: () => void; onOpenMenu: (entryId: string) => void };
+type Props = { entry: Entry; isDeciding: boolean; onDecide: Decide; onSettle: Settle; onOpenActivity: () => void; onOpenMenu: (entryId: string) => void };
 
-export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, onOpenActivity, onOpenMenu }: Props) {
+export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, onSettle, onOpenActivity, onOpenMenu }: Props) {
   const openMenu = () => onOpenMenu(entry.id);
   switch (entry.kind) {
     case 'user':
@@ -31,6 +32,8 @@ export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, on
       return <Markdown text={entry.text} onLongPress={openMenu} />;
     case 'call':
       return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={isDeciding} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
+    case 'question':
+      return <QuestionCardView card={entry.card} isBusy={isDeciding} onSettle={onSettle} />;
     case 'note':
       return (
         <Label variant="small" color={entry.tone === 'bad' ? 'danger' : 'textFaint'} selectable style={styles.note}>

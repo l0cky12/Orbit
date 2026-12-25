@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { Overview } from '../../api/schema';
+import type { Overview, Settlement } from '../../api/schema';
 import { ActivitySheet } from '../../chat/ActivitySheet';
 import { Composer } from '../../chat/Composer';
 import { EntryRow, OutgoingRow } from '../../chat/EntryRow';
@@ -68,6 +68,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const status = statusOf(transcript);
   const stop = useCallback(() => void chat.stop(), [chat]);
   const decide = useCallback((callId: string, decision: 'approve' | 'deny') => void chat.decide(callId, decision), [chat]);
+  const settle = useCallback((callId: string, settlement: Settlement) => void chat.settleQuestionCard(callId, settlement), [chat]);
   const discard = () => {
     const unsent = chat.discard();
     setText((typed) => [unsent, typed].filter(Boolean).join('\n'));
@@ -88,7 +89,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           ref={list}
           data={transcript.entries}
           keyExtractor={({ id }) => id}
-          renderItem={({ item }) => <EntryRow entry={item} isDeciding={deciding.includes(item.id)} onDecide={decide} onOpenActivity={openActivity} onOpenMenu={openMenu} />}
+          renderItem={({ item }) => <EntryRow entry={item} isDeciding={item.kind === 'question' ? status !== null || deciding.includes(item.card.callId) : deciding.includes(item.id)} onDecide={decide} onSettle={settle} onOpenActivity={openActivity} onOpenMenu={openMenu} />}
           contentContainerStyle={[styles.list, { paddingTop: listTop + space.s }]}
           scrollIndicatorInsets={{ top: listTop }}
           keyboardDismissMode="interactive"
