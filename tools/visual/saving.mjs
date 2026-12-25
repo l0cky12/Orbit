@@ -1753,6 +1753,21 @@ async function openDesktop(t, ...parts) {
   await t.key("Escape");
   await t.gone("dialog[open]");
 }
+/** Saves the sample world as an Orbit from before the Chief of Staff did. */
+async function useOrbit(t) {
+  await botMenu(t, "pip", "Mark as unread");
+  await t.until(`JSON.parse(localStorage.getItem("orbit"))?.value.world?.bots`);
+}
+function usedOrbit() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command === "load_documents" ? { orbit: localStorage.getItem("orbit") } : invoke(command, args));
+}
+async function openUsedDesktop(t, ...parts) {
+  await useOrbit(t);
+  await beforeLoad(t, [standInShell, usedOrbit, ...parts].map((part) => `(${part})();`).join(" "));
+  await t.open(installed);
+  await t.until(`document.querySelector('#sidebar [data-bot="pip"]')`);
+}
 const openHeldSkills = (t) => openDesktop(t, heldSkills);
 async function answerSkills(t, how, value) {
   await t.until("skillLists.length > 0");
@@ -1860,7 +1875,7 @@ function longHistory() {
 }
 
 check("a filter on the desktop reads older runs before it says that nothing matches", async (t) => {
-  await openDesktop(t, longHistory);
+  await openUsedDesktop(t, longHistory);
   await t.click('#sidebar [data-bot="pip"]');
   await t.until(`document.querySelectorAll(".log-entry").length === 6`);
   await t.until("runReads.length === 6");
@@ -1891,7 +1906,7 @@ check("a filter on the desktop reads older runs before it says that nothing matc
 
 check("the Activity log says when it cannot read activity", async (t) => {
   const away = { state: "unavailable", reason: "agentd stopped." };
-  await openDesktop(t, agentdSwitch, longHistory, pipChat);
+  await openUsedDesktop(t, agentdSwitch, longHistory, pipChat);
   await t.see(".log-none", "No activity yet");
   await t.evaluate(`setAgentd(${js(away)})`);
   await t.see(".log-none", "Orbit is not connected");
@@ -2239,8 +2254,7 @@ check("the setup wizard stays away from an Orbit that was used before", async (t
   await settledWithoutWizard(t, "wizard for a known user");
 });
 check("an Orbit from before the Chief of Staff keeps every Bot and is not interviewed", async (t) => {
-  await botMenu(t, "pip", "Mark as unread");
-  await t.until(`JSON.parse(localStorage.getItem("orbit"))?.value.world?.bots`);
+  await useOrbit(t);
   await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
   const before = await savedBots(t, "orbit");
   equal([before.length, before.includes("chief-of-staff")], [8, false], "the old Bots");
@@ -2296,7 +2310,8 @@ check("a notice leads to Provider settings until a provider is set up", async (t
   await withoutProvider(t);
   await closeWizard(t);
   await t.see(NOTICE, "No provider set up");
-  equal(await t.evaluate(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.model ?? null`), null, "a model that nobody chose");
+  await t.until(`localStorage.getItem("shell:orbit")`);
+  equal(await t.evaluate(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.model ?? null`), null, "a model that nobody chose");
   await t.act("open-providers");
   await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
   await t.evaluate(`localStorage.removeItem("test:signed-out")`);
