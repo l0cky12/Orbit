@@ -309,6 +309,31 @@ test("skipping the interview in one tab keeps the answer that another tab is sav
   assert.deepEqual(await factsIn(disk), [["user_profile", "Name", ANSWERS[0]]]);
 });
 
+test("an interview that ended in one tab asks nothing more in another", async () => {
+  const goOn = {
+    "the answer lands": (_asking, slow) => slow.land(),
+    "the user skips the question": (asking) => asking.skipQuestion(),
+    "the user starts over": (asking) => asking.clear(),
+    "the user answers": (asking) => asking.answer("What is on today?"),
+  };
+  for (const [name, step] of Object.entries(goOn)) {
+    const disk = computer();
+    const slow = slowMemory(disk);
+    const saving = await launch(disk, { isNew: true, addMemory: slow.addMemory });
+    const other = await launch(disk);
+    void saving.answer(ANSWERS[0]);
+    const [ending, asking] = name === "the answer lands" ? [other, saving] : [saving, other];
+    ending.skipAll();
+    await step(asking, slow);
+    assert.equal(asking.get().question, null, name);
+    assert.match(lastLine(asking), /What can I help you with/, name);
+    await slow.land();
+    const facts = (await factsIn(disk)).map(([, , text]) => text);
+    assert.ok(facts.every((text) => text === ANSWERS[0]), name);
+    assert.equal((await launch(disk)).get().question, null, name);
+  }
+});
+
 test("an interview that was skipped while an answer was saved does not return when Orbit closes before the answer lands", async () => {
   const disk = computer();
   const interview = await launch(disk, { isNew: true, addMemory: () => new Promise(() => {}) });

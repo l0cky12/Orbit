@@ -82,9 +82,11 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
     return next.settled;
   }
 
+  /** An interview that ended in any tab asks nothing more in this one. */
   function goTo(position: number, lines: readonly Item[]) {
     const settled = advanceTo(position);
-    const next = QUESTIONS[settled];
+    if (ended) close();
+    const next = ended ? undefined : QUESTIONS[settled];
     const text = next?.ask ?? lastWords();
     store.set({ question: next ? settled : null, items: [...store.get().items, ...lines, line("bot", text)], saving: false });
     onSaid(text);
@@ -128,7 +130,7 @@ export function createInterview({ storage, written, memory, onSaid, onSaving, on
       return;
     }
     remembers = true;
-    if (!ended) return goTo(question + 1, []);
+    if (isAsking()) return goTo(question + 1, []);
     advanceTo(question + 1);
     store.set({ saving: false });
     close();
