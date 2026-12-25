@@ -12,29 +12,54 @@ fn login(url: &str) -> Value {
     json!({ "state": "pending", "method": "browser", "url": url, "code": null, "acceptsCode": true, "error": null, "startedAt": "2026-12-23T10:00:00.000Z" })
 }
 
-fn claude(login: &Value) -> Value {
+fn install(output: &str) -> Value {
+    json!({ "state": "failed", "output": output, "error": "the installation stopped with exit code 1", "startedAt": "2026-12-23T10:00:00.000Z" })
+}
+
+fn claude(login: &Value, run: &Value) -> Value {
     json!({
-        "provider": "claude-cli", "name": "Claude Code", "path": "/usr/bin/claude", "version": "2.1.0", "signedIn": null,
+        "provider": "claude-cli", "name": "Claude Code", "path": "/usr/bin/claude", "version": "2.1.0", "signedIn": null, "worksSignedOut": false,
         "models": [{ "id": "opus", "name": "Opus", "efforts": ["low", "extra_high"], "defaultEffort": null }], "login": login,
+        "problem": null, "methods": ["browser"], "install": { "command": "npm install --global --prefix ~/.local @anthropic-ai/claude-code", "run": run },
     })
+}
+
+/// The app can update while the agentd it started before is still running.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_overview_of_an_older_agentd_can_still_be_read() {
+    let mut old = claude(&Value::Null, &Value::Null);
+    for field in ["worksSignedOut", "problem", "methods", "install"] {
+        old.as_object_mut().unwrap().remove(field);
+    }
+    let sent = json!({ "configured": { "provider": "fake" }, "cli": [old] });
+    let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
+    let overview = serde_json::to_value(daemon.client.providers().await.unwrap()).unwrap();
+    let cli = &overview["cli"][0];
+    assert_eq!(cli["models"][0]["name"], "Opus");
+    assert_eq!([&cli["worksSignedOut"], &cli["methods"], &cli["install"]], [&json!(false), &json!([]), &Value::Null]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_overview_keeps_what_is_unknown() {
-    let sent = json!({ "configured": { "provider": "fake" }, "cli": [claude(&Value::Null)] });
+    let mut grok = claude(&Value::Null, &install("npm error"));
+    grok["provider"] = json!("grok-cli");
+    let mut opencode = claude(&Value::Null, &Value::Null);
+    opencode["provider"] = json!("opencode-cli");
+    opencode["worksSignedOut"] = json!(true);
+    opencode["problem"] = json!("OpenCode cannot be used: this is version 1.18.4");
+    let cli = json!([claude(&Value::Null, &Value::Null), grok, opencode]);
+    let sent = json!({ "configured": { "provider": "fake" }, "cli": cli });
     let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
     let overview = serde_json::to_value(daemon.client.providers().await.unwrap()).unwrap();
-    assert_eq!(
-        overview,
-        json!({ "configured": { "provider": "fake", "model": null, "effort": null }, "api": [], "cli": [claude(&Value::Null)] })
-    );
+    assert_eq!(overview, json!({ "configured": { "provider": "fake", "model": null, "effort": null }, "api": [], "cli": cli }));
     assert_eq!(daemon.asked(), [("GET /v1/providers".to_owned(), Value::Null)]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_key_that_the_environment_wins_over_is_reported_without_its_value() {
     let status = json!({ "name": "XAI_API_KEY", "configured": true, "source": "environment", "shadowedBy": "XAI_API_KEY" });
-    let shown = json!({ "provider": "xai", "key": status, "problem": null });
+    let models = json!([{ "id": "grok-4.7", "name": "grok-4.7", "efforts": ["low", "high"], "defaultEffort": "high" }]);
+    let shown = json!({ "provider": "xai", "key": status, "problem": null, "models": models, "modelsProblem": null });
     let mut sent = shown.clone();
     sent["key"]["value"] = json!("fake-key-in-a-reply");
     let daemon = Daemon::answering(move |_| (200, sent.clone())).await;
@@ -71,6 +96,43 @@ async fn each_step_of_a_sign_in_reaches_its_endpoint() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn each_step_of_an_installation_reaches_its_endpoint() {
+    let daemon = Daemon::answering(|line| match line {
+        "GET /v1/providers/opencode-cli/install" => (200, Value::Null),
+        "POST /v1/providers/grok-cli/install" => (202, install("fetching")),
+        _ => (409, json!({ "error": "no installation of this provider is running" })),
+    })
+    .await;
+    let client = &daemon.client;
+    assert!(client.install(Cli::OpencodeCli).await.unwrap().is_none());
+    let started = client.start_install(Cli::GrokCli).await.unwrap();
+    assert_eq!(serde_json::to_value(started).unwrap(), install("fetching"));
+    let refusal = client.cancel_install(Cli::GrokCli).await;
+    assert!(matches!(refusal, Err(ApiError::Busy(reason)) if reason == "no installation of this provider is running"));
+    assert_eq!(
+        daemon.asked(),
+        [
+            ("GET /v1/providers/opencode-cli/install".to_owned(), Value::Null),
+            ("POST /v1/providers/grok-cli/install".to_owned(), json!({})),
+            ("POST /v1/providers/grok-cli/install/cancel".to_owned(), json!({})),
+        ]
+    );
+}
+
+#[test]
+fn a_choice_can_name_every_provider_that_agentd_runs() {
+    let clis = ["claude-cli", "codex-cli", "grok-cli", "opencode-cli"];
+    let apis = ["anthropic", "openai", "xai", "openrouter", "ollama", "openai-compatible", "gemini"];
+    for provider in clis.iter().chain(&apis) {
+        let choice = json!({ "provider": provider, "model": "z-ai/glm-5:free" });
+        assert_eq!(json!(serde_json::from_value::<Selection>(choice.clone()).unwrap()), choice);
+    }
+    for cli in clis {
+        assert_eq!(json!(serde_json::from_value::<Cli>(json!(cli)).unwrap()), cli);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_message_carries_its_bot_and_the_model_and_the_effort_of_its_turn() {
     let daemon = Daemon::answering(|_| (200, json!({ "id": "session-1" }))).await;
     let selection: Selection =
@@ -94,7 +156,7 @@ async fn a_message_carries_its_bot_and_the_model_and_the_effort_of_its_turn() {
 #[test]
 fn a_choice_that_agentd_would_misread_is_refused_at_the_bridge() {
     let refused = [
-        json!({ "provider": "anthropic", "model": "claude-opus-5-6" }),
+        json!({ "provider": "fake", "model": "any" }),
         json!({ "provider": "../sessions", "model": "opus" }),
         json!({ "provider": "claude-cli", "model": "opus", "effort": "xhigh" }),
         json!({ "provider": "claude-cli", "effort": "high" }),
@@ -112,18 +174,27 @@ async fn the_token_goes_to_agentd_and_never_to_the_web_view() {
     let daemon = Daemon::answering(|line| {
         let mut login = login("https://claude.com/oauth");
         login["token"] = json!(TOKEN);
-        let mut claude = claude(&login);
+        let mut install = install("npm error");
+        install["token"] = json!(TOKEN);
+        let mut claude = claude(&login, &install);
         claude["token"] = json!(TOKEN);
+        claude["install"]["token"] = json!(TOKEN);
+        let api = json!({ "provider": "xai", "key": null, "problem": null, "models": [], "modelsProblem": null, "token": TOKEN });
         match line {
-            "GET /v1/providers" => (200, json!({ "configured": { "provider": "fake", "apiKey": TOKEN }, "cli": [claude], "token": TOKEN })),
+            "GET /v1/providers" => {
+                (200, json!({ "configured": { "provider": "fake", "apiKey": TOKEN }, "api": [api], "cli": [claude], "token": TOKEN }))
+            }
+            "GET /v1/providers/claude-cli/install" => (200, install),
             _ => (200, json!({ "login": login, "token": TOKEN })),
         }
     })
     .await;
     let overview = serde_json::to_string(&daemon.client.providers().await.unwrap()).unwrap();
     let login = serde_json::to_string(&daemon.client.login(Cli::ClaudeCli).await.unwrap()).unwrap();
-    assert!(!overview.contains(TOKEN), "{overview}");
-    assert!(!login.contains(TOKEN), "{login}");
+    let install = serde_json::to_string(&daemon.client.install(Cli::ClaudeCli).await.unwrap()).unwrap();
+    for shown in [overview, login, install] {
+        assert!(!shown.contains(TOKEN), "{shown}");
+    }
     assert!(daemon.requests.lock().unwrap().iter().all(|request| request.authorization == format!("Bearer {TOKEN}")));
 }
 

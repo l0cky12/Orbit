@@ -24,7 +24,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 |---|---|---|
 | `workspace` | `workspace` | The directory for file tools and commands. A relative path starts at the home. It must not contain the home. |
 | `port` | `7717` | The local port. `0` picks a free one. |
-| `provider` | Claude | See the two forms below. |
+| `provider` | Claude | The model service that answers. See the table below. |
 | `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
@@ -32,10 +32,17 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 
-The provider has two forms:
+The `kind` of the provider decides which other keys it takes:
 
-- `{"kind": "anthropic"}`, with the optional keys `model` (default `claude-opus-5-6`), `effort` (default `medium`), and `baseURL`.
-- `{"kind": "fake"}`, which follows `call <tool> <json>` and `recall <word>` lines in the message.
+| Kind | Service | Keys |
+|---|---|---|
+| `anthropic` | Anthropic API | `model` (default `claude-opus-5-6`), `effort` (default `medium`), `baseURL` |
+| `openai`, `xai`, `openrouter` | The API of that service | `model` (required), `effort`, `baseURL`, `apiKeyName` |
+| `gemini` | Gemini API | `model` (required), `baseURL`, `apiKeyName` |
+| `ollama` | Ollama, on this computer by default | `model` (required), `effort`, `baseURL`, `apiKeyName` |
+| `openai-compatible` | Another server with an OpenAI-compatible API | `model` (required), `baseURL` (required), `effort`, `apiKeyName` |
+| `claude-cli`, `codex-cli`, `grok-cli`, `opencode-cli` | The installed Claude Code, Codex, Grok, or OpenCode program, with its own sign-in | `model`, `effort` |
+| `fake` | None. It follows `call <tool> <json>` and `recall <word>` lines in the message. | |
 
 An MCP server has these keys:
 
@@ -202,6 +209,8 @@ A session that has already started gets a new catalog only after its next summar
 | `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Orbit version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
 | `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the daemon log, with the same fields and the same hidden secrets as `agentd diagnostics`. Reads `--file`, else `agentd.log` in the daemon home, else the log of the Orbit app. With `--follow`, prints new entries until you press Ctrl+C. |
 | `agentctl completion <bash\|zsh\|fish>` | Prints a completion script for the commands and flags. For example, add `source <(agentctl completion bash)` to `~/.bashrc`, or run `agentctl completion fish > ~/.config/fish/completions/agentctl.fish`. |
+| `agentctl backup [file] [--json]` | Saves `agentd.sqlite` and the `skills` folder in one file that only you can read. The copy of the database is consistent while the daemon runs. The file starts with one line of JSON: the format version, the time, the `agentd` version, a SHA-256 checksum, and the skill files. The database follows that line. The file leaves out `token`, `secrets.json`, `keychain/`, and `config.json`. The default file is `agentd-backup-<date>-<time>.backup` in the current folder, with the time in UTC. Never writes over a file. |
+| `agentctl restore <file> [--dry-run] [--json]` | Checks the backup: the format, the version, the checksum, the integrity of the database, its tables, and that every skill file stays in the `skills` folder. With `--dry-run`, prints how many memories, routines, and skills it would restore, and changes nothing. Without it, refuses while the daemon runs, moves the old database and skills to `before-restore/<time>/` in the daemon home, and puts the backup in their place. Exits with 1 when the check fails. |
 | `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. The default log is `agentd.log` in the daemon home. |
 
 A schedule is a cron expression with five fields, or six fields when the first one is seconds.
@@ -235,6 +244,16 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/routines/:id` | | `{removed}` |
 | `POST /v1/routines/:id/run` | | 202 and the run |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
+| `GET /v1/providers` | | `{configured, cli, api}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. |
+| `PUT /v1/providers/:provider/key` | `{value}` | The entry of the provider in `api`. The reply never contains the key. |
+| `DELETE /v1/providers/:provider/key` | | The entry of the provider in `api` |
+| `GET /v1/providers/:provider/login` | | `{login}` |
+| `POST /v1/providers/:provider/login` | `{method?}` | 202 and `{login}` |
+| `POST /v1/providers/:provider/login/code` | `{code}` | 202 and `{login}` |
+| `POST /v1/providers/:provider/login/cancel` | | `{login}` |
+| `GET /v1/providers/:provider/install` | | The installation, or `null` if none has started |
+| `POST /v1/providers/:provider/install` | | 202 and the installation |
+| `POST /v1/providers/:provider/install/cancel` | | The installation |
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
@@ -259,6 +278,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/connectors/:name/login/cancel` | | `{connector}` |
 | `GET /oauth/callback` | | A page that says whether the sign-in worked |
 
+An installation has a `state` of `pending`, `completed`, `failed`, `cancelled`, or `timed_out`, an `error`, and the last 8 KB of `output`. `POST /v1/providers/:provider/install` runs the command that `GET /v1/providers` shows in `install.command`. That command is `npm install --global --prefix ~/.local` with one package, and it never uses `sudo`.
+
 A session has a `status` of `idle`, `running`, or `waiting_approval`. A `decision` is `approve` or `deny`.
 
 These errors have a specific meaning:
@@ -268,7 +289,7 @@ These errors have a specific meaning:
 | 400 | The body, the schedule, the skill, or the path is not valid, or the memory is full or looks like a secret. |
 | 401 | The token is wrong, the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port, or the nonce of an identity check is not valid. |
 | 404 | There is no such endpoint, session, waiting call, job, routine, memory, skill, connector, or preset. |
-| 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, or a new skill has the slug of another one. |
+| 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, an installation of the CLI is already running, no installation is running to cancel, or a new skill has the slug of another one. |
 | 413 | The body is too large. |
 | 502 | The sign-in of a connector could not start, or the model gave no answer about the screenshot. |
 
@@ -288,7 +309,7 @@ Send the same `turnId` again when you retry a message. The daemon starts the tur
 ### Point & Chat
 
 `image` is `{"mediaType": "image/jpeg", "data": "<base64>"}`. The daemon passes the image to the model provider and does not store it, the question, or the answer.
-The provider must accept images. `selection` is `{"provider", "model?", "effort?"}`, and the daemon uses its configured provider without it.
+The provider must accept images. `grok-cli` does not, because the Grok program takes an image only as an argument, which other programs on the computer can read. `selection` is `{"provider", "model?", "effort?"}`, and the daemon uses its configured provider without it.
 
 `annotations` has up to 12 drawings. The daemon checks each one, leaves out those that are not valid, and counts them in `dropped`.
 Positions are fractions of the image, from 0 to 1, so they fit at every display scale.

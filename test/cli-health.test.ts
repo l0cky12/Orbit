@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { DaemonStatus, DoctorReport } from '../src/cli-health.js';
 import { makeHome, runCli, Session, spawnDaemon } from './helpers.js';
+import { installStubs } from './stubs.js';
 
 const SECRET = 'doctor-test-secret-value-1234';
 
@@ -61,6 +62,16 @@ describe('agentctl doctor', () => {
     const { code, stdout } = await runCli(home, 'doctor');
     expect(code).toBe(1);
     expect(stdout).toContain('FAIL  provider  openai with some-model has no API key DOCTOR_TEST_MISSING_KEY\n');
+  });
+
+  it.for([
+    ['claude-cli', 'FAIL  provider  claude-cli with some-model needs Claude Code, which is not signed in\n'],
+    ['opencode-cli', 'PASS  provider  opencode-cli with some-model\n'],
+  ])('%s that is signed out fails only when its models need an account', async ([kind, line], { expect }) => {
+    const home = makeHome({ provider: { kind, model: 'some-model' } });
+    const { path } = installStubs(home, { claude: { signedIn: false }, opencode: { signedIn: false } });
+    await spawnDaemon(home, { env: { PATH: path } });
+    expect((await runCli(home, 'doctor')).stdout).toContain(line);
   });
 
   it('fails on a config.json that agentd refuses, and points at the log', async ({ expect }) => {
