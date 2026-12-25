@@ -1,0 +1,245 @@
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { z } from 'zod';
+import type { Config } from '../config.js';
+import type { Keychain } from '../keychain.js';
+import { errorMessage, type Logger } from '../logger.js';
+import { ConnectorProblem } from '../mcp/connectors.js';
+import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from '../mcp/fetch.js';
+import { checkBeforeSend, type McpServers } from '../mcp.js';
+import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
+import { GoogleAccounts, type GoogleAccount } from './accounts.js';
+import { AccountId, describeEnd, EndedReason, GoogleOAuth, GrantEnded, randomText, type GoogleUrls, type OAuthClient } from './oauth.js';
+import { labelOf, scopesOf, serverNameOf, SERVICES, ServiceId } from './services.js';
+import { TOOLS, type Google } from './tools.js';
+
+const LOGIN_TIMEOUT_MS = 15 * 60_000;
+const RENEW_CHECK_MS = 60_000;
+const IDLE_CHECK_MS = 6 * 60 * 60_000;
+const CALL_TIMEOUT_MS = 60_000;
+const CONNECT_TIMEOUT_MS = 15_000;
+const MAX_REFUSAL_LENGTH = 300;
+export const CALLBACK_PATH = '/callback';
+
+export const StartGoogleLogin = z.strictObject({ service: ServiceId, account: AccountId.optional() });
+
+const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
+
+type Step = { state: string; verifier: string; url: string; isLast: boolean };
+type Login = { service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null };
+
+const NOT_SET_UP = 'Google is not set up on this computer; see docs/connectors.md';
+const LOGIN_EXPIRED = 'The sign-in took too long. Start it again.';
+
+function refusalText(code: string): string {
+  if (code === 'access_denied') return 'The sign-in was cancelled, or Google does not let this account use Orbit.';
+  const ended = EndedReason.safeParse(code);
+  return ended.success ? describeEnd(ended.data) : 'Google refused the sign-in.';
+}
+
+export class GoogleApps {
+  readonly #config: Config;
+  readonly #mcp: McpServers;
+  readonly #secrets: Secrets;
+  readonly #log: Logger;
+  readonly #urls: GoogleUrls;
+  readonly #google: { oauth: GoogleOAuth; accounts: GoogleAccounts } | null;
+  readonly #closing = new AbortController();
+  readonly #offered = new Map<ServiceId, string>();
+  #timers: NodeJS.Timeout[] = [];
+  #login: Login | null = null;
+  #origin = '';
+
+  constructor(deps: { config: Config; mcp: McpServers; secrets: Secrets; log: Logger; client: OAuthClient | null; urls: GoogleUrls; openVault: () => Promise<Keychain> }) {
+    const { config, mcp, secrets, log, client, urls, openVault } = deps;
+    this.#config = config;
+    this.#mcp = mcp;
+    this.#secrets = secrets;
+    this.#log = log;
+    this.#urls = urls;
+    if (client === null) {
+      this.#google = null;
+      return;
+    }
+    const oauth = new GoogleOAuth(client, urls, this.#closing.signal);
+    this.#google = { oauth, accounts: new GoogleAccounts({ home: config.home, oauth, openVault, secrets, log }) };
+  }
+
+  start(origin: string): void {
+    this.#origin = origin;
+    if (this.#google === null) return;
+    const { accounts } = this.#google;
+    this.#offerTools();
+    const days = this.#config.googleKeepAliveDays;
+    const every = (ms: number, work: () => Promise<void>) => this.#timers.push(setInterval(() => void work(), ms));
+    every(RENEW_CHECK_MS, () => accounts.renewExpiring());
+    if (days === 0) return;
+    void accounts.renewIdle(days);
+    every(IDLE_CHECK_MS, () => accounts.renewIdle(days));
+  }
+
+  overview() {
+    const accounts = this.#google?.accounts;
+    return {
+      configured: this.#google !== null,
+      services: ServiceId.options.map((id) => ({
+        id,
+        label: SERVICES[id].label,
+        description: SERVICES[id].description,
+        accounts: (accounts?.using(id) ?? []).map(({ id: account, email, ended }) => ({ id: account, email, problem: ended === null ? null : describeEnd(ended) })),
+      })),
+      login: this.#loginView(),
+    };
+  }
+
+  startLogin({ service, account }: z.infer<typeof StartGoogleLogin>) {
+    const { accounts } = this.#ready();
+    const known = account === undefined ? undefined : accounts.get(account);
+    if (account !== undefined && !known) throw new ConnectorProblem('missing', 'there is no such Google account');
+    this.#login = { service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null };
+    this.#login.step = this.#step({
+      scopes: scopesOf([...(known?.services ?? []), service]),
+      consent: known ? known.ended !== null : accounts.isEmpty,
+      loginHint: known?.email ?? null,
+      isLast: false,
+    });
+    return this.overview();
+  }
+
+  cancelLogin() {
+    if (this.#login === null) throw new ConnectorProblem('conflict', 'no Google sign-in is waiting');
+    this.#login = null;
+    return this.overview();
+  }
+
+  /** Answers the address to go on at when Google has to ask the user once more, and null when the sign-in is done. */
+  async finishLogin(answer: URLSearchParams): Promise<string | null> {
+    const { oauth, accounts } = this.#ready();
+    const login = this.#login;
+    if (!login?.step || answer.get('state') !== login.step.state) throw new ConnectorProblem('conflict', 'this address does not belong to a sign-in that is waiting');
+    const { verifier, isLast } = login.step;
+    login.step = null;
+    try {
+      if (Date.now() > login.expiresAt) throw new Error(LOGIN_EXPIRED);
+      const code = answer.get('code');
+      if (!code) throw new Error(refusalText(answer.get('error') ?? ''));
+      if (code.length >= MIN_SECRET_LENGTH) this.#secrets.hideRotating('google sign-in', [code]);
+      const signIn = await oauth.exchange(code, verifier, this.#redirectUrl);
+      if (login.account !== null && login.account !== signIn.id) throw new Error(`You signed in as ${signIn.email}, which is a different account. Nothing changed.`);
+      if (this.#login !== login) throw new Error('This sign-in was replaced or cancelled.');
+      const missing = await accounts.accept(signIn, login.service);
+      if (missing === null) {
+        if (this.#login === login) this.#login = null;
+        this.#offerTools();
+        return null;
+      }
+      if (isLast) throw new Error('Google gave fewer permissions than Orbit asked for. Remove the account from its Google services in Orbit, then add it again.');
+      login.account = signIn.id;
+      login.step = this.#step({ ...missing, loginHint: signIn.email, isLast: true });
+      return login.step.url;
+    } catch (error) {
+      login.error = this.#secrets.redact(errorMessage(error));
+      throw new ConnectorProblem('invalid', login.error);
+    }
+  }
+
+  async remove(service: ServiceId, account: string): Promise<boolean> {
+    const removed = await this.#ready().accounts.drop(account, service);
+    this.#offerTools();
+    return removed;
+  }
+
+  async close(): Promise<void> {
+    for (const timer of this.#timers) clearInterval(timer);
+    this.#timers = [];
+    this.#login = null;
+    this.#closing.abort(new Error('the daemon is stopping'));
+    await this.#google?.accounts.close();
+  }
+
+  get #redirectUrl(): string {
+    return `${this.#origin}${CALLBACK_PATH}`;
+  }
+
+  #ready() {
+    if (this.#google === null) throw new ConnectorProblem('conflict', NOT_SET_UP);
+    return this.#google;
+  }
+
+  #step({ isLast, ...request }: { scopes: string[]; consent: boolean; loginHint: string | null; isLast: boolean }): Step {
+    const state = randomText();
+    const verifier = randomText();
+    return { state, verifier, isLast, url: this.#ready().oauth.authorizeUrl({ ...request, state, verifier, redirectUrl: this.#redirectUrl }) };
+  }
+
+  #loginView() {
+    const login = this.#login;
+    if (login === null) return null;
+    const { service, account } = login;
+    const error = login.error ?? (Date.now() > login.expiresAt ? LOGIN_EXPIRED : null);
+    return { service, account, state: error === null ? 'pending' : 'failed', url: error === null ? (login.step?.url ?? null) : null, error };
+  }
+
+  #offerTools(): void {
+    for (const service of ServiceId.options) {
+      const name = serverNameOf(service);
+      const accounts = this.#ready().accounts.using(service);
+      const emails = accounts.map(({ email }) => email).join(' ');
+      if (emails === (this.#offered.get(service) ?? '')) continue;
+      this.#offered.set(service, emails);
+      if (Object.hasOwn(this.#config.mcpServers, name)) {
+        this.#log.error('mcpServers uses a name that Orbit needs for Google, so the tools of this service are left out', { server: name });
+        continue;
+      }
+      if (accounts.length === 0) this.#mcp.remove(name);
+      else this.#mcp.replace(name, { timeoutMs: CALL_TIMEOUT_MS, connectTimeoutMs: CONNECT_TIMEOUT_MS, isSafe: () => false, open: () => this.#serve(service, accounts) });
+    }
+  }
+
+  /** Each call names its account, so an approval always shows whose data the call reaches. */
+  #serve(service: ServiceId, offered: GoogleAccount[]): Transport {
+    const mcp = new McpServer({ name: serverNameOf(service), version: '0.1.0' });
+    const account = z.enum(offered.map(({ email }) => email)).describe('The Google account to use');
+    for (const { name, description, readOnly, input, run } of TOOLS[service]) {
+      mcp.registerTool(name, { description, inputSchema: input.extend({ account }), annotations: { readOnlyHint: readOnly } }, async ({ account: email, ...values }, { signal }) => {
+        const used = this.#ready().accounts.using(service).find((each) => each.email === email);
+        if (!used) throw new Error(`${String(email)} is no longer connected to ${labelOf(service)}`);
+        return { content: [{ type: 'text', text: JSON.stringify(await run(values, this.#requests(used, signal))) }] };
+      });
+    }
+    const [ours, theirs] = InMemoryTransport.createLinkedPair();
+    void mcp.connect(theirs);
+    return ours;
+  }
+
+  #requests({ id, email }: GoogleAccount, signal: AbortSignal): Google {
+    const { accounts } = this.#ready();
+    const tokenFor = (rejected?: string) =>
+      accounts.accessToken(id, rejected).catch((error: unknown) => {
+        if (error instanceof GrantEnded) throw new Error(`${error.message} Ask the user to select Reconnect next to ${email} in Settings > Connectors.`);
+        throw error;
+      });
+    const send = (url: string | URL, init?: RequestInit) => {
+      checkBeforeSend();
+      return fetch(url, init);
+    };
+    return async ({ api, path, method = 'GET', query = {}, body }) => {
+      const url = new URL(`${this.#urls[api]}${path}`);
+      for (const [name, value] of Object.entries(query)) for (const each of [value ?? []].flat()) url.searchParams.append(name, String(each));
+      const init = { method, signal, ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
+      const ask = async (token: string) => guarded(await sendWithoutRedirect(send, url, withTimeLimit(withHeader(init, 'Authorization', `Bearer ${token}`), CALL_TIMEOUT_MS)));
+      const token = await tokenFor();
+      let response = await ask(token);
+      if (response.status === 401) {
+        await response.body?.cancel();
+        response = await ask(await tokenFor(token));
+      }
+      if (response.status === 204) return null;
+      const answer: unknown = await response.json().catch(() => null);
+      if (response.ok) return answer;
+      const reason = ApiRefusal.safeParse(answer).data?.error.message ?? 'it gave no reason';
+      throw new Error(`Google answered ${response.status}: ${reason.slice(0, MAX_REFUSAL_LENGTH)}`);
+    };
+  }
+}

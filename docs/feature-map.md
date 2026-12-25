@@ -101,6 +101,10 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Turn a connector off and on | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and takes its tools away when the user turns it off, and brings them back"` |
 | Let a tool that only reads run without asking | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "refuses to mark a tool safe when its server does not list it as read-only"`, `npx vitest run test/connectors.test.ts -t "does not run a safe tool that stopped being listed as read-only while the server was reconnecting"` |
 | Disconnect | `DELETE /v1/connectors/:name` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "stops the server and deletes its secrets when the user disconnects it"` |
+| Connect several Google accounts to each service | `GET /v1/google`, `POST /v1/google/login`, `GET /callback` | `npx vitest run test/google.test.ts -t "lists the accounts of each service on their own, and removes them one by one"` |
+| One Google sign-in for all services of an account | `POST /v1/google/login` | `npx vitest run test/google.test.ts -t "one refresh token for each account"` |
+| Google tokens renew themselves, or ask for Reconnect | `agentd` | `npx vitest run test/google.test.ts -t "renewing tokens"`, `npx vitest run test/google.test.ts -t "a sign-in that ends"` |
+| Gmail, Calendar, Sheets, Docs, and Sites tools | `mcp__orbit-<service>__<tool>` | `npx vitest run test/google-tools.test.ts` |
 | Keys and tokens stay private | `secrets.json` | `npx vitest run test/connectors.test.ts -t "keeps every key and token out of responses, events and logs, and in a file that only the owner can read"` |
 
 ### Workspace files
