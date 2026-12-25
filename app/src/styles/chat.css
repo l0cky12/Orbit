@@ -147,6 +147,15 @@
 .code figcaption { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--code-border); color: var(--text-faint); font-size: var(--small-size); }
 .code-copy { display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 7px; border-radius: 7px; }
 .code-copy:hover { background: var(--option-hover); color: var(--text); }
+.code-actions { display: flex; gap: 2px; }
+.artifact { position: relative; display: flex; flex-direction: column; flex: none; width: clamp(360px, 40%, 640px); height: 100%; border-left: var(--divider-width) solid var(--divider-details); background: var(--bg-center); }
+.artifact-head { display: flex; align-items: center; gap: 6px; flex: none; height: var(--header-height); padding: 0 12px; }
+.artifact-views { display: flex; gap: 4px; margin-right: auto; }
+.artifact-views .pill[aria-pressed="true"] { background: var(--solid); border-color: var(--solid); color: var(--solid-text); }
+.artifact-frame { flex: 1; width: 100%; border: 0; background: #fff; }
+.artifact-source { flex: 1; margin: 0; padding: 12px 16px; overflow: auto; border-top: 1px solid var(--code-border); background: var(--code); font: 12.5px/19px var(--font-mono); white-space: pre; tab-size: 4; }
+.artifact-empty { margin: auto; color: var(--text-soft); }
+.app.is-narrow .artifact { position: absolute; inset: 0 0 0 auto; z-index: 7; width: min(100%, 720px); box-shadow: var(--shadow-menu); }
 .code pre { margin: 0; padding: 10px 12px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--menu-separator) transparent; }
 .code code { font: 12.5px/19px var(--font-mono); letter-spacing: 0; white-space: pre; overflow-wrap: normal; tab-size: 4; }
 .tok-comment { color: var(--text-faint); }
