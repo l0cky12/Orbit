@@ -57,11 +57,12 @@ function ModelRow({ model, title, hardware, chosen, isInstalled }: ModelRowProps
 }
 
 const cards = ({ gpus }: Hardware) => {
-  const [first] = gpus;
-  if (!first) return "No separate GPU was found";
-  const memory = first.memory ? `, ${gigabytes(first.memory)} GB${gpus.length > 1 ? " each" : ""}` : "";
-  const isOneKind = gpus.every(({ name }) => name === first.name);
-  return isOneKind ? `${gpus.length > 1 ? `${gpus.length}x ` : ""}${first.name}${memory}` : gpus.map(({ name }) => name).join(", ");
+  const counts = new Map<string, number>();
+  for (const { name, memory } of gpus) {
+    const kind = memory ? `${name}, ${gigabytes(memory)} GB` : name;
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  return [...counts].map(([kind, count]) => (count > 1 ? `${count}x ${kind}` : kind)).join(". ") || "No separate GPU was found";
 };
 const RUNS_ON: Readonly<Record<Hardware["acceleration"], string>> = {
   cuda: "CUDA", rocm: "ROCm", vulkan: "Vulkan", metal: "Apple GPU", cpu: "CPU only",

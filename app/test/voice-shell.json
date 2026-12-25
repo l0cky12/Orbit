@@ -58,9 +58,9 @@
     "cores": 2,
     "memory": 128000,
     "gpus": [
-      { "name": "NVIDIA GeForce RTX 5090", "memory": 32607 },
-      { "name": "NVIDIA GeForce RTX 5090", "memory": 32607 },
-      { "name": "NVIDIA GeForce RTX 5090", "memory": 32607 }
+      { "name": "NVIDIA GeForce RTX 5090", "vendor": "nvidia", "memory": 32607 },
+      { "name": "NVIDIA GeForce RTX 5090", "vendor": "nvidia", "memory": 32607 },
+      { "name": "NVIDIA GeForce RTX 5090", "vendor": "nvidia", "memory": 32607 }
     ],
     "acceleration": "cuda"
   }

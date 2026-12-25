@@ -13,7 +13,7 @@ use std::{
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 use super::{
     Answer, child, complaint, plain,
@@ -146,8 +146,15 @@ fn text_of(answer: &str) -> Option<String> {
     Some(serde_json::from_str::<Value>(answer).ok()?.get("text")?.as_str()?.to_owned())
 }
 
-/// The program can be a script that starts the real one, so a cancel ends its whole process group.
-struct Group(Option<Pid>);
+/// A program can be a script that starts the real one, so its whole process group ends with it.
+pub struct Group(Option<Pid>);
+
+impl Group {
+    /// The program must have been started with `process_group(0)`.
+    pub fn of(program: &Child) -> Self {
+        Self(program.id().and_then(|id| Pid::from_raw(id.cast_signed())))
+    }
+}
 
 impl Drop for Group {
     fn drop(&mut self) {
@@ -160,7 +167,7 @@ impl Drop for Group {
 async fn run(mut command: Command) -> Answer<String> {
     let running = command.process_group(0).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
     let running = running.map_err(|error| format!("{} could not start: {error}", command.as_std().get_program().display()))?;
-    let mut group = Group(running.id().and_then(|id| Pid::from_raw(id.cast_signed())));
+    let mut group = Group::of(&running);
     let output: Output = running.wait_with_output().await.map_err(plain)?;
     group.0 = None;
     if !output.status.success() {

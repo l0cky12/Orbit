@@ -1,5 +1,5 @@
 import type { Run, ServerName, VoiceModel } from "./catalog";
-import { gpuGigabytes, type Hardware } from "./recommend";
+import { cardsFor, usableCards, type Hardware } from "./recommend";
 
 export interface Command {
   readonly label: string;
@@ -33,13 +33,14 @@ const checked = (url: string, file: string, sha256: string) => [
   `curl -L --fail -o ${file}.part ${url}`,
   `echo '${sha256}  ${file}.part' | sha256sum -c`,
 ];
+/** An incomplete folder from before is kept beside the new one, because `mv` does not replace a folder that has files. */
 const unpacked = (url: string, name: string, sha256: string) => {
   const archive = `${name}.tar.bz2`;
   return [
     ...checked(url, archive, sha256),
     `mkdir -p ${name}.part`,
     `tar -xjf ${archive}.part -C ${name}.part --strip-components=1`,
-    `mv -T ${name}.part ${name}`,
+    `mv -T --backup=numbered ${name}.part ${name}`,
     `rm ${archive}.part`,
   ];
 };
@@ -120,12 +121,16 @@ export const SERVERS: Readonly<Record<ServerName, Server>> = {
   },
   vllm: {
     name: "vLLM", address: at(8000), page: "https://docs.vllm.ai", needs: "Needs uv and the NVIDIA driver.",
-    commands: ({ model, flags }, { gpus, vramGb }, hardware, folder) => {
-      const splits = gpus !== undefined && gpuGigabytes(hardware) < (vramGb ?? 0);
-      const options = [flags, splits && `--tensor-parallel-size ${gpus}`].filter(Boolean).map((option) => ` ${option}`).join("");
+    commands: ({ model: name, flags }, model, hardware, folder) => {
+      const cards = cardsFor(model, hardware) ?? [];
+      const picks = cards.length > 0 && cards.length < usableCards(hardware).length;
+      const serve = [
+        "VLLM_NO_USAGE_STATS=1", picks && `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=${cards.join(",")}`,
+        `vllm serve ${name} --host 127.0.0.1`, flags, cards.length > 1 && `--tensor-parallel-size ${cards.length}`,
+      ];
       return [
         ["Install vLLM", inFolder(folder, "uv venv vllm", ". vllm/bin/activate", `uv pip install "vllm[audio]"`)],
-        ["Start it and keep it open", inFolder(folder, ". vllm/bin/activate", `vllm serve ${model} --host 127.0.0.1${options}`)],
+        ["Start it and keep it open", inFolder(folder, ". vllm/bin/activate", serve.filter(Boolean).join(" "))],
       ];
     },
   },

@@ -18,7 +18,6 @@ export interface Dictation {
 /** The shell stops recording a minute later, so a long dictation is written instead of cut. */
 const LONGEST_MS = 5 * 60_000;
 
-let lastId = 0;
 let active: Dictation | null = null;
 
 export const cancelActiveDictation = () => active?.cancel();
@@ -26,7 +25,8 @@ export const cancelActiveDictation = () => active?.cancel();
 /** The shell runs one dictation at a time. Gives at most one text or trouble, and none after a cancel. */
 export function dictate(engine: LocalEngine, { onPhase, onText, onTrouble }: Listener): Dictation {
   active?.cancel();
-  const id = ++lastId;
+  // A count would start again with each page, and the shell can still be ending a dictation of the page before.
+  const id = crypto.getRandomValues(new Uint32Array(1))[0]!;
   let phase: DictationPhase | null = "opening";
   let isOpen = false;
   let limit: ReturnType<typeof setTimeout> | undefined;

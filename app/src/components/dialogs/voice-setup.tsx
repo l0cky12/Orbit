@@ -71,7 +71,8 @@ export function Setup({ voice, status, trouble, computer, onCheck }: SetupProps)
   const server = run?.runtime === "server" ? SERVERS[run.server] : null;
   const checks = status && [status.runtime, status.microphone, ...(status.model ? [status.model] : [])];
   const isReady = checks?.every(({ state }) => state === "ready");
-  const verdict = trouble ? "The setup could not be checked" : !checks ? "Checking" : isReady ? "Ready to dictate" : "Not ready";
+  const ready = runtime === "server" ? "The server answers. Test it below." : "Ready to dictate";
+  const verdict = trouble ? "The setup could not be checked" : !checks ? "Checking" : isReady ? ready : "Not ready";
   const misfit = model && found ? fit(model, found) : null;
   const serverCommands = run?.runtime === "server" && server && status && hardware ? server.commands(run, model!, hardware, status.folder) : [];
   return (

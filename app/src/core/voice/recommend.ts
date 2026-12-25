@@ -1,5 +1,7 @@
 import { ACCURACIES, MODELS, type Backend, type Platform, type Speed, type VoiceModel } from "./catalog";
 
+type Vendor = "nvidia" | "amd" | "intel";
+
 /** The computer as src-tauri/src/hardware.rs describes it. Memory is in MiB. */
 export interface Hardware {
   readonly os: Platform;
@@ -7,12 +9,12 @@ export interface Hardware {
   readonly cpu: string;
   readonly cores: number;
   readonly memory: number;
-  readonly gpus: readonly { readonly name: string; readonly memory: number | null }[];
+  readonly gpus: readonly { readonly name: string; readonly vendor: Vendor; readonly memory: number | null }[];
   readonly acceleration: "cuda" | "rocm" | "vulkan" | "metal" | "cpu";
 }
 
-const gpu = (name: string, memory: number) => ({ name, memory });
-const rtx5090 = gpu("NVIDIA GeForce RTX 5090", 32_607);
+const nvidia = (name: string, memory: number) => ({ name, vendor: "nvidia", memory }) as const;
+const rtx5090 = nvidia("NVIDIA GeForce RTX 5090", 32_607);
 
 export const PRESETS = {
   phone: {
@@ -31,7 +33,7 @@ export const PRESETS = {
     label: "24 GB GPU desktop",
     hardware: {
       os: "linux", arch: "x86_64", cpu: "Desktop processor", cores: 16, memory: 65_536,
-      gpus: [gpu("NVIDIA GeForce RTX 4090", 24_564)], acceleration: "cuda",
+      gpus: [nvidia("NVIDIA GeForce RTX 4090", 24_564)], acceleration: "cuda",
     },
   },
   server: {
@@ -62,11 +64,23 @@ export const PLATFORM_NAMES: Readonly<Record<Platform, string>> = { linux: "Linu
 /** Rounded, because a card sold with 24 GB reports slightly less. */
 export const gigabytes = (mebibytes: number) => Math.round(mebibytes / 1024);
 
-/** The GPU memory that a model spread over `share` cards can have. */
-export function gpuGigabytes({ acceleration, gpus, memory }: Hardware, share = 1) {
-  if (acceleration === "metal") return (memory / 1024) * (2 / 3);
-  const cards = gpus.map((card) => gigabytes(card.memory ?? 0)).sort((a, b) => b - a);
-  return cards.slice(0, share).reduce((sum, size) => sum + size, 0);
+const CARDS_USED: Readonly<Record<Hardware["acceleration"], Vendor | null>> = { cuda: "nvidia", rocm: "amd", vulkan: "amd", metal: null, cpu: null };
+
+export const usableCards = ({ acceleration, gpus }: Hardware) => gpus.filter(({ vendor }) => vendor === CARDS_USED[acceleration]);
+
+/** The positions of the fewest usable cards that hold the model. Null when they are too small, because each card gets an equal part. */
+export function cardsFor({ vramGb, gpus: most = 1 }: VoiceModel, hardware: Hardware): readonly number[] | null {
+  if (vramGb === null) return null;
+  const largestFirst = usableCards(hardware)
+    .map((card, position) => ({ position, size: gigabytes(card.memory ?? 0) }))
+    .sort((a, b) => b.size - a.size);
+  const holds = largestFirst.slice(0, most).findIndex(({ size }, others) => size * (others + 1) >= vramGb);
+  return holds < 0 ? null : largestFirst.slice(0, holds + 1).map(({ position }) => position);
+}
+
+function fitsGpu(model: VoiceModel, hardware: Hardware) {
+  if (hardware.acceleration === "metal") return model.vramGb !== null && (hardware.memory / 1024) * (2 / 3) >= model.vramGb;
+  return cardsFor(model, hardware) !== null;
 }
 
 export type Fit = { readonly speed: Speed; readonly on: "GPU" | "CPU" } | { readonly reason: string };
@@ -76,12 +90,13 @@ export function fit(model: VoiceModel, hardware: Hardware): Fit {
     return { reason: `Runs on ${model.platforms.map((platform) => PLATFORM_NAMES[platform]).join(", ")}` };
   }
   const reaches = GPU_BACKENDS[hardware.acceleration].some((backend) => model.backends.includes(backend));
-  if (model.gpu && model.vramGb !== null && reaches && gpuGigabytes(hardware, model.gpus) >= model.vramGb) {
+  if (model.gpu && reaches && fitsGpu(model, hardware)) {
     return { speed: model.gpu, on: "GPU" };
   }
   if (!model.cpu) {
     const brand = model.backends.includes("cuda") ? "NVIDIA " : "";
-    return { reason: `Needs ${model.vramGb} GB of ${brand}GPU memory` };
+    const share = model.gpus ? `, on one card or in equal parts on ${model.gpus}` : "";
+    return { reason: `Needs ${model.vramGb} GB of ${brand}GPU memory${share}` };
   }
   const memoryUnknown = hardware.memory === 0;
   if (memoryUnknown || model.memoryGb <= hardware.memory / 1024 / 2) return { speed: model.cpu, on: "CPU" };

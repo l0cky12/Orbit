@@ -1,6 +1,6 @@
 use std::{env::consts, fs, os::unix::fs::PermissionsExt};
 
-use orbit_desktop::hardware::{Acceleration, Gpu, Hardware, detect};
+use orbit_desktop::hardware::{Acceleration, Gpu, Hardware, Vendor, detect};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -53,7 +53,7 @@ async fn three_nvidia_cards_are_found_and_the_page_can_read_them() {
 #[tokio::test]
 async fn an_amd_card_uses_rocm_only_when_it_is_installed() {
     let found = Computer::new(RADEON).detect().await;
-    assert_eq!(found.gpus, [Gpu { name: "AMD GPU".into(), memory: Some(24560) }]);
+    assert_eq!(found.gpus, [Gpu { name: "AMD GPU".into(), vendor: Vendor::Amd, memory: Some(24560) }]);
     assert_eq!(found.acceleration, Acceleration::Vulkan);
 
     let with_rocm =
@@ -61,6 +61,23 @@ async fn an_amd_card_uses_rocm_only_when_it_is_installed() {
     let found = Computer::new(&with_rocm).detect().await;
     assert_eq!(found.gpus[0].name, "Radeon RX 7900 XTX");
     assert_eq!(found.acceleration, Acceleration::Rocm);
+}
+
+#[tokio::test]
+async fn every_graphics_card_is_listed_and_the_best_one_sets_the_acceleration() {
+    let cards = [RADEON, &[("sys/class/drm/card0/device/vendor", "0x8086\n"), ("sys/class/drm/card2/device/vendor", "0x10de\n")]].concat();
+    let names = |found: &Hardware| found.gpus.iter().map(|card| card.name.clone()).collect::<Vec<_>>();
+
+    let found = Computer::new(&cards).nvidia_smi("echo 'NVIDIA GeForce RTX 5090, 32607'").detect().await;
+    assert_eq!(names(&found), ["NVIDIA GeForce RTX 5090", "Intel GPU", "AMD GPU"]);
+    assert_eq!(found.acceleration, Acceleration::Cuda);
+
+    let without_driver = Computer::new(&cards).detect().await;
+    assert_eq!(names(&without_driver), ["Intel GPU", "AMD GPU", "NVIDIA GPU"]);
+    assert_eq!(without_driver.acceleration, Acceleration::Vulkan);
+
+    let intel = Computer::new(&[("sys/class/drm/card0/device/vendor", "0x8086\n")]).detect().await;
+    assert_eq!((intel.gpus[0].vendor, intel.acceleration), (Vendor::Intel, Acceleration::Cpu));
 }
 
 #[tokio::test]
@@ -75,5 +92,5 @@ async fn a_computer_that_tells_nothing_counts_as_one_without_a_gpu() {
 #[tokio::test]
 async fn a_gpu_that_shares_the_memory_of_the_computer_has_no_size() {
     let found = Computer::new(&[]).nvidia_smi("echo 'NVIDIA GH200, [N/A]'").detect().await;
-    assert_eq!(found.gpus, [Gpu { name: "NVIDIA GH200".into(), memory: None }]);
+    assert_eq!(found.gpus, [Gpu { name: "NVIDIA GH200".into(), vendor: Vendor::Nvidia, memory: None }]);
 }

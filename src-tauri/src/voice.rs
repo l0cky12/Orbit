@@ -26,7 +26,7 @@ use tokio::{
 use url::{Host, Url};
 
 use crate::agentd::end_with_this_thread;
-use programs::{Kind, SHERPA, Tool, WHISPER, check_whisper_model, run_sherpa, run_whisper};
+use programs::{Group, Kind, SHERPA, Tool, WHISPER, check_whisper_model, run_sherpa, run_whisper};
 use sound::{BYTES_PER_SECOND, wav_header};
 
 pub mod programs;
@@ -34,6 +34,7 @@ mod sound;
 
 const LONGEST_RECORDING: u64 = 6 * 60 * BYTES_PER_SECOND as u64;
 const FIRST_SOUND_WITHIN: Duration = Duration::from_secs(5);
+const RECORDER_CLOSES_WITHIN: Duration = Duration::from_secs(5);
 const SERVER_ACCEPTS_WITHIN: Duration = Duration::from_secs(1);
 const SHORTEST_WAIT_FOR_TEXT: Duration = Duration::from_secs(60);
 const LONGEST_ANSWER: usize = 1024 * 1024;
@@ -330,13 +331,16 @@ pub(crate) fn child(program: &Path) -> Command {
 
 struct Recording {
     recorder: Child,
+    group: Group,
     sound: JoinHandle<io::Result<Vec<u8>>>,
 }
 
 impl Recording {
     async fn open(program: &Path, arguments: &[&str]) -> Answer<Self> {
-        let mut recorder =
-            child(program).args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(plain)?;
+        let mut command = child(program);
+        command.args(arguments).process_group(0).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut recorder = command.spawn().map_err(plain)?;
+        let group = Group::of(&recorder);
         let mut stdout = recorder.stdout.take().expect("stdout is piped");
         let mut sound = Vec::new();
         let opening = async {
@@ -350,17 +354,16 @@ impl Recording {
             stdout.take(LONGEST_RECORDING).read_to_end(&mut sound).await?;
             Ok(sound)
         });
-        Ok(Self { recorder, sound })
+        Ok(Self { recorder, group, sound })
     }
 
-    async fn stop(mut self) -> Answer<Vec<u8>> {
-        let exited = self.recorder.try_wait().map_err(plain)?.is_some();
-        let ended_early = exited || self.sound.is_finished();
-        if !exited {
-            self.recorder.start_kill().map_err(plain)?;
-        }
-        let output = self.recorder.wait_with_output().await.map_err(plain)?;
-        let mut sound = self.sound.await.map_err(plain)?.map_err(plain)?;
+    async fn stop(self) -> Answer<Vec<u8>> {
+        let Self { mut recorder, group, sound } = self;
+        let ended_early = recorder.try_wait().map_err(plain)?.is_some() || sound.is_finished();
+        drop(group);
+        let closing = async { Ok((recorder.wait_with_output().await.map_err(plain)?, sound.await.map_err(plain)?.map_err(plain)?)) };
+        let closed: Answer<_> = timeout(RECORDER_CLOSES_WITHIN, closing).await.map_err(|_| "The microphone did not close")?;
+        let (output, mut sound) = closed?;
         if ended_early && (sound.len() as u64) < LONGEST_RECORDING {
             return Err(format!("The microphone stopped during the dictation. {}", complaint(&output)));
         }

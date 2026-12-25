@@ -291,6 +291,7 @@ The shell does the work in `src-tauri/src/voice.rs`, because WebKitGTK has no sp
 
 `app/src/core/voice/catalog.ts` lists the models with their needs, and `recommend.ts` picks from it.
 `detect_hardware` reads `/proc` and `/sys`, and asks `nvidia-smi` when it is installed. The answer stays on the computer.
+The page lists every GPU, but only the cards that the acceleration can use count for a model. A model on more than one card is split in equal parts, so each card must hold its part.
 The best fit is the most accurate model that is fast on this hardware and knows the language of the user. A model on the CPU may use half of the memory.
 The speed and memory numbers are estimates. The page can also show what suits a phone, a laptop, a Mac, or a server, but the iPhone app has no dictation yet.
 

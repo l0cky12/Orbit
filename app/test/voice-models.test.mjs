@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
@@ -72,7 +74,7 @@ test("a model that does not fit says why, and two cards can share the largest on
 });
 
 test("a computer whose memory and graphics are unknown still gets a recommendation", () => {
-  const unknown = { os: "linux", arch: "x86_64", cpu: "", cores: 0, memory: 0, gpus: [{ name: "Some card", memory: null }], acceleration: "cpu" };
+  const unknown = { os: "linux", arch: "x86_64", cpu: "", cores: 0, memory: 0, gpus: [{ name: "Some card", vendor: "intel", memory: null }], acceleration: "cpu" };
   assert.notEqual(best(unknown).length, 0);
 });
 
@@ -95,10 +97,47 @@ test("no setup command asks for an administrator, skips a checksum or opens a se
   }
 });
 
-test("a model is split over two cards only when one is too small", () => {
-  const serve = (hardware) => commandsOf(modelOf("voxtral-small"), hardware).at(-1);
-  assert.match(serve(shell.hardware), /--tensor-parallel-size 2/);
-  assert.doesNotMatch(serve({ ...shell.hardware, gpus: [{ name: "NVIDIA H200", memory: 143771 }] }), /tensor-parallel/);
+const withCards = (...sizes) => ({ ...shell.hardware, gpus: sizes.map((gb) => ({ name: `${gb} GB card`, vendor: "nvidia", memory: gb * 1024 })) });
+
+test("a model is split in equal parts, and only over cards that can each hold one", () => {
+  const voxtral = modelOf("voxtral-small");
+  const serve = (hardware) => commandsOf(voxtral, hardware).at(-1);
+  assert.match(serve(withCards(32, 32)), /NO_USAGE_STATS=1 vllm serve .*--tensor-parallel-size 2/);
+  assert.match(serve(withCards(8, 32, 32)), /CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1,2 .*--tensor-parallel-size 2/);
+  assert.match(serve(withCards(8, 141)), /CUDA_VISIBLE_DEVICES=1 /);
+  assert.doesNotMatch(serve(withCards(141)), /tensor-parallel|CUDA_/);
+  assert.match(fit(voxtral, withCards(48, 8)).reason, /equal parts on 2/);
+});
+
+test("only the cards that the acceleration can use count", () => {
+  const radeon = { name: "AMD GPU", vendor: "amd", memory: 96 * 1024 };
+  const { gpus } = withCards(8);
+  assert.ok("reason" in fit(modelOf("voxtral-small"), { ...shell.hardware, gpus: [radeon, ...gpus] }));
+  assert.equal(fit(modelOf("large"), { ...shell.hardware, acceleration: "vulkan", gpus: [...gpus, radeon] }).on, "GPU");
+});
+
+test("vLLM never reports how it is used", () => {
+  const served = MODELS.filter(({ run }) => run.server === "vllm");
+  assert.notEqual(served.length, 0);
+  for (const model of served) assert.match(commandsOf(model, shell.hardware).at(-1), /VLLM_NO_USAGE_STATS=1/, model.id);
+});
+
+test("a download repairs a model folder that lost its files, and keeps what was in it", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "orbit voice "));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const { run, downloadMb } = modelOf("moonshine-tiny");
+  const [programs, models, archived] = ["programs", "models", "archived"].map((name) => join(folder, name));
+  for (const each of [programs, join(models, run.folder), join(archived, run.folder)]) mkdirSync(each, { recursive: true });
+  writeFileSync(join(models, run.folder, "mine.txt"), "");
+  writeFileSync(join(archived, run.folder, "tokens.txt"), "");
+  const archive = join(folder, "model.tar.bz2");
+  execFileSync("tar", ["-cjf", archive, "-C", archived, run.folder]);
+  writeFileSync(join(programs, "curl"), `#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\ncp '${archive}' "$2"\n`, { mode: 0o755 });
+  writeFileSync(join(programs, "sha256sum"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+
+  execFileSync("sh", ["-c", modelCommand(run, downloadMb, models).command], { env: { ...process.env, PATH: `${programs}:${process.env.PATH}` }, stdio: "pipe" });
+  assert.deepEqual(readdirSync(join(models, run.folder)), ["tokens.txt"]);
+  assert.deepEqual(readdirSync(join(models, `${run.folder}.~1~`)), ["mine.txt"]);
 });
 
 test("whisper.cpp is built for the card that was found", () => {

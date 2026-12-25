@@ -432,6 +432,23 @@ async fn cancel_ends_what_a_launcher_script_started() {
     computer.wait_until_running("real", false).await;
 }
 
+#[tokio::test]
+async fn a_recorder_that_a_launcher_script_started_ends_with_the_dictation() {
+    let computer = Computer::ready(HEARS);
+    computer.program("parec", &format!("({MICROPHONE}) & echo $! > {}; wait", text(&computer.at("real"))));
+    let voice = computer.voice();
+    voice.start(1, base()).await.unwrap();
+    computer.wait_until_running("real", true).await;
+    let text = timeout(Duration::from_secs(4), voice.finish(1)).await.expect("the recorder held the dictation");
+    assert_eq!(text.unwrap(), "Plan the launch week. And invite the team.");
+    computer.wait_until_running("real", false).await;
+
+    voice.start(2, base()).await.unwrap();
+    computer.wait_until_running("real", true).await;
+    voice.cancel(2);
+    computer.wait_until_running("real", false).await;
+}
+
 /// The signal comes when the thread that started the program ends, as each thread of Orbit does when Orbit crashes.
 #[tokio::test]
 async fn a_crash_ends_the_recorder() {

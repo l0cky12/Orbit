@@ -50,6 +50,14 @@ test("a dictation opens, listens, writes and gives its text", async () => {
   assert.equal(asked[1].args.id, asked[0].args.id);
 });
 
+test("a page that is loaded again does not repeat the number of a dictation", async () => {
+  const { dictate: reloaded } = await load("/src/native/dictation.ts?again");
+  listen();
+  reloaded(localEngine(firstVoice), { onPhase() {}, onText() {}, onTrouble() {} }).cancel();
+  const [first, second] = asked.filter(({ command }) => command === "start_dictation").map(({ args }) => args.id);
+  assert.notEqual(first, second);
+});
+
 test("finishing before the microphone is open waits for it", async () => {
   const { heard, dictation } = listen();
   dictation.finish();

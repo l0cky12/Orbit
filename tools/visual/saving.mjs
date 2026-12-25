@@ -2420,7 +2420,7 @@ function localVoice() {
       status: { runtime: ready("/usr/bin/whisper-cli"), model: ready("/models/ggml-base.bin"), microphone: ready("Found parec"), folder: "/models", installed: ["ggml-base.bin"] },
       hardware: {
         os: "linux", arch: "x86_64", cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000,
-        gpus: [{ name: "AMD Radeon Vega", memory: 512 }], acceleration: "cpu",
+        gpus: [{ name: "AMD Radeon Vega", vendor: "amd", memory: 512 }], acceleration: "cpu",
       },
       spoken: "Hello from my microphone", refused: null, held: false,
     },
@@ -2506,6 +2506,7 @@ check("the Voice page keeps the engine, the model and the paths after a reload",
   await press(t, '[name="serverUrl"]');
   await t.type("http://127.0.0.1:9/inference");
   await t.until(`voiceCalls.at(-1)[1].engine?.address === "http://127.0.0.1:9/inference"`);
+  await t.see(OPEN_DIALOG, "The server answers. Test it below.");
 });
 check("the Voice page says what is missing, and checks again", async (t) => {
   await desktopVoice(t);
@@ -2539,7 +2540,7 @@ check("the Voice page recommends models for this computer, and guides through th
   equal(await t.evaluate("document.activeElement.dataset.action"), "check-voice", "the focus moves to the setup of the chosen model");
   await t.until(`${COMMANDS}.join() === "Copy: Install sherpa-onnx,Copy: Download the model"`);
   await pickVoice(t, "voiceTarget", "3x RTX 5090 server");
-  await t.see(OPEN_DIALOG, "3x NVIDIA GeForce RTX 5090, 32 GB each");
+  await t.see(OPEN_DIALOG, "3x NVIDIA GeForce RTX 5090, 32 GB");
   await t.see(OPEN_DIALOG, "Best fit: Qwen3-ASR 1.7B");
   await useModel(t, "qwen3-asr");
   await t.see(OPEN_DIALOG, "This model may not run on this computer");
