@@ -35,6 +35,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
+- Tool rules on the **Permissions** page: set each tool to Allow, Ask, or Deny, and export the approval history as CSV or JSON
 - A **Computer** view with the real system, Orbit and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 
@@ -45,6 +46,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Hold a message in a chat to open **Copy**, **Copy as Markdown**, **Send again**, and **Ask again**
 - Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs
 - Search and filter chips in the **Activity** sheet of an iPhone chat
+- **Library** in the settings of the iPhone app, to search, preview, share, and delete the files in the workspace
+- **Backup and import** in the settings of the iPhone app: back up your chats in one file that the desktop app can import, share a chat as a web page, and keep an imported file as read-only copies
 
 #### Daemon and command line
 
@@ -52,6 +55,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - `agentctl`, a command-line client for messages, approvals, scheduled jobs, and memories ([#1])
 - Tools that read, list, and write files in one workspace folder, and run commands inside bubblewrap ([#1])
 - Approval before every file write, command, and saved memory, and before MCP tools that you did not mark as safe ([#1])
+- Rules per tool that run it without asking, ask first, or never run it, and an approval history that shows which decisions a rule made, at `/v1/tools` and `/v1/approvals/history`
 - MCP servers that run as local programs ([#1])
 - Connector health in **Settings, Connectors**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
 - Stop for the active turn, which also ends the commands it started ([#10])

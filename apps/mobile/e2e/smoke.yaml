@@ -232,10 +232,94 @@ appId: dev.l0cky12.orbit
 - extendedWaitUntil: { visible: 'Connected', timeout: 10000 }
 - takeScreenshot: 12-settings
 
+- tapOn: 'Library.*'
+- extendedWaitUntil: { visible: 'plan.md.*', timeout: 10000 }
+- takeScreenshot: 13-library
+- tapOn: 'packing.md.*'
+- extendedWaitUntil: { visible: 'Tent and poles', timeout: 10000 }
+- takeScreenshot: 14-library-text
+- tapOn: 'Save or share'
+- extendedWaitUntil: { visible: 'Save to Files', timeout: 30000 }
+- takeScreenshot: 15-library-share
+# The iOS 26 share sheet has no Close button. A tap above it dismisses it.
+- tapOn: { point: '50%,12%' }
+- extendedWaitUntil: { notVisible: 'Save to Files', timeout: 10000 }
+- tapOn: 'Back'
+- tapOn: 'badge.png.*'
+- extendedWaitUntil: { visible: 'badge.png', timeout: 10000 }
+- waitForAnimationToEnd
+- takeScreenshot: 16-library-image
+- tapOn: 'Back'
+- tapOn: 'route.bin.*'
+- extendedWaitUntil: { visible: 'Orbit cannot show this type of file.', timeout: 10000 }
+- tapOn: 'Back'
+- tapOn: 'plan.md.*'
+- extendedWaitUntil: { visible: 'buy tea', timeout: 10000 }
+- tapOn: 'Delete file'
+- extendedWaitUntil: { visible: 'Delete this file\?', timeout: 10000 }
+- takeScreenshot: 17-library-delete
+- tapOn: 'Delete'
+- extendedWaitUntil: { visible: 'packing.md.*', timeout: 10000 }
+- extendedWaitUntil: { notVisible: 'plan.md.*', timeout: 10000 }
+- tapOn: 'Back'
+
+- tapOn: 'Backup and import.*'
+- extendedWaitUntil: { visible: 'Back up all chats', timeout: 10000 }
+- takeScreenshot: 18-backup
+- tapOn: 'Back up all chats'
+- extendedWaitUntil: { visible: 'Save to Files', timeout: 30000 }
+- takeScreenshot: 19-backup-share
+- tapOn: { point: '50%,12%' }
+- extendedWaitUntil: { notVisible: 'Save to Files', timeout: 10000 }
+- tapOn: 'Export one chat as a web page'
+- extendedWaitUntil: { visible: 'hello.*', timeout: 10000 }
+- tapOn: 'hello.*'
+- extendedWaitUntil: { visible: 'Save to Files', timeout: 30000 }
+- takeScreenshot: 20-html-share
+- tapOn: { point: '50%,12%' }
+- extendedWaitUntil: { notVisible: 'Save to Files', timeout: 10000 }
+- tapOn: 'Back'
+
+# run.sh puts a file from the desktop app in "On My iPhone".
+- tapOn: 'Choose file'
+- extendedWaitUntil: { visible: 'Browse|On My iPhone|desktop-backup.*', timeout: 30000 }
+- runFlow:
+    when: { notVisible: 'desktop-backup.*' }
+    commands:
+      - takeScreenshot: 21-picker-start
+      - tapOn: { text: 'Browse', optional: true }
+- runFlow:
+    when: { notVisible: 'desktop-backup.*' }
+    commands:
+      - tapOn: { text: 'On My iPhone', optional: true }
+- extendedWaitUntil: { visible: 'desktop-backup.*', timeout: 10000 }
+- takeScreenshot: 21-picker
+# A tap on the file's name does not choose the file. A tap on its picture does.
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: 'desktop-backup.*', point: '50%,25%' }
+      - extendedWaitUntil: { notVisible: 'On My iPhone', timeout: 10000 }
+- extendedWaitUntil: { visible: 'desktop-backup.json has 8 conversations. 8 will be added.', timeout: 30000 }
+- scrollUntilVisible: { element: { text: 'Import 8 conversations' } }
+- takeScreenshot: 22-import-preview
+- tapOn: 'Import 8 conversations'
+- extendedWaitUntil: { visible: 'Choose file', timeout: 10000 }
+- scrollUntilVisible: { element: { text: 'Quill.*' }, centerElement: true }
+- takeScreenshot: 23-imported
+- tapOn: 'Quill.*'
+- extendedWaitUntil: { visible: 'Read-only copy', timeout: 10000 }
+- takeScreenshot: 24-imported-copy
+- tapOn: 'Remove copy'
+- extendedWaitUntil: { visible: 'Remove the copy of Quill\?', timeout: 10000 }
+- tapOn: 'Remove'
+- extendedWaitUntil: { visible: 'Imported copies', timeout: 10000 }
+- extendedWaitUntil: { notVisible: 'Quill.*', timeout: 10000 }
+
 - stopApp
 - launchApp
 - extendedWaitUntil: { visible: 'hello', timeout: 30000 }
-- takeScreenshot: 13-restored
+- takeScreenshot: 25-restored
 
 - tapOn: 'hello'
 - extendedWaitUntil: { visible: 'ok', timeout: 30000 }
@@ -245,9 +329,9 @@ appId: dev.l0cky12.orbit
       - longPressOn: { id: user-message }
       - extendedWaitUntil: { visible: 'Send again', timeout: 10000 }
       - assertVisible: 'Copy as Markdown'
-      - takeScreenshot: 14-message-menu
+      - takeScreenshot: 26-message-menu
       - tapOn: 'Copy'
-      - takeScreenshot: 15-copied
+      - takeScreenshot: 27-copied
       - assertVisible: 'Copied message'
 - retry:
     maxRetries: 2
@@ -261,16 +345,16 @@ appId: dev.l0cky12.orbit
 - extendedWaitUntil: { visible: { text: 'ok', index: 1 }, timeout: 30000 }
 - assertVisible: { id: user-message, text: 'hello', index: 1 }
 - assertVisible: { id: message, text: 'later' }
-- takeScreenshot: 16-sent-again
+- takeScreenshot: 28-sent-again
 - tapOn: 'Send'
 - extendedWaitUntil: { visible: { text: 'ok', index: 2 }, timeout: 30000 }
 - tapOn: { id: user-message, text: 'later' }
 - longPressOn: { text: 'ok', index: 2 }
 - extendedWaitUntil: { visible: 'Ask again', timeout: 10000 }
-- takeScreenshot: 17-reply-menu
+- takeScreenshot: 29-reply-menu
 - tapOn: 'Ask again'
 - extendedWaitUntil: { visible: { id: user-message, text: 'later', index: 1 }, timeout: 30000 }
 - extendedWaitUntil: { visible: { text: 'ok', index: 3 }, timeout: 30000 }
-- takeScreenshot: 18-asked-again
+- takeScreenshot: 30-asked-again
 - tapOn: 'Back'
 - assertTrue: ${!output.askedToSave}
