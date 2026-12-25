@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { dataUrl, isImage, labelOf, type CheckedFile, type SentFile } from "../../core/attachments/files";
+import type { SavedFile } from "../../core/attachments/pending";
 import { sizeText } from "../../core/library/rows";
 import { Icon } from "../Icon";
-import { attachFiles, loadImage, PICKER_ID, removeFile, useIsSending } from "./attachments";
+import { attachFiles, loadImage, PICKER_ID, removeFile } from "./attachments";
 
 const FileTile = ({ file }: { file: Pick<SentFile, "name" | "type" | "size"> }) => (
   <span className="attached-file" title={file.name}>
@@ -19,16 +20,15 @@ const PendingFile = ({ file }: { file: CheckedFile }) =>
     ? <img className="attached-image" src={dataUrl(file.type, file.data)} alt={file.name} title={file.name} />
     : <FileTile file={{ ...file, size: sizeText(file.size) }} />;
 
-export function PendingFiles({ botId, files }: { botId: string; files: readonly CheckedFile[] }) {
-  const sending = useIsSending(botId);
+export function PendingFiles({ botId, files }: { botId: string; files: readonly SavedFile[] }) {
   return (
     <>
       {files.length > 0 && (
-        <ul className="pending-files" aria-label="Files to send" aria-busy={sending}>
-          {files.map((file, index) => (
-            <li key={index}>
-              <PendingFile file={file} />
-              <button type="button" aria-label={`Remove ${file.name}`} disabled={sending} onClick={() => removeFile(botId, file)}>
+        <ul className="pending-files" aria-label="Files to send">
+          {files.map((saved) => (
+            <li key={saved.path}>
+              <PendingFile file={saved.file} />
+              <button type="button" aria-label={`Remove ${saved.file.name}`} onClick={() => removeFile(botId, saved)}>
                 <Icon name="close" size={11} />
               </button>
             </li>

@@ -64,3 +64,11 @@ test("only whole lines at the end of a message are files", () => {
   for (const md of ["Hello", "", `${line}\n\nWhat is this?`, `See ${line}`, `${line.replace("image/png", "video/mp4")}`, `${line.replace("attachments/3f2a91bc", "/etc")}`])
     assert.deepEqual(splitMessage(md), { text: md, files: [] });
 });
+
+test("a refused message in the draft keeps its files when newer text follows it", async () => {
+  const [first, second] = ["1.txt", "2.txt"].map((name) => `Attached file: attachments/3f2a91bc/${name} (text/plain, 1 byte)`);
+  const added = { path: "attachments/3f2a91bc/2.txt", file: await accepted(file("2.txt", "x")) };
+  assert.equal(messageWith(`Look at this\n\n${first}\nAnd that`, []), `Look at this\n\nAnd that\n\n${first}`);
+  assert.equal(messageWith(`${first}\nAnd that`, [added]).split("\n\n").at(-1), `${first}\n${second}`);
+  assert.equal(messageWith("  No files\n", []), "  No files\n");
+});

@@ -84,15 +84,21 @@ export async function checkFile(file: File): Promise<Checked> {
 
 const LINE = /^Attached file: (attachments\/[0-9a-f]{8}\/([^/]+)) \((\S+), ([^()]+)\)$/;
 
-/** The message itself names its files. The Bot reads the path, and agentd looks for these lines to show the model the images (src/attachments.ts). */
-export function messageWith(text: string, files: readonly { readonly path: string; readonly file: CheckedFile }[]) {
-  const lines = files.map(({ path, file }) => `Attached file: ${path} (${file.type}, ${sizeText(file.size)})`);
-  return [text.trim(), lines.join("\n")].filter(Boolean).join("\n\n");
-}
-
 function fileIn(line: string): SentFile | null {
   const [, path, name, type, size] = LINE.exec(line) ?? [];
   return path && name && type && size && Object.hasOwn(KINDS, type) ? { path, name, type: type as AttachmentType, size } : null;
+}
+
+/**
+ * The message itself names its files. The Bot reads the path, and agentd looks for these lines at the end to show the model the images (src/attachments.ts).
+ * A message that agentd refused returns to the draft with its lines, above newer text, so the lines of a draft move to the end.
+ */
+export function messageWith(draft: string, files: readonly { readonly path: string; readonly file: CheckedFile }[]) {
+  const lines = draft.split("\n");
+  const named = [...lines.filter((line) => fileIn(line)), ...files.map(({ path, file }) => `Attached file: ${path} (${file.type}, ${sizeText(file.size)})`)];
+  if (!named.length) return draft;
+  const text = lines.filter((line) => !fileIn(line)).join("\n").trim();
+  return [text, named.join("\n")].filter(Boolean).join("\n\n");
 }
 
 export function splitMessage(md: string): { readonly text: string; readonly files: readonly SentFile[] } {

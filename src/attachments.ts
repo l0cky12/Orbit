@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { errorMessage } from './logger.js';
 import { RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider, type UserBlock } from './provider.js';
 import type { Workspace } from './workspace.js';
 
@@ -40,6 +41,7 @@ export class Attachments {
 
   /*
    * A model that cannot take an image refuses the whole request, and would refuse every later turn. The second try has no images.
+   * A CLI has no error code for that, so its message decides.
    * When that fails too, the first error stands, because the engine shortens a conversation that was refused.
    */
   async complete(provider: Provider, request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
@@ -55,7 +57,7 @@ export class Attachments {
     try {
       return await provider.complete(adding((found) => found), signal);
     } catch (refusal) {
-      if (!(refusal instanceof RequestRejected)) throw refusal;
+      if (!(refusal instanceof RequestRejected) && !/\bimages?\b/i.test(errorMessage(refusal))) throw refusal;
       return provider.complete(adding(() => [{ type: 'text', text: 'The attached images could not be shown to you.' }]), signal).catch(() => {
         throw refusal;
       });

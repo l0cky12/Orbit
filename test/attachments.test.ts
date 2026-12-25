@@ -93,11 +93,11 @@ describe.concurrent('files in a message', () => {
     expect(imagesIn(provider.requests.at(-1)).map((images) => images.length)).toEqual([0, 0, 10]);
   });
 
-  it('asks again without the images when the model refuses them', async ({ expect }) => {
+  it.for([new RequestRejected('This model does not take them.'), new Error('Codex stopped with exit code 1: unsupported image')])('asks again without the images when the model refuses them: %s', async (refusal, { expect }) => {
     const fake = new FakeProvider();
     const picky: Provider = {
       complete: async (request, signal) => {
-        if (imagesIn(request).flat().length) throw new RequestRejected('This model does not take images.');
+        if (imagesIn(request).flat().length) throw refusal;
         return fake.complete(request, signal);
       },
     };

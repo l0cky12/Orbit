@@ -35,4 +35,6 @@ export async function keepFile({ name, data }: CheckedFile): Promise<string> {
 
 export const findFile = (path: string): Promise<string | undefined> => inStore("readonly", (files) => files.get(path));
 
+export const forgetFile = (path: string) => inStore("readwrite", (files) => files.delete(path));
+
 export const forgetFiles = () => inStore("readwrite", (files) => files.clear());

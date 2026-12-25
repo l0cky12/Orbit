@@ -1,4 +1,5 @@
 import { flushSync } from "react-dom";
+import { dropPending } from "../core/attachments/pending";
 import type { ExportFile } from "../core/export";
 import type { Look } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
@@ -31,6 +32,7 @@ export function deleteBot(botId: string) {
 
 export function resetToSample() {
   view.set({ ...firstView, ...freshChat });
+  dropPending();
   core.reset();
   core.open(firstView.selected);
 }
@@ -39,7 +41,7 @@ export const writeMessage = (botId: string, text: string) => view.set(patchDraft
 
 export const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
 
-export function send(message: { readonly botId: string; readonly text: string; readonly replyTo?: string }) {
+function send(message: { readonly botId: string; readonly text: string; readonly replyTo?: string }) {
   const { model } = view.get().prefs;
   core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
