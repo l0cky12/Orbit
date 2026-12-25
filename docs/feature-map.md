@@ -155,10 +155,15 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Gemini | `provider.kind`: `gemini` | `npx vitest run test/providers.test.ts -t "runs a tool turn on"` |
 | Claude Code subscription | `provider.kind`: `claude-cli` | `npx vitest run test/cli-providers.test.ts -t "runs the tools of agentd through"` |
 | Codex subscription | `provider.kind`: `codex-cli` | `npx vitest run test/cli-providers.test.ts -t "runs the tools of agentd through"` |
+| Grok subscription | `provider.kind`: `grok-cli` | `npx vitest run test/cli-providers.test.ts -t "runs the tools of agentd through"` |
+| OpenCode and the services it is signed in to | `provider.kind`: `opencode-cli` | `npx vitest run test/cli-providers.test.ts -t "runs the tools of agentd through"` |
 | Read the CLI status, models and efforts | `GET /v1/providers` | `npx vitest run test/cli-providers.test.ts -t "lists each CLI with its version, sign-in state, models and efforts"` |
 | Sign in to a CLI | `POST /v1/providers/:provider/login`, `GET /v1/providers/:provider/login` | `npx vitest run test/cli-providers.test.ts -t "reports a Codex sign-in that completes and one that fails"` |
 | Paste the code of a sign-in | `POST /v1/providers/:provider/login/code` | `npx vitest run test/cli-providers.test.ts -t "signs in to Claude Code with a pasted code, one sign-in at a time"` |
 | Cancel a sign-in | `POST /v1/providers/:provider/login/cancel` | `npx vitest run test/cli-providers.test.ts -t "shows the link and code of a Codex device sign-in, and cancels it"` |
+| Install a CLI and follow the installation | `POST /v1/providers/:provider/install`, `GET /v1/providers/:provider/install` | `npx vitest run test/cli-install.test.ts -t "installs a CLI with the command that it shows, and then finds the program"`, `npx vitest run test/cli-install.test.ts -t "shows the output of an installation that fails, and starts it again"` |
+| Cancel an installation | `POST /v1/providers/:provider/install/cancel` | `npx vitest run test/cli-install.test.ts -t "runs one installation of a CLI at a time, and cancels it"` |
+| Read the models of an API provider | `GET /v1/providers` | `npx vitest run test/api-models.test.ts -t "that can chat, with the efforts that it names"` |
 | Choose the provider, model and effort | `POST /v1/sessions`, `POST /v1/sessions/:id/messages` | `npx vitest run test/cli-providers.test.ts -t "switches for one turn, returns to the choice of the session, and keeps it after a restart"`, `npx vitest run test/api-keys.test.ts -t "sends each turn to the server of its provider, with the key and model of that provider"` |
 | See which providers can run a turn | `GET /v1/providers` | `npx vitest run test/api-keys.test.ts -t "lists every API-key provider, and names the setting that a turn is missing"` |
 | Scripted provider for tests | `provider.kind`: `fake` | `npm run verify:live -- sessions` |
@@ -198,12 +203,13 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | The app opens | `app/dist/index.html` | `npm run verify:live -- app` |
 | Send a message and get an answer | Composer, Enter | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Enter sends, Shift Enter does not, and the Bot thinks then answers"` |
 | Unsent messages are kept for each Bot | Composer | `node tools/visual/saving.mjs "every Bot keeps its own unsent message"` |
-| Choose a model for the next messages | Model pill in the composer | `node tools/visual/saving.mjs "the model picker opens above the composer" "the chosen model and level survive a reload"` |
+| Choose a model for the next messages | Model selector in the composer, before Dictate | `node tools/visual/saving.mjs "the model picker opens above the composer" "the chosen model and level survive a reload"` |
 | Find a model by name or provider | Model picker | `node tools/visual/saving.mjs "the picker searches the models of every provider" "the provider rail filters the models"` |
 | Choose a reasoning level | Model picker | `node tools/visual/saving.mjs "the reasoning pane offers only the levels of the chosen model"` |
 | Keep favorite models | Model picker, star | `node tools/visual/saving.mjs "favorite models have their own shelf"` |
 | Switch between the first four models | Model picker, Ctrl 1 to Ctrl 4 | `node tools/visual/saving.mjs "Ctrl 1 to 4 choose the first four listed models"` |
-| Choose a model in a narrow or Quick Chat window | Model pill in the composer | `node tools/visual/saving.mjs "the picker fits a narrow window" "the picker fits every Quick Chat window"` |
+| Choose a model in a narrow or Quick Chat window | Model selector in the composer | `node tools/visual/saving.mjs "the picker fits a narrow window" "the picker fits every Quick Chat window"` |
+| Compare the three looks of the model selector | `?selector=a`, `?selector=b` or `?selector=c` in the address, which Orbit then remembers. `a` is the logo and name, `b` the logo, `c` the name and level | `node tools/visual/saving.mjs "the model selector sits between the text and Dictate"` |
 | Add files and tools from the plus menu | Composer, plus button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "composer menu opens from the plus button and Escape closes it"` |
 | Choose a skill for a message | Composer, plus button, Use a skill | `node tools/visual/saving.mjs "the skill picker filters, moves with the arrows" "the skill picker says when nothing matches" "the skill picker says when skills load" "the skill picker fits a narrow window"` |
 | Watch a task run its steps, copy its code | Composer | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "a task runs its steps and ends in a code block that copies"` |
@@ -270,9 +276,11 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 |---|---|---|
 | Theme and accent | Settings | `node tools/visual/saving.mjs "theme, accent, panes and the chosen tab survive a reload"` |
 | Other settings | Settings, Ctrl , | `node tools/visual/saving.mjs "every switch in Settings keeps its new position"` |
-| See the state of the Claude Code and Codex CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
+| See the state of the Claude Code, Codex, Grok and OpenCode CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
+| Install a CLI, then sign in to it | Settings, Providers | `node tools/visual/saving.mjs "a failed install shows its output"` |
 | Sign in to a CLI | Settings, Providers | `node tools/visual/saving.mjs "signing in to Claude Code takes the pasted code" "signing in to Codex shows a device code" "a sign-in can be cancelled"` |
-| See how to set up an API key | Settings, Providers | `node tools/visual/saving.mjs "the API key grid shows what agentd uses"` |
+| See which API keys are set and how to set up one | Settings, Providers | `node tools/visual/saving.mjs "the API key rows show what agentd uses"` |
+| Switch a model off, so the model picker hides it | Settings, Providers, the models of a provider | `node tools/visual/saving.mjs "a model that is switched off leaves the picker"` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Orbit is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
