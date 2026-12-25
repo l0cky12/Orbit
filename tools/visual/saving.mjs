@@ -2768,7 +2768,7 @@ const UNAVAILABLE = { state: "unavailable", reason: "agentd stopped" };
 const textOf = (t, selector) => t.evaluate(`document.querySelector(${js(selector)}).innerText`);
 async function openComputerView(t, report, agentd) {
   await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(agentd)});`);
-  await reload(t);
+  await t.open(installed);
   await t.act("open-computer");
 }
 check("the computer view shows this computer and a running agentd, and Refresh checks again", async (t) => {
