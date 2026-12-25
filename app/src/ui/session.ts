@@ -48,7 +48,7 @@ const orbit = params.frozen
 const saved = orbit.read();
 export const hadSavedData = saved !== null;
 
-let world = saved || showsSample ? saved?.world : freshWorld();
+let world = saved?.world ?? (showsSample ? undefined : freshWorld());
 const savedCopy: SavedCopy = {
   read: () => world,
   write(next) {
@@ -133,8 +133,10 @@ export async function refreshSaved() {
   await shellStorage?.refresh();
   const next = orbit.read();
   if (!next) return;
-  world = next.world;
-  if (world) native?.adopt(world);
+  if (next.world) {
+    world = next.world;
+    native?.adopt(world);
+  }
   const { theme, prefs } = next.view;
   view.set({ theme, prefs });
 }
