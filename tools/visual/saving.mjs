@@ -2186,7 +2186,10 @@ function freshInstall() {
   };
   const answers = {
     load_documents: () => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("shell:")).map(([key, text]) => [key.slice(6), text])),
-    save_document: ({ key, text }) => localStorage.setItem(`shell:${key}`, text),
+    save_document: ({ key, text }) => {
+      if (globalThis.refusesDocuments) throw { kind: "refused", message: "The disk is full" };
+      localStorage.setItem(`shell:${key}`, text);
+    },
     provider_overview: async () => {
       if (globalThis.failsOverview) throw { kind: "refused", message: "agentd did not answer" };
       await globalThis.overviewGate;
@@ -2379,6 +2382,28 @@ check("a notice leads to Provider settings until a provider is set up", async (t
   await t.evaluate(`window.dispatchEvent(new Event("focus"))`);
   await t.gone(NOTICE);
 });
+check("the notice comes when the user returns to an Orbit whose CLI signed out", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.wait(300);
+  equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
+  await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); window.dispatchEvent(new Event("focus")); }`);
+  await t.see(NOTICE, "No provider set up");
+});
+check("an answer that the disk refuses goes back to the composer and not to the memory", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.evaluate("refusesDocuments = true");
+  await t.send("Ada Example");
+  await seesToast(t, "Orbit could not save your answer on this computer");
+  equal([await composer(t), await remembered(t)], ["Ada Example", []], "the composer and the memory");
+  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.evaluate("refusesDocuments = false");
+  await t.key("Enter");
+  await t.see(INTERVIEW, "Question 2 of 4");
+  equal(await remembered(t), [["Name", "Ada Example"]], "the memory");
+});
 check("a new Orbit in a browser keeps the interview's answers after a reload and shows the notice", async (t) => {
   const plain = new URL("/", t.url).href;
   await t.evaluate(`localStorage.clear()`);
@@ -2462,7 +2487,7 @@ check("every Quick Chat window has room for the notice", async (t) => {
   for (const [layout, [width, height]] of Object.entries(windows)) {
     await t.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await t.open(`${page}?theme=dark&quick=${layout}`);
-    await t.see(`.quick.is-${layout} ${NOTICE}`, "Open in Orbit");
+    await t.see(`.quick.is-${layout} ${NOTICE}`, "Open Provider settings");
     const hidden = `["#no-provider", "#composer-input"].filter((part) => { const box = document.querySelector(part).getBoundingClientRect(); return box.top < 0 || box.left < 0 || box.right > innerWidth || box.bottom > innerHeight; })`;
     equal(await t.evaluate(hidden), [], `parts outside ${layout}`);
   }
@@ -2527,6 +2552,20 @@ check("Send again twice while Orbit looks at the providers sends once", async (t
   await t.wait(300);
   equal(await t.evaluate("sent.length"), 1, "messages that reached agentd");
 });
+check("a message that is sent at once replaces the one that waited for the providers", async (t) => {
+  await waitsForProviders(t);
+  await t.click(FIRST, "right");
+  await t.pick("Send again");
+  await t.act("model-picker");
+  await press(t, '[data-shelf="anthropic"]');
+  await press(t, model("claude-cli:sonnet"));
+  await t.click(FIRST, "right");
+  await t.pick("Send again");
+  await t.until("sent.length === 1");
+  await t.evaluate("releaseOverview()");
+  await t.wait(300);
+  equal(await t.evaluate("sent.length"), 1, "messages that reached agentd");
+});
 check("coming back to Orbit looks at the providers again after the first look failed", async (t) => {
   await t.evaluate(`localStorage.setItem("test:fails-overview", "true")`);
   await withoutProvider(t);
@@ -2538,9 +2577,10 @@ check("coming back to Orbit looks at the providers again after the first look fa
 function quickSwitch() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
-    if (command === "plugin:event|listen" && args.event === "quick-chat-opened") {
-      globalThis.openQuickChat = () => shellCallbacks.get(args.handler)({ event: args.event, id: 1, payload: null });
-    }
+    const tell = () => shellCallbacks.get(args.handler)({ event: args.event, id: 1, payload: null });
+    if (command === "plugin:event|listen" && args.event === "quick-chat-opened") globalThis.openQuickChat = tell;
+    if (command === "plugin:event|listen" && args.event === "provider-settings-opened") globalThis.openProviderSettings = tell;
+    if (command === "open_provider_settings") return void (globalThis.askedForSettings = true);
     return invoke(command, args);
   };
 }
@@ -2556,6 +2596,23 @@ check("Quick Chat looks at the providers each time it opens", async (t) => {
   equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
   await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); openQuickChat(); }`);
   await t.see(NOTICE, "No provider set up");
+});
+check("the notice in Quick Chat leads to the Provider settings of the main window", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await beforeLoad(t, `(${quickSwitch})();`);
+  await t.open(`${page}?theme=dark&quick=panel`);
+  await t.act("open-providers");
+  await t.until("globalThis.askedForSettings");
+  await t.open(installed);
+  await t.see(NOTICE, "No provider set up");
+  await t.until("globalThis.openProviderSettings");
+  for (let times = 0; times < 2; times++) {
+    await t.evaluate("openProviderSettings()");
+    await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+  }
+  equal(await t.evaluate(`document.querySelectorAll("dialog[open]").length`), 1, "open dialogs");
 });
 check("the setup wizard connects a signed-in CLI, and the next message uses it", async (t) => {
   await firstLaunch(t);
