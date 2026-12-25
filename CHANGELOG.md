@@ -13,6 +13,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 - Orbit as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
 - Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
+- First-run setup with one Bot, the Chief of Staff, which asks for your name and then what you want to call it
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
 - **Open at login** in the settings, which starts Orbit in the tray

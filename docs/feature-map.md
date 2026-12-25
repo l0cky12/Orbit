@@ -24,6 +24,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Send a message and follow the turn | `agentctl send`, `POST /v1/sessions/:id/messages` | `npm run verify:live -- sessions` |
 | A repeated request starts one turn | `POST /v1/sessions/:id/messages` | `npx vitest run test/daemon.test.ts -t "starts a turn once when a client repeats its request"` |
 | A Bot's own instructions in its system prompt | `persona` in `POST /v1/sessions/:id/messages` | `npx vitest run test/personas.test.ts -t "give two Bots different system prompts"` |
+| A Bot knows the name that the user gave it | `instructionsOf` in `app/src/native/core.ts` | `node tools/visual/saving.mjs "a new Orbit has one Bot"` |
 | Read the event history | `GET /v1/sessions/:id/events` | `npm run verify:live -- sessions` |
 | Search the messages of all conversations | `GET /v1/search` | `npx vitest run test/search.test.ts` |
 | Watch events live | `agentctl watch`, `GET /v1/stream`, `GET /v1/sessions/:id/stream` | `npm run verify:live -- sessions` |
@@ -238,7 +239,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 | Feature | Reached through | Check |
 |---|---|---|
-| A new Orbit has only the Chief of Staff, which interviews the user | First start | `node tools/visual/saving.mjs "a new Orbit has only the Chief of Staff"` |
+| A new Orbit has one Bot, which asks for your name and then for its own | First start | `node tools/visual/saving.mjs "a new Orbit has one Bot"` |
 | Skip the interview | Skip interview, above the composer | `node tools/visual/saving.mjs "a skipped interview gives the composer back" "skipping the interview works while"` |
 | See that no provider is set up, and open its settings | Notice above the composer | `node tools/visual/saving.mjs "a notice leads to Provider settings" "a signed-in CLI is used at once, without a notice"` |
 | Keep a message until a provider is set up | Composer, Enter | `node tools/visual/saving.mjs "a message without a provider stays in the composer" "Point & Chat asks nothing until a provider is set up"` |
