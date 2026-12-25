@@ -683,11 +683,11 @@ async function writeDraft(t, text) {
   await t.click("#composer-input");
   await t.type(text);
 }
-async function askForReset(t) {
+async function askForReset(t, row = "Sample data", title = "Go back to the sample data?") {
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="account"]');
-  await t.mark(`[...document.querySelectorAll("dialog[open] .setting-row")].find((el) => el.innerText.includes("Sample data"))?.querySelector("button")`);
-  await t.see(".dialog-small", "Go back to the sample data?");
+  await t.mark(`[...document.querySelectorAll("dialog[open] .setting-row")].find((el) => el.innerText.includes(${js(row)}))?.querySelector("button")`);
+  await t.see(".dialog-small", title);
 }
 const ACTIONS = {
   "sending a message": (t) => t.key("Enter"),
@@ -2169,7 +2169,7 @@ function freshInstall() {
     provider: "openai", problem: configured ? null : "openai has no API key",
     key: { name: "OPENAI_API_KEY", configured, source: configured ? "secrets.json" : null, shadowedBy: null },
   });
-  let hasKey = false;
+  let hasKey = localStorage.getItem("test:key") !== null;
   const signedOut = (cli) => (localStorage.getItem("test:signed-out") ? { ...cli, signedIn: false } : cli);
   const memories = () => JSON.parse(localStorage.getItem("test:memories") ?? "[]");
   globalThis.savedKeys = [];
@@ -2195,6 +2195,18 @@ function freshInstall() {
     },
   };
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) : invoke(command, args));
+}
+/** Runs after standInShell. The conversation of the Chief of Staff gets a message that this window did not send. */
+function chiefChat() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "follow" && args.botId === "chief-of-staff") {
+      globalThis.chiefHears = (text) => shellCallbacks.get(args.updates.id)({
+        index: 1, message: { kind: "events", events: [{ seq: 1, at: new Date().toISOString(), kind: "turn_started", turnId: "quick-1", text }] },
+      });
+    }
+    return invoke(command, args);
+  };
 }
 const WIZARD = ".dialog-onboarding[open]";
 const FLAG = "shell:onboarding_completed";
@@ -2342,6 +2354,58 @@ check("a signed-in CLI is used at once, without a notice", async (t) => {
   await t.until("sent.length === 1");
   equal((await t.evaluate("sent[0].selection")).provider, "claude-cli", "the provider");
   equal(await has(t, NOTICE), false, "notice");
+});
+check("the first model is chosen once, and again after Start over", async (t) => {
+  const prefs = `JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs`;
+  const sendsWith = async (text, provider) => {
+    await t.send(text);
+    await t.until("sent.length === 1");
+    equal(await t.evaluate("sent[0].selection?.provider ?? null"), provider, `the provider that got ${text}`);
+  };
+  await t.evaluate(`localStorage.setItem("test:key", "true"); localStorage.setItem("test:signed-out", "true")`);
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.until(`${prefs}?.modelSettled === true`);
+  await t.act("skip-interview");
+  await t.evaluate(`localStorage.removeItem("test:key"); localStorage.removeItem("test:signed-out")`);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a restart");
+  await sendsWith("Hello", null);
+  await askForReset(t, "Start over", "Start over?");
+  await t.click('.dialog-small [type="submit"]');
+  await t.gone(".dialog-small");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.until(`${prefs}?.model?.provider === "claude-cli"`);
+  await t.evaluate("sent.length = 0");
+  await sendsWith("Hello again", "claude-cli");
+});
+check("every Quick Chat window has room for the notice", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 4");
+  const windows = { palette: [680, 420], panel: [400, 680], card: [380, 460], strip: [920, 220] };
+  for (const [layout, [width, height]] of Object.entries(windows)) {
+    await t.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await t.open(`${page}?theme=dark&quick=${layout}`);
+    await t.see(`.quick.is-${layout} ${NOTICE}`, "Open in Orbit");
+    const hidden = `["#no-provider", "#composer-input"].filter((part) => { const box = document.querySelector(part).getBoundingClientRect(); return box.top < 0 || box.left < 0 || box.right > innerWidth || box.bottom > innerHeight; })`;
+    equal(await t.evaluate(hidden), [], `parts outside ${layout}`);
+  }
+});
+check("a message from another window ends the interview, and the next text goes to the Bot", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${chiefChat})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 4");
+  await t.evaluate(`chiefHears("Hello from Quick Chat")`);
+  await t.see(".msg", "Hello from Quick Chat");
+  await t.gone(INTERVIEW);
+  await t.send("What is on today?");
+  await t.until("sent.length === 1");
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a restart");
+  equal([await has(t, INTERVIEW), await remembered(t)], [false, []], "after a restart");
 });
 check("the setup wizard connects a signed-in CLI, and the next message uses it", async (t) => {
   await firstLaunch(t);
@@ -2824,7 +2888,7 @@ function heldConversations() {
 }
 async function openDesktopBackup(t, shell) {
   await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${shell})();`);
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(WIZARD, "Welcome to Orbit");
   await t.key("Escape");
   await t.gone("dialog[open]");
