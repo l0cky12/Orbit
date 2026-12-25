@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type SkillText } from './schema';
+import { PageFile, PageShare, PageView, type PageFormat } from '../pages/schema';
 import { nonceFrom, proofOf } from './identity';
 import { sseReader } from './sse';
 
@@ -122,6 +123,11 @@ export class DaemonClient {
   library = () => this.#call('/v1/library', Library);
   previewFile = (path: string) => this.#call(`/v1/library/preview?path=${seg(path)}`, LibraryPreview, { timeoutMs: PREVIEW_MS });
   removeFile = (path: string) => this.#call(`/v1/library?path=${seg(path)}`, z.unknown(), { method: 'DELETE' });
+
+  /** The newest version, unless `version` names an older one. */
+  page = (id: string, version: number | null, theme: 'light' | 'dark') => this.#call(`/v1/pages/${seg(id)}?theme=${theme}${version === null ? '' : `&version=${version}`}`, PageView, { timeoutMs: PREVIEW_MS });
+  exportPage = (id: string, version: number, format: PageFormat) => this.#call(`/v1/pages/${seg(id)}/export?format=${format}&version=${version}`, PageFile, { timeoutMs: PREVIEW_MS });
+  sharePage = async (id: string, isShared: boolean) => (await this.#call(`/v1/pages/${seg(id)}/share`, PageShare, { method: isShared ? 'PUT' : 'DELETE' })).share;
 
   /** One page of the saved events after `after`. An empty page is the end. */
   events = async (id: string, after: number) => (await this.#call(`/v1/sessions/${seg(id)}/events?after=${after}`, EventsPage)).events;

@@ -1,5 +1,6 @@
 import type { AgentEvent } from '../api/schema';
 import { field, oneLine, visible } from '../lib/calls';
+import { describePageTool, pageCallOf, writtenPage } from '../pages/calls';
 import type { Item, ItemOf } from './items';
 
 const GAP_MS = 30 * 60_000;
@@ -55,6 +56,7 @@ const runOf = (callId: string) => `${callId}:run`;
 export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const items: Item[] = [];
   const places = new Map<string, number>();
+  const tools = new Map<string, string>();
   let lastAt = 0;
 
   const add = (item: Item) => void places.set(`${item.kind} ${item.id}`, items.push(item) - 1);
@@ -78,11 +80,13 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         break;
       }
       case 'tool_call': {
-        const { title, app } = describe(event.tool, event.input);
-        const tool = { id: event.callId, kind: 'tool', at, title, app } as const;
+        const { title, app } = describePageTool(event.tool, event.input) ?? describe(event.tool, event.input);
+        const pageCall = pageCallOf(event.tool);
+        const tool = { id: event.callId, kind: 'tool', at, title, app, ...(pageCall && { pageCall }) } as const;
+        tools.set(event.callId, event.tool);
         if (event.access === 'needs_approval') {
           const detail = visible(JSON.stringify(event.input, null, 2) ?? '');
-          add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: title, expanded: true });
+          add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: title, expanded: true, ...(pageCall && { pageCall }) });
         } else if (event.access === 'rejected') add({ ...tool, state: 'done', took: 'Blocked', steps: [] });
         else add({ ...tool, state: 'running', steps: [{ label: 'Waiting' }] });
         break;
@@ -95,16 +99,17 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         break;
       case 'tool_started': {
         const approval = find('approval', event.callId);
-        if (approval) add({ id: runOf(event.callId), kind: 'tool', at, title: approval.title, app: approval.icon, state: 'running', steps: RUNNING });
+        if (approval) add({ id: runOf(event.callId), kind: 'tool', at, title: approval.title, app: approval.icon, state: 'running', steps: RUNNING, ...(approval.pageCall && { pageCall: approval.pageCall }) });
         edit('tool', event.callId, () => ({ steps: RUNNING }));
         break;
       }
       case 'tool_result': {
         const { callId, status } = event;
         const output = event.output.trim();
+        const written = writtenPage({ tool: tools.get(callId) ?? '', state: status, output });
         const label = (output.length > SHOWN_OUTPUT ? `${output.slice(0, SHOWN_OUTPUT)}…` : output) || OUTCOME[status];
         for (const id of [callId, runOf(callId)]) {
-          edit('tool', id, ({ took }) => ({ state: 'done', took: took ?? OUTCOME[status], steps: [{ label, done: status === 'ok' }] }));
+          edit('tool', id, ({ took }) => ({ state: 'done', took: took ?? OUTCOME[status], steps: [{ label, done: status === 'ok' }], ...(written && { pageCall: written }) }));
         }
         edit('approval', callId, ({ state }) => (state === 'open' ? { state: status === 'cancelled' ? 'stopped' : 'denied' } : {}));
         break;

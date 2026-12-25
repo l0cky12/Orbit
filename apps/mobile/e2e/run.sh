@@ -62,3 +62,9 @@ wait "$relay" 2> /dev/null || true
 maestro test --test-output-dir ../e2e-output offline.yaml
 node ../relay/orbit-relay.mjs --host 100.100.100.100 &
 maestro test --test-output-dir ../e2e-output online.yaml
+
+node write-page.mjs "$address" "$token"
+for theme in light dark; do
+	xcrun simctl ui booted appearance "$theme"
+	maestro test --test-output-dir ../e2e-output -e "THEME=$theme" pages.yaml
+done

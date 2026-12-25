@@ -11,6 +11,7 @@ import { ModelSheet } from '../../chat/ModelSheet';
 import { useChat } from '../../chat/use-chat';
 import { useMessageMenu } from '../../chat/use-message-menu';
 import { providerGroups, selectionText } from '../../lib/models';
+import { PageSplit } from '../../pages/PageSplit';
 import { connection, rememberChoice, useClient } from '../../state/app';
 import { selectionOf } from '../../state/chat';
 import { callsOf, statusOf } from '../../state/transcript';
@@ -83,6 +84,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
 
   return (
     <Sky>
+      <PageSplit transcript={transcript}>
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={space.s - insets.bottom} style={styles.fill}>
         <FlatList
           ref={list}
@@ -192,6 +194,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           rememberChoice(picked);
         }}
       />
+      </PageSplit>
     </Sky>
   );
 }
