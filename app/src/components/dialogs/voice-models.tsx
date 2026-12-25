@@ -1,130 +1,199 @@
-import { useState } from "react";
-import { MODELS, type Backend, type VoiceModel } from "../../core/voice/catalog";
-import { fit, gigabytes, PLATFORM_NAMES, PRESETS, recommend, type Hardware, type Preset } from "../../core/voice/recommend";
-import { megabytes } from "../../core/voice/setup";
-import { Fact, PickRow, Row, Section, type Choice } from "./setting-rows";
-import { changeVoice, type Computer } from "./voice-state";
+import { useState, type FormEvent } from "react";
+import { isMultilingual, MODELS, sizeOf, type VoiceModel } from "../../core/voice/catalog";
+import type { VoiceConfig } from "../../core/voice/config";
+import { fit, gigabytes, recommend, type Hardware } from "../../core/voice/recommend";
+import { useStore } from "../../lib/store";
+import { shell, troubleOf } from "../../native/bridge";
+import { cancelDownload, changeVoice, downloadAndChoose, downloads } from "../../ui/voice";
+import { Icon } from "../Icon";
+import { Field, textIn } from "./form";
+import { Chip } from "./provider-row";
+import { PickButton, Row, Section, type Choice } from "./setting-rows";
+import { useAnswer } from "./voice-state";
 
-const BACKEND_NAMES: Readonly<Record<Backend, string>> = {
-  cpu: "CPU", cuda: "CUDA", rocm: "ROCm", vulkan: "Vulkan", metal: "Metal", coreml: "Core ML", mlx: "MLX", onnx: "ONNX",
-};
-const PRESET_CHOICES = Object.entries(PRESETS).map(([value, { label }]) => ({ value: value as Preset, label }));
-const FAMILIES = [...new Set(MODELS.map(({ family }) => family))];
-const CUSTOM = [
-  { id: "file", name: "My own whisper.cpp file", note: "Any ggml model file on this computer" },
-  { id: "server", name: "My own speech server", note: "Any server on this computer that takes OpenAI transcription requests" },
-];
+const FILTERS = {
+  all: { label: "All models", keeps: () => true },
+  faster: { label: "Faster", keeps: ({ speed }) => speed === "Fast" },
+  accurate: { label: "More accurate", keeps: ({ accuracy }) => accuracy === "High" },
+  multilingual: { label: "Multilingual", keeps: isMultilingual },
+  downloaded: { label: "Downloaded", keeps: ({ id }, installed) => installed.includes(id) },
+} satisfies Readonly<Record<string, { label: string; keeps: (model: VoiceModel, installed: readonly string[]) => boolean }>>;
+type Filter = keyof typeof FILTERS;
+const FILTER_CHOICES: readonly Choice<Filter>[] = (Object.keys(FILTERS) as Filter[]).map((value) => ({ value, label: FILTERS[value].label }));
 
-const UseButton = ({ id, name, chosen }: { id: string; name: string; chosen: string }) => (
-  <button
-    className="pill is-quiet" data-use-model={id} aria-label={`Use ${name}`} aria-pressed={id === chosen}
-    onClick={() => changeVoice({ model: id })}
-  >
-    {id === chosen ? "Chosen" : "Use"}
-  </button>
-);
+const UNKNOWN: Hardware = { os: "", arch: "", cpu: "", cores: 0, memory: 0 };
+
+const describe = ({ cpu, cores, memory }: Hardware) =>
+  [cpu || "Unknown processor", cores && `${cores} cores`, memory && `${gigabytes(memory)} GB of memory`].filter(Boolean).join(", ");
+
+function UseButton({ id, name, isActive, disabled, onUse }: { id: string; name: string; isActive: boolean; disabled?: boolean; onUse: () => void }) {
+  return (
+    <button
+      className="pill is-quiet" data-use-model={id} aria-label={isActive ? `${name} is in use` : `Use ${name}`} aria-pressed={isActive}
+      disabled={disabled} onClick={onUse}
+    >
+      {isActive ? "In use" : "Use"}
+    </button>
+  );
+}
+
+function Downloading() {
+  const running = useStore(downloads, (state) => state.running);
+  if (!running) return null;
+  const percent = Math.min(100, Math.floor((running.done / running.total) * 100));
+  return (
+    <>
+      <div className="meter" role="progressbar" aria-label="Download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        <i style={{ width: `${percent}%` }} />
+      </div>
+      <span className="fact">{percent}%</span>
+      <button className="pill is-quiet" data-action="cancel-download" disabled={running.isCancelled} onClick={cancelDownload}>Cancel</button>
+    </>
+  );
+}
 
 interface ModelRowProps {
   model: VoiceModel;
-  title?: string;
   hardware: Hardware;
-  chosen: string;
+  isRecommended: boolean;
   isInstalled: boolean;
+  isChosen: boolean;
 }
-function ModelRow({ model, title, hardware, chosen, isInstalled }: ModelRowProps) {
+function ModelRow({ model, hardware, isRecommended, isInstalled, isChosen }: ModelRowProps) {
+  const downloading = useStore(downloads, ({ running }) => running?.id);
+  const trouble = useStore(downloads, (state) => (state.trouble?.id === model.id ? state.trouble.reason : null));
   const fits = fit(model, hardware);
-  const speed = "speed" in fits ? `${fits.speed} on the ${fits.on}` : fits.reason;
-  const errors = model.wer ? ` (${model.wer.toFixed(1)}% word errors)` : "";
-  const memory = [model.cpu && `${model.memoryGb} GB of memory`, model.vramGb && `${model.vramGb} GB of GPU memory`].filter(Boolean).join(" or ");
-  const backends = model.backends.map((backend) => BACKEND_NAMES[backend]).join(", ");
-  const platforms = model.platforms.map((platform) => PLATFORM_NAMES[platform]).join(", ");
+  const isFit = "speed" in fits;
+  const use = () => (isInstalled ? changeVoice({ model: model.id }) : void downloadAndChoose(model.id));
   return (
     <Row
-      label={title ? `${title}: ${model.name}` : model.name}
+      label={
+        <>
+          {model.name}
+          {isRecommended && <Chip tone="good">Recommended for this device</Chip>}
+          {isFit && fits.speed === "Fast" && <Chip tone="quiet">Faster</Chip>}
+          {model.accuracy === "High" && <Chip tone="quiet">More accurate</Chip>}
+        </>
+      }
       note={
         <>
-          <span data-fit={"speed" in fits ? "yes" : "no"}>{speed}</span>. {model.accuracy} accuracy{errors}. {model.languages}.{isInstalled && " Installed."}
-          <br />
-          {megabytes(model.downloadMb)} download. {memory}.
-          <br />
-          {backends} on {platforms}. {model.licence}.{model.note && ` ${model.note}.`}
+          {model.languages}. {model.accuracy} accuracy. {isFit ? `${fits.speed} speed` : fits.reason}. {sizeOf(model.bytes)}{isInstalled ? ", downloaded" : ""}.
+          {trouble && <span className="voice-trouble" role="alert"><br />{trouble}</span>}
         </>
       }
     >
-      <UseButton id={model.id} name={model.name} chosen={chosen} />
+      {downloading === model.id
+        ? <Downloading />
+        : <UseButton id={model.id} name={model.name} isActive={isChosen && isInstalled} disabled={!isInstalled && (!isFit || downloading !== undefined)} onUse={use} />}
     </Row>
   );
 }
 
-const cards = ({ gpus }: Hardware) => {
-  const counts = new Map<string, number>();
-  for (const { name, memory } of gpus) {
-    const kind = memory ? `${name}, ${gigabytes(memory)} GB` : name;
-    counts.set(kind, (counts.get(kind) ?? 0) + 1);
-  }
-  return [...counts].map(([kind, count]) => (count > 1 ? `${count}x ${kind}` : kind)).join(". ") || "No separate GPU was found";
-};
-const RUNS_ON: Readonly<Record<Hardware["acceleration"], string>> = {
-  cuda: "CUDA", rocm: "ROCm", vulkan: "Vulkan", metal: "Apple GPU", cpu: "CPU only",
-};
+function UseExisting() {
+  const [trouble, setTrouble] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const downloading = useStore(downloads, ({ running }) => running !== null);
+  const adopt = async (path: string) => {
+    setBusy(true);
+    setTrouble(null);
+    try {
+      const adopted = await shell.adoptModel(path);
+      if ("model" in adopted) await downloadAndChoose(adopted.model);
+      else changeVoice({ model: "file", modelPath: adopted.file });
+    } catch (error) {
+      setTrouble(troubleOf(error));
+    }
+    setBusy(false);
+  };
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const path = textIn(new FormData(event.currentTarget), "path").trim();
+    if (path) void adopt(path);
+  };
+  return (
+    <>
+      <Row label="Already downloaded elsewhere?" note="Paste the path of a model folder or of a whisper.cpp model file">{null}</Row>
+      <form className="voice-adopt" onSubmit={onSubmit}>
+        <input name="path" aria-label="Path of the model" placeholder="/home/you/models/ggml-base.bin" autoComplete="off" spellCheck={false} required />
+        <button className="pill is-quiet" data-action="use-existing" disabled={busy || downloading}>Use existing</button>
+      </form>
+      {trouble && <p className="voice-trouble" role="alert">{trouble}</p>}
+    </>
+  );
+}
 
-const ComputerRow = ({ hardware }: { hardware: Hardware }) => (
-  <Fact
-    label={hardware.cpu || "Unknown processor"} value={RUNS_ON[hardware.acceleration]}
-    note={`${hardware.cores || "Unknown"} cores, ${gigabytes(hardware.memory) || "unknown"} GB of memory. ${cards(hardware)}.`}
+interface TextSettingProps {
+  voice: VoiceConfig;
+  label: string;
+  name: "modelPath" | "whisperPath" | "serverUrl" | "serverModel";
+  placeholder: string;
+}
+const TextSetting = ({ voice, label, name, placeholder }: TextSettingProps) => (
+  <Field
+    label={label} name={name} placeholder={placeholder} spellCheck={false} value={voice[name]}
+    onChange={({ target }) => changeVoice({ [name]: target.value })}
   />
 );
 
-interface ModelsProps {
-  chosen: string;
-  /** Null while it is read, and in a browser, which cannot read it. */
-  here: Computer | null;
-  first: Preset | "here";
-  installed: readonly string[];
-}
-export function Models({ chosen, here, first, installed }: ModelsProps) {
-  const [target, setTarget] = useState(first);
-  const [isOpen, setIsOpen] = useState(false);
-  const found = here && "hardware" in here ? here.hardware : null;
-  const hardware = target === "here" ? found : PRESETS[target].hardware;
-  const choices: readonly Choice<Preset | "here">[] = first === "here" ? [{ value: "here", label: "This computer" }, ...PRESET_CHOICES] : PRESET_CHOICES;
-  const isInstalled = ({ run }: VoiceModel) =>
-    (run.runtime === "whisper" && installed.includes(run.file)) || (run.runtime === "sherpa" && installed.includes(run.folder));
+const OwnModel = ({ voice }: { voice: VoiceConfig }) => (
+  <Section title="Your own model">
+    <UseExisting />
+    {voice.modelPath && (
+      <Row label="Your whisper.cpp file" note={voice.modelPath}>
+        <UseButton id="file" name="your whisper.cpp file" isActive={voice.model === "file"} onUse={() => changeVoice({ model: "file" })} />
+      </Row>
+    )}
+    {voice.model === "file" && (
+      <div className="voice-fields">
+        <TextSetting voice={voice} label="whisper-cli program" name="whisperPath" placeholder="Found by itself when empty" />
+      </div>
+    )}
+    <Row label="Your speech server" note="Any server on this computer that takes OpenAI transcription requests">
+      <UseButton id="server" name="your speech server" isActive={voice.model === "server"} onUse={() => changeVoice({ model: "server" })} />
+    </Row>
+    {voice.model === "server" && (
+      <div className="voice-fields">
+        <TextSetting voice={voice} label="Address on this computer" name="serverUrl" placeholder="http://127.0.0.1:8080/inference" />
+        <TextSetting voice={voice} label="Model name" name="serverModel" placeholder="Chosen by the server when empty" />
+      </div>
+    )}
+  </Section>
+);
+
+export function Models({ voice, installed }: { voice: VoiceConfig; installed: readonly string[] }) {
+  const computer = useAnswer(shell.detectHardware);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const hardware = computer.value ?? UNKNOWN;
+  const recommended = computer.value ? recommend(computer.value, navigator.language) : undefined;
+  const words = query.toLowerCase().split(/\s+/);
+  const shown = MODELS.filter((model) => {
+    const text = `${model.name} ${model.family} ${model.languages}`.toLowerCase();
+    return FILTERS[filter].keeps(model, installed) && words.every((word) => text.includes(word));
+  }).toSorted((a, b) => Number(b === recommended) - Number(a === recommended));
   return (
     <>
-      <Section title="Hardware">
-        <PickRow
-          label="Recommend for" name="voiceTarget" choices={choices} value={target} onPick={setTarget}
-          note={target === "here" ? "Read on this computer and sent nowhere" : "An example for planning. Dictation always runs on this computer."}
-        />
-        {hardware
-          ? <ComputerRow hardware={hardware} />
-          : <Fact label={here ? "The hardware could not be read" : "Reading the hardware"} value="" note={here && "trouble" in here ? `${here.trouble}. Pick a similar computer above.` : undefined} />}
-      </Section>
-      {hardware && (
-        <Section title="Recommended">
-          {recommend(hardware, navigator.language).map(({ title, model }) => (
-            <ModelRow key={title} title={title} model={model} hardware={hardware} chosen={chosen} isInstalled={isInstalled(model)} />
+      <section>
+        <h3>Models</h3>
+        <div className="memory-search">
+          <label className="library-search">
+            <Icon name="search" size={16} />
+            <input type="search" placeholder="Search models" aria-label="Search models" value={query} onChange={({ target }) => setQuery(target.value)} />
+          </label>
+          <PickButton label="Show" name="voice-filter" choices={FILTER_CHOICES} value={filter} onPick={setFilter} />
+        </div>
+        <div className="setting-card">
+          <Row label="This computer" note={computer.trouble ?? (computer.value ? describe(computer.value) : "Reading the hardware")}>{null}</Row>
+          {shown.map((model) => (
+            <ModelRow
+              key={model.id} model={model} hardware={hardware} isRecommended={model === recommended}
+              isInstalled={installed.includes(model.id)} isChosen={voice.model === model.id}
+            />
           ))}
-          <Row label="All models" note="Speed and memory are estimates. Word errors come from the Open ASR Leaderboard, November 2026.">
-            <button className="pill is-quiet" data-action="all-models" aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>
-              {isOpen ? "Hide" : `Show all ${MODELS.length}`}
-            </button>
-          </Row>
-        </Section>
-      )}
-      {hardware && isOpen && FAMILIES.map((family) => (
-        <Section key={family} title={family}>
-          {MODELS.filter((model) => model.family === family).map((model) => (
-            <ModelRow key={model.id} model={model} hardware={hardware} chosen={chosen} isInstalled={isInstalled(model)} />
-          ))}
-        </Section>
-      ))}
-      <Section title="Your own">
-        {CUSTOM.map(({ id, name, note }) => (
-          <Row key={id} label={name} note={note}><UseButton id={id} name={name} chosen={chosen} /></Row>
-        ))}
-      </Section>
+          {!shown.length && <Row label="No model matches">{null}</Row>}
+        </div>
+      </section>
+      <OwnModel voice={voice} />
     </>
   );
 }

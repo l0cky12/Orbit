@@ -181,7 +181,7 @@ interface Shown {
 export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<Pick<Shown, "skillSlug">> }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
-  { id: "voice", label: "Voice", title: "Local Voice-to-Text", icon: "mic", Content: Voice },
+  { id: "voice", label: "Voice", title: "Voice-to-Text", icon: "mic", Content: Voice },
   { id: "account", label: "Account", icon: "person", Content: Account },
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },

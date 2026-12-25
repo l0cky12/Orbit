@@ -1,54 +1,59 @@
-import { object, oneOf, text, type Parse } from "../../lib/parse";
-import { modelOf, type SherpaKind } from "./catalog";
-import { SERVERS } from "./setup";
+import { list, object, oneOf, text, type Parse } from "../../lib/parse";
+import { modelOf } from "./catalog";
+import type { Microphone } from "./microphones";
 
-const ENGINES = ["builtin", "local"] as const;
+export const CLOUD_PROVIDERS = ["deepgram", "elevenlabs", "openai", "xai"] as const;
+export type CloudProvider = (typeof CLOUD_PROVIDERS)[number];
+export const CLOUD_NAMES: Readonly<Record<CloudProvider, string>> = {
+  deepgram: "Deepgram", elevenlabs: "ElevenLabs", openai: "OpenAI Whisper", xai: "xAI Grok",
+};
+export const cloudNameOf = (voice: VoiceConfig | undefined) => (voice && voice.engine !== "local" ? CLOUD_NAMES[voice.engine] : null);
+
 export const LANGUAGES = ["en", "es", "de", "fr"] as const;
 
 /** Every field stays when another choice hides it, so going back to a choice finds the old text. */
 export interface VoiceConfig {
-  readonly engine: (typeof ENGINES)[number];
-  /** The id of a model in the catalog, "file" for a whisper.cpp file of the user, or "server" for their speech server. */
+  readonly engine: "local" | CloudProvider;
+  /** The id of a model in the catalog, "file" for a whisper.cpp file of the user, "server" for their speech server, or "" before a choice. */
   readonly model: string;
   readonly modelPath: string;
   readonly whisperPath: string;
-  readonly sherpaPath: string;
   readonly serverUrl: string;
   readonly serverModel: string;
   /** Only Canary has to be told. */
   readonly language: (typeof LANGUAGES)[number];
+  /** From the most to the least wanted. Empty until the user moves one. */
+  readonly microphones: readonly Microphone[];
 }
 
 export const firstVoice: VoiceConfig = {
-  engine: "builtin", model: "base", modelPath: "", whisperPath: "", sherpaPath: "", serverUrl: "", serverModel: "", language: "en",
+  engine: "local", model: "", modelPath: "", whisperPath: "", serverUrl: "", serverModel: "", language: "en", microphones: [],
 };
 
-/** A model that left the catalog must not make the saved settings unreadable. */
+/** An engine or a model that Orbit no longer has must not make the saved settings unreadable. */
+const knownEngine: Parse<VoiceConfig["engine"]> = (input) => CLOUD_PROVIDERS.find((provider) => provider === input) ?? "local";
 const knownModel: Parse<string> = (input, path) => {
   const id = text(input, path);
-  return id === "file" || id === "server" || modelOf(id) ? id : firstVoice.model;
+  return id === "file" || id === "server" || modelOf(id) ? id : "";
 };
 
+const savedMicrophones = list(object<Microphone>({ id: text, name: text }, {}));
+
 export const parseVoice: Parse<VoiceConfig> = object<VoiceConfig>({
-  engine: oneOf(ENGINES), model: knownModel, modelPath: text, whisperPath: text, sherpaPath: text,
-  serverUrl: text, serverModel: text, language: oneOf(LANGUAGES),
+  engine: knownEngine, model: knownModel, modelPath: text, whisperPath: text, serverUrl: text, serverModel: text, language: oneOf(LANGUAGES),
+  microphones: (input = [], path) => savedMicrophones(input, path),
 }, {});
 
 /** The engine as src-tauri/src/voice.rs reads it. */
-export type LocalEngine =
-  | { readonly runtime: "whisper"; readonly program: string; readonly model: { readonly name: string } | { readonly file: string } }
-  | { readonly runtime: "sherpa"; readonly program: string; readonly kind: SherpaKind; readonly folder: string; readonly language: string }
-  | { readonly runtime: "server"; readonly address: string; readonly model: string };
+export type SpeechEngine =
+  | { readonly runtime: "model"; readonly id: string; readonly language: string }
+  | { readonly runtime: "file"; readonly program: string; readonly path: string }
+  | { readonly runtime: "server"; readonly address: string; readonly model: string }
+  | { readonly runtime: "cloud"; readonly provider: CloudProvider };
 
-export function localEngine(voice: VoiceConfig): LocalEngine {
-  const run = modelOf(voice.model)?.run;
-  const program = voice.whisperPath.trim();
-  if (run?.runtime === "whisper") return { runtime: "whisper", program, model: { name: run.file } };
-  if (run?.runtime === "sherpa") {
-    const language = run.kind === "canary" ? voice.language : "";
-    return { runtime: "sherpa", program: voice.sherpaPath.trim(), kind: run.kind, folder: run.folder, language };
-  }
-  if (run) return { runtime: "server", address: SERVERS[run.server].address, model: run.model };
-  if (voice.model === "file") return { runtime: "whisper", program, model: { file: voice.modelPath.trim() } };
-  return { runtime: "server", address: voice.serverUrl.trim(), model: voice.serverModel.trim() };
+export function speechEngine(voice: VoiceConfig): SpeechEngine {
+  if (voice.engine !== "local") return { runtime: "cloud", provider: voice.engine };
+  if (voice.model === "file") return { runtime: "file", program: voice.whisperPath.trim(), path: voice.modelPath.trim() };
+  if (voice.model === "server") return { runtime: "server", address: voice.serverUrl.trim(), model: voice.serverModel.trim() };
+  return { runtime: "model", id: voice.model, language: voice.model === "canary-180m" ? voice.language : "" };
 }
