@@ -1,3 +1,5 @@
+import type { Item } from "./types";
+
 export interface LinkPreview {
   readonly url: string;
   readonly domain: string;
@@ -24,14 +26,19 @@ export function domainOf(url: string): string | null {
   return parsed && (parsed.protocol === "http:" || parsed.protocol === "https:") ? parsed.hostname.replace(/^www\./, "") : null;
 }
 
+function urlKey(url: string): string | null {
+  const parsed = URL.parse(url);
+  if (!parsed || domainOf(url) === null) return null;
+  parsed.hash = "";
+  return parsed.href;
+}
+
 export function citedUrls(md: string): string[] {
   const prose = md.replace(/^```[\s\S]*?(^```|(?![\s\S]))/gm, "").replace(/`[^`\n]+`/g, "");
   const found = new Map<string, string>();
   const add = (url: string) => {
-    const parsed = URL.parse(url);
-    if (!parsed || domainOf(url) === null) return;
-    parsed.hash = "";
-    if (!found.has(parsed.href)) found.set(parsed.href, url);
+    const key = urlKey(url);
+    if (key !== null && !found.has(key)) found.set(key, url);
   };
   const unlinked = prose.replace(LINKED_URL, (_, _label: string, url: string) => {
     add(url);
@@ -40,3 +47,17 @@ export function citedUrls(md: string): string[] {
   for (const [url] of unlinked.matchAll(BARE_URL)) add(trimUrl(url));
   return [...found.values()];
 }
+
+export function vouchedUrls(items: readonly Item[]): ReadonlySet<string> {
+  const texts = items.flatMap((item) => {
+    if (item.kind === "text") return item.from === "user" ? [item.md] : [];
+    if (item.kind === "tool") return item.steps.flatMap(({ label, detail }) => [label, detail ?? ""]);
+    return [];
+  });
+  return new Set(texts.flatMap((text) => [...text.matchAll(BARE_URL)].flatMap(([url]) => urlKey(trimUrl(url)) ?? [])));
+}
+
+export const previewable = (md: string, vouched: ReadonlySet<string>): string[] =>
+  citedUrls(md)
+    .filter((url) => vouched.has(urlKey(url) ?? ""))
+    .slice(0, MAX_CARDS);

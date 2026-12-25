@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
-import { citedUrls, MAX_CARDS, type LinkPreview } from "../../core/links";
+import { createContext, useContext, useEffect, useState } from "react";
+import { previewable, type LinkPreview } from "../../core/links";
 import { isNative, shell } from "../../native/bridge";
+
+export const VouchedUrls = createContext<ReadonlySet<string>>(new Set());
 
 const asked = new Map<string, Promise<LinkPreview | null>>();
 
@@ -35,16 +37,17 @@ export function LinkCardList({ previews }: { previews: readonly LinkPreview[] })
 }
 
 export function LinkCards({ md }: { md: string }) {
+  const urls = previewable(md, useContext(VouchedUrls)).join("\n");
   const [previews, setPreviews] = useState<readonly LinkPreview[]>([]);
   useEffect(() => {
     let current = true;
-    void Promise.all(citedUrls(md).slice(0, MAX_CARDS).map(previewOf)).then((found) => {
+    void Promise.all(urls ? urls.split("\n").map(previewOf) : []).then((found) => {
       const distinct = new Map(found.flatMap((preview) => (preview ? [[preview.url, preview] as const] : [])));
       if (current) setPreviews([...distinct.values()]);
     });
     return () => {
       current = false;
     };
-  }, [md]);
+  }, [urls]);
   return <LinkCardList previews={previews} />;
 }

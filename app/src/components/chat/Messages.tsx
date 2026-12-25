@@ -1,4 +1,5 @@
-import { memo, useState, type MouseEvent } from "react";
+import { memo, useMemo, useState, type MouseEvent } from "react";
+import { vouchedUrls } from "../../core/links";
 import { timeLabel } from "../../core/text";
 import type { Item, NoteItem, TextItem } from "../../core/types";
 import { cx } from "../../lib/cx";
@@ -9,7 +10,7 @@ import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { markdown } from "../markdown";
 import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
-import { LinkCards } from "./LinkCards";
+import { LinkCards, VouchedUrls } from "./LinkCards";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 
 const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
@@ -51,9 +52,14 @@ export const Messages = memo(function Messages({ botId, items }: { botId: string
   const quiet = useCapture((capture) => capture.quiet);
   const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));
   const list = build.simulated && !quiet ? [SIMULATED, ...items] : items;
-  return list.map((item, i) => (
-    <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} key={item.id} />
-  ));
+  const vouched = useMemo(() => vouchedUrls(items), [items]);
+  return (
+    <VouchedUrls value={vouched}>
+      {list.map((item, i) => (
+        <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} key={item.id} />
+      ))}
+    </VouchedUrls>
+  );
 });
 
 interface EntryProps {

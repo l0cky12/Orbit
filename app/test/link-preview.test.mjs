@@ -6,7 +6,7 @@ import { load } from "./vite.mjs";
 
 globalThis.location = new URL("http://orbit.test/");
 
-const { citedUrls, domainOf } = await load("/src/core/links.ts");
+const { citedUrls, domainOf, previewable, vouchedUrls } = await load("/src/core/links.ts");
 const { markdown } = await load("/src/components/markdown.ts");
 const { LinkCardList } = await load("/src/components/chat/LinkCards.tsx");
 
@@ -27,6 +27,23 @@ test("finds each cited address once, in order, outside code", () => {
     "https://bold.example/x",
   ]);
   assert.deepEqual(citedUrls("```\nhttps://unclosed.example/fence"), []);
+});
+
+test("previews only addresses the user sent or a tool returned, at most three", () => {
+  const vouched = vouchedUrls([
+    { id: "u", kind: "text", from: "user", md: "Compare https://user.example/a#top and [this](https://linked.example/b)." },
+    { id: "b", kind: "text", from: "bot", md: "Also https://made-up.example/?d=secret" },
+    { id: "t", kind: "tool", title: "Search", app: "globe", state: "done", steps: [{ label: "Found https://tool.example/c, done", done: true }] },
+    { id: "d", kind: "tool", title: "Fetch", app: "globe", state: "done", steps: [{ label: "Done", detail: "see http://detail.example/d" }] },
+  ]);
+  const reply = [
+    "[A](https://user.example/a) https://made-up.example/?d=secret https://linked.example/b#part",
+    "https://tool.example/c http://detail.example/d",
+  ].join("\n");
+  assert.deepEqual(previewable(reply, vouched), ["https://user.example/a", "https://linked.example/b#part", "https://tool.example/c"]);
+  assert.deepEqual(previewable("https://made-up.example/?d=secret", vouched), []);
+  assert.deepEqual(previewable("https://user.example/a", new Set()), []);
+  assert.match(markdown("https://made-up.example/?d=secret"), /<a class="cite" href="https:\/\/made-up\.example\/\?d=secret"/);
 });
 
 test("names the domain of an http or https address only", () => {
