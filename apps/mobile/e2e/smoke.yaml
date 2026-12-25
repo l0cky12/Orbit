@@ -156,7 +156,8 @@ appId: dev.l0cky12.orbit
 - tapOn: 'Save or share'
 - extendedWaitUntil: { visible: 'Save to Files', timeout: 30000 }
 - takeScreenshot: 15-library-share
-- tapOn: 'Close'
+# The iOS 26 share sheet has no Close button. A tap above it dismisses it.
+- tapOn: { point: '50%,12%' }
 - extendedWaitUntil: { notVisible: 'Save to Files', timeout: 10000 }
 - tapOn: 'Back'
 - tapOn: 'badge.png.*'
@@ -183,14 +184,14 @@ appId: dev.l0cky12.orbit
 - tapOn: 'Back up all chats'
 - extendedWaitUntil: { visible: 'Save to Files', timeout: 30000 }
 - takeScreenshot: 19-backup-share
-- tapOn: 'Close'
+- tapOn: { point: '50%,12%' }
 - extendedWaitUntil: { notVisible: 'Save to Files', timeout: 10000 }
 - tapOn: 'Export one chat as a web page'
 - extendedWaitUntil: { visible: 'hello.*', timeout: 10000 }
 - tapOn: 'hello.*'
 - extendedWaitUntil: { visible: 'Save to Files', timeout: 30000 }
 - takeScreenshot: 20-html-share
-- tapOn: 'Close'
+- tapOn: { point: '50%,12%' }
 - extendedWaitUntil: { notVisible: 'Save to Files', timeout: 10000 }
 - tapOn: 'Back'
 
