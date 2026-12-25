@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { ApiKeys, savedKeyName } from './api-keys.js';
 import { Attachments } from './attachments.js';
+import { askQuestionTool } from './cards/question/tool.js';
 import { CliRunner } from './cli-runner.js';
 import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
@@ -106,7 +107,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
-  const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), mcp, policy);
+  const tools = new ToolRegistry([...builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), askQuestionTool()], mcp, policy);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const attachments = new Attachments(workspace);
   const engine = new Engine({ log, tools, memory, skills, secrets, providers, attachments, limits: config, logger });
