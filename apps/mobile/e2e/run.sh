@@ -57,6 +57,18 @@ xcrun simctl terminate booted com.apple.DocumentsApp
 
 maestro test --test-output-dir ../e2e-output -e "ADDRESS=$address" -e "TOKEN=$token" smoke.yaml
 
+ask() {
+	curl -fsS -H "authorization: Bearer $token" "http://$address/v1/$1" "${@:2}"
+}
+chat=$(ask sessions -d '{"title":"Linked chat"}' | jq -r .id)
+add "sessions/$chat/messages" '{"text":"call write_file {\"path\":\"linked.md\",\"content\":\"a\"}"}'
+for _ in $(seq 50); do
+	card=$(ask approvals | jq -r --arg chat "$chat" '.approvals[] | select(.sessionId == $chat) | .callId')
+	[ -n "$card" ] && break
+	sleep 0.2
+done
+maestro test --test-output-dir ../e2e-output -e "CHAT=$chat" -e "CARD=$card" links.yaml
+
 kill "$relay"
 wait "$relay" 2> /dev/null || true
 maestro test --test-output-dir ../e2e-output offline.yaml
