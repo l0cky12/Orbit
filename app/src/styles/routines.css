@@ -10,15 +10,28 @@
 .dialog-routines .settings-page > h2 { padding: 31px 40px 4px 0; overflow-wrap: anywhere; }
 .dialog-routines .settings-page > h3 { padding: 26px 0 8px; }
 .routine-when { color: var(--text-soft); overflow-wrap: anywhere; }
+.routine-paused { margin-top: 4px; color: var(--text-faint); font-size: var(--small-size); line-height: var(--small-line); }
 .routine-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 12px; }
 .routine-actions .pill { height: 32px; }
+.routine-notice { margin: -4px 0 10px; font-size: var(--small-size); line-height: var(--small-line); }
+.routine-notice:empty { display: none; }
+.routine-notice[data-notice="busy"] { color: var(--danger); }
 .routines-none { padding: 40px 0; color: var(--text-soft); text-align: center; }
 
 .runs { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .run-head { display: flex; align-items: center; min-height: 48px; padding-right: 10px; }
 .run-head > button:first-child { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; min-height: 48px; padding: 0 14px; text-align: left; }
-.run-head b { font-weight: var(--weight-regular); }
-.run-head [role="status"] { color: var(--text-soft); }
+.run-text { display: grid; flex: 1; gap: 2px; min-width: 0; padding-block: 8px; }
+.run-when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.run-when time { font-variant-numeric: tabular-nums; }
+.run-trigger, .run-summary { color: var(--text-faint); font-size: var(--small-size); line-height: var(--small-line); }
+.run-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run[data-outcome="running"] .run-summary { color: var(--text-soft); }
+.run-outcome { flex: none; padding: 0 9px; border-radius: 999px; background: var(--chip); color: var(--text-soft); font-size: var(--small-size); line-height: 24px; box-shadow: inset 0 0 0 1px var(--chip-border); }
+.run[data-outcome="waiting_approval"] { border-color: var(--accent-border); }
+.run[data-outcome="waiting_approval"] .run-outcome { background: var(--accent-fill); color: #fff; box-shadow: none; }
+.run[data-outcome="failed"] .run-outcome { color: var(--danger); }
+.runs-older { height: 32px; margin-top: 10px; }
 .run-head .pill { gap: 6px; height: 30px; }
 .run-items { --bubble-max: 100%; display: grid; gap: 10px; padding: 4px 14px 14px; }
 .run-items .msg-body { max-width: 100%; }
