@@ -1,6 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import type { Address, CardEntry, ContactEntry, KeyEntry, KeyPreset, LoginEntry, VaultCategory, VaultEntry, VaultFields } from "../../core/vault";
 import { openDialog, toast } from "../../ui/overlay-state";
+import { Icon } from "../Icon";
 import { Field } from "../dialogs/form";
 import { vault } from "./client";
 import { change } from "./state";
@@ -25,8 +26,8 @@ function KeyForm({ entry, preset, presets }: { entry?: KeyEntry; preset?: KeyPre
   };
   return (
     <VaultForm confirm="Save key" onSave={onSave}>
-      <Field label="Name" name="name" defaultValue={entry?.title ?? preset?.keyName} placeholder="SERVICE_API_KEY" pattern="[A-Za-z0-9_]+" title="Letters, digits and underscores" maxLength={100} spellCheck={false} required />
-      <SecretField label={entry ? "New key" : "Key"} name="value" placeholder={entry ? KEEP : "Paste the key"} required={!entry} />
+      <Field label="Variable" name="name" defaultValue={entry?.title ?? preset?.keyName} placeholder="SERVICE_API_KEY" pattern="[A-Za-z0-9_]+" title="Letters, digits and underscores" maxLength={100} spellCheck={false} required />
+      <SecretField label={entry ? "New value" : "Value"} name="value" placeholder={entry ? KEEP : "Paste the key"} required={!entry} />
       {known && (
         <p>
           <a href={known.keysPage} target="_blank" rel="noreferrer noopener">Get a key from {known.label}</a>
@@ -59,21 +60,31 @@ function LoginForm({ entry }: { entry?: LoginEntry }) {
   );
 }
 
-const ADDRESS_FIELDS: readonly [name: keyof Address, label: string][] = [
-  ["street", "Street"],
-  ["street2", "Apartment or suite"],
-  ["city", "City"],
-  ["region", "State or region"],
-  ["postalCode", "ZIP or postal code"],
-  ["country", "Country"],
-];
+// Keep free text for saved addresses that use a country name instead of an ISO code.
+const regions = new Intl.DisplayNames(["en"], { type: "region" });
+const countries = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW".split(" ")
+  .map((code) => ({ code, name: regions.of(code) ?? code }))
+  .sort((a, b) => a.name.localeCompare(b.name));
 
-const AddressFields = ({ title, prefix, address }: { title: string; prefix: string; address: Address | null | undefined }) => (
-  <fieldset className="vault-address">
-    <legend>{title}</legend>
-    {ADDRESS_FIELDS.map(([name, label]) => <Field key={name} label={label} name={`${prefix}.${name}`} defaultValue={address?.[name]} maxLength={name === "postalCode" ? 20 : 100} />)}
-  </fieldset>
-);
+function AddressFields({ prefix, address }: { prefix: "shipping" | "billing"; address: Address | null | undefined }) {
+  const field = (name: keyof Address, label: string) => (
+    <Field label={label} name={`${prefix}.${name}`} defaultValue={address?.[name]} maxLength={name === "postalCode" ? 20 : 100} />
+  );
+  return (
+    <fieldset className="vault-address" aria-label={prefix === "shipping" ? "Shipping address" : "Billing address"}>
+      {prefix === "billing" && <legend>Billing address</legend>}
+      {field("street", "Address")}
+      {field("street2", "Address line 2")}
+      {field("city", "City")}
+      {field("region", "State or region")}
+      <div className="vault-country">
+        <Field label="Country" name={`${prefix}.country`} defaultValue={address?.country} list="vault-countries" maxLength={100} />
+        <Icon name="chevronDown" size={14} />
+      </div>
+      {field("postalCode", "ZIP or postal code")}
+    </fieldset>
+  );
+}
 
 function readAddress(read: Read, prefix: string): Address | null {
   const value = (name: keyof Address) => read(`${prefix}.${name}`).trim();
@@ -91,14 +102,18 @@ function ContactForm({ entry }: { entry?: ContactEntry }) {
   return (
     <VaultForm confirm="Save contact" onSave={onSave}>
       <Field label="Full name" name="fullName" defaultValue={entry?.title} maxLength={200} required />
-      <Field label="Email" name="email" type="email" defaultValue={entry?.email} maxLength={320} />
+      <AddressFields prefix="shipping" address={entry?.shipping} />
       <Field label="Phone" name="phone" type="tel" defaultValue={entry?.phone} maxLength={50} />
-      <AddressFields title="Shipping address" prefix="shipping" address={entry?.shipping} />
+      <Field label="Email" name="email" type="email" defaultValue={entry?.email} maxLength={320} />
+      <datalist id="vault-countries">
+        {countries.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
+      </datalist>
+      <p>Your Bots can read your contact info to fill in forms and bookings.</p>
       <label className="vault-check">
         <input type="checkbox" checked={isSame} onChange={() => setSame(!isSame)} />
         Billing address is the same
       </label>
-      {!isSame && <AddressFields title="Billing address" prefix="billing" address={entry?.billing} />}
+      {!isSame && <AddressFields prefix="billing" address={entry?.billing} />}
     </VaultForm>
   );
 }
@@ -119,13 +134,13 @@ function CardForm({ entry }: { entry?: CardEntry }) {
   );
 }
 
-const open = (title: string, body: ReactNode, isTall = false) => openDialog({ className: `dialog-small dialog-vault${isTall ? " is-tall" : ""}`, title, body });
+const open = (title: string, body: ReactNode, isTall = false) => openDialog({ className: `dialog-small dialog-vault vault-editor${isTall ? " is-tall" : ""}`, title, body });
 
-export const openNewKey = (presets: readonly KeyPreset[], preset?: KeyPreset) => open(preset ? `Add a key for ${preset.label}` : "Add an API key", <KeyForm preset={preset} presets={presets} />);
+export const openNewKey = (presets: readonly KeyPreset[], preset?: KeyPreset) => open(preset ? `Add a key for ${preset.label}` : "Add environment secret", <KeyForm preset={preset} presets={presets} />);
 
 const NEW: Readonly<Record<Exclude<VaultCategory, "api_key">, { title: string; Form: ComponentType; isTall?: boolean }>> = {
   login: { title: "Add a login", Form: LoginForm },
-  contact: { title: "Add a contact", Form: ContactForm, isTall: true },
+  contact: { title: "Add contact info", Form: ContactForm, isTall: true },
   card: { title: "Add a card", Form: CardForm },
 };
 
@@ -143,7 +158,7 @@ export function openEdit(entry: VaultEntry, presets: readonly KeyPreset[]) {
     case "login":
       return open(title, <LoginForm entry={entry} />);
     case "contact":
-      return open(title, <ContactForm entry={entry} />, true);
+      return open("Edit contact info", <ContactForm entry={entry} />, true);
     case "card":
       return open(title, <CardForm entry={entry} />);
   }

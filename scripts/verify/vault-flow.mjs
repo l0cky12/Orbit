@@ -52,7 +52,8 @@ async function useTab(tab, { agent, step, folder, other }) {
       input.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
   const importFile = async (name, text, first, shot) => {
-    await click('[data-action="import-vault"]');
+    await click('[data-action="add-entry"]');
+    await click('.vault-menu [role="menuitem"]:last-child');
     await shows('[data-vault-file]');
     await chooseFile(name, text);
     await says('tr[data-status="new"]', first);
@@ -64,7 +65,7 @@ async function useTab(tab, { agent, step, folder, other }) {
 
   await step('Settings shows an empty Vault', async () => {
     await tab.evaluate('Orbit.openSettings("vault")');
-    await shows('[data-preset="stripe"]');
+    await shows('.vault-empty');
     await shoot('1-empty');
   });
   await step('a .env file is previewed and saved, without its blank and its setting', async () => {
@@ -81,11 +82,14 @@ async function useTab(tab, { agent, step, folder, other }) {
     assert.deepEqual(entries.map(({ title }) => title), ['GitHub', 'STRIPE_SECRET_KEY']);
   });
   await step('the login shows the 2FA code that RFC 6238 gives for this moment', async () => {
+    await click('[data-entry="GitHub"]');
     await becomes(`/^\\d{3} \\d{3}$/.test(document.querySelector('[data-code]')?.textContent)`);
     const before = codeAt(Date.now() / 1_000);
     const shown = (await tab.evaluate(`document.querySelector('[data-code]').textContent`)).replace(' ', '');
     assert.ok([before, codeAt(Date.now() / 1_000), codeAt(Date.now() / 1_000 - 2)].includes(shown), `${shown} is not ${before}`);
     await shoot('4-code');
+    await click('.vault-view .is-solid');
+    await click('.dialog-settings > .dialog-close');
   });
   await step('a Bot uses the key, the password and the code with no approval, and reads none of them back', async () => {
     const { id } = await client.call('POST', '/v1/sessions', { title: 'Scout' });
@@ -99,8 +103,10 @@ async function useTab(tab, { agent, step, folder, other }) {
     assert.match(code, /^\d{6}$/);
     await client.call('DELETE', '/v1/library?path=typed.txt');
     await tab.evaluate('Orbit.openSettings("vault")');
-    await says('[data-entry="STRIPE_SECRET_KEY"]', 'Last used by Scout');
+    await click('[data-entry="STRIPE_SECRET_KEY"]');
+    await says('.vault-view', 'Last used by Scout');
     await shoot('5-last-used');
+    await click('.vault-view .is-solid');
   });
   await step('the encrypted backup opens on a new Orbit with its passphrase only', async () => {
     const { bundle } = await client.call('POST', '/v1/vault/backup', { passphrase: PASSPHRASE });
@@ -112,6 +118,7 @@ async function useTab(tab, { agent, step, folder, other }) {
     assert.deepEqual(await other.client.call('POST', '/v1/vault/restore', { bundle, passphrase: PASSPHRASE }), { added: 2, updated: 0, unchanged: 0 });
     assert.deepEqual((await other.client.call('GET', '/v1/vault')).entries.map(({ title }) => title), ['GitHub', 'STRIPE_SECRET_KEY']);
 
+    await tab.click('.vault-tools summary');
     await click('[data-action="restore-vault"]');
     await shows('.dialog-small [name="passphrase"]');
     await chooseFile('orbit-vault.json', bundle);

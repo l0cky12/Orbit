@@ -5472,6 +5472,7 @@ check("the Vault saves and deletes a website login and never shows its password"
   await openUsedDesktop(t, heldBrowser);
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="vault"]');
+  await t.click('.vault-tools summary');
   await t.see(".site-logins", "No logins saved");
   await fill(t, "site", "example");
   await fill(t, "username", "ada");

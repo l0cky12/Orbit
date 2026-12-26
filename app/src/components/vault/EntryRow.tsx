@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
-import { detailOf, usageOf, type KeyEntry, type KeyPreset, type KeyTest, type LoginCode, type LoginEntry, type VaultEntry } from "../../core/vault";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { addressLine, hostOf, usageOf, type KeyEntry, type KeyPreset, type KeyTest, type LoginCode, type LoginEntry, type VaultEntry } from "../../core/vault";
 import { copyText } from "../../ui/actions";
-import { toast } from "../../ui/overlay-state";
+import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
 import { ask } from "../dialogs/form";
-import { Row } from "../dialogs/setting-rows";
 import { Icon } from "../Icon";
 import { vault } from "./client";
 import { openEdit } from "./entry-dialogs";
@@ -94,51 +93,115 @@ function useKeyTest(entry: KeyEntry) {
   return { state, run };
 }
 
-const Notes = ({ entry }: { entry: VaultEntry }) => (
-  <>
-    {detailOf(entry) && <span className="vault-detail">{detailOf(entry)}</span>}
-    <span className="vault-used">{usageOf(entry)}</span>
-    {entry.isWeak && <span className="vault-weak">Too short or too common for Orbit to hide if a tool prints it</span>}
-  </>
-);
+export const entryIcons = { login: "key", card: "card", api_key: "environment", contact: "contact" } as const;
 
-const Buttons = ({ entry, presets }: { entry: VaultEntry; presets: readonly KeyPreset[] }) => (
-  <>
-    <button className="round" data-action="edit-entry" aria-label={`Edit ${entry.title}`} title="Edit" onClick={() => openEdit(entry, presets)}>
-      <Icon name="edit" size={16} />
-    </button>
-    <button className="round" data-action="delete-entry" aria-label={`Delete ${entry.title}`} title="Delete" onClick={() => confirmDelete(entry)}>
-      <Icon name="trash" size={16} />
-    </button>
-  </>
-);
-
-function KeyRow({ entry, presets }: { entry: KeyEntry; presets: readonly KeyPreset[] }) {
+function KeyCheck({ entry }: { entry: KeyEntry }) {
   const { state, run } = useKeyTest(entry);
   return (
-    <>
-      <Row label={entry.title} note={<Notes entry={entry} />}>
-        {entry.provider && (
-          <button className="pill is-quiet" data-action="test-key" aria-label={`Test ${entry.title}`} disabled={state === "busy"} onClick={run}>
-            {state === "busy" ? "Testing" : "Test key"}
-          </button>
-        )}
-        <Buttons entry={entry} presets={presets} />
-      </Row>
+    <div className="vault-key-check">
+      <button className="pill is-quiet" data-action="test-key" disabled={state === "busy"} onClick={run}>
+        {state === "busy" ? "Testing" : "Test key"}
+      </button>
       {typeof state === "object" && <TestResult test={state} />}
-    </>
+    </div>
   );
 }
 
-export const EntryRow = ({ entry, presets }: { entry: VaultEntry; presets: readonly KeyPreset[] }) => (
-  <div className="vault-entry" data-entry={entry.title}>
-    {entry.category === "api_key" ? (
-      <KeyRow entry={entry} presets={presets} />
-    ) : (
-      <Row label={entry.title} note={<Notes entry={entry} />}>
-        <Buttons entry={entry} presets={presets} />
-      </Row>
-    )}
-    {entry.category === "login" && entry.hasTotp && <CodeRow entry={entry} />}
-  </div>
-);
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return children ? <div><dt>{label}</dt><dd>{children}</dd></div> : null;
+}
+
+const mask = <span className="vault-mask" aria-label="Hidden">••••••••••••••</span>;
+
+function Fields({ entry }: { entry: VaultEntry }) {
+  switch (entry.category) {
+    case "api_key":
+      return (
+        <>
+          <Fact label="Variable"><code>{entry.title}</code></Fact>
+          <Fact label="Value">{mask}</Fact>
+        </>
+      );
+    case "login":
+      return (
+        <>
+          <Fact label="Website">{entry.url}</Fact>
+          <Fact label="Username">{entry.username}</Fact>
+          <Fact label="Password">{mask}</Fact>
+        </>
+      );
+    case "card":
+      return (
+        <>
+          <Fact label="Name on card">{entry.cardholder}</Fact>
+          <Fact label="Card number">•••• {entry.last4}</Fact>
+          <Fact label="Expires">{entry.expiry}</Fact>
+          <Fact label="Billing ZIP">{entry.billingZip}</Fact>
+        </>
+      );
+    case "contact":
+      return (
+        <>
+          <Fact label="Full name">{entry.title}</Fact>
+          <Fact label="Address">{entry.shipping && addressLine(entry.shipping)}</Fact>
+          {entry.billing && (!entry.shipping || addressLine(entry.billing) !== addressLine(entry.shipping)) && (
+            <Fact label="Billing address">{addressLine(entry.billing)}</Fact>
+          )}
+          <Fact label="Phone">{entry.phone}</Fact>
+          <Fact label="Email">{entry.email}</Fact>
+        </>
+      );
+  }
+}
+
+interface EntryProps {
+  entry: VaultEntry;
+  presets: readonly KeyPreset[];
+}
+
+function EntryDetails({ entry, presets }: EntryProps) {
+  return (
+    <div className="vault-details">
+      <dl><Fields entry={entry} /></dl>
+      {entry.category === "login" && entry.hasTotp && <CodeRow entry={entry} />}
+      {entry.category === "api_key" && entry.provider && <KeyCheck entry={entry} />}
+      {entry.lastUsed && <p className="vault-used">{usageOf(entry)}</p>}
+      {entry.isWeak && <p className="vault-weak">Too short or too common for Orbit to hide if a tool prints it</p>}
+      <footer>
+        <button data-action="delete-entry" onClick={() => { closeDialog(); confirmDelete(entry); }}>Remove</button>
+        <button className="pill is-quiet" data-action="edit-entry" onClick={() => { closeDialog(); openEdit(entry, presets); }}>Edit</button>
+        <button autoFocus className="pill is-solid" onClick={closeDialog}>Done</button>
+      </footer>
+    </div>
+  );
+}
+
+function subtitle(entry: VaultEntry) {
+  switch (entry.category) {
+    case "login": return entry.username || hostOf(entry.url);
+    case "card": return entry.cardholder;
+    case "contact": return entry.email || entry.phone;
+    case "api_key": return "";
+  }
+}
+
+export function EntryRow({ entry, presets }: EntryProps) {
+  const icon = entryIcons[entry.category];
+  const service = entry.category === "api_key" && presets.find(({ id }) => id === entry.provider);
+  const name = service ? `${service.label} API key` : entry.title;
+  const detail = service ? entry.title : subtitle(entry);
+  const show = () => openDialog({
+    title: entry.title, icon, className: "vault-view", body: <EntryDetails entry={entry} presets={presets} />,
+  });
+  return (
+    <button className="vault-entry" data-entry={entry.title} onClick={show} aria-haspopup="dialog">
+      <span className="vault-icon"><Icon name={icon} size={16} /></span>
+      <span className="vault-name">
+        <span>{name}</span>
+        {detail && <small>{service ? <code>{detail}</code> : detail}</small>}
+        {entry.isWeak && <small className="vault-weak">Weak secret</small>}
+      </span>
+      <Icon name="chevronRight" size={14} />
+    </button>
+  );
+}
