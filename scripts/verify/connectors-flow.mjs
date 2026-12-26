@@ -56,7 +56,7 @@ async function useTab(tab, { agent, step, folder, remote }) {
   await step('Connect apps lists the built-in connectors and the Google services', async () => {
     await tab.key('M', { ctrl: true, shift: true });
     for (const preset of ['github', 'google-workspace', 'vercel', 'tailscale', 'custom']) await shows(`.dialog-apps [data-preset="${preset}"]`);
-    for (const service of ['gmail', 'calendar', 'sheets', 'docs', 'sites']) await shows(`.dialog-apps [data-google-service="${service}"]`);
+    for (const service of ['gmail', 'calendar', 'sheets', 'docs', 'sites', 'drive', 'tasks', 'slides', 'contacts']) await shows(`.dialog-apps [data-google-service="${service}"]`);
     await shoot('1-presets');
   });
   await step('a server of your own can be called tailscale, and keeps its own sign-in', async () => {
