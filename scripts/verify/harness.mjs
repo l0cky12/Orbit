@@ -188,10 +188,11 @@ export const servePage = (agent) =>
     response.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text());
   });
 
-export const daemonFlow = ({ name, config = {}, causes = [], run }) => ({
-  name,
+export const daemonFlow = (flow) => ({
+  name: flow.name,
   async run({ step, folder, entry }) {
-    const agent = new Agent({ entry, folder, config });
+    const { config = () => ({}), causes = [], run } = flow;
+    const agent = new Agent({ entry, folder, config: config() });
     try {
       await step('agentd starts with the fake provider', () => agent.boot());
       await run({ agent, step, folder });

@@ -1,20 +1,15 @@
-use std::time::Duration;
-
 use serde::Serialize;
 use serde_json::Value;
 use tokio::{
     sync::{Notify, watch},
-    time::{sleep, timeout},
+    time::sleep,
 };
 
 use crate::{
     agentd::{ApiError, Client, Link},
     question_card::PendingCards,
-    sse::Parser,
+    sse::{RETRY, read_stream},
 };
-
-const RETRY: Duration = Duration::from_millis(500);
-const SILENT_FOR: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -103,13 +98,13 @@ async fn read_events(
         emit(Update::Opening { last_seq });
         *opened = true;
     }
-    let mut answer = client.stream(session, *after).await?;
-    let mut parser = Parser::default();
-    while let Ok(Some(chunk)) = timeout(SILENT_FOR, answer.chunk()).await.unwrap_or(Ok(None)) {
-        let events: Vec<Value> = parser.feed(&chunk).iter().filter_map(|data| serde_json::from_str(data).ok()).collect();
-        let Some(last) = events.last().and_then(|event| event["seq"].as_u64()) else { continue };
+    let answer = client.stream(session, *after).await?;
+    read_stream(answer, |received| {
+        let events: Vec<Value> = received.iter().filter_map(|data| serde_json::from_str(data).ok()).collect();
+        let Some(last) = events.last().and_then(|event| event["seq"].as_u64()) else { return };
         *after = last;
         emit(Update::Events { events });
-    }
+    })
+    .await;
     Ok(())
 }

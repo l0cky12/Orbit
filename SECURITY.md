@@ -50,6 +50,9 @@ The SSH key that Orbit uses for a host can control Docker there, and so the whol
 | Read or list files in the workspace | Runs without a question |
 | Write a file | Asks every time |
 | Run a command | Asks every time |
+| Open a web page, click in it, or type into it | Asks every time, unless you add a rule that allows it |
+| Sign in to a site with a login that you saved | Asks every time. No rule can change this. |
+| Read the page that is already open, or take a picture of it | Runs without a question |
 | Save a fact to memory | Asks every time |
 | Write or edit a Page | Runs without a question, and keeps the earlier versions |
 | Call a tool of an MCP server | Asks every time, unless you list the tool in `safeTools` |
@@ -75,11 +78,28 @@ If bubblewrap cannot start, `agentd` does not offer `run_command`. It never runs
 
 The file tools do not use bubblewrap. They run in `agentd`, and refuse every path that leads out of the workspace.
 
+### The browser
+
+A Bot can use web pages in a Chromium that `agentd` starts without a window. It never uses your own browser, its profile, or its sign-ins.
+
+- Each Bot has its own cookies and sign-ins, which other Bots cannot use. They exist only in memory, and are gone when the last page of the Bot closes.
+- Chromium reaches the internet only through a filter in `agentd`. The filter refuses this computer and the networks it is connected to, also for images, frames, scripts, and redirects. The public address of your router counts as the internet.
+- A click names the site and the label of the control. `agentd` refuses it if the open page no longer matches what you approved. Typing works the same way, and stops if the page moves the focus to another field.
+- Chromium keeps its own sandbox on. If the sandbox cannot start, pages do not open.
+- Downloads are refused.
+- You can watch the page of a Bot in Orbit and use it yourself. What you do there needs no approval, but goes through the same filter. The Bot can read a page that you signed in to.
+
 ### Secrets
 
 Saved API keys and other secrets are in `~/.agentd/secrets.json`. Only your user can read the file, and it is not encrypted.
 The model sees only the name of a secret. `agentd` fills in the value when an approved tool runs, and removes known secrets from tool output, stored conversations, and its log.
 A secret that a Bot asks for in a form goes to the keychain of the system instead, or to an encrypted file if there is none.
+
+Logins for websites are not in that file. They are in the keyring of your desktop. If there is no keyring, they are encrypted in `~/.agentd/keychain`, and the key is in the same folder.
+
+- You type the password in the Vault of Orbit. It cannot be shown again.
+- The Bot names the fields to fill in, and gets neither the user name nor the password. If a page shows the password, `agentd` removes it from the text.
+- `agentd` fills in a login only on the exact `https` site that it belongs to, and the password only in a password field.
 
 ### What is not protected
 
@@ -92,6 +112,12 @@ A secret that a Bot asks for in a form goes to the keychain of the system instea
 - A secret that a command changes, for example by printing half of it, can stay visible in its output.
 - The model service that you choose receives your conversations.
 - A cloud speech provider that you choose for voice-to-text receives your recordings.
+- A web page can mislead a Bot with its text, and a label can say something other than what the control does. A rule that allows `browser_click` or `browser_type` on every site removes your chance to notice.
+- An address or typed text can carry private data to a site. Read it before you allow the call.
+- All Bots share one Chromium process. A flaw in Chromium can let a page reach the sign-ins of another Bot, or your account.
+- A page can show the user name of a login, and the Bot then reads it.
+- A program that runs as your user can read a login, as it can read everything in your account.
+- Chromium has no limit on memory.
 - A flaw in the Linux kernel can let a program out of the sandbox.
 
 Read a call before you allow it. [Design](docs/design.md) explains these limits in detail, and the [security audit before v1](docs/security-audit.md) lists each finding with its state.

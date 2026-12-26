@@ -22,6 +22,7 @@ import { Providers } from "./providers";
 import { PendingCount } from "./pulled-skills";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
+import { WebsiteLogins } from "./site-logins";
 import { Skills } from "./skills";
 import { Updates } from "./updates";
 import { Voice } from "./voice-settings";
@@ -173,9 +174,12 @@ function Roster() {
 }
 
 const Vault = () => (
-  <Section title="Stored keys">
-    <StoredCloudTokens />
-  </Section>
+  <>
+    <WebsiteLogins />
+    <Section title="Stored keys">
+      <StoredCloudTokens />
+    </Section>
+  </>
 );
 
 interface Shown {

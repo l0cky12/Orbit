@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { untilAborted } from './abort.js';
 import type { Attachments } from './attachments.js';
 import type { SettledCard } from './cards/question/card.js';
 import type { AgentEvent, Decision, EventBody, EventLog, Persona, SessionOrigin, ToolStatus, TurnSource } from './events.js';
@@ -79,19 +80,6 @@ function withUniqueCallIds(events: AgentEvent[], content: AssistantBlock[]): Ass
 
 function finishCall(turnId: string, call: Call, status: ToolStatus, output: string): EventBody[] {
   return [{ kind: 'tool_result', turnId, callId: call.callId, status, output }];
-}
-
-async function untilAborted<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
-  let abort = () => {};
-  const aborted = new Promise<never>((_, reject) => {
-    abort = () => reject(signal.reason as Error);
-    signal.addEventListener('abort', abort);
-  });
-  try {
-    return await Promise.race([work, aborted]);
-  } finally {
-    signal.removeEventListener('abort', abort);
-  }
 }
 
 export class Engine {

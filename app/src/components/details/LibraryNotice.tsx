@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
+import type { IconName } from "../../lib/icon-paths";
 import type { LibraryState } from "../../core/library/store";
 import type { WorkspaceItem } from "../../core/library/types";
 import { Icon } from "../Icon";
 
-export const Empty = ({ title, children }: { title: string; children: ReactNode }) => (
+export const Empty = ({ title, icon = "page", children }: { title: string; icon?: IconName; children: ReactNode }) => (
   <div className="empty">
-    <Icon name="page" size={26} />
+    <Icon name={icon} size={26} />
     <b>{title}</b>
     {children}
   </div>

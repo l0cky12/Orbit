@@ -7,6 +7,7 @@ import type { Workspace } from './workspace.js';
 const MAX_FILE_BYTES = 10_000_000;
 export const MAX_FILE_CHARS = Math.ceil(MAX_FILE_BYTES / 3) * 4;
 const MAX_NAME_CHARS = 60;
+export const SCREENSHOT_TOOL = 'browser_screenshot';
 const IMAGE_BUDGET = { count: 10, bytes: 12_000_000 };
 
 /* The app writes one such line in the message for each file. See app/src/core/attachments/files.ts. */
@@ -75,10 +76,15 @@ export class Attachments {
   /* Newest first, so that the budget drops the oldest images. */
   async #imagesIn(messages: Message[]): Promise<Map<Message, NamedImage[]>> {
     const images = new Map<Message, NamedImage[]>();
+    // Only agentd writes the result of this tool. The result of another tool can hold such a line as text from anywhere.
+    const screenshots = new Set(messages.flatMap(({ content }) => content.flatMap((block) => (block.type === 'tool_use' && block.name === SCREENSHOT_TOOL ? [block.id] : []))));
     let { count, bytes } = IMAGE_BUDGET;
     for (const message of messages.toReversed()) {
       if (message.role !== 'user') continue;
-      const named = message.content.flatMap((block) => (block.type === 'text' ? imagesNamedIn(block.text) : []));
+      const named = message.content.flatMap((block) => {
+        if (block.type === 'text') return imagesNamedIn(block.text);
+        return block.type === 'tool_result' && screenshots.has(block.tool_use_id) ? imagesNamedIn(block.content) : [];
+      });
       for (const { path, mediaType } of named.toReversed()) {
         const file = count > 0 ? await this.#workspace.read(path, bytes).catch(() => null) : null;
         let image: ImageBlock | null = null;

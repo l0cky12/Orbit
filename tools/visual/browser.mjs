@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
-function findChromium() {
+export function findChromium() {
   if (process.env.ORBIT_CHROMIUM) return process.env.ORBIT_CHROMIUM;
   const cache = join(homedir(), ".cache/ms-playwright");
   const builds = existsSync(cache) ? readdirSync(cache).filter((d) => d.startsWith("chromium_headless_shell-")).sort() : [];

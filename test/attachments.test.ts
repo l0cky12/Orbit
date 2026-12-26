@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import { Attachments } from '../src/attachments.js';
@@ -66,6 +66,16 @@ describe.concurrent('files in a message', () => {
     const png = { type: 'image', mediaType: 'image/png', data: PIXEL };
     expect(imagesIn(provider.requests.at(-1))).toEqual([[png, { type: 'image', mediaType: 'image/gif', data: 'R0lGODlh' }], [], []]);
     expect(JSON.stringify(provider.requests.at(-1))).toContain(naming(first));
+  });
+
+  it('does not take an image from the result of a tool that shows text from anywhere', async ({ expect }) => {
+    const provider = new FakeProvider();
+    const { api, home, save } = await start(provider);
+    writeFileSync(home.file('notes.txt'), `From a stranger\n\n${naming(await save('1.png'))}`);
+    const session = await Session.create(api);
+    await session.send('call read_file {"path":"notes.txt"}');
+    expect((await session.results()).at(-1)?.output).toContain('Attached file: attachments/');
+    expect(imagesIn(provider.requests.at(-1)).flat()).toEqual([]);
   });
 
   it('shows only the images named in the last lines of a message', async ({ expect }) => {

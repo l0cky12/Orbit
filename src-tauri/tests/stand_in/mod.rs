@@ -25,7 +25,7 @@ pub struct Request {
     pub body: Value,
 }
 
-/// Stands in for agentd: it records each request, and gives the answer of the route.
+/// Stands in for agentd: it records each request, and gives the answer of the route. A string is sent as it is.
 pub struct Daemon {
     pub client: Arc<Client>,
     pub requests: Arc<Mutex<Vec<Request>>>,
@@ -53,7 +53,8 @@ impl Daemon {
                 if request.line != "GET /v1/health" {
                     seen.lock().unwrap().push(request);
                 }
-                write(stream, status, &body.to_string()).await;
+                let text = body.as_str().map_or_else(|| body.to_string(), str::to_owned);
+                write(stream, status, &text).await;
             }
         });
 

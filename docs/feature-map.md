@@ -91,6 +91,14 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Run a command after approval | `run_command` | `npx vitest run test/end-to-end.test.ts -t "runs the whole product through agentctl"` |
 | A command sees and writes only the workspace | `run_command` | `npx vitest run test/confinement.test.ts -t "hides every file outside the workspace, however the command names it"`, `npx vitest run test/confinement.test.ts -t "writes only to the workspace and a private /tmp"` |
 | A command has a time limit | `commandTimeoutMs` | `npx vitest run test/confinement.test.ts -t "kills everything a command started when it times out, including children in their own session"` |
+| Open a web page after approval, only on the public internet | `browser_open` | `npm run verify:live -- browser` |
+| Read, click, and fill in a page | `browser_read`, `browser_click`, `browser_type` | `npx vitest run test/browser.test.ts -t "fills in a form"` |
+| A click must match what was approved | `browser_click` | `npx vitest run test/browser.test.ts -t "refuses a click when the label, the site or the page is not what the user approved"` |
+| Typed text goes only into the approved field | `browser_type` | `npx vitest run test/browser.test.ts -t "types and presses Enter only in the approved field"` |
+| Bots do not share sign-ins | `browser_open` | `npx vitest run test/browser.test.ts -t "keeps the sign-in of a Bot from other Bots, and shares one Chromium"` |
+| Sign in with a saved login, which the Bot never sees | `browser_sign_in` | `npx vitest run test/browser-person.test.ts -t "fill in the page after approval, and the password reaches only the site"` |
+| Take a picture of the page | `browser_screenshot` | `npx vitest run test/browser-person.test.ts -t "reaches the model as a picture, without asking the user"` |
+| The browser runs only while it is used | `browser.idleMs` | `npx vitest run test/browser.test.ts -t "starts with the first page, stops when idle, and stops with agentd"` |
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
 | MCP tools ask first unless marked safe | `safeTools` | `npx vitest run test/approval-gate.test.ts -t "asks before calling an MCP tool the user has not marked as safe"` |
 
@@ -504,6 +512,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See when and how each run started, how it ended and what it said, newest first, with older runs on request | Routines window | `node tools/visual/saving.mjs "the run history shows when and how each run started, how it ended and what it said, newest first"` |
 | See why Run now did not start a run, and that a paused routine waits | Routines window | `node tools/visual/saving.mjs "Run now says so when a run is still going, and a paused routine says it waits"` |
 | Filter, search and clear the Activity log | Details pane | `node tools/visual/saving.mjs "the Activity log filters by kind and by approval outcome" "the Activity log is searched and cleared, and a found entry opens its message" "the Activity log keeps the keyboard when the opened entry leaves the list" "the Activity log of a Bot that did nothing says so and has no filters" "the Activity log says when it cannot read activity" "a filter on the desktop reads older runs before it says that nothing matches"` |
+| Watch the browser of a Bot | Browser tab in the desktop app, `GET /v1/browser/bots/:bot/stream` | `npm run verify:live -- browser`, `node tools/visual/saving.mjs "the Browser tab says what is missing, and opens an address when no page is open" "a larger view of the page works like the small one and closes" "nothing follows the browser of a Bot that nobody looks at"` |
+| Click, type, scroll and go back in the page of a Bot | Browser tab in the desktop app, `POST /v1/browser/bots/:bot/actions` | `node tools/visual/saving.mjs "the user clicks, types, scrolls and goes back in the page of a Bot" "Shift+Tab leaves the page of a Bot, and an action that fails says why"` |
 | Choose the voice and language of a Bot | Details pane | `node tools/visual/saving.mjs "the voice and the language of a Bot survive a reload"` |
 
 ### Window and settings
@@ -519,6 +529,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See the state of the Claude Code, Codex, Grok and OpenCode CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
 | Install a CLI, then sign in to it | Settings, Providers | `node tools/visual/saving.mjs "a failed install shows its output"` |
 | Sign in to a CLI | Settings, Providers | `node tools/visual/saving.mjs "signing in to Claude Code takes the pasted code" "signing in to Codex shows a device code" "a sign-in can be cancelled"` |
+| Save and delete a login for a website | Settings, Vault, `GET /v1/browser/logins`, `PUT /v1/browser/logins/:site`, `DELETE /v1/browser/logins/:site` | `npm run verify:live -- browser`, `node tools/visual/saving.mjs "the Vault saves and deletes a website login and never shows its password"` |
 | Download a speech model with one click, and find the best one for this computer | Settings, Voice | `node tools/visual/saving.mjs "the Voice page opens on Local with the best model for this computer first" "Use downloads a model with its progress, then Dictate uses it, also after a reload" "a download can be cancelled, and one that fails says why" "the model list can be searched and filtered, and says what does not fit" "the Voice page still lists the models when the hardware cannot be read"` |
 | Use a model file, a model folder or a speech server of your own | Settings, Voice | `node tools/visual/saving.mjs "a model that was downloaded elsewhere is used from its path" "a speech server on this computer is checked while its address is typed"` |
 | Dictate with Deepgram, ElevenLabs, OpenAI Whisper or xAI Grok | Settings, Voice, Engine | `node tools/visual/saving.mjs "a cloud provider needs its key, and Dictate then sends the recording there"`, `npx vitest run test/speech.test.ts` |

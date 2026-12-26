@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { findChromium } from '../../tools/visual/browser.mjs';
 import { call, daemonFlow, root, until } from './harness.mjs';
 
 const everything = { command: process.execPath, args: [join(root, 'node_modules/@modelcontextprotocol/server-everything/dist/index.js')] };
@@ -72,7 +73,7 @@ const approvals = {
 
 const stop = {
   name: 'stop',
-  config: { mcpServers: { everything: { ...everything, safeTools: ['trigger-long-running-operation', 'echo'] } } },
+  config: () => ({ mcpServers: { everything: { ...everything, safeTools: ['trigger-long-running-operation', 'echo'] } } }),
   async run({ agent, step }) {
     const assertCancelled = async (id) => {
       const { status, lastTurn } = await agent.session(id);
@@ -354,6 +355,60 @@ const routines = {
   },
 };
 
+const browser = {
+  name: 'browser',
+  config: () => ({ browser: { path: findChromium(), idleMs: 1_500 } }),
+  async run({ agent, step }) {
+    const profile = join(agent.home, 'chromium-profile');
+    const id = await agent.cli('new', 'browser');
+    await step('Chromium does not run before a page is opened', async () => {
+      assert.match(await agent.cli('send', id, call('browser_read', {})), /no page is open in this chat/);
+      assert.equal(existsSync(profile), false);
+    });
+    await step('opening a page waits for approval', async () => {
+      assert.match(await agent.cli('send', id, call('browser_open', { url: agent.url })), /\[needs approval\] opens a web page/);
+      assert.equal(existsSync(profile), false);
+    });
+    await step('the browser starts, and cannot reach agentd on this computer', async () => {
+      await agent.cli('approve', ...(await agent.nextApproval()));
+      const { status, output } = (await agent.results(id)).at(-1);
+      assert.equal(status, 'error');
+      assert.match(output, /not on the public internet/);
+      assert.equal(existsSync(profile), true);
+    });
+    await step('the idle browser stops and leaves no profile', () => until('the profile to be deleted', () => !existsSync(profile)));
+    await step('a person can watch the browser of a Bot and use it, under the same address rules', async () => {
+      const views = [];
+      const stop = new AbortController();
+      const watching = readViews(agent, 'bot-pip', stop.signal, (view) => views.push(view)).catch((error) => {
+        if (!stop.signal.aborted) throw error;
+      });
+      await until('the live view to be closed', () => views.at(-1)?.kind === 'closed');
+      const open = { page: null, action: { kind: 'open', url: agent.url } };
+      await assert.rejects(agent.http('POST', '/v1/browser/bots/bot-pip/actions', open), /not on the public internet/);
+      await until('a picture of the page', () => views.some(({ kind, image }) => kind === 'page' && Buffer.from(image, 'base64').subarray(0, 2).toString('hex') === 'ffd8'));
+      await until('the page to close when idle', () => views.at(-1)?.kind === 'closed');
+      stop.abort();
+      await watching;
+      await until('the profile to be deleted', () => !existsSync(profile));
+    });
+    await step('a saved login is encrypted, and its password never comes back', async () => {
+      const { EncryptedFileKeychain } = await import('../../dist/keychain.js');
+      // A home that uses the encrypted file keeps it, so this never reaches the keyring of the person who runs it.
+      await new EncryptedFileKeychain(agent.home).set('verify', 'unused');
+      const password = 'verify-live-password';
+      await agent.client.call('PUT', '/v1/browser/logins/www.example.com', { username: 'pip', password });
+      const saved = await agent.http('GET', '/v1/browser/logins');
+      assert.deepEqual(saved, { store: 'encrypted-file', logins: [{ site: 'www.example.com', username: 'pip' }] });
+      const files = readdirSync(agent.home, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+      const holding = files.map(({ parentPath, name }) => join(parentPath, name)).filter((path) => readFileSync(path).includes(password));
+      assert.deepEqual(holding, []);
+      await agent.http('DELETE', '/v1/browser/logins/www.example.com');
+      assert.deepEqual((await agent.http('GET', '/v1/browser/logins')).logins, []);
+    });
+  },
+};
+
 const triggers = {
   name: 'triggers',
   async run({ agent, step }) {
@@ -411,4 +466,15 @@ const triggers = {
   },
 };
 
-export const daemonFlows = [sessions, approvals, stop, memory, skills, voice, cron, routines, triggers].map(daemonFlow);
+async function readViews({ home, url }, bot, signal, emit) {
+  const token = readFileSync(join(home, 'token'), 'utf8').trim();
+  const { body } = await fetch(`${url}/v1/browser/bots/${bot}/stream`, { headers: { authorization: `Bearer ${token}` }, signal });
+  let unread = '';
+  for await (const chunk of body.pipeThrough(new TextDecoderStream())) {
+    const lines = (unread + chunk).split('\n');
+    unread = lines.pop();
+    for (const line of lines) if (line.startsWith('data: ')) emit(JSON.parse(line.slice('data: '.length)));
+  }
+}
+
+export const daemonFlows = [sessions, approvals, stop, memory, skills, voice, cron, routines, triggers, browser].map(daemonFlow);

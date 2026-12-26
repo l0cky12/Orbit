@@ -1,7 +1,13 @@
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { ApiKeys, savedKeyName } from './api-keys.js';
 import { Attachments } from './attachments.js';
 import { ByoBoxes } from './boxes/byo-boxes.js';
+import { Browser } from './browser/browser.js';
+import { findChromium } from './browser/chromium.js';
+import { SiteLogins } from './browser/logins.js';
+import { isBrowsable } from './browser/proxy.js';
+import { browserTools } from './browser/tools.js';
 import { BoxHosts } from './boxes/hosts.js';
 import { askQuestionTool } from './cards/question/tool.js';
 import { CliRunner } from './cli-runner.js';
@@ -10,7 +16,7 @@ import { vaultFormTool } from './cards/vault-form/tool.js';
 import { isUnfinished, VaultForms } from './cards/vault-form/vault-forms.js';
 import { Vault } from './cards/vault-form/vault.js';
 import { OrbitCloud } from './cloud/cloud.js';
-import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
+import { chromiumProfile, loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
 import { Engine } from './engine.js';
@@ -69,13 +75,14 @@ const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
 
-type Override = {
+export type Override = {
   provider?: Provider;
   presets?: Preset[];
   cliFolders?: string[];
   speechFetch?: typeof fetch;
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls };
+  isBrowsable?: (address: string) => boolean;
   githubUrl?: string;
   openVault?: () => Promise<Keychain>;
   slack?: { settings: SlackSettings; openVault: () => Promise<Keychain> };
@@ -167,7 +174,13 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const draftCards = new DraftCards({ db, secrets, connectors: { gmail: sendWithGmail(google), slack: slackNotConnected } });
   tools.add([draftTool(draftCards.create.bind(draftCards), secrets)]);
+  rmSync(chromiumProfile(config.home), { recursive: true, force: true });
+  const program = findChromium(config.browser.path);
+  if (program === null) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
+  const browser = program === null ? null : new Browser({ program, home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
   const attachments = new Attachments(workspace);
+  const siteLogins = new SiteLogins(openVault, secrets);
+  if (browser) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
   tools.add([vaultFormTool(vault)]);
   const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: vault.ready });
   const team = new Orchestrator({ db, log, engine, tools, secrets, logger, outputLimitBytes: config.outputLimitBytes });
@@ -194,7 +207,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready: vault.ready });
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready: vault.ready });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
@@ -232,7 +245,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       team.stop();
       server.close();
       server.closeAllConnections();
-      await Promise.all([draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
+      await Promise.all([draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close()]);
       await Promise.all([connectors.close(), google.close(), slack.close()]);
       killOwned(config.home);
       release(releases);

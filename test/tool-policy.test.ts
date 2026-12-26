@@ -135,7 +135,7 @@ describe.concurrent('tool rules', () => {
     expect(await session.results()).toEqual([{ status: 'error', output: expect.stringContaining('this tool now needs approval') }]);
   });
 
-  it('allow still asks before a call uses a secret, and run_command_with_network cannot be allowed', async ({ expect }) => {
+  it('allow still asks before a call uses a secret, and neither run_command_with_network nor browser_sign_in can be allowed', async ({ expect }) => {
     const home = makeHome({}, { DEMO: 'demo-secret-value' });
     const { api } = await startInProcess(home);
     await setRule(api, 'write_file', 'allow');
@@ -144,6 +144,7 @@ describe.concurrent('tool rules', () => {
     await expect(setRule(api, 'run_command_with_network', 'allow')).rejects.toThrow(/run_command_with_network cannot be set to allow\. Always asks/);
     expect((await listTools(api)).find(({ name }) => name === 'run_command_with_network')).toMatchObject({ rule: null, allowRefused: expect.stringContaining('Always asks') });
     expect((await setRule(api, 'run_command_with_network', 'deny')).tool).toMatchObject({ rule: 'deny' });
+    await expect(setRule(api, 'browser_sign_in', 'allow')).rejects.toThrow(/browser_sign_in cannot be set to allow\. Always asks/);
   });
 
   it('allow runs an MCP tool that the connector does not mark as safe', async ({ expect }) => {
