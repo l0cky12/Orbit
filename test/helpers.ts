@@ -53,7 +53,7 @@ export function makeHome(config: Record<string, unknown> = {}, secrets: Record<s
   if (process.platform === 'win32') windowsPrivateStorage([path], { action: 'secure' });
   writeFileSync(join(path, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, ...config }));
   writeFileSync(join(path, 'secrets.json'), JSON.stringify(secrets), { mode: 0o600 });
-  onFileFinished(() => rm(path, { recursive: true, force: true }));
+  onFileFinished(() => rm(path, { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 5 : 0 }));
   const workspace = join(path, 'workspace');
   const file = (name: string) => join(workspace, name);
   return {
