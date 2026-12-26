@@ -76,11 +76,12 @@ describe('the Docker driver', () => {
   });
 
   it('makes a box even when the engine keeps the container that showed the covers, and never deletes one from before', async () => {
+    engine.add('copy-with-files', { Labels: { 'orbit.probe': 'mail' } }, 'created');
     engine.failing.add('DELETE /containers/');
     expect(await provider.createBox({ name: 'research' })).toMatchObject({ state: 'running' });
     engine.failing.clear();
     const kept = probes();
-    expect(kept).toHaveLength(1);
+    expect(kept).toHaveLength(2);
     expect(engine.volumes.size).toBe(2);
     await provider.createBox({ name: 'mail' });
     await provider.destroyBox('research');

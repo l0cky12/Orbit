@@ -66,8 +66,8 @@ export class DockerEngine {
     return `unix://${this.socket}`;
   }
 
-  add(name: string, spec: Partial<ContainerSpec>): void {
-    this.containers.set(name, { id: name, anonymous: [], name, spec: spec as ContainerSpec, state: 'running', health: 'healthy' });
+  add(name: string, spec: Partial<ContainerSpec>, state: Container['state'] = 'running'): void {
+    this.containers.set(name, { id: name, anonymous: [], name, spec: spec as ContainerSpec, state, health: 'healthy' });
   }
 
   only(): Container {
@@ -104,7 +104,8 @@ export class DockerEngine {
     if (kind === 'volumes') return this.volumes.delete(id) ? [204, null] : refuse(404, 'no such volume');
     if (path === '/containers/json') {
       const shown = [...this.containers.values()].filter(({ spec }) => isWanted(spec.Labels));
-      return [200, shown.map(({ id: Id, state, health, spec }) => ({ Id, State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
+      /* The clock of a host can jump, so every container looks old here, even one in use. */
+      return [200, shown.map(({ id: Id, state, health, spec }) => ({ Id, Created: 0, State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
     }
     if (path === '/containers/create') {
       const name = url.searchParams.get('name') ?? '';

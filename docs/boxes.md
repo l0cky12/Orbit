@@ -92,11 +92,26 @@ docker build -t orbit-box:debian13 -f docker/orbit-box-debian13/Dockerfile .
 | no box image | Run the script again, or build the image on the host. |
 | **Not answering** next to a box | Select **Stop**, then **Start**. `docker logs orbit-box-<name>` on the host shows why. |
 
-If the connection drops while Orbit makes a box, a container with the label `orbit.probe` can stay on the host. It never runs, and it takes a few kilobytes.
-Orbit does not delete it later, because another computer could be using it. To delete it yourself, run this on the host while nobody makes a box:
+If the connection drops while Orbit makes a box, a container with the label `orbit.probe` can stay on the host. It never runs, and it takes a few kilobytes. While it is there, Docker also keeps the box image that it was made from, even after you build a new one.
+Orbit does not delete it later, because nothing proves that it is not in use. To delete it yourself, do these steps on the host while nobody makes a box:
 
-```sh
-docker container prune --filter label=orbit.probe
-```
+1. List the containers with the label:
+
+	```sh
+	docker ps -a --filter label=orbit.probe
+	```
+
+2. Find one with the status **Created** that is as old as the failed attempt. A copy that you made of such a container has the label too, so do not delete everything in the list.
+3. Check that it holds no files. This command must print nothing:
+
+	```sh
+	docker diff <container-id>
+	```
+
+4. Delete that one container. Do not add `-f` or `-v`:
+
+	```sh
+	docker rm <container-id>
+	```
 
 On an Ubuntu host, Bots in a box cannot run commands until an administrator allows bubblewrap. [Troubleshooting](troubleshooting.md#bots-cannot-run-commands-on-ubuntu) has the fix.
