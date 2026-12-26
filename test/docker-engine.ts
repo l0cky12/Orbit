@@ -105,7 +105,7 @@ export class DockerEngine {
     if (path === '/containers/json') {
       const shown = [...this.containers.values()].filter(({ spec }) => isWanted(spec.Labels));
       /* The clock of a host can jump, so every container looks old here, even one in use. */
-      return [200, shown.map(({ id: Id, state, health, spec }) => ({ Id, Created: 0, State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
+      return [200, shown.map(({ id: Id, name, state, health, spec }) => ({ Id, Names: [`/${name}`], Created: 0, State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
     }
     if (path === '/containers/create') {
       const name = url.searchParams.get('name') ?? '';
@@ -127,7 +127,7 @@ export class DockerEngine {
       if (url.searchParams.get('v') === 'true') for (const volume of container.anonymous) this.volumes.delete(volume);
       return [204, null];
     }
-    if (action === 'json') return [200, { Config: { Env: container.spec.Env }, HostConfig: container.spec.HostConfig }];
+    if (action === 'json') return [200, { Created: new Date().toISOString(), Config: { Env: container.spec.Env }, HostConfig: container.spec.HostConfig }];
     if (action === 'stop') {
       if (container.state !== 'running') return [304, null];
       container.state = 'exited';

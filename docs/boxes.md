@@ -102,11 +102,13 @@ Orbit does not delete it later, because nothing proves that it is not in use. To
 	```
 
 2. Find one with the status **Created** that is as old as the failed attempt. A copy that you made of such a container has the label too, so do not delete everything in the list.
-3. Check that it holds no files. This command must print nothing:
+3. Look for files that somebody put in it. If this command prints anything, keep the container:
 
 	```sh
 	docker diff <container-id>
 	```
+
+	The command can miss a change, for example a file that replaced one with the same size and date. If you are not sure that nobody used the container, keep it.
 
 4. Delete that one container. Do not add `-f` or `-v`:
 
