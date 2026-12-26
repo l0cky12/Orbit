@@ -31,7 +31,8 @@ export function detailOf(entry: Entry, providers: ReadonlyMap<string, string> = 
 export function findEntries(entries: readonly Entry[], query: string): Entry[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return entries.filter((entry) => {
-    const text = `${entry.title} ${detailOf(entry)}`.toLowerCase();
+    const addresses = entry.category === 'contact' ? [entry.shipping, entry.billing].flatMap((address) => (address ? [addressText(address)] : [])) : [];
+    const text = [entry.title, detailOf(entry), ...addresses].join(' ').toLowerCase();
     return words.every((word) => text.includes(word));
   });
 }

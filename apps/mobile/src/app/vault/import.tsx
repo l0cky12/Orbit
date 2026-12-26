@@ -13,7 +13,7 @@ import { Chip } from '../../ui/Row';
 import { Screen } from '../../ui/Screen';
 import { space, TOUCH, useTheme } from '../../ui/theme';
 import type { ImportRow, Preview, Saved } from '../../vault/api';
-import { chooseText } from '../../vault/device';
+import { chooseText, MAX_IMPORT_MB } from '../../vault/device';
 import { canSave, importSummary, savedText, SOURCES } from '../../vault/entries';
 import { useVault } from '../../vault/use-vault';
 
@@ -90,7 +90,7 @@ export default function ImportScreen() {
     });
   const choose = () =>
     work(async () => {
-      const file = await chooseText();
+      const file = await chooseText(MAX_IMPORT_MB);
       if (!file) return;
       if ('problem' in file) return setProblem(`${file.name}: ${file.problem}`);
       await show(file.text);

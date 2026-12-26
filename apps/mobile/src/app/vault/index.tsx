@@ -40,6 +40,13 @@ export default function VaultScreen() {
   const create = (preset?: string) => router.push({ pathname: '/vault/[id]', params: { id: 'new', category, ...(preset && { preset }) } });
   const edit = ({ id }: Entry) => router.push({ pathname: '/vault/[id]', params: { id, category } });
 
+  /** A service with a saved key opens that key, because its name is taken. */
+  const pickPreset = (id: string) => {
+    const saved = entries.find(({ title }) => title === presets.find((preset) => preset.id === id)?.keyName);
+    if (saved) edit(saved);
+    else create(id === OTHER ? undefined : id);
+  };
+
   if (isUnsupported(error)) {
     return (
       <Screen title="Vault" resource={resource} lead={lead}>
@@ -64,7 +71,7 @@ export default function VaultScreen() {
           {category === 'api_key' && (
             <Card style={styles.card}>
               <Label variant="strong">Add a key for</Label>
-              <Choices options={[...presets.map(({ id, label }) => ({ value: id, label })), { value: OTHER, label: 'Something else' }]} chosen={[]} onPick={(preset) => create(preset === OTHER ? undefined : preset)} />
+              <Choices options={[...presets.map(({ id, label }) => ({ value: id, label })), { value: OTHER, label: 'Something else' }]} chosen={[]} onPick={pickPreset} />
             </Card>
           )}
           {entries.length >= SEARCH_FROM && <Field testID="vault-search" label="Search" value={query} onChangeText={setQuery} autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" />}

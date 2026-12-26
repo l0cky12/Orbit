@@ -112,6 +112,11 @@ export function valuesOf({ handle, fields }: Entry, codeOf: (totp: Totp) => stri
   }
 }
 
+const SUFFIXES: Record<Fields['category'], string[]> = { api_key: [''], login: ['_USERNAME', '_PASSWORD', '_TOTP'], card: ['_NUMBER', '_EXPIRY', '_ZIP'], contact: [] };
+
+/** Every name that an entry can answer to, also after the user adds a 2FA key or a ZIP. */
+export const reservedNames = (handle: string, { category }: Fields): string[] => SUFFIXES[category].map((suffix) => handle + suffix);
+
 const slug = (text: string) =>
   text
     .normalize('NFKD')

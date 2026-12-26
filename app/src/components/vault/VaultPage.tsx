@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
-import { detailOf, type KeyPreset, type VaultCategory, type VaultEntry } from "../../core/vault";
+import { matches, type KeyPreset, type VaultCategory, type VaultEntry } from "../../core/vault";
 import { StoredCloudTokens } from "../byo-boxes/ByoCloudPage";
 import { Icon } from "../Icon";
 import { isSimulated } from "./client";
@@ -51,8 +51,7 @@ const Presets = ({ presets, entries }: { presets: readonly KeyPreset[]; entries:
 
 function EntryList({ tab, entries, presets }: { tab: Tab; entries: readonly VaultEntry[]; presets: readonly KeyPreset[] }) {
   const [query, setQuery] = useState("");
-  const words = query.toLowerCase().split(/\s+/);
-  const found = entries.filter((entry) => words.every((word) => `${entry.title} ${detailOf(entry)}`.toLowerCase().includes(word)));
+  const found = entries.filter((entry) => matches(entry, query));
   return (
     <>
       {entries.length > SEARCH_FROM && (

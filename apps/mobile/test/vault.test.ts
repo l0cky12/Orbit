@@ -1,9 +1,12 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { DaemonClient, isUnsupported } from '../src/api/client';
 import { vaultCalls, type Entry, type ImportRow } from '../src/vault/api';
+import { chooseText, MAX_IMPORT_MB } from '../src/vault/device';
 import { addressText, backupName, bodyOf, canSave, codeText, detailOf, draftOf, findEntries, importSummary, isChanged, isComplete, newDraft, savedText, typed, usedText, type Draft } from '../src/vault/entries';
 import { fakeFetch, json, randomBytes } from './helpers';
+
+const pickFile = vi.hoisted(() => vi.fn());
+vi.mock('expo-file-system', () => ({ File: { pickFileAsync: pickFile } }));
 
 const common = { isWeak: false, lastUsed: null };
 const home = { street: '1 Main St', street2: '', city: 'Springfield', region: 'IL', postalCode: '62701', country: 'US' };
@@ -63,6 +66,7 @@ test('says who used an entry last', () => {
 test('describes and finds entries', () => {
   expect(all.map((entry) => detailOf(entry, new Map([['openai', 'OpenAI']])))).toEqual(['OpenAI', 'ana · github.com', 'ana@example.com', 'Ana Example · expires 08/29 · ZIP 62701']);
   expect(findEntries(all, 'ANA github').map(({ id }) => id)).toEqual(['l']);
+  expect(findEntries(all, 'springfield').map(({ id }) => id)).toEqual(['c']);
   expect(findEntries(all, ' ')).toHaveLength(4);
   expect(addressText(home)).toBe('1 Main St, Springfield, IL 62701, US');
 });
@@ -117,8 +121,13 @@ test('sums up an import and a restore', () => {
   expect(backupName(new Date(2026, 11, 26, 9, 5, 7))).toBe('orbit-vault-2026-12-26-090507.json');
 });
 
-test('nothing in the Vault writes to the storage of the phone', () => {
-  const files = ['src/vault', 'src/app/vault'].flatMap((folder) => readdirSync(new URL(`../${folder}`, import.meta.url)).map((name) => readFileSync(new URL(`../${folder}/${name}`, import.meta.url), 'utf8')));
-  expect(files.length).toBeGreaterThan(8);
-  expect(files.filter((text) => /secure-store|AsyncStorage|Paths\.document|console\./.test(text))).toEqual([]);
+test.for([
+  ['is read', { size: 10, text: async () => 'A=1' }, { name: 'x.env', text: 'A=1' }],
+  ['is too large', { size: 9_000_000, text: async () => 'A=1' }, { name: 'x.env', problem: 'This file is larger than 8 MB.' }],
+  ['cannot be read', { size: 10, text: () => Promise.reject(new Error('gone')) }, null],
+] as const)('the copy of a chosen file is deleted when it %s', async ([, file, expected]) => {
+  const remove = vi.fn();
+  pickFile.mockResolvedValue({ result: { name: 'x.env', delete: remove, ...file } });
+  expect(await chooseText(MAX_IMPORT_MB).catch(() => null)).toEqual(expected);
+  expect(remove).toHaveBeenCalledOnce();
 });

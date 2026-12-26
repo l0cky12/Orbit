@@ -122,6 +122,12 @@ export function detailOf(entry: VaultEntry): string {
   }
 }
 
+export function matches(entry: VaultEntry, query: string): boolean {
+  const addresses = entry.category === "contact" ? [entry.shipping, entry.billing].flatMap((address) => (address ? [addressLine(address)] : [])) : [];
+  const text = [entry.title, detailOf(entry), ...addresses].join(" ").toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
+}
+
 const FIELD_NAMES: Readonly<Record<string, string>> = {
   value: "key",
   totp: "2FA key",

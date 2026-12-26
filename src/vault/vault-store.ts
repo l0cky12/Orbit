@@ -7,7 +7,7 @@ import { loadSecrets, saveSecrets } from '../config.js';
 import type { Keychain } from '../keychain.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { LiveSecret, LiveSecrets, Secrets } from '../secrets.js';
-import { Entry, Fields, hiddenValues, identityOf, valuesOf, viewOf, wantedHandle, withChange, type Draft, type EntryView, type NamedValue } from './entries.js';
+import { Entry, Fields, hiddenValues, identityOf, reservedNames, valuesOf, viewOf, wantedHandle, withChange, type Draft, type EntryView, type NamedValue } from './entries.js';
 import { mergedInto, readImport, type ImportRead } from './imports.js';
 import { VaultProblem } from './problem.js';
 import { providerNamed, testKey, type KeyTest } from './providers.js';
@@ -153,7 +153,7 @@ export class VaultStore implements LiveSecrets {
     return this.#change((entries) => {
       const saved = { added: 0, updated: 0, unchanged: 0 };
       for (const entry of backup) {
-        const before = entries.get(entry.id) ?? [...entries.values()].find(({ fields }) => identityOf(fields) === identityOf(entry.fields));
+        const before = [...entries.values()].find(({ fields }) => identityOf(fields) === identityOf(entry.fields)) ?? entries.get(entry.id);
         if (!before) {
           entries.set(entry.id, { ...entry, handle: freeHandle(entries, entry.fields, entry.id, entry.handle) });
           saved.added++;
@@ -285,12 +285,10 @@ function put(entries: Map<string, Entry>, fields: Fields): Entry {
   return entry;
 }
 
-const namesUnder = (handle: string, fields: Fields) => valuesOf({ id: '', handle, updatedAt: '', lastUsed: null, fields }, () => '').map(({ name }) => name);
-
 /** No two entries can answer to one name. A key keeps its exact name or is refused, because scripts expect that name. */
 function freeHandle(entries: ReadonlyMap<string, Entry>, fields: Fields, id: string, wanted = wantedHandle(fields)): string {
-  const taken = new Set([...entries.values()].filter((entry) => entry.id !== id).flatMap((entry) => [entry.handle, ...namesUnder(entry.handle, entry.fields)]));
-  const isFree = (handle: string) => !taken.has(handle) && namesUnder(handle, fields).every((name) => !taken.has(name));
+  const taken = new Set([...entries.values()].filter((entry) => entry.id !== id).flatMap((entry) => [entry.handle, ...reservedNames(entry.handle, entry.fields)]));
+  const isFree = (handle: string) => !taken.has(handle) && reservedNames(handle, fields).every((name) => !taken.has(name));
   if (isFree(wanted)) return wanted;
   if (fields.category === 'api_key') throw new VaultProblem('conflict', `Another entry already uses the name ${wanted}.`);
   for (let count = 2; ; count++) if (isFree(`${wanted}_${count}`)) return `${wanted}_${count}`;

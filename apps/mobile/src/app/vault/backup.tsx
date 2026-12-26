@@ -9,7 +9,7 @@ import { Label } from '../../ui/Label';
 import { Screen } from '../../ui/Screen';
 import { space } from '../../ui/theme';
 import { useShare } from '../../ui/use-share';
-import { chooseText } from '../../vault/device';
+import { chooseText, MAX_BACKUP_MB } from '../../vault/device';
 import { backupName, MIN_PASSPHRASE, savedText } from '../../vault/entries';
 import { useVault } from '../../vault/use-vault';
 import { VaultField } from '../../vault/VaultField';
@@ -69,7 +69,7 @@ function RestoreCard() {
   };
   const choose = () =>
     work(async () => {
-      const chosen = await chooseText();
+      const chosen = await chooseText(MAX_BACKUP_MB);
       if (!chosen) return;
       setDone(null);
       if ('problem' in chosen) return setProblem(`${chosen.name}: ${chosen.problem}`);

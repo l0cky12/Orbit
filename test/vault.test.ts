@@ -106,6 +106,18 @@ describe.concurrent('vault entries', () => {
     expect(output).toContain('{{secret:GITHUB_2_PASSWORD}}');
   });
 
+  it('never gives one name to two entries, also after a 2FA key is added later', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const { id } = await add(api, { ...LOGIN, totp: null });
+    await expect(add(api, { category: 'api_key', name: 'GITHUB_TOTP', value: KEY })).rejects.toThrow('already uses the name GITHUB_TOTP');
+    await edit(api, id, { totp: TOTP_KEY });
+    await add(api, { category: 'api_key', name: 'SHOP_TOTP', value: KEY });
+    await add(api, { ...LOGIN, title: 'Shop', url: 'https://shop.example', totp: null });
+    const session = await Session.create(api);
+    await session.send(call('vault_list', { query: 'shop.example' }));
+    expect((await session.results())[0]?.output).toContain('{{secret:SHOP_2_PASSWORD}}');
+  });
+
   it('says which secrets are too short or too common to hide, and does not hide them in chats', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     await add(api, { category: 'api_key', name: 'NODE_ENV', value: 'production' });
@@ -365,6 +377,18 @@ describe.concurrent('encrypted backup', () => {
     for (const text of [costly, '{}', 'hello']) await expect(restore(api, text)).rejects.toThrow('not an Orbit Vault backup');
     expect(file()).toBe(before);
     expect(await list(api)).toHaveLength(2);
+  });
+
+  it('updates the entry that has the name, when a key was renamed on the other computer', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const { id } = await add(api, { category: 'api_key', name: 'KEY_A', value: `${KEY}-a` });
+    const first = await backup(api);
+    const other = (await startInProcess(makeHome())).api;
+    await restore(other, first);
+    await add(other, { category: 'api_key', name: 'KEY_B', value: `${KEY}-old` });
+    await edit(api, id, { name: 'KEY_B' });
+    expect(await restore(other, await backup(api))).toEqual({ added: 0, updated: 1, unchanged: 0 });
+    expect((await list(other)).map(({ title }) => title)).toEqual(['KEY_A', 'KEY_B']);
   });
 
   it('keeps the newer version of an entry', async ({ expect }) => {

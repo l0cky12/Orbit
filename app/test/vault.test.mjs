@@ -6,7 +6,7 @@ globalThis.location = new URL("http://orbit.test/");
 globalThis.requestAnimationFrame = setImmediate;
 const { agentdVault } = await load("/src/components/vault/client.ts");
 const { sampleVault } = await load("/src/components/vault/sample.ts");
-const { agoOf, detailOf, explain, savedText, usageOf } = await load("/src/core/vault.ts");
+const { agoOf, detailOf, explain, matches, savedText, usageOf } = await load("/src/core/vault.ts");
 
 const SECRET = "dummy-secret-7f3a";
 const titled = async (client, title) => (await client.overview()).entries.find((entry) => entry.title === title);
@@ -86,6 +86,13 @@ test("the details of an entry leave out what is empty", () => {
   assert.equal(detailOf({ category: "card", cardholder: "Ana", expiry: "08/29", billingZip: "" }), "Ana · Expires 08/29");
   const shipping = { street: "1 Main St", street2: "", city: "Springfield", region: "IL", postalCode: "62701", country: "" };
   assert.equal(detailOf({ category: "contact", email: "", phone: "+1 555", shipping, billing: null }), "+1 555 · 1 Main St, Springfield, IL 62701");
+});
+
+test("search finds a contact by either address", () => {
+  const at = (city) => ({ street: "", street2: "", city, region: "", postalCode: "", country: "" });
+  const contact = { category: "contact", title: "Ana Example", email: "ana@example.com", phone: "", shipping: at("Springfield"), billing: at("Shelbyville") };
+  for (const query of ["", "ana springfield", "SHELBY"]) assert.equal(matches(contact, query), true);
+  assert.equal(matches(contact, "ana boston"), false);
 });
 
 test("a problem that agentd found names the field in plain words", () => {
