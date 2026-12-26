@@ -195,7 +195,7 @@ The answer has its own endpoint. The daemon hides the secret values, writes the 
 Saves wait for each other. A second submit joins the first one while it runs, and gets `already_saved` after it.
 An entry also holds the values that it replaced and the call that saved it. When the daemon reads the Vault, it takes back each entry whose call was never approved. That covers a crash, a failed write, and a form that was closed during the write.
 
-No turn calls a model or runs a tool until the Vault is open, because the daemon cannot redact values that it has not read. With a locked keyring the daemon still starts, but it refuses new messages with the reason, because a message can repeat a saved value. The next message tries again. A Vault without entries never asks for the keyring.
+No turn calls a model or runs a tool until the Vault is open, because the daemon cannot redact values that it has not read. With a locked keyring the daemon still starts, but it refuses new messages, chats and forks with the reason, because their text can repeat a saved value. The next message tries again. A Vault without entries never asks for the keyring.
 Replaced values stay in the keychain, so that the daemon can keep them out of the chat too.
 User names, addresses and other fields that are not secret stay in the keychain too, but the daemon does not redact them, so a tool can show one in its output. Otherwise your own email address would disappear from your chats. A field that sounds like a password, a key or a code must be secret.
 

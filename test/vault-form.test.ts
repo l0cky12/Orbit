@@ -141,6 +141,21 @@ describe.concurrent('a Vault form', () => {
     expect((await session.events()).filter(({ kind }) => kind === 'approval_decided' || kind === 'tool_result')).toHaveLength(2);
   });
 
+  it('stays saved in the chat and in a fork of it, also after a restart', async ({ expect }) => {
+    const { home, saved } = await homeWithKeychain();
+    const first = await startInProcess(home);
+    const { session, callId, submit } = await ask(first.api, call(VAULT_FORM_TOOL, KEY));
+    await submit({ api_key: API_KEY });
+    await session.settled();
+    const fork = await first.api.call<{ id: string }>('POST', `/v1/sessions/${session.id}/fork`, { title: 'Copy', at: { callId, started: false } });
+    await first.daemon.stop();
+    const { api } = await startInProcess(home);
+    for (const id of [session.id, fork.id]) {
+      expect(await api.call('POST', `/v1/sessions/${id}/vault-forms/${callId}`, { values: { api_key: 'another-dummy-value' } })).toEqual({ result: 'already_saved' });
+    }
+    expect(await saved('EXAMPLE_KEY')).toEqual([['EXAMPLE_KEY', API_KEY]]);
+  });
+
   it('still waits after a restart, and can be filled in then', async ({ expect }) => {
     const { home, saved } = await homeWithKeychain();
     const first = await spawnDaemon(home);
@@ -362,6 +377,7 @@ describe('a Vault form and a keychain that is slow or fails', () => {
     const read = call('read_file', { path: 'env.txt' });
     await expect(session.send(`${API_KEY} ${read}`)).rejects.toThrow(/503: .*Unlock it and try again/);
     await expect(Session.create(api)).rejects.toThrow(/503/);
+    await expect(api.call('POST', `/v1/sessions/${session.id}/fork`, { title: 'Copy', at: { callId: earlier.callId, started: false } })).rejects.toThrow(/503/);
     expect(JSON.stringify(await session.events())).not.toContain('env.txt');
     expect(provider.requests).toEqual([]);
     locked.mockRestore();

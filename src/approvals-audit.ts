@@ -1,6 +1,4 @@
-import type { AgentEvent, Decision, EventLog } from './events.js';
-
-const PAGE = 1_000;
+import type { AgentEvent, Decision } from './events.js';
 
 export type AuditEntry = { at: string; sessionId: string; callId: string; tool: string; decision: Decision; decidedBy: 'user' | 'rule'; reason: string; note: string };
 
@@ -25,17 +23,6 @@ export function approvalHistory(events: Iterable<AgentEvent>): AuditEntry[] {
     if (event.kind === 'tool_result' && event.status === 'denied' && seen && !seen.deniedByUser) entry('deny', 'rule', event.output);
   }
   return entries;
-}
-
-export function* everyEvent(log: EventLog): Generator<AgentEvent> {
-  let after = 0;
-  for (;;) {
-    const page = log.readAll(after, PAGE);
-    const last = page.at(-1);
-    if (!last) return;
-    yield* page;
-    after = last.seq;
-  }
 }
 
 const COLUMNS = ['at', 'sessionId', 'callId', 'tool', 'decision', 'decidedBy', 'reason', 'note'] as const satisfies readonly (keyof AuditEntry)[];

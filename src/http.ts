@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { Readable } from 'node:stream';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
-import { approvalHistory, everyEvent, toCsv } from './approvals-audit.js';
+import { approvalHistory, toCsv } from './approvals-audit.js';
 import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
 import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
 import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
@@ -17,6 +17,7 @@ import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
+import { forkSession } from './fork.js';
 import { CALLBACK_PATH, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
@@ -43,6 +44,10 @@ const IDENTITY_REQUEST = /^\/identity\?nonce=([0-9a-f]{64})$/;
 const KEEP_ALIVE_MS = 60_000;
 
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
+const ForkSession = z.strictObject({
+  title: z.string().max(200),
+  at: z.union([z.strictObject({ seq: z.number().int().positive() }), z.strictObject({ callId: z.string().min(1).max(200), started: z.boolean() })]),
+});
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
@@ -254,6 +259,19 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
     ],
     [
       'POST',
+      '/v1/sessions/:id/fork',
+      async (request) => {
+        const { title, at } = await request.body(ForkSession);
+        await canStoreText();
+        const result = forkSession(log, param(request, 'id'), at, title);
+        if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
+        if (result === 'unknown_message') throw new HttpError(404, 'there is no such message in this session');
+        if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
+        return ok(engine.view(result.sessionId), 201);
+      },
+    ],
+    [
+      'POST',
       '/v1/sessions/:id/stop',
       async (request) => {
         const { turnId } = await request.body(StopTurn);
@@ -264,7 +282,9 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       'GET',
       '/v1/sessions/:id/events',
       (request) => {
-        const events = log.read(session(request).id, Cursor.parse(request.url.searchParams.get('after') ?? undefined), EVENT_PAGE);
+        const id = param(request, 'id');
+        if (!log.hasSession(id)) throw new HttpError(404, 'there is no such session');
+        const events = log.read(id, Cursor.parse(request.url.searchParams.get('after') ?? undefined), EVENT_PAGE);
         return ok({ events });
       },
     ],
@@ -288,7 +308,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       '/v1/approvals/history',
       (request) => {
         const { format } = HistoryFormat.parse(Object.fromEntries(request.url.searchParams));
-        const entries = approvalHistory(everyEvent(log));
+        const entries = approvalHistory(log.approvalEvents());
         if (format === 'json') return ok({ entries });
         const csv = Buffer.from(toCsv(entries));
         return { content: { size: csv.length, stream: Readable.from([csv]) } };
@@ -634,7 +654,7 @@ export function createApi(deps: ApiDeps): Server {
     const streamed = url.pathname === '/v1/stream' ? {} : matchPath('/v1/sessions/:id/stream', url.pathname);
     if (streamed && incoming.method === 'GET') {
       const sessionId = streamed.id ?? null;
-      if (sessionId !== null && !deps.engine.view(sessionId)) throw new HttpError(404, 'there is no such session');
+      if (sessionId !== null && !deps.log.hasSession(sessionId)) throw new HttpError(404, 'there is no such session');
       const after = Cursor.parse(incoming.headers['last-event-id'] ?? url.searchParams.get('after') ?? undefined);
       return streamEvents(deps.log, sessionId, after, response);
     }
