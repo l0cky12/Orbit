@@ -289,7 +289,7 @@ describe.concurrent('testing a key', () => {
   };
   const test = async (api: ApiClient, entry: object) => api.call<{ result: string; message: string }>('POST', `/v1/vault/entries/${(await add(api, entry)).id}/test`, {});
 
-  it.for([
+  const PROBES = [
     ['anthropic', 'api.anthropic.com', 'x-api-key', KEY],
     ['openai', 'api.openai.com', 'authorization', `Bearer ${KEY}`],
     ['xai', 'api.x.ai', 'authorization', `Bearer ${KEY}`],
@@ -299,7 +299,9 @@ describe.concurrent('testing a key', () => {
     ['fly', 'api.machines.dev', 'authorization', `Bearer ${KEY}`],
     ['hetzner', 'api.hetzner.cloud', 'authorization', `Bearer ${KEY}`],
     ['github', 'api.github.com', 'authorization', `Bearer ${KEY}`],
-  ] as const)('asks %s once, with the key only in a header', async ([provider, host, header, value], { expect }) => {
+  ] as const;
+
+  it.for(PROBES)('asks %s once, with the key only in a header', async ([provider, host, header, value], { expect }) => {
     const { api, asked } = await start(() => Response.json({}));
     expect(await test(api, { ...API_KEY, provider })).toMatchObject({ result: 'works' });
     expect(asked).toHaveLength(1);
@@ -385,10 +387,10 @@ describe.concurrent('importing', () => {
     const { api } = await startInProcess(makeHome());
     const text = `STRIPE_SECRET_KEY=sk_test_dummy_1\nEMPTY=\nNODE_ENV=production\nSTRIPE_SECRET_KEY=sk_test_dummy_1\n`;
     expect((await preview(api, text)).rows.map(({ title, status, isSuggested }) => [title, status, isSuggested])).toEqual([
-      ['STRIPE_SECRET_KEY', 'new', true],
+      ['STRIPE_SECRET_KEY', 'duplicate', false],
       ['EMPTY', 'skipped', false],
       ['NODE_ENV', 'new', false],
-      ['STRIPE_SECRET_KEY', 'duplicate', false],
+      ['STRIPE_SECRET_KEY', 'new', true],
     ]);
     expect(await list(api)).toEqual([]);
     expect(await importAll(api, text)).toEqual({ added: 1, updated: 0, unchanged: 0 });

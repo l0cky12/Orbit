@@ -15,14 +15,16 @@ describe('2FA codes', () => {
     sha512: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA',
   };
 
-  it.for([
+  const VECTORS = [
     [59, '94287082', '46119246', '90693936'],
     [1_111_111_109, '07081804', '68084774', '25091201'],
     [1_111_111_111, '14050471', '67062674', '99943326'],
     [1_234_567_890, '89005924', '91819424', '93441116'],
     [2_000_000_000, '69279037', '90698825', '38618901'],
     [20_000_000_000, '65353130', '77737706', '47863826'],
-  ] as const)('match RFC 6238, appendix B, at %i seconds', ([seconds, ...codes], { expect }) => {
+  ] as const;
+
+  it.for(VECTORS)('match RFC 6238, appendix B, at %i seconds', ([seconds, ...codes], { expect }) => {
     const algorithms = ['sha1', 'sha256', 'sha512'] as const;
     expect(algorithms.map((algorithm) => totpCode({ secret: secrets[algorithm], algorithm, digits: 8, period: 30 }, seconds * 1_000).code)).toEqual(codes);
   });
@@ -50,7 +52,8 @@ describe('a .env file', () => {
 
   it('skips blanks and wrong names, marks repeats, and knows the provider of a key', ({ expect }) => {
     const text = 'A_KEY=dummy-value-1\nBLANK=\nQUOTED=""\nSPACES="  "\nONLY=# note\nWITH-DASH=dummy\nA_KEY=dummy-value-1\nA_KEY=dummy-value-2\nHCLOUD_TOKEN=dummy-value-3';
-    expect(summary(text)).toEqual([['A_KEY', 'new'], ['BLANK', 'skipped'], ['QUOTED', 'skipped'], ['SPACES', 'skipped'], ['ONLY', 'skipped'], ['WITH-DASH', 'skipped'], ['A_KEY', 'duplicate'], ['A_KEY', 'changed'], ['HCLOUD_TOKEN', 'new']]);
+    expect(summary(text)).toEqual([['A_KEY', 'duplicate'], ['BLANK', 'skipped'], ['QUOTED', 'skipped'], ['SPACES', 'skipped'], ['ONLY', 'skipped'], ['WITH-DASH', 'skipped'], ['A_KEY', 'duplicate'], ['A_KEY', 'new'], ['HCLOUD_TOKEN', 'new']]);
+    expect(rowsOf(text).at(-2)?.fields).toMatchObject({ value: 'dummy-value-2' });
     expect(rowsOf(text).at(-1)?.fields).toMatchObject({ provider: 'hetzner' });
   });
 
@@ -113,9 +116,12 @@ describe('a password export', () => {
       ',https://plain.example/,cy,dummy-pass-3,',
       'shop.example,https://shop.example/signin,ANA,dummy-pass-4,',
       'phone,android://hash==@com.example.app/,di,dummy-pass-5,',
+      'phone,android://hash==@com.example.app/,di,dummy-pass-6,',
+      'shop.example,https://shop.example/signin,ana,dummy-pass-1,',
     ].join('\r\n');
     const { source } = readImport(text, [saved]);
     expect(source).toBe('chrome');
-    expect(summary(text, [saved])).toEqual([['shop.example', 'duplicate'], ['shop.example', 'new'], ['plain.example', 'new'], ['shop.example', 'changed'], ['phone', 'new']]);
+    expect(summary(text, [saved])).toEqual([['shop.example', 'duplicate'], ['shop.example', 'new'], ['plain.example', 'new'], ['shop.example', 'changed'], ['phone', 'new'], ['phone', 'changed'], ['shop.example', 'duplicate']]);
+    expect(rowsOf(text, [saved]).slice(-3).map(({ note }) => note)).toEqual(['', 'Replaces the row above', 'Already saved']);
   });
 });

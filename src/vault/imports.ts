@@ -15,7 +15,7 @@ export type ImportRow = {
   index: number;
   title: string;
   detail: string;
-  /** `changed` has the name of a saved entry and another secret. */
+  /** `changed` has another secret than the entry, or the row above, that it is the same thing as. */
   status: 'new' | 'changed' | 'duplicate' | 'skipped';
   note: string;
   /** Whether the preview starts with this row ticked. */
@@ -93,15 +93,23 @@ function read(text: string): { source: Source; found: Found[] } {
 /** Reads a .env file or a CSV export, and compares each row with what is saved and with the rows above it. */
 export function readImport(text: string, saved: Fields[]): ImportRead {
   const { source, found } = read(text);
-  const known = new Map(saved.map((fields) => [identityOf(fields), fields]));
+  const inVault = new Map(saved.map((fields) => [identityOf(fields), fields]));
+  const above = new Map<string, Fields>();
+  const lastLine = new Map(found.map(({ title }, index) => [title, index]));
+  const has = (before: Fields | undefined, fields: Fields) => before !== undefined && isDeepStrictEqual(before, mergedInto(before, fields));
   const rows = found.map(({ title, detail, fields, note }, index): ReadRow => {
-    const row = { index, title, detail, fields, note };
-    if (!fields) return { ...row, status: 'skipped', isSuggested: false };
-    const before = known.get(identityOf(fields));
-    known.set(identityOf(fields), fields);
-    if (!before) return { ...row, status: 'new', isSuggested: source !== 'env' || note === '' };
-    if (isDeepStrictEqual(before, mergedInto(before, fields))) return { ...row, fields: null, status: 'duplicate', isSuggested: false, note: 'Already saved' };
-    return { ...row, status: 'changed', isSuggested: false, note: 'Replaces the one that is saved' };
+    const row = { index, title, detail, fields, note, isSuggested: false };
+    const duplicate = (why: string): ReadRow => ({ ...row, fields: null, status: 'duplicate', note: why });
+    if (!fields) return { ...row, status: 'skipped' };
+    if (source === 'env' && lastLine.get(title) !== index) return duplicate('A later line sets it again');
+    const id = identityOf(fields);
+    const [before, twin] = [inVault.get(id), above.get(id)];
+    if (has(before, fields)) return duplicate('Already saved');
+    if (has(twin, fields)) return duplicate('Same as a row above');
+    if (!twin) above.set(id, fields);
+    if (before) return { ...row, status: 'changed', note: 'Replaces the one that is saved' };
+    if (twin) return { ...row, status: 'changed', note: 'Replaces the row above' };
+    return { ...row, status: 'new', isSuggested: source !== 'env' || note === '' };
   });
   return { source, rows };
 }
