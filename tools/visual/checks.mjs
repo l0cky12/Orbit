@@ -41,7 +41,7 @@ function helpers(tab, url) {
 
 export function suite(page) {
   const cases = [];
-  const check = (name, run, { width = 1536, height = 912, query = "theme=dark" } = {}) => cases.push({ name, run, width, height, query });
+  const check = (name, run, { width = 1536, height = 912, query = "theme=dark&demo" } = {}) => cases.push({ name, run, width, height, query });
   async function run(wanted) {
     const queue = cases.filter(({ name }) => !wanted.length || wanted.some((w) => name.includes(w)));
     if (!queue.length) throw new Error(`No check matches: ${wanted.join(", ")}`);

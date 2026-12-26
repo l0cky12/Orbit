@@ -1,3 +1,4 @@
+import { forgetFiles } from "./attachments/store";
 import { forkName } from "./fork";
 import { sampleWithRuns, voices } from "./sample";
 import { activeRun, isActive, isWaiting, runScript } from "./routines";
@@ -75,14 +76,18 @@ export const freshBot = (id: string, { name, shape, color }: Look): Bot => ({
 
 /** Routines, tasks and the place in the sidebar stay with the Bot that they were made for. */
 export const forkedBot = (id: string, source: Bot, bots: readonly Bot[]): Bot => {
-  const { about, voice, language, apps } = source;
+  const { about, instructions, selection, voice, language, apps } = source;
   const look = { ...source, name: forkName(source.name, bots.map(({ name }) => name)) };
-  return { ...freshBot(id, look), about, voice, language, ...(apps && { apps }) };
+  return { ...freshBot(id, look), about, voice, language, ...(instructions && { instructions }), ...(selection && { selection }), ...(apps && { apps }) };
 };
 
 export const withNewBot = ([first, ...rest]: readonly Bot[], bot: Bot): readonly Bot[] => (first ? [first, bot, ...rest] : [bot]);
 
-export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }): Mock {
+export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
+  saved: SavedCopy;
+  delay: number;
+  resetWorld?: () => SavedWorld;
+}): Mock {
   let world = EMPTY;
   let loaded = false;
   let viewing = "";
@@ -298,8 +303,9 @@ export function createMock({ saved, delay }: { saved: SavedCopy; delay: number }
       }, delay);
     },
     reset() {
-      startWith(sampleWithRuns());
+      startWith(resetWorld());
       save();
+      forgetFiles().catch((error) => console.warn("Orbit could not delete the attached files.", error));
     },
 
     send({ botId, text, replyTo: quotedId }) {

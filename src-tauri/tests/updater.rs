@@ -5,8 +5,12 @@
 use std::{fs, path::PathBuf};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
+use orbit_desktop::updater::{self, Offer, Progress, ReleaseChannel, Trouble};
 use serde_json::{Value, json};
-use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+use tauri::{
+    App,
+    test::{MockRuntime, mock_builder, mock_context, noop_assets},
+};
 use tauri_plugin_updater::{Config, Error, Update, Updater, UpdaterExt};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -29,6 +33,7 @@ const SIGNATURE_OF_1_0_0: &str = include_str!("updater/1.0.0.sig");
 struct Orbit {
     updater: Updater,
     program: PathBuf,
+    url: String,
     _home: tempfile::TempDir,
 }
 
@@ -46,16 +51,13 @@ impl Orbit {
         let program = home.path().join("Orbit.AppImage");
         fs::write(&program, INSTALLED).unwrap();
 
-        let mut context = mock_context::<MockRuntime, _>(noop_assets());
-        context.package_info_mut().version = installed.parse().unwrap();
-        context.config_mut().plugins.0.insert("updater".to_owned(), shipped_config());
-        let app = mock_builder().plugin(tauri_plugin_updater::Builder::new().build()).build(context).unwrap();
+        let app = app(installed, shipped_config());
         let mut updater = app.updater_builder().target(TARGET).executable_path(&program).no_proxy();
         if let Some(key) = public_key {
             updater = updater.pubkey(key);
         }
         let updater = updater.endpoints(vec![format!("{url}/latest.json").parse().unwrap()]).unwrap().build().unwrap();
-        Self { updater, program, _home: home }
+        Self { updater, program, url, _home: home }
     }
 
     async fn offer(&self) -> Update {
@@ -73,10 +75,28 @@ async fn serve(server: TcpListener, manifest: Vec<u8>, package: Vec<u8>) {
         while !request.ends_with(b"\r\n\r\n") {
             request.push(stream.read_u8().await.unwrap());
         }
-        let body = if request.starts_with(b"GET /latest.json ") { &manifest } else { &package };
-        let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+        let (status, body) = if request.starts_with(b"GET /latest.json ") {
+            ("200 OK", &manifest[..])
+        } else if request.starts_with(b"GET /package ") {
+            ("200 OK", &package[..])
+        } else {
+            ("404 Not Found", &b""[..])
+        };
+        let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
         stream.write_all(&[head.as_bytes(), body].concat()).await.unwrap();
     }
+}
+
+fn app(installed: &str, updater: Value) -> App<MockRuntime> {
+    let mut context = mock_context::<MockRuntime, _>(noop_assets());
+    context.package_info_mut().version = installed.parse().unwrap();
+    context.config_mut().plugins.0.insert("updater".to_owned(), updater);
+    mock_builder().plugin(tauri_plugin_updater::Builder::new().build()).build(context).unwrap()
+}
+
+fn updater_at(endpoint: &str) -> Updater {
+    let app = app("1.1.0", shipped_config());
+    app.updater_builder().target(TARGET).pubkey(PUBLIC_KEY).no_proxy().endpoints(vec![endpoint.parse().unwrap()]).unwrap().build().unwrap()
 }
 
 fn shipped_config() -> Value {
@@ -247,4 +267,88 @@ fn the_shipped_configuration_requires_a_trusted_https_connection() {
     assert!(!config.dangerous_insecure_transport_protocol);
     assert!(!config.dangerous_accept_invalid_certs);
     assert!(!config.dangerous_accept_invalid_hostnames);
+}
+
+#[test]
+fn each_channel_reads_its_own_manifest() {
+    let config: Config = serde_json::from_value(shipped_config()).unwrap();
+    assert_eq!(config.endpoints, [ReleaseChannel::Stable.endpoint()]);
+    assert_eq!(
+        ReleaseChannel::Nightly.endpoint().as_str(),
+        "https://github.com/l0cky12/grok-bot-clone/releases/download/nightly/latest.json"
+    );
+}
+
+#[test]
+fn a_build_without_a_real_public_key_checks_no_channel() {
+    let mut signed = shipped_config();
+    signed["pubkey"] = json!(PUBLIC_KEY);
+    for channel in [ReleaseChannel::Stable, ReleaseChannel::Nightly] {
+        let unsigned = app("1.1.0", shipped_config());
+        let problem = updater::for_channel(unsigned.handle(), channel).err().expect("a build without a real key must refuse");
+        assert_eq!(problem.kind, Trouble::Unconfigured);
+        assert!(updater::for_channel(app("1.1.0", signed.clone()).handle(), channel).is_ok());
+    }
+}
+
+#[tokio::test]
+async fn a_check_offers_a_newer_release_with_its_notes() {
+    let mut release = manifest("1.2.0", SIGNATURE);
+    release["notes"] = json!("Faster start.\n\n- The tray remembers its place");
+    let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), release, ORBIT_1_2_0).await;
+    let offer = Offer {
+        version: "1.2.0".to_owned(),
+        notes: "Faster start.\n\n- The tray remembers its place".to_owned(),
+        date: Some("2026-12-20T10:00:00Z".to_owned()),
+    };
+    assert_eq!(updater::check(&orbit.updater).await.unwrap(), Some(offer));
+}
+
+#[tokio::test]
+async fn a_check_offers_nothing_older_or_equal() {
+    for released in ["1.1.0", "1.0.9"] {
+        let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest(released, SIGNATURE), ORBIT_1_2_0).await;
+        assert_eq!(updater::check(&orbit.updater).await.unwrap(), None, "{released}");
+    }
+}
+
+#[tokio::test]
+async fn a_check_tells_a_missing_manifest_from_no_connection() {
+    let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
+    let missing = updater::check(&updater_at(&format!("{}/download/nightly/latest.json", orbit.url))).await.unwrap_err();
+    assert_eq!(missing.kind, Trouble::Unpublished, "{}", missing.message);
+
+    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
+    let offline = updater::check(&updater_at(&format!("http://{closed}/latest.json"))).await.unwrap_err();
+    assert_eq!(offline.kind, Trouble::Offline, "{}", offline.message);
+}
+
+#[tokio::test]
+async fn an_install_reports_progress_and_replaces_orbit() {
+    let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", SIGNATURE), ORBIT_1_2_0).await;
+    let mut steps = Vec::new();
+    updater::install(&orbit.updater, "1.2.0", |step| steps.push(step)).await.unwrap();
+    let size = ORBIT_1_2_0.len() as u64;
+    assert_eq!(steps.last(), Some(&Progress { done: size, total: Some(size) }));
+    assert_eq!(orbit.program(), ORBIT_1_2_0);
+}
+
+#[tokio::test]
+async fn an_install_refuses_an_unsigned_or_wrongly_signed_release() {
+    for (signature, package) in
+        [("", ORBIT_1_2_0), (SIGNATURE_BY_OTHER_KEY, ORBIT_1_2_0), (SIGNATURE_WITHOUT_VERSION, ORBIT_1_2_0), (SIGNATURE, ORBIT_1_0_0)]
+    {
+        let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.2.0", signature), package).await;
+        let problem = updater::install(&orbit.updater, "1.2.0", |_| {}).await.unwrap_err();
+        assert_eq!(problem.kind, Trouble::Signature, "{signature:?}: {}", problem.message);
+        assert_eq!(orbit.program(), INSTALLED);
+    }
+}
+
+#[tokio::test]
+async fn an_install_refuses_a_release_other_than_the_one_the_user_read() {
+    let orbit = Orbit::new("1.1.0", Some(PUBLIC_KEY), manifest("1.3.0", SIGNATURE), ORBIT_1_2_0).await;
+    let problem = updater::install(&orbit.updater, "1.2.0", |_| {}).await.unwrap_err();
+    assert_eq!(problem.kind, Trouble::Changed);
+    assert_eq!(orbit.program(), INSTALLED);
 }

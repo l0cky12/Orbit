@@ -40,3 +40,4 @@
 .quick-chip[aria-pressed="true"] { background: var(--row-selected); }
 .quick-chip small { color: var(--text-soft); font-size: var(--small-size); }
 .quick.is-strip .dock { align-self: end; width: auto; padding: 0 16px 16px 0; }
+.quick > .setup-bar { flex: none; grid-column: 1 / -1; margin: 0 16px 12px; }

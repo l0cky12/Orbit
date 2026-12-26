@@ -1,23 +1,28 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Overview } from '../../api/schema';
 import { ActivitySheet } from '../../chat/ActivitySheet';
 import { Composer } from '../../chat/Composer';
 import { EntryRow, OutgoingRow } from '../../chat/EntryRow';
+import { canSend } from '../../chat/message-actions';
 import { ModelSheet } from '../../chat/ModelSheet';
 import { useChat } from '../../chat/use-chat';
+import { useMessageMenu } from '../../chat/use-message-menu';
 import { providerGroups, selectionText } from '../../lib/models';
-import { rememberChoice, useClient } from '../../state/app';
+import { connection, rememberChoice, useClient } from '../../state/app';
 import { selectionOf } from '../../state/chat';
 import { callsOf, statusOf } from '../../state/transcript';
+import { useStore } from '../../state/use-store';
 import { Button, IconButton } from '../../ui/Button';
 import { Glass } from '../../ui/Glass';
 import { Label } from '../../ui/Label';
+import { OfflineBanner } from '../../ui/OfflineBanner';
 import { Notice } from '../../ui/Screen';
 import { Sky } from '../../ui/Sky';
 import { space, TOUCH, useTheme } from '../../ui/theme';
+import { Toast } from '../../ui/Toast';
 
 const NEAR_END = 120;
 
@@ -51,7 +56,14 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const isNearEnd = useRef(true);
   const isDragged = useRef(false);
 
+  const { reach } = useStore(connection.store);
+  const isOffline = reach.status === 'offline';
+  useEffect(() => {
+    if (!isOffline) chat.reconnect();
+  }, [isOffline, chat]);
+
   const { transcript, outgoing, phase, deciding, stopping, problem, link } = state;
+  const showsProblem = problem !== null && !(isOffline && phase === 'loading');
   const selection = selectionOf(state);
   const status = statusOf(transcript);
   const stop = useCallback(() => void chat.stop(), [chat]);
@@ -61,7 +73,13 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
     setText((typed) => [unsent, typed].filter(Boolean).join('\n'));
   };
   const openActivity = useCallback(() => setSheet('activity'), []);
+  const followEnd = useCallback(() => {
+    isNearEnd.current = true;
+  }, []);
+  const { openMenu, notice } = useMessageMenu(chat, followEnd);
   const top = insets.top + TOUCH + space.l;
+  const [bannerHeight, setBannerHeight] = useState(0);
+  const listTop = isOffline ? top + bannerHeight + space.s : top;
 
   return (
     <Sky>
@@ -70,9 +88,9 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           ref={list}
           data={transcript.entries}
           keyExtractor={({ id }) => id}
-          renderItem={({ item }) => <EntryRow entry={item} isDeciding={deciding.includes(item.id)} onDecide={decide} onOpenActivity={openActivity} />}
-          contentContainerStyle={[styles.list, { paddingTop: top + space.s }]}
-          scrollIndicatorInsets={{ top }}
+          renderItem={({ item }) => <EntryRow entry={item} isDeciding={deciding.includes(item.id)} onDecide={decide} onOpenActivity={openActivity} onOpenMenu={openMenu} />}
+          contentContainerStyle={[styles.list, { paddingTop: listTop + space.s }]}
+          scrollIndicatorInsets={{ top: listTop }}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           onScrollBeginDrag={() => {
@@ -101,7 +119,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           }
         />
 
-        {problem && (
+        {showsProblem && (
           <Pressable disabled={phase === 'failed'} accessibilityRole="alert" accessibilityHint="Hides this message" onPress={chat.dismissProblem} style={[styles.problem, { backgroundColor: theme.dangerFill }]}>
             <Label variant="small" color="danger" style={styles.problemText}>
               {problem}
@@ -125,7 +143,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           model={selectionText(selection, overview && providerGroups(overview))}
           status={status}
           isStopping={stopping}
-          canSend={status === null && outgoing === null && (phase === 'new' || phase === 'ready')}
+          canSend={canSend(state)}
           onSend={(message) => {
             isNearEnd.current = true;
             setText('');
@@ -146,7 +164,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           <Label variant="strong" numberOfLines={1}>
             {transcript.title || 'New chat'}
           </Label>
-          {link === 'reconnecting' && phase !== 'failed' && (
+          {link === 'reconnecting' && phase !== 'failed' && !isOffline && (
             <Label variant="small" color="warn">
               Reconnecting
             </Label>
@@ -154,6 +172,12 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
         </Glass>
         <IconButton icon="list.bullet.rectangle" label="Activity" badge={callsOf(transcript).length} onPress={openActivity} />
       </View>
+      {reach.status === 'offline' && (
+        <View style={[styles.banner, { top }]} onLayout={({ nativeEvent }) => setBannerHeight(nativeEvent.layout.height)}>
+          <OfflineBanner reach={reach} onRetry={connection.reconnect} />
+        </View>
+      )}
+      {notice !== null && <Toast text={notice} top={listTop} />}
 
       <ActivitySheet transcript={transcript} deciding={deciding} isStopping={stopping} isOpen={sheet === 'activity'} onClose={() => setSheet(null)} onDecide={decide} onStop={stop} />
       <ModelSheet
@@ -177,6 +201,7 @@ const styles = StyleSheet.create({
   list: { flexGrow: 1, gap: space.l, padding: space.l, width: '100%', maxWidth: 768, alignSelf: 'center' },
   loading: { marginTop: 80 },
   head: { position: 'absolute', left: space.m, right: space.m, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s },
+  banner: { position: 'absolute', left: space.m, right: space.m },
   name: { flexShrink: 1, minHeight: TOUCH, paddingHorizontal: space.l, justifyContent: 'center', alignItems: 'center' },
   problem: { flexDirection: 'row', alignItems: 'center', gap: space.m, marginHorizontal: space.m, padding: space.m, borderRadius: 16, borderCurve: 'continuous' },
   problemText: { flex: 1 },

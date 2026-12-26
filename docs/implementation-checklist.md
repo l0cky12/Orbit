@@ -57,7 +57,7 @@ The interface labels these as simulated or fictional.
 - Bot replies, which follow seven fixed scripts
 - Tasks and their progress
 - Results of approvals and drafts, because nothing is sent or bought
-- Dictation, voice chat, and read aloud, because there is no sound and no microphone access
+- Voice chat, read aloud, and dictation in the browser preview. Dictation is real in the desktop app
 - The Bot's computer, which is a drawn screen
 - Files, images, and app connections
 - Sharing, because no invitation is sent
@@ -162,7 +162,7 @@ It turns off the prototype's hidden live region, which the app does not have, an
 
 In a narrow window, a side pane that covers the conversation is closed after a reload.
 A task or routine run that was working is shown as stopped after a reload. A routine run that waits for approval still waits.
-**Settings**, **Account**, **Sample data** puts the sample back.
+With `?demo` in the address, **Settings**, **Account**, **Sample data** puts the sample back. Without it, **Start over** leaves only the Chief of Staff.
 
 ### Simulated
 
@@ -276,13 +276,13 @@ A stand-in is a small test program that answers in place of the real service.
 - Replies come from the provider that `agentd` is set up with. Orbit has no settings for it until milestone 4.
 - Routines are saved in the window only and cannot run, because the desktop app has no commands for the routines in `agentd`.
 - The Library, apps, and the computer view are still simulated.
-- The desktop app has no voice chat, and does not open at login or update itself. Those settings say so.
+- The desktop app has no voice chat, and does not update itself. Those settings say so.
 - A release build needs `agentd` on the `PATH`, or its location in `ORBIT_AGENTD`. Milestone 6 packages both.
 - GTK 3 does not support the Wayland protocol for fractional scaling. The compositor scales the window, so text can look soft.
 - Some versions of the desktop portal refuse the Quick Chat shortcut until Orbit is installed with a desktop file. A key that runs `orbit --quick-chat` works without the portal.
 - On Wayland an application cannot place its own window. Quick Chat needs the example window rules to appear where its layout belongs.
 - A click on a notification may not bring Orbit to the front on Wayland, because no activation token is passed on.
-- When a Bot is deleted or the sample data is put back, the old sessions stay in `agentd`.
+- When a Bot is deleted or Orbit starts over, the old sessions stay in `agentd`. Starting over also keeps the saved facts.
 - Orbit reads the whole history again at each start.
 - A reply that you read in Quick Chat still shows as unread in the main window.
 - When `agentd` is missing or stops, a chat that already shows messages says so only after you send. A restart takes a few seconds.

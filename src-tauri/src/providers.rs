@@ -5,6 +5,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub enum Cli {
     ClaudeCli,
     CodexCli,
+    GrokCli,
+    OpencodeCli,
 }
 
 impl Cli {
@@ -12,8 +14,36 @@ impl Cli {
         match self {
             Self::ClaudeCli => "/v1/providers/claude-cli/login",
             Self::CodexCli => "/v1/providers/codex-cli/login",
+            Self::GrokCli => "/v1/providers/grok-cli/login",
+            Self::OpencodeCli => "/v1/providers/opencode-cli/login",
         }
     }
+
+    pub(crate) fn install_path(self) -> &'static str {
+        match self {
+            Self::ClaudeCli => "/v1/providers/claude-cli/install",
+            Self::CodexCli => "/v1/providers/codex-cli/install",
+            Self::GrokCli => "/v1/providers/grok-cli/install",
+            Self::OpencodeCli => "/v1/providers/opencode-cli/install",
+        }
+    }
+}
+
+/// Every provider that agentd can run a turn on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Provider {
+    ClaudeCli,
+    CodexCli,
+    GrokCli,
+    OpencodeCli,
+    Anthropic,
+    Openai,
+    Xai,
+    Openrouter,
+    Ollama,
+    OpenaiCompatible,
+    Gemini,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -30,7 +60,7 @@ pub enum Effort {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
-    pub provider: Cli,
+    pub provider: Provider,
     pub model: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
@@ -53,17 +83,21 @@ pub struct Overview {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ApiProvider {
     provider: String,
     key: Option<KeyStatus>,
     problem: Option<String>,
+    #[serde(default)]
+    models: Vec<Model>,
+    models_problem: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct KeyStatus {
+pub struct KeyStatus {
     name: String,
-    configured: bool,
+    pub configured: bool,
     source: Option<String>,
     shadowed_by: Option<String>,
 }
@@ -83,8 +117,20 @@ struct CliStatus {
     path: Option<String>,
     version: Option<String>,
     signed_in: Option<bool>,
+    #[serde(default)]
+    works_signed_out: bool,
     models: Vec<Model>,
+    problem: Option<String>,
+    #[serde(default)]
+    methods: Vec<LoginMethod>,
     login: Option<Login>,
+    install: Option<Installer>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Installer {
+    command: String,
+    run: Option<Install>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -98,7 +144,7 @@ struct Model {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum LoginState {
+enum RunState {
     Pending,
     Completed,
     Failed,
@@ -109,12 +155,21 @@ enum LoginState {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Login {
-    state: LoginState,
+    state: RunState,
     method: LoginMethod,
     #[serde(deserialize_with = "https_only")]
     url: Option<String>,
     code: Option<String>,
     accepts_code: bool,
+    error: Option<String>,
+    started_at: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Install {
+    state: RunState,
+    output: String,
     error: Option<String>,
     started_at: String,
 }

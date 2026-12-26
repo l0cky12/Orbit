@@ -1,0 +1,57 @@
+mod stand_in;
+
+use serde_json::{Value, json};
+use stand_in::{Daemon, TOKEN};
+
+fn overview(page: &str) -> Value {
+    json!({
+        "configured": true,
+        "services": [{
+            "id": "gmail", "label": "Gmail", "description": "Mail",
+            "accounts": [{ "id": "1001", "email": "ana@example.com", "problem": null }, { "id": "1002", "email": "bo@example.com", "problem": "Google ended this sign-in." }],
+        }],
+        "login": { "service": "gmail", "account": "1002", "state": "pending", "url": page, "error": null },
+    })
+}
+
+const PAGE: &str = "https://accounts.google.com/o/oauth2/v2/auth?state=x";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_action_asks_its_own_route() {
+    let daemon = Daemon::answering(|line| match line {
+        line if line.starts_with("DELETE") => (200, json!({ "removed": true })),
+        _ => (200, overview(PAGE)),
+    })
+    .await;
+    let client = &daemon.client;
+    assert_eq!(serde_json::to_value(client.google().await.unwrap()).unwrap(), overview(PAGE));
+    client.start_google_login("gmail", None).await.unwrap();
+    let waiting = client.start_google_login("gmail", Some("1002")).await.unwrap();
+    assert_eq!(waiting.sign_in_url(), Some(PAGE));
+    client.cancel_google_login().await.unwrap();
+    client.remove_google_account("gmail", "1002").await.unwrap();
+    let expected = [
+        ("GET /v1/google", Value::Null),
+        ("POST /v1/google/login", json!({ "service": "gmail" })),
+        ("POST /v1/google/login", json!({ "service": "gmail", "account": "1002" })),
+        ("POST /v1/google/login/cancel", json!({})),
+        ("DELETE /v1/google/gmail/accounts/1002", Value::Null),
+    ];
+    assert_eq!(daemon.asked(), expected.map(|(line, body)| (line.to_owned(), body)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_token_and_no_unsafe_page_reaches_the_window() {
+    let daemon = Daemon::answering(|_| {
+        let mut leaking = overview("javascript:alert(1)");
+        leaking["token"] = json!(TOKEN);
+        leaking["services"][0]["accounts"][0]["refreshToken"] = json!(TOKEN);
+        (200, leaking)
+    })
+    .await;
+    let shown = daemon.client.google().await.unwrap();
+    assert_eq!(shown.sign_in_url(), None);
+    let mut expected = overview("");
+    expected["login"]["url"] = Value::Null;
+    assert_eq!(serde_json::to_value(shown).unwrap(), expected);
+}

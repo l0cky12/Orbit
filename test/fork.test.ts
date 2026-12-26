@@ -125,6 +125,21 @@ describe.concurrent('forking a session', () => {
     }
   });
 
+  it('belongs to a new Bot, with the instructions of that Bot', async ({ expect }) => {
+    const provider = new FakeProvider();
+    const { api } = await startInProcess(makeHome(), provider);
+    const source = await Session.create(api);
+    const sendAs = (session: Session, id: string, instructions: string) =>
+      api.call('POST', `/v1/sessions/${session.id}/messages`, { text: 'hello', persona: { id, instructions } }).then(() => session.settled());
+    await sendAs(source, 'ada', 'You are Ada.');
+    const fork = await forkOf(api, source.id, seqOf(await source.events(), 'assistant_message', 0));
+
+    expect((await sendAs(fork, 'ada-fork', 'You are the fork.')).lastTurn).toMatchObject({ status: 'completed' });
+    expect(provider.requests.at(-1)?.system).toContain('You are the fork.');
+    expect(provider.requests.at(-1)?.system).not.toContain('You are Ada.');
+    expect((await sendAs(source, 'ada', 'You are Ada.')).lastTurn).toMatchObject({ status: 'completed' });
+  });
+
   it('keeps the summary of a long conversation in place of what it replaced', async ({ expect }) => {
     const provider = new FakeProvider();
     const { api } = await startInProcess(makeHome({ compactAtTokens: 6_000 }), provider);

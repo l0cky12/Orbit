@@ -1,25 +1,32 @@
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [directory, program, ...args] = process.argv.slice(2);
-const { signedIn = true, catalogue = true, replies = [], login = '' } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
+const { signedIn = true, catalogue = true, version, replies = [], login = '', install = {} } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
 const print = (value) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value)}\n`);
 const flag = (name) => args[args.indexOf(name) + 1];
+const record = (call) => appendFileSync(join(directory, `${program}.jsonl`), `${JSON.stringify({ args, env: process.env, ...call })}\n`);
 const setting = (name) => args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
 const stay = () => setInterval(() => {}, 1_000);
 
 function finishTurn(reply, prompt, instructionsFile) {
-  const journal = join(directory, `${program}.jsonl`);
   const earlier = prompt.split('\n').filter((line) => line.startsWith('{"role":"tool"')).length;
-  const picture = args.find((arg) => arg.startsWith('--image='))?.slice('--image='.length);
+  const picture = args.includes('--file') ? flag('--file') : args.find((arg) => arg.startsWith('--image='))?.slice('--image='.length);
   const image = picture && readFileSync(picture, 'base64');
-  appendFileSync(journal, `${JSON.stringify({ args, env: process.env, prompt, image, instructions: readFileSync(instructionsFile, 'utf8') })}\n`);
+  record({ prompt, image, instructions: readFileSync(instructionsFile, 'utf8') });
   const next = reply[Math.min(earlier, reply.length - 1)];
   if (next.hang) return stay();
   if (next.crash) return process.kill(process.pid, 'SIGSEGV');
   if (next.stderr) process.stderr.write(next.stderr);
   if (program === 'claude') print({ type: 'result', is_error: Boolean(next.error), result: next.error ?? '', structured_output: next.answer, stop_reason: next.refused ? 'refusal' : 'end_turn', usage: { output_tokens: 7 }, modelUsage: { 'claude-stub-1': {} } });
-  else {
+  else if (program === 'grok') {
+    if (next.ownTool) process.stderr.write(`Warning: "${next.ownTool}" names no tool\n`);
+    print(next.error ? { type: 'error', message: next.error } : { text: JSON.stringify(next.answer), structuredOutput: next.answer, stopReason: 'end_turn', usage: { output_tokens: 7 }, modelUsage: { 'grok-stub': {} } });
+  } else if (program === 'opencode') {
+    if (next.ownTool) print({ type: 'tool_use', part: { tool: next.ownTool } });
+    if (next.answer) print({ type: 'text', part: { text: `\`\`\`json\n${JSON.stringify(next.answer)}\n\`\`\`` } });
+    print(next.error ? { type: 'error', error: { message: next.error } } : { type: 'step_finish', part: { tokens: { output: 7 } } });
+  } else {
     print({ type: 'thread.started', thread_id: 'stub' });
     print({ type: 'item.completed', item: { type: 'error', message: 'a harmless warning' } });
     if (next.reconnects) print({ type: 'error', message: 'Reconnecting... 1/5' });
@@ -35,7 +42,9 @@ function signIn() {
   if (program === 'claude') {
     print("Opening browser to sign in…\nIf the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?state=stub\nPaste code here if prompted > ");
     process.stdin.once('data', (code) => finish(String(code) === 'good-code#stub\n' ? 0 : 1));
-  } else if (args.includes('--device-auth')) print('Open \u001b[94mhttps://auth.openai.com/codex/device\u001b[0m\nand enter\n   \u001b[94mABCD-EFGHI\u001b[0m\n');
+  } else if (program === 'grok') print('To sign in, open this URL in your browser:\n\n  https://accounts.x.ai/oauth2/device?user_code=ABCD-EFGH\n\nConfirm this code in your browser:\n\n  ABCD-EFGH\n\n\u001b[90mOnly continue with a code you requested.\u001b[0m\n');
+  else if (program === 'opencode') print('\u001b[999D\u001b[J◇  Authorization started\n│\n●  Enter code: WXYZ-1234\n│\n●  https://opencode.ai/console/device?user_code=WXYZ-1234&client_id=opencode-cli\n│\n');
+  else if (args.includes('--device-auth')) print('Open \u001b[94mhttps://auth.openai.com/codex/device\u001b[0m\nand enter\n   \u001b[94mABCD-EFGHI\u001b[0m\n');
   else print('Starting local login server on http://localhost:1455.\nhttps://auth.openai.com/oauth/authorize?state=stub\n');
   process.stderr.write('debug: sk-stub-token-1234567890\n');
   if (login === 'completes') setTimeout(finish, 300, 0);
@@ -43,8 +52,53 @@ function signIn() {
   stay();
 }
 
-const command = args.slice(0, 2).join(' ');
-if (args[0] === '--version') print(program === 'claude' ? '2.1.355 (Claude Code)' : 'codex-cli 0.179.0');
+function listClaudeModels() {
+  const all = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const model = (value, resolvedModel, displayName, supportedEffortLevels) => ({ value, resolvedModel, displayName, supportedEffortLevels });
+  const models = [
+    model('default', 'claude-opus-5-6', 'Default (recommended)', all),
+    model('opus', 'claude-opus-5-6', 'Opus', all),
+    model('claude-fable-5-1[1m]', 'claude-fable-5-1', 'Fable', all),
+    model('sonnet', 'claude-sonnet-5', 'Sonnet', ['low', 'high', 'later']),
+    model('haiku', 'claude-haiku-4-5-20251001', 'Haiku'),
+    model('preview', 'internal-preview', 'Preview'),
+  ];
+  print({ type: 'system', subtype: 'status' });
+  print({ type: 'control_response', response: { subtype: 'success', request_id: 'models', response: { models } } });
+}
+
+function listGrokModels() {
+  const model = (name, efforts, more) => ({ info: { name, reasoning_effort: efforts[0], reasoning_efforts: efforts.map((value) => ({ value })), ...more } });
+  if (catalogue) {
+    const models = { 'grok-4.7': model('Grok 4.7', ['high', 'low', 'xhigh']), 'grok-secret': model('Secret', [], { hidden: true }) };
+    writeFileSync(join(process.env.GROK_HOME, 'models_cache.json'), JSON.stringify({ models }));
+  }
+  print(`${signedIn ? 'You are logged in with grok.com.' : 'You are not authenticated.'}\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.5\n  - grok-secret`);
+}
+
+function installPackage() {
+  record({});
+  if (install.stdout) print(install.stdout);
+  if (install.stderr) process.stderr.write(install.stderr);
+  if (install.hang) return stay();
+  process.exitCode = install.code ?? 0;
+  if (process.exitCode !== 0 || !args.at(-1).startsWith('@opencode/')) return;
+  const folder = join(flag('--prefix'), 'bin');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'opencode'), `#!/bin/sh\nexec '${process.execPath}' '${process.argv[1]}' '${directory}' opencode "$@"\n`);
+  chmodSync(join(folder, 'opencode'), 0o755);
+}
+
+const VERSIONS = { claude: '2.1.355 (Claude Code)', codex: 'codex-cli 0.179.0', grok: 'grok 1.0.112 (stub)', opencode: '2.6.7' };
+const command = args.filter((arg) => arg !== '--standalone').slice(0, 2).join(' ');
+if (program === 'npm') installPackage();
+else if (args[0] === '--version') print(version ?? VERSIONS[program]);
+else if (program === 'claude' && args.includes('--input-format') && !args.includes('--system-prompt-file')) {
+  if (catalogue) listClaudeModels();
+  else process.exitCode = 1;
+} else if (program === 'grok' && command === 'models') listGrokModels();
+else if (command === 'auth list') print(signedIn ? [{ id: 'opencode', type: 'oauth' }] : []);
+else if (command === 'models') print('ollama/qwen2.5:0.5b\nopencode/big-pickle\n');
 else if (command === 'auth status') {
   print({ loggedIn: signedIn });
   process.exitCode = signedIn ? 0 : 1;
@@ -57,5 +111,6 @@ else if (command === 'debug models') {
 else {
   let prompt = '';
   for await (const chunk of process.stdin) prompt += chunk;
-  finishTurn(replies, prompt, program === 'claude' ? flag('--system-prompt-file') : JSON.parse(setting('model_instructions_file')));
+  const files = { codex: () => JSON.parse(setting('model_instructions_file')), opencode: () => join(process.env.OPENCODE_CONFIG_DIR, 'opencode.json') };
+  finishTurn(replies, prompt, files[program]?.() ?? flag('--system-prompt-file'));
 }

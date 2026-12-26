@@ -1,0 +1,33 @@
+{
+  "engines": {
+    "base": {
+      "runtime": "model",
+      "id": "base",
+      "language": ""
+    },
+    "canary-180m": {
+      "runtime": "model",
+      "id": "canary-180m",
+      "language": "de"
+    },
+    "file": {
+      "runtime": "file",
+      "program": "/opt/whisper-cli",
+      "path": "/models/mine.bin"
+    },
+    "server": {
+      "runtime": "server",
+      "address": "http://127.0.0.1:9000/v1/audio/transcriptions",
+      "model": "mine"
+    },
+    "deepgram": {
+      "runtime": "cloud",
+      "provider": "deepgram"
+    }
+  },
+  "hardware": {
+    "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+    "cores": 2,
+    "memory": 128000
+  }
+}

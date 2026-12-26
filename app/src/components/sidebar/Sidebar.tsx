@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { account } from "../../core/sample";
 import type { Bot } from "../../core/types";
 import { selectBot, toggleSidebar } from "../../ui/actions";
@@ -84,8 +84,30 @@ function openMenuAtPointer(event: MouseEvent) {
   openBotMenu({ x: event.clientX, y: event.clientY }, bot);
 }
 
+function Archived({ bots, selected, compact }: { bots: readonly Bot[]; selected: string | undefined; compact: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="archived" id="archived" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary title={compact ? "Archived" : undefined}>
+        <Icon name="chevronRight" size={14} />
+        <span>{`Archived (${bots.length})`}</span>
+      </summary>
+      {/* The keyboard shortcuts step through every row on the page, so closed rows must not be on it. */}
+      {open && (
+        <nav className="roster" aria-label="Archived Bots">
+          {bots.map((bot) => (
+            <Row key={bot.id} bot={bot} selected={bot.id === selected} compact={compact} />
+          ))}
+        </nav>
+      )}
+    </details>
+  );
+}
+
 function Bots() {
-  const visible = useWorld((world) => world.bots).filter((bot) => !bot.hidden);
+  const bots = useWorld((world) => world.bots);
+  const visible = bots.filter((bot) => !bot.hidden);
+  const archived = bots.filter((bot) => bot.hidden);
   const selected = useCurrentBot()?.id;
   const { compact } = useLayout();
   const pinned = visible.filter(isPinned);
@@ -107,24 +129,27 @@ function Bots() {
           <Row key={bot.id} bot={bot} selected={bot.id === selected} compact={compact} />,
         ])}
       </nav>
+      {archived.length > 0 && <Archived bots={archived} selected={selected} compact={compact} />}
     </div>
   );
 }
 
 function Toggle() {
   const { compact } = useLayout();
+  const unread = useWorld((world) => world.bots).filter((bot) => bot.unread && !bot.hidden).length;
   return (
     <button
       className="round sidebar-toggle"
       id="sidebar-toggle"
       data-action="toggle-sidebar"
-      aria-label="Toggle sidebar"
+      aria-label={unread ? `Toggle sidebar, ${unread} unread` : "Toggle sidebar"}
       aria-expanded={!compact}
       aria-controls="sidebar"
       data-tip={`${compact ? "Expand" : "Collapse"} sidebar  Ctrl B`}
       onClick={toggleSidebar}
     >
       <Icon name="columns" size={18} />
+      {unread > 0 && <span className="unread-count">{unread}</span>}
     </button>
   );
 }

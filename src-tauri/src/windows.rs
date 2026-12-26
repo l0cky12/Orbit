@@ -85,6 +85,31 @@ pub fn open_main<R: Runtime>(app: &AppHandle<R>, bot: Option<&str>) -> tauri::Re
     window.set_focus()
 }
 
+pub fn open_provider_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    app.emit_to(MAIN, "provider-settings-opened", ())?;
+    open_main(app, None)
+}
+
+/// X11 reads the minimized state before the window appears, and Wayland only accepts it afterwards.
+pub fn show_minimized<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(MAIN) else { return Ok(()) };
+    if window.is_visible()? {
+        return Ok(());
+    }
+    window.minimize()?;
+    window.show()?;
+    window.minimize()
+}
+
+/// Starts a sign-in after agentd made its address. By then WebKit has forgotten the click, so the page cannot open it.
+pub fn open_sign_in(address: &str) {
+    if let Ok(url) = Url::parse(address)
+        && route(Request::NewWindow, &url) == Route::Browser
+    {
+        open_in_browser(&url);
+    }
+}
+
 fn open_in_browser(url: &Url) {
     let opened = Command::new("xdg-open").arg(url.as_str()).stdin(Stdio::null()).stdout(Stdio::null()).spawn();
     match opened {

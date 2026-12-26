@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -8,53 +8,37 @@ import { describe, it, onTestFinished, vi } from 'vitest';
 import { AnthropicProvider } from '../src/anthropic.js';
 import { claudeCli } from '../src/claude-cli.js';
 import { CliLogins, type LoginView } from '../src/cli-login.js';
-import { CliProvider, readStatus, type CliStatus } from '../src/cli-provider.js';
+import { CliProvider, readStatus, type CliStatus, type CliTool } from '../src/cli-provider.js';
 import { CliRunner } from '../src/cli-runner.js';
 import type { ApiClient } from '../src/client.js';
 import { codexCli } from '../src/codex-cli.js';
 import { loadConfig } from '../src/config.js';
 import type { SessionView } from '../src/engine.js';
 import type { AgentEvent } from '../src/events.js';
+import { grokCli } from '../src/grok-cli.js';
+import { openCodeCli } from '../src/opencode-cli.js';
 import { RequestRejected, type AssistantBlock, type ModelRequest } from '../src/provider.js';
 import type { Selection } from '../src/selection.js';
 import { buildConversation } from '../src/session.js';
-import { makeHome, processesNaming, root, Session, spawnDaemon, until, type Home } from './helpers.js';
+import { makeHome, Session, spawnDaemon, until } from './helpers.js';
+import { installStubs, type Program, type RecordedCall, type Reply, type Script } from './stubs.js';
 
-type Program = 'claude' | 'codex';
-type Reply = { answer?: { text: string; tool_calls: { name: string; input: string }[] }; error?: string; stderr?: string; ownTool?: string; reconnects?: boolean; refused?: boolean; crash?: boolean; hang?: boolean };
-type Script = { signedIn?: boolean; catalogue?: boolean; replies?: Reply[]; login?: 'completes' | 'fails' };
-type RecordedCall = { args: string[]; env: Record<string, string>; prompt: string; image?: string; instructions: string };
 type Overview = { configured: Selection; cli: (CliStatus & { login: LoginView | null })[] };
 
 const TOKEN = 'sk-stub-token-1234567890';
 const says = (text: string): Reply => ({ answer: { text, tool_calls: [] } });
 const calls = (name: string, input: unknown): Reply => ({ answer: { text: '', tool_calls: [{ name, input: JSON.stringify(input) }] } });
-const both = [
+const each = [
   ['claude-cli', 'claude'],
   ['codex-cli', 'codex'],
+  ['grok-cli', 'grok'],
+  ['opencode-cli', 'opencode'],
 ] as const;
-
-function installStubs(home: Home, scripts: Partial<Record<Program, Script>>) {
-  const directory = join(home.path, 'stubs');
-  mkdirSync(directory, { recursive: true });
-  const set = (program: Program, script: Script) => writeFileSync(join(directory, `${program}.json`), JSON.stringify(script));
-  for (const program of ['claude', 'codex'] as const) {
-    set(program, scripts[program] ?? {});
-    writeFileSync(join(directory, program), `#!/bin/sh\nexec '${process.execPath}' '${join(root, 'test/stub-cli.mjs')}' '${directory}' ${program} "$@"\n`);
-    chmodSync(join(directory, program), 0o755);
-  }
-  const recorded = (program: Program): RecordedCall[] => {
-    const journal = join(directory, `${program}.jsonl`);
-    if (!existsSync(journal)) return [];
-    return readFileSync(journal, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as RecordedCall);
-  };
-  return { directory, set, recorded, running: () => processesNaming(directory) };
-}
 
 async function start(provider: Record<string, unknown>, scripts: Partial<Record<Program, Script>>) {
   const home = makeHome({ provider });
   const stubs = installStubs(home, scripts);
-  const env = { PATH: `${stubs.directory}:${process.env.PATH}`, ANTHROPIC_API_KEY: 'sk-ant-not-for-the-cli', OPENAI_API_KEY: 'sk-not-for-the-cli' };
+  const env = { PATH: stubs.path, ANTHROPIC_API_KEY: 'sk-ant-not-for-the-cli', OPENAI_API_KEY: 'sk-not-for-the-cli' };
   return { home, stubs, daemon: await spawnDaemon(home, { env }) };
 }
 
@@ -76,7 +60,7 @@ const loginShows = (api: ApiClient, kind: string) =>
 const request: ModelRequest = { system: '', tools: [], messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }], allowTools: true };
 
 describe.concurrent('a turn on a CLI subscription', () => {
-  it.for(both)('runs the tools of agentd through %s, and asks before an unsafe one', async ([kind, program], { expect }) => {
+  it.for(each)('runs the tools of agentd through %s, and asks before an unsafe one', async ([kind, program], { expect }) => {
     const { home, stubs, daemon } = await start({ kind }, { [program]: { replies: [calls('write_file', { path: 'note.txt', content: 'hi' }), says('done')] } });
     const session = await createSession(daemon.api);
     const waiting = await session.send('write a note');
@@ -88,17 +72,24 @@ describe.concurrent('a turn on a CLI subscription', () => {
     expect(home.read('note.txt')).toBe('hi');
     expect(await session.reply()).toBe('done');
     const [first, second] = stubs.recorded(program);
-    expect(first?.instructions).toContain('"name":"write_file"');
+    expect(first?.instructions.replaceAll('\\"', '"')).toContain('"name":"write_file"');
     expect(first?.prompt).toContain('write a note');
     expect(second?.prompt).toContain('"role":"tool"');
   });
 
-  it.for(both)('starts %s with its own tools off and without the keys of agentd', async ([kind, program], { expect }) => {
+  it.for(each)('starts %s with its own tools off and without the keys of agentd', async ([kind, program], { expect }) => {
     const { home, stubs, daemon } = await start({ kind }, { [program]: { replies: [says('hello')] } });
     await (await createSession(daemon.api)).send('hello');
     const [call] = stubs.recorded(program);
-    const off = { claude: ['--tools', '', '--safe-mode', '--strict-mcp-config'], codex: ['--ignore-user-config', 'features.shell_tool=false', 'default_permissions="agentd"'] };
+    const off = {
+      claude: ['--tools', '', '--safe-mode', '--strict-mcp-config'],
+      codex: ['--ignore-user-config', 'features.shell_tool=false', 'default_permissions="agentd"'],
+      grok: ['--tools', 'todo_write', '--disallowed-tools', 'todo_write,search_tool,use_tool', '--permission-mode', 'dontAsk', '--deny', 'MCPTool'],
+      opencode: ['--standalone', '--agent', 'orbit'],
+    };
     expect(call?.args).toEqual(expect.arrayContaining(off[program]));
+    if (program === 'opencode') expect(JSON.parse(call?.instructions ?? '')).toMatchObject({ agents: { orbit: { permissions: [{ action: '*', resource: '*', effect: 'deny' }] } } });
+    if (program === 'grok' || program === 'opencode') expect(call?.env.HOME).toMatch(`${join(home.path, 'cli')}/call-`);
     expect(Object.keys(call?.env ?? {}).filter((name) => /KEY|TOKEN|SECRET/.test(name))).toEqual([]);
     expect(readdirSync(join(home.path, 'cli'))).toEqual([]);
   });
@@ -107,6 +98,31 @@ describe.concurrent('a turn on a CLI subscription', () => {
     const { daemon } = await start({ kind: 'codex-cli' }, { codex: { replies: [{ ...says('done'), ownTool }] } });
     const { lastTurn } = await (await createSession(daemon.api)).send('hello');
     expect(lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining(`its own ${ownTool} tool`) });
+  });
+
+  it.for([
+    ['grok-cli', 'grok', 'this version kept its own tools on'],
+    ['opencode-cli', 'opencode', 'it used its own tool'],
+  ] as const)('refuses a turn of %s in which its own tools were on', async ([kind, program, reason], { expect }) => {
+    const { daemon } = await start({ kind }, { [program]: { replies: [{ ...says('done'), ownTool: 'shell' }] } });
+    const { lastTurn } = await (await createSession(daemon.api)).send('hello');
+    expect(lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining(`${reason}, which agentd does not allow`) });
+  });
+
+  it('starts no turn on OpenCode 1', async ({ expect }) => {
+    const { stubs, daemon } = await start({ kind: 'opencode-cli' }, { opencode: { version: '1.18.4', replies: [says('done')] } });
+    const { lastTurn } = await (await createSession(daemon.api)).send('hello');
+    expect(lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('OpenCode was not started: this is version 1.18.4, and agentd needs OpenCode 2') });
+    expect(stubs.recorded('opencode')).toEqual([]);
+  });
+
+  it('runs a turn on OpenCode without a sign-in, and reports an answer that is not JSON', async ({ expect }) => {
+    const { stubs, daemon } = await start({ kind: 'opencode-cli' }, { opencode: { signedIn: false, replies: [says('free')] } });
+    const session = await createSession(daemon.api);
+    expect((await session.send('hello')).lastTurn).toMatchObject({ status: 'completed' });
+    expect(await session.reply()).toBe('free');
+    stubs.set('opencode', { signedIn: false, replies: [{}] });
+    expect((await session.send('hello')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('OpenCode gave no usable reply') });
   });
 
   it('accepts the answer of a Codex turn that lost its connection for a moment', async ({ expect }) => {
@@ -124,13 +140,13 @@ describe.concurrent('a turn on a CLI subscription', () => {
     await expect(provider.complete(request, new AbortController().signal)).rejects.toThrow(RequestRejected);
   });
 
-  it.for(both)('reports that %s is not signed in, and shows no token', async ([kind, program], { expect }) => {
+  it.for(each.filter(([kind]) => kind !== 'opencode-cli'))('reports that %s is not signed in, and shows no token', async ([kind, program], { expect }) => {
     const { daemon } = await start({ kind }, { [program]: { signedIn: false, replies: [{ error: `401 for ${TOKEN}`, stderr: TOKEN }] } });
     const { lastTurn } = await (await createSession(daemon.api)).send('hello');
-    expect(lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/is not signed in: sign in from Settings, or run (claude auth|codex) login$/) });
+    expect(lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/is not signed in: sign in from Settings, or run (claude auth login|codex login|grok login --device-auth)$/) });
   });
 
-  it.for(both)('reports an error and a crash of %s without tokens, and the session goes on', async ([kind, program], { expect }) => {
+  it.for(each)('reports an error and a crash of %s without tokens, and the session goes on', async ([kind, program], { expect }) => {
     const { stubs, daemon } = await start({ kind }, { [program]: { replies: [{ error: `overloaded ${TOKEN}`, stderr: TOKEN }] } });
     const session = await createSession(daemon.api);
     const failed = await session.send('hello');
@@ -142,7 +158,7 @@ describe.concurrent('a turn on a CLI subscription', () => {
     expect((await session.send('hello')).lastTurn).toMatchObject({ status: 'completed' });
   });
 
-  it.for(both)('kills %s when the user stops the turn', async ([kind, program], { expect }) => {
+  it.for(each)('kills %s when the user stops the turn', async ([kind, program], { expect }) => {
     const { stubs, daemon } = await start({ kind }, { [program]: { replies: [{ hang: true }] } });
     const session = await createSession(daemon.api);
     await session.post('hello');
@@ -171,10 +187,56 @@ describe.concurrent('a turn on a CLI subscription', () => {
     expect(readdirSync(join(home.path, 'cli'))).toEqual([]);
   });
 
+  it('shows a screenshot to OpenCode in a file, and never puts one on the command line of Grok', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { grok: { replies: [says('a cat')] }, opencode: { replies: [says('a cat')] } });
+    const runner = new CliRunner(home.path, [stubs.directory]);
+    const data = Buffer.from('pixels').toString('base64');
+    const ask = (tool: CliTool) =>
+      new CliProvider(tool, runner, {}).complete({ ...request, messages: [{ role: 'user', content: [{ type: 'image', mediaType: 'image/png', data }, { type: 'text', text: 'What is this?' }] }] }, new AbortController().signal);
+    expect((await ask(openCodeCli)).content).toEqual([{ type: 'text', text: 'a cat' }]);
+    expect(stubs.recorded('opencode')[0]).toMatchObject({ image: data, prompt: '{"role":"user","text":"What is this?"}\n' });
+    await expect(ask(grokCli)).rejects.toThrow('Grok cannot take an image');
+    expect(stubs.recorded('grok')).toEqual([]);
+    expect(readdirSync(join(home.path, 'cli'))).toEqual([]);
+  });
+
+  it('asks a CLI that refuses an image again without it', async ({ expect }) => {
+    const { stubs, daemon } = await start({ kind: 'codex-cli' }, { codex: { replies: [{ error: 'unsupported image' }] } });
+    const { path } = await daemon.api.call<{ path: string }>('POST', '/v1/attachments', { name: 'shot.png', data: 'AAAA' });
+    const { lastTurn } = await (await createSession(daemon.api)).send(`Attached file: ${path} (image/png, 3 bytes)`);
+    expect(lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('unsupported image') });
+    const [first, second, ...more] = stubs.recorded('codex');
+    expect([first?.image, second?.image, more]).toEqual(['AAAA', undefined, []]);
+    expect(second?.prompt).toContain(`The image ${path} could not be shown to you.`);
+  });
+
+  it('answers on Grok when the message has an attached image, although Grok cannot take one', async ({ expect }) => {
+    const { stubs, daemon } = await start({ kind: 'grok-cli' }, { grok: { replies: [says('I cannot see it')] } });
+    const { path } = await daemon.api.call<{ path: string }>('POST', '/v1/attachments', { name: 'shot.png', data: 'AAAA' });
+    const { lastTurn } = await (await createSession(daemon.api)).send(`Attached file: ${path} (image/png, 3 bytes)`);
+    expect(lastTurn).toMatchObject({ status: 'completed' });
+    expect(stubs.recorded('grok').map(({ prompt }) => prompt)).toEqual([expect.stringContaining(`The image ${path} could not be shown to you.`)]);
+  });
+
+  it('says in the transcript which images are not shown, because a CLI gets only the newest', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { codex: { replies: [says('two cats')] } });
+    const runner = new CliRunner(home.path, [stubs.directory]);
+    const image = (pixels: string) => ({ type: 'image' as const, mediaType: 'image/png' as const, data: Buffer.from(pixels).toString('base64') });
+    const asked: ModelRequest = { ...request, messages: [{ role: 'user', content: [{ type: 'text', text: 'Compare' }, image('old'), image('new')] }] };
+    await new CliProvider(codexCli, runner, {}).complete(asked, new AbortController().signal);
+    const [codex] = stubs.recorded('codex');
+    expect(codex?.image).toBe(image('new').data);
+    expect(codex?.prompt.split('\n').slice(0, -1).map((line) => JSON.parse(line).text)).toEqual(['Compare', expect.stringContaining('an image here that you cannot see')]);
+  });
+
   it('says how to fix a missing program', async ({ expect }) => {
     const runner = new CliRunner(makeHome().path, []);
     await expect(new CliProvider(claudeCli, runner, {}).complete(request, new AbortController().signal)).rejects.toThrow('cannot find claude: install it, or add its folder to the PATH of the daemon');
-    expect(await readStatus(codexCli, runner)).toEqual({ provider: 'codex-cli', name: 'Codex', path: null, version: null, signedIn: null, models: [] });
+    for (const [tool, name] of [[codexCli, 'Codex'], [grokCli, 'Grok'], [openCodeCli, 'OpenCode']] as const) {
+      expect(await readStatus(tool, runner)).toEqual({ provider: tool.kind, name, path: null, version: null, signedIn: null, models: [], problem: null });
+    }
   });
 });
 
@@ -183,6 +245,11 @@ describe.concurrent('choosing a provider, model and effort', () => {
     ['claude-cli', 'claude', 'opus', 'low', 'low'],
     ['claude-cli', 'claude', 'opus', 'extra_high', 'xhigh'],
     ['claude-cli', 'claude', 'opus', 'max', 'max'],
+    ['claude-cli', 'claude', 'claude-opus-5-6', 'extra_high', 'xhigh'],
+    ['claude-cli', 'claude', 'sonnet', 'max', undefined],
+    ['grok-cli', 'grok', 'grok-4.7', 'extra_high', 'xhigh'],
+    ['grok-cli', 'grok', 'grok-4.5', 'high', undefined],
+    ['opencode-cli', 'opencode', 'ollama/qwen2.5:0.5b', 'high', undefined],
     ['codex-cli', 'codex', 'gpt-full', 'medium', 'medium'],
     ['codex-cli', 'codex', 'gpt-full', 'extra_high', 'xhigh'],
     ['codex-cli', 'codex', 'gpt-small', 'max', undefined],
@@ -205,7 +272,7 @@ describe.concurrent('choosing a provider, model and effort', () => {
     expect(await session.reply()).toBe('codex here');
     expect(stubs.recorded('codex')[0]?.prompt).toContain('claude here');
     await daemon.kill();
-    const again = await spawnDaemon(home, { env: { PATH: `${stubs.directory}:${process.env.PATH}` } });
+    const again = await spawnDaemon(home, { env: { PATH: stubs.path } });
     const resumed = new Session(again.api, session.id);
     await resumed.send('three');
     expect(await resumed.reply()).toBe('claude here');
@@ -267,17 +334,72 @@ describe.concurrent('choosing a provider, model and effort', () => {
 
 describe.concurrent('CLI status and sign-in', () => {
   it('lists each CLI with its version, sign-in state, models and efforts', async ({ expect }) => {
-    const { stubs, daemon } = await start({ kind: 'claude-cli', model: 'opus', effort: 'xhigh' }, { codex: { signedIn: false } });
+    const { stubs, daemon } = await start({ kind: 'claude-cli', model: 'opus', effort: 'xhigh' }, { codex: { signedIn: false }, opencode: { signedIn: false } });
     const { configured, cli } = await daemon.api.call<Overview>('GET', '/v1/providers');
     expect(configured).toEqual({ provider: 'claude-cli', model: 'opus', effort: 'extra_high' });
     expect(cli).toMatchObject([
-      { provider: 'claude-cli', path: join(stubs.directory, 'claude'), version: '2.1.355', signedIn: true, login: null },
-      { provider: 'codex-cli', path: join(stubs.directory, 'codex'), version: '0.179.0', signedIn: false, login: null },
+      { provider: 'claude-cli', name: 'Claude Code', path: join(stubs.directory, 'claude'), version: '2.1.355', signedIn: true, worksSignedOut: false, problem: null, methods: ['browser'], login: null },
+      { provider: 'codex-cli', name: 'Codex', path: join(stubs.directory, 'codex'), version: '0.179.0', signedIn: false, worksSignedOut: false, problem: null, methods: ['browser', 'device'], login: null },
+      { provider: 'grok-cli', name: 'Grok', path: join(stubs.directory, 'grok'), version: '1.0.112', signedIn: true, worksSignedOut: false, problem: null, methods: ['device'], login: null },
+      { provider: 'opencode-cli', name: 'OpenCode', path: join(stubs.directory, 'opencode'), version: '2.6.7', signedIn: false, worksSignedOut: true, problem: null, methods: ['device'], login: null },
     ]);
     expect(cli[1]?.models).toEqual([
       { id: 'gpt-full', name: 'GPT-FULL', efforts: ['low', 'medium', 'high', 'extra_high', 'max'], defaultEffort: 'medium' },
       { id: 'gpt-small', name: 'GPT-SMALL', efforts: ['low', 'medium'], defaultEffort: 'medium' },
     ]);
+    expect(cli[2]?.models).toEqual([
+      { id: 'grok-4.7', name: 'Grok 4.7', efforts: ['low', 'high', 'extra_high'], defaultEffort: 'high' },
+      { id: 'grok-4.5', name: 'grok-4.5', efforts: [], defaultEffort: null },
+    ]);
+    expect(cli[3]?.models.map(({ id, name }) => [id, name])).toEqual([['ollama/qwen2.5:0.5b', 'ollama/qwen2.5:0.5b'], ['opencode/big-pickle', 'opencode/big-pickle']]);
+    expect(stubs.running()).toEqual([]);
+  });
+
+  it('names each Claude model with the version it runs, and falls back to families without inventing one', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home);
+    const runner = new CliRunner(home.path, [stubs.directory]);
+    const all = ['low', 'medium', 'high', 'extra_high', 'max'];
+    expect((await readStatus(claudeCli, runner)).models).toEqual([
+      { id: 'claude-opus-5-6', name: 'Opus 5.6', efforts: all, defaultEffort: null },
+      { id: 'claude-fable-5-1', name: 'Fable 5.1', efforts: all, defaultEffort: null },
+      { id: 'claude-sonnet-5', name: 'Sonnet 5', efforts: ['low', 'high'], defaultEffort: null },
+      { id: 'claude-haiku-4-5-20251001', name: 'Haiku 4.5', efforts: [], defaultEffort: null },
+      { id: 'internal-preview', name: 'Preview', efforts: [], defaultEffort: null },
+    ]);
+    expect(stubs.recorded('claude')).toEqual([]);
+    stubs.set('claude', { catalogue: false });
+    expect((await readStatus(claudeCli, runner)).models.map(({ id, name }) => [id, name])).toEqual([['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']]);
+  });
+
+  it('lists no Grok model while signed out, and says that OpenCode 1 cannot be used', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { grok: { signedIn: false }, opencode: { version: '1.18.4' } });
+    const runner = new CliRunner(home.path, [stubs.directory]);
+    expect(await readStatus(grokCli, runner)).toMatchObject({ version: '1.0.112', signedIn: false, models: [], problem: null });
+    expect(await readStatus(openCodeCli, runner)).toMatchObject({
+      version: '1.18.4',
+      signedIn: null,
+      models: [],
+      problem: 'OpenCode cannot be used: this is version 1.18.4, and agentd needs OpenCode 2. Remove this version, then install OpenCode 2',
+    });
+  });
+
+  it.for([
+    ['grok-cli', 'https://accounts.x.ai/oauth2/device?user_code=ABCD-EFGH', 'ABCD-EFGH'],
+    ['opencode-cli', 'https://opencode.ai/console/device?user_code=WXYZ-1234&client_id=opencode-cli', 'WXYZ-1234'],
+  ] as const)('shows the link and code of a device sign-in to %s', async ([kind, url, code], { expect }) => {
+    const { stubs, daemon } = await start({ kind: 'fake' }, {});
+    const path = `/v1/providers/${kind}/login`;
+    await expect(daemon.api.call('POST', path, { method: 'browser' })).rejects.toThrow('400');
+    await daemon.api.call('POST', path, { method: 'device' });
+    const shown = await until('the device code', async () => {
+      const { login } = await daemon.api.call<{ login: LoginView }>('GET', path);
+      return login.code !== null && login;
+    });
+    expect(shown).toMatchObject({ state: 'pending', url, code, acceptsCode: false });
+    expect(await daemon.api.call('POST', `${path}/cancel`)).toMatchObject({ login: { state: 'cancelled' } });
+    expect(stubs.running()).toEqual([]);
   });
 
   it('signs in to Claude Code with a pasted code, one sign-in at a time', async ({ expect }) => {

@@ -1,6 +1,7 @@
 import { DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { DeviceHooks } from '../notifications/DeviceHooks';
 import { useConnection } from '../state/app';
 import { useTheme } from '../ui/theme';
 
@@ -26,12 +27,18 @@ export default function RootLayout() {
           <Stack.Screen name="chat/[id]" />
           <Stack.Screen name="routine/[id]" />
           <Stack.Screen name="skill/[slug]" />
+          <Stack.Screen name="library/index" />
+          <Stack.Screen name="library/file" />
+          <Stack.Screen name="backup/index" />
+          <Stack.Screen name="backup/export" />
+          <Stack.Screen name="backup/[id]" />
           <Stack.Screen name="connection" options={{ presentation: 'modal' }} />
         </Stack.Protected>
         <Stack.Protected guard={status === 'none'}>
           <Stack.Screen name="connect" />
         </Stack.Protected>
       </Stack>
+      <DeviceHooks />
     </ThemeProvider>
   );
 }

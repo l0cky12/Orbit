@@ -8,12 +8,16 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 |---|---|
 | `config.json` | Your configuration. Optional. |
 | `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
+| `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
+| `keychain/` | The refresh tokens of Google accounts in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, cron jobs, routines, and the runs of both. |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
+| `notifications.json` | The iPhones that get [notifications](#notifications), with their push tokens and ntfy topics. The daemon writes it. |
+| `apns.json` | The credentials for push over APNs. Optional. Must have mode `0600`. |
 | `skills/` | Your [skills](#skills), one folder each. The daemon creates it. |
 
 ## Configuration
@@ -24,18 +28,27 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 |---|---|---|
 | `workspace` | `workspace` | The directory for file tools and commands. A relative path starts at the home. It must not contain the home. |
 | `port` | `7717` | The local port. `0` picks a free one. |
-| `provider` | Claude | See the two forms below. |
+| `provider` | Claude | The model service that answers. See the table below. |
 | `maxModelCallsPerTurn` | `50` | A turn fails after this many model calls. |
 | `compactAtTokens` | `150000` | A new turn starts with a summary when the conversation has reached this size. |
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
+| `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
+| `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 
-The provider has two forms:
+The `kind` of the provider decides which other keys it takes:
 
-- `{"kind": "anthropic"}`, with the optional keys `model` (default `claude-opus-5-6`), `effort` (default `medium`), and `baseURL`.
-- `{"kind": "fake"}`, which follows `call <tool> <json>` and `recall <word>` lines in the message.
+| Kind | Service | Keys |
+|---|---|---|
+| `anthropic` | Anthropic API | `model` (default `claude-opus-5-6`), `effort` (default `medium`), `baseURL` |
+| `openai`, `xai`, `openrouter` | The API of that service | `model` (required), `effort`, `baseURL`, `apiKeyName` |
+| `gemini` | Gemini API | `model` (required), `baseURL`, `apiKeyName` |
+| `ollama` | Ollama, on this computer by default | `model` (required), `effort`, `baseURL`, `apiKeyName` |
+| `openai-compatible` | Another server with an OpenAI-compatible API | `model` (required), `baseURL` (required), `effort`, `apiKeyName` |
+| `claude-cli`, `codex-cli`, `grok-cli`, `opencode-cli` | The installed Claude Code, Codex, Grok, or OpenCode program, with its own sign-in | `model`, `effort` |
+| `fake` | None. It follows `call <tool> <json>` and `recall <word>` lines in the message. | |
 
 An MCP server has these keys:
 
@@ -175,6 +188,27 @@ The model sees the slug, the name, and the description of each skill at the star
 This catalog has up to 8,000 bytes, with up to 300 bytes for each description. After that, the model calls `skill_list` to see the others.
 A session that has already started gets a new catalog only after its next summary.
 
+## Boxes in your own cloud
+
+A box is a Debian 13 computer with `agentd` and a desktop, which runs in your own account at a cloud. The cloud bills you directly.
+
+| | Fly.io (`fly`) | Hetzner Cloud (`hetzner`) |
+|---|---|---|
+| You need | An organization token | A project token with read and write access, and a Tailscale auth key for each box |
+| Runs on | One Machine with a 10 GB volume | One Debian 13 server with Docker |
+| Reached at | `https://<app>.fly.dev` | Port 7720 in your tailnet. The firewall of the server accepts nothing from the internet. |
+| When nobody is connected | It sleeps, even if a Bot is still working. Opening it wakes it. | It keeps running. |
+| Cost when stopped | Storage, about $1.80 a month | The same as when it runs |
+
+The daemon keeps the cloud tokens, and a key for each box, in the Secret Service of the computer. Without one, it keeps them in its own encrypted file, and the key of that file is on the same disk. It never writes them in plain text, and never shows a cloud token again.
+Only the computer that created a box has its key, so only that computer can connect to it. A computer with the same cloud token can still list, start, stop, and destroy it.
+The daemon does not keep the Tailscale key. Hetzner keeps it in the user data of the server, so use a key that works once.
+
+The daemon checks that everyone can download `byoBoxImage` before it creates anything. If Fly.io cannot create the whole box, the daemon deletes the parts it made. If that fails too, the box stays in the list as `unhealthy`, and you must destroy it to end its cost.
+On Hetzner, all boxes share a firewall named `orbit-box`. It is free, and the daemon never deletes it.
+A box has a `state` of `starting`, `running`, `stopping`, `stopped`, or `unhealthy`. On Hetzner, `running` means that the server is on. The box in it needs a few more minutes the first time, and never answers if the Tailscale key was used or expired.
+An `unhealthy` box did not start, or is not complete. Its `region` and `size` are `null` if the cloud does not know them.
+
 ## Commands
 
 | Command | Result |
@@ -202,6 +236,8 @@ A session that has already started gets a new catalog only after its next summar
 | `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Orbit version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
 | `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the daemon log, with the same fields and the same hidden secrets as `agentd diagnostics`. Reads `--file`, else `agentd.log` in the daemon home, else the log of the Orbit app. With `--follow`, prints new entries until you press Ctrl+C. |
 | `agentctl completion <bash\|zsh\|fish>` | Prints a completion script for the commands and flags. For example, add `source <(agentctl completion bash)` to `~/.bashrc`, or run `agentctl completion fish > ~/.config/fish/completions/agentctl.fish`. |
+| `agentctl backup [file] [--json]` | Saves `agentd.sqlite` and the `skills` folder in one file that only you can read. The copy of the database is consistent while the daemon runs. The file starts with one line of JSON: the format version, the time, the `agentd` version, a SHA-256 checksum, and the skill files. The database follows that line. The file leaves out `token`, `secrets.json`, `keychain/`, and `config.json`. The default file is `agentd-backup-<date>-<time>.backup` in the current folder, with the time in UTC. Never writes over a file. |
+| `agentctl restore <file> [--dry-run] [--json]` | Checks the backup: the format, the version, the checksum, the integrity of the database, its tables, and that every skill file stays in the `skills` folder. With `--dry-run`, prints how many memories, routines, and skills it would restore, and changes nothing. Without it, refuses while the daemon runs, moves the old database and skills to `before-restore/<time>/` in the daemon home, and puts the backup in their place. Exits with 1 when the check fails. |
 | `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. The default log is `agentd.log` in the daemon home. |
 
 A schedule is a cron expression with five fields, or six fields when the first one is seconds.
@@ -235,6 +271,20 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/routines/:id` | | `{removed}` |
 | `POST /v1/routines/:id/run` | | 202 and the run |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
+| `GET /v1/providers` | | `{configured, cli, api}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. |
+| `PUT /v1/providers/:provider/key` | `{value}` | The entry of the provider in `api`. The reply never contains the key. |
+| `DELETE /v1/providers/:provider/key` | | The entry of the provider in `api` |
+| `GET /v1/providers/:provider/login` | | `{login}` |
+| `POST /v1/providers/:provider/login` | `{method?}` | 202 and `{login}` |
+| `POST /v1/providers/:provider/login/code` | `{code}` | 202 and `{login}` |
+| `POST /v1/providers/:provider/login/cancel` | | `{login}` |
+| `GET /v1/providers/:provider/install` | | The installation, or `null` if none has started |
+| `POST /v1/providers/:provider/install` | | 202 and the installation |
+| `POST /v1/providers/:provider/install/cancel` | | The installation |
+| `GET /v1/speech-providers` | | `{providers}`. Each entry has `id`, `name`, `model`, and `key`, which says where the key comes from and never contains it. |
+| `PUT /v1/speech-providers/:provider/key` | `{value}` | The entry of the provider. OpenAI and xAI share the key with their chat models. |
+| `DELETE /v1/speech-providers/:provider/key` | | The entry of the provider |
+| `POST /v1/transcriptions` | `{provider, sound}`. `sound` is a WAV file in Base64. | `{text}`, which is empty when the provider heard no words. The status is 502, with the reason, when the provider refuses, cannot be reached, or sends an answer without a text field. |
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
@@ -248,6 +298,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files` |
 | `PUT /v1/skills/:slug` | `{name, description, instructions}` | The skill, which is created if it is missing |
 | `DELETE /v1/skills/:slug` | | `{removed}` |
+| `GET /v1/google` | | `{configured, services, login}`. Each service has its `accounts`, and an account has a `problem` if it needs a new sign-in. |
+| `POST /v1/google/login` | `{service, account?}`. `account` is the ID of an account to reconnect. | 202 and the overview. Open `login.url` in a browser. |
+| `POST /v1/google/login/cancel` | | The overview |
+| `DELETE /v1/google/:service/accounts/:account` | | `{removed}`. Revokes the sign-in if this was the last service of the account. |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
 | `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh`, `vercel`, or `tailscale` on this computer |
@@ -257,7 +311,17 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |
 | `POST /v1/connectors/:name/login/cancel` | | `{connector}` |
+| `GET /v1/byo-boxes` | | `{clouds}`, each with its regions, sizes, prices, and a `status` of `no_token`, `ready` with its `boxes`, `error` with a `message` when the cloud does not list the boxes, or `keychain_error` with a `message` |
+| `PUT /v1/byo-boxes/:cloud/token` | `{value}` | `{cloud}`. The daemon saves the token only if the cloud accepts it. |
+| `DELETE /v1/byo-boxes/:cloud/token` | | `{cloud}`. The boxes keep running, and keep costing money. |
+| `POST /v1/byo-boxes/:cloud/boxes` | `{name, region, size, tailscaleKey?}` | 201 and `{box}`. Hetzner needs the `tailscaleKey`. |
+| `POST /v1/byo-boxes/:cloud/boxes/:box/start` | | `{box}` |
+| `POST /v1/byo-boxes/:cloud/boxes/:box/stop` | | `{box}` |
+| `POST /v1/byo-boxes/:cloud/boxes/:box/connect` | | `{connection}`, with a `desktopUrl` that works for 10 minutes, and the `address` and `token` for the iPhone app in `phone` |
+| `DELETE /v1/byo-boxes/:cloud/boxes/:box` | | `{removed}`. Deletes the files in the box too. |
 | `GET /oauth/callback` | | A page that says whether the sign-in worked |
+
+An installation has a `state` of `pending`, `completed`, `failed`, `cancelled`, or `timed_out`, an `error`, and the last 8 KB of `output`. `POST /v1/providers/:provider/install` runs the command that `GET /v1/providers` shows in `install.command`. That command is `npm install --global --prefix ~/.local` with one package, and it never uses `sudo`.
 
 A session has a `status` of `idle`, `running`, or `waiting_approval`. A `decision` is `approve` or `deny`.
 
@@ -268,7 +332,7 @@ These errors have a specific meaning:
 | 400 | The body, the schedule, the skill, or the path is not valid, or the memory is full or looks like a secret. |
 | 401 | The token is wrong, the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port, or the nonce of an identity check is not valid. |
 | 404 | There is no such endpoint, session, waiting call, job, routine, memory, skill, connector, or preset. |
-| 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, or a new skill has the slug of another one. |
+| 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, an installation of the CLI is already running, no installation is running to cancel, or a new skill has the slug of another one. |
 | 413 | The body is too large. |
 | 502 | The sign-in of a connector could not start, or the model gave no answer about the screenshot. |
 
@@ -288,7 +352,7 @@ Send the same `turnId` again when you retry a message. The daemon starts the tur
 ### Point & Chat
 
 `image` is `{"mediaType": "image/jpeg", "data": "<base64>"}`. The daemon passes the image to the model provider and does not store it, the question, or the answer.
-The provider must accept images. `selection` is `{"provider", "model?", "effort?"}`, and the daemon uses its configured provider without it.
+The provider must accept images. `grok-cli` does not, because the Grok program takes an image only as an argument, which other programs on the computer can read. `selection` is `{"provider", "model?", "effort?"}`, and the daemon uses its configured provider without it.
 
 `annotations` has up to 12 drawings. The daemon checks each one, leaves out those that are not valid, and counts them in `dropped`.
 Positions are fractions of the image, from 0 to 1, so they fit at every display scale.
@@ -320,6 +384,29 @@ Deleting a routine stops its active run and deletes its history. The sessions of
 
 A run has an `outcome` of `running`, `waiting_approval`, `completed`, `stopped`, or `failed`.
 A run asks for approval like any other session. To stop a run, send its `id` as the `turnId` to `POST /v1/sessions/:id/stop`, with the run's `sessionId` in the path.
+
+### Notifications
+
+The daemon tells each registered iPhone about a reply, a turn that failed, a routine that started, and a card that needs approval. It drops the message for a Bot in `mutedBots`, and for an event inside `quietHours`. A message that waits for the phone is held back during quiet hours too. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
+
+The daemon tries these channels in order, and takes the next one when a channel fails:
+
+1. `apns`, if `apns.json` is valid and the phone sent a push token.
+2. `webhook`, if the phone has the address of an [ntfy](https://ntfy.sh) topic. The daemon publishes JSON to that server.
+3. `local`. The daemon keeps the newest 50 messages until the phone collects them.
+
+`apns.json` has `keyFile`, `keyId`, and `teamId`, and optionally `bundleId` and `environment`, which is `production` or `development`. If it cannot be used, the daemon logs why and goes on without APNs.
+
+| Request | Body | Reply |
+|---|---|---|
+| `GET /v1/notifications` | | `{devices}`. A device never shows its push token. |
+| `PUT /v1/notifications/devices/:id` | `{apnsToken?, webhook?, mutedBots?, quietHours?, showPreview?}`. `:id` is a UUID that the phone makes. `quietHours` is `{start, end, timezone}`. A missing field goes back to its default. | `{device}`, with the `channel` it uses |
+| `DELETE /v1/notifications/devices/:id` | | `{removed}` |
+| `POST /v1/notifications/devices/:id/test` | | `{channel}`. Ignores mutes and quiet hours. |
+| `POST /v1/notifications/devices/:id/collect` | `{shown?}`, the `entry` ids of the messages that the phone showed | `{waiting}`, without the cards that were decided |
+| `GET /v1/notifications/bots` | | `{bots}`, the 200 that were active last, each with its newest `sessionId` |
+| `GET /v1/notifications/bots/:id` | | One Bot |
+| `GET /v1/notifications/cards/:id` | | `{sessionId}`. `:id` is `<sessionId>.<callId>`, as in `orbit://card/<id>`. |
 
 ### Events
 

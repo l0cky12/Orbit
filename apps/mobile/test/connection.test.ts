@@ -1,15 +1,8 @@
-import { expect, test } from 'vitest';
-import { createConnection, type Vault } from '../src/state/connection';
-import { fakeFetch, json, randomBytes } from './helpers';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { Fetch } from '../src/api/client';
+import { createConnection, retryDelay } from '../src/state/connection';
+import { fakeFetch, json, memoryVault, randomBytes } from './helpers';
 
-function memoryVault(saved: Record<string, string> = {}): Vault & { saved: Record<string, string> } {
-  return {
-    saved,
-    read: async (key) => saved[key] ?? null,
-    write: async (key, value) => void (saved[key] = value),
-    remove: async (key) => void delete saved[key],
-  };
-}
 const healthy = () => {
   const { fetch, sent } = fakeFetch(() => json({ status: 'ok' }), 'good');
   return { network: { fetch, randomBytes }, sent };
@@ -57,4 +50,202 @@ test.each(['not json', '{"url":1}', '[]'])('starts without a connection when the
   const connection = createConnection({ vault: memoryVault({ 'orbit.connection': text }), ...healthy().network });
   await connection.restore();
   expect(connection.store.get().current.status).toBe('none');
+});
+
+const unsentMessage = { turnId: 't1', text: 'hello', problem: 'offline' };
+
+test('keeps unsent messages on the phone across a restart, and deletes them when you forget the connection', async () => {
+  const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}', 'orbit.unsent': JSON.stringify({ s1: unsentMessage }) });
+  const connection = createConnection({ vault, ...healthy().network });
+  await connection.restore();
+  expect(connection.unsent.store.get().byChat).toEqual({ s1: unsentMessage });
+  await connection.forget();
+  expect(vault.saved).toEqual({});
+  expect(connection.unsent.store.get().byChat).toEqual({});
+});
+
+test('unsent messages of one computer do not follow you to another', async () => {
+  const vault = memoryVault({ 'orbit.connection': '{"url":"http://box:7718","token":"good"}', 'orbit.unsent': JSON.stringify({ s1: unsentMessage }) });
+  const connection = createConnection({ vault, ...healthy().network });
+  await connection.restore();
+  await connection.connect({ ok: true, url: 'http://box:7718', token: 'new', tookMs: 0, version: undefined });
+  expect(connection.unsent.store.get().byChat).toEqual({ s1: unsentMessage });
+  await connection.connect({ ok: true, url: 'http://other:7718', token: 'good', tookMs: 0, version: undefined });
+  expect(connection.unsent.store.get().byChat).toEqual({});
+});
+
+test.each(['not json', '{"s1":{"text":1}}'])('starts without unsent messages when the saved ones are damaged: %s', async (text) => {
+  const connection = createConnection({ vault: memoryVault({ 'orbit.unsent': text }), ...healthy().network });
+  await connection.restore();
+  expect(connection.unsent.store.get().byChat).toEqual({});
+});
+
+test('retry waits double from 1 to 30 seconds, each at a random point in the upper half of its step', () => {
+  expect([0, 1, 2, 3, 4, 5, 6, 20].map((attempt) => retryDelay(attempt, () => 1))).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]);
+  expect([0, 1, 5, 20].map((attempt) => retryDelay(attempt, () => 0))).toEqual([500, 1_000, 15_000, 15_000]);
+  expect(retryDelay(3, () => 0.5)).toBe(6_000);
+});
+
+describe('when the computer cannot be reached', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  /**
+   * A computer behind the relay that answers, cannot be reached, never answers, or runs the relay without Orbit. Like the
+   * real relay, it proves its identity even when Orbit is not running.
+   */
+  function computer() {
+    let state: 'up' | 'down' | 'silent' | 'stopped' = 'up';
+    const checks: number[] = [];
+    const relay = fakeFetch(({ url }) => {
+      if (state === 'stopped') return json({ error: 'Orbit is not running on the computer.' }, 502);
+      return url.endsWith('/v1/health') ? json({ status: 'ok' }) : json({ sessions: [] });
+    }, 'good');
+    const fetch: Fetch = async (url, init) => {
+      if (url.includes('/identity')) checks.push(Date.now());
+      if (init.signal.aborted) throw new DOMException('stopped', 'AbortError');
+      if (state === 'down') throw new TypeError('Network request failed');
+      if (state === 'silent') return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError'))));
+      return relay.fetch(url, init);
+    };
+    return { fetch, checks, set: (next: typeof state) => void (state = next) };
+  }
+
+  async function connectTo(box: ReturnType<typeof computer>) {
+    const connection = createConnection({ vault: memoryVault(), fetch: box.fetch, randomBytes, random: () => 1 });
+    await connection.connect({ ok: true, url: 'http://box:7718', token: 'good', tookMs: 0, version: undefined });
+    const { current } = connection.store.get();
+    if (current.status !== 'connected') throw new Error('not connected');
+    return { connection, client: current.client, reach: () => connection.store.get().reach, start: Date.now() };
+  }
+  const offline = (cause: 'unreachable' | 'stopped', isChecking = false) => ({ status: 'offline', cause, isChecking });
+
+  test('a failed request shows it offline, and it checks again after 1, 2, 4, 8 and 16 seconds, then every 30', async () => {
+    const box = computer();
+    const { client, reach, start } = await connectTo(box);
+    box.set('down');
+    await expect(client.sessions()).rejects.toThrow('Cannot reach Orbit');
+    expect(reach()).toEqual(offline('unreachable'));
+    await vi.advanceTimersByTimeAsync(91_000);
+    expect(box.checks.map((at) => at - start)).toEqual([0, 1_000, 3_000, 7_000, 15_000, 31_000, 61_000, 91_000]);
+    expect(reach()).toEqual(offline('unreachable'));
+  });
+
+  test('it is online again by itself when the computer answers, and then stops checking', async () => {
+    const box = computer();
+    const { client, reach } = await connectTo(box);
+    box.set('down');
+    await client.sessions().catch(() => {});
+    await vi.advanceTimersByTimeAsync(1_000);
+    box.set('up');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(reach()).toEqual({ status: 'online' });
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(box.checks).toHaveLength(3);
+  });
+
+  test('any answer from the computer means online at once, and the waiting check is called off', async () => {
+    const box = computer();
+    const { client, reach } = await connectTo(box);
+    box.set('down');
+    await client.sessions().catch(() => {});
+    box.set('up');
+    await client.sessions();
+    expect(reach()).toEqual({ status: 'online' });
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(box.checks).toHaveLength(2);
+  });
+
+  test('checks stop in the background, and run at once when the app is in front again', async () => {
+    const box = computer();
+    const { connection, client, start } = await connectTo(box);
+    box.set('down');
+    await client.sessions().catch(() => {});
+    connection.pause();
+    await client.sessions().catch(() => {});
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(box.checks).toHaveLength(2);
+    connection.resume();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(box.checks.map((at) => at - start)).toEqual([0, 0, 600_000, 601_000]);
+  });
+
+  test('Retry and a network change check at once and start the waits over', async () => {
+    const box = computer();
+    const { connection, client, reach, start } = await connectTo(box);
+    box.set('down');
+    await client.sessions().catch(() => {});
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(box.checks).toHaveLength(5);
+    connection.reconnect();
+    expect(reach()).toEqual(offline('unreachable', true));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(box.checks.map((at) => at - start).slice(5)).toEqual([20_000, 21_000]);
+    box.set('up');
+    connection.reconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reach()).toEqual({ status: 'online' });
+  });
+
+  test('when the relay answers and Orbit does not, it says that Orbit is not running, and still waits longer each time', async () => {
+    const box = computer();
+    const { client, reach, start } = await connectTo(box);
+    box.set('stopped');
+    await expect(client.sessions()).rejects.toThrow('Orbit is not running');
+    expect(reach()).toEqual(offline('stopped'));
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(box.checks.map((at) => at - start)).toEqual([0, 1_000, 3_000]);
+    expect(reach()).toEqual(offline('stopped'));
+    box.set('down');
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(reach()).toEqual(offline('unreachable'));
+  });
+
+  test('a request that times out starts a check at once, and it is offline only when the check times out too', async () => {
+    const box = computer();
+    const { client, reach } = await connectTo(box);
+    box.set('silent');
+    const request = expect(client.sessions()).rejects.toThrow('Cannot reach Orbit');
+    await vi.advanceTimersByTimeAsync(15_000);
+    await request;
+    expect(reach()).toEqual({ status: 'online' });
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(reach()).toEqual(offline('unreachable'));
+  });
+
+  test('a request that its caller stops only starts a check, so leaving a chat does not show it offline', async () => {
+    const box = computer();
+    const { client, reach } = await connectTo(box);
+    const leaving = new AbortController();
+    leaving.abort();
+    await expect(client.stream('s1', 0, leaving.signal).next()).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.checks).toHaveLength(2);
+    expect(reach()).toEqual({ status: 'online' });
+  });
+
+  test('a check that was still running when you connected elsewhere leaves the next check scheduled', async () => {
+    const box = computer();
+    const { connection, client, reach, start } = await connectTo(box);
+    box.set('silent');
+    void client.sessions().catch(() => {});
+    await vi.advanceTimersByTimeAsync(15_000);
+    await connection.connect({ ok: true, url: 'http://box:7718', token: 'new', tookMs: 0, version: undefined });
+    const { current } = connection.store.get();
+    if (current.status !== 'connected') throw new Error('not connected');
+    box.set('down');
+    await current.client.sessions().catch(() => {});
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(box.checks.map((at) => at - start).at(-1)).toBe(24_000);
+    expect(reach()).toEqual(offline('unreachable'));
+  });
+
+  test('a connection you left behind no longer changes what the app shows', async () => {
+    const box = computer();
+    const { connection, client, reach } = await connectTo(box);
+    await connection.connect({ ok: true, url: 'https://other.example.ts.net', token: 'good', tookMs: 0, version: undefined });
+    box.set('down');
+    await client.sessions().catch(() => {});
+    expect(reach()).toEqual({ status: 'online' });
+  });
 });

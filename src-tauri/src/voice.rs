@@ -1,0 +1,435 @@
+use std::{
+    fs,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Output,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+
+use reqwest::{
+    multipart::{Form, Part},
+    redirect::Policy,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::{net::TcpStream, process::Command, sync::oneshot, time::timeout};
+use url::{Host, Url};
+
+use crate::agentd::{ApiError, Client, end_with_this_thread};
+use downloads::{Catalog, Downloads, Progress};
+use microphones::{Microphone, Recording, open_microphone, recorders};
+use programs::{SHERPA, Tool, WHISPER, check_whisper_model, run_sherpa, run_whisper};
+use sound::{BYTES_PER_SECOND, wav_header};
+
+pub mod downloads;
+pub mod microphones;
+pub mod programs;
+mod sound;
+
+const SERVER_ACCEPTS_WITHIN: Duration = Duration::from_secs(1);
+const SHORTEST_WAIT_FOR_TEXT: Duration = Duration::from_secs(60);
+const LONGEST_ANSWER: usize = 1024 * 1024;
+
+const LOCALHOST: &str = "localhost";
+const LOOPBACK: [IpAddr; 2] = [IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST)];
+
+type Answer<T = ()> = Result<T, String>;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "runtime", rename_all = "lowercase")]
+pub enum Engine {
+    /// One of the models that Orbit downloads. Only Canary needs a language.
+    Model { id: String, language: String },
+    /// A whisper.cpp model. A bare name is a file in the models folder, and an empty program means the one that Orbit finds.
+    File { program: String, path: String },
+    /// An empty model leaves the choice to the server.
+    Server { address: String, model: String },
+    /// agentd holds the key and sends the recording.
+    Cloud { provider: String },
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", content = "detail", rename_all = "lowercase")]
+pub enum Check {
+    Ready(String),
+    Missing(String),
+}
+
+impl From<Answer<String>> for Check {
+    fn from(answer: Answer<String>) -> Self {
+        match answer {
+            Ok(detail) => Self::Ready(detail),
+            Err(reason) => Self::Missing(reason),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Status {
+    pub engine: Check,
+    /// The models in the list that can run, whichever one the engine uses.
+    pub installed: Vec<String>,
+}
+
+struct Session {
+    id: u32,
+    stage: Stage,
+}
+
+enum Stage {
+    Working {
+        _cancel: oneshot::Sender<()>,
+    },
+    /// A microphone test has no engine.
+    Listening {
+        recording: Box<Recording>,
+        engine: Option<Engine>,
+    },
+}
+
+fn working(id: u32) -> (Session, oneshot::Receiver<()>) {
+    let (cancel, cancelled) = oneshot::channel();
+    (Session { id, stage: Stage::Working { _cancel: cancel } }, cancelled)
+}
+
+async fn unless_cancelled<T>(cancelled: oneshot::Receiver<()>, work: impl Future<Output = Answer<T>>) -> Answer<T> {
+    tokio::select! {
+        done = work => done,
+        _ = cancelled => Err(ended()),
+    }
+}
+
+/// Holds at most one dictation. Dropping its session ends the program that it runs.
+pub struct Voice {
+    pub downloads: Downloads,
+    place: PathBuf,
+    search: Vec<PathBuf>,
+    http: reqwest::Client,
+    client: Arc<Client>,
+    session: Mutex<Option<Session>>,
+}
+
+impl Voice {
+    pub fn new(place: PathBuf, catalog: Catalog, search: Vec<PathBuf>, client: Arc<Client>) -> Self {
+        let here = LOOPBACK.map(|ip| SocketAddr::new(ip, 0));
+        let http = reqwest::Client::builder().no_proxy().redirect(Policy::none()).resolve_to_addrs(LOCALHOST, &here).build();
+        let http = http.expect("the HTTP client has a fixed, valid setup");
+        Self { downloads: Downloads::new(place.clone(), catalog), place, search, http, client, session: Mutex::default() }
+    }
+
+    pub async fn status(&self, engine: &Engine) -> Status {
+        let installed = if self.found(&SHERPA).is_some() { self.downloads.installed() } else { vec![] };
+        Status { engine: self.ready(engine).await.into(), installed }
+    }
+
+    /// Downloads what the model still needs. That can be only the program, when the model came from another app.
+    pub async fn install(&self, id: &str, progress: impl FnMut(Progress)) -> Answer {
+        self.downloads.install(id, self.found(&SHERPA).is_none(), progress).await
+    }
+
+    pub async fn microphones(&self) -> Answer<Vec<Microphone>> {
+        let recorder = recorders(&self.search).next().ok_or_else(no_recorder)?.0;
+        recorder.microphones(&self.search).await
+    }
+
+    /// Records with the first of the microphones that is connected, or with another one.
+    pub async fn start(&self, id: u32, engine: Engine, microphones: &[String]) -> Answer {
+        let ready = async { self.ready(&engine).await.map(drop) };
+        self.listen(id, ready, microphones, Some(engine.clone())).await
+    }
+
+    pub async fn start_test(&self, id: u32, microphones: &[String]) -> Answer {
+        self.listen(id, async { Ok(()) }, microphones, None).await
+    }
+
+    async fn listen(&self, id: u32, ready: impl Future<Output = Answer>, microphones: &[String], engine: Option<Engine>) -> Answer {
+        let opening = async {
+            ready.await?;
+            open_microphone(&self.search, microphones).await
+        };
+        let (working, cancelled) = working(id);
+        *self.lock() = Some(working);
+        match unless_cancelled(cancelled, opening).await {
+            Ok(recording) => self.settle(id, Some(Stage::Listening { recording: Box::new(recording), engine })),
+            Err(reason) => self.settle(id, None).and(Err(reason)),
+        }
+    }
+
+    pub async fn finish(&self, id: u32) -> Answer<String> {
+        self.end(id, async |engine, sound| match engine {
+            Some(engine) => self.transcribe(&engine, &sound).await,
+            None => Err(ended()),
+        })
+        .await
+    }
+
+    /// Gives the recording as a WAV file. It stays on this computer.
+    pub async fn finish_test(&self, id: u32) -> Answer<Vec<u8>> {
+        self.end(id, async |_, sound| Ok(wav(&sound))).await
+    }
+
+    async fn end<T>(&self, id: u32, using: impl AsyncFnOnce(Option<Engine>, Vec<u8>) -> Answer<T>) -> Answer<T> {
+        let (recording, engine, cancelled) = self.take_recording(id)?;
+        let work = async {
+            let sound = recording.stop().await?;
+            if sound.iter().all(|byte| *byte == 0) {
+                return Err("The microphone gave only silence. Check that it is not muted.".into());
+            }
+            using(engine, sound).await
+        };
+        let done = unless_cancelled(cancelled, work).await;
+        self.settle(id, None)?;
+        done
+    }
+
+    pub fn cancel(&self, id: u32) {
+        let _ = self.settle(id, None);
+    }
+
+    pub fn stop(&self) {
+        *self.lock() = None;
+    }
+
+    fn settle(&self, id: u32, next: Option<Stage>) -> Answer {
+        let mut session = self.lock();
+        if session.as_ref().is_none_or(|current| current.id != id) {
+            return Err(ended());
+        }
+        *session = next.map(|stage| Session { id, stage });
+        Ok(())
+    }
+
+    /// Leaves a working session behind under the same lock, so a cancel always finds the dictation.
+    fn take_recording(&self, id: u32) -> Answer<(Recording, Option<Engine>, oneshot::Receiver<()>)> {
+        let mut session = self.lock();
+        match session.take_if(|session| session.id == id && matches!(session.stage, Stage::Listening { .. })) {
+            Some(Session { stage: Stage::Listening { recording, engine }, .. }) => {
+                let (working, cancelled) = working(id);
+                *session = Some(working);
+                Ok((*recording, engine, cancelled))
+            }
+            _ => Err(ended()),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Session>> {
+        self.session.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn found(&self, tool: &Tool) -> Option<PathBuf> {
+        let set_up = Some(self.place.join(tool.place)).filter(|file| is_program(file));
+        set_up.or_else(|| on_path(&self.search, tool.name))
+    }
+
+    fn sherpa(&self) -> Answer<PathBuf> {
+        let missing = "The program that runs this model is not downloaded yet. Choose Use next to the model in Voice settings.";
+        self.found(&SHERPA).ok_or_else(|| missing.into())
+    }
+
+    fn whisper(&self, chosen: &str) -> Answer<PathBuf> {
+        if chosen.is_empty() {
+            let missing = "whisper-cli was not found. Install whisper.cpp, or enter the full path of its whisper-cli program.";
+            return self.found(&WHISPER).ok_or_else(|| missing.into());
+        }
+        let path = full_path(chosen)?;
+        if is_program(&path) { Ok(path) } else { Err(format!("{chosen} is not a program that can run")) }
+    }
+
+    async fn ready(&self, engine: &Engine) -> Answer<String> {
+        match engine {
+            Engine::Model { id, language } => {
+                self.downloads.arguments(id, language)?;
+                self.sherpa().map(shown)
+            }
+            Engine::File { program, path } => {
+                self.whisper(program)?;
+                self.whisper_model(path).map(shown)
+            }
+            Engine::Server { address, .. } => reach(address).await.map(|url| url.to_string()),
+            Engine::Cloud { provider } => {
+                let providers = self.client.speech_providers().await.map_err(ApiError::into_message)?;
+                let chosen = providers.into_iter().find(|known| known.id == *provider);
+                let chosen = chosen.ok_or_else(|| format!("agentd has no speech provider named {provider:?}"))?;
+                if chosen.key.is_some_and(|key| key.configured) {
+                    Ok(chosen.model)
+                } else {
+                    Err(format!("{} needs an API key. Add it in Voice settings.", chosen.name))
+                }
+            }
+        }
+    }
+
+    fn whisper_model(&self, path: &str) -> Answer<PathBuf> {
+        if path.is_empty() {
+            return Err("Enter the full path of a model file".into());
+        }
+        let path = if path.contains('/') { full_path(path)? } else { self.place.join(path) };
+        check_whisper_model(&path)?;
+        Ok(path)
+    }
+
+    async fn transcribe(&self, engine: &Engine, sound: &[u8]) -> Answer<String> {
+        let limit = SHORTEST_WAIT_FOR_TEXT + Duration::from_secs(4 * sound.len() as u64 / u64::from(BYTES_PER_SECOND));
+        let writing = async {
+            match engine {
+                Engine::Model { id, language } => run_sherpa(&self.sherpa()?, self.downloads.arguments(id, language)?, sound).await,
+                Engine::File { program, path } => run_whisper(&self.whisper(program)?, &self.whisper_model(path)?, sound).await,
+                Engine::Server { address, model } => self.ask_server(address, model, sound).await,
+                Engine::Cloud { provider } => self.client.transcribe(provider, &wav(sound)).await.map_err(ApiError::into_message),
+            }
+        };
+        let words = if matches!(engine, Engine::Cloud { .. }) {
+            // agentd has a time limit of its own, and says which provider was late.
+            writing.await?.trim().to_owned()
+        } else {
+            let text = timeout(limit, writing).await.map_err(|_| format!("No text came within {} seconds", limit.as_secs()))??;
+            words_of(&text)
+        };
+        if words.is_empty() { Err("No words were heard".into()) } else { Ok(words) }
+    }
+
+    async fn ask_server(&self, address: &str, model: &str, sound: &[u8]) -> Answer<String> {
+        let recording = Part::bytes(wav(sound)).file_name("dictation.wav").mime_str("audio/wav");
+        let mut form = Form::new().part("file", recording.map_err(plain)?).text("response_format", "json");
+        if !model.is_empty() {
+            form = form.text("model", model.to_owned());
+        }
+        let unanswered = |error: reqwest::Error| format!("The speech server did not answer: {}", error.without_url());
+        let (url, _) = local(address)?;
+        let mut answer = self.http.post(url).multipart(form).send().await.map_err(unanswered)?;
+        let status = answer.status();
+        let mut body = Vec::new();
+        while let Some(part) = answer.chunk().await.map_err(unanswered)? {
+            body.extend_from_slice(&part);
+            if body.len() > LONGEST_ANSWER {
+                return Err("The speech server sent more than a text".into());
+            }
+        }
+        let body = String::from_utf8_lossy(&body);
+        if !status.is_success() {
+            return Err(format!("The speech server answered {status}. {}", body.lines().next().unwrap_or_default()));
+        }
+        let text = serde_json::from_str::<Value>(&body).ok().and_then(|json| Some(json.get("text")?.as_str()?.to_owned()));
+        text.ok_or_else(|| "The speech server answered without a text".into())
+    }
+}
+
+/// Ends with the dictation, and with Orbit when Orbit quits or crashes.
+pub(crate) fn child(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    command.kill_on_drop(true);
+    end_with_this_thread(command.as_std_mut());
+    command
+}
+
+/// sherpa-onnx gives the reason first, and then this line.
+const SHERPA_REFUSAL: &str = "Errors in config!";
+
+fn complaint(output: &Output) -> String {
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let last = errors.lines().rev().map(str::trim).find(|line| !line.is_empty() && *line != SHERPA_REFUSAL);
+    last.map_or_else(|| format!("It ended with {}", output.status), str::to_owned)
+}
+
+/// whisper-cli writes a line for each segment, like `[00:00:00.000 --> 00:00:11.000]   And so`.
+/// A sound without words is a mark like `[BLANK_AUDIO]`, or a line like `(wind blowing)`.
+fn words_of(text: &str) -> String {
+    let lines = text.lines().map(|line| without_marks(without_time(line)));
+    lines.filter(|line| !line.is_empty() && !is_sound(line)).collect::<Vec<_>>().join(" ")
+}
+
+fn without_time(line: &str) -> &str {
+    match line.split_once(']') {
+        Some((time, words)) if time.contains(" --> ") => words,
+        _ => line,
+    }
+}
+
+fn without_marks(line: &str) -> String {
+    let is_mark = |inside: &str| !inside.is_empty() && inside.chars().all(|letter| letter.is_ascii_uppercase() || "_ ".contains(letter));
+    let mut words = String::new();
+    let mut rest = line;
+    while let Some((before, after)) = rest.split_once('[') {
+        words.push_str(before);
+        rest = match after.split_once(']') {
+            Some((inside, after)) if is_mark(inside) => after,
+            _ => {
+                words.push('[');
+                after
+            }
+        };
+    }
+    words.push_str(rest);
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_sound(line: &str) -> bool {
+    [('[', ']'), ('(', ')')].into_iter().any(|(open, close)| {
+        line.strip_prefix(open).and_then(|rest| rest.strip_suffix(close)).is_some_and(|inside| !inside.contains(close))
+    })
+}
+
+fn wav(sound: &[u8]) -> Vec<u8> {
+    [&wav_header(sound.len()), sound].concat()
+}
+
+async fn reach(address: &str) -> Answer<Url> {
+    let (url, sockets) = local(address)?;
+    let trouble = match timeout(SERVER_ACCEPTS_WITHIN, TcpStream::connect(&sockets[..])).await {
+        Ok(Ok(_)) => return Ok(url),
+        Ok(Err(error)) => plain(error),
+        Err(late) => plain(late),
+    };
+    Err(format!("No speech server answers at {url}: {trouble}"))
+}
+
+/// Never asks a name server, because the answer for `localhost` could be another computer.
+fn local(address: &str) -> Answer<(Url, Vec<SocketAddr>)> {
+    if address.is_empty() {
+        return Err("Enter the address of your speech server".into());
+    }
+    let url = Url::parse(address).map_err(|error| format!("{address} is not an address: {error}"))?;
+    let hosts = match url.host() {
+        Some(Host::Domain(LOCALHOST)) => LOOPBACK.to_vec(),
+        Some(Host::Ipv4(ip)) if ip.is_loopback() => vec![ip.into()],
+        Some(Host::Ipv6(ip)) if ip.is_loopback() => vec![ip.into()],
+        _ => vec![],
+    };
+    match url.port_or_known_default() {
+        Some(port) if url.scheme() == "http" && !hosts.is_empty() => {
+            Ok((url, hosts.into_iter().map(|ip| SocketAddr::new(ip, port)).collect()))
+        }
+        _ => Err("Use an http address on this computer, such as http://127.0.0.1:8080/inference.".into()),
+    }
+}
+
+fn full_path(path: &str) -> Answer<PathBuf> {
+    let path = PathBuf::from(path);
+    if path.is_absolute() { Ok(path) } else { Err(format!("{} is not a full path. Start it with /.", path.display())) }
+}
+
+pub(crate) fn on_path(search: &[PathBuf], name: &str) -> Option<PathBuf> {
+    search.iter().map(|folder| folder.join(name)).find(|file| is_program(file))
+}
+
+fn is_program(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
+}
+
+fn shown(path: PathBuf) -> String {
+    path.display().to_string()
+}
+
+fn plain(error: impl ToString) -> String {
+    error.to_string()
+}
+
+fn no_recorder() -> String {
+    "No recorder was found. Install parec, pw-record or arecord.".into()
+}
+
+fn ended() -> String {
+    "This dictation has already ended".into()
+}

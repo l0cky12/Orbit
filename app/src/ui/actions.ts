@@ -1,17 +1,25 @@
 import { flushSync } from "react-dom";
+import { dropPending } from "../core/attachments/pending";
 import type { ExportFile } from "../core/export";
 import type { Look } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
 import { isWaiting } from "../core/routines";
+import { speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
+import { cancelActiveRecording, dictate, type Dictation } from "../native/dictation";
 import { build } from "./build";
 import { toast } from "./overlay-state";
-import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, view } from "./session";
-import { firstView, freshChat, type View } from "./state";
+import { interview, isInterviewing } from "./interview";
+import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
+import { params } from "./params";
+import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, startView, view } from "./session";
+import { freshChat, type View } from "./state";
+import { voiceOf } from "./voice";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
 
 export function selectBot(botId: string) {
+  cancelDictation();
   view.set({ ...freshChat, selected: botId });
   core.updateBot({ botId, patch: { unread: false } });
   core.open(botId);
@@ -29,27 +37,55 @@ export function deleteBot(botId: string) {
   view.set({ drafts, hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
 }
 
-export function resetToSample() {
-  view.set({ ...firstView, ...freshChat });
+export function startOver() {
+  cancelDictation();
+  view.set({ ...startView, ...freshChat });
+  dropPending();
   core.reset();
-  core.open(firstView.selected);
+  core.open(startView.selected);
+  interview.clear();
 }
 
 export const writeMessage = (botId: string, text: string) => view.set(patchDrafts(botId, text));
 
-const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
+export const isReady = (botId: string) => core.snapshot().conversations[botId]?.phase === "ready";
+
+const ownModelOf = (botId: string) => core.snapshot().bots.find(({ id }) => id === botId)?.selection;
 
 function send(message: { readonly botId: string; readonly text: string; readonly replyTo?: string }) {
-  const { model } = view.get().prefs;
+  const model = currentChoice(ownModelOf(message.botId));
   core.send({ ...message, ...(model && { selection: selectionOf(model) }) });
 }
 
-export function sendMessage(text: string) {
+const waitingActs = new Map<string, () => void>();
+/** Only the last act for a Bot counts, so a second click while Orbit looks for a model does not send twice. */
+function onceModelIsKnown(botId: string, act: () => void) {
+  waitingActs.delete(botId);
+  if (!needsProviders(ownModelOf(botId))) return act();
+  waitingActs.set(botId, act);
+  void providers.load().then(() => {
+    if (waitingActs.get(botId) !== act) return;
+    waitingActs.delete(botId);
+    if (hasNoProvider(ownModelOf(botId))) toast(NO_PROVIDER);
+    else act();
+  });
+}
+
+/** The text stays in the composer until it is sent. While Orbit looks for a model the user can still change it, or the message it replies to. */
+export function sendMessage(text: string, attached?: { readonly isUnchanged: () => boolean; readonly onSent: () => void }) {
   const bot = currentBot();
   if (!bot || !text.trim() || !isReady(bot.id)) return;
-  const { replyTo } = view.get();
-  send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
-  view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
+  if (isInterviewing(bot.id)) return void interview.answer(text);
+  const { drafts, replyTo } = view.get();
+  const draft = drafts[bot.id];
+  onceModelIsKnown(bot.id, () => {
+    const now = view.get();
+    if (currentBot()?.id !== bot.id || !isReady(bot.id) || now.drafts[bot.id] !== draft || now.replyTo !== replyTo) return;
+    if (attached && !attached.isUnchanged()) return;
+    send({ botId: bot.id, text, ...(replyTo && { replyTo }) });
+    view.set({ ...patchDrafts(bot.id, ""), replyTo: null });
+    attached?.onSent();
+  });
 }
 
 /** agentd refuses a message during a turn, and a refused message lands in the draft, so an old message waits for the turn to end. */
@@ -59,7 +95,9 @@ export function canSendAgain(botId: string) {
 }
 
 export function sendAgain(botId: string, text: string) {
-  if (canSendAgain(botId)) send({ botId, text });
+  onceModelIsKnown(botId, () => {
+    if (canSendAgain(botId)) send({ botId, text });
+  });
 }
 
 export const focusComposer = () => document.getElementById("composer-input")?.focus();
@@ -90,17 +128,41 @@ export function stepFind(by: 1 | -1) {
 
 const SPOKEN = "Could you put together a short plan for the launch week?";
 const NO_VOICE = "Voice is not available in the desktop app yet";
-export function startDictation() {
-  if (!build.voice) toast(NO_VOICE);
-  else view.set({ recording: true });
+let dictation: Dictation | null = null;
+
+function writeSpoken(botId: string, spoken: string) {
+  const draft = view.get().drafts[botId] ?? "";
+  const gap = !draft || /\s$/.test(draft) ? "" : " ";
+  flushSync(() => view.set({ recording: null, ...patchDrafts(botId, draft + gap + spoken) }));
+  focusComposer();
+  const input = document.getElementById("composer-input");
+  if (input instanceof HTMLTextAreaElement) input.setSelectionRange(input.value.length, input.value.length);
 }
-export const cancelDictation = () => view.set({ recording: false });
+
+function dictateFromMicrophone() {
+  const bot = currentBot();
+  const voice = voiceOf();
+  if (!bot) return;
+  dictation = dictate(speechEngine(voice), voice.microphones.map(({ id }) => id), {
+    onPhase: (recording) => view.set({ recording }),
+    onText: (spoken) => writeSpoken(bot.id, spoken),
+    onTrouble: toast,
+  });
+}
+
+export function startDictation() {
+  if (!build.localVoice) view.set({ recording: "simulated" });
+  else if (params.quick) toast("Dictate in the main Orbit window");
+  else dictateFromMicrophone();
+}
+export function cancelDictation() {
+  cancelActiveRecording();
+  view.set({ recording: null });
+}
 export function finishDictation() {
   const bot = currentBot();
-  if (!bot) return;
-  const draft = view.get().drafts[bot.id];
-  flushSync(() => view.set({ recording: false, ...patchDrafts(bot.id, draft ? `${draft} ${SPOKEN}` : SPOKEN) }));
-  focusComposer();
+  if (view.get().recording !== "simulated") dictation?.finish();
+  else if (bot) writeSpoken(bot.id, SPOKEN);
 }
 
 export function startVoiceChat() {

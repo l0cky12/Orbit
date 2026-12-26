@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { SHAPES, type Bot, type Look, type Routine } from "../../core/types";
-import { createBot, deleteBot, resetToSample } from "../../ui/actions";
+import { brandOf, modelsOf } from "../../core/providers/catalog";
+import type { Selection } from "../../core/providers/types";
+import { BOT_NAME_LIMIT, INSTRUCTIONS_LIMIT, SHAPES, type Bot, type Look, type Routine } from "../../core/types";
+import { createBot, deleteBot, startOver } from "../../ui/actions";
+import { providers, useProviders } from "../../ui/models";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
 import { core, useWorld } from "../../ui/session";
@@ -21,7 +24,7 @@ function CreateBot({ first }: { first: Face }) {
     <form method="dialog" onSubmit={() => createBot({ ...look, name: name.trim() })}>
       <DraftFace id="draft" look={look} choices={choices} />
       <Field
-        label="Name" name="name" placeholder="Name your Bot" maxLength={40} required ref={input}
+        label="Name" name="name" placeholder="Name your Bot" maxLength={BOT_NAME_LIMIT} required ref={input}
         value={name} onChange={(event) => setName(event.target.value)}
       />
       <div className="field">
@@ -57,21 +60,65 @@ export function openEditAvatar(botId: string) {
   if (bot) openDialog({ className: "dialog-create is-avatar", title: `${bot.name}'s avatar`, body: <EditAvatar bot={bot} /> });
 }
 
+type ModelId = Omit<Selection, "effort">;
+const SELECT = {
+  display: "block", width: "100%", height: 37, padding: "0 10px", marginBottom: 6,
+  border: "1px solid var(--field-border)", borderRadius: 12, background: "var(--menu)", color: "var(--text)",
+} as const;
+const keyOf = ({ provider, model }: ModelId) => `${provider}:${model}`;
+
+function useModelChoices(current: ModelId | undefined): readonly { key: string; label: string; selection: ModelId }[] {
+  const { overview } = useProviders();
+  useEffect(() => {
+    if (!providers.get().overview) void providers.load();
+  }, []);
+  const listed = (overview ? modelsOf(overview) : []).flatMap(({ key, provider, name, selection }) =>
+    selection ? [{ key, label: `${brandOf(provider)?.name ?? provider} · ${name}`, selection }] : []);
+  if (!current || listed.some(({ key }) => key === keyOf(current))) return listed;
+  return [{ key: keyOf(current), label: current.model, selection: current }, ...listed];
+}
+
 function Manage({ bot }: { bot: Bot }) {
   const apps = useWorld((world) => world.apps);
   const [changed, setChanged] = useState<Readonly<Record<string, boolean>>>({});
+  const [model, setModel] = useState(bot.selection ? keyOf(bot.selection) : "");
+  const choices = useModelChoices(bot.selection);
   const allowed = { ...bot.apps, ...changed };
   const save = (form: FormData) =>
     core.updateBot({
       botId: bot.id,
-      patch: { name: textIn(form, "name").trim() || bot.name, about: textIn(form, "about").trim(), apps: allowed },
+      patch: {
+        name: textIn(form, "name").trim() || bot.name,
+        about: textIn(form, "about").trim(),
+        instructions: textIn(form, "instructions").trim(),
+        selection: choices.find(({ key }) => key === model)?.selection,
+        apps: allowed,
+      },
     });
   return (
     <form method="dialog" onSubmit={(event) => save(new FormData(event.currentTarget))}>
-      <Field label="Name" name="name" defaultValue={bot.name} maxLength={40} required />
+      <Field label="Name" name="name" defaultValue={bot.name} maxLength={BOT_NAME_LIMIT} required />
       <label className="field">
         <span>{`What ${bot.name} does`}</span>
         <textarea name="about" rows={4} maxLength={400} defaultValue={bot.about} />
+      </label>
+      <label className="field">
+        <span>Instructions</span>
+        <textarea
+          name="instructions" rows={5} maxLength={INSTRUCTIONS_LIMIT} defaultValue={bot.instructions ?? ""}
+          placeholder={`Who ${bot.name} is and how it should answer. ${bot.name} follows these in every chat.`}
+        />
+      </label>
+      <label className="field">
+        <span>Model</span>
+        <select
+          name="model" aria-label="Model" aria-describedby="model-note" style={SELECT}
+          value={model} onChange={(event) => setModel(event.target.value)}
+        >
+          <option value="">agentd's configured model</option>
+          {choices.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        <span id="model-note">A model you pick in the chat bar comes first.</span>
       </label>
       <div className="field">
         <span>Can use</span>
@@ -120,7 +167,7 @@ export const confirmReset = () =>
     text: build.reset.text,
     confirm: "Reset",
     danger: true,
-    onSubmit: resetToSample,
+    onSubmit: startOver,
   });
 
 export const askNewSection = (botId: string) =>

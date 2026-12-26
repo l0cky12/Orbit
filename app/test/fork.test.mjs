@@ -72,6 +72,17 @@ test("a fork ends at the chosen message, and the original stays as it was", asyn
   assert.deepEqual(core.snapshot().bots.find((other) => other.id === bot.id), bot);
 });
 
+test("a fork keeps the instructions and the model of the Bot, and leaves its section", async () => {
+  const { core } = await openMock();
+  const [{ id: botId }] = core.snapshot().bots;
+  const selection = { provider: "openai", model: "gpt-secret" };
+  core.moveBot({ botId, section: "Work" });
+  core.updateBot({ botId, patch: { instructions: "Answer in rhyme.", selection } });
+  const id = await core.forkBot({ botId, itemId: itemsOf(core, botId).at(-1).id });
+  const fork = core.snapshot().bots.find((bot) => bot.id === id);
+  assert.deepEqual([fork.instructions, fork.selection, fork.section], ["Answer in rhyme.", selection, undefined]);
+});
+
 test("a fork is still there after a reload", async () => {
   const { core, saved } = await openMock();
   const { id: botId, name } = core.snapshot().bots[0];

@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { load } from "./vite.mjs";
 
-const { createMemories } = await load("/src/core/memories/store.ts");
-const { createSampleMemories } = await load("/src/core/memories/sample.ts");
+const { createMemories, doneIn, troubleIn } = await load("/src/core/memories/store.ts");
+const { createSampleMemories, sampleMemories } = await load("/src/core/memories/sample.ts");
+const { duplicateGroups } = await load("/src/core/memories/duplicates.ts");
+const { countEntries, exportMemories, previewImport, readMemoryFile } = await load("/src/core/memories/transfer.ts");
 
 const troubleOf = (error) => error.message;
-const sample = () => createMemories(createSampleMemories(), troubleOf);
+const sample = () => createMemories(createSampleMemories(sampleMemories), troubleOf);
 const factsOf = (memories) => memories.get().found.map(({ text }) => text);
 
 test("a search finds facts by their text and by what they are about", async () => {
@@ -68,4 +70,207 @@ test("a failed search says why and keeps the facts, and a refused fact reaches t
   await memories.search("");
   assert.equal(memories.get().trouble, null);
   await assert.rejects(memories.add({ text: "x", category: "world" }), /a password/);
+});
+
+const memory = (id, text, extra = {}) => ({
+  id,
+  text,
+  category: "world",
+  subject: null,
+  scope: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: `2026-01-0${id}T00:00:00.000Z`,
+  ...extra,
+});
+const exported = (memories) => JSON.stringify({ format: "orbit-memories", version: 1, memories });
+const idsOf = (groups) => groups.map((group) => group.map(({ id }) => id));
+
+test("a bulk delete tries every fact and says how many went and why the others did not", async () => {
+  const saved = [memory(1, "a"), memory(2, "b"), memory(3, "c")];
+  let searches = 0;
+  const service = {
+    listMemories: async () => (searches++, saved),
+    deleteMemory: async (id) => {
+      if (id === 2) throw new Error("agentd is not running");
+    },
+  };
+  const memories = createMemories(service, troubleOf);
+  const outcome = await memories.removeMany(saved);
+  assert.equal(outcome.done, 2);
+  assert.deepEqual(outcome.failed, [{ fact: saved[1], trouble: "agentd is not running" }]);
+  assert.equal(doneIn(outcome, "Deleted"), "Deleted 2 facts");
+  assert.equal(troubleIn(outcome, "Deleted"), 'Deleted 2 of 3 facts. Not deleted: "b": agentd is not running');
+  assert.equal(troubleIn({ done: 1, failed: [] }, "Deleted"), null);
+  assert.equal(searches, 1);
+});
+
+test("deleting several facts at once leaves only the others in the open search", async () => {
+  const memories = sample();
+  await memories.search("");
+  const [first, second, third] = memories.get().found;
+  assert.deepEqual(await memories.removeMany([first, second]), { done: 2, failed: [] });
+  assert.deepEqual(factsOf(memories), [third.text]);
+});
+
+test("adding several facts keeps going after one is refused", async () => {
+  const added = [];
+  const service = {
+    listMemories: async () => [],
+    addMemory: async (fact) => {
+      if (fact.text.includes("password")) throw new Error("this looks like it contains a password");
+      added.push(fact.text);
+    },
+  };
+  const outcome = await createMemories(service, troubleOf).addMany([
+    { text: "Likes tea", category: "world" },
+    { text: "The password is hunter2", category: "world" },
+    { text: "Standup is at ten", category: "workstream" },
+  ]);
+  assert.deepEqual(added, ["Likes tea", "Standup is at ten"]);
+  assert.equal(troubleIn(outcome, "Imported"), 'Imported 2 of 3 facts. Not imported: "The password is hunter2": this looks like it contains a password');
+});
+
+test("near-duplicates match on folded text or contained words, only about the same subject", () => {
+  const facts = [
+    memory(1, "Prefers short answers with the result first"),
+    memory(2, "prefers   SHORT answers, with the result first!"),
+    memory(3, "Prefers short answers, result first"),
+    memory(4, "Prefers long answers with the result first"),
+    memory(5, "Works in Berlin"),
+    memory(6, "works in berlin", { subject: "Sample team" }),
+    memory(7, "Works in Berlin.", { subject: "sample  team" }),
+    memory(8, "Likes tea"),
+  ];
+  assert.deepEqual(idsOf(duplicateGroups(facts)), [
+    [3, 2, 1],
+    [7, 6],
+  ]);
+  assert.deepEqual(duplicateGroups([memory(1, "Likes tea"), memory(2, "Likes coffee")]), []);
+});
+
+test("a fact that matches two groups joins them into one", () => {
+  const facts = [memory(1, "the beta opens in early september"), memory(2, "the beta opens in september again"), memory(3, "the beta opens in september")];
+  assert.deepEqual(idsOf(duplicateGroups(facts)), [[3, 2, 1]]);
+});
+
+test("an export holds the text, category, subject and dates of each fact", () => {
+  const now = new Date(2026, 11, 25, 9, 30, 5);
+  const file = exportMemories([memory(1, "Standup is at ten", { subject: "Sample team", scope: "pip" })], now);
+  assert.equal(file.name, "orbit-memories-2026-12-25-093005.json");
+  assert.equal(file.type, "application/json");
+  assert.deepEqual(JSON.parse(file.text), {
+    format: "orbit-memories",
+    version: 1,
+    exportedAt: now.toISOString(),
+    memories: [{ text: "Standup is at ten", category: "world", subject: "Sample team", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }],
+  });
+});
+
+test("an exported file reads back as new facts, and as duplicates next to the facts it came from", () => {
+  const saved = [memory(1, "Likes tea", { subject: "Sample team" }), memory(2, "Standup is at ten", { category: "workstream" })];
+  const { text } = exportMemories(saved, new Date());
+  const fresh = previewImport(text, []);
+  assert.deepEqual(fresh.entries, [
+    { state: "new", fact: { text: "Likes tea", category: "world", subject: "Sample team" } },
+    { state: "new", fact: { text: "Standup is at ten", category: "workstream" } },
+  ]);
+  assert.deepEqual(countEntries(previewImport(text, saved).entries), { new: 0, duplicate: 2, invalid: 0 });
+});
+
+test("a file that is not a memory export is refused as a whole", () => {
+  const tooMany = Array.from({ length: 1001 }, (_, index) => ({ text: `fact ${index}`, category: "world" }));
+  const refusals = [
+    ["{", /not complete JSON/],
+    [JSON.stringify([]), /not a memory export/],
+    [JSON.stringify({ format: "orbit-backup", version: 1, memories: [] }), /not a memory export/],
+    [JSON.stringify({ format: "orbit-memories", version: 2, memories: [] }), /has version 2. This Orbit reads only version 1/],
+    [JSON.stringify({ format: "orbit-memories", memories: [] }), /an unknown version/],
+    [JSON.stringify({ format: "orbit-memories", version: 1, memories: {} }), /no list of facts/],
+    [exported([]), /has no facts/],
+    [exported(tooMany), /more than 1000 facts/],
+  ];
+  for (const [content, reason] of refusals) {
+    const read = previewImport(content, []);
+    assert.equal(read.ok, false, content.slice(0, 60));
+    assert.match(read.reason, reason);
+  }
+});
+
+test("the preview counts new, duplicate and invalid entries", () => {
+  const saved = [memory(1, "Works in the Europe/Berlin time zone", { category: "user_profile" })];
+  const read = previewImport(
+    exported([
+      { text: "works in the europe berlin time zone", category: "user_profile" },
+      { text: "  Likes   tea ", category: "world", subject: " Sample team ", createdAt: "ignored" },
+      { text: "likes tea!", category: "behavior", subject: "sample team" },
+      { text: "   ", category: "world" },
+      { text: "Reads at night", category: "mood" },
+      { text: "Reads at night", category: "world", subject: 4 },
+      "Reads at night",
+      { text: "a".repeat(501), category: "world" },
+      { text: "Reads at night", category: "behavior", subject: null },
+    ]),
+    saved,
+  );
+  assert.equal(read.ok, true);
+  assert.deepEqual(countEntries(read.entries), { new: 2, duplicate: 2, invalid: 5 });
+  assert.deepEqual(read.entries[0], {
+    state: "duplicate",
+    fact: { text: "works in the europe berlin time zone", category: "user_profile" },
+    like: "Works in the Europe/Berlin time zone",
+  });
+  assert.deepEqual(read.entries[1], { state: "new", fact: { text: "Likes tea", category: "world", subject: "Sample team" } });
+  assert.equal(read.entries[2].like, "Likes tea");
+  assert.deepEqual(
+    read.entries.filter(({ state }) => state === "invalid").map(({ position, reason }) => `${position} ${reason}`),
+    [
+      "4 has no text",
+      "5 has a category that is not one of user_profile, world, behavior, workstream",
+      "6 has a subject that is not text",
+      "7 is not a fact",
+      "8 has text longer than 500 characters",
+    ],
+  );
+  assert.deepEqual(read.entries[8], { state: "new", fact: { text: "Reads at night", category: "behavior" } });
+});
+
+test("a file that is too large or not text is refused before it is read as JSON", async () => {
+  const blob = (bytes, size = bytes.length) => ({ size, arrayBuffer: async () => new Uint8Array(bytes).buffer });
+  assert.match((await readMemoryFile(blob([], 1024 * 1024 + 1), [])).reason, /larger than 1 MB/);
+  assert.match((await readMemoryFile(blob([0xff, 0xfe, 0x7b]), [])).reason, /could not be read as text/);
+  const read = await readMemoryFile(new Blob([exported([{ text: "Likes tea", category: "world" }])]), []);
+  assert.deepEqual(countEntries(read.entries), { new: 1, duplicate: 0, invalid: 0 });
+});
+
+test("a fact that adds a negation, or has no words, is never a near-duplicate", () => {
+  const facts = [memory(1, "Is vegetarian"), memory(2, "Is not vegetarian"), memory(3, "Doesn't like tea at all"), memory(4, "Does like tea at all"), memory(5, "🙂"), memory(6, "👍")];
+  assert.deepEqual(duplicateGroups(facts), []);
+});
+
+test("a group lists a fact every Bot reads first, so the default keeps it", () => {
+  const facts = [memory(1, "Prefers short answers"), memory(2, "prefers short answers!", { scope: "pip" }), memory(3, "Prefers short answers.", { scope: "pip" })];
+  assert.deepEqual(idsOf(duplicateGroups(facts)), [[1, 3, 2]]);
+});
+
+test("an import skips only a fact that is the same after folding, so a reworded fact is offered", () => {
+  const saved = [memory(1, "Is available on Fridays"), memory(2, "Prefers short answers with the result first")];
+  const read = previewImport(
+    exported([
+      { text: "Is not available on Fridays", category: "world" },
+      { text: "Prefers short answers, result first", category: "world" },
+      { text: "is available on fridays.", category: "world" },
+      { text: "🙂", category: "world" },
+      { text: "👍", category: "world" },
+    ]),
+    saved,
+  );
+  assert.deepEqual(read.entries.map(({ state }) => state), ["new", "new", "duplicate", "new", "new"]);
+});
+
+test("a bulk result names three failures and counts the rest", () => {
+  const failed = ["a", "b", "c", "d", "e"].map((text) => ({ fact: { text }, trouble: "memory is full" }));
+  assert.equal(
+    troubleIn({ done: 1, failed }, "Imported"),
+    'Imported 1 of 6 facts. Not imported: "a": memory is full; "b": memory is full; "c": memory is full; 2 more',
+  );
 });

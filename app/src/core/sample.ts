@@ -236,7 +236,7 @@ export const voices = [
   { name: "Marisol", note: "Warm, with a slight lilt" },
 ] as const;
 export const languages = ["Auto-detect", "English", "Español", "Français", "Deutsch", "日本語", "Português"];
-const apps: readonly App[] = [
+export const apps: readonly App[] = [
   { name: "Mail", icon: "mail", note: "Read, draft and send", on: true },
   { name: "Calendar", icon: "calendar", note: "See and move events", on: true },
   { name: "Repo", icon: "terminal", note: "Branches and pull requests", on: true },

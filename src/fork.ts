@@ -43,6 +43,11 @@ function toBody({ seq, sessionId, at, ...body }: AgentEvent): EventBody {
   return body;
 }
 
+/* A session takes messages from one Bot only. A fork is a new Bot, which gives its own persona with its first message. */
+function withoutPersona({ persona, ...turn }: Extract<EventBody, { kind: 'turn_started' }>): EventBody {
+  return turn;
+}
+
 export function forkSession(log: EventLog, source: string, point: ForkPoint, title: string): ForkResult {
   return log.transaction((): ForkResult => {
     const events = log.read(source);
@@ -63,7 +68,6 @@ export function forkSession(log: EventLog, source: string, point: ForkPoint, tit
     let turnId = '';
     for (const event of history) {
       const body = toBody(event);
-      if (body.kind === 'turn_started') turnId = body.turnId;
       if (body.kind === 'session_created') {
         waiting.push({ kind: 'session_created', title, origin: { kind: 'chat' }, selection: selection ?? undefined });
       } else if (body.kind === 'segment_started' && body.summary) {
@@ -71,6 +75,9 @@ export function forkSession(log: EventLog, source: string, point: ForkPoint, tit
         flush();
         const summarized = history.filter(({ seq }) => seq <= through).length;
         waiting.push({ ...body, summary: { text, through: copied[summarized - 1] ?? 0 } });
+      } else if (body.kind === 'turn_started') {
+        turnId = body.turnId;
+        waiting.push(withoutPersona(body));
       } else {
         waiting.push(body);
       }

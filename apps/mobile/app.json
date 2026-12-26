@@ -29,6 +29,14 @@
     "plugins": [
       "expo-router",
       ["expo-secure-store", { "faceIDPermission": false }],
+      "./plugins/with-device-hooks",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Orbit uses the microphone when you tap the microphone button in a chat, and types what you say in the message. You check the text before you send it.",
+          "speechRecognitionPermission": "Orbit turns what you say into text for your message. When this iPhone can, it does this on the iPhone, so the recording does not leave it."
+        }
+      ],
       ["expo-splash-screen", { "image": "./assets/splash.png", "imageWidth": 120, "backgroundColor": "#f7f8fd", "dark": { "image": "./assets/splash.png", "backgroundColor": "#0f111a" } }]
     ],
     "experiments": { "typedRoutes": true, "reactCompiler": true }

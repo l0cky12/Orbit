@@ -1,6 +1,6 @@
 # Orbit for iPhone
 
-This app is a remote control for the Orbit that runs on your computer. You can chat, approve or stop what Orbit does, create, edit and start routines, look through its memory, and read, search, and edit its skills. The work still happens on your computer.
+This app is a remote control for the Orbit that runs on your computer. You can chat, approve or stop what Orbit does, create, edit and start routines, look through its memory, read, search, and edit its skills, open the files it wrote, and back up your chats. The work still happens on your computer.
 
 You do not need a Mac or a paid Apple Developer account.
 
@@ -112,11 +112,91 @@ npx eas-cli@latest submit --platform ios --latest
 ## Good to know
 
 - Replies appear one message at a time, not word by word, because that is how `agentd` publishes them.
-- The app does not send notifications. It catches up when you open it.
 - If your Orbit is too old to save a memory from the app, the app offers to do it in a chat instead.
 - Skills need an Orbit that has them. If yours is too old, the **Skills** tab asks you to update Orbit on your computer.
 - If a skill changes on the computer while you edit it on the phone, the last save wins.
+- **Settings > Library** shows the files in the workspace of your Orbit. It needs an Orbit that has the Library. If yours is too old, the screen asks you to update Orbit on your computer.
+- Orbit lists only the 50 latest chats, so a backup has at most those. The backup does not include imported copies.
+- The microphone button in a chat uses the speech recognition of iOS, on the iPhone when it can. It needs the real app, because Expo Go does not include speech recognition, so Expo Go shows no microphone button.
 - The address and token are in the iPhone keychain, on this device only. **Settings > Disconnect** deletes them.
+
+## Notifications
+
+Turn them on in **Settings > Notifications**. You then hear when a Bot replies, when a routine starts, and when a card needs your approval. The same screen has quiet hours, a switch for each Bot, and a test.
+
+Orbit on your computer picks the first way that works for your phone:
+
+| Way | Needs | Arrives |
+|---|---|---|
+| Apple push | The paid Apple Developer Program | At once |
+| [ntfy](https://ntfy.sh), a free app from the App Store | Nothing. It works with a sideloaded Orbit. | At once |
+| Background refresh | Nothing | When iOS lets the app run, which can take hours. While the app is open, within 15 seconds. |
+
+With a free Apple Account, set up ntfy: tap **Set up ntfy**, copy the topic, and subscribe to it in the ntfy app. Whoever knows the topic can read what is sent there, so Orbit makes a long random one. To use your own ntfy server, type its `https://` address first. The server needs [`upstream-base-url`](https://docs.ntfy.sh/config/#ios-instant-notifications), otherwise iOS delivers late.
+
+A notification says only that something happened, for example "A Bot needs your approval". **Show what the message says** adds the name of the chat and the text. The text then passes through Apple or the ntfy server.
+
+For background refresh, the app keeps a second copy of the address and token in the keychain, which it can read while the phone is locked, after the first unlock. **Turn off** and **Disconnect** delete it. If the computer does not answer while you disconnect, it goes on sending to ntfy, so unsubscribe from the topic there too.
+
+### Apple push
+
+1. In your Apple Developer account, create a key for the Apple Push Notifications service, and download the `.p8` file.
+2. On the computer that runs Orbit, save the file as `~/.agentd/AuthKey.p8`, and save this as `~/.agentd/apns.json` with your own values:
+
+	```json
+	{ "keyFile": "AuthKey.p8", "keyId": "ABCDE12345", "teamId": "ABCDE12345" }
+	```
+
+3. Run `chmod 600 ~/.agentd/AuthKey.p8 ~/.agentd/apns.json`, and restart Orbit.
+4. Build the app with `ORBIT_APNS=1`. The `preview` and `production` profiles in `eas.json` set it. Without it, the build has no push entitlement, because a free Apple Account cannot sign one.
+
+Never add these two files to the repository.
+
+## Links, Siri and the share sheet
+
+| Link | Opens |
+|---|---|
+| `orbit://bot/<id>` | The newest chat of a Bot or a routine |
+| `orbit://chat/<id>` | One chat |
+| `orbit://card/<id>` | The chat with that approval card. The id is the id of the chat, a dot, and the id of the call. |
+
+A link only opens something. It never sends or approves anything. An unknown link opens the app and does nothing else.
+
+The Shortcuts app has two actions, and Siri knows them too:
+
+- **Ask Orbit** starts a new chat with your question.
+- **Send to Bot** sends text, a link, or an image to a Bot.
+
+To share from Safari or another app, make a shortcut once:
+
+1. In Shortcuts, tap **+**, and add **Send to Bot**. Choose the Bot.
+2. Open the details of the shortcut, and turn on **Show in Share Sheet**.
+3. Tap **Message**, and choose **Shortcut Input**. For pictures, make a second shortcut, and choose **Shortcut Input** as the **Image**.
+
+The shortcut then appears in the share sheet of every app. Orbit has no share extension of its own. An extension can pass data to its app only through an App Group, and `Orbit.ipa` has no signature, so it carries no App Group. The sideloading tool then signs the app under another identifier.
+
+The Swift code for the two actions is in `native/ios/Intents`, because `ios/` is generated. `plugins/with-device-hooks.js` copies it into the app. `e2e/links.yaml` tries the links in the iOS Simulator.
+
+## Backup and import
+
+**Settings > Backup and import** opens the iOS share sheet for each file, so you choose where it goes.
+
+- **Back up all chats** writes one JSON file in the format of the desktop app (`orbit-workspace`, version 1). The desktop app can import it.
+- **Export one chat as a web page** writes one HTML file that loads nothing from the network and runs no scripts. Orbit cannot import it.
+- **Choose file** opens a JSON file of up to 50 MB from this app or the desktop app. It shows each conversation before it saves anything. The imported conversations are read-only copies on this phone. The app never sends them to your computer, and deleting the app deletes them.
+
+The desktop format stores what the desktop app draws, not the events that `agentd` saves. The app turns the events into those items in `src/backup/events.ts`, with the same result as the desktop app. A test compares the two:
+
+| Events | Item in the file |
+|---|---|
+| The chat | A conversation whose Bot has the id and title of the chat |
+| `turn_started`, `assistant_message` | `text`. A quote at the start of your message becomes `replyTo` |
+| `tool_call` and its result | `tool`, with the start of the output as its step |
+| `tool_call` that needs approval, `waiting_approval`, `approval_decided` | `approval`, and a `tool` after it if you allowed the call |
+| `turn_ended` that failed or stopped | `note` |
+| A gap of more than 30 minutes | `time` |
+
+The desktop app also has items that no chat on the phone makes, such as questions, drafts, and images. The app keeps them when it imports a file, and shows them as text.
 
 ## Network security
 
@@ -129,7 +209,7 @@ npx eas-cli@latest submit --platform ios --latest
 
 ```sh
 npm run typecheck
-npm test                 # API client, state, and relay
+npm test                 # API client, state, relay, Library, and backup
 npm run test:live        # the same code against a real daemon; run `npm ci && npm run build` in the root first
 npm run export:ios       # the JavaScript bundle for iOS
 ```

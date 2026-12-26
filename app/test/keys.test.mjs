@@ -54,9 +54,8 @@ test("a refused key changes nothing", async () => {
   assert.deepEqual(providers.get().overview.api, [openai({})]);
 });
 
-test("the browser reports no keys and saves none", async () => {
+test("the browser preview saves no keys", async () => {
   const providers = createProviders(createSampleProviders(), troubleOf);
   await providers.load();
-  assert.equal(providers.get().overview.api, undefined);
   await assert.rejects(providers.saveKey("openai", KEY), (error) => !error.message.includes(KEY));
 });

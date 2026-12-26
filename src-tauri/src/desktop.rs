@@ -16,6 +16,7 @@ pub struct BotLine {
     pub name: String,
     pub status: String,
     pub waiting: bool,
+    pub unread: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -31,6 +32,8 @@ pub enum Action {
     ToggleQuickChat,
     QuickChat(String),
     TogglePointAndChat,
+    AtLogin,
     Main(Option<String>),
+    ProviderSettings,
     Quit,
 }

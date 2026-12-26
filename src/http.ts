@@ -4,23 +4,36 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
+import { Readable } from 'node:stream';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
+import { approvalHistory, everyEvent, toCsv } from './approvals-audit.js';
+import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
+import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
+import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
+import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
 import { forkSession } from './fork.js';
+import { CALLBACK_PATH, StartGoogleLogin, type GoogleApps } from './google/apps.js';
+import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
+import type { LinkPreviews } from './link-preview.js';
 import { errorMessage, type Logger } from './logger.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
-import { MemoryRefused, type MemoryStore } from './memory.js';
+import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
+import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
+import type { MessageSearch } from './search.js';
 import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
 import type { SkillStore } from './skills/skills.js';
+import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
+import type { ToolRegistry } from './tools.js';
 
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
@@ -37,6 +50,7 @@ const ForkSession = z.strictObject({
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
+const SaveCloudToken = z.strictObject({ value: CloudToken });
 const FinishLogin = z.strictObject({ callbackUrl: z.url({ protocol: /^https?$/ }).max(8_000) });
 const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
 const cronPattern = {
@@ -56,10 +70,14 @@ const UpdateRoutine = CreateRoutine.partial().extend({ paused: z.boolean().optio
 const Cursor = z.coerce.number().int().nonnegative().default(0);
 const AddMemory = z.strictObject({ text: FactText, category: Category.optional(), subject: Subject.optional() });
 const FindMemories = z.object({ query: z.string().max(500).optional(), category: Category.optional(), subject: Subject.optional() });
+const FindMessages = z.object({ query: z.string().max(500), sessions: z.array(z.string()).optional(), limit: z.coerce.number().int().min(1).max(100).default(20) });
 const FilePath = z.object({ path: z.string().min(1).max(4_096) });
 const MemoryId = z.coerce.number().int().positive();
+const SetRule = z.strictObject({ rule: Rule });
+const HistoryFormat = z.object({ format: z.enum(['json', 'csv']).default('json') });
+const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
 
-class HttpError extends Error {
+export class HttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
     super(message);
@@ -74,19 +92,27 @@ export type ApiDeps = {
   cron: CronScheduler;
   routines: Routines;
   memory: MemoryStore;
+  search: MessageSearch;
   skills: SkillStore;
   library: Library;
+  attachments: Attachments;
   connectors: Connectors;
+  google: GoogleApps;
+  tools: ToolRegistry;
+  policy: ToolPolicy;
+  linkPreviews: LinkPreviews;
+  speech: SpeechProviders;
+  byoBoxes: ByoBoxes;
   token: string;
   logger: Logger;
 };
 type Reply = { status: number; body: unknown } | { content: FileContent };
 type Request = { params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
-type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
+export type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
-const ok = (body: unknown, status = 200): Reply => ({ status, body });
+export const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const filePath = (request: Request) => FilePath.parse(Object.fromEntries(request.url.searchParams)).path;
-const param = (request: Request, name: string) => request.params[name] ?? '';
+export const param = (request: Request, name: string) => request.params[name] ?? '';
 
 async function readBody(incoming: IncomingMessage, maxBytes: number): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -123,34 +149,55 @@ const LOGIN_REFUSALS: Record<LoginRefusal, [number, string]> = {
   stopping: [503, 'agentd is stopping'],
 };
 
+const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
+  running: [409, 'an installation of this provider is already running'],
+  stopping: [503, 'agentd is stopping'],
+};
+
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, skills, library, connectors }: ApiDeps): Route[] {
-  const { logins } = providers;
+function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes }: ApiDeps): Route[] {
+  const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
-  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection });
+  const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional() });
+  const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
     return tool;
   };
+  const cloudOf = (request: Request) => {
+    const cloud = CloudId.safeParse(param(request, 'cloud'));
+    if (!cloud.success) throw new HttpError(404, 'Orbit does not know this cloud');
+    return cloud.data;
+  };
   const connectorProgram = (request: Request) => {
     const program = CliProgram.safeParse(param(request, 'program'));
     if (!program.success) throw new HttpError(404, 'connectors do not use this program');
     return program.data;
   };
-  const changeKey = (request: Request, value: string | null) => {
+  const changingSecrets = async <T>(change: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await change();
+    } catch (error) {
+      throw new HttpError(500, `cannot change secrets.json: ${error instanceof z.ZodError ? 'it must hold only names with text values' : errorMessage(error)}`);
+    }
+  };
+  const changeKey = async (request: Request, value: string | null) => {
     const config = providers.findApiProvider(param(request, 'provider'));
     if (!config) throw new HttpError(400, 'there is no such API-key provider');
     const keyName = savedKeyName(config);
     if (keyName === undefined) throw new HttpError(400, `${config.kind} has no key name: set apiKeyName for it in config.json and restart the daemon`);
-    try {
-      return ok(providers.changeKey(config, keyName, value));
-    } catch (error) {
-      throw new HttpError(500, `cannot change secrets.json: ${error instanceof z.ZodError ? 'it must hold only names with text values' : errorMessage(error)}`);
-    }
+    return ok(await changingSecrets(() => providers.changeKey(config, keyName, value)));
+  };
+  const changeSpeechKey = async (request: Request, value: string | null) => {
+    const id = SpeechProviderId.safeParse(param(request, 'provider')).data;
+    if (!id) throw new HttpError(404, 'there is no such speech provider');
+    await changingSecrets(() => speech.changeKey(id, value));
+    providers.keysChanged();
+    return ok(speech.view(id));
   };
   const session = (request: Request) => {
     const view = engine.view(param(request, 'id'));
@@ -161,6 +208,12 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
     if (found === null) throw new HttpError(404, 'there is no such routine');
     return found;
   };
+  const offeredTool = async (request: Request) => {
+    const name = ToolName.parse(param(request, 'name'));
+    if (!(await tools.specs()).some((spec) => spec.name === name)) throw new HttpError(404, `there is no tool named ${name}`);
+    return name;
+  };
+  const ruleView = async (name: string) => (await toolRules(tools, policy)).find((view) => view.name === name);
   const removed = (found: boolean, what: string) => {
     if (!found) throw new HttpError(404, `there is no such ${what}`);
     return ok({ removed: true });
@@ -182,9 +235,10 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
       '/v1/sessions/:id/messages',
       async (request) => {
         const message = await request.body(PostMessage);
-        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection);
+        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
+        if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
         return ok({ result }, 202);
       },
     ],
@@ -229,6 +283,32 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
         return ok({ result });
       },
     ],
+    [
+      'GET',
+      '/v1/approvals/history',
+      (request) => {
+        const { format } = HistoryFormat.parse(Object.fromEntries(request.url.searchParams));
+        const entries = approvalHistory(everyEvent(log));
+        if (format === 'json') return ok({ entries });
+        const csv = Buffer.from(toCsv(entries));
+        return { content: { size: csv.length, stream: Readable.from([csv]) } };
+      },
+    ],
+    ['GET', '/v1/tools', async () => ok({ tools: await toolRules(tools, policy) })],
+    [
+      'PUT',
+      '/v1/tools/:name/rule',
+      async (request) => {
+        const name = await offeredTool(request);
+        const { rule } = await request.body(SetRule);
+        const refusal = rule === 'allow' ? allowRefusal(name) : null;
+        if (refusal !== null) throw new HttpError(400, `${name} cannot be set to allow. ${refusal}`);
+        policy.set(name, rule);
+        engine.closeDeniedApprovals();
+        return ok({ tool: await ruleView(name) });
+      },
+    ],
+    ['DELETE', '/v1/tools/:name/rule', (request) => ok({ removed: policy.set(ToolName.parse(param(request, 'name')), null) })],
     ['GET', '/v1/providers', async () => ok(await providers.overview())],
     ['PUT', '/v1/providers/:provider/key', async (request) => changeKey(request, (await request.body(SaveKey)).value)],
     ['DELETE', '/v1/providers/:provider/key', (request) => changeKey(request, null)],
@@ -262,12 +342,32 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
         return ok({ login });
       },
     ],
+    ['GET', '/v1/providers/:provider/install', (request) => ok(installs.view(cliTool(request)))],
+    [
+      'POST',
+      '/v1/providers/:provider/install',
+      (request) => {
+        const install = installs.start(cliTool(request));
+        if (typeof install === 'string') throw new HttpError(...INSTALL_REFUSALS[install]);
+        return ok(install, 202);
+      },
+    ],
+    [
+      'POST',
+      '/v1/providers/:provider/install/cancel',
+      async (request) => {
+        const install = await installs.cancel(cliTool(request));
+        if (!install) throw new HttpError(409, 'no installation of this provider is running');
+        return ok(install);
+      },
+    ],
     ['GET', '/v1/connectors', () => ok(connectors.overview())],
     ['GET', '/v1/connectors/cli/:program', async (request) => ok({ login: await connectors.inspectCli(connectorProgram(request)) })],
     ['POST', '/v1/connectors', async (request) => ok({ connector: connectors.add(await request.body(AddConnector)) }, 201)],
     ['PATCH', '/v1/connectors/:name', async (request) => ok({ connector: connectors.update(param(request, 'name'), await request.body(UpdateConnector)) })],
     ['DELETE', '/v1/connectors/:name', (request) => removed(connectors.remove(param(request, 'name')), 'connector')],
     ['POST', '/v1/connectors/:name/reconnect', (request) => ok({ connector: connectors.reconnect(param(request, 'name')) }, 202)],
+    ['POST', '/v1/connectors/:name/check', async (request) => ok({ connector: await connectors.check(param(request, 'name')) })],
     ['POST', '/v1/connectors/:name/login', async (request) => ok({ connector: await connectors.startLogin(param(request, 'name')) }, 202)],
     [
       'POST',
@@ -278,6 +378,18 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
       },
     ],
     ['POST', '/v1/connectors/:name/login/cancel', (request) => ok({ connector: connectors.cancelLogin(param(request, 'name')) })],
+    ['GET', '/v1/google', () => ok(google.overview())],
+    ['POST', '/v1/google/login', async (request) => ok(google.startLogin(await request.body(StartGoogleLogin)), 202)],
+    ['POST', '/v1/google/login/cancel', () => ok(google.cancelLogin())],
+    [
+      'DELETE',
+      '/v1/google/:service/accounts/:account',
+      async (request) => {
+        const service = ServiceId.safeParse(param(request, 'service'));
+        if (!service.success) throw new HttpError(404, 'there is no such Google service');
+        return removed(await google.remove(service.data, param(request, 'account')), 'account');
+      },
+    ],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
     [
       'POST',
@@ -320,12 +432,51 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
         }
       },
     ],
-    ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams))) })],
+    ['GET', '/v1/speech-providers', () => ok({ providers: speech.overview() })],
+    ['PUT', '/v1/speech-providers/:provider/key', async (request) => changeSpeechKey(request, (await request.body(SaveKey)).value)],
+    ['DELETE', '/v1/speech-providers/:provider/key', (request) => changeSpeechKey(request, null)],
+    [
+      'POST',
+      '/v1/transcriptions',
+      async (request) => {
+        const asked = await request.body(Transcription, MAX_TRANSCRIPTION_BYTES);
+        try {
+          return ok(await speech.transcribe(asked, request.signal));
+        } catch (error) {
+          throw new HttpError(502, errorMessage(error));
+        }
+      },
+    ],
+    ['GET', '/v1/link-preview', async (request) => ok(await linkPreviews.preview(request.url.searchParams.get('url') ?? ''))],
+    ['GET', '/v1/byo-boxes', async () => ok({ clouds: await byoBoxes.overview() })],
+    ['PUT', '/v1/byo-boxes/:cloud/token', async (request) => ok({ cloud: await byoBoxes.saveToken(cloudOf(request), (await request.body(SaveCloudToken)).value) })],
+    ['DELETE', '/v1/byo-boxes/:cloud/token', async (request) => ok({ cloud: await byoBoxes.removeToken(cloudOf(request)) })],
+    ['POST', '/v1/byo-boxes/:cloud/boxes', async (request) => ok({ box: await byoBoxes.create(cloudOf(request), await request.body(ByoBoxSpec)) }, 201)],
+    ['POST', '/v1/byo-boxes/:cloud/boxes/:box/start', async (request) => ok({ box: await (await byoBoxes.provider(cloudOf(request))).startBox(param(request, 'box')) })],
+    ['POST', '/v1/byo-boxes/:cloud/boxes/:box/stop', async (request) => ok({ box: await (await byoBoxes.provider(cloudOf(request))).stopBox(param(request, 'box')) })],
+    ['POST', '/v1/byo-boxes/:cloud/boxes/:box/connect', async (request) => ok({ connection: await (await byoBoxes.provider(cloudOf(request))).connectUrl(param(request, 'box')) })],
+    [
+      'DELETE',
+      '/v1/byo-boxes/:cloud/boxes/:box',
+      async (request) => {
+        await byoBoxes.destroy(cloudOf(request), param(request, 'box'));
+        return ok({ removed: true });
+      },
+    ],
+    [
+      'GET',
+      '/v1/search',
+      ({ url: { searchParams } }) => {
+        const sessions = searchParams.has('session') ? searchParams.getAll('session') : undefined;
+        return ok(search.find(FindMessages.parse({ ...Object.fromEntries(searchParams), sessions })));
+      },
+    ],
+    ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams)), ALL_SCOPES) })],
     [
       'POST',
       '/v1/memories',
       async (request) => {
-        const saved = memory.save(await request.body(AddMemory), { sessionId: 'api', callId: randomUUID() });
+        const saved = memory.save(await request.body(AddMemory), { sessionId: 'api', callId: randomUUID(), scope: null });
         return ok(saved.memory, saved.isNew ? 201 : 200);
       },
     ],
@@ -342,6 +493,14 @@ function routes({ engine, providers, log, cron, routines, memory, skills, librar
     ['GET', '/v1/skills/:slug', async (request) => ok((await skills.load(param(request, 'slug'))).skill)],
     ['PUT', '/v1/skills/:slug', async (request) => ok(await skills.save(param(request, 'slug'), await request.body(SkillText)))],
     ['DELETE', '/v1/skills/:slug', async (request) => removed(await skills.remove(param(request, 'slug')), 'skill')],
+    [
+      'POST',
+      '/v1/attachments',
+      async (request) => {
+        const { name, data } = await request.body(NewAttachment, MAX_FILE_CHARS + 65_536);
+        return ok({ path: await attachments.save(name, Buffer.from(data, 'base64')) }, 201);
+      },
+    ],
     ['GET', '/v1/library', async () => ok(await library.list())],
     ['GET', '/v1/library/preview', async (request) => ok(await library.preview(filePath(request)))],
     ['GET', '/v1/library/content', async (request) => ({ content: await library.content(filePath(request)) })],
@@ -412,6 +571,20 @@ function identityProof(incoming: IncomingMessage, token: string): string | null 
 
 const SKILL_STATUS: Record<SkillError['kind'], number> = { invalid: 400, missing: 404, exists: 409 };
 
+const BYO_STATUS: Record<ByoProblem, number> = {
+  invalid: 400,
+  token_refused: 400,
+  missing: 404,
+  exists: 409,
+  busy: 409,
+  not_running: 409,
+  image_missing: 409,
+  out_of_stock: 409,
+  limit: 409,
+  unreachable: 502,
+  failed: 502,
+};
+
 const LIBRARY_STATUS: Record<LibraryError['kind'], number> = { refused: 400, missing: 404 };
 
 function toHttpError(error: unknown): HttpError | null {
@@ -421,16 +594,20 @@ function toHttpError(error: unknown): HttpError | null {
   if (error instanceof InvalidSchedule || error instanceof MemoryRefused) return new HttpError(400, error.message);
   if (error instanceof SkillError) return new HttpError(SKILL_STATUS[error.kind], error.message);
   if (error instanceof LibraryError) return new HttpError(LIBRARY_STATUS[error.kind], error.message);
+  if (error instanceof ByoError) return new HttpError(BYO_STATUS[error.kind], error.message);
   if (error instanceof URIError) return new HttpError(400, 'the path is not valid');
   return null;
 }
 
-async function finishSignIn(connectors: Connectors, answer: URLSearchParams, response: ServerResponse): Promise<void> {
-  const [status, text] = await connectors.finishLogin(answer).then(
-    () => [200, 'You are signed in. You can close this page and go back to Orbit.'] as const,
-    () => [400, 'The sign-in did not work. Go back to Orbit to see why, then try again.'] as const,
+type SignInAnswer = { status: number; text: string; location?: string };
+
+async function finishSignIn(finished: Promise<string | null>, response: ServerResponse): Promise<void> {
+  const { status, text, location } = await finished.then(
+    (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Orbit.' } : { status: 302, text: 'Google needs one more answer.', location: next }),
+    (): SignInAnswer => ({ status: 400, text: 'The sign-in did not work. Go back to Orbit to see why, then try again.' }),
   );
   response.writeHead(status, {
+    ...(location !== undefined && { location }),
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
     'content-security-policy': "default-src 'none'",
@@ -450,7 +627,8 @@ export function createApi(deps: ApiDeps): Server {
       return;
     }
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
-    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors, url.searchParams, response);
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishLogin(url.searchParams).then(() => null), response);
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response);
     if (!isLocal(incoming) || !hasToken(incoming, deps.token)) throw new HttpError(401, 'send the token from the daemon home as a Bearer token');
     const streamed = url.pathname === '/v1/stream' ? {} : matchPath('/v1/sessions/:id/stream', url.pathname);
     if (streamed && incoming.method === 'GET') {
@@ -480,8 +658,14 @@ export function createApi(deps: ApiDeps): Server {
     });
   });
   server.keepAliveTimeout = KEEP_ALIVE_MS;
+  tables.set(server, table);
   return server;
 }
+
+const tables = new WeakMap<Server, Route[]>();
+
+/** For a feature that keeps its routes in its own folder. */
+export const addRoutes = (server: Server, more: Route[]) => void tables.get(server)?.push(...more);
 
 async function sendFile(response: ServerResponse, { size, stream }: FileContent): Promise<void> {
   response.writeHead(200, { 'content-length': size, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });

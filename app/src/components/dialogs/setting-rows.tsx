@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { openMenu } from "../../ui/overlay-state";
 import { useView, view } from "../../ui/session";
 import type { Prefs, Toggle } from "../../ui/state";
+import { cssVars } from "../Avatar";
 import { Icon } from "../Icon";
 import { Switch } from "../Switch";
 
@@ -13,8 +14,8 @@ export const Section = ({ title, children }: { title?: string; children: ReactNo
 );
 
 interface RowProps {
-  label: string;
-  note?: string | undefined;
+  label: ReactNode;
+  note?: ReactNode;
   source?: string;
   lead?: ReactNode;
   children: ReactNode;
@@ -81,3 +82,45 @@ export const PickRow = <T,>({ note, ...pick }: PickProps<T> & { note?: string })
     <PickButton {...pick} />
   </Row>
 );
+
+export interface Swatch<T> extends Choice<T> {
+  readonly tone: string;
+}
+
+const STEPS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+function moveSwatch(event: KeyboardEvent<HTMLElement>) {
+  const step = STEPS[event.key];
+  if (!step) return;
+  const swatches = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+  const next = swatches.at((swatches.findIndex((swatch) => swatch === event.target) + step) % swatches.length);
+  next?.focus();
+  next?.click();
+  event.preventDefault();
+}
+
+export function SwatchRow<T>({ label, name, choices, value, onPick }: Omit<PickProps<T>, "choices"> & { choices: readonly Swatch<T>[] }) {
+  const chosen = choices.find((choice) => choice.value === value);
+  return (
+    <Row label={label} note={chosen?.label}>
+      <div
+        className="swatches" role="radiogroup" aria-label={label} data-pick={name} onKeyDown={moveSwatch}
+        style={{ flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "60%", gap: 10, margin: 0, padding: 0, border: 0 }}
+      >
+        {choices.map((choice) => (
+          <button
+            key={choice.label}
+            type="button"
+            role="radio"
+            aria-checked={choice === chosen}
+            aria-label={choice.label}
+            title={choice.label}
+            tabIndex={choice === chosen ? 0 : -1}
+            style={cssVars({ "--tone": choice.tone })}
+            onClick={() => onPick(choice.value)}
+          />
+        ))}
+      </div>
+    </Row>
+  );
+}

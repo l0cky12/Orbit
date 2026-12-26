@@ -1,5 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { suite } from "./checks.mjs";
@@ -12,7 +13,8 @@ await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const page = `http://127.0.0.1:${server.address().port}/`;
 const { check, run } = suite(page);
 
-const SAVED_THEME = { query: "" };
+const SAVED_THEME = { query: "demo" };
+const installed = `${page}?theme=dark`;
 const OPEN_DIALOG = "dialog[open]:not(.is-closing)";
 const UPDATE = "Updates arrive with the packaged app";
 const UNSAVED = "Changes are not being saved in this window";
@@ -166,14 +168,19 @@ check("a fork waits for the turn to end", async (t) => {
   await seesToast(t, "Wait for this turn to end, then fork");
   equal(await t.evaluate("Orbit.data.bots.length"), bots, "number of Bots");
 });
-check("pinned, hidden and unread Bots survive a reload", async (t) => {
+check("pinned, archived and unread Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Pin");
-  await botMenu(t, "fern", "Hide from sidebar");
+  await botMenu(t, "fern", "Archive");
   await botMenu(t, "tally", "Mark as unread");
   await reload(t);
   await t.until(`document.querySelector('#pinned [data-bot="juno"]')`);
-  await t.gone('#sidebar [data-bot="fern"]');
+  equal(await has(t, '#roster [data-bot="fern"]'), false, "the archived Bot in the main list");
   await t.until(`document.querySelector('#sidebar [data-bot="tally"] .unread')`);
+  await t.click("#archived summary");
+  await botMenu(t, "fern", "Unarchive");
+  await t.until(`document.querySelector('#roster [data-bot="fern"]')`);
+  await reload(t);
+  equal([await has(t, '#roster [data-bot="fern"]'), await has(t, "#archived")], [true, false], "the Bot in the main list and an Archived list");
 });
 check("a new section and its Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Move to new section");
@@ -451,25 +458,95 @@ check("a decided approval stays decided", async (t) => {
   await reload(t);
   equal(await transcript(t), before, "conversation");
 });
+const BUBBLE = `getComputedStyle(document.querySelector(".msg.from-user .bubble")).backgroundColor`;
+const TEAL = "rgb(11, 132, 120)";
+const swatch = (accent) => `${OPEN_DIALOG} [data-pick="accent"] [aria-label="${accent}"]`;
+const spacing = (t) => t.evaluate(`({
+  density: document.documentElement.dataset.density,
+  turnGap: getComputedStyle(document.querySelector('[data-gap="turn"]')).marginTop,
+  row: document.querySelector("#sidebar .row").getBoundingClientRect().height,
+})`);
+async function chooseCompactTeal(t) {
+  await t.select("Density", "Compact");
+  await t.click(swatch("Teal"));
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+}
 check("theme, accent, panes and the chosen tab survive a reload", async (t) => {
   await t.key("b", { ctrl: true });
   await t.click('[data-tab="library"]');
   await t.key(",", { ctrl: true });
   await t.see(OPEN_DIALOG, "Theme");
   await t.select("Theme", "Light");
-  await t.select("Accent", "Purple");
+  await t.click(swatch("Purple"));
   await t.key("Escape");
-  const bubble = `getComputedStyle(document.querySelector(".msg.from-user .bubble")).backgroundColor`;
-  const color = await t.evaluate(bubble);
+  const color = await t.evaluate(BUBBLE);
   await reload(t);
   equal(await t.evaluate(`document.documentElement.dataset.theme`), "light", "theme");
-  equal(await t.evaluate(bubble), color, "accent");
+  equal(await t.evaluate(BUBBLE), color, "accent");
   await t.until(`document.getElementById("app").matches(".is-compact.has-details")`);
   await t.until(`document.querySelector('[data-tab="library"]').ariaSelected === "true"`);
   await t.act("toggle-details");
   await reload(t);
   await t.until(`!document.getElementById("app").matches(".has-details")`);
 }, SAVED_THEME);
+check("Cozy is the first density, and Compact tightens messages and rows at once and after a reload", async (t) => {
+  equal(await spacing(t), { density: "cozy", turnGap: "16px", row: 54 }, "the first look");
+  await t.key(",", { ctrl: true });
+  await chooseCompactTeal(t);
+  const compact = { density: "compact", turnGap: "10px", row: 44 };
+  equal([await spacing(t), await t.evaluate(BUBBLE)], [compact, TEAL], "after choosing Compact and Teal");
+  await reload(t);
+  equal([await spacing(t), await t.evaluate(BUBBLE)], [compact, TEAL], "after a reload");
+});
+check("arrow keys move through the accent swatches", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.click(swatch("Pink"));
+  await t.key("ArrowRight");
+  await t.until(`document.activeElement.matches(${js(`${swatch("Bot color")}[aria-checked="true"]`)})`);
+  await t.key("ArrowLeft");
+  equal(await t.evaluate(`Orbit.state.prefs.accent`), "Pink", "the accent");
+});
+check("the desktop app keeps density and accent after a restart", async (t) => {
+  await desktopApp(t);
+  await chooseCompactTeal(t);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.density === "compact"`);
+  await openDesktopSettings(t);
+  await t.key("Escape");
+  const look = `[document.documentElement.dataset.density, getComputedStyle(document.querySelector("#sidebar")).getPropertyValue("--row-height"), getComputedStyle(document.querySelector(".composer-button.is-fill")).backgroundColor]`;
+  equal(await t.evaluate(look), ["compact", "44px", TEAL], "after a restart");
+});
+check("settings saved before density existed open as Cozy, with their theme and accent", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.select("Theme", "Light");
+  await t.click(swatch("Teal"));
+  const saved = JSON.parse(await stored(t, "orbit"));
+  delete saved.value.view.prefs.density;
+  await plant(t, { orbit: js(saved) });
+  await reload(t);
+  equal(await t.evaluate(`[document.documentElement.dataset.theme, document.documentElement.dataset.density]`), ["light", "cozy"], "theme and density");
+  equal(await t.evaluate(BUBBLE), TEAL, "accent");
+  equal(await has(t, ".toast"), false, "notice about unreadable data");
+}, SAVED_THEME);
+check("text on every accent is readable in light and dark", async (t) => {
+  await t.key(",", { ctrl: true });
+  const accents = await t.evaluate(`[...document.querySelectorAll(${js(`${OPEN_DIALOG} [data-pick="accent"] [role="radio"]`)})].map((el) => el.ariaLabel)`);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  const ratios = await t.evaluate(`(() => {
+    const channel = (v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    const luminance = (rgb) => { const [r, g, b] = rgb.match(/\\d+/g).map(Number).map(channel); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const bubble = document.querySelector(".msg.from-user .bubble");
+    return ["dark", "light"].flatMap((theme) => ${js(accents)}.map((accent) => {
+      Orbit.set({ theme, prefs: { ...Orbit.state.prefs, accent } });
+      const { backgroundColor, color } = getComputedStyle(bubble);
+      const [hi, lo] = [luminance(backgroundColor), luminance(color)].sort((a, b) => b - a);
+      return [theme, accent, backgroundColor, Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100];
+    }));
+  })()`);
+  equal(accents.length, 9, "accent swatches");
+  equal(ratios.filter(([, , background, ratio]) => background === "rgba(0, 0, 0, 0)" || ratio < 4.5), [], "accents without a fill or under 4.5:1");
+});
 check("every switch in Settings keeps its new position", async (t) => {
   const flipped = {};
   const visit = async (id, each) => {
@@ -564,7 +641,7 @@ check("a saved choice of a Bot that is gone opens another Bot", async (t) => {
 check("opening a link to a Bot that is gone saves nothing", async (t) => {
   await t.select_bot("quill");
   const before = await stored(t, "orbit");
-  await t.open(`${page}?bot=gone&theme=light&slow=300`);
+  await t.open(`${page}?demo&bot=gone&theme=light&slow=300`);
   await t.until(`document.querySelector(".msg")`);
   equal(await stored(t, "orbit"), before, "saved data");
   await rename(t, "Marla");
@@ -639,11 +716,11 @@ async function writeDraft(t, text) {
   await t.click("#composer-input");
   await t.type(text);
 }
-async function askForReset(t) {
+async function askForReset(t, row = "Sample data", title = "Go back to the sample data?") {
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="account"]');
-  await t.mark(`[...document.querySelectorAll("dialog[open] .setting-row")].find((el) => el.innerText.includes("Sample data"))?.querySelector("button")`);
-  await t.see(".dialog-small", "Go back to the sample data?");
+  await t.mark(`[...document.querySelectorAll("dialog[open] .setting-row")].find((el) => el.innerText.includes(${js(row)}))?.querySelector("button")`);
+  await t.see(".dialog-small", title);
 }
 const ACTIONS = {
   "sending a message": (t) => t.key("Enter"),
@@ -1009,7 +1086,7 @@ check("Settings can put the sample back, and Cancel changes nothing", async (t) 
   await isSample();
 });
 
-const SLOW = { query: "theme=dark&slow=800" };
+const SLOW = { query: "theme=dark&demo&slow=800" };
 check("opening shows a loading state, then the conversation, then its messages", async (t) => {
   await t.see('[role="status"]', "Opening Orbit");
   await t.see('#chat [role="status"]', "Loading conversation");
@@ -1248,9 +1325,11 @@ const LOGIN_PAGE = "https://example.com/orbit-sample-sign-in";
 const press = (t, selector) => t.until(`document.querySelector(${js(selector)})`).then(() => t.click(selector));
 const model = (key) => `[data-model="${key}"]`;
 const effort = (level) => `[data-effort="${level}"]`;
-const cli = (provider, rest = "") => `[data-cli="${provider}"]${rest}`;
+const row = (provider, rest = "") => `.provider[data-provider="${provider}"]${rest}`;
 const inPicker = (t, attribute) => t.evaluate(`[...document.querySelectorAll(".picker [data-${attribute}]")].map((el) => el.dataset.${attribute})`);
 const pressed = (t, selector) => t.until(`document.querySelector(${js(selector)})?.getAttribute("aria-pressed") === "true"`);
+const seesChoice = (t, label) => t.until(`document.querySelector(".picker-trigger")?.ariaLabel === ${js(`Model: ${label}`)}`);
+const modelSwitch = (key) => `[data-model-switch="${key}"]`;
 const savedPrefs = async (t) => JSON.parse(await t.evaluate(`JSON.stringify(Orbit.state.prefs)`));
 async function star(t, key) {
   await t.evaluate(`document.querySelector(${js(model(key))}).focus()`);
@@ -1262,7 +1341,7 @@ async function openPicker(t) {
 }
 async function openProviders(t) {
   await t.evaluate(`void Orbit.openSettings("providers")`);
-  await t.until(`document.querySelector('.providers[aria-busy="false"] [data-cli]')`);
+  await t.until(`document.querySelector('.providers[aria-busy="false"] .provider')`);
 }
 
 const skillNames = (t) => t.evaluate(`[...document.querySelectorAll(".skills [data-skill]")].map((el) => el.dataset.skill)`);
@@ -1313,7 +1392,7 @@ check("a new skill never replaces one with the same folder", async (t) => {
   equal(await t.evaluate(`document.querySelector('.skill-editor [name="instructions"]').value`), "Replace it.", "the typed text");
 });
 
-const optionNames = (t) => t.evaluate(`[...document.querySelectorAll(".skill-picker [data-skill]")].map((el) => el.dataset.skill)`);
+const optionNames = (t, menu = ".skill-picker") => t.evaluate(`[...document.querySelectorAll("${menu} [data-skill]")].map((el) => el.dataset.skill)`);
 const isMarked = (t, slug) => t.until(`(() => {
   const marked = document.querySelectorAll('.skill-picker [aria-selected="true"]');
   return marked.length === 1 && marked[0].dataset.skill === ${js(slug)} && document.querySelector(".skill-picker input").getAttribute("aria-activedescendant") === marked[0].id;
@@ -1373,8 +1452,8 @@ check("the skill picker says when nothing matches, keeps Tab inside and closes w
   await t.see(".dialog-settings .skills", "Weekly report");
 });
 
-const skillPickerFits = (t) => t.evaluate(`(() => {
-  const box = document.querySelector(".skill-menu").getBoundingClientRect();
+const skillPickerFits = (t, menu = ".skill-menu") => t.evaluate(`(() => {
+  const box = document.querySelector("${menu}").getBoundingClientRect();
   return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= document.querySelector(".composer").getBoundingClientRect().top;
 })()`);
 check("the skill picker fits a narrow window", async (t) => {
@@ -1453,8 +1532,7 @@ check("the model picker opens above the composer, takes the focus and closes wit
   await openPicker(t);
   await t.until(`document.activeElement.matches(".picker-search input")`);
   await t.until(`document.querySelector(".picker-menu").getBoundingClientRect().bottom <= document.querySelector(".composer").getBoundingClientRect().top`);
-  equal(await inPicker(t, "shelf"), ["favorites", "openai", "anthropic", "ollama", "gemini", "openrouter", "xai"], "the rail");
-  equal(await t.evaluate(`[...document.querySelectorAll(".picker-rail em")].map((el) => el.textContent)`), ["CO", "CL", "OL", "GE", "OR", "XA"], "the badges");
+  equal(await inPicker(t, "shelf"), ["favorites", "openai", "anthropic", "ollama", "gemini", "openrouter", "xai", "opencode"], "the rail");
   await t.key("Escape");
   await t.gone(".picker");
   await t.until(`document.activeElement.matches(".picker-trigger")`);
@@ -1465,11 +1543,11 @@ check("the model picker opens above the composer, takes the focus and closes wit
 
 check("the picker searches the models of every provider", async (t) => {
   await openPicker(t);
-  await t.type("sample MINI");
+  await t.type("6.2-SOL");
   await t.until(`document.querySelectorAll(".picker [data-model]").length === 1`);
-  equal(await inPicker(t, "model"), ["codex-cli:gpt-sample-mini"], "the match");
+  equal(await inPicker(t, "model"), ["codex-cli:gpt-6.2-sol"], "the match");
   await t.key("Enter");
-  await t.see(".picker-trigger", "GPT Sample mini · Medium");
+  await seesChoice(t, "GPT-6.2-Sol, Medium reasoning");
   await t.see(".picker-notice", "Codex is signed out");
   await t.type(" nothing like it");
   await t.see(".picker-notice", "No matching models");
@@ -1478,11 +1556,15 @@ check("the picker searches the models of every provider", async (t) => {
 check("the provider rail filters the models and says why a provider has none", async (t) => {
   await openPicker(t);
   await press(t, '[data-shelf="openai"]');
-  await t.until(`document.querySelectorAll('.picker [data-model^="codex-cli:"]').length === 2`);
-  equal((await inPicker(t, "model")).length, 2, "models of the shelf");
+  await t.until(`document.querySelectorAll('.picker [data-model^="codex-cli:"]').length === 3`);
+  equal((await inPicker(t, "model")).length, 3, "models of the shelf");
   await t.see(".picker-notice", "Codex is signed out");
-  for (const shelf of ["ollama", "gemini", "openrouter", "xai"]) {
+  await press(t, '[data-shelf="ollama"]');
+  await t.until(`document.querySelector('.picker [data-model="ollama:qwen2.5:0.5b"]')`);
+  const reasons = { gemini: "Gemini did not accept the API key.", xai: "Grok is not installed", opencode: "OpenCode is not installed" };
+  for (const [shelf, reason] of Object.entries(reasons)) {
     await press(t, `[data-shelf="${shelf}"]`);
+    await t.see(".picker-notice", reason);
     await t.see(".picker-notice", "Open provider settings");
     equal(await inPicker(t, "model"), [], `models of ${shelf}`);
   }
@@ -1492,17 +1574,17 @@ check("the provider rail filters the models and says why a provider has none", a
 
 check("favorite models have their own shelf and survive a reload", async (t) => {
   await openPicker(t);
-  await star(t, "claude-cli:sonnet");
-  await star(t, "claude-cli:opus");
+  await star(t, "claude-cli:claude-sonnet-5-6");
+  await star(t, "claude-cli:claude-opus-5-6");
   await t.key("Escape");
   await t.gone(".picker");
   await reload(t);
   await openPicker(t);
   await pressed(t, '[data-shelf="favorites"]');
-  equal(await inPicker(t, "model"), ["claude-cli:opus", "claude-cli:sonnet"], "the favorites");
-  await star(t, "claude-cli:opus");
+  equal(await inPicker(t, "model"), ["claude-cli:claude-opus-5-6", "claude-cli:claude-sonnet-5-6"], "the favorites");
+  await star(t, "claude-cli:claude-opus-5-6");
   await t.until(`document.querySelectorAll(".picker [data-model]").length === 1`);
-  await star(t, "claude-cli:sonnet");
+  await star(t, "claude-cli:claude-sonnet-5-6");
   await t.see(".picker-notice", "Star a model to keep it here.");
   await t.key("Escape");
   await t.gone(".picker");
@@ -1526,35 +1608,67 @@ check("Ctrl 1 to 4 choose the first four listed models and leave the Bot alone",
 
 check("the reasoning pane offers only the levels of the chosen model", async (t) => {
   await openPicker(t);
-  equal(await inPicker(t, "effort"), ["medium"], "the level agentd is set to");
-  await press(t, model("claude-cli:opus"));
-  await t.until(`document.querySelectorAll(".picker [data-effort]").length === 5`);
-  equal(await inPicker(t, "effort"), ["low", "medium", "high", "extra_high", "max"], "levels of Opus");
+  await press(t, model("claude-cli:claude-opus-5-6"));
   await press(t, effort("max"));
-  await t.see(".picker-trigger", "Opus · Max");
-  await press(t, '[data-shelf="openai"]');
-  await press(t, model("codex-cli:gpt-sample-mini"));
-  await t.see(".picker-trigger", "GPT Sample mini · Low");
-  equal(await inPicker(t, "effort"), ["low", "medium"], "levels of the small model");
-  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, cli: Orbit.providers.overview.cli.map((cli) => ({ ...cli, models: cli.models.map((each) => ({ ...each, efforts: [], defaultEffort: null })) })) })`);
-  await press(t, model("codex-cli:gpt-sample"));
-  await t.see(".picker-reasoning", "GPT Sample has no reasoning setting.");
+  await seesChoice(t, "Opus 5.6, Max reasoning");
+  equal(await inPicker(t, "effort"), ["low", "medium", "high", "extra_high", "max"], "levels of Opus");
+  await press(t, '[data-shelf="openrouter"]');
+  await press(t, '.picker [data-model^="openrouter:"]');
+  await t.until(`document.querySelectorAll(".picker [data-effort]").length === 3`);
+  equal(await inPicker(t, "effort"), ["low", "medium", "high"], "levels of an OpenRouter model");
+  await press(t, '[data-shelf="ollama"]');
+  await press(t, model("ollama:qwen2.5:0.5b"));
+  await t.see(".picker-reasoning", "qwen2.5:0.5b has no reasoning setting.");
   equal(await inPicker(t, "effort"), [], "levels of a model without any");
-  equal((await savedPrefs(t)).model, { provider: "codex-cli", model: "gpt-sample", name: "GPT Sample" }, "the choice");
+  equal((await savedPrefs(t)).model, { provider: "ollama", model: "qwen2.5:0.5b", name: "qwen2.5:0.5b" }, "the choice");
 });
 
 check("the chosen model and level survive a reload, and the configured model takes them away", async (t) => {
   await openPicker(t);
-  await press(t, model("claude-cli:sonnet"));
+  await press(t, model("claude-cli:claude-sonnet-5-6"));
   await press(t, effort("extra_high"));
   await t.key("Escape");
   await reload(t);
-  await t.see(".picker-trigger", "Sonnet · Extra High");
-  equal((await savedPrefs(t)).model, { provider: "claude-cli", model: "sonnet", name: "Sonnet", effort: "extra_high" }, "the saved choice");
+  await seesChoice(t, "Sonnet 5.6, Extra High reasoning");
+  equal((await savedPrefs(t)).model, { provider: "claude-cli", model: "claude-sonnet-5-6", name: "Sonnet 5.6", effort: "extra_high" }, "the saved choice");
   await openPicker(t);
   await press(t, model("anthropic:claude-opus-5-6"));
-  await t.see(".picker-trigger", "claude-opus-5-6 · Medium");
+  await seesChoice(t, "Claude Opus 5.6, Medium reasoning");
   equal((await savedPrefs(t)).model, undefined, "the choice");
+}, SAVED_THEME);
+
+check("the model selector sits between the text and Dictate in all three looks", async (t) => {
+  for (const look of ["a", "b", "c"]) {
+    await t.open(`${page}?theme=dark&selector=${look}`);
+    await t.until(`document.querySelector('.composer .picker-trigger[data-look="${look}"]')`);
+    const [text, trigger, dictate] = await t.evaluate(`["textarea", ".picker-trigger", '[data-action="dictate"]'].map((each) => { const { left, right } = document.querySelector(".composer " + each).getBoundingClientRect(); return { left, right }; })`);
+    equal(text.right <= trigger.left && trigger.right <= dictate.left, true, `the order in look ${look}`);
+  }
+  await t.open(`${page}?theme=dark`);
+  await t.until(`document.querySelector('.composer .picker-trigger[data-look="c"]')`);
+}, SAVED_THEME);
+
+check("a model that is switched off leaves the picker, keeps running and stays off after a reload", async (t) => {
+  const key = "claude-cli:claude-opus-5-6";
+  await openPicker(t);
+  await press(t, model(key));
+  await star(t, key);
+  await t.key("Escape");
+  await openProviders(t);
+  await press(t, row("claude-cli", " .provider-models"));
+  await t.evaluate(`document.querySelector(${js(modelSwitch(key))}).focus()`);
+  await t.key(" ");
+  await t.until(`document.querySelector(${js(modelSwitch(key))}).ariaChecked === "false"`);
+  await t.see(row("claude-cli", " .provider-models"), "3 of 4 on");
+  await reload(t);
+  await openPicker(t);
+  equal((await savedPrefs(t)).disabledModels, [key], "the saved models");
+  await seesChoice(t, "Opus 5.6, Medium reasoning");
+  equal((await inPicker(t, "effort")).length, 5, "levels of the model in use");
+  equal(await inPicker(t, "model"), [], "the favorites");
+  await t.type("opus 5.6");
+  await t.until(`document.querySelectorAll(".picker [data-model]").length === 2`);
+  equal(await inPicker(t, "model"), ["anthropic:claude-opus-5-6", "openrouter:anthropic/claude-opus-5.6"], "the matches");
 }, SAVED_THEME);
 
 check("arrows move through one pane of the picker and Tab stays inside", async (t) => {
@@ -1679,19 +1793,34 @@ function standInShell() {
     load_documents: () => ({}),
     provider_overview: () => ({
       configured: { provider: "fake", model: null, effort: null },
-      cli: [{ provider: "claude-cli", name: "Claude Code", path: "/bin/claude", version: "2.1.0", signedIn: true, login: null, models: [model("opus", "Opus"), model("sonnet", "Sonnet")] }],
+      cli: [{ provider: "claude-cli", name: "Claude Code", path: "/bin/claude", version: "2.1.0", problem: null, signedIn: true, login: null, methods: ["browser"], install: { command: "install claude", run: null }, models: [model("opus", "Opus"), model("sonnet", "Sonnet")] }],
     }),
-    desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null }),
+    desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null, openAtLogin: false }),
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
+    "plugin:event|listen": ({ event, handler }) => void globalThis.shellEvents.set(event, callbacks.get(handler)),
   };
   globalThis.shellCallbacks = callbacks;
   globalThis.sent = [];
   globalThis.isTauri = true;
+  globalThis.shellEvents = new Map();
+  globalThis.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   globalThis.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "main" } },
     transformCallback: (run) => callbacks.set(callbacks.size + 1, run).size,
     unregisterCallback: () => {},
     invoke: async (command, args) => answers[command]?.(args) ?? null,
+  };
+}
+
+/** Runs after standInShell. Keeps the attachments it was asked to save. */
+function keepSaved() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.saved = [];
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command !== "save_attachment") return invoke(command, args);
+    globalThis.saved.push(args);
+    return `attachments/0a1b2c3d/${args.name}`;
   };
 }
 
@@ -1704,12 +1833,60 @@ function heldSkills() {
 }
 async function openDesktop(t, ...parts) {
   await beforeLoad(t, [standInShell, ...parts].map((part) => `(${part})();`).join(" "));
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
   await t.key("Escape");
   await t.gone("dialog[open]");
 }
+/** Saves the sample world as an Orbit from before the Chief of Staff did. */
+async function useOrbit(t) {
+  await botMenu(t, "pip", "Mark as unread");
+  await t.until(`JSON.parse(localStorage.getItem("orbit"))?.value.world?.bots`);
+}
+function usedOrbit() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command === "load_documents" ? { orbit: localStorage.getItem("orbit") } : invoke(command, args));
+}
+async function openUsedDesktop(t, ...parts) {
+  await useOrbit(t);
+  await beforeLoad(t, [standInShell, usedOrbit, ...parts].map((part) => `(${part})();`).join(" "));
+  await t.open(installed);
+  await t.until(`document.querySelector('#sidebar [data-bot="pip"]')`);
+}
+/** Runs after usedOrbit. The Bots have no messages and no files on this computer. */
+function withoutHistory() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    const answer = await invoke(command, args);
+    if (command !== "load_documents") return answer;
+    const saved = JSON.parse(answer.orbit);
+    Object.assign(saved.value.world, { conversations: {}, library: {} });
+    return { orbit: JSON.stringify(saved) };
+  };
+}
 const openHeldSkills = (t) => openDesktop(t, heldSkills);
+/** Runs after standInShell. The user has a server of their own, and the agentd that answers is too old to install a CLI. */
+function ownServer() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const model = { id: "mine-7b", name: "mine-7b", efforts: [], defaultEffort: null };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    const answer = await invoke(command, args);
+    if (command !== "provider_overview") return answer;
+    const cli = { ...answer.cli[0], provider: "grok-cli", name: "Grok", path: null, signedIn: null, models: [], methods: [], install: null };
+    return { ...answer, cli: [cli], api: [{ provider: "openai-compatible", key: null, problem: null, models: [model], modelsProblem: null }] };
+  };
+}
+check("a server of the user's own has model switches, and an agentd that cannot install offers no install", async (t) => {
+  await openDesktop(t, ownServer);
+  await t.key(",", { ctrl: true });
+  await press(t, '[data-page="providers"]');
+  await press(t, row("openai-compatible", " .provider-models"));
+  await t.click(modelSwitch("openai-compatible:mine-7b"));
+  await t.see(row("openai-compatible", " .provider-models"), "0 of 1 on");
+  await t.see(row("grok-cli"), "Not installed");
+  equal(await has(t, row("grok-cli", " .pill")), false, "an install button");
+});
+
 async function answerSkills(t, how, value) {
   await t.until("skillLists.length > 0");
   await t.evaluate(`skillLists.splice(0).forEach((list) => list.${how}(${js(value)}))`);
@@ -1759,6 +1936,298 @@ check("the skill picker says when skills load, cannot be read or are missing", a
     const row = document.querySelector('[data-skill="skill-39"]').getBoundingClientRect();
     return row.bottom <= document.querySelector(".skill-options").getBoundingClientRect().bottom;
   })()`), true, "the marked row in view");
+});
+
+function standInSearch() {
+  const { invoke, transformCallback } = globalThis.__TAURI_INTERNALS__;
+  const callbacks = new Map();
+  const at = "2026-07-01T09:00:00.000Z";
+  const events = Array.from({ length: 60 }, (_, i) => {
+    const seq = i + 1;
+    return { seq, at, kind: "assistant_message", content: [{ type: "text", text: seq === 7 ? "The **harbor** opens at six" : `Message ${seq}\n\nabout harbors` }] };
+  });
+  globalThis.finder = { asked: [], down: false, seqs: [7] };
+  globalThis.__TAURI_INTERNALS__.transformCallback = (run) => {
+    const id = transformCallback(run);
+    callbacks.set(id, run);
+    return id;
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "search_messages") {
+      finder.asked.push(args);
+      if (finder.down) throw { message: "agentd did not answer" };
+      const hits = finder.seqs.map((seq) => ({ botId: "juno", seq, snippet: ["The **", "harbor", "** opens at six"] }));
+      return { hits, total: hits.length };
+    }
+    if (command !== "follow" || args.botId !== "juno") return invoke(command, args);
+    const tell = callbacks.get(args.updates.id);
+    tell({ index: 0, message: { kind: "opening", lastSeq: 60 } });
+    finder.arrive = () => tell({ index: 1, message: { kind: "events", events } });
+    finder.write = (seq, text) => tell({ index: 2, message: { kind: "events", events: [{ ...events[0], seq, content: [{ type: "text", text }] }] } });
+  };
+}
+const messageRows = `[...document.querySelectorAll(".palette-row")].filter((row) => row.innerText.includes("arbor")).map((row) => row.innerText)`;
+const FOUND_ROW = ["The harbor opens at six\nJuno"];
+const junoIsOpen = `document.querySelector('#sidebar [data-bot="juno"]').getAttribute("aria-current") === "true"`;
+const jumpedInView = (id = "t7") => `(() => {
+  const box = document.querySelector('.msg[data-id="${id}"][data-jumped]')?.getBoundingClientRect();
+  return Boolean(box) && box.top > 0 && box.bottom < innerHeight;
+})()`;
+
+check("the desktop palette shows what agentd found and opens the conversation at that message", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  equal(await t.evaluate("finder.asked.at(-1).query"), "harbor", "the query");
+  await t.key("Enter");
+  await t.until(junoIsOpen);
+  equal(await has(t, '.msg[data-id="t7"]'), false, "the message before its conversation arrives");
+  await t.evaluate("finder.arrive()");
+  await t.until(jumpedInView());
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.gone('.msg[data-id="t7"]');
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  await t.key("Enter");
+  await t.until(jumpedInView());
+});
+
+check("a message that agentd finds before the window has it is opened when it arrives", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate("finder.arrive(); finder.seqs = [61]");
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  await t.key("Enter");
+  await t.until(junoIsOpen);
+  await t.see(".chat", "Message 60");
+  await t.evaluate(`finder.write(61, "The **harbor** opens at six")`);
+  await t.until(jumpedInView("t61"));
+});
+
+check("the desktop palette marks the best message when agentd answers", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate("finder.arrive(); finder.seqs = [7, 1]");
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 2`);
+  equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "0", "the marked row");
+  await t.key("ArrowDown");
+  equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "1", "the marked row after an arrow key");
+});
+
+check("the conversation opened from a search result is open after a reload", async (t) => {
+  await openPalette(t, "night train to the coast");
+  await t.key("Enter");
+  await t.gone("dialog[open]");
+  await t.until(junoIsOpen);
+  await reload(t);
+  await t.until(junoIsOpen);
+});
+
+check("the desktop palette searches the loaded conversations while agentd does not answer", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate("finder.arrive(); finder.down = true");
+  await openPalette(t, "arbor");
+  await t.until("finder.asked.length > 0");
+  await t.see(".palette-list", "Messages · first 20 of 60");
+  await t.until(`${messageRows}.length === 20`);
+});
+
+check("the desktop palette drops an old answer when agentd stops answering", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate("finder.arrive()");
+  await openPalette(t, "harbor");
+  await t.until(`${js(FOUND_ROW)}.join() === ${messageRows}.join()`);
+  await t.evaluate("finder.down = true; finder.asked.length = 0");
+  await t.type("s");
+  await t.key("Backspace");
+  equal(await t.evaluate(`${messageRows}.length`), 20, "messages before agentd is asked again");
+  await t.until("finder.asked.length > 0");
+  await t.see(".palette-list", "Messages · first 20 of 60");
+});
+
+const slashMarks = (t, slug) => t.until(`(() => {
+  const marked = document.querySelectorAll('.slash-menu [role="listbox"] [aria-selected="true"]');
+  const field = document.activeElement;
+  return marked.length === 1 && marked[0].dataset.skill === ${js(slug)} && field.id === "composer-input" && field.getAttribute("aria-activedescendant") === marked[0].id;
+})()`);
+const slashShows = (t, slug) => t.until(`(() => {
+  const list = document.querySelector(".slash-menu .skill-options")?.getBoundingClientRect();
+  const row = document.querySelector('.slash-menu [data-skill="${slug}"]')?.getBoundingClientRect();
+  return row && list.top >= 0 && row.top >= list.top - 1 && row.bottom <= list.bottom + 1;
+})()`);
+const sentTexts = (t) => t.evaluate(`[...document.querySelectorAll(".msg.from-user")].map((el) => el.innerText.trim())`);
+const frameOf = (t, menu) => t.evaluate(`(({ backgroundColor, border, boxShadow }) => ({ backgroundColor, border, boxShadow }))(getComputedStyle(document.querySelector("${menu}")))`);
+async function retypeWithSlash(t, text) {
+  await t.click("#composer-input");
+  await t.evaluate(`document.activeElement.select()`);
+  await t.key("Backspace");
+  await t.type(text);
+  await t.until(`document.querySelector(".slash-menu")`);
+}
+
+check("a slash opens the skills, filters them and Enter picks without sending", async (t) => {
+  const before = await sentTexts(t);
+  await retypeWithSlash(t, "/");
+  await slashMarks(t, "meeting-notes");
+  equal(await optionNames(t, ".slash-menu"), ["meeting-notes", "weekly-report"], "every skill");
+  const frame = await frameOf(t, ".slash-menu");
+  await t.key("ArrowDown");
+  await slashMarks(t, "weekly-report");
+  await t.key("ArrowDown");
+  await slashMarks(t, "meeting-notes");
+  await t.key("ArrowUp");
+  await slashMarks(t, "weekly-report");
+  await t.type("meet");
+  await slashMarks(t, "meeting-notes");
+  equal(await optionNames(t, ".slash-menu"), ["meeting-notes"], "skills for meet");
+  await t.key("Enter");
+  await t.gone(".slash-menu");
+  await t.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", autoRepeat: true });
+  await t.key("Shift");
+  const picked = await composer(t);
+  equal(await sentTexts(t), before, "the messages after a pick");
+  await retypeWithSlash(t, "/");
+  await t.key("Backspace");
+  await t.gone(".slash-menu");
+  equal(await composer(t), "", "the message before the skill picker opens");
+  await openSkillPicker(t);
+  equal(frame, await frameOf(t, ".skill-menu"), "the frame of the list and of the skill picker");
+  await t.click('.skill-picker [data-skill="meeting-notes"]');
+  await writes(t);
+  equal(picked, await composer(t), "the message from the slash and from the skill picker");
+  await t.type("what shipped?");
+  await t.key("Enter");
+  await t.until(`document.getElementById("composer-input").value === ""`);
+  equal((await sentTexts(t)).length, before.length + 1, "the messages after Enter with the list closed");
+});
+
+check("Tab and the mouse pick a skill after a slash, and the rest of the message stays", async (t) => {
+  await retypeWithSlash(t, "what shipped? /week");
+  await slashMarks(t, "weekly-report");
+  await t.key("Tab");
+  await writes(t);
+  equal(await composer(t), "Use the weekly-report skill: what shipped? ", "the message after Tab");
+  await t.type("/");
+  await slashMarks(t, "meeting-notes");
+  await t.click('.slash-menu [data-skill="meeting-notes"]');
+  await t.gone(".slash-menu");
+  await writes(t);
+  equal(await composer(t), "Use the meeting-notes skill: what shipped? ", "the message after a click");
+  await retypeWithSlash(t, "/wekly");
+  for (let i = 0; i < 3; i++) await t.key("ArrowLeft");
+  await t.type("e");
+  await slashMarks(t, "weekly-report");
+  await t.key("Enter");
+  await writes(t);
+  equal(await composer(t), "Use the weekly-report skill: ", "the message after a pick inside the command");
+});
+
+check("the skills after a slash close when another Bot opens, and stay closed on the way back", async (t) => {
+  await retypeWithSlash(t, "/me");
+  await t.key("ArrowDown", { alt: true });
+  await t.gone(".slash-menu");
+  await t.key("ArrowUp", { alt: true });
+  await t.until(`document.getElementById("composer-input").value === "/me"`);
+  equal(await has(t, ".slash-menu"), false, "the list on the way back");
+  await t.key("ArrowDown", { alt: true });
+  await t.until(`document.getElementById("composer-input").value !== "/me"`);
+  await retypeWithSlash(t, "/me");
+  await t.key("ArrowUp", { alt: true });
+  await t.gone(".slash-menu");
+  equal(await composer(t), "/me", "the same message for the other Bot");
+});
+
+check("Escape closes the skills after a slash and keeps the text, and a path does not open them", async (t) => {
+  const before = await sentTexts(t);
+  await retypeWithSlash(t, "/me");
+  await t.key("Escape");
+  await t.gone(".slash-menu");
+  await writes(t);
+  equal(await composer(t), "/me", "the message after Escape");
+  await t.type("et");
+  equal([await composer(t), await has(t, ".slash-menu")], ["/meet", false], "the message and the list after more letters");
+  await t.key("Enter");
+  await t.until(`document.getElementById("composer-input").value === ""`);
+  equal((await sentTexts(t)).length, before.length + 1, "the messages after Enter");
+  await retypeWithSlash(t, "/etc");
+  await t.type("/hosts and/or");
+  await t.gone(".slash-menu");
+  await retypeWithSlash(t, "/");
+  await t.click(".chat-head .identity");
+  await t.gone(".slash-menu");
+});
+
+check("the skills after a slash say when they load, cannot be read or are missing", async (t) => {
+  await openUsedDesktop(t, heldSkills);
+  await retypeWithSlash(t, "/");
+  await t.see('.slash-menu [role="status"]', "Loading skills");
+  await t.key("Enter");
+  equal([await composer(t), await t.evaluate("sent.length")], ["/", 0], "the message while skills load");
+  await answerSkills(t, "reject", NO_ANSWER);
+  await t.see('.slash-menu [role="alert"]', "agentd did not answer");
+  await t.key("Tab");
+  await t.until(`document.activeElement.matches('.slash-menu [data-action="retry-skills"]')`);
+  await t.key("Enter");
+  await t.until(`document.activeElement.id === "composer-input"`);
+  await t.see('.slash-menu [role="status"]', "Loading skills");
+  equal(await has(t, '.slash-menu [role="alert"]'), false, "the old error while skills load again");
+  await answerSkills(t, "resolve", { skills: [], broken: [] });
+  await t.see('.slash-menu [role="status"]', "There are no skills yet.");
+  await t.key("Escape");
+  await retypeWithSlash(t, "/");
+  await answerSkills(t, "resolve", { skills: [], broken: [BROKEN] });
+  await t.see('.slash-menu [role="status"]', "None of your skills can be used.");
+  await t.key("Escape");
+  await retypeWithSlash(t, "/invoices");
+  await answerSkills(t, "resolve", { skills: [{ slug: "trip", name: "Trip", description: "Use for travel." }], broken: [] });
+  await t.see('.slash-menu [role="status"]', "No skills match \u201cinvoices\u201d.");
+  equal(await t.evaluate(`document.getElementById("composer-input").hasAttribute("aria-controls")`), false, "a list to control");
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("sent[0].text"), "/invoices", "the message sent when nothing matches");
+  await retypeWithSlash(t, "/trip");
+  await answerSkills(t, "reject", NO_ANSWER);
+  await t.see('.slash-menu [role="alert"]', "agentd did not answer");
+  await slashMarks(t, "trip");
+  equal(await has(t, '[data-action="retry-skills"]'), false, "a button that Tab cannot reach");
+});
+
+const LONG_SKILLS = Array.from({ length: 40 }, (_, i) => ({ slug: `skill-${i}`, name: `Skill ${i}`, description: "Use it often. ".repeat(40) }));
+
+check("the skills after a slash fit a narrow window", async (t) => {
+  await openHeldSkills(t);
+  await retypeWithSlash(t, "/");
+  await answerSkills(t, "resolve", { skills: LONG_SKILLS, broken: [] });
+  await slashMarks(t, "skill-0");
+  equal(await skillPickerFits(t, ".slash-menu"), true, "the list above the composer");
+  await t.key("ArrowUp");
+  await slashMarks(t, "skill-39");
+  await slashShows(t, "skill-39");
+}, { width: 380, height: 420 });
+
+check("the skills after a slash fit the Quick Chat windows with a message box, also with a long message", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${heldSkills})();`);
+  for (const [layout, width, height] of [["panel", 400, 680], ["card", 380, 460], ["strip", 920, 220]]) {
+    await t.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await t.open(`${page}?theme=dark&quick=${layout}`);
+    await t.until(`document.querySelector(".quick.is-${layout}")`);
+    await retypeWithSlash(t, "/");
+    await answerSkills(t, "resolve", { skills: LONG_SKILLS, broken: [] });
+    await slashMarks(t, "skill-0");
+    equal(await skillPickerFits(t, ".slash-menu"), true, `the list above the composer in ${layout}`);
+    await retypeWithSlash(t, "a line\n".repeat(9) + "/");
+    await slashShows(t, "skill-0");
+    await t.key("ArrowUp");
+    await slashMarks(t, "skill-39");
+    await slashShows(t, "skill-39");
+    await retypeWithSlash(t, "/39");
+    await t.key("Enter");
+    await t.gone(".slash-menu");
+    await t.type("go");
+    await t.key("Enter");
+    await t.until("sent.length === 1");
+    equal(await t.evaluate("sent[0].text"), "Use the skill-39 skill: go", `the message sent from ${layout}`);
+  }
 });
 
 function agentdSwitch() {
@@ -1816,7 +2285,7 @@ function longHistory() {
 }
 
 check("a filter on the desktop reads older runs before it says that nothing matches", async (t) => {
-  await openDesktop(t, longHistory);
+  await openUsedDesktop(t, longHistory);
   await t.click('#sidebar [data-bot="pip"]');
   await t.until(`document.querySelectorAll(".log-entry").length === 6`);
   await t.until("runReads.length === 6");
@@ -1845,9 +2314,106 @@ check("a filter on the desktop reads older runs before it says that nothing matc
   await t.see('.log-summary [role="status"]', "Nothing matches these filters");
 });
 
+/** Two routines from agentd: one with a run that waits and twelve older runs, and a paused one whose next run agentd refuses once. */
+function routineTimeline() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const run = (n, routineId, change) => ({ id: `turn-${n}`, routineId, sessionId: `run-${n}`, startedAt: ago(n * 20), outcome: "completed", trigger: "schedule", reason: "", reply: `Brief number ${n}`, ...change });
+  const brief = [
+    run(0, "brief", { startedAt: ago(0.2), outcome: "waiting_approval", trigger: "manual", reply: "" }),
+    run(1, "brief", { outcome: "failed", reason: "model call failed: the model is away", reply: "" }),
+    run(2, "brief", { outcome: "stopped", trigger: "manual", reason: "stopped by the user" }),
+    run(3, "brief", { reply: "## Tide is high at 9:40 and the ferry runs on time." }),
+    ...Array.from({ length: 9 }, (_, i) => run(i + 4, "brief")),
+  ];
+  globalThis.runAsked = [];
+  const answers = {
+    follow_routines: ({ updates }) => shellCallbacks.get(updates.id)({ index: 0, message: {
+      routines: [
+        { id: "brief", botId: "pip", title: "Morning brief", prompt: "Morning brief", schedule: { kind: "cron", expression: "0 9 * * 1-5", timezone: "UTC" }, paused: false },
+        { id: "weekly", botId: "pip", title: "Weekly report", prompt: "Weekly report", schedule: { kind: "interval", everySeconds: 604800 }, paused: true },
+      ],
+      runs: [...brief, run(20, "weekly", { reply: "Sent the report to the team." })],
+    } }),
+    follow_run: ({ sessionId, updates }) => {
+      const send = shellCallbacks.get(updates.id);
+      const events = sessionId !== "run-0" ? [] : [
+        { seq: 1, at: ago(0.2), kind: "turn_started", turnId: "turn-0", text: "Morning brief" },
+        { seq: 2, at: ago(0.2), kind: "tool_call", callId: "call-1", tool: "write_file", input: { path: "brief.md" }, access: "needs_approval" },
+        { seq: 3, at: ago(0.2), kind: "waiting_approval", callId: "call-1", reason: "Changes a file" },
+      ];
+      send({ index: 0, message: { kind: "opening", lastSeq: events.length } });
+      if (events.length) send({ index: 1, message: { kind: "events", events } });
+    },
+    run_routine: ({ routineId }) => {
+      runAsked.push(routineId);
+      if (runAsked.length === 1) throw { kind: "busy", message: "the last run of this routine is still active" };
+      return run(21, routineId, { outcome: "running", trigger: "manual", reply: "" });
+    },
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) : invoke(command, args));
+}
+const shoot = async (t, name) => {
+  if (process.env.ORBIT_SHOTS) await writeFile(join(process.env.ORBIT_SHOTS, `${name}.png`), await t.screenshot());
+};
+const runRows = (t) => t.evaluate(`[...document.querySelectorAll(".run")].map((el) =>
+  [el.dataset.outcome, el.querySelector(".run-trigger").innerText, el.querySelector(".run-outcome").innerText, el.querySelector(".run-summary").innerText])`);
+async function openTimeline(t) {
+  await openUsedDesktop(t, routineTimeline);
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.act("open-routines");
+  await t.until(`document.querySelectorAll(".run").length > 0`);
+}
+
+check("the run history shows when and how each run started, how it ended and what it said, newest first", async (t) => {
+  await openTimeline(t);
+  equal((await runRows(t)).slice(0, 5), [
+    ["waiting_approval", "Started by hand", "Waiting for your approval", "Open it to allow or deny the step it asks about"],
+    ["failed", "Scheduled", "Failed", "Model call failed: the model is away"],
+    ["stopped", "Started by hand", "Stopped", "Stopped by the user"],
+    ["completed", "Scheduled", "Completed", "Tide is high at 9:40 and the ferry runs on time."],
+    ["completed", "Scheduled", "Completed", "Brief number 4"],
+  ], "the newest runs");
+  const started = `[...document.querySelectorAll(".run time")].map((el) => Date.parse(el.dateTime))`;
+  const times = await t.evaluate(started);
+  equal(times.toSorted((a, b) => b - a), times, "the order of the start times");
+  equal(await t.evaluate(`document.querySelector(".run time").innerText`), await t.evaluate(`"Today " + new Date(${times[0]}).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })`), "the start of the newest run");
+  equal(await t.evaluate(`[...document.querySelectorAll(".dialog-routines [data-page] small")].map((el) => el.innerText)`), ["Waiting for your approval", "Paused"], "the state of each routine");
+  await t.until(`document.querySelector('.run[data-outcome="waiting_approval"] [data-action="approval-allow"]')`);
+  equal(await t.evaluate(`[...document.querySelectorAll('[data-action="toggle-run"]')].map((el) => el.ariaExpanded).indexOf("true")`), 0, "the run that is open");
+  await shoot(t, "2-expanded-run");
+  await t.click('[data-action="toggle-run"]');
+  await t.gone(".run-items");
+  await shoot(t, "1-timeline");
+  equal((await runRows(t)).length, 10, "runs shown at first");
+  await t.see('[data-action="older-runs"]', "Show 3 older runs");
+  await t.act("older-runs");
+  equal((await runRows(t)).at(-1)[3], "Brief number 12", "the oldest run");
+  equal(await has(t, '[data-action="older-runs"]'), false, "Show older after the last run");
+});
+
+check("Run now says so when a run is still going, and a paused routine says it waits", async (t) => {
+  await openTimeline(t);
+  await t.act("run-routine");
+  await t.see('.routine-notice[data-notice="busy"]', "The last run is still going");
+  equal(await t.evaluate("runAsked"), [], "runs asked of agentd while Orbit knows one is active");
+  await t.click('.dialog-routines [data-page="weekly"]');
+  await t.see(".routine-when", "Paused · Every 7 days");
+  await t.see(".routine-paused", "It does not run on its schedule until you resume it");
+  equal(await has(t, ".routine-notice:not(:empty)"), false, "a notice from the other routine");
+  await shoot(t, "3-paused-routine");
+  await t.act("run-routine");
+  await t.see('.routine-notice[data-notice="busy"]', "so Orbit did not start another");
+  equal(await has(t, ".toast"), false, "a toast for the refused run");
+  await shoot(t, "4-run-now-refused");
+  await t.act("run-routine");
+  await t.see('.routine-notice[data-notice="started"]', "Run started");
+  equal(await t.evaluate("runAsked"), ["weekly", "weekly"], "runs asked of agentd");
+});
+
 check("the Activity log says when it cannot read activity", async (t) => {
   const away = { state: "unavailable", reason: "agentd stopped." };
-  await openDesktop(t, agentdSwitch, longHistory, pipChat);
+  await openUsedDesktop(t, agentdSwitch, longHistory, pipChat);
   await t.see(".log-none", "No activity yet");
   await t.evaluate(`setAgentd(${js(away)})`);
   await t.see(".log-none", "Orbit is not connected");
@@ -1873,7 +2439,7 @@ check("the picker fits every Quick Chat window and its choice goes with the mess
     await press(t, '[data-shelf="anthropic"]');
     await press(t, model("claude-cli:opus"));
     await press(t, effort("high"));
-    await t.see(".picker-trigger", "Opus · High");
+    await seesChoice(t, "Opus, High reasoning");
     equal(await t.evaluate(OUTSIDE), 0, `parts outside ${layout}`);
     await t.key("Escape");
     await t.gone(".picker");
@@ -1887,77 +2453,103 @@ check("the picker fits every Quick Chat window and its choice goes with the mess
 
 check("the Providers page shows each state of a CLI", async (t) => {
   await openProviders(t);
-  await t.see(cli("claude-cli"), "Signed in");
-  await t.see(cli("claude-cli"), "/home/sample/.local/bin/claude");
-  await t.see(cli("claude-cli"), "Fable · Opus · Sonnet · Haiku");
-  await t.see(cli("claude-cli", " .pill"), "Reconnect");
-  await t.see(cli("codex-cli"), "Signed out");
-  await t.see(cli("codex-cli", " .pill"), "Sign in");
-  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, cli: Orbit.providers.overview.cli.map((each) => each.provider === "claude-cli" ? { ...each, signedIn: null } : { ...each, path: null, version: null, signedIn: null, models: [] }) })`);
-  await t.see(cli("claude-cli", " .provider-chip"), "Unknown");
-  await t.see(cli("claude-cli", " .pill"), "Sign in");
-  await t.see(cli("codex-cli", " .provider-chip"), "Not installed");
-  equal(await t.evaluate(`document.querySelectorAll(${js(cli("codex-cli", " button"))}).length`), 0, "buttons of a missing CLI");
+  await t.see(row("claude-cli"), "Signed in");
+  await t.see(row("claude-cli"), "/home/sample/.local/bin/claude");
+  await t.see(row("claude-cli"), "4 models");
+  await t.see(row("claude-cli", " .pill"), "Reconnect");
+  await t.see(row("codex-cli"), "Signed out");
+  await t.see(row("codex-cli", " .pill"), "Sign in");
+  await t.see(row("grok-cli", " .provider-chip"), "Not installed");
+  await t.see(row("grok-cli"), "Install runs");
+  await t.see(row("grok-cli", " .pill"), "Install");
+  await t.see(row("opencode-cli"), "opencode auth login");
+  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, cli: Orbit.providers.overview.cli.map((each) => each.provider === "claude-cli" ? { ...each, signedIn: null } : { ...each, path: "/bin/old", problem: "This version is too old.", signedIn: null, models: [] }) })`);
+  await t.see(row("claude-cli", " .provider-chip"), "Unknown");
+  await t.see(row("claude-cli", " .pill"), "Sign in");
+  await t.see(row("codex-cli", " .provider-chip"), "Not usable");
+  await t.see(row("codex-cli"), "This version is too old.");
+  await t.see(row("codex-cli", " .pill"), "Install");
+});
+
+check("a failed install shows its output and can be tried again, and a finished one starts the sign-in", async (t) => {
+  await openProviders(t);
+  await press(t, row("opencode-cli", " .pill"));
+  await t.see(row("opencode-cli", " .provider-chip"), "Installing");
+  await t.until(`document.querySelector(${js(row("opencode-cli", " .provider-chip"))}).innerText === "Install failed"`, 9000);
+  await t.see(row("opencode-cli", " .install-output"), "EACCES");
+  await t.see(row("opencode-cli", " .pill"), "Try again");
+  await press(t, row("opencode-cli", " .pill"));
+  await t.see(row("opencode-cli", " .provider-chip"), "Installing");
+  await t.see(row("opencode-cli", " .pill"), "Cancel");
+  await press(t, row("opencode-cli", " .pill"));
+  await t.see(row("opencode-cli", " .login-panel"), "cancelled");
+  await press(t, row("grok-cli", " .pill"));
+  await t.until(`document.querySelector(${js(row("grok-cli", " .provider-chip"))}).innerText === "Signing in"`, 12000);
+  await t.until(`document.querySelector(${js(row("grok-cli", " .login-device"))})`, 9000);
 });
 
 check("signing in to Claude Code takes the pasted code and never keeps it", async (t) => {
   await openProviders(t);
-  await press(t, cli("claude-cli", " .pill"));
-  await t.see(cli("claude-cli", " .provider-chip"), "Signing in");
-  await t.until(`document.querySelector(${js(cli("claude-cli", " a"))})?.href === ${js(LOGIN_PAGE)}`);
-  await press(t, cli("claude-cli", " .login-code input"));
+  await press(t, row("claude-cli", " .pill"));
+  await t.see(row("claude-cli", " .provider-chip"), "Signing in");
+  await t.until(`document.querySelector(${js(row("claude-cli", " a"))})?.href === ${js(LOGIN_PAGE)}`);
+  await press(t, row("claude-cli", " .login-code input"));
   await t.type("expired");
   await t.key("Enter");
-  await t.see(cli("claude-cli", " .login-panel"), "The sign-in code has expired. Start again.");
-  await press(t, cli("claude-cli", " .pill"));
-  await press(t, cli("claude-cli", " .login-code input"));
+  await t.see(row("claude-cli", " .login-panel"), "The sign-in code has expired. Start again.");
+  await press(t, row("claude-cli", " .pill"));
+  await press(t, row("claude-cli", " .login-code input"));
   await t.type("secret-code-123");
-  await t.click(cli("claude-cli", " .login-code button"));
-  await t.see(cli("claude-cli", " .provider-chip"), "Signed in");
-  await t.gone(cli("claude-cli", " .login-panel"));
+  await t.click(row("claude-cli", " .login-code button"));
+  await t.see(row("claude-cli", " .provider-chip"), "Signed in");
+  await t.gone(row("claude-cli", " .login-panel"));
   equal(await t.evaluate(`JSON.stringify({ ...localStorage }).includes("secret-code-123") || document.documentElement.innerHTML.includes("secret-code-123")`), false, "the code is still here");
 }, SAVED_THEME);
 
 check("signing in to Codex shows a device code and ends by itself", async (t) => {
   await openProviders(t);
-  await press(t, cli("codex-cli", " .cli-device"));
-  await t.see(cli("codex-cli", " .login-device"), "SAMP-LE12");
-  equal(await has(t, cli("codex-cli", " .login-code")), false, "a field for a code");
-  await t.until(`document.querySelector(${js(cli("codex-cli", " .provider-chip"))}).innerText === "Signed in"`, 9000);
-  await t.gone(cli("codex-cli", " .login-panel"));
+  await press(t, row("codex-cli", " .cli-device"));
+  await t.see(row("codex-cli", " .login-device"), "SAMP-LE12");
+  equal(await has(t, row("codex-cli", " .login-code")), false, "a field for a code");
+  await t.until(`document.querySelector(${js(row("codex-cli", " .provider-chip"))}).innerText === "Signed in"`, 9000);
+  await t.gone(row("codex-cli", " .login-panel"));
 });
 
 check("a sign-in can be cancelled, and is only polled while the page is open", async (t) => {
   await openProviders(t);
-  await press(t, cli("codex-cli", " .pill"));
-  await t.see(cli("codex-cli", " .login-panel"), "Open the sign-in page");
+  await press(t, row("codex-cli", " .pill"));
+  await t.see(row("codex-cli", " .login-panel"), "Open the sign-in page");
   await press(t, `${OPEN_DIALOG} [data-action="close-dialog"]`);
   await t.gone("dialog[open]");
   await t.wait(5000);
   await openProviders(t);
-  await t.see(cli("codex-cli", " .provider-chip"), "Signing in");
-  await press(t, cli("codex-cli", " .pill"));
-  await t.see(cli("codex-cli", " .login-panel"), "Sign-in cancelled.");
-  await t.see(cli("codex-cli", " .provider-chip"), "Signed out");
+  await t.see(row("codex-cli", " .provider-chip"), "Signing in");
+  await press(t, row("codex-cli", " .pill"));
+  await t.see(row("codex-cli", " .login-panel"), "Sign-in cancelled.");
+  await t.see(row("codex-cli", " .provider-chip"), "Signed out");
 });
 
-check("the API key grid shows what agentd uses and how to set up a key", async (t) => {
+check("the API key rows show what agentd uses and how to set up a key", async (t) => {
   await openProviders(t);
-  const chips = await t.evaluate(`[...document.querySelectorAll(".key-card")].map((el) => [el.dataset.provider, el.querySelector(".provider-chip").innerText])`);
-  equal(chips, [["openai", "Not in use"], ["anthropic", "In use"], ["ollama", "Not in use"], ["gemini", "Not in use"], ["openrouter", "Not in use"], ["xai", "Not in use"]], "the grid");
-  await t.see('[data-provider="anthropic"]', "claude-opus-5-6 · Medium");
-  await press(t, '[aria-label="Set up OpenRouter"]');
-  await t.see(".key-steps", "OPENROUTER_API_KEY");
-  await t.see(".key-steps", "secrets.json");
+  const chips = await t.evaluate(`[...document.querySelectorAll(".providers > section:last-of-type .provider")].map((el) => [el.dataset.provider, el.querySelector(".provider-chip").innerText])`);
+  equal(chips, [["openai", "No key"], ["anthropic", "Default"], ["ollama", "Running"], ["gemini", "Key set"], ["openrouter", "Key set"], ["xai", "No key"]], "the rows");
+  await t.see(row("anthropic"), "Claude Opus 5.6 · Medium");
+  await t.see(row("gemini"), "Gemini did not accept the API key.");
+  await press(t, '[aria-label="Set up xAI"]');
+  await t.see("#setup-xai", "No key is set.");
+  await t.see("#setup-xai", "Save key");
+  await t.evaluate(`Orbit.replaceProviders({ ...Orbit.providers.overview, api: undefined })`);
+  await t.see("#setup-xai", "XAI_API_KEY");
+  await t.see("#setup-xai", "secrets.json");
   await press(t, '[aria-label="Set up Anthropic"]');
   equal(await t.evaluate(`document.getElementById("setup-anthropic").innerText.includes("secrets.json")`), false, "a file agentd does not read for Anthropic");
-  equal(await has(t, ".key-grid input"), false, "a field that cannot save");
+  equal(await has(t, ".key-steps input"), false, "a field that cannot save");
 });
 
-async function openMemory(t) {
+async function openMemory(t, fact = "Prefers short answers") {
   await t.key(",", { ctrl: true });
   await t.click('.settings-nav [data-page="memory"]');
-  await t.see(OPEN_DIALOG, "Prefers short answers");
+  await t.see(OPEN_DIALOG, fact);
 }
 const savedFacts = (t) => t.evaluate(`[...document.querySelectorAll("[data-memory] b")].map((el) => el.innerText)`);
 const factsBecome = (t, wanted) => t.until(`JSON.stringify([...document.querySelectorAll("[data-memory] b")].map((el) => el.innerText)) === ${js(JSON.stringify(wanted))}`);
@@ -1992,6 +2584,89 @@ check("the Memory page shows one category at a time", async (t) => {
   await press(t, '[data-pick="memory-filter"]');
   await t.evaluate(`[...document.querySelectorAll('[role^="menuitem"]')].find((el) => el.innerText.includes("Ongoing work")).click()`);
   await factsBecome(t, ["The beta opens in September"]);
+});
+
+const memoryTool = (t, name) => press(t, `[data-memory-tool="${name}"]:not(:disabled)`);
+async function shootMemory(t, name, selector) {
+  if (!process.env.ORBIT_SHOTS) return;
+  await t.evaluate(`document.querySelector(${js(selector)}).scrollIntoView({ block: "start" })`);
+  await t.until(`!document.querySelector(".toast:not(.is-closing)")?.checkVisibility()`, 8000);
+  await shoot(t, name);
+}
+const confirmDialog = (t) => press(t, `${OPEN_DIALOG} [type="submit"]`);
+async function chooseMemoryFile(t, name, content) {
+  await t.evaluate(`{
+    const files = new DataTransfer();
+    files.items.add(new File([${js(content)}], ${js(name)}));
+    const input = document.querySelector("[data-memory-file]");
+    input.files = files.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }`);
+}
+
+check("Select mode deletes the chosen facts after one confirmation that counts them", async (t) => {
+  await openMemory(t);
+  const [first, second, third] = await savedFacts(t);
+  await memoryTool(t, "select");
+  await t.click('label[data-memory="1"]');
+  await t.click('label[data-memory="2"]');
+  await t.see(".memory-tools", "2 selected");
+  await shootMemory(t, "memory-select", ".memory-search");
+  await memoryTool(t, "delete-selected");
+  await t.see(OPEN_DIALOG, "Delete 2 facts?");
+  await confirmDialog(t);
+  await seesToast(t, "Deleted 2 facts");
+  await t.see(".memory-tools", "0 selected");
+  equal(await savedFacts(t), [third], `the facts left after deleting ${first} and ${second}`);
+  await t.click("[data-select-all]");
+  await t.see(".memory-tools", "1 selected");
+  await memoryTool(t, "done");
+  await t.until(`document.querySelector("[data-memory] .round")`);
+});
+
+check("the duplicate finder keeps the chosen fact of a group and deletes the rest", async (t) => {
+  await openMemory(t);
+  const before = await savedFacts(t);
+  await press(t, '.memory-add [name="fact"]');
+  await t.type("prefers short answers, result first!");
+  await t.key("Enter");
+  await seesToast(t, "Saved to memory");
+  await memoryTool(t, "duplicates");
+  await t.see(".memory-tools", "1 group of near-duplicates.");
+  equal(await t.evaluate(`[...document.querySelectorAll("[data-duplicate] b")].map((el) => el.innerText)`), ["prefers short answers, result first!", before[0]], "the group");
+  await t.click('[data-duplicate="1"]');
+  await shootMemory(t, "memory-duplicates", ".memory-tools");
+  await memoryTool(t, "keep-one");
+  await t.see(OPEN_DIALOG, `Keeps "${before[0]}".`);
+  await confirmDialog(t);
+  await seesToast(t, "Deleted 1 fact");
+  await t.see(".memory-tools", "No near-duplicates.");
+  await memoryTool(t, "done");
+  await factsBecome(t, before);
+});
+
+check("memory exports as JSON and imports only the new facts of a file", async (t) => {
+  await keepLastFile(t);
+  await openMemory(t);
+  const before = await savedFacts(t);
+  await t.see('[data-memory-tool="export"]', "Export all");
+  await shootMemory(t, "memory-export", ".memory-search");
+  await memoryTool(t, "export");
+  await seesToast(t, "Downloading orbit-memories-");
+  const file = JSON.parse(await savedFile(t));
+  equal([file.format, file.memories.map(({ text }) => text), Object.keys(file.memories[0])], ["orbit-memories", before, ["text", "category", "subject", "createdAt", "updatedAt"]], "the export");
+
+  await chooseMemoryFile(t, "broken.json", "{");
+  await t.see(".memory-trouble", "This file is not complete JSON.");
+  equal(await savedFacts(t), before, "the facts after a broken file");
+
+  file.memories.push({ text: "Standup is at ten", category: "workstream", subject: "Sample team" }, { text: "", category: "world" });
+  await chooseMemoryFile(t, "memories.json", js(file));
+  await t.see("[data-import-preview]", "memories.json: 1 new, 3 already saved, 1 invalid.");
+  await shootMemory(t, "memory-import-preview", "[data-import-preview]");
+  await memoryTool(t, "import-new");
+  await seesToast(t, "Imported 1 fact");
+  await factsBecome(t, ["Standup is at ten", ...before]);
 });
 
 /** Runs after standInShell. agentd starts out missing, and `workspace.files` is what it lists later. */
@@ -2039,7 +2714,7 @@ function standInWorkspace() {
 }
 async function openWorkspaceLibrary(t) {
   await beforeLoad(t, `(${standInShell})(); (${standInWorkspace})();`);
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(".dialog-onboarding[open]", "Welcome to Orbit");
   await t.key("Escape");
   await t.gone("dialog[open]");
@@ -2104,19 +2779,68 @@ check("the desktop Library shows the files that a turn left behind", async (t) =
   await t.until(`${libraryRows} === "notes/plan.md"`);
 });
 
-/** Runs after standInShell. It keeps the documents over a reload, and agentd uses OpenAI without a key. */
 function freshInstall() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   const openai = (configured) => ({
     provider: "openai", problem: configured ? null : "openai has no API key",
     key: { name: "OPENAI_API_KEY", configured, source: configured ? "secrets.json" : null, shadowedBy: null },
+    models: [], modelsProblem: null,
   });
-  let hasKey = false;
+  let hasKey = localStorage.getItem("test:key") !== null;
+  const signedOut = (cli) => ({
+    ...cli,
+    ...(localStorage.getItem("test:signed-out") && { signedIn: false }),
+    ...(localStorage.getItem("test:no-models") && { models: [] }),
+  });
+  const memories = () => JSON.parse(localStorage.getItem("test:memories") ?? "[]");
+  let followed;
   globalThis.savedKeys = [];
+  globalThis.failsOverview = localStorage.getItem("test:fails-overview") !== null;
+  globalThis.overviewGate = Promise.resolve();
+  globalThis.holdOverview = () => {
+    globalThis.overviewGate = new Promise((resolve) => {
+      globalThis.releaseOverview = resolve;
+    });
+  };
   const answers = {
     load_documents: () => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("shell:")).map(([key, text]) => [key.slice(6), text])),
-    save_document: ({ key, text }) => localStorage.setItem(`shell:${key}`, text),
-    provider_overview: async () => ({ ...(await invoke("provider_overview")), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey)] }),
+    save_document: ({ key, text }) => {
+      if (globalThis.refusesDocuments || globalThis.refusesDocument === key) throw { kind: "refused", message: "The disk is full" };
+      if (globalThis.holdsText && text.includes(globalThis.holdsText)) {
+        return new Promise((_, refuse) => {
+          globalThis.refuseHeld = () => refuse({ kind: "refused", message: "The disk is full" });
+        });
+      }
+      localStorage.setItem(`shell:${key}`, text);
+    },
+    provider_overview: async () => {
+      if (globalThis.failsOverview) throw { kind: "refused", message: "agentd did not answer" };
+      await globalThis.overviewGate;
+      const overview = await invoke("provider_overview");
+      return { ...overview, cli: overview.cli.map(signedOut), configured: { provider: "openai", model: "gpt-sample", effort: null }, api: [openai(hasKey), { provider: "ollama", key: null, problem: null, models: [], modelsProblem: null }] };
+    },
+    follow: (args) => {
+      if (args.botId === "chief-of-staff") followed = args.updates.id;
+      return invoke("follow", args);
+    },
+    open_session: ({ botId, botName }) => {
+      if (globalThis.refusesSessions) throw { kind: "refused", message: "agentd is not running" };
+      if (localStorage.getItem("test:session")) return;
+      localStorage.setItem("test:session", JSON.stringify([botId, botName]));
+      const event = { seq: 1, at: new Date().toISOString(), kind: "session_created", title: botName, origin: "api" };
+      [{ kind: "cleared" }, { kind: "opening", lastSeq: 1 }, { kind: "events", events: [event] }]
+        .forEach((message, index) => shellCallbacks.get(followed)({ index: index + 1, message }));
+    },
+    list_memories: memories,
+    add_memory: async ({ memory }) => {
+      if (globalThis.refusesMemories) throw { kind: "refused", message: "agentd is not running" };
+      const known = memories().find(({ subject, text }) => subject === memory.subject && text === memory.text);
+      const added = known ?? { ...memory, id: Math.max(0, ...memories().map(({ id }) => id)) + 1, createdAt: new Date().toISOString() };
+      if (!known) localStorage.setItem("test:memories", JSON.stringify([...memories(), added]));
+      if (globalThis.keepsQuiet) await new Promise(() => {});
+      return added;
+    },
+    delete_memory: ({ memoryId }) => localStorage.setItem("test:memories", JSON.stringify(memories().filter(({ id }) => id !== memoryId))),
     save_provider_key: (request) => {
       hasKey = true;
       globalThis.savedKeys.push(request);
@@ -2125,11 +2849,53 @@ function freshInstall() {
   };
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) : invoke(command, args));
 }
+/** Runs after standInShell. The conversation of the Chief of Staff gets a message that this window did not send. */
+function chiefChat() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "follow" && args.botId === "chief-of-staff") {
+      let index = 0;
+      const tell = (event) => {
+        index++;
+        shellCallbacks.get(args.updates.id)({
+          index, message: { kind: "events", events: [{ seq: index, at: new Date().toISOString(), turnId: "quick-1", ...event }] },
+        });
+      };
+      globalThis.chiefHears = (text) => tell({ kind: "turn_started", text });
+      globalThis.chiefIsDone = () => tell({ kind: "turn_ended", status: "completed", reason: "" });
+    }
+    return invoke(command, args);
+  };
+}
 const WIZARD = ".dialog-onboarding[open]";
 const FLAG = "shell:onboarding_completed";
 async function firstLaunch(t) {
   await beforeLoad(t, `(${standInShell})(); (${freshInstall})();`);
-  await t.open(t.url);
+  await t.open(installed);
+}
+async function withoutProvider(t) {
+  await beforeLoad(t, `localStorage.setItem("test:signed-out", "true")`);
+  await firstLaunch(t);
+}
+async function closeWizard(t) {
+  await t.see(WIZARD, "Welcome to Orbit");
+  await t.key("Escape");
+  await t.gone(WIZARD);
+}
+async function listedBots(t) {
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
+  return t.evaluate(`[...document.querySelectorAll("#sidebar [data-bot]")].map((el) => el.dataset.bot).sort()`);
+}
+const savedBots = async (t, key) => JSON.parse(await stored(t, key)).value.world.bots.map(({ id }) => id).sort();
+const remembered = async (t) => JSON.parse((await stored(t, "test:memories")) ?? "[]").map(({ subject, text }) => [subject, text]);
+const NOTICE = "#no-provider";
+const INTERVIEW = "#interview-bar";
+const chosenModel = (t) => t.evaluate(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.model ?? null`);
+async function sendsWith(t, text, provider) {
+  await t.evaluate("sent.length = 0");
+  await t.send(text);
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("sent[0].selection?.provider ?? null"), provider, `the provider that got ${text}`);
 }
 /** The page that is asked while it goes away cannot answer, so only the next one counts. */
 async function goes(t, action, selector) {
@@ -2150,12 +2916,12 @@ check("the desktop app opens the setup wizard until it is closed once", async (t
   await firstLaunch(t);
   await t.see(WIZARD, "Welcome to Orbit");
   equal(await t.evaluate(`document.activeElement.innerText`), "Welcome to Orbit", "focus");
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(WIZARD, "Welcome to Orbit");
   await t.key("Escape");
   await t.gone(WIZARD);
   await t.until(`JSON.parse(localStorage.getItem(${js(FLAG)}))?.value === true`);
-  await t.open(t.url);
+  await t.open(installed);
   await settledWithoutWizard(t, "wizard after it was closed");
 });
 check("the setup wizard stays away from an Orbit that was used before", async (t) => {
@@ -2165,9 +2931,520 @@ check("the setup wizard stays away from an Orbit that was used before", async (t
   await firstLaunch(t);
   await settledWithoutWizard(t, "wizard for a known user");
 });
+check("an Orbit from before the Chief of Staff keeps every Bot and is not interviewed", async (t) => {
+  await useOrbit(t);
+  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  const before = await savedBots(t, "orbit");
+  equal([before.length, before.includes("chief-of-staff")], [8, false], "the old Bots");
+  await firstLaunch(t);
+  await settledWithoutWizard(t, "wizard for a known user");
+  equal(await listedBots(t), before, "the Bots after the update");
+  equal(await has(t, INTERVIEW), false, "interview for a known user");
+  await botMenu(t, "tally", "Mark as unread");
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world.bots.find(({ id }) => id === "tally").unread`);
+  equal(await savedBots(t, "shell:orbit"), before, "the saved Bots");
+});
+check("a new Orbit has one Bot, which asks for the user's name and then for its own", async (t) => {
+  await withoutProvider(t);
+  equal(await listedBots(t), ["chief-of-staff"], "the Bots");
+  await t.see("#pinned", "Chief of Staff");
+  await shoot(t, "setup-1-welcome");
+  await closeWizard(t);
+  await t.see(".msg", "What's your name?");
+  await shoot(t, "setup-2-your-name");
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 2");
+  await t.open(installed);
+  await t.see(".msg", "What would you like to call me?");
+  await shoot(t, "setup-3-bot-name");
+  await t.send("Pip");
+  await t.gone(INTERVIEW);
+  await t.see("#pinned", "Pip");
+  await t.see(".msg", "What can I help you with?");
+  await shoot(t, "setup-4-named");
+  equal(JSON.parse(await stored(t, "test:session")), ["chief-of-staff", "Pip"], "the session in agentd");
+  equal(await remembered(t), [["Name", "Ada Example"]], "the memory");
+  equal(await t.evaluate("sent"), [], "messages that reached agentd");
+  await t.evaluate(SIGN_IN);
+  await t.send("Hello");
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("[sent[0].botName, sent[0].instructions]"), ["Pip", 'The user calls you "Pip".'], "the name that a message carries");
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after the interview");
+  equal([await has(t, INTERVIEW), await listedBots(t)], [false, ["chief-of-staff"]], "interview after a restart");
+  await t.see("#pinned", "Pip");
+  equal(await remembered(t), [["Name", "Ada Example"]], "the memory after a restart");
+});
+check("answers that agentd refuses go back to the composer, and the Bot keeps its name until agentd takes the new one", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.evaluate("refusesMemories = true");
+  await t.send("Ada Example");
+  await seesToast(t, "agentd is not running");
+  equal([await composer(t), await remembered(t)], ["Ada Example", []], "the composer and the memory");
+  await t.evaluate("refusesMemories = false");
+  await t.key("Enter");
+  await t.see(INTERVIEW, "Question 2 of 2");
+  await t.evaluate("refusesSessions = true");
+  await t.send("Pip");
+  await t.until(`document.querySelector("#composer-input").value === "Pip"`);
+  await t.see("#pinned", "Chief of Staff");
+  await t.evaluate("refusesSessions = false");
+  await t.key("Enter");
+  await t.see("#pinned", "Pip");
+  await t.gone(INTERVIEW);
+});
+check("a skipped interview gives the composer back and does not return", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.send("Hello");
+  await t.until("sent.length === 1");
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a skipped interview");
+  equal([await has(t, INTERVIEW), await remembered(t)], [false, []], "after a restart");
+});
+check("an answer that was on its way when Orbit closed is saved once and leaves the composer empty", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.evaluate("keepsQuiet = true");
+  await t.send("Ada Example");
+  await t.see(".msg", "Ada Example");
+  await t.until(`localStorage.getItem("test:memories")`);
+  equal([await composer(t), await has(t, INTERVIEW)], ["", true], "while the answer is on its way");
+  await t.open(installed);
+  await t.see(INTERVIEW, "Question 2 of 2");
+  equal([await composer(t), await remembered(t)], ["", [["Name", "Ada Example"]]], "after a restart");
+});
+check("skipping the interview works while an answer is still being saved", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.evaluate("keepsQuiet = true");
+  await t.send("Ada Example");
+  await t.until(`localStorage.getItem("test:memories")`);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a skipped interview");
+  equal([await has(t, INTERVIEW), await remembered(t)], [false, [["Name", "Ada Example"]]], "after a restart");
+});
+check("saved preferences without saved Bots do not bring the sample Bots back", async (t) => {
+  await useOrbit(t);
+  await t.evaluate(`{ const { value: { world: _world, ...value }, ...rest } = JSON.parse(localStorage.getItem("orbit")); localStorage.setItem("shell:orbit", JSON.stringify({ ...rest, value })); }`);
+  await firstLaunch(t);
+  await settledWithoutWizard(t, "wizard for a known user");
+  equal(await listedBots(t), ["chief-of-staff"], "the Bots");
+});
+check("a notice leads to Provider settings until a provider is set up", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.see(NOTICE, "No provider set up");
+  await t.until(`localStorage.getItem("shell:orbit")`);
+  equal(await chosenModel(t), null, "a model that nobody chose");
+  await t.act("open-providers");
+  await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+  await t.evaluate(`localStorage.removeItem("test:signed-out")`);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.evaluate(`window.dispatchEvent(new Event("focus"))`);
+  await t.gone(NOTICE);
+});
+check("the notice comes when the user returns to an Orbit whose CLI signed out", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.wait(300);
+  equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
+  await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); window.dispatchEvent(new Event("focus")); }`);
+  await t.see(NOTICE, "No provider set up");
+});
+check("an answer that the disk refuses goes back to the composer and not to the memory", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 2");
+  await t.evaluate("refusesDocuments = true");
+  await t.send("Ada Example");
+  await seesToast(t, "Orbit could not save your answer on this computer");
+  equal([await composer(t), await remembered(t)], ["Ada Example", []], "the composer and the memory");
+  await t.see(INTERVIEW, "Question 1 of 2");
+  await t.evaluate("refusesDocuments = false");
+  await t.key("Enter");
+  await t.see(INTERVIEW, "Question 2 of 2");
+  equal(await remembered(t), [["Name", "Ada Example"]], "the memory");
+});
+const askedForBotName = async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 2");
+};
+check("a name that the disk refuses goes back to the composer, and agentd gets only the name that is saved", async (t) => {
+  await askedForBotName(t);
+  await t.evaluate(`refusesDocument = "orbit"`);
+  await t.send("Pip");
+  await seesToast(t, "Orbit could not save the name on this computer");
+  equal([await composer(t), await stored(t, "test:session")], ["Pip", null], "the composer and the session in agentd");
+  await t.see(INTERVIEW, "Question 2 of 2");
+  await t.see("#pinned", "Chief of Staff");
+  await t.evaluate("refusesDocument = undefined");
+  await t.evaluate(`document.querySelector("#composer-input").select()`);
+  await t.type("Marlow");
+  await t.key("Enter");
+  await t.gone(INTERVIEW);
+  equal(JSON.parse(await stored(t, "test:session")), ["chief-of-staff", "Marlow"], "the session in agentd");
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after the interview");
+  await t.see("#pinned", "Marlow");
+});
+check("a message after a skip waits until the disk has answered about the name", async (t) => {
+  await askedForBotName(t);
+  await t.evaluate(`holdsText = '"name":"Pip"'`);
+  await t.send("Pip");
+  await t.until("globalThis.refuseHeld !== undefined");
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.send("Hello");
+  await t.wait(300);
+  equal([await composer(t), await t.evaluate("sent.length")], ["Hello", 0], "while the disk is busy");
+  await t.evaluate("{ holdsText = undefined; refuseHeld(); }");
+  await t.until(`document.querySelector("#composer-input").value === "Pip\\nHello"`);
+  await t.see("#pinned", "Chief of Staff");
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  equal(await t.evaluate("[sent[0].botName, sent[0].text]"), ["Chief of Staff", "Pip\nHello"], "the message");
+});
+check("a user who skips the name after agentd refused it keeps the Chief of Staff", async (t) => {
+  await askedForBotName(t);
+  await t.evaluate("refusesSessions = true");
+  await t.send("Pip");
+  await seesToast(t, "agentd is not running");
+  await t.see("#pinned", "Chief of Staff");
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after the interview");
+  await t.see("#pinned", "Chief of Staff");
+  equal(await stored(t, "test:session"), null, "the session in agentd");
+});
+check("a new Orbit in a browser keeps the interview's answers after a reload and shows the notice", async (t) => {
+  const plain = new URL("/", t.url).href;
+  await t.evaluate(`localStorage.clear()`);
+  await t.open(plain);
+  await t.see(NOTICE, "No provider set up");
+  await t.see(".msg", "What's your name?");
+  equal(await has(t, ".msg .msg-actions"), false, "controls on a line of the interview");
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 2");
+  await t.open(plain);
+  await t.see(".msg", "What would you like to call me?");
+  await openMemory(t, "Ada Example");
+  await factsBecome(t, ["Ada Example"]);
+});
+check("a signed-in CLI is used at once, without a notice", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.send("Hello");
+  await t.until("sent.length === 1");
+  equal((await t.evaluate("sent[0].selection")).provider, "claude-cli", "the provider");
+  equal(await has(t, NOTICE), false, "notice");
+});
+check("a signed-in CLI that lists no model leaves the notice", async (t) => {
+  await t.evaluate(`localStorage.setItem("test:no-models", "true")`);
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.see(NOTICE, "No provider set up");
+});
+check("a new Orbit follows the providers until the user picks a model", async (t) => {
+  await t.evaluate(`localStorage.setItem("test:key", "true"); localStorage.setItem("test:signed-out", "true")`);
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await sendsWith(t, "Hello", null);
+  await t.evaluate(`localStorage.removeItem("test:key"); localStorage.removeItem("test:signed-out")`);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a restart");
+  await sendsWith(t, "Hello again", "claude-cli");
+  equal(await chosenModel(t), null, "a model that nobody chose");
+  await openPicker(t);
+  await press(t, '[data-shelf="anthropic"]');
+  await press(t, model("claude-cli:sonnet"));
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.model?.model === "sonnet"`);
+  await t.evaluate(`localStorage.setItem("test:key", "true")`);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a choice");
+  await sendsWith(t, "And now", "claude-cli");
+});
+check("a Bot's own model comes before the one that a new Orbit picks, and after the one that the user picks", async (t) => {
+  await firstLaunch(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await sendsWith(t, "Hello", "claude-cli");
+  await t.evaluate(`{
+    const saved = JSON.parse(localStorage.getItem("shell:orbit"));
+    saved.value.world.bots[0].selection = { provider: "gemini", model: "gemini-sample" };
+    localStorage.setItem("shell:orbit", JSON.stringify(saved));
+  }`);
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a restart");
+  await sendsWith(t, "Hello again", "gemini");
+  await openPicker(t);
+  await press(t, '[data-shelf="anthropic"]');
+  await press(t, model("claude-cli:sonnet"));
+  await sendsWith(t, "And now", "claude-cli");
+});
+check("Start over in an Orbit from before the Chief of Staff lets the Chief use a signed-in CLI", async (t) => {
+  await useOrbit(t);
+  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  await firstLaunch(t);
+  await settledWithoutWizard(t, "wizard for a known user");
+  await sendsWith(t, "Hello", null);
+  await askForReset(t, "Start over", "Start over?");
+  await t.click('.dialog-small [type="submit"]');
+  await t.gone(".dialog-small");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  equal(await listedBots(t), ["chief-of-staff"], "the Bots");
+  await sendsWith(t, "Hello again", "claude-cli");
+});
+check("Quick Chat sends to a CLI that signed in after the notice showed", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await t.open(`${page}?theme=dark&quick=panel`);
+  await t.see(NOTICE, "No provider set up");
+  await t.evaluate(`localStorage.removeItem("test:signed-out")`);
+  await sendsWith(t, "Hello", "claude-cli");
+  await t.gone(NOTICE);
+});
+check("every Quick Chat window has room for the notice", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 2");
+  const windows = { palette: [680, 420], panel: [400, 680], card: [380, 460], strip: [920, 220] };
+  for (const [layout, [width, height]] of Object.entries(windows)) {
+    await t.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await t.open(`${page}?theme=dark&quick=${layout}`);
+    await t.see(`.quick.is-${layout} ${NOTICE}`, "Open Provider settings");
+    const hidden = `["#no-provider", "#composer-input"].filter((part) => { const box = document.querySelector(part).getBoundingClientRect(); return box.top < 0 || box.left < 0 || box.right > innerWidth || box.bottom > innerHeight; })`;
+    equal(await t.evaluate(hidden), [], `parts outside ${layout}`);
+  }
+});
+check("a message from another window ends the interview, and the next text goes to the Bot", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${chiefChat})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 2");
+  await t.evaluate(`chiefHears("Hello from Quick Chat")`);
+  await t.see(".msg", "Hello from Quick Chat");
+  await t.gone(INTERVIEW);
+  await t.send("What is on today?");
+  await t.until("sent.length === 1");
+  await t.open(installed);
+  await settledWithoutWizard(t, "wizard after a restart");
+  equal([await has(t, INTERVIEW), await remembered(t)], [false, []], "after a restart");
+});
+check("the interview goes on after Orbit lost and found its connection", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${agentdSwitch})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 2");
+  await t.evaluate(`setAgentd({ state: "unavailable", reason: "agentd stopped." })`);
+  await t.see("#chat", "Orbit is not connected");
+  await t.evaluate(`setAgentd({ state: "connected", url: "http://127.0.0.1" })`);
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 2");
+  equal(await remembered(t), [["Name", "Ada Example"]], "the memory");
+});
+const FIRST = ".msg:has([data-action=reply])";
+const SIGN_IN = `localStorage.removeItem("test:signed-out")`;
+const HELD = "Not sent. Set up a provider in Provider settings first.";
+/** A Chief of Staff who heard "First" and has no provider, so every message waits for a look at the providers. */
+async function waitsForProviders(t) {
+  await beforeLoad(t, `localStorage.setItem("test:signed-out", "true"); (${standInShell})(); (${freshInstall})(); (${chiefChat})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.see(NOTICE, "No provider set up");
+  await t.evaluate(`{ chiefHears("First"); chiefIsDone(); }`);
+  await t.see(".msg", "First");
+  await t.gone(INTERVIEW);
+  await t.evaluate("holdOverview()");
+}
+check("a message that waits for the providers never takes a reply that was chosen later", async (t) => {
+  await waitsForProviders(t);
+  await t.send("Hello");
+  await t.evaluate(`document.querySelector('${FIRST} [data-action="reply"]').click()`);
+  await t.until(`document.querySelector('[data-action="reply-cancel"]')`);
+  await t.evaluate("releaseOverview()");
+  await t.wait(300);
+  equal([await t.evaluate("sent.length"), await composer(t)], [0, "Hello"], "while the message changed");
+  await t.evaluate(SIGN_IN);
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+});
+check("Send again twice while Orbit looks at the providers sends once", async (t) => {
+  await waitsForProviders(t);
+  for (let times = 0; times < 2; times++) {
+    await t.click(FIRST, "right");
+    await t.pick("Send again");
+  }
+  await t.evaluate(SIGN_IN);
+  await t.evaluate("releaseOverview()");
+  await t.until("sent.length > 0");
+  await t.wait(300);
+  equal(await t.evaluate("sent.length"), 1, "messages that reached agentd");
+});
+check("a message that is sent at once replaces the one that waited for the providers", async (t) => {
+  await waitsForProviders(t);
+  await t.click(FIRST, "right");
+  await t.pick("Send again");
+  await t.act("model-picker");
+  await press(t, '[data-shelf="anthropic"]');
+  await press(t, model("claude-cli:sonnet"));
+  await t.click(FIRST, "right");
+  await t.pick("Send again");
+  await t.until("sent.length === 1");
+  await t.evaluate("releaseOverview()");
+  await t.wait(300);
+  equal(await t.evaluate("sent.length"), 1, "messages that reached agentd");
+});
+check("a message without a provider stays in the composer until a provider is set up", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.see(NOTICE, "No provider set up");
+  await t.send("Hello");
+  await seesToast(t, HELD);
+  equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], "messages that reached agentd, and the composer");
+  await t.evaluate(SIGN_IN);
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  equal([await t.evaluate("sent[0].selection.provider"), await composer(t)], ["claude-cli", ""], "the provider, and the composer");
+});
+check("Send again without a provider sends nothing", async (t) => {
+  await waitsForProviders(t);
+  await t.evaluate("releaseOverview()");
+  await t.click(FIRST, "right");
+  await t.pick("Send again");
+  await seesToast(t, HELD);
+  equal(await t.evaluate("sent"), [], "messages that reached agentd");
+});
+check("a message goes out when Orbit can no longer look at the providers", async (t) => {
+  await waitsForProviders(t);
+  await t.evaluate("releaseOverview()");
+  await t.evaluate("failsOverview = true");
+  await t.send("Hello");
+  await t.until("sent.length === 1");
+  equal(await composer(t), "", "the composer");
+});
+check("every Quick Chat window keeps a message that has no provider", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  for (const layout of ["palette", "panel", "card", "strip"]) {
+    await t.open(`${page}?theme=dark&quick=${layout}`);
+    await t.see(NOTICE, "No provider set up");
+    await t.send("Hello");
+    await seesToast(t, HELD);
+    equal([await t.evaluate("sent"), await composer(t)], [[], "Hello"], `messages that reached agentd, and the composer of ${layout}`);
+    await t.evaluate(`document.getElementById("composer-input").select()`);
+  }
+});
+check("a new Orbit in a browser gives no simulated reply without a provider", async (t) => {
+  await t.evaluate(`localStorage.clear()`);
+  await t.open(new URL("/", t.url).href);
+  await t.see(NOTICE, "No provider set up");
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await t.send("Hello");
+  await seesToast(t, HELD);
+  await t.wait(1500);
+  equal([await composer(t), await has(t, FIRST)], ["Hello", false], "the composer, and messages in the chat");
+});
+/** Runs after freshInstall. The captured screen is one pixel, and every question about it is recorded. */
+function capturedScreen() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  globalThis.asked = [];
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "captured_picture") return Uint8Array.from(atob(pixel), (byte) => byte.charCodeAt(0)).buffer;
+    if (command === "ask_about_screen") return void globalThis.asked.push(args.question);
+    return invoke(command, args);
+  };
+}
+check("Point & Chat asks nothing until a provider is set up", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.view.prefs.picksModel`);
+  await beforeLoad(t, `(${capturedScreen})();`);
+  await t.open(`${page}?theme=dark&point=screen`);
+  await t.see(".pac", "");
+  await t.type("Where do I export?");
+  await t.key("Enter");
+  await t.see(".pac-trouble", HELD);
+  equal(await t.evaluate("asked"), [], "questions that reached agentd");
+  await t.evaluate(SIGN_IN);
+  await t.click('[aria-label="Question about your screen"]');
+  await t.key("Enter");
+  await t.until("asked.length > 0");
+  equal(await t.evaluate("asked[0].selection.provider"), "claude-cli", "the provider");
+});
+check("coming back to Orbit looks at the providers again after the first look failed", async (t) => {
+  await t.evaluate(`localStorage.setItem("test:fails-overview", "true")`);
+  await withoutProvider(t);
+  await closeWizard(t);
+  equal(await has(t, NOTICE), false, "notice before anything is known");
+  await t.evaluate(`failsOverview = false; window.dispatchEvent(new Event("focus"))`);
+  await t.see(NOTICE, "No provider set up");
+});
+function quickSwitch() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    const tell = () => shellCallbacks.get(args.handler)({ event: args.event, id: 1, payload: null });
+    if (command === "plugin:event|listen" && args.event === "quick-chat-opened") globalThis.openQuickChat = tell;
+    if (command === "plugin:event|listen" && args.event === "provider-settings-opened") globalThis.openProviderSettings = tell;
+    if (command === "open_provider_settings") return void (globalThis.askedForSettings = true);
+    return invoke(command, args);
+  };
+}
+check("Quick Chat looks at the providers each time it opens", async (t) => {
+  await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${quickSwitch})();`);
+  await t.open(installed);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await t.open(`${page}?theme=dark&quick=panel`);
+  await t.until(`document.querySelector("#composer-input") && globalThis.openQuickChat`);
+  await t.wait(300);
+  equal(await has(t, NOTICE), false, "notice with a signed-in CLI");
+  await t.evaluate(`{ localStorage.setItem("test:signed-out", "true"); openQuickChat(); }`);
+  await t.see(NOTICE, "No provider set up");
+});
+check("the notice in Quick Chat leads to the Provider settings of the main window", async (t) => {
+  await withoutProvider(t);
+  await closeWizard(t);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit")).value.world`);
+  await beforeLoad(t, `(${quickSwitch})();`);
+  await t.open(`${page}?theme=dark&quick=panel`);
+  await t.act("open-providers");
+  await t.until("globalThis.askedForSettings");
+  await t.open(installed);
+  await t.see(NOTICE, "No provider set up");
+  await t.until("globalThis.openProviderSettings");
+  for (let times = 0; times < 2; times++) {
+    await t.evaluate("openProviderSettings()");
+    await t.see(`${OPEN_DIALOG} h2, ${OPEN_DIALOG} h3`, "API key providers");
+  }
+  equal(await t.evaluate(`document.querySelectorAll("dialog[open]").length`), 1, "open dialogs");
+});
 check("the setup wizard connects a signed-in CLI, and the next message uses it", async (t) => {
   await firstLaunch(t);
-  await press(t, `${WIZARD} [data-use="claude-cli"] .pill`);
+  await press(t, `${WIZARD} [data-use="claude-cli"]`);
   await t.see(`${WIZARD} [data-check="model"]`, "Opus");
   await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
   await t.see(`${WIZARD} [data-check="agentd"] .provider-chip`, "Connected");
@@ -2175,6 +3452,7 @@ check("the setup wizard connects a signed-in CLI, and the next message uses it",
   await t.act("onboarding-done");
   await t.gone(WIZARD);
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  await t.act("skip-interview");
   await t.type("Hello");
   await t.key("Enter");
   await t.until("sent.length === 1");
@@ -2186,14 +3464,14 @@ check("the setup wizard saves an API key, uses it and never keeps it", async (t)
   await press(t, `${WIZARD} input[name="key"]`);
   await t.type("fake-key-for-tests-only");
   await t.key("Enter");
-  await press(t, `${WIZARD} [data-use="openai"] .pill`);
+  await press(t, `${WIZARD} [data-use="openai"]`);
   await t.see(`${WIZARD} [data-check="model"]`, "gpt-sample");
   await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Ready");
   equal(await t.evaluate("savedKeys"), [{ provider: "openai", value: "fake-key-for-tests-only" }], "the saved key");
   equal(await t.evaluate(`JSON.stringify({ ...localStorage }).includes("fake-key") || document.documentElement.innerHTML.includes("fake-key-for-tests-only")`), false, "the key is still here");
 });
 check("the setup wizard says so when no model is ready", async (t) => {
-  await firstLaunch(t);
+  await withoutProvider(t);
   await t.see(WIZARD, "Use an API key instead");
   await t.act("onboarding-next");
   await t.see(`${WIZARD} [data-check="model"] .provider-chip`, "Not ready");
@@ -2214,11 +3492,17 @@ check("one click opens the offline demo, which answers without agentd and leads 
   equal(await has(t, ".demo-bar"), false, "demo after leaving it");
   equal(JSON.parse(await stored(t, FLAG)).value, true, "completed");
 });
-/** Runs after freshInstall. It answers with a report or a failure, and records the clipboard and every request that leaves the page. */
+/** Runs after freshInstall. It answers with a report or a failure, keeps the login entry over a reload, and records the clipboard and every request that leaves the page. */
 function desktopSettings() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const openAtLogin = () => JSON.parse(localStorage.getItem("login-entry") ?? "false");
   Object.assign(globalThis, { report: '{ "daemon": { "state": "stopped" } }', trouble: null, clipboard: [], left: [] });
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "desktop_status") return { ...(await invoke(command, args)), openAtLogin: openAtLogin() };
+    if (command === "set_open_at_login") {
+      if (globalThis.trouble) throw { kind: "storage", message: globalThis.trouble };
+      return localStorage.setItem("login-entry", JSON.stringify(args.on));
+    }
     if (command !== "collect_diagnostics") return invoke(command, args);
     await new Promise((resolve) => setTimeout(resolve, 200));
     if (globalThis.trouble) throw { kind: "refused", message: globalThis.trouble };
@@ -2239,7 +3523,7 @@ function desktopSettings() {
 const TELEMETRY = `${OPEN_DIALOG} [data-toggle="telemetry"]`;
 const savedTelemetry = async (t) => JSON.parse((await stored(t, "shell:orbit")) ?? "null")?.value.view.prefs.telemetryId ?? null;
 async function openDesktopSettings(t) {
-  await t.open(t.url);
+  await t.open(installed);
   await t.until(`document.querySelector("#sidebar [data-bot]")`);
   await t.key(",", { ctrl: true });
   await t.until(`document.querySelector(${js(TELEMETRY)})`);
@@ -2285,6 +3569,84 @@ check("crash and health reports are off until the user turns them on, and the ch
   equal(await t.evaluate("left"), [], "requests that left the page while reports are off");
 });
 
+/** Runs after freshInstall. check_for_update answers with `release` or throws `refusal`. install_update reports half the download, then waits for finishInstall() and throws `installTrouble`. */
+function updaterShell() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  Object.assign(globalThis, { release: null, refusal: null, installTrouble: null, checked: [], installs: [] });
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "installed_version") return "0.2.0";
+    if (command === "check_for_update") {
+      globalThis.checked.push(args.channel);
+      if (globalThis.refusal) throw globalThis.refusal;
+      return globalThis.release;
+    }
+    if (command !== "install_update") return invoke(command, args);
+    globalThis.installs.push([args.channel, args.version]);
+    globalThis.shellCallbacks.get(args.progress.id)({ index: 0, message: { done: 512, total: 1024 } });
+    await new Promise((resolve) => (globalThis.finishInstall = resolve));
+    throw globalThis.installTrouble;
+  };
+}
+const RELEASE = { version: "0.3.0", date: "2026-12-20T10:00:00Z", notes: "Faster start.\n\n- The tray remembers its place\n- <img src=x onerror=alert(1)> stays text" };
+async function openUpdates(t) {
+  await t.open(installed);
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
+  await t.key(",", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Installed version");
+}
+async function updatesApp(t) {
+  await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${updaterShell})();`);
+  await openUpdates(t);
+}
+const channelShown = (t) => t.evaluate(`document.querySelector('[data-pick="update-channel"]').innerText.trim()`);
+
+check("the desktop Updates section shows the installed version and keeps the chosen channel", async (t) => {
+  await updatesApp(t);
+  await t.see(OPEN_DIALOG, "0.2.0");
+  equal(await channelShown(t), "Stable", "the first channel");
+  await t.select("Channel", "Nightly");
+  await t.until(`localStorage.getItem("shell:update_channel")?.includes("nightly")`);
+  await openUpdates(t);
+  equal(await channelShown(t), "Nightly", "the channel after a restart");
+  await t.evaluate(`release = ${js(RELEASE)}`);
+  await t.act("check-for-update");
+  await t.see(OPEN_DIALOG, "Orbit 0.3.0 is available");
+  equal(await t.evaluate("checked"), ["nightly"], "the channels that were checked");
+});
+check("an available update shows its notes as text and installs with progress, and a refused one says why", async (t) => {
+  await updatesApp(t);
+  await t.act("check-for-update");
+  await t.see(OPEN_DIALOG, "Orbit is up to date");
+  await t.evaluate(`release = ${js(RELEASE)}`);
+  await t.act("check-for-update");
+  await t.see(OPEN_DIALOG, "Orbit 0.3.0 is available");
+  await t.see(".update-notes", "<img src=x onerror=alert(1)> stays text");
+  equal(await has(t, ".update-notes img"), false, "markup in the notes");
+  await t.act("install-update");
+  await t.see(OPEN_DIALOG, "Downloaded 50%");
+  equal(await t.evaluate("installs"), [["stable", "0.3.0"]], "the installs");
+  await t.evaluate(`installTrouble = { kind: "signature", message: "InvalidSignature" }; finishInstall()`);
+  await t.see('.update-trouble[role="alert"]', "signature did not verify. Nothing was installed.");
+});
+check("an update check that fails says why", async (t) => {
+  await updatesApp(t);
+  await t.select("Channel", "Nightly");
+  await t.evaluate(`refusal = { kind: "unpublished", message: "Could not fetch a valid release JSON from the remote" }`);
+  await t.act("check-for-update");
+  await t.see('.update-trouble[role="alert"]', "No nightly release has been published yet.");
+  await t.evaluate(`refusal = { kind: "offline", message: "error sending request" }`);
+  await t.act("check-for-update");
+  await t.see(".update-trouble", "Orbit cannot reach the release server.");
+  await t.evaluate(`refusal = { kind: "unconfigured", message: "this build has no public key for update signatures" }`);
+  await t.act("check-for-update");
+  await t.see(".update-trouble", "without the key that verifies them");
+});
+check("the browser build says that updates apply only to the desktop app", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Updates apply only to the desktop app.");
+  equal(await has(t, '[data-action="check-for-update"]'), false, "a check button in the browser");
+});
+
 const COMPUTER = ".dialog-computer[open]";
 const runningReport = () => ({
   orbitVersion: "0.2.0", nodeVersion: "v24.24.0",
@@ -2318,7 +3680,7 @@ const UNAVAILABLE = { state: "unavailable", reason: "agentd stopped" };
 const textOf = (t, selector) => t.evaluate(`document.querySelector(${js(selector)}).innerText`);
 async function openComputerView(t, report, agentd) {
   await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(agentd)});`);
-  await reload(t);
+  await t.open(installed);
   await t.act("open-computer");
 }
 check("the computer view shows this computer and a running agentd, and Refresh checks again", async (t) => {
@@ -2362,6 +3724,437 @@ check("the computer view in the browser preview says that live status needs the 
   equal(await has(t, `${COMPUTER} [data-action="refresh-computer"], ${COMPUTER} [data-action="copy-diagnostics"]`), false, "live actions in the preview");
 });
 
+/** Runs after freshInstall. The shell of a computer with one microphone and no speech model. */
+function localVoice() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const refuse = (message) => { throw { kind: "refused", message }; };
+  const key = (name, configured) => ({ name, configured, source: configured ? "secrets.json" : null, shadowedBy: null });
+  const provider = (id, model, name) => ({ id, model, key: key(name, false) });
+  const voice = {
+    installed: [], spoken: "Hello from my microphone", refused: null, held: false, checking: false, crash: null, lost: null,
+    hardware: { cpu: "AMD Ryzen 7 5800U", cores: 8, memory: 16_000 },
+    microphones: [{ id: "laptop", name: "Built-in Audio" }],
+    providers: [
+      provider("deepgram", "nova-3", "DEEPGRAM_API_KEY"), provider("elevenlabs", "scribe_v2", "ELEVENLABS_API_KEY"),
+      provider("openai", "gpt-transcribe", "OPENAI_API_KEY"), provider("xai", "grok-voice-transcribe-2.0", "XAI_API_KEY"),
+    ],
+  };
+  Object.assign(globalThis, { voice, voiceCalls: [] });
+  const providerOf = (id) => voice.providers.find((provider) => provider.id === id);
+  const setKey = (id, configured) => {
+    const provider = providerOf(id);
+    return Object.assign(provider, { key: key(provider.key.name, configured) });
+  };
+  const missingOf = ({ runtime, id, provider }) => {
+    if (runtime === "cloud") return providerOf(provider).key.configured ? null : "The provider needs an API key. Add it in Voice settings.";
+    if (runtime !== "model" || voice.installed.includes(id)) return null;
+    return id ? "The model is not downloaded" : "Choose a speech model in Voice settings first.";
+  };
+  const silence = () => {
+    const wav = new DataView(new ArrayBuffer(44 + 32_000));
+    const text = (at, letters) => [...letters].forEach((letter, index) => wav.setUint8(at + index, letter.charCodeAt(0)));
+    text(0, "RIFF");
+    wav.setUint32(4, 36 + 32_000, true);
+    text(8, "WAVEfmt ");
+    for (const [at, value] of [[16, 16], [24, 16_000], [28, 32_000], [40, 32_000]]) wav.setUint32(at, value, true);
+    for (const [at, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) wav.setUint16(at, value, true);
+    text(36, "data");
+    return wav.buffer;
+  };
+  let download = null;
+  const answers = {
+    voice_status: async ({ engine }) => {
+      while (voice.checking) await pause();
+      const missing = missingOf(engine);
+      return { engine: { state: missing ? "missing" : "ready", detail: missing ?? "Ready" }, installed: voice.installed };
+    },
+    detect_hardware: () => voice.hardware ?? refuse("The processor could not be read"),
+    download_model: ({ id, progress }) => new Promise((resolve, reject) => {
+      if (voice.installed.includes(id)) return void resolve();
+      let index = 0;
+      download = {
+        tell: (done, total) => globalThis.shellCallbacks.get(progress.id)({ index: index++, message: { done, total } }),
+        finish: () => { voice.installed = [...voice.installed, id]; resolve(); },
+        fail: (message) => reject({ kind: "refused", message }),
+      };
+      globalThis.download = download;
+    }),
+    cancel_download: () => download.fail("The download was cancelled"),
+    adopt_model: ({ path }) => {
+      if (path.endsWith(".bin")) return { file: path };
+      if (!path.includes("moonshine-base")) refuse("No speech model that Orbit knows is in this folder");
+      voice.installed = [...voice.installed, "moonshine-base"];
+      return { model: "moonshine-base" };
+    },
+    speech_providers: () => structuredClone(voice.providers),
+    save_speech_key: ({ provider, value }) => (value === "wrong" ? refuse("The key was not saved") : setKey(provider, true)),
+    delete_speech_key: ({ provider }) => setKey(provider, false),
+    list_microphones: () => (voice.lost ? refuse(voice.lost) : voice.microphones),
+    start_microphone_test: () => voice.refused && refuse(voice.refused),
+    finish_microphone_test: silence,
+    start_dictation: () => voice.refused && refuse(voice.refused),
+    finish_dictation: async () => {
+      while (voice.held) await pause();
+      return voice.crash ? refuse(voice.crash) : voice.spoken;
+    },
+    cancel_dictation: () => {},
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (!(command in answers)) return invoke(command, args);
+    globalThis.voiceCalls.push([command, args]);
+    return answers[command](args);
+  };
+}
+const DRAFT = `document.getElementById("composer-input").value`;
+const RECORDING = /_(dictation|microphone_test)$/;
+const hearsVoice = (t, place = "on this computer") => t.see(".composer-note", `Listening ${place}`);
+const voiceCalls = (t) => t.evaluate("voiceCalls.map(([command]) => command)");
+const recordings = async (t) => (await voiceCalls(t)).filter((command) => RECORDING.test(command));
+const useModel = (id) => `[data-use-model="${id}"]`;
+const usesModel = (t, id) => t.until(`document.querySelector('${useModel(id)}[aria-pressed="true"]')`);
+const voiceIs = (t, text) => t.see('[data-check="voice"]', text);
+const microphones = (t) => t.evaluate(`[...document.querySelectorAll("[data-microphone]")].map((state) => [state.dataset.microphone, state.innerText].join(" ").trim())`);
+const listedModels = (t) => t.evaluate(`[...document.querySelectorAll("[data-use-model]")].map(({ dataset }) => dataset.useModel)`);
+async function openVoice(t) {
+  await t.until(`document.querySelector("#sidebar [data-bot]")`);
+  await t.key(",", { ctrl: true });
+  await press(t, '.settings-nav [data-page="voice"]');
+  await t.see(OPEN_DIALOG, "Voice-to-Text");
+}
+async function pickVoice(t, name, label) {
+  await press(t, `[data-pick="${name}"]`);
+  await t.pick(label);
+}
+async function desktopVoice(t) {
+  await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${localVoice})();`);
+  await t.open(installed);
+  await openVoice(t);
+}
+async function closeSettings(t) {
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+}
+async function useLocalVoice(t) {
+  await desktopVoice(t);
+  await t.evaluate(`voice.installed = ["parakeet-v3"]; window.dispatchEvent(new Event("focus"))`);
+  await t.see(OPEN_DIALOG, "downloaded");
+  await press(t, useModel("parakeet-v3"));
+  await voiceIs(t, "Ready");
+  await closeSettings(t);
+}
+
+check("the Voice page opens on Local with the best model for this computer first", async (t) => {
+  await desktopVoice(t);
+  await t.see('[data-pick="voiceEngine"]', "Local");
+  await voiceIs(t, "Not ready");
+  await t.see(OPEN_DIALOG, "Press Use on a model below");
+  await t.see(OPEN_DIALOG, "AMD Ryzen 7 5800U, 8 cores, 16 GB of memory");
+  equal((await listedModels(t))[0], "parakeet-v3", "the first model");
+  equal(await t.evaluate(`[...document.querySelectorAll(".setting-row")].filter((row) => row.innerText.includes("Recommended for this device")).map((row) => row.querySelector("[data-use-model]").dataset.useModel)`), ["parakeet-v3"], "the recommended model");
+  for (const old of ["Hardware", "Setup Moonshine Tiny", "Set up"]) equal((await textOf(t, OPEN_DIALOG)).includes(old), false, old);
+  await shoot(t, "voice-local");
+});
+check("Use downloads a model with its progress, then Dictate uses it, also after a reload", async (t) => {
+  await desktopVoice(t);
+  await press(t, useModel("parakeet-v3"));
+  await t.until("globalThis.download");
+  await t.evaluate("download.tell(420, 1000)");
+  await t.until(`document.querySelector('[role="progressbar"][aria-label="Download"]')?.ariaValueNow === "42"`);
+  equal(await t.evaluate(`document.querySelector('${useModel("base")}').disabled`), true, "a second download");
+  await shoot(t, "voice-downloading");
+  await pickVoice(t, "voice-filter", "Downloaded");
+  await t.until(`!document.querySelector('${useModel("base")}')`);
+  await t.see(OPEN_DIALOG, "42%");
+  await closeSettings(t);
+  await openVoice(t);
+  await t.see(OPEN_DIALOG, "42%");
+  await t.evaluate("download.finish()");
+  await seesToast(t, "Dictate now uses Parakeet v3");
+  await usesModel(t, "parakeet-v3");
+  await voiceIs(t, "Ready");
+  await closeSettings(t);
+  await t.act("dictate");
+  await hearsVoice(t);
+  equal(await t.evaluate(`voiceCalls.findLast(([command]) => command === "start_dictation")[1].engine`), { runtime: "model", id: "parakeet-v3", language: "" }, "the engine");
+  await t.act("dictate-done");
+  await t.until(`${DRAFT} === "Hello from my microphone"`);
+  await t.until(`JSON.parse(localStorage.getItem("shell:orbit"))?.value.view.prefs.voice?.model === "parakeet-v3"`);
+  await t.open(installed);
+  await openVoice(t);
+  await t.see(OPEN_DIALOG, "Parakeet v3");
+  await voiceIs(t, "Not ready");
+  await t.evaluate(`voice.installed = ["parakeet-v3"]; window.dispatchEvent(new Event("focus"))`);
+  await usesModel(t, "parakeet-v3");
+  await voiceIs(t, "Ready");
+});
+check("a download can be cancelled, and one that fails says why", async (t) => {
+  await desktopVoice(t);
+  await press(t, useModel("moonshine-tiny"));
+  await t.act("cancel-download");
+  await t.gone('[data-action="cancel-download"]');
+  equal((await textOf(t, OPEN_DIALOG)).includes("The download was cancelled"), false, "a trouble after a cancel");
+  await press(t, useModel("moonshine-tiny"));
+  await t.until(`voiceCalls.filter(([command]) => command === "download_model").length === 2`);
+  await t.evaluate(`download.fail("The disk is full")`);
+  await t.see(`${OPEN_DIALOG} [role="alert"]`, "The disk is full");
+  await voiceIs(t, "Not ready");
+});
+check("the model list can be searched and filtered, and says what does not fit", async (t) => {
+  await desktopVoice(t);
+  await t.evaluate(`voice.hardware = { ...voice.hardware, cores: 4, memory: 4_000 }; window.dispatchEvent(new Event("focus"))`);
+  await t.see(OPEN_DIALOG, "Needs a computer with 5 GB of memory");
+  equal(await t.evaluate(`document.querySelector('${useModel("turbo")}').disabled`), true, "a model that does not fit");
+  await press(t, '[aria-label="Search models"]');
+  await t.type("moonshine");
+  await t.until(`document.querySelectorAll("[data-use-model^=moonshine]").length === 2 && !document.querySelector('${useModel("base")}')`);
+  await t.type(" nothing");
+  await t.see(OPEN_DIALOG, "No model matches");
+  await t.evaluate(`document.querySelector('[aria-label="Search models"]').select()`);
+  await t.type("whisper");
+  await pickVoice(t, "voice-filter", "Downloaded");
+  await t.see(OPEN_DIALOG, "No model matches");
+  await t.evaluate(`voice.installed = ["base"]; window.dispatchEvent(new Event("focus"))`);
+  await t.until(`document.querySelector('${useModel("base")}')`);
+});
+check("a model that was downloaded elsewhere is used from its path", async (t) => {
+  await desktopVoice(t);
+  const adopt = async (path) => {
+    await press(t, ".voice-adopt input");
+    await t.evaluate(`document.querySelector(".voice-adopt input").select()`);
+    await t.type(path);
+    await t.act("use-existing");
+  };
+  await adopt("/tmp/holiday");
+  await t.see(`${OPEN_DIALOG} [role="alert"]`, "No speech model that Orbit knows is in this folder");
+  await adopt("/models/moonshine-base");
+  await usesModel(t, "moonshine-base");
+  await voiceIs(t, "Ready");
+  await adopt("/models/ggml-mine.bin");
+  await usesModel(t, "file");
+  await t.see(OPEN_DIALOG, "Your whisper.cpp file");
+  await t.until(`voiceCalls.findLast(([command]) => command === "voice_status")[1].engine.path === "/models/ggml-mine.bin"`);
+});
+check("a speech server on this computer is checked while its address is typed", async (t) => {
+  await desktopVoice(t);
+  await press(t, useModel("server"));
+  await voiceIs(t, "Ready");
+  await press(t, '[name="serverUrl"]');
+  const top = `document.querySelector('[name="serverUrl"]').getBoundingClientRect().top`;
+  const before = await t.evaluate(top);
+  await t.evaluate("voice.checking = true");
+  await t.type("http://127.0.0.1:9/inference");
+  await voiceIs(t, "Checking");
+  equal(await t.evaluate(top), before, "the place of the field");
+  await t.evaluate("voice.checking = false");
+  await voiceIs(t, "Ready");
+  equal(await t.evaluate(`voiceCalls.findLast(([command]) => command === "voice_status")[1].engine`), { runtime: "server", address: "http://127.0.0.1:9/inference", model: "" }, "the engine");
+});
+check("the Voice page still lists the models when the hardware cannot be read", async (t) => {
+  await desktopVoice(t);
+  await t.evaluate(`voice.hardware = null; window.dispatchEvent(new Event("focus"))`);
+  await t.see(OPEN_DIALOG, "The processor could not be read");
+  equal(await t.evaluate(`document.querySelector('${useModel("turbo")}').disabled`), false, "a model that may fit");
+  equal((await textOf(t, OPEN_DIALOG)).includes("Recommended"), false, "a guess");
+});
+check("a cloud provider needs its key, and Dictate then sends the recording there", async (t) => {
+  await desktopVoice(t);
+  for (const name of ["ElevenLabs", "OpenAI Whisper", "xAI"]) {
+    await pickVoice(t, "voiceEngine", name);
+    await t.see(`${OPEN_DIALOG} h3`, name);
+  }
+  await pickVoice(t, "voiceEngine", "Deepgram");
+  await voiceIs(t, "Not ready");
+  await t.see(OPEN_DIALOG, "Recordings leave this computer");
+  equal(await has(t, "[data-use-model]"), false, "local models");
+  await shoot(t, "voice-cloud");
+  await press(t, "#setup-deepgram [name=key]");
+  await t.type("wrong");
+  await t.key("Enter");
+  await t.see(`${OPEN_DIALOG} [role="alert"]`, "The key was not saved");
+  await press(t, "#setup-deepgram [name=key]");
+  await t.type("dg-example");
+  await t.key("Enter");
+  await seesToast(t, "Saved the Deepgram key");
+  await voiceIs(t, "Key saved");
+  equal(await t.evaluate(`JSON.stringify(localStorage).includes("dg-example")`), false, "the key in the page's storage");
+  await shoot(t, "voice-cloud-ready");
+  await closeSettings(t);
+  await t.act("dictate");
+  await hearsVoice(t, "for Deepgram");
+  equal(await t.evaluate(`voiceCalls.findLast(([command]) => command === "start_dictation")[1].engine`), { runtime: "cloud", provider: "deepgram" }, "the engine");
+  await t.act("dictate-done");
+  await t.until(`${DRAFT} === "Hello from my microphone"`);
+  await t.act("dictate");
+  await hearsVoice(t, "for Deepgram");
+  await openVoice(t);
+  await pickVoice(t, "voiceEngine", "Local");
+  await t.until(`voiceCalls.some(([command]) => command === "cancel_dictation")`);
+  await t.gone(".composer-note");
+});
+check("the microphones keep their order, also one that is not connected", async (t) => {
+  await desktopVoice(t);
+  await t.evaluate(`voice.microphones = [{ id: "laptop", name: "Built-in Audio" }, { id: "desk", name: "Desk Microphone" }]`);
+  await t.act("refresh-microphones");
+  await t.see(OPEN_DIALOG, "2. Desk Microphone");
+  await t.click('[aria-label="Move Desk Microphone up"]');
+  await t.see(OPEN_DIALOG, "1. Desk Microphone");
+  equal(await microphones(t), ["desk In use", "laptop"], "the order");
+  await t.evaluate("voice.microphones = voice.microphones.slice(0, 1)");
+  await t.act("refresh-microphones");
+  await t.see(OPEN_DIALOG, "Not connected");
+  equal(await microphones(t), ["desk Not connected", "laptop In use"], "the order without the first one");
+  await t.evaluate(`document.querySelector('[data-action="test-microphone"]').scrollIntoView({ block: "end" })`);
+  await shoot(t, "voice-microphones");
+  await t.act("test-microphone");
+  await t.see('[data-action="test-microphone"]', "Stop");
+  equal(await t.evaluate("voiceCalls.at(-1)[1].microphones"), ["desk", "laptop"], "the wanted microphones");
+  await t.evaluate(`voice.lost = "PipeWire does not answer"`);
+  await t.act("refresh-microphones");
+  await t.see(`${OPEN_DIALOG} [role="alert"]`, "PipeWire does not answer");
+  await t.see(OPEN_DIALOG, "The system chooses the microphone for now");
+});
+check("the microphone test plays the recording back, or says why it cannot record", async (t) => {
+  await desktopVoice(t);
+  await t.act("test-microphone");
+  await t.see(OPEN_DIALOG, "Say something. 10 seconds left.");
+  await t.act("test-microphone");
+  await t.see(OPEN_DIALOG, "This is how you sound");
+  await t.see('[data-action="test-microphone"]', "Test");
+  equal(await recordings(t), ["start_microphone_test", "finish_microphone_test"], "the calls");
+  await t.evaluate(`voice.refused = "The microphone could not be opened"`);
+  await t.act("test-microphone");
+  await t.see(`${OPEN_DIALOG} [role="alert"]`, "The microphone could not be opened");
+  await t.see('[data-action="test-microphone"]', "Test");
+});
+check("the microphone test ends the dictation of the composer, and closing or hiding the window ends the test", async (t) => {
+  await useLocalVoice(t);
+  await t.act("dictate");
+  await hearsVoice(t);
+  await openVoice(t);
+  await t.act("test-microphone");
+  await t.see('[data-action="test-microphone"]', "Stop");
+  await t.gone(".composer-note");
+  await t.evaluate(`shellEvents.get("main-hidden")({ payload: null })`);
+  await t.see('[data-action="test-microphone"]', "Test");
+  await t.act("test-microphone");
+  await t.see('[data-action="test-microphone"]', "Stop");
+  await closeSettings(t);
+  await t.until(`voiceCalls.at(-1)[0] === "cancel_dictation"`);
+  equal(await recordings(t), ["start_dictation", "cancel_dictation", "start_microphone_test", "cancel_dictation", "start_microphone_test", "cancel_dictation"], "the calls");
+  equal(await t.evaluate(DRAFT), "", "the draft");
+});
+check("a local dictation lands after the words that are already in the composer", async (t) => {
+  await useLocalVoice(t);
+  await t.click("#composer-input");
+  await t.type("Note:");
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await t.until(`${DRAFT} === "Note: Hello from my microphone"`);
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  await t.type(". Thanks");
+  equal(await t.evaluate(DRAFT), "Note: Hello from my microphone. Thanks", "what is typed after a dictation");
+  await t.type(" ");
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await t.until(`${DRAFT} === "Note: Hello from my microphone. Thanks Hello from my microphone"`);
+});
+check("a cancelled local dictation leaves the draft alone, also while it is written", async (t) => {
+  await useOrbit(t);
+  await t.evaluate(`localStorage.setItem("shell:orbit", localStorage.getItem("orbit"))`);
+  await useLocalVoice(t);
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-cancel");
+  await t.until(`voiceCalls.at(-1)[0] === "cancel_dictation"`);
+  await t.evaluate("voice.held = true; voiceCalls.length = 0");
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await t.see(".composer-note", "Writing the text");
+  const first = await t.evaluate(`document.querySelector("#sidebar [aria-current]").dataset.bot`);
+  await t.click("#sidebar [data-bot]:not([aria-current])");
+  await t.until(`voiceCalls.at(-1)[0] === "cancel_dictation"`);
+  await t.evaluate("voice.held = false");
+  await t.wait(200);
+  equal(await voiceCalls(t), ["start_dictation", "finish_dictation", "cancel_dictation"], "the calls");
+  equal(await t.evaluate(DRAFT), "", "the draft of the next Bot");
+  await t.click(`#sidebar [data-bot="${first}"]`);
+  await t.until(`document.querySelector("#sidebar [aria-current]").dataset.bot === "${first}"`);
+  equal(await t.evaluate(DRAFT), "", "the draft of the Bot that listened");
+});
+check("a local dictation that cannot start or crashes says why and gives the composer back", async (t) => {
+  await useLocalVoice(t);
+  await t.evaluate(`voice.refused = "whisper-cli was not found"`);
+  await t.act("dictate");
+  await seesToast(t, "whisper-cli was not found");
+  await t.gone(".composer-note");
+  await t.evaluate(`Object.assign(voice, { refused: null, crash: "The transcription failed" })`);
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.act("dictate-done");
+  await seesToast(t, "The transcription failed");
+  equal(await t.evaluate(DRAFT), "", "the draft");
+});
+check("Dictate asks for a model until one is chosen", async (t) => {
+  await desktopVoice(t);
+  await closeSettings(t);
+  await t.evaluate(`voice.refused = "Choose a speech model in Voice settings first."`);
+  await t.act("dictate");
+  await seesToast(t, "Choose a speech model in Voice settings first.");
+  await t.gone(".composer-note");
+});
+check("the browser says that voice needs the desktop app and keeps its simulated dictation", async (t) => {
+  await openVoice(t);
+  await t.see(OPEN_DIALOG, "Needs the desktop app");
+  equal(await has(t, '[data-action="test-microphone"], [data-use-model]'), false, "choices that cannot work");
+  await closeSettings(t);
+  await t.act("dictate");
+  await t.see(".composer-note", "Simulated dictation");
+  await t.act("dictate-done");
+  await t.until(`${DRAFT} === "Could you put together a short plan for the launch week?"`);
+});
+
+const LOGIN = `${OPEN_DIALOG} [data-toggle="login"]`;
+const loginIs = (t, on) => t.until(`document.querySelector(${js(LOGIN)})?.ariaChecked === "${on}"`);
+check("Open at login shows the entry of the desktop, also when it changes outside Orbit", async (t) => {
+  await desktopApp(t);
+  await loginIs(t, false);
+  await press(t, LOGIN);
+  await loginIs(t, true);
+  await openDesktopSettings(t);
+  await loginIs(t, true);
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.evaluate(`localStorage.setItem("login-entry", "false")`);
+  await t.key(",", { ctrl: true });
+  await loginIs(t, false);
+  await press(t, LOGIN);
+  await loginIs(t, true);
+  await press(t, LOGIN);
+  await loginIs(t, false);
+  equal(await t.evaluate(`localStorage.getItem("login-entry")`), "false", "the entry");
+  await t.evaluate(`localStorage.setItem("login-entry", "true"); dispatchEvent(new Event("focus"))`);
+  await loginIs(t, true);
+});
+check("Open at login keeps its position and says why when the entry cannot be changed", async (t) => {
+  await desktopApp(t);
+  for (const on of [false, true]) {
+    await t.evaluate(`localStorage.setItem("login-entry", "${on}")`);
+    await openDesktopSettings(t);
+    await loginIs(t, on);
+    await t.evaluate(`trouble = "Orbit cannot change the entry while it is ${on}"`);
+    await press(t, LOGIN);
+    await seesToast(t, `Orbit cannot change the entry while it is ${on}`);
+    await loginIs(t, on);
+  }
+  await t.evaluate(`localStorage.setItem("login-entry", "null")`);
+  await openDesktopSettings(t);
+  await t.see(`${OPEN_DIALOG} .setting-row:has([data-toggle="login"])`, "The login entry could not be read");
+});
+
 check("the browser preview shows the setup wizard only when the address asks for it", async (t) => {
   await settledWithoutWizard(t, "wizard in the preview");
   await t.open(`${page}?onboarding`);
@@ -2371,7 +4164,7 @@ check("the browser preview shows the setup wizard only when the address asks for
   equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
 });
 
-const POINT = { query: "theme=dark&point=screen" };
+const POINT = { query: "theme=dark&demo&point=screen" };
 const askAboutScreen = async (t) => {
   await t.type("Where do I export?");
   await t.key("Enter");
@@ -2513,6 +4306,7 @@ check("an imported copy cannot run what it holds, and is removed on its own", as
   await chooseFile(t, "pip.json", conversationFile("Pip", `<img src=x onerror="window.ran = true"><script>window.ran = true</script>`));
   await t.see(".import-preview", "1 will be added.");
   await t.act("confirm-import");
+  await t.see('.dialog-backup [data-action="view-copy"]', "View");
   await t.act("view-copy");
   await t.see(".imported-transcript", "<img src=x");
   equal(await t.evaluate(`[window.ran ?? false, document.querySelectorAll(".imported-transcript :is(img, script)").length]`), [false, 0], "what ran");
@@ -2645,7 +4439,7 @@ function heldConversations() {
 }
 async function openDesktopBackup(t, shell) {
   await beforeLoad(t, `(${standInShell})(); (${freshInstall})(); (${shell})();`);
-  await t.open(t.url);
+  await t.open(installed);
   await t.see(WIZARD, "Welcome to Orbit");
   await t.key("Escape");
   await t.gone("dialog[open]");
@@ -2852,6 +4646,8 @@ for (const [name, size] of Object.entries({ "a wide window": {}, "a small window
     await botMenu(t, "fern", "Move to new section");
     await fill(t, "name", "A section with a very long name indeed");
     await submit(t);
+    await botMenu(t, "juno", "Archive");
+    await t.click("#archived summary");
     for (let step = 0; step < 2; step++) {
       await t.until(`${sidebarMotion} === 0`);
       equal(await t.evaluate(sidebarFaults), [], `faults at ${await t.evaluate(`document.getElementById("sidebar").offsetWidth`)} wide`);
@@ -2859,5 +4655,327 @@ for (const [name, size] of Object.entries({ "a wide window": {}, "a small window
     }
   }, size);
 
+const files = await mkdtemp(join(tmpdir(), "orbit-files-"));
+const fileAt = (name) => join(files, name);
+await writeFile(fileAt("report.pdf"), "%PDF-1.7\n");
+await writeFile(fileAt("main.rs"), "fn main() {}\n");
+await writeFile(fileAt("song.mp3"), "ID3\0\0\0");
+await writeFile(fileAt("huge.pdf"), "%PDF-1.7\n");
+await truncate(fileAt("huge.pdf"), 10_000_001);
+
+const drawing = (width, height) => `(() => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: ${width}, height: ${height} });
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#3b6ef5";
+  pen.fillRect(0, 0, ${width}, ${height});
+  pen.fillStyle = "#f5b83b";
+  pen.fillRect(${width} / 8, ${height} / 4, ${width} / 2, ${height} / 2);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+})()`;
+async function drawFile(t, name) {
+  const base64 = await t.evaluate(`${drawing(320, 200)}.then((blob) => blob.bytes()).then((bytes) => bytes.toBase64())`);
+  await writeFile(fileAt(name), base64, "base64");
+}
+async function drag(t, type, names, place = "#chat") {
+  const { x, y } = await t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
+  await t.call("Input.dispatchDragEvent", { type, x, y, data: { items: [], files: names.map(fileAt), dragOperationsMask: 1 } });
+}
+async function drop(t, names, place) {
+  await drag(t, "dragEnter", names, place);
+  await drag(t, "dragOver", names, place);
+  await drag(t, "drop", names, place);
+}
+async function paste(t) {
+  await t.click("#composer-input");
+  await t.call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "v", modifiers: 2, windowsVirtualKeyCode: 86, commands: ["paste"] });
+}
+async function copy(t, items) {
+  const { targetInfo: { browserContextId } } = await t.call("Target.getTargetInfo");
+  await t.call("Browser.grantPermissions", { browserContextId, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+  await t.evaluate(`navigator.clipboard.write([new ClipboardItem(${items})])`);
+}
+const waiting = (t) => t.evaluate(`[...document.querySelectorAll(".pending-files li")].map((el) => el.querySelector("img")?.alt ?? el.innerText.replace("\\n", ", "))`);
+const waitsFor = (t, count) => t.until(`document.querySelectorAll(".pending-files li").length === ${count}`);
+const imageShows = (t, place) => t.until(`document.querySelector(${js(`${place} img`)})?.naturalWidth === 320`);
+
+const savedFiles = `new Promise((resolve, reject) => {
+  const opening = indexedDB.open("orbit-attachments");
+  opening.onerror = () => reject(opening.error);
+  opening.onsuccess = () => {
+    const all = opening.result.transaction("files").objectStore("files").getAll();
+    all.onsuccess = () => { opening.result.close(); resolve(all.result.map(atob)); };
+  };
+})`;
+
+check("files dropped on the chat wait above the composer, and are in the sent message after a reload", async (t) => {
+  await drawFile(t, "drawing.png");
+  await drag(t, "dragEnter", ["drawing.png"]);
+  await drag(t, "dragOver", ["drawing.png"]);
+  await t.until(`getComputedStyle(document.getElementById("chat"), "::after").content.includes("Drop files")`);
+  await drop(t, ["drawing.png", "report.pdf", "main.rs"]);
+  await waitsFor(t, 3);
+  equal(await has(t, "[data-dropping]"), false, "the drop area");
+  equal(await waiting(t), ["drawing.png", "report.pdf, PDF, 9 bytes", "main.rs, RS, 13 bytes"], "the waiting files");
+  await imageShows(t, ".pending-files");
+  await t.until(`document.getElementById("messages").lastElementChild.getBoundingClientRect().bottom <= document.querySelector(".pending-files").getBoundingClientRect().top`);
+  await t.send("Look at these");
+  await waitsFor(t, 0);
+  const isSent = async () => {
+    await t.see(".msg.from-user .bubble", "Look at these");
+    await imageShows(t, ".sent-files");
+    equal(await t.evaluate(`[...document.querySelectorAll(".sent-files .attached-file b")].map((el) => el.innerText)`), ["report.pdf", "main.rs"], "the sent files");
+    equal(await t.evaluate(`[...document.querySelectorAll(".bubble")].some((el) => el.innerText.includes("Attached file"))`), false, "a reference in a bubble");
+  };
+  await isSent();
+  await t.until(`document.querySelector("#composer[data-mode=idle]")`);
+  await t.wait(400);
+  await reload(t);
+  await isSent();
+  const kept = await t.evaluate(savedFiles);
+  equal(kept.filter((content) => content.length < 100).sort(), ["%PDF-1.7\n", "fn main() {}\n"], "the content of the sent files");
+});
+const holdSaving = (t) => t.evaluate(`(() => {
+  const open = indexedDB.open.bind(indexedDB);
+  indexedDB.open = (...asked) => {
+    const opening = {};
+    window.letSave = (fails) => {
+      const real = open(...asked);
+      real.onupgradeneeded = () => { opening.result = real.result; opening.onupgradeneeded(); };
+      real.onsuccess = () => {
+        if (fails) { opening.error = new Error("The disk is full."); opening.onerror(); }
+        else { opening.result = real.result; opening.onsuccess(); }
+      };
+      indexedDB.open = open;
+    };
+    return opening;
+  };
+})()`);
+const draftIs = (t, text) => t.until(`document.getElementById("composer-input").value === ${js(text)}`);
+const otherBot = (t) => t.evaluate(`[...document.querySelectorAll("#sidebar [data-bot]")].map((el) => el.dataset.bot).find((id) => id !== Orbit.state.selected)`);
+const holdReading = (t) => t.evaluate(`(() => {
+  const read = Blob.prototype.arrayBuffer;
+  const held = new Promise((resolve) => { window.letRead = resolve; });
+  Blob.prototype.arrayBuffer = async function () { await held; return read.call(this); };
+})()`);
+check("a file that cannot be saved is refused by name, and the draft stays", async (t) => {
+  await writeDraft(t, "Look at this");
+  await holdSaving(t);
+  await drop(t, ["main.rs"]);
+  await t.until("window.letSave");
+  await t.evaluate("letSave(true)");
+  await seesToast(t, "main.rs could not be saved. The disk is full.");
+  await waitsFor(t, 0);
+  await draftIs(t, "Look at this");
+});
+check("Send does nothing while a file is still being added", async (t) => {
+  await holdReading(t);
+  await drop(t, ["main.rs"]);
+  await t.send("Look at this");
+  await seesToast(t, "A file is still being added.");
+  await draftIs(t, "Look at this");
+  equal(await t.evaluate(`[...document.querySelectorAll(".msg.from-user")].some((el) => el.innerText.includes("Look at this"))`), false, "a message without its file");
+  await t.evaluate("letRead()");
+  await waitsFor(t, 1);
+  await t.click(".send-button");
+  await t.see(".sent-files", "main.rs");
+  await draftIs(t, "");
+  await waitsFor(t, 0);
+});
+check("Reset drops the waiting files, and a file that is still being added", async (t) => {
+  await drop(t, ["main.rs"]);
+  await waitsFor(t, 1);
+  await holdReading(t);
+  await drop(t, ["report.pdf", "main.rs"]);
+  await askForReset(t);
+  await t.click('.dialog-small [type="submit"]');
+  await waitsFor(t, 0);
+  await t.send("After the reset");
+  await t.until(`[...document.querySelectorAll(".msg.from-user")].some((el) => el.innerText.includes("After the reset"))`);
+  await t.evaluate("letRead()");
+  await t.wait(300);
+  equal(await waiting(t), [], "the waiting files");
+  await t.until(`${savedFiles}.then((saved) => saved.length === 0)`);
+});
+const pasteCopied = (t, name, type) => t.evaluate(`(() => {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData("text/plain", "copied words");
+  clipboardData.setData("text/html", "<b>copied words</b>");
+  clipboardData.items.add(new File(["fn main() {}"], ${js(name)}, { type: ${js(type)} }));
+  return document.getElementById("composer-input").dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+})()`);
+check("a picture that comes with copied text is left out, and a real file is not", async (t) => {
+  equal(await pasteCopied(t, "image.png", "image/png"), true, "the text is pasted");
+  equal(await pasteCopied(t, "photo.png", "image/png"), false, "the text is pasted");
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["photo.png, PNG, 12 bytes"], "the waiting files");
+});
+check("a pasted screenshot can be sent without text, and pasted text stays text", async (t) => {
+  await copy(t, `{ "image/png": ${drawing(320, 200)} }`);
+  await paste(t);
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["image.png"], "the waiting files");
+  await copy(t, `{ "text/plain": "plain words" }`);
+  await paste(t);
+  await t.until(`document.getElementById("composer-input").value === "plain words"`);
+  equal((await waiting(t)).length, 1, "the waiting files");
+  await t.evaluate(`document.getElementById("composer-input").select()`);
+  await t.key("Backspace");
+  await t.click(".send-button");
+  await imageShows(t, ".sent-files");
+  equal(await t.evaluate(`document.querySelector(".sent-files").previousElementSibling?.className ?? null`), null, "a bubble without text");
+});
+check("a file of a wrong type or over the limit is refused by name, and the others are kept", async (t) => {
+  await drop(t, ["song.mp3", "report.pdf"]);
+  await seesToast(t, "song.mp3 can't be attached. Use an image");
+  await waitsFor(t, 1);
+  await drop(t, ["huge.pdf"]);
+  await seesToast(t, "huge.pdf is too large");
+  await seesToast(t, "PDFs can be up to 10 MB");
+  equal(await waiting(t), ["report.pdf, PDF, 9 bytes"], "the waiting files");
+});
+check("a waiting file can be removed, stays with its Bot, and is not added outside the chat", async (t) => {
+  await drop(t, ["report.pdf", "main.rs"]);
+  await waitsFor(t, 2);
+  await t.click('[aria-label="Remove report.pdf"]');
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 13 bytes"], "the waiting files");
+  equal(await t.evaluate("document.activeElement.id"), "composer-input", "focus");
+  await t.until(`${savedFiles}.then((saved) => saved.length === 1 && saved[0].startsWith("fn main"))`);
+  const other = await otherBot(t);
+  const first = await t.evaluate("Orbit.state.selected");
+  await t.select_bot(other);
+  await waitsFor(t, 0);
+  await t.select_bot(first);
+  await waitsFor(t, 1);
+  await drop(t, ["report.pdf"], "#sidebar");
+  await t.wait(200);
+  equal((await waiting(t)).length, 1, "the waiting files");
+});
+const fromShell = (text) => [...Buffer.from(text)].map((byte) => String.fromCharCode(256 + byte)).join("");
+
+const tell = (t, event, payload) => t.evaluate(`shellEvents.get(${js(event)})?.({ event: ${js(event)}, id: 1, payload: ${js(payload)} })`);
+const middleOf = (t, place) => t.evaluate(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${js(place)}).getBoundingClientRect())`);
+
+check("the desktop app takes the files that its shell read, and only over the chat", async (t) => {
+  await openDesktop(t, keepSaved);
+  const [chat, sidebar] = [await middleOf(t, "#chat"), await middleOf(t, "#sidebar")];
+  const isMarked = () => has(t, "#chat[data-dropping]");
+  await tell(t, "tauri://drag-enter", { paths: ["https://example.com/"], position: chat });
+  await tell(t, "tauri://drag-over", { position: chat });
+  equal(await isMarked(), false, "the drop area under a link");
+  await tell(t, "tauri://drag-enter", { paths: ["/tmp/main.rs"], position: sidebar });
+  equal(await isMarked(), false, "the drop area under a file over the sidebar");
+  await tell(t, "tauri://drag-over", { position: chat });
+  equal(await isMarked(), true, "the drop area under a file");
+  const file = { name: "main.rs", size: 7, data: fromShell("// \u00e9\r\n") };
+  await tell(t, "files-dropped", { ...sidebar, ids: [0] });
+  await tell(t, "file-read", { id: 0, ...file });
+  await tell(t, "files-dropped", { ...chat, ids: [1, 2, 3] });
+  await tell(t, "file-read", { id: 1, ...file });
+  await tell(t, "file-read", { id: 2, name: "folder", size: 1, data: null });
+  await tell(t, "file-read", { id: 3, name: "huge.pdf", size: 25_000_000, data: fromShell("%PDF-1.7\n") });
+  await seesToast(t, "folder could not be read. huge.pdf is too large (25.0 MB). PDFs can be up to 10 MB.");
+  equal([await isMarked(), await waiting(t)], [false, ["main.rs, RS, 7 bytes"]], "the drop area and the waiting files");
+  equal(await t.evaluate("saved"), [{ name: "main.rs", data: Buffer.from("// \u00e9\r\n").toString("base64") }], "the saved files");
+});
+check("a file that the shell still reads goes to the Bot it was dropped on, and that Bot's message waits for it", async (t) => {
+  await openUsedDesktop(t, keepSaved);
+  const [first, other] = await t.evaluate(`["[aria-current]", ":not([aria-current])"].map((which) => document.querySelector("#sidebar [data-bot]" + which).dataset.bot)`);
+  const choose = (id) => t.click(`#sidebar [data-bot="${id}"]`);
+  await tell(t, "files-dropped", { ...await middleOf(t, "#chat"), ids: [7] });
+  await t.send("Look at this");
+  await seesToast(t, "A file is still being added.");
+  equal(await t.evaluate("sent"), [], "the sent messages");
+  await choose(other);
+  await tell(t, "file-read", { id: 7, name: "main.rs", size: 3, data: fromShell("// ") });
+  await t.until("saved.length === 1");
+  await t.wait(200);
+  equal(await waiting(t), [], "the waiting files of the other Bot");
+  await choose(first);
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 3 bytes"], "the waiting files");
+});
+check("the desktop app says that it cannot read copied files", async (t) => {
+  await openDesktop(t);
+  await t.evaluate(`(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/uri-list", "");
+    document.getElementById("composer-input").dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  })()`);
+  await seesToast(t, "Orbit can't read copied files here. Drop them on the chat instead.");
+});
+check("Quick Chat refuses a file and says where to attach it", async (t) => {
+  await beforeLoad(t, `(${standInShell})()`);
+  await t.open(`${page}?quick=panel`);
+  await t.until(`document.querySelector(".quick.is-panel")`);
+  await drop(t, ["main.rs"]);
+  await seesToast(t, "Attach them in the main Orbit window.");
+  await t.until(`shellEvents.has("files-dropped")`);
+  equal(await t.evaluate(`shellEvents.has("file-read")`), false, "Quick Chat gets the content of files that were dropped on the main window");
+  equal(await waiting(t), [], "the waiting files");
+});
+check("Enter picks a skill after a slash and keeps the waiting file, then sends both", async (t) => {
+  const before = await sentTexts(t);
+  await drop(t, ["main.rs"]);
+  await waitsFor(t, 1);
+  await retypeWithSlash(t, "/meet");
+  await slashMarks(t, "meeting-notes");
+  await t.key("Enter");
+  await t.gone(".slash-menu");
+  equal([(await sentTexts(t)).length, await waiting(t)], [before.length, ["main.rs, RS, 13 bytes"]], "the messages and the waiting files after a pick");
+  await t.type("what shipped?");
+  await t.key("Enter");
+  await waitsFor(t, 0);
+  await t.until(`document.querySelectorAll(".msg.from-user").length === ${before.length + 1}`);
+  const sent = (await sentTexts(t)).at(-1);
+  equal(["main.rs", "what shipped?"].every((part) => sent.includes(part)), true, `the file and the text in ${js(sent)}`);
+});
+async function attachInDesktop(t) {
+  await t.until(`shellEvents.has("files-dropped") && shellEvents.has("file-read")`);
+  await tell(t, "files-dropped", { ...await middleOf(t, "#chat"), ids: [1] });
+  await tell(t, "file-read", { id: 1, name: "main.rs", size: 3, data: fromShell("// ") });
+  await waitsFor(t, 1);
+}
+check("a waiting file stays with its message until a provider is set up", async (t) => {
+  await withoutProvider(t);
+  await t.evaluate(`(${keepSaved})()`);
+  await closeWizard(t);
+  await t.act("skip-interview");
+  await t.gone(INTERVIEW);
+  await attachInDesktop(t);
+  await t.send("Look at this");
+  await seesToast(t, HELD);
+  equal([await composer(t), await waiting(t), await t.evaluate("sent.length")], ["Look at this", ["main.rs, RS, 3 bytes"], 0], "the composer, the waiting files and the sent messages");
+  await t.evaluate(SIGN_IN);
+  await t.key("Enter");
+  await t.until("sent.length === 1");
+  await waitsFor(t, 0);
+  equal(await t.evaluate(`["Look at this", "main.rs"].every((part) => sent[0].text.includes(part))`), true, "the text and the file in the message");
+});
+check("an answer to the interview leaves the waiting file out of the memory", async (t) => {
+  await firstLaunch(t);
+  await t.evaluate(`(${keepSaved})()`);
+  await closeWizard(t);
+  await t.see(INTERVIEW, "Question 1 of 2");
+  await attachInDesktop(t);
+  await t.click(".send-button");
+  await seesToast(t, "Type an answer first.");
+  await t.send("Ada Example");
+  await t.see(INTERVIEW, "Question 2 of 2");
+  equal([await remembered(t), await waiting(t)], [[["Name", "Ada Example"]], ["main.rs, RS, 3 bytes"]], "the memory and the waiting files");
+});
+check("Attach files in the plus menu opens the file picker", async (t) => {
+  await t.call("Page.setInterceptFileChooserDialog", { enabled: true });
+  const opened = t.once("Page.fileChooserOpened");
+  await t.act("composer-menu");
+  await t.pick("Attach files");
+  const { backendNodeId, mode } = await opened;
+  equal(mode, "selectMultiple", "the picker");
+  await t.call("DOM.setFileInputFiles", { backendNodeId, files: [fileAt("main.rs")] });
+  await waitsFor(t, 1);
+  equal(await waiting(t), ["main.rs, RS, 13 bytes"], "the waiting files");
+});
+
 await run(process.argv.slice(2));
 server.close();
+await rm(files, { recursive: true });

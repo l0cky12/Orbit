@@ -12,30 +12,54 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 #### Desktop app
 
 - Orbit as a native Linux app, with several Bots, a details pane, search, and dark and light themes ([#11], [#13])
+- Nine accent colors as swatches in the settings, and a **Compact** chat density next to the usual **Cozy** one
+- First-run setup with one Bot, the Chief of Staff, which asks for your name and then what you want to call it
 - Quick Chat window in four layouts, opened with a global shortcut, the tray, or `orbit --quick-chat` ([#13])
 - Tray icon and desktop notifications ([#13])
+- **Open at login** in the settings, which starts Orbit in the tray
 - Hyprland section in the settings, with an example configuration that Orbit never applies by itself ([#13])
 - Model picker in the message field, and a **Providers** page in the settings ([#16])
+- Compact model selector on the right side of the message field, with the version of each model
+- Switches in the **Providers** page that hide a model from the model picker
+- **Install** button for the Claude Code, Codex, Grok, and OpenCode programs, which shows its command and output and then starts the sign-in
 - API keys that you save, replace, and delete in the settings, without a restart ([#18], [#24])
 - Library with the files in the workspace of `agentd`, which you can search, preview, save to your Downloads folder, and delete
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Schedule builder in the routine dialog, which shows the next five runs before you save
+- Gmail, Google Calendar, Sheets, Docs, and Sites in **Settings > Connectors**, with several accounts for each and one sign-in for each account
 - Search results that open the conversation at the message ([#22])
 - Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
+- **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
+- Instructions and a default model for each Bot in **Manage**, and facts that a Bot saves in its own chat stay with that Bot
+- **BYO Cloud** in the settings: create, start, stop, connect to, and destroy an Orbit box in your own Fly.io or Hetzner account, with its state and cost. The API tokens stay in the keychain of the computer
 - **Backup and import** in the settings: save a conversation as a web page, save every conversation in one file, and keep an imported file as read-only copies ([#70])
+- Select, find duplicates, export, and import in the settings, under **Memory**. An import shows which facts are new before it adds them
 - Filters and search in the activity log, by kind, by how an approval was decided, and by text
+- Run history in the Routines window that shows how each run started, how it ended, and the first line of its last reply, with older runs on request. **Run now** says why when a run is still going
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
+- Links in a reply show as pills with their domain. A reply gets up to three cards with the title and description of pages you sent or a tool returned. `agentd` reads the pages, never the window, and refuses private addresses
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
+- Tool rules on the **Permissions** page: set each tool to Allow, Ask, or Deny, and export the approval history as CSV or JSON
 - A **Computer** view with the real system, Orbit and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
+- Voice-to-text on your own computer. The **Voice** page in the settings lists ten models and recommends the best one that fits your hardware. **Use** downloads what is missing and chooses the model ([#97])
+- Voice-to-text with Deepgram, ElevenLabs, OpenAI, or xAI, each with your own API key
+- A priority list for your microphones, and a ten-second microphone test in the **Voice** settings
+- Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 
 #### iPhone app
 
 - **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
 - Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
+- Hold a message in a chat to open **Copy**, **Copy as Markdown**, **Send again**, and **Ask again**
 - Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs
+- Notifications on the iPhone for replies, routines, and approval cards, with quiet hours and a switch for each Bot. They come through Apple with a paid account, and through the free ntfy app with a sideloaded Orbit
+- **Ask Orbit** and **Send to Bot** for Siri, Shortcuts, and the iPhone share sheet, and `orbit://` links to a Bot, a chat, or a card
 - Search and filter chips in the **Activity** sheet of an iPhone chat
+- **Library** in the settings of the iPhone app, to search, preview, share, and delete the files in the workspace
+- **Backup and import** in the settings of the iPhone app: back up your chats in one file that the desktop app can import, share a chat as a web page, and keep an imported file as read-only copies
+- A microphone button in the iPhone chat composer that types what you say in the message, for you to check before you send it
 
 #### Daemon and command line
 
@@ -43,13 +67,22 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - `agentctl`, a command-line client for messages, approvals, scheduled jobs, and memories ([#1])
 - Tools that read, list, and write files in one workspace folder, and run commands inside bubblewrap ([#1])
 - Approval before every file write, command, and saved memory, and before MCP tools that you did not mark as safe ([#1])
+- Rules per tool that run it without asking, ask first, or never run it, and an approval history that shows which decisions a rule made, at `/v1/tools` and `/v1/approvals/history`
 - MCP servers that run as local programs ([#1])
+- Connector health in **Settings, Connectors**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
 - Stop for the active turn, which also ends the commands it started ([#10])
 - Routines on cron and interval schedules ([#17])
 - Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
+- Grok and OpenCode as model services, through their installed programs
+- Lists of the models that each API key can use, read from the service
 - `agentctl doctor`, `agentctl status`, and `agentctl logs`, to check the setup and read the daemon log without secrets, and `agentctl completion` for bash, zsh, and fish
+- `agentctl backup` and `agentctl restore`, which save the database and the skills in one file without secrets, check a backup with `--dry-run`, and restore it while `agentd` is stopped
+
+#### iPhone app
+
+- A banner that says when the phone cannot reach the computer and what to check, and goes away when the connection returns. The app reconnects by itself, and a message that did not go out stays until you send it again or delete it ([#74])
 
 #### Packaging
 
@@ -87,7 +120,7 @@ These changes are not on `main`. Some of them may move to a later version.
 ### Known limitations
 
 - Connected apps in the desktop app show examples only.
-- The desktop app has no voice chat, does not take attachments, does not open at login, and does not update itself.
+- The desktop app has no voice chat, does not take attachments, and does not update itself.
 - Orbit is not tested on a real Hyprland session yet.
 
 [1.0.0]: https://github.com/l0cky12/grok-bot-clone/commits/main
@@ -116,4 +149,7 @@ These changes are not on `main`. Some of them may move to a later version.
 [#51]: https://github.com/l0cky12/grok-bot-clone/pull/51
 [#65]: https://github.com/l0cky12/grok-bot-clone/pull/65
 [#70]: https://github.com/l0cky12/grok-bot-clone/pull/70
+[#74]: https://github.com/l0cky12/grok-bot-clone/pull/74
 [#76]: https://github.com/l0cky12/grok-bot-clone/pull/76
+[#86]: https://github.com/l0cky12/grok-bot-clone/pull/86
+[#97]: https://github.com/l0cky12/grok-bot-clone/pull/97

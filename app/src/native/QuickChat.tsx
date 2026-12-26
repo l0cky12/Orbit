@@ -6,7 +6,8 @@ import { useScrolling } from "../components/chat/scrolling";
 import { StatusLine } from "../components/chat/StatusLine";
 import { Caps } from "../components/dialogs/Caps";
 import { Icon } from "../components/Icon";
-import { PickerTrigger } from "../components/models/ModelPicker";
+import { PickerTrigger } from "../components/models/PickerTrigger";
+import { NoProvider, useNoProvider } from "../components/onboarding/SetupBars";
 import type { Bot } from "../core/types";
 import { cx } from "../lib/cx";
 import { sendMessage, writeMessage } from "../ui/actions";
@@ -200,9 +201,11 @@ const LAYOUTS: Readonly<Record<QuickLayout, ComponentType<BotProps>>> = { palett
 export function QuickChat({ bot }: BotProps) {
   const layout = quickLayout ?? "palette";
   const Layout = LAYOUTS[layout];
+  const noProvider = useNoProvider(bot);
   return (
     <main className={cx("chat quick", `is-${layout}`)} id="chat" style={useFill(bot)}>
       <Layout bot={bot} />
+      {noProvider && <NoProvider onOpen={() => void shell.openProviderSettings()} />}
     </main>
   );
 }

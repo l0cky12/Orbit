@@ -22,7 +22,7 @@ use tokio::{
 };
 
 use crate::{
-    providers::{ApiProvider, Cli, Login, LoginAnswer, LoginMethod, Overview, Selection},
+    providers::{ApiProvider, Cli, Install, Login, LoginAnswer, LoginMethod, Overview, Selection},
     store::Sessions,
 };
 
@@ -34,8 +34,8 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 const STABLE_AFTER: Duration = Duration::from_secs(60);
 const STOP_WITHIN: Duration = Duration::from_secs(5);
 const ANSWER_WITHIN: Duration = Duration::from_secs(10);
-/// agentd asks each command line tool for up to 10 seconds before it answers.
-const OVERVIEW_WITHIN: Duration = Duration::from_secs(30);
+/// agentd asks each command line tool twice, for up to 20 seconds each time, before it answers.
+const OVERVIEW_WITHIN: Duration = Duration::from_secs(45);
 const DIAGNOSTICS_WITHIN: Duration = Duration::from_secs(15);
 
 pub fn home() -> PathBuf {
@@ -116,6 +116,16 @@ pub enum ApiError {
     Storage(String),
 }
 
+impl ApiError {
+    pub(crate) fn into_message(self) -> String {
+        match self {
+            Self::Unreachable(message) | Self::Busy(message) | Self::Missing(message) | Self::Refused(message) | Self::Storage(message) => {
+                message
+            }
+        }
+    }
+}
+
 impl From<reqwest::Error> for ApiError {
     fn from(error: reqwest::Error) -> Self {
         Self::Unreachable(format!("agentd did not answer: {}", error.without_url()))
@@ -174,8 +184,7 @@ impl Launch {
         let stderr = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(log)?;
         let mut command = Command::new(&self.program);
         command.args(&self.script).env("AGENTD_HOME", home).stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr);
-        // SAFETY: the closure makes one system call, and touches no memory or lock of the parent.
-        unsafe { command.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?)) };
+        end_with_this_thread(&mut command);
 
         let (report, reported) = mpsc::channel();
         let (end, ended) = oneshot::channel();
@@ -367,6 +376,24 @@ pub enum ForkPoint {
     Call { call_id: String, started: bool },
 }
 
+#[derive(Clone, Copy)]
+pub struct Message<'a> {
+    pub turn_id: &'a str,
+    pub text: &'a str,
+    pub selection: Option<&'a Selection>,
+    pub instructions: &'a str,
+}
+
+impl Message<'_> {
+    fn body(&self, bot: &str) -> Value {
+        let mut body = json!({ "text": self.text, "turnId": self.turn_id, "persona": { "id": bot, "instructions": self.instructions } });
+        if let Some(selection) = self.selection {
+            body["selection"] = json!(selection);
+        }
+        body
+    }
+}
+
 pub struct Client {
     http: reqwest::Client,
     link: watch::Receiver<Link>,
@@ -428,10 +455,10 @@ impl Client {
     }
 
     async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
-        self.open_session(bot, "/v1/sessions", json!({ "title": short_title(title) })).await
+        self.start_session(bot, "/v1/sessions", json!({ "title": short_title(title) })).await
     }
 
-    async fn open_session(&self, bot: &str, path: &str, body: Value) -> Result<String, ApiError> {
+    async fn start_session(&self, bot: &str, path: &str, body: Value) -> Result<String, ApiError> {
         let made = self.call(reqwest::Method::POST, path, Some(body)).await?;
         let session = made["id"].as_str().ok_or_else(|| ApiError::Refused("agentd returned a session without an id".to_owned()))?;
         self.sessions.set(bot, session)?;
@@ -442,15 +469,20 @@ impl Client {
     pub async fn fork(&self, bot: &str, fork: &str, title: &str, at: &ForkPoint) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
         let path = path_of(&["sessions", &self.session_of(bot)?, "fork"]);
-        self.open_session(fork, &path, json!({ "title": short_title(title), "at": at })).await.map(drop)
+        self.start_session(fork, &path, json!({ "title": short_title(title), "at": at })).await.map(drop)
     }
 
-    pub async fn send(&self, bot: &str, bot_name: &str, turn_id: &str, text: &str, selection: Option<&Selection>) -> Result<(), ApiError> {
+    pub async fn open_session(&self, bot: &str, bot_name: &str) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
-        let mut body = json!({ "text": text, "turnId": turn_id });
-        if let Some(selection) = selection {
-            body["selection"] = json!(selection);
+        if self.sessions.get(bot).is_none() {
+            self.create_session(bot, bot_name).await?;
         }
+        Ok(())
+    }
+
+    pub async fn send(&self, bot: &str, bot_name: &str, message: &Message<'_>) -> Result<(), ApiError> {
+        let _one_at_a_time = self.opening.lock().await;
+        let body = message.body(bot);
         let post = async |session: &str| {
             let path = format!("/v1/sessions/{session}/messages");
             match self.call(reqwest::Method::POST, &path, Some(body.clone())).await {
@@ -496,6 +528,19 @@ impl Client {
     pub async fn cancel_login(&self, cli: Cli) -> Result<Option<Login>, ApiError> {
         let path = format!("{}/cancel", cli.login_path());
         login_in(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
+    }
+
+    pub async fn install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
+        understood(self.call(reqwest::Method::GET, cli.install_path(), None).await?)
+    }
+
+    pub async fn start_install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
+        understood(self.call(reqwest::Method::POST, cli.install_path(), Some(json!({}))).await?)
+    }
+
+    pub async fn cancel_install(&self, cli: Cli) -> Result<Option<Install>, ApiError> {
+        let path = format!("{}/cancel", cli.install_path());
+        understood(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
     }
 
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
@@ -610,6 +655,12 @@ async fn accepted(answer: reqwest::Response) -> Result<reqwest::Response, ApiErr
         409 => ApiError::Busy(message),
         _ => ApiError::Refused(message),
     })
+}
+
+/// Linux sends the signal when the thread that starts the command ends, so a crash of the shell also ends the command.
+pub(crate) fn end_with_this_thread(command: &mut Command) {
+    // SAFETY: the closure makes one system call, and touches no memory or lock of the parent.
+    unsafe { command.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?)) };
 }
 
 #[cfg(test)]

@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { AgentEvent, Decision, EventBody, EventLog, SessionOrigin, ToolStatus } from './events.js';
+import type { Attachments } from './attachments.js';
+import type { AgentEvent, Decision, EventBody, EventLog, Persona, SessionOrigin, ToolStatus } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
-import type { MemoryStore } from './memory.js';
+import type { MemoryStore, Scope } from './memory.js';
 import { renderText } from './output.js';
+import { allowedByRule, approvalReasons, deniedByRule } from './policy.js';
 import { isToolUse, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
@@ -23,7 +25,7 @@ export type SessionView = {
   lastSeq: number;
   approvals: PendingApproval[];
 };
-export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session';
+export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session' | 'other_bot';
 export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call';
 export type StopResult = 'stopped' | 'not_running';
 
@@ -82,24 +84,41 @@ export class Engine {
   readonly #skills: SkillStore;
   readonly #secrets: Secrets;
   readonly #providers: ProviderChoice;
+  readonly #attachments: Attachments;
   readonly #limits: Limits;
   readonly #logger: Logger;
   readonly #running = new Map<string, Run>();
   #shuttingDown = false;
 
-  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillStore; secrets: Secrets; providers: ProviderChoice; limits: Limits; logger: Logger }) {
+  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillStore; secrets: Secrets; providers: ProviderChoice; attachments: Attachments; limits: Limits; logger: Logger }) {
     this.#log = deps.log;
     this.#tools = deps.tools;
     this.#memory = deps.memory;
     this.#skills = deps.skills;
     this.#secrets = deps.secrets;
     this.#providers = deps.providers;
+    this.#attachments = deps.attachments;
     this.#limits = deps.limits;
     this.#logger = deps.logger;
   }
 
   resume(): void {
+    this.closeDeniedApprovals();
     for (const sessionId of this.#log.sessionsWithOpenTurn()) this.#kick(sessionId);
+  }
+
+  /** Ends each call that waits for a card when a rule now denies its tool, so the card closes and the turn goes on. */
+  closeDeniedApprovals(): void {
+    for (const { sessionId, callId, tool } of this.pendingApprovals()) {
+      if (this.#tools.ruleFor(tool) !== 'deny') continue;
+      const closed = this.#log.transaction(() => {
+        const { turn } = fold(this.#log.read(sessionId));
+        if (!turn || !awaitingApproval(turn).some((call) => call.callId === callId)) return false;
+        this.#log.append(sessionId, [{ kind: 'tool_result', turnId: turn.turnId, callId, status: 'denied', output: deniedByRule(tool) }]);
+        return true;
+      });
+      if (closed) this.#kick(sessionId);
+    }
   }
 
   async stop(): Promise<void> {
@@ -139,16 +158,20 @@ export class Engine {
     return sessionId;
   }
 
-  post(sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection): PostResult {
+  post(sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, persona?: Persona): PostResult {
     const result = this.#log.transaction((): PostResult => {
       const events = this.#log.read(sessionId);
       if (events.length === 0) return 'unknown_session';
       if (events.some((event) => event.kind === 'turn_started' && event.turnId === turnId)) return 'duplicate';
       const state = fold(events);
       if (state.turn) return 'busy';
-      const memory = this.#memory.section();
+      if (persona && state.persona && persona.id !== state.persona.id) return 'other_bot';
+      const memory = this.#memory.section((persona ?? state.persona)?.id ?? null);
       const changed = state.segmentTools !== null && memory !== state.memory;
-      this.#log.append(sessionId, [{ kind: 'turn_started', turnId, text, context: `Current time: ${new Date().toString()}`, selection, ...(changed ? { memory } : {}) }]);
+      const newPersona = persona !== undefined && !isDeepStrictEqual(persona, state.persona);
+      this.#log.append(sessionId, [
+        { kind: 'turn_started', turnId, text, context: `Current time: ${new Date().toString()}`, selection, ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}) },
+      ]);
       return 'started';
     });
     if (result === 'started') this.#kick(sessionId);
@@ -219,14 +242,14 @@ export class Engine {
     if (signal.aborted) this.#kick(sessionId);
   }
 
-  async #perform(sessionId: string, { turnId, selection }: Turn, events: AgentEvent[], step: Exclude<Step, { kind: 'idle' | 'wait_for_approval' }>, signal: AbortSignal): Promise<EventBody[]> {
+  async #perform(sessionId: string, { turnId, selection, scope }: Turn, events: AgentEvent[], step: Exclude<Step, { kind: 'idle' | 'wait_for_approval' }>, signal: AbortSignal): Promise<EventBody[]> {
     switch (step.kind) {
       case 'start_segment':
-        return this.#withModel(turnId, signal, () => this.#startSegment(events, selection, step.summarizeThrough, signal));
+        return this.#withModel(turnId, signal, () => this.#startSegment(events, selection, scope, step.summarizeThrough, signal));
       case 'call_model':
         return this.#withModel(turnId, signal, async () => {
-          const reply = await this.#providers.resolve(selection).complete({ ...buildConversation(events), allowTools: true }, signal);
-          return this.#recordReply(events, turnId, reply);
+          const reply = await this.#attachments.complete(this.#providers.resolve(selection), { ...buildConversation(events), allowTools: true }, signal);
+          return this.#recordReply(events, turnId, scope, reply);
         });
       case 'stop_at_limit':
         return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
@@ -235,7 +258,7 @@ export class Engine {
       case 'record_interruption':
         return finishCall(turnId, step.call, 'interrupted', INTERRUPTED);
       case 'run_tool':
-        return this.#runTool(sessionId, turnId, step.call, signal);
+        return this.#runTool(sessionId, turnId, scope, step.call, signal);
       default:
         return step satisfies never;
     }
@@ -252,15 +275,15 @@ export class Engine {
     }
   }
 
-  async #startSegment(events: AgentEvent[], selection: Selection | null, summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
+  async #startSegment(events: AgentEvent[], selection: Selection | null, scope: Scope, summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
     const summary = summarizeThrough === null ? null : { text: await this.#summarize(this.#providers.resolve(selection), events, summarizeThrough, signal), through: summarizeThrough };
     const tools = await this.#tools.specs();
     const skills = await this.#skills.catalog();
-    return [{ kind: 'segment_started', system: systemPrompt(skills, this.#secrets.names), tools, summary, memory: this.#memory.section() }];
+    return [{ kind: 'segment_started', system: systemPrompt(skills, this.#secrets.names), tools, summary, memory: this.#memory.section(scope) }];
   }
 
   async #summarize(provider: Provider, events: AgentEvent[], through: number, signal: AbortSignal): Promise<string> {
-    const conversation = buildConversation(events, through);
+    const conversation = buildConversation(events, through, { instructions: false });
     const ask = (messages: Message[], text: string) => {
       const last = messages.at(-1);
       const request = { type: 'text' as const, text };
@@ -281,7 +304,7 @@ export class Engine {
     return text;
   }
 
-  #recordReply(events: AgentEvent[], turnId: string, received: ModelReply): EventBody[] {
+  #recordReply(events: AgentEvent[], turnId: string, scope: Scope, received: ModelReply): EventBody[] {
     const reply = { ...received, content: withUniqueCallIds(events, received.content) };
     const calls = reply.stopReason === 'tool_use' ? reply.content.filter(isToolUse) : [];
     const intact = isDeepStrictEqual(this.#secrets.redactDeep(reply.content), reply.content);
@@ -291,25 +314,39 @@ export class Engine {
     });
     const content: AssistantBlock[] = reply.stopReason !== 'refusal' && kept.some((block) => block.type === 'text' || isToolUse(block)) ? kept : [];
     const message: EventBody = { kind: 'assistant_message', turnId, content, stopReason: reply.stopReason, usage: reply.usage, model: reply.model };
-    if (calls.length > 0) return [message, ...calls.flatMap((block) => this.#admitCall(turnId, block))];
+    if (calls.length > 0) return [message, ...calls.flatMap((block) => this.#admitCall(turnId, scope, block))];
     if (reply.stopReason === 'end_turn') return [message, { kind: 'turn_ended', turnId, status: 'completed', reason: '' }];
     return [message, { kind: 'turn_ended', turnId, status: 'failed', reason: `the model stopped early: ${reply.stopDetail}` }];
   }
 
-  #admitCall(turnId: string, block: ToolUseBlock): EventBody[] {
+  /* A rule's decision is an approval_decided with no waiting_approval before it, or a rejected call that ends denied. src/approvals-audit.ts reads them that way. */
+  #admitCall(turnId: string, scope: Scope, block: ToolUseBlock): EventBody[] {
     const call = { kind: 'tool_call' as const, turnId, callId: block.id, tool: block.name, input: block.input };
     const secretNames = this.#secrets.mentionedIn(block.input);
+    const rule = this.#tools.ruleFor(block.name);
+    if (rule === 'deny') {
+      return [
+        { ...call, access: 'rejected' },
+        { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: deniedByRule(block.name) },
+      ];
+    }
     try {
       const tool = this.#tools.find(block.name);
       if (!tool) throw new Error(`there is no tool named ${block.name}`);
       const unknown = secretNames.filter((name) => !this.#secrets.names.includes(name));
       if (unknown.length > 0) throw new Error(`there is no secret named ${unknown.join(', ')}`);
-      tool.check(block.input);
-      const reasons = [...(tool.access === 'needs_approval' ? [tool.approvalReason] : []), ...(secretNames.length > 0 ? [`uses the secret ${secretNames.join(', ')}`] : [])];
-      if (reasons.length === 0) return [{ ...call, access: 'safe' }];
+      tool.check(block.input, scope);
+      const reasons = approvalReasons(rule, tool, secretNames);
+      if (reasons.length > 0) {
+        return [
+          { ...call, access: 'needs_approval' },
+          { kind: 'waiting_approval', turnId, callId: block.id, reason: reasons.join('; ') },
+        ];
+      }
+      if (tool.access === 'safe') return [{ ...call, access: 'safe' }];
       return [
         { ...call, access: 'needs_approval' },
-        { kind: 'waiting_approval', turnId, callId: block.id, reason: reasons.join('; ') },
+        { kind: 'approval_decided', turnId, callId: block.id, decision: 'approve', note: allowedByRule(block.name) },
       ];
     } catch (error) {
       return [
@@ -319,16 +356,19 @@ export class Engine {
     }
   }
 
-  async #runTool(sessionId: string, turnId: string, call: Call, signal: AbortSignal): Promise<EventBody[]> {
+  async #runTool(sessionId: string, turnId: string, scope: Scope, call: Call, signal: AbortSignal): Promise<EventBody[]> {
     const tool = this.#tools.find(call.tool);
-    if (call.access === 'safe' && tool?.access === 'needs_approval') {
+    const rule = this.#tools.ruleFor(call.tool);
+    if (rule === 'deny') return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'denied', deniedByRule(call.tool));
+    const allowedByARule = call.access === 'needs_approval' && call.approvalReason === '';
+    if ((call.access === 'safe' && (tool?.access === 'needs_approval' || rule === 'ask')) || (allowedByARule && rule !== 'allow')) {
       return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'error', NOW_NEEDS_APPROVAL);
     }
     if (!call.started) this.#log.append(sessionId, [{ kind: 'tool_started', turnId, callId: call.callId }]);
     let result: ToolOutput;
     try {
       if (!tool) throw new Error(`there is no tool named ${call.tool}`);
-      result = await tool.run(this.#secrets.inject(call.input), { sessionId, callId: call.callId, signal });
+      result = await tool.run(this.#secrets.inject(call.input), { sessionId, callId: call.callId, scope, signal });
     } catch (error) {
       result = { status: 'error', output: renderText(errorMessage(error), this.#limits.outputLimitBytes, this.#secrets) };
     }

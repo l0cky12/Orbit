@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
+import { randomBytes as nodeRandomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,9 +10,15 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { createRelay } from '../../relay/orbit-relay.mjs';
 import { DaemonClient } from '../../src/api/client';
 import { draftOf, findSkills, readInstructions, saveDraft } from '../../src/lib/skills';
-import { randomBytes } from '../helpers';
+import { memoryVault, randomBytes } from '../helpers';
 import { createChat, type Chat } from '../../src/state/chat';
+import { createUnsent } from '../../src/state/connection';
 import { callsOf } from '../../src/state/transcript';
+import { readConversations } from '../../src/backup/conversations';
+import { backupFile } from '../../src/backup/export';
+import { htmlFile } from '../../src/backup/html';
+import { readImport } from '../../src/backup/import';
+import { countMessages, previewImport } from '../../src/backup/preview';
 import { draftOf as memoryDraftOf, editMemory } from '../../src/memory/edit';
 
 const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url));
@@ -48,7 +55,7 @@ afterAll(async () => {
 });
 
 test('a chat runs an approved call, and the reply arrives through the stream', async () => {
-  const chat = createChat({ client, sessionId: null });
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
   chat.resume();
   await chat.send(call('write_file', { path: 'hello.txt', content: 'hi from the phone' }));
   await vi.waitFor(() => expect(callsOf(chat.store.get().transcript)[0]?.state).toBe('needs_approval'), wait);
@@ -61,7 +68,7 @@ test('a chat runs an approved call, and the reply arrives through the stream', a
 });
 
 test('stop ends a turn that waits for you', async () => {
-  const chat = createChat({ client, sessionId: null });
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
   chat.resume();
   await chat.send(call('write_file', { path: 'never.txt', content: 'x' }));
   await vi.waitFor(() => expect(callsOf(chat.store.get().transcript)[0]?.state).toBe('needs_approval'), wait);
@@ -87,7 +94,7 @@ test('routines list, pause and run', async () => {
 });
 
 test('memories list and delete, and adding one works or says that the daemon is too old', async () => {
-  const chat = createChat({ client, sessionId: null });
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
   chat.resume();
   await chat.send(call('remember', { fact: 'likes tea' }));
   await vi.waitFor(() => expect(callsOf(chat.store.get().transcript)[0]?.state).toBe('needs_approval'), wait);
@@ -129,6 +136,51 @@ test('a skill is created, read, changed and deleted, and the daemon explains a b
   await client.removeSkill('weekly-report');
   expect(await client.skills()).toEqual({ skills: [], broken: [] });
   await expect(client.skill('weekly-report')).rejects.toMatchObject({ problem: 'rejected', message: 'there is no such skill' });
+});
+
+test('workspace files list, preview, download and delete', async () => {
+  const folder = join(home, 'workspace', 'library test');
+  const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const large = nodeRandomBytes(3_000_000);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'notes 100%.md'), '# Notes');
+  writeFileSync(join(folder, 'dot.png'), photo);
+  writeFileSync(join(folder, 'large.bin'), large);
+  symlinkSync(join(home, 'token'), join(folder, 'token.txt'));
+
+  const listed = async () => (await client.library()).files.map(({ path }) => path).filter((path) => path.startsWith('library test/')).sort();
+  expect(await listed()).toEqual(['library test/dot.png', 'library test/large.bin', 'library test/notes 100%.md']);
+  expect(await client.previewFile('library test/notes 100%.md')).toMatchObject({ file: { type: 'text/markdown', size: 7 }, preview: { kind: 'text', text: '# Notes', truncated: false } });
+  expect(await client.previewFile('library test/dot.png')).toMatchObject({ file: { type: 'image/png' }, preview: { kind: 'image', data: photo.toString('base64') } });
+  expect(await client.previewFile('library test/large.bin')).toMatchObject({ preview: { kind: 'none', reason: 'not_supported' } });
+
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of client.fileContent('library test/large.bin')) chunks.push(chunk);
+  expect(Buffer.concat(chunks).equals(large)).toBe(true);
+
+  await client.removeFile('library test/large.bin');
+  expect(existsSync(join(folder, 'large.bin'))).toBe(false);
+  expect(await listed()).toEqual(['library test/dot.png', 'library test/notes 100%.md']);
+  for (const path of ['../token', 'library test/token.txt']) await expect(client.removeFile(path)).rejects.toMatchObject({ problem: 'rejected' });
+  expect(existsSync(join(home, 'token'))).toBe(true);
+});
+
+test('every chat is backed up and can be imported, and a chat exports as a page', async () => {
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
+  chat.resume();
+  await chat.send('hello <script>alert(1)</script>');
+  await vi.waitFor(() => expect(chat.store.get()).toMatchObject({ phase: 'ready', transcript: { turnId: null } }), wait);
+  chat.pause();
+  const sessions = await client.sessions();
+  const conversations = await readConversations(client, sessions, () => {});
+  const { text } = backupFile(conversations, new Date());
+  const result = await readImport({ size: text.length, text: async () => text });
+  if (!result.ok) throw new Error(result.reason);
+  expect(result.conversations.map(({ bot }) => bot.id)).toEqual(sessions.map(({ id }) => id));
+  const mine = conversations.find(({ bot }) => bot.id === chat.store.get().sessionId)!;
+  expect(countMessages(mine.items)).toBeGreaterThanOrEqual(2);
+  expect(previewImport(result.conversations, result.conversations).some(({ state }) => state === 'new')).toBe(false);
+  expect(htmlFile(mine, new Date()).text).not.toContain('<script>alert');
 });
 
 test('a wrong token is caught before it is sent', async () => {

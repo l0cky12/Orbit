@@ -1,24 +1,32 @@
 import { OFFLINE_NOTE } from "../core/activity";
+import { appsOff, freshWorld } from "../core/fresh";
 import { createMock, forkedBot, freshBot, withNewBot, type Mock, type SavedCopy } from "../core/mock";
 import { isActive } from "../core/routines";
 import { sample } from "../core/sample";
 import type { SavedWorld } from "../core/saved";
 import { firstLine, withQuote } from "../core/text";
-import type { Bot, Conversation, Item, World } from "../core/types";
-import type { AgentdState, FollowUpdate, ForkPoint, Listing, Shell } from "./bridge";
+import { INSTRUCTIONS_LIMIT, type Bot, type Conversation, type Item, type Routine, type World } from "../core/types";
+import type { AgentdState, AgentRun, FollowUpdate, ForkPoint, Listing, Shell } from "./bridge";
 import { addEvents, emptyChat, type AgentEvent, type Chat } from "./events";
-import { changeOf, newRoutine, placeListing, withRoutines } from "./routines";
+import { changedRuns, changeOf, newRoutine, placeListing, placeOfRun, withRoutines } from "./routines";
 
 export interface News {
-  readonly kind: "reply" | "approval" | "failure";
+  readonly kind: "reply" | "finished" | "approval" | "failure";
   readonly bot: Bot;
   readonly text: string;
+  readonly run?: { readonly id: string; readonly routine: Routine };
 }
 
 export interface Outgoing {
   readonly botId: string;
   readonly text: string;
   readonly replyTo?: string;
+}
+
+/** The name goes with the instructions, because an older `agentd` refuses a message with a field that it does not know. */
+function instructionsOf({ name, instructions = "" }: Bot) {
+  const named = `The user calls you ${JSON.stringify(name)}.${instructions && `\n\n${instructions}`}`;
+  return named.length > INSTRUCTIONS_LIMIT ? instructions : named;
 }
 
 export interface NativeOptions {
@@ -54,16 +62,20 @@ interface Link {
 }
 
 const LOADING = { phase: "loading" } as const;
+const RUN_NEWS: { readonly [outcome in AgentRun["outcome"]]?: News["kind"] } = {
+  waiting_approval: "approval",
+  completed: "finished",
+  failed: "failure",
+};
 
 export function roster(): SavedWorld {
-  const { bots, apps } = sample();
   return {
-    bots: bots.map(({ unread: _unread, resting: _resting, shared: _shared, ...bot }) => ({
+    bots: sample().bots.map(({ unread: _unread, resting: _resting, shared: _shared, ...bot }) => ({
       ...bot, preview: "", routines: [], tasks: [], computer: { state: "asleep" },
     })),
     conversations: {},
     library: {},
-    apps: apps.map((app) => ({ ...app, on: false })),
+    apps: appsOff(),
   };
 }
 
@@ -225,11 +237,19 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     followAll();
   }
 
+  function tellRun({ sessionId, outcome }: AgentRun) {
+    const kind = RUN_NEWS[outcome];
+    const place = placeOfRun(mock.inspect(), sessionId);
+    if (kind && place) onNews({ kind, bot: place.bot, text: `A routine of ${place.bot.name}`, run: { id: sessionId, routine: place.routine } });
+  }
+
   function followRoutines() {
     const onListing = (next: Listing) => {
       if (listingFollower !== onListing) return;
+      const news = listing ? changedRuns(listing, next) : [];
       listing = next;
       showListing();
+      news.forEach(tellRun);
     };
     listingFollower = onListing;
     shell.followRoutines(onListing).catch(onTrouble);
@@ -270,7 +290,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         links.clear();
         deleted.clear();
         listing = listing && withRoutines(listing, ({ botId }) => botId === null);
-        mock.replace({ ...roster(), runs: [] });
+        mock.replace({ ...freshWorld(), runs: [] });
         followAll();
         showListing();
         if (listingFollower) followRoutines();
@@ -288,7 +308,8 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       const turnId = again?.[0] ?? crypto.randomUUID();
       refused.delete(turnId);
       undelivered.add(turnId);
-      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, ...(selection && { selection }) }).then(
+      const model = selection ?? bot.selection;
+      shell.sendMessage({ botId, botName: bot.name, text: full, turnId, instructions: instructionsOf(bot), ...(model && { selection: model }) }).then(
         () => void undelivered.delete(turnId),
         (error: unknown) => {
           if (!undelivered.delete(turnId)) return;

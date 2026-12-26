@@ -6,7 +6,7 @@ export type ToolUseBlock = { type: 'tool_use'; id: string; name: string; input: 
 export type OpaqueBlock = { type: 'thinking' | 'redacted_thinking'; [field: string]: unknown };
 export type AssistantBlock = { type: 'text'; text: string } | ToolUseBlock | OpaqueBlock;
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
-export type ImageBlock = { type: 'image'; mediaType: (typeof IMAGE_TYPES)[number]; data: string };
+export type ImageBlock = { type: 'image'; mediaType: (typeof IMAGE_TYPES)[number] | 'image/gif'; data: string };
 export type UserBlock = { type: 'text'; text: string } | ImageBlock | { type: 'tool_result'; tool_use_id: string; content: string; is_error: boolean };
 export type Message = { role: 'user'; content: UserBlock[] } | { role: 'assistant'; content: AssistantBlock[] };
 export type Usage = { contextTokens: number; outputTokens: number };
@@ -25,7 +25,7 @@ export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
 export const isToolUse = (block: AssistantBlock): block is ToolUseBlock => block.type === 'tool_use';
 
 export type ApiKey = { name: string; value: string };
-type StreamRequest = { url: string; body: unknown; key: ApiKey | undefined; authorize(key: string): Record<string, string>; signal: AbortSignal };
+type ApiRequest = { url: string; key: ApiKey | undefined; authorize(key: string): Record<string, string>; signal: AbortSignal };
 
 const Failure = z.object({
   error: z.union([
@@ -74,26 +74,42 @@ function dataOf(line: string): string[] {
   return data === '' ? [] : [data];
 }
 
-export async function* streamJson<T>({ url, body, key, authorize, signal }: StreamRequest, schema: z.ZodType<T>): AsyncGenerator<T> {
-  const { host } = new URL(url);
-  const headers = { 'content-type': 'application/json', ...(key && authorize(key.value)) };
-  const lost = (problem: string) => (error: unknown): never => {
+const lostIn =
+  ({ url, signal }: ApiRequest, problem: string) =>
+  (error: unknown): never => {
     signal.throwIfAborted();
-    throw new Error(`${problem} ${host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`);
+    throw new Error(`${problem} ${new URL(url).host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`);
   };
-  const response = await fetch(url, { method: 'POST', redirect: 'manual', headers, body: JSON.stringify(body), signal }).catch(lost('cannot reach'));
-  if (!response.ok) {
-    const text = await response.text().catch(lost('lost the connection to'));
-    throw failureFrom(host, key, response.status, Failure.safeParse(parseJson(text)).data?.error.message, response.headers.get('retry-after'));
-  }
+
+async function send(request: ApiRequest, init: RequestInit): Promise<Response> {
+  const { url, key, authorize, signal } = request;
+  const headers = { 'content-type': 'application/json', ...(key && authorize(key.value)) };
+  const response = await fetch(url, { ...init, redirect: 'manual', headers, signal }).catch(lostIn(request, 'cannot reach'));
+  if (response.ok) return response;
+  const text = await response.text().catch(lostIn(request, 'lost the connection to'));
+  throw failureFrom(new URL(url).host, key, response.status, Failure.safeParse(parseJson(text)).data?.error.message, response.headers.get('retry-after'));
+}
+
+const malformed = (host: string) => new Error(`${host} sent a malformed reply`);
+
+export async function getJson<T>(request: ApiRequest, schema: z.ZodType<T>): Promise<T> {
+  const response = await send(request, { method: 'GET' });
+  const reply = schema.safeParse(parseJson(await response.text().catch(lostIn(request, 'lost the connection to'))));
+  if (!reply.success) throw malformed(new URL(request.url).host);
+  return reply.data;
+}
+
+export async function* streamJson<T>({ body, ...request }: ApiRequest & { body: unknown }, schema: z.ZodType<T>): AsyncGenerator<T> {
+  const { host } = new URL(request.url);
+  const response = await send(request, { method: 'POST', body: JSON.stringify(body) });
   if (!response.body) return;
-  for await (const data of eventData(response.body, lost('lost the connection to'))) {
+  for await (const data of eventData(response.body, lostIn(request, 'lost the connection to'))) {
     if (data === '[DONE]') return;
     const json = parseJson(data);
     const failure = Failure.safeParse(json).data?.error;
-    if (failure) throw failureFrom(host, key, failure.code, failure.message);
+    if (failure) throw failureFrom(host, request.key, failure.code, failure.message);
     const event = schema.safeParse(json);
-    if (!event.success) throw new Error(`${host} sent a malformed reply`);
+    if (!event.success) throw malformed(host);
     yield event.data;
   }
 }

@@ -6,6 +6,7 @@ import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/tran
 import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Config } from '../config.js';
+import { isGoogleServer } from '../google/services.js';
 import { errorMessage, type Logger } from '../logger.js';
 import { checkBeforeSend, serverEnv, type ListedTool, type McpServers } from '../mcp.js';
 import { ownerEnv } from '../process.js';
@@ -29,6 +30,8 @@ const MAX_ERROR_LENGTH = 500;
 const LOGIN_EXPIRED = 'the sign-in took too long; start it again';
 const LOGIN_REPLACED = 'this sign-in was replaced or cancelled';
 const CHANGED = 'the connector changed during this request; try again';
+const MIN_CHECK_GAP_MS = 5_000;
+export const MAX_TOOL_ERRORS = 10;
 
 export const AddConnector = z.union([
   z.strictObject({ preset: z.string(), values: z.record(z.string(), z.string()) }),
@@ -45,7 +48,16 @@ export class ConnectorProblem extends Error {
   }
 }
 
-type Live = { status: 'connecting' | 'connected' | 'needs_sign_in' | 'error'; error: string | null; tools: ListedTool[] | null; token?: string };
+type Live = {
+  status: 'connecting' | 'connected' | 'needs_sign_in' | 'error';
+  error: string | null;
+  tools: ListedTool[] | null;
+  token?: string;
+  checkedAt: number | null;
+  latencyMs: number | null;
+  checking: Promise<void> | null;
+};
+type ToolError = { at: string; tool: string; message: string };
 type Login = { expiresAt: number; error: string | null; pending: PendingLogin | null };
 
 function readOnlyNames(tools: ListedTool[]): Set<string> {
@@ -112,6 +124,7 @@ export class Connectors {
   readonly #logins = new Map<string, Login>();
   readonly #renewals = new Map<string, { done: Promise<void> }>();
   readonly #renewedAt = new Map<string, number[]>();
+  readonly #toolErrors = new Map<string, ToolError[]>();
   #origin = '';
 
   constructor(deps: { config: Config; store: ConnectorStore; mcp: McpServers; secrets: Secrets; log: Logger; presets: Preset[]; cliAccounts: CliAccounts; hasOpenCall(name: string): boolean }) {
@@ -150,12 +163,14 @@ export class Connectors {
   add(input: z.infer<typeof AddConnector>) {
     const { name, server, preset } = 'preset' in input ? this.#fromPreset(input) : { ...input, preset: undefined };
     if (this.#isReserved(name)) throw new ConnectorProblem('conflict', `mcpServers in the config file already has a server named ${name}`);
+    if (isGoogleServer(name)) throw new ConnectorProblem('conflict', `Orbit uses the name ${name} for a Google service`);
     this.#refuseOpenCall(name);
     const connector = { ...(preset !== undefined && { preset }), enabled: true, safeTools: [], server };
     this.#hide(name, secretsOf(connector));
     this.#store.put(name, connector);
     this.#renewals.delete(name);
     this.#logins.delete(name);
+    this.#toolErrors.delete(name);
     this.#connect(name);
     return this.view(name);
   }
@@ -189,8 +204,19 @@ export class Connectors {
     if (!this.#store.get(name)) return false;
     this.#store.remove(name);
     this.#renewals.delete(name);
+    this.#toolErrors.delete(name);
     this.#disconnect(name);
     return true;
+  }
+
+  /** Calls that overlap share one check, and a check that ended moments ago is not repeated, so an open page cannot flood a server. */
+  async check(name: string) {
+    if (!this.#find(name).enabled) throw new ConnectorProblem('conflict', 'this connector is turned off; turn it on instead');
+    const live = this.#live.get(name);
+    if (live && !(live.checkedAt !== null && Date.now() - live.checkedAt < MIN_CHECK_GAP_MS)) {
+      await (live.checking ??= this.#check(name, live).finally(() => (live.checking = null)));
+    }
+    return this.view(name);
   }
 
   async startLogin(name: string) {
@@ -247,7 +273,8 @@ export class Connectors {
   }
 
   #view(name: string, { preset, enabled, server, safeTools }: Connector) {
-    const { status, error, tools } = this.#live.get(name) ?? { status: 'disabled', error: null, tools: null };
+    const live = this.#live.get(name);
+    const { status, error, tools } = live ?? { status: 'disabled', error: null, tools: null };
     return {
       name,
       preset: preset ?? null,
@@ -258,6 +285,11 @@ export class Connectors {
       toolCount: status === 'connected' && tools ? tools.length : null,
       tools: (tools ?? []).map((tool) => ({ ...tool, safe: safeTools.includes(tool.name) })),
       login: this.#loginView(name),
+      health: {
+        checkedAt: live?.checkedAt ? new Date(live.checkedAt).toISOString() : null,
+        latencyMs: status === 'connected' ? (live?.latencyMs ?? null) : null,
+        toolErrors: this.#toolErrors.get(name) ?? [],
+      },
     };
   }
 
@@ -303,9 +335,22 @@ export class Connectors {
 
   #isCurrent = (name: string, live: Live) => this.#live.get(name) === live;
 
+  async #check(name: string, live: Live): Promise<void> {
+    const started = performance.now();
+    await this.#mcp.list(name);
+    if (!this.#isCurrent(name, live)) return;
+    live.checkedAt = Date.now();
+    live.latencyMs = live.status === 'connected' ? Math.round(performance.now() - started) : null;
+  }
+
+  #recordToolError(name: string, tool: string, message: string): void {
+    const latest = { at: new Date().toISOString(), tool, message: this.#text(message) };
+    this.#toolErrors.set(name, [latest, ...(this.#toolErrors.get(name) ?? [])].slice(0, MAX_TOOL_ERRORS));
+  }
+
   #connect(name: string, keepsCalls = false): void {
     const { server } = this.#find(name);
-    const live: Live = { status: 'connecting', error: null, tools: null };
+    const live: Live = { status: 'connecting', error: null, tools: null, checkedAt: null, latencyMs: null, checking: null };
     this.#live.set(name, live);
     if (this.#isReserved(name)) return this.#fail(live, new Error(`mcpServers in the config file already has a server named ${name}`));
     this.#mcp[keepsCalls ? 'replace' : 'put'](name, {
@@ -318,6 +363,7 @@ export class Connectors {
         if (this.#isCurrent(name, live)) this.#dropUnsafe(name, tools);
       },
       failed: (error) => this.#fail(live, error),
+      toolFailed: (tool, message) => this.#recordToolError(name, tool, message),
     });
     void this.#mcp.list(name);
   }

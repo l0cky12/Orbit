@@ -1,25 +1,126 @@
 import { EFFORTS } from "./types";
-import type { Cli, CliStatus, Login, LoginMethod, Overview, ProviderService } from "./types";
+import type {
+  ApiProvider, Cli, CliStatus, Effort, Install, KeyStatus, ListedModel, Login, LoginMethod, Overview, ProviderService,
+} from "./types";
+
+const listed = (id: string, efforts: readonly Effort[] = [], name = id, defaultEffort: Effort | null = null): ListedModel => ({ id, name, efforts, defaultEffort });
+
+/* Every name below is one that the CLI or the API returned in December 2026. */
+const OPENROUTER = [
+  ["tencent/hy4.1-flash", "Tencent: Hy4.1 flash"],
+  ["openai/gpt-6.2-cyber", "OpenAI: GPT-6.2 Cyber"],
+  ["anthropic/claude-opus-5.6", "Anthropic: Claude Opus 5.6"],
+  ["anthropic/claude-sonnet-5.6", "Anthropic: Claude Sonnet 5.6"],
+  ["subquadratic/subq-savant-1.5", "Subquadratic: SubQ Savant 1.5"],
+  ["prime-intellect/intellect-4", "Prime Intellect: INTELLECT-4"],
+  ["meta/muse-glimmer-1.5", "Meta: Muse Glimmer 1.5"],
+  ["google/gemini-helium", "Google: Gemini Helium"],
+  ["mistralai/mistral-5-flash", "Mistral: Mistral 5 Flash"],
+  ["mistralai/mistral-5-nano", "Mistral: Mistral 5 Nano"],
+  ["nex-agi/nex-ic", "Nex AGI: Nex-IC"],
+  ["deepseek/deepseek-v4.1-flash-1214", "DeepSeek: DeepSeek V4.1 Flash 1214"],
+  ["openai/gpt-6.3-astra", "OpenAI: GPT-6.3 Astra"],
+  ["google/gemini-nano-banana-3", "Google: Nano Banana 3"],
+  ["meta/muse-ember-1.1", "Meta: Muse Ember 1.1"],
+  ["qwen/qwen4-35b-a3b", "Qwen: Qwen4 35B A3B"],
+  ["minimax/minimax-m4", "MiniMax: MiniMax M4"],
+  ["z-ai/glm-5.4", "Z.ai: GLM 5.4"],
+  ["amazon/ergo-1.0", "Amazon Ergo"],
+  ["stepfun/step-5", "StepFun: Step 5"],
+  ["inclusionai/lingsante-3.1-air-vl", "inclusionAI: LingSante 3.1 Air VL"],
+  ["inclusionai/ling-3.2-air", "inclusionAI: Ling 3.2 Air"],
+  ["upstage/solar-mini-4-5", "Upstage: Solar Mini 4.5"],
+  ["upstage/solar-pro-4-contributor", "Upstage: Solar Pro 4 Contributor"],
+  ["xiaomi/mimo-v2.6-flash-mopd", "Xiaomi: MiMo-V2.6-Flash-MOPD"],
+  ["thinkingmachines/inkling-2-mini", "Thinking Machines: Inkling 2 Mini"],
+] as const;
+
+type Installed = Pick<CliStatus, "path" | "version" | "models">;
+
+const INSTALLED: Readonly<Record<Cli, Installed>> = {
+  "claude-cli": {
+    path: "/home/sample/.local/bin/claude",
+    version: "2.1.358",
+    models: [
+      listed("claude-opus-5-6", EFFORTS, "Opus 5.6"),
+      listed("claude-fable-5-1", EFFORTS, "Fable 5.1"),
+      listed("claude-sonnet-5-6", EFFORTS, "Sonnet 5.6"),
+      listed("claude-haiku-5-5", EFFORTS, "Haiku 5.5"),
+    ],
+  },
+  "codex-cli": {
+    path: "/home/sample/.local/bin/codex",
+    version: "0.180.0",
+    models: [
+      listed("gpt-6.3-astra", EFFORTS, "GPT-6.3-Astra", "medium"),
+      listed("gpt-6.2-astra", EFFORTS, "GPT-6.2-Astra", "low"),
+      listed("gpt-6.2-sol", EFFORTS, "GPT-6.2-Sol", "low"),
+    ],
+  },
+  "grok-cli": {
+    path: "/home/sample/.local/bin/grok",
+    version: "1.0.112",
+    models: [listed("grok-4.7"), listed("grok-4.5")],
+  },
+  "opencode-cli": {
+    path: "/home/sample/.local/bin/opencode",
+    version: "2.6.7",
+    models: [listed("ollama/qwen2.5:0.5b")],
+  },
+};
+
+const cli = (provider: Cli, name: string, methods: readonly LoginMethod[], npmPackage: string, found: Partial<CliStatus> = {}): CliStatus => ({
+  provider, name, path: null, version: null, problem: null, models: [], signedIn: null, worksSignedOut: provider === "opencode-cli", login: null, methods,
+  install: { command: `npm install --global --prefix ~/.local ${npmPackage}`, run: null },
+  ...found,
+});
+
+const key = (name: string, configured: boolean): KeyStatus => ({ name, configured, source: configured ? "secrets.json" : null, shadowedBy: null });
+
+const api = (provider: string, status: KeyStatus | null, found: Partial<ApiProvider> = {}): ApiProvider => ({
+  provider, key: status, problem: null, models: [], modelsProblem: null, ...found,
+});
 
 export const sampleOverview: Overview = {
   configured: { provider: "anthropic", model: "claude-opus-5-6", effort: "medium" },
-  cli: [
-    {
-      provider: "claude-cli", name: "Claude Code", path: "/home/sample/.local/bin/claude", version: "2.1.0", signedIn: true, login: null,
-      models: ["Fable", "Opus", "Sonnet", "Haiku"].map((name) => ({ id: name.toLowerCase(), name, efforts: EFFORTS, defaultEffort: null })),
-    },
-    {
-      provider: "codex-cli", name: "Codex", path: "/home/sample/.local/bin/codex", version: "0.150.0", signedIn: false, login: null,
-      models: [
-        { id: "gpt-sample", name: "GPT Sample", efforts: ["low", "medium", "high", "extra_high"], defaultEffort: "medium" },
-        { id: "gpt-sample-mini", name: "GPT Sample mini", efforts: ["low", "medium"], defaultEffort: "low" },
-      ],
-    },
+  api: [
+    api("openai", key("OPENAI_API_KEY", false)),
+    api("anthropic", key("ANTHROPIC_API_KEY", true), { models: [listed("claude-opus-5-6", EFFORTS, "Claude Opus 5.6")] }),
+    api("ollama", null, { models: [listed("qwen2.5:0.5b")] }),
+    api("gemini", key("GEMINI_API_KEY", true), { modelsProblem: "Gemini did not accept the API key." }),
+    api("openrouter", key("OPENROUTER_API_KEY", true), { models: OPENROUTER.map(([id, name]) => listed(id, ["low", "medium", "high"], name)) }),
+    api("xai", key("XAI_API_KEY", false)),
   ],
+  cli: [
+    cli("claude-cli", "Claude Code", ["browser"], "@anthropic-ai/claude-code", { ...INSTALLED["claude-cli"], signedIn: true }),
+    cli("codex-cli", "Codex", ["browser", "device"], "@openai/codex", { ...INSTALLED["codex-cli"], signedIn: false }),
+    cli("grok-cli", "Grok", ["device"], "@xai-official/grok"),
+    cli("opencode-cli", "OpenCode", ["device"], "@opencode/cli@2"),
+  ],
+};
+
+/** The browser preview outside the demo, where nobody has signed in yet. */
+export const signedOutOverview: Overview = {
+  ...sampleOverview,
+  api: sampleOverview.api?.map(({ provider, key }) => api(provider, key && { ...key, configured: false, source: null })) ?? [],
+  cli: sampleOverview.cli.map((cli) => ({ ...cli, signedIn: false })),
 };
 
 const LOGIN_PAGE = "https://example.com/orbit-sample-sign-in";
 const DEVICE_CHECKS = 5;
+const INSTALL_CHECKS = 5;
+const INSTALL_OUTPUT = [
+  "npm verbose cli /usr/bin/node /usr/bin/npm",
+  "npm http fetch GET 200 https://registry.npmjs.org/ 214ms",
+  "npm http fetch GET 200 https://registry.npmjs.org/ 1630ms",
+  "added 2 packages in 4s",
+];
+const INSTALL_FAILURE = [
+  "npm error code EACCES",
+  "npm error syscall mkdir",
+  "npm error path /home/sample/.local/lib/node_modules",
+  "npm error errno -13",
+];
 
 interface SampleProviders extends ProviderService {
   replace(overview: Overview): void;
@@ -27,14 +128,22 @@ interface SampleProviders extends ProviderService {
 
 const savesNoKey = () => Promise.reject(new Error("The browser preview saves no keys"));
 
-export function createSampleProviders(): SampleProviders {
-  let overview = sampleOverview;
+export function createSampleProviders(first = sampleOverview): SampleProviders {
+  let overview = first;
   const checks = new Map<Cli, number>();
+  const installs = new Map<Cli, number>();
 
   const statusOf = (provider: Cli): CliStatus => {
     const status = overview.cli.find((cli) => cli.provider === provider);
     if (!status) throw new Error(`The sample has no ${provider}`);
     return status;
+  };
+  /** OpenCode fails the first time, so that the preview shows a failure and a retry. */
+  const failsFirst = (provider: Cli) => provider === "opencode-cli" && installs.get(provider) === 1;
+  const patchInstall = (provider: Cli, run: Install, found?: Installed) => {
+    const { install } = statusOf(provider);
+    patch(provider, { install: install && { ...install, run }, ...(found && { ...found, signedIn: false }) });
+    return run;
   };
   const patch = (provider: Cli, change: Partial<CliStatus>) => {
     overview = { ...overview, cli: overview.cli.map((cli) => (cli.provider === provider ? { ...cli, ...change } : cli)) };
@@ -78,6 +187,30 @@ export function createSampleProviders(): SampleProviders {
       const { login } = statusOf(provider);
       if (login?.state !== "pending") throw new Error("There is no sign-in to cancel");
       return end(provider, login, { state: "cancelled", error: null });
+    },
+    async startInstall(provider) {
+      if (statusOf(provider).install?.run?.state === "pending") throw new Error("An install is already running");
+      checks.set(provider, 0);
+      installs.set(provider, (installs.get(provider) ?? 0) + 1);
+      return patchInstall(provider, { state: "pending", output: "", error: null, startedAt: new Date().toISOString() });
+    },
+    async installStatus(provider) {
+      const run = statusOf(provider).install?.run ?? null;
+      if (run?.state !== "pending") return run;
+      const seen = (checks.get(provider) ?? 0) + 1;
+      checks.set(provider, seen);
+      if (failsFirst(provider) && seen >= 3) {
+        const output = [...INSTALL_OUTPUT.slice(0, 2), ...INSTALL_FAILURE].join("\n");
+        return patchInstall(provider, { ...run, state: "failed", output, error: "npm could not write to ~/.local." });
+      }
+      const output = INSTALL_OUTPUT.slice(0, seen).join("\n");
+      if (seen >= INSTALL_CHECKS) return patchInstall(provider, { ...run, state: "completed", output }, INSTALLED[provider]);
+      return patchInstall(provider, { ...run, output });
+    },
+    async cancelInstall(provider) {
+      const run = statusOf(provider).install?.run;
+      if (run?.state !== "pending") throw new Error("There is no install to cancel");
+      return patchInstall(provider, { ...run, state: "cancelled" });
     },
     saveProviderKey: savesNoKey,
     deleteProviderKey: savesNoKey,

@@ -1,11 +1,18 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
+import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
+import type { PreviewAnswer } from "../core/links";
 import type { Memory, NewMemory } from "../core/memories/types";
-import type { ApiProvider, Cli, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
+import type { CloudProvider, SpeechEngine } from "../core/voice/config";
+import type { Microphone } from "../core/voice/microphones";
+import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 
@@ -15,6 +22,31 @@ export const isNative = isTauri() && !isDemo;
 
 export const QUICK_LAYOUTS = ["palette", "panel", "card", "strip"] as const;
 export type QuickLayout = (typeof QUICK_LAYOUTS)[number];
+
+/** Where the pointer is, in CSS pixels. */
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Files that somebody dropped. Each one arrives when the shell has read it. */
+interface FileDrop extends Point {
+  readonly files: readonly Promise<DroppedFile>[];
+}
+
+export interface DroppedFile {
+  readonly id: number;
+  readonly name: string;
+  readonly size: number;
+  /** One character for each byte, 256 above it, or null when the shell did not read the file. Above 10 MB, only the first bytes. */
+  readonly data: string | null;
+}
+
+/** In `snippet`, every second part is a match. */
+export type FoundMessages = {
+  readonly hits: readonly { readonly botId: string; readonly seq: number; readonly snippet: readonly string[] }[];
+  readonly total: number;
+};
 
 export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
@@ -52,6 +84,9 @@ export interface AgentRun {
   readonly sessionId: string;
   readonly startedAt: string;
   readonly outcome: RoutineRun["outcome"];
+  readonly trigger: NonNullable<RoutineRun["trigger"]>;
+  readonly reason: string;
+  readonly reply: string;
 }
 
 export interface Listing {
@@ -64,6 +99,7 @@ export interface BotLine {
   readonly name: string;
   readonly status: string;
   readonly waiting: boolean;
+  readonly unread: boolean;
 }
 
 export interface Desktop {
@@ -82,7 +118,7 @@ export interface Region {
 }
 
 export interface Notice {
-  readonly botId: string;
+  readonly threadId: string;
   readonly title: string;
   readonly body: string;
   readonly sound: boolean;
@@ -109,7 +145,62 @@ export interface DesktopStatus {
     readonly shortcut: string | null;
     readonly example: string;
   } | null;
+  /** Null when the login entry cannot be read. */
+  readonly openAtLogin: boolean | null;
 }
+
+export type ReleaseChannel = "stable" | "nightly";
+
+export interface UpdateOffer {
+  readonly version: string;
+  /** Plain text or Markdown, written by whoever published the release. */
+  readonly notes: string;
+  readonly date: string | null;
+}
+
+export interface UpdateProgress {
+  readonly done: number;
+  readonly total: number | null;
+}
+
+export type UpdateTrouble = "unconfigured" | "unpublished" | "offline" | "signature" | "changed" | "failed";
+
+export interface UpdateProblem {
+  readonly kind: UpdateTrouble;
+  readonly message: string;
+}
+
+export interface VoiceStatus {
+  readonly engine: { readonly state: "ready" | "missing"; readonly detail: string };
+  /** The ids of the downloaded models. */
+  readonly installed: readonly string[];
+}
+
+export interface DownloadProgress {
+  readonly done: number;
+  readonly total: number;
+}
+
+/** A model of the catalog, or a whisper.cpp file that stays where it is. */
+export type AdoptedModel = { readonly model: string } | { readonly file: string };
+
+export interface SpeechProvider {
+  readonly id: CloudProvider;
+  readonly model: string;
+  readonly key: KeyStatus | null;
+}
+
+export type ToolRuleChoice = "allow" | "ask" | "deny";
+export interface ToolRule {
+  readonly name: string;
+  readonly description: string;
+  readonly available: boolean;
+  readonly default: "allow" | "ask";
+  readonly reason: string;
+  readonly rule: ToolRuleChoice | null;
+  readonly allowRefused: string | null;
+}
+export type HistoryFormat = "csv" | "json";
 
 export const troubleOf = (error: unknown): string =>
   typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error);
@@ -123,13 +214,45 @@ function channelTo<T>(run: (message: T) => void) {
   return channel;
 }
 
+const arriving = new Map<number, (file: DroppedFile) => void>();
+let arrivals: Promise<unknown> | undefined;
+
+/** It keeps listening when the chat changes, because a file can arrive after that. Quick Chat stays out, because Tauri runs an event in each window that listens for its name. */
+const listenForArrivals = (target: string) =>
+  arrivals ??= params.quick !== null ? Promise.resolve() : listen<DroppedFile>("file-read", ({ payload }) => {
+    arriving.get(payload.id)?.(payload);
+    arriving.delete(payload.id);
+  }, { target });
+
+/** Files over this window. `over` gets null when they leave, and stays null for a dragged text or link. */
+export function listenForFiles(over: (at: Point | null) => void, drop: (drop: FileDrop) => void) {
+  const target = getCurrentWindow().label;
+  let hasFiles = false;
+  const move = (event: string) =>
+    listen<{ position: Point; paths?: string[] }>(event, ({ payload: { position, paths } }) => {
+      if (paths) hasFiles = paths.some((path) => path.startsWith("/"));
+      over(hasFiles ? position : null);
+    }, { target });
+  const listening = listenForArrivals(target).then(() => Promise.all([
+    move("tauri://drag-enter"),
+    move("tauri://drag-over"),
+    listen("tauri://drag-leave", () => over(null), { target }),
+    listen<Point & { readonly ids: readonly number[] }>("files-dropped", ({ payload: { x, y, ids } }) => {
+      drop({ x, y, files: ids.map((id) => new Promise((resolve) => arriving.set(id, resolve))) });
+    }, { target }),
+  ]));
+  return () => void listening.then((stops) => stops.forEach((stop) => stop()));
+}
+
 export const shell = {
   loadDocuments: () => invoke<Record<string, string>>("load_documents"),
   saveDocument: (key: string, text: string) => invoke<void>("save_document", { key, text }),
   removeDocument: (key: string) => invoke<void>("remove_document", { key }),
 
   follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => invoke<void>("follow", { botId, updates: channelTo(onUpdate) }),
-  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; selection?: Selection }) =>
+  /** Gives a Bot its conversation in agentd, under the name it has now. A Bot that has one keeps it. */
+  openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
+  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection }) =>
     invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
@@ -152,19 +275,36 @@ export const shell = {
   startLogin: (provider: Cli, method: LoginMethod) => invoke<Login | null>("start_login", { provider, method }),
   submitLoginCode: (provider: Cli, code: string) => invoke<Login | null>("submit_login_code", { provider, code }),
   cancelLogin: (provider: Cli) => invoke<Login | null>("cancel_login", { provider }),
+  startInstall: (provider: Cli) => invoke<Install | null>("start_install", { provider }),
+  installStatus: (provider: Cli) => invoke<Install | null>("install_status", { provider }),
+  cancelInstall: (provider: Cli) => invoke<Install | null>("cancel_install", { provider }),
   saveProviderKey: (provider: string, value: string) => invoke<ApiProvider>("save_provider_key", { provider, value }),
   deleteProviderKey: (provider: string) => invoke<ApiProvider>("delete_provider_key", { provider }),
 
+  listToolRules: () => invoke<ToolRule[]>("list_tool_rules"),
+  setToolRule: (name: string, rule: ToolRuleChoice | null) => invoke<void>("set_tool_rule", { name, rule }),
+  exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),
+
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
+
+  installedVersion: () => invoke<string>("installed_version"),
+  checkForUpdate: (channel: ReleaseChannel) => invoke<UpdateOffer | null>("check_for_update", { channel }),
+  installUpdate: (channel: ReleaseChannel, version: string, onProgress: (progress: UpdateProgress) => void) =>
+    invoke<void>("install_update", { channel, version, progress: channelTo(onProgress) }),
 
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
   addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
 
+  searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
+
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
   saveLibraryFile: (path: string) => invoke<string>("save_library_file", { path }),
+  saveAttachment: (name: string, data: string) => invoke<string>("save_attachment", { name, data }),
   deleteLibraryFile: (path: string) => invoke<void>("delete_library_file", { path }),
+
+  previewLink: (url: string) => invoke<PreviewAnswer>("preview_link", { url }),
 
   listSkills: () => invoke<SkillList>("list_skills"),
   loadSkill: (slug: string) => invoke<Skill>("load_skill", { slug }),
@@ -177,18 +317,52 @@ export const shell = {
   addConnector: (connector: NewConnector) => invoke<Connector>("add_connector", { connector }),
   updateConnector: (name: string, change: ConnectorChange) => invoke<Connector>("update_connector", { name, change }),
   reconnectConnector: (name: string) => invoke<Connector>("reconnect_connector", { name }),
+  checkConnector: (name: string) => invoke<Connector>("check_connector", { name }),
   removeConnector: (name: string) => invoke<void>("remove_connector", { name }),
   startConnectorLogin: (name: string) => invoke<Connector>("start_connector_login", { name }),
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
   cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
 
+  byoClouds: () => invoke<readonly Cloud[]>("byo_clouds"),
+  saveCloudToken: (cloud: string, value: string) => invoke<void>("save_cloud_token", { cloud, value }),
+  deleteCloudToken: (cloud: string) => invoke<void>("delete_cloud_token", { cloud }),
+  createCloudBox: (cloud: string, spec: BoxSpec) => invoke<void>("create_cloud_box", { cloud, spec }),
+  startCloudBox: (cloud: string, name: string) => invoke<void>("start_cloud_box", { cloud, name }),
+  stopCloudBox: (cloud: string, name: string) => invoke<void>("stop_cloud_box", { cloud, name }),
+  destroyCloudBox: (cloud: string, name: string) => invoke<void>("destroy_cloud_box", { cloud, name }),
+  connectCloudBox: (cloud: string, name: string) => invoke<CloudBoxConnection>("connect_cloud_box", { cloud, name }),
+
+  googleOverview: () => invoke<GoogleOverview>("google_overview"),
+  startGoogleLogin: (service: GoogleServiceId, account?: string) => invoke<GoogleOverview>("start_google_login", { service, account }),
+  cancelGoogleLogin: () => invoke<GoogleOverview>("cancel_google_login"),
+  removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),
+
+  detectHardware: () => invoke<Hardware>("detect_hardware"),
+  voiceStatus: (engine: SpeechEngine) => invoke<VoiceStatus>("voice_status", { engine }),
+  downloadModel: (id: string, onProgress: (progress: DownloadProgress) => void) =>
+    invoke<void>("download_model", { id, progress: channelTo(onProgress) }),
+  cancelDownload: () => invoke<void>("cancel_download"),
+  adoptModel: (path: string) => invoke<AdoptedModel>("adopt_model", { path }),
+  speechProviders: () => invoke<readonly SpeechProvider[]>("speech_providers"),
+  saveSpeechKey: (provider: CloudProvider, value: string) => invoke<SpeechProvider>("save_speech_key", { provider, value }),
+  deleteSpeechKey: (provider: CloudProvider) => invoke<SpeechProvider>("delete_speech_key", { provider }),
+  listMicrophones: () => invoke<readonly Microphone[]>("list_microphones"),
+  startMicrophoneTest: (id: number, microphones: readonly string[]) => invoke<void>("start_microphone_test", { id, microphones }),
+  finishMicrophoneTest: (id: number) => invoke<ArrayBuffer>("finish_microphone_test", { id }),
+  startDictation: (id: number, engine: SpeechEngine, microphones: readonly string[]) =>
+    invoke<void>("start_dictation", { id, engine, microphones }),
+  finishDictation: (id: number) => invoke<string>("finish_dictation", { id }),
+  cancelDictation: (id: number) => invoke<void>("cancel_dictation", { id }),
+
   syncDesktop: (desktop: Desktop) => invoke<void>("sync_desktop", { desktop }),
   desktopStatus: () => invoke<DesktopStatus>("desktop_status"),
+  setOpenAtLogin: (on: boolean) => invoke<void>("set_open_at_login", { on }),
   notify: (notice: Notice) => invoke<void>("notify", { notice }),
   showQuickChat: (botId: string) => invoke<void>("show_quick_chat", { botId }),
   hideQuickChat: () => invoke<void>("hide_quick_chat"),
   lookingAt: (botId: string) => invoke<void>("looking_at", { botId }),
   openMain: (botId: string) => invoke<void>("open_main", { botId }),
+  openProviderSettings: () => invoke<void>("open_provider_settings"),
 
   capturedRegion: () => invoke<Region | null>("captured_region"),
   capturedPicture: () => invoke<ArrayBuffer>("captured_picture"),
@@ -200,6 +374,8 @@ export const shell = {
 
   onDesktopChanged: (run: () => void) => listen("desktop-changed", run),
   onQuickChatOpened: (run: (botId: string | null) => void) => listen<string | null>("quick-chat-opened", ({ payload }) => run(payload)),
-  onBotOpened: (run: (botId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
+  onBotOpened: (run: (threadId: string) => void) => listen<string>("bot-opened", ({ payload }) => run(payload)),
+  onProviderSettingsOpened: (run: () => void) => listen("provider-settings-opened", run),
+  onMainHidden: (run: () => void) => listen("main-hidden", run),
 };
 export type Shell = typeof shell;

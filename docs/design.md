@@ -187,6 +187,20 @@ When the daemon stops, it waits up to three seconds for a renewal that is runnin
 
 Google's address ends in `v1self`. Google offers it for clients that cannot show Google's own confirmation prompts, so the approvals of the daemon are the only check before a write.
 
+### Google accounts
+
+`src/google/` signs in to Google with one Desktop client, PKCE, and a loopback address (`/callback` on the port of the daemon). The client ID and secret come from the environment or `secrets.json`. No answer contains the secret, and `{{secret:NAME}}` cannot name either value.
+
+The daemon keeps one refresh token for each Google account, in the Secret Service or in the encrypted file of `src/keychain.ts`. The key of that file is next to it with mode `0600`, so it protects a copied file but not a copied home. Access tokens stay in memory.
+
+Google limits refresh tokens to 100 for each account and client, so services share one. A Desktop client cannot rely on `include_granted_scopes`, because [Google does not support incremental authorization for installed apps](https://developers.google.com/identity/protocols/oauth2/native-app). The daemon sends the parameter, and then compares the granted scopes with those that the services of the account need. If some are missing, the browser goes on to a second page that asks for all of them. A token that covers fewer services never replaces a saved one.
+The daemon asks for consent again only if it has no refresh token for the account.
+
+All changes to one account wait for each other. Calls that need a new access token at the same time share one renewal, and a removal waits for a renewal that is running. The daemon renews a token about five minutes before it ends.
+Only `invalid_grant` and `admin_policy_enforced` end a sign-in. The daemon then deletes the refresh token, sends nothing more for that account, and shows **Reconnect**. If the keychain does not return the token, **Reconnect** appears too, and goes away when the keychain returns it again. Every other failure keeps the sign-in.
+
+Each call names its account, so the approval shows whose data it reaches.
+
 ## When the database is locked
 
 If another program holds a write lock on the database for more than five seconds, a session can stop in the middle of a turn. The log says so, and the session continues when you restart the daemon.

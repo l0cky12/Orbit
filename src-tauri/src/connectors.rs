@@ -64,6 +64,22 @@ pub struct Connector {
     tool_count: Option<u32>,
     tools: Vec<Tool>,
     login: Option<SignIn>,
+    health: Health,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Health {
+    checked_at: Option<String>,
+    latency_ms: Option<u64>,
+    tool_errors: Vec<ToolError>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct ToolError {
+    at: String,
+    tool: String,
+    message: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -146,7 +162,7 @@ struct Inspected {
 }
 
 /// The app opens this link in the browser of the user. A server on this computer may sign in without https.
-fn sign_in_page<'de, D: Deserializer<'de>>(source: D) -> Result<Option<String>, D::Error> {
+pub(crate) fn sign_in_page<'de, D: Deserializer<'de>>(source: D) -> Result<Option<String>, D::Error> {
     let link = Option::<String>::deserialize(source)?;
     Ok(link.filter(|link| Url::parse(link).is_ok_and(|url| url.scheme() == "https" || (url.scheme() == "http" && is_local(&url)))))
 }
@@ -188,6 +204,10 @@ impl Client {
 
     pub async fn reconnect_connector(&self, name: &str) -> Result<Connector, ApiError> {
         changed(self.call(Method::POST, &path_of(&["connectors", name, "reconnect"]), Some(json!({}))).await?)
+    }
+
+    pub async fn check_connector(&self, name: &str) -> Result<Connector, ApiError> {
+        changed(self.call_within(SLOW_WITHIN, Method::POST, &path_of(&["connectors", name, "check"]), Some(json!({}))).await?)
     }
 
     pub async fn start_connector_login(&self, name: &str) -> Result<Connector, ApiError> {

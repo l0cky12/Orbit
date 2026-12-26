@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { Overview } from '../src/api/schema';
-import { parseMarkdown } from '../src/lib/markdown';
+import { parseMarkdown, plainTextOf } from '../src/lib/markdown';
 import { providerGroups, selectionText } from '../src/lib/models';
 import { durationText, relativeTime, scheduleText } from '../src/lib/when';
 
@@ -37,6 +37,13 @@ test('markdown keeps code as it is and finds the inline styles', () => {
 
 test('a code block that is still open shows what there is', () => {
   expect(parseMarkdown('```\nhalf')).toEqual([{ kind: 'code', language: '', text: 'half' }]);
+});
+
+test('plain text keeps the words and the lines, and drops the marks', () => {
+  expect(plainTextOf('# Title\nOne **bold** in `snake_case`\n\n- first\n  1. nested\n- [a](https://b.c)\n\n```ts\nconst a = b * c;\n```\n---\nend')).toBe(
+    'Title\n\nOne bold in snake_case\n\n• first\n  1. nested\n• a\n\nconst a = b * c;\n\n---\n\nend',
+  );
+  expect(plainTextOf('> one\n> two\n\nmy_file is a * b')).toBe('one\ntwo\n\nmy_file is a * b');
 });
 
 test('providers that work come first, and the others say what is missing', () => {

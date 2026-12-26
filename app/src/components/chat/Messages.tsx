@@ -1,14 +1,21 @@
-import { memo, useState, type MouseEvent } from "react";
+import { memo, useMemo, useState, type MouseEvent } from "react";
+import { splitMessage } from "../../core/attachments/files";
+import { isInterviewLine } from "../../core/interview";
+import { vouchedUrls } from "../../core/links";
 import { timeLabel } from "../../core/text";
 import type { Item, NoteItem, TextItem } from "../../core/types";
 import { cx } from "../../lib/cx";
 import { useCapture } from "../../ui/capture";
 import { build } from "../../ui/build";
 import { core, useWorld } from "../../ui/session";
+import { artifactKind } from "./artifact";
+import { openArtifact } from "./ArtifactPanel";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { markdown } from "../markdown";
+import { SentFiles } from "./AttachmentViews";
 import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
+import { LinkCards, VouchedUrls } from "./LinkCards";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 
 const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
@@ -50,9 +57,14 @@ export const Messages = memo(function Messages({ botId, items }: { botId: string
   const quiet = useCapture((capture) => capture.quiet);
   const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));
   const list = build.simulated && !quiet ? [SIMULATED, ...items] : items;
-  return list.map((item, i) => (
-    <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} key={item.id} />
-  ));
+  const vouched = useMemo(() => vouchedUrls(items), [items]);
+  return (
+    <VouchedUrls value={vouched}>
+      {list.map((item, i) => (
+        <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} key={item.id} />
+      ))}
+    </VouchedUrls>
+  );
 });
 
 interface EntryProps {
@@ -79,8 +91,9 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
   }
 
   const reaction = item.kind === "text" && item.reaction;
+  const isInterview = isInterviewLine(item);
   const onContextMenu = (event: MouseEvent) => {
-    if (String(getSelection()).trim()) return;
+    if (isInterview || String(getSelection()).trim()) return;
     event.preventDefault();
     openMessageMenu({ x: event.clientX, y: event.clientY }, botId, item);
   };
@@ -106,27 +119,33 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
           </button>
         )}
       </div>
-      <div className="msg-actions">
-        <button data-action="react-menu" aria-label="Add reaction" onClick={({ currentTarget }) => openReactMenu(currentTarget, botId, item.id)}>
-          <Icon name="smile" size={15} />
-        </button>
-        <button data-action="reply" aria-label="Reply" onClick={() => replyTo(item.id)}>
-          <Icon name="reply" size={15} />
-        </button>
-        <button
-          data-action="message-menu"
-          aria-label="More"
-          aria-haspopup="menu"
-          onClick={({ currentTarget }) => openMessageMenu(currentTarget, botId, item)}
-        >
-          <Icon name="more" size={15} />
-        </button>
-      </div>
+      {!isInterview && <MessageActions item={item} botId={botId} />}
     </article>
   );
 });
 
 type Said = Exclude<Item, { kind: "time" | "note" | "event" }>;
+
+function MessageActions({ item, botId }: { item: Said; botId: string }) {
+  return (
+    <div className="msg-actions">
+      <button data-action="react-menu" aria-label="Add reaction" onClick={({ currentTarget }) => openReactMenu(currentTarget, botId, item.id)}>
+        <Icon name="smile" size={15} />
+      </button>
+      <button data-action="reply" aria-label="Reply" onClick={() => replyTo(item.id)}>
+        <Icon name="reply" size={15} />
+      </button>
+      <button
+        data-action="message-menu"
+        aria-label="More"
+        aria-haspopup="menu"
+        onClick={({ currentTarget }) => openMessageMenu(currentTarget, botId, item)}
+      >
+        <Icon name="more" size={15} />
+      </button>
+    </div>
+  );
+}
 
 export function Content({ item, botId }: { item: Said; botId: string }) {
   switch (item.kind) {
@@ -149,8 +168,15 @@ export function Content({ item, botId }: { item: Said; botId: string }) {
   }
 }
 
+function previewCode({ target }: MouseEvent) {
+  const button = target instanceof Element ? target.closest<HTMLElement>('[data-action="preview-code"]') : null;
+  const kind = artifactKind(button?.dataset.kind ?? "");
+  if (button && kind) openArtifact({ kind, code: button.closest(".code")?.querySelector("code")?.textContent ?? "" });
+}
+
 function Bubble({ item }: { item: TextItem }) {
   const author = useWorld((world) => world.bots.find(({ id }) => id === item.author));
+  const { text, files } = item.from === "user" ? splitMessage(item.md) : { text: item.md, files: [] };
   return (
     <>
       {author && (
@@ -160,7 +186,9 @@ function Bubble({ item }: { item: TextItem }) {
         </span>
       )}
       {item.replyTo && <span className="quote">{item.replyTo}</span>}
-      <div className="bubble" dangerouslySetInnerHTML={{ __html: markdown(item.md) }} />
+      {text && <div className="bubble" onClick={previewCode} dangerouslySetInnerHTML={{ __html: markdown(text) }} />}
+      {files.length > 0 && <SentFiles files={files} />}
+      {item.from === "bot" && <LinkCards md={item.md} />}
     </>
   );
 }

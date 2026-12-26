@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentEvent, Health, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type SkillText } from './schema';
+import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type SkillText } from './schema';
 import { nonceFrom, proofOf } from './identity';
 import { sseReader } from './sse';
 
@@ -8,6 +8,8 @@ const REQUEST_MS = 15_000;
 const OVERVIEW_MS = 60_000;
 /** agentd sends a ping every 15 seconds, so a longer silence means that the connection is dead. */
 const SILENCE_MS = 40_000;
+/** A preview can carry an image of 8 MB. */
+const PREVIEW_MS = 60_000;
 
 export type DaemonProblem = 'unreachable' | 'unproven' | 'refused' | 'unsupported' | 'rejected' | 'malformed';
 
@@ -82,6 +84,9 @@ export class DaemonClient {
     this.#randomBytes = randomBytes;
   }
 
+  /** For a feature that keeps its own paths and schemas in its own folder. */
+  request = <T>(path: string, schema: z.ZodType<T>, call: Call = {}): Promise<T> => this.#call(path, schema, call);
+
   health = () => this.#call('/v1/health', Health, { timeoutMs: 8_000 });
 
   sessions = async () => (await this.#call('/v1/sessions', Sessions)).sessions;
@@ -117,6 +122,13 @@ export class DaemonClient {
   updateRoutine = (id: string, change: Partial<RoutineDraft>) => this.#call(`/v1/routines/${seg(id)}`, Routine, { method: 'PATCH', body: change });
   removeRoutine = (id: string) => this.#call(`/v1/routines/${seg(id)}`, z.unknown(), { method: 'DELETE' });
 
+  library = () => this.#call('/v1/library', Library);
+  previewFile = (path: string) => this.#call(`/v1/library/preview?path=${seg(path)}`, LibraryPreview, { timeoutMs: PREVIEW_MS });
+  removeFile = (path: string) => this.#call(`/v1/library?path=${seg(path)}`, z.unknown(), { method: 'DELETE' });
+
+  /** One page of the saved events after `after`. An empty page is the end. */
+  events = async (id: string, after: number) => (await this.#call(`/v1/sessions/${seg(id)}/events?after=${after}`, EventsPage)).events;
+
   /** Yields the events after `after` in batches, first the saved ones and then new ones as they happen. An empty batch is a sign of life. */
   async *stream(sessionId: string, after: number, signal: AbortSignal): AsyncGenerator<AgentEvent[]> {
     const limit = deadline(signal);
@@ -137,6 +149,32 @@ export class DaemonClient {
       } finally {
         reader.cancel().catch(() => {});
       }
+    } finally {
+      limit.done();
+    }
+  }
+
+  /** Yields the bytes of a workspace file as they arrive, so that a large file does not have to fit in memory. */
+  async *fileContent(path: string): AsyncGenerator<Uint8Array> {
+    const limit = deadline(undefined);
+    limit.extend(SILENCE_MS);
+    try {
+      const reply = await this.#send(`/v1/library/content?path=${seg(path)}`, { headers: {}, signal: limit.signal });
+      const reader = reply.body?.getReader();
+      let missing = Number(reply.headers.get('content-length') ?? Number.NaN);
+      try {
+        while (reader) {
+          const { done, value } = await this.#guard(reader.read());
+          if (done) break;
+          limit.extend(SILENCE_MS);
+          if (!value) continue;
+          missing -= value.length;
+          yield value;
+        }
+      } finally {
+        reader?.cancel().catch(() => {});
+      }
+      if (missing > 0) throw new DaemonError('malformed', 'Orbit sent only a part of the file. Try again.');
     } finally {
       limit.done();
     }

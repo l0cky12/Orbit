@@ -5,6 +5,7 @@ import { load } from "./vite.mjs";
 
 const { addEvents, emptyChat } = await load("/src/native/events.ts");
 const { createNative, roster, withoutMessage } = await load("/src/native/core.ts");
+const { parseWorld } = await load("/src/core/saved.ts");
 await testConnectors(load);
 
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
@@ -222,14 +223,25 @@ test("the app saves reactions, and leaves messages to agentd", async () => {
   assert.equal(reopened.conversation().items.at(-1).reaction, "🎉");
 });
 
-test("starting over opens every conversation empty", async () => {
-  const { core, update, events, conversation } = await openCore();
+test("starting over leaves one empty Chief of Staff", async () => {
+  const { core, bot, update, events } = await openCore();
   update({ kind: "opening", lastSeq: 0 });
   events(started(2, "Hello"), said(3, "Hi"), ended(4));
   core.reset();
   await settled();
-  update({ kind: "opening", lastSeq: 0 });
-  assert.deepEqual(conversation(), { phase: "ready", items: [] });
+  const { bots, conversations } = core.snapshot();
+  assert.deepEqual(bots.map(({ name }) => name), ["Chief of Staff"]);
+  update({ kind: "opening", lastSeq: 0 }, bots[0].id);
+  assert.deepEqual(core.snapshot().conversations[bots[0].id], { phase: "ready", items: [] });
+  assert.equal(conversations[bot], undefined);
+});
+
+test("a saved world opens with every Bot it had", async () => {
+  const { bots: known, apps } = roster();
+  const bots = known.slice(2, 5).map((bot) => ({ ...bot, name: `Old ${bot.name}` }));
+  const saved = { bots, conversations: {}, library: {}, apps };
+  const { core } = await openCore({ saved });
+  assert.deepEqual(core.snapshot().bots.map(({ id, name }) => [id, name]), bots.map(({ id, name }) => [id, name]));
 });
 
 test("a message whose turn began is not given back, and the same words can be sent again", async () => {
@@ -319,4 +331,65 @@ test("the chosen model goes with the message, and a message without one sends no
   core.send({ botId: bot, text: "Two" });
   assert.deepEqual(calls[0][1].selection, selection);
   assert.equal("selection" in calls[1][1], false);
+});
+
+test("each Bot sends its name, its own instructions and model, and a model from the chat bar comes first", async () => {
+  const { core, bot, other, calls } = await openCore();
+  const sonnet = { provider: "claude-cli", model: "sonnet" };
+  core.updateBot({ botId: bot, patch: { instructions: "Answer like a ship pilot.", selection: sonnet } });
+  core.updateBot({ botId: other, patch: { instructions: "Answer in rhyme." } });
+  core.send({ botId: bot, text: "One" });
+  core.send({ botId: other, text: "Two" });
+  const chosen = { provider: "codex-cli", model: "gpt-5", effort: "high" };
+  core.send({ botId: bot, text: "Three", selection: chosen });
+  const sent = calls.map(([, message]) => [message.botId, message.instructions, message.selection]);
+  assert.deepEqual(sent, [
+    [bot, 'The user calls you "Pip".\n\nAnswer like a ship pilot.', sonnet],
+    [other, 'The user calls you "Marlow".\n\nAnswer in rhyme.', undefined],
+    [bot, 'The user calls you "Pip".\n\nAnswer like a ship pilot.', chosen],
+  ]);
+});
+
+test("a Bot without instructions or a model sends its current name and no model", async () => {
+  const { core, bot, calls } = await openCore();
+  core.updateBot({ botId: bot, patch: { name: 'Pip "the pilot"' } });
+  core.send({ botId: bot, text: "Hello" });
+  assert.equal(calls[0][1].instructions, 'The user calls you "Pip \\"the pilot\\"".');
+  assert.equal("selection" in calls[0][1], false);
+});
+
+test("instructions that leave no room for the name are sent whole, because agentd refuses longer ones", async () => {
+  const { core, bot, calls } = await openCore();
+  const instructions = "a".repeat(4000);
+  core.updateBot({ botId: bot, patch: { instructions } });
+  core.send({ botId: bot, text: "Hello" });
+  assert.equal(calls[0][1].instructions, instructions);
+});
+
+test("a Bot keeps its instructions, model and avatar after a restart", async () => {
+  const { core, bot, other, written } = await openCore();
+  const sonnet = { provider: "claude-cli", model: "sonnet", effort: "low" };
+  core.updateBot({ botId: bot, patch: { instructions: "Answer like a ship pilot.", selection: sonnet, shape: "drift", color: "green" } });
+  core.updateBot({ botId: other, patch: { instructions: "Answer in rhyme.", shape: "petal", color: "purple" } });
+  await settled();
+  const saved = parseWorld(JSON.parse(JSON.stringify(written.at(-1))));
+
+  const reopened = await openCore({ saved });
+  const persona = (id) => {
+    const { instructions, selection, shape, color } = reopened.core.snapshot().bots.find((each) => each.id === id);
+    return { instructions, selection, shape, color };
+  };
+  assert.deepEqual(persona(bot), { instructions: "Answer like a ship pilot.", selection: sonnet, shape: "drift", color: "green" });
+  assert.deepEqual(persona(other), { instructions: "Answer in rhyme.", selection: undefined, shape: "petal", color: "purple" });
+  reopened.core.send({ botId: bot, text: "Hello" });
+  assert.deepEqual(reopened.calls.at(-1)[1].selection, sonnet);
+});
+
+test("a Bot keeps a model that runs with an API key after a restart", async () => {
+  const { core, bot, written } = await openCore();
+  const selection = { provider: "openrouter", model: "z-ai/glm-5:free" };
+  core.updateBot({ botId: bot, patch: { selection } });
+  await settled();
+  const saved = parseWorld(JSON.parse(JSON.stringify(written.at(-1))));
+  assert.deepEqual(saved.bots.find(({ id }) => id === bot).selection, selection);
 });

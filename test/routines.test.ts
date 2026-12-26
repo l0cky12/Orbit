@@ -1,11 +1,13 @@
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
+import { Attachments } from '../src/attachments.js';
 import type { ApiClient } from '../src/client.js';
 import { loadConfig } from '../src/config.js';
 import { openDatabase } from '../src/db.js';
 import { Engine, type PendingApproval, type SessionView } from '../src/engine.js';
 import { EventLog } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
+import type { ModelReply, ModelRequest } from '../src/provider.js';
 import { McpServers } from '../src/mcp.js';
 import { MemoryStore } from '../src/memory.js';
 import { Routines, type Routine, type RoutineRun, type RunOutcome } from '../src/routines/routines.js';
@@ -31,11 +33,12 @@ function makeClockRig() {
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
   const provider = new FakeProvider();
+  const workspace = new Workspace(config.workspace);
   const tools = new ToolRegistry(
-    builtInTools({ config, workspace: new Workspace(config.workspace), secrets, memory, skills, canRunCommands: false }),
+    builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: false }),
     new McpServers({ config, secrets, log: logger, wasApproved: () => false }),
   );
-  const engine = new Engine({ log, tools, memory, skills, secrets, providers: { resolve: () => provider }, limits: config, logger });
+  const engine = new Engine({ log, tools, memory, skills, secrets, providers: { resolve: () => provider }, attachments: new Attachments(workspace), limits: config, logger });
   onFileFinished(async () => {
     await engine.stop();
     db.close();
@@ -308,6 +311,28 @@ describe.concurrent('the routines API', () => {
     await runNow(api, routine);
     const run = await until('the failed run', async () => (await history(api, routine)).find((one) => one.outcome === 'failed'));
     expect(run.reason).toBe('model call failed: the model is away');
+    expect(run.reply).toBe('');
+  });
+
+  it('gives the first line of the last reply of each run', async ({ expect }) => {
+    const finals = ['  \nTide is high at 9:40.\nWind from the west.', 'An answer to a later message', `${'a'.repeat(199)}🌊 and more`];
+    class Briefing extends FakeProvider {
+      override async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+        const reply = await super.complete(request, signal);
+        if (reply.stopReason === 'tool_use') return { ...reply, content: [{ type: 'text', text: 'Looking at the files first.' }, ...reply.content] };
+        return { ...reply, content: [{ type: 'text', text: '\n \t' }, { type: 'text', text: finals.shift() ?? '' }, { type: 'text', text: 'A second block' }] };
+      }
+    }
+    const { api } = await startInProcess(makeHome(), new Briefing());
+    const routine = await create(api, call('list_files', { path: '.' }));
+    const first = await runNow(api, routine);
+    expect(first).toMatchObject({ outcome: 'running', reply: '' });
+    await new Session(api, first.sessionId).settled();
+    await new Session(api, first.sessionId).send('and then?');
+    expect(await history(api, routine)).toMatchObject([{ id: first.id, trigger: 'manual', outcome: 'completed', reason: '', reply: 'Tide is high at 9:40.' }]);
+    const second = await runNow(api, routine);
+    const finished = await until('the second run', async () => (await history(api, routine)).find((one) => one.id === second.id && one.outcome === 'completed'));
+    expect(finished.reply).toBe(`${'a'.repeat(199)}🌊`);
   });
 
   it('keeps the outcome of a run when its session goes on', async ({ expect }) => {
