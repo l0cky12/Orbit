@@ -10,7 +10,7 @@ import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
 import { changeGoogle } from "./state";
 
-const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites };
+export const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites };
 
 const signIn = (service: GoogleServiceId, account?: string) => void changeGoogle((client) => client.startLogin(service, account));
 
@@ -83,13 +83,12 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
 }
 
 export const GoogleServices = ({ overview: { configured, services, login } }: { overview: GoogleOverview }) => (
-  <section className="google-services">
-    <h3>Google</h3>
+  <>
     {!configured && <p className="connector-note">Google is not set up on this computer yet. The person who runs agentd adds the OAuth client once, as docs/connectors.md describes.</p>}
     {services.map((service) => (
       <ServiceCard key={service.id} service={service} login={login} configured={configured} />
     ))}
-  </section>
+  </>
 );
 
 export const GoogleTrouble = ({ trouble }: { trouble: string }) => (

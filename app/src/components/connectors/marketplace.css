@@ -1,0 +1,120 @@
+.dialog.dialog-apps {
+  --chip: var(--surface);
+  --field: var(--menu);
+  --secondary: var(--text-soft);
+  width: min(1352px, 94vw);
+  height: 88vh;
+  border-radius: 32px;
+  /* Leave room for the right inspector on wide windows. */
+  right: clamp(0px, 100vw - 1572px, 194px);
+  top: 14px;
+}
+[data-theme="dark"] .dialog-apps {
+  --chip: #232323;
+  --field: #1f1f1f;
+  --secondary: #aaa;
+  background: #121212;
+  border-color: #1b1b1b;
+  color: #f5f5f5;
+}
+.dialog-apps::backdrop { background: rgb(0 0 0 / 80%); }
+.dialog-apps .dialog-close { top: 23px; right: 24px; color: var(--secondary); }
+.dialog-apps .dialog-close svg { transform: scale(1.45); }
+.apps-market {
+  --pad: clamp(22px, 3vw, 48px);
+  --font: clamp(16px, 1.14vw, 20px);
+  --tile: clamp(46px, 3.4vw, 60px);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(48px, 8vh, 85px) var(--pad) 0;
+  font-size: var(--font);
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+.apps-heading, .apps-tools, .apps-categories, .apps-group header, .apps-heading button,
+.apps-tools > *, .apps-categories button, .apps-stack {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+.apps-heading, .apps-group header { justify-content: space-between; }
+.apps-heading h2 { font-size: 1.3em; font-weight: 500; letter-spacing: -0.02em; }
+.apps-heading button, .apps-group header button { font-size: .9em; color: var(--secondary); }
+.apps-heading button { padding-right: 15px; }
+.apps-heading button:hover, .apps-group header button:hover { color: inherit; }
+.apps-stack { gap: 0; }
+.apps-stack .app-tile { width: 28px; height: 28px; margin-left: -7px; border-radius: 7px; box-shadow: 0 0 0 2px var(--dialog); }
+.apps-stack svg { width: 18px; height: 18px; }
+.apps-tools { margin-top: clamp(14px, 2.8vh, 30px); }
+.apps-tools > * {
+  height: 2.4em;
+  padding: 0 16px;
+  background: var(--field);
+  border: 1px solid var(--panel-border);
+  border-radius: 100px;
+}
+.apps-tools label { flex: 1; min-width: 0; color: var(--secondary); }
+.apps-tools input { width: 100%; min-width: 0; outline: none; color: var(--text); font-size: 1.05em; }
+.apps-tools input::placeholder { color: var(--secondary); }
+.apps-tools label:focus-within { box-shadow: inset 0 0 0 1px var(--panel-border); }
+.apps-tools .apps-templates { padding-left: 11px; gap: 10px; }
+.apps-templates > svg { color: var(--secondary); }
+.apps-categories { margin-top: .7em; overflow-x: auto; scrollbar-width: none; padding: 4px; margin-inline: -4px; }
+.apps-categories button, .apps-grid .setting-row .pill {
+  border-radius: 100px;
+  border: 0;
+  background: var(--chip);
+  height: 2.1em;
+  padding: 0 .75em;
+  font-weight: 400;
+}
+.apps-categories button:hover, .apps-templates:hover, .apps-grid .setting-row .pill:hover { background: var(--menu-hover); }
+.apps-categories [aria-pressed="true"] { color: var(--dialog); background: var(--text); }
+.apps-results {
+  flex: 1;
+  margin-inline: calc(-1 * var(--pad));
+  padding: 1.85em var(--pad) 2em;
+  scrollbar-width: none;
+}
+.apps-results:hover { scrollbar-width: none; }
+.apps-group + .apps-group { margin-top: 3.3em; }
+.apps-group h3 { font-weight: 500; font-size: 1.05em; }
+.apps-group header { margin-bottom: 2em; }
+.apps-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.95em var(--pad); align-items: start; }
+.apps-market .apps-grid .google-service { border: 0; margin: 0; background: none; min-width: 0; }
+.apps-grid .connector-note, .apps-grid > .setting-row:has([data-connector]) { grid-column: 1 / -1; }
+.apps-market .apps-grid > .setting-row { border-top: 0; }
+.apps-market .apps-grid .setting-row { min-width: 0; min-height: var(--tile); padding: 0; margin: 0; gap: .75em; }
+.apps-grid .setting-row b { font-weight: 500; }
+.apps-grid .setting-row small { font-size: 1em; color: var(--secondary); line-height: 1.45; }
+.apps-grid .setting-row:has(.app-tile) :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apps-grid .setting-row .pill { font-size: .9em; height: 2em; padding-inline: .78em; }
+.apps-grid .app-tile { width: var(--tile); height: var(--tile); border-radius: 28%; background: var(--chip); }
+.apps-grid .google-service .app-tile, .apps-grid .slack-logo, .apps-stack i:not(:has(.icon)) { background: white; }
+.apps-grid .app-tile svg:not(.icon) { width: 62%; height: 62%; }
+.apps-demo { text-align: center; padding: 4px; font-size: 12px; color: var(--secondary); }
+@media (max-width: 950px) {
+  .apps-grid { grid-template-columns: minmax(0, 1fr); row-gap: 1.3em; }
+  .apps-group + .apps-group { margin-top: 2.3em; }
+  .apps-group header { margin-bottom: 1.3em; }
+}
+@media (max-width: 620px), (max-height: 600px) {
+  .dialog.dialog-apps { height: calc(100dvh - 24px); border-radius: 20px; top: 0; }
+  .dialog-apps .dialog-close { top: 10px; right: 10px; }
+  .apps-market { --pad: 16px; --tile: 38px; padding-top: 12px; font-size: 15px; }
+  .apps-heading { padding-right: 30px; min-height: 30px; }
+  .apps-heading button { padding-right: 0; gap: 2px; }
+  .apps-stack { display: none; }
+  .apps-grid .setting-row:has(.connector-badge), .apps-grid .setting-row:not(:first-child):not(:has(.app-tile)) { flex-wrap: wrap; }
+  .apps-grid .setting-row:has(.connector-badge) > span:first-of-type { flex-basis: 65%; }
+  .apps-results { padding-top: 1.2em; }
+}
+@media (max-width: 540px) {
+  .apps-tools { flex-direction: column; align-items: stretch; gap: 8px; }
+  .apps-tools label { flex: none; }
+  .apps-tools .apps-templates { align-self: flex-start; }
+  .apps-heading h2 { font-size: 1.1em; }
+  .apps-demo { font-size: 11px; }
+}

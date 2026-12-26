@@ -601,7 +601,7 @@ check("the order of the Library survives a reload", async (t) => {
 });
 const servicesShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-google-service]')].map((el) => el.dataset.googleService)`);
 const presetsShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-preset]')].map((el) => el.dataset.preset)`);
-const PRESETS = ["github", "google-workspace", "vercel", "tailscale", "custom"];
+const PRESETS = ["custom", "github", "google-workspace", "vercel", "tailscale"];
 check("Connect apps lists Google and the connectors, and Settings does not", async (t) => {
   await t.key("M", { ctrl: true, shift: true });
   await t.see(OPEN_DIALOG, "Google Sites");
