@@ -29,6 +29,9 @@ import { createApi, listen } from './http.js';
 import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
 import { LinkPreviews } from './link-preview.js';
+import { Calls } from './live-call/calls.js';
+import { loopback } from './live-call/loopback.js';
+import { addCallRoutes } from './live-call/routes.js';
 import { createLogger, errorMessage } from './logger.js';
 import { loadApns } from './notifications/apns.js';
 import { Notifications } from './notifications/notifications.js';
@@ -214,6 +217,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   addNotificationRoutes(server, notifications);
   addSlackRoutes(server, slack);
   addPageRoutes(server, pages);
+  const calls = new Calls(loopback);
+  addCallRoutes(server, { calls, log, token, logger });
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
   connectors.start(url);
@@ -243,6 +248,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     async stop() {
       clearInterval(timer);
       team.stop();
+      calls.close();
       server.close();
       server.closeAllConnections();
       await Promise.all([draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close()]);

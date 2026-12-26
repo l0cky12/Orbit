@@ -31,6 +31,7 @@ import { CALLBACK_PATH, StartGoogleLogin, type GoogleApps } from './google/apps.
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
 import type { LinkPreviews } from './link-preview.js';
+import { calledSession } from './live-call/path.js';
 import { errorMessage, type Logger } from './logger.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
@@ -846,12 +847,12 @@ async function* newViews(browser: Browser | null, profile: string, closed: Abort
 
 const formatEvent = (event: AgentEvent) => `id: ${event.seq}\nevent: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`;
 
-function isLocal(incoming: IncomingMessage): boolean {
+export function isLocal(incoming: IncomingMessage): boolean {
   const port = incoming.socket.localPort;
   return incoming.headers.host === `127.0.0.1:${port}` || incoming.headers.host === `localhost:${port}`;
 }
 
-function hasToken(incoming: IncomingMessage, token: string): boolean {
+export function hasToken(incoming: IncomingMessage, token: string): boolean {
   const given = Buffer.from(incoming.headers.authorization ?? '');
   const wanted = Buffer.from(`Bearer ${token}`);
   return given.length === wanted.length && timingSafeEqual(given, wanted);
@@ -1000,7 +1001,7 @@ export function createApi(deps: ApiDeps): Server {
     throw new HttpError(404, 'there is no such endpoint');
   }
 
-  const server = createServer((incoming, response) => {
+  const server = createServer({ shouldUpgradeCallback: (incoming) => calledSession(incoming) !== null }, (incoming, response) => {
     handle(incoming, response).catch((error: unknown) => {
       const known = toHttpError(error);
       if (!known) deps.logger.error('request failed', { method: incoming.method, path: incoming.url, error: errorMessage(error) });

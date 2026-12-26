@@ -400,6 +400,20 @@ The sync gives each Bot a session, so a Bot can get a message before the user ha
 Both apps ask `agentd` again every one to five seconds while a room or a chat is on the screen.
 In a browser without the `agentd` option there are no rooms, because the simulated Bots cannot answer each other.
 
+## Voice calls
+
+Parts 2 to 4 of voice calls are not built: see issues #152, #153 and #154. What exists is the channel that carries the sound.
+
+| Place | Contents |
+| --- | --- |
+| `src/live-call/calls.ts` | The running calls, one for each session, and everything that ends one |
+| `src/live-call/routes.ts` | The token check and the WebSocket |
+| `src/live-call/loopback.ts` | Sends the caller's sound back, until a voice engine takes its place as the `OpenLine` of `Calls` |
+| `apps/mobile/relay/orbit-relay.mjs` | Passes calls on for the iPhone, and refuses every other upgrade |
+
+SSE stays the channel for events, because a client can resume it. A call has nothing to resume, and needs both directions.
+The bridge of a box does not pass on calls yet.
+
 ## MCP connectors
 
 `agentd` owns the connectors, and the **Connect apps** dialog only shows and changes them.
