@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Attachments } from './attachments.js';
+import type { SettledCard } from './cards/question/card.js';
 import type { AgentEvent, Decision, EventBody, EventLog, Persona, SessionOrigin, ToolStatus } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
 import type { MemoryStore, Scope } from './memory.js';
@@ -160,7 +161,7 @@ export class Engine {
     return sessionId;
   }
 
-  post(sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, persona?: Persona): PostResult {
+  post(sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, persona?: Persona, card?: SettledCard): PostResult {
     const result = this.#log.transaction((): PostResult => {
       const events = this.#log.read(sessionId);
       if (events.length === 0) return 'unknown_session';
@@ -172,7 +173,7 @@ export class Engine {
       const changed = state.segmentTools !== null && memory !== state.memory;
       const newPersona = persona !== undefined && !isDeepStrictEqual(persona, state.persona);
       this.#log.append(sessionId, [
-        { kind: 'turn_started', turnId, text, context: `Current time: ${new Date().toString()}`, selection, ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}) },
+        { kind: 'turn_started', turnId, text, context: `Current time: ${new Date().toString()}`, selection, ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card }) },
       ]);
       return 'started';
     });
@@ -259,6 +260,8 @@ export class Engine {
         });
       case 'stop_at_limit':
         return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
+      case 'end_with_question':
+        return [{ kind: 'turn_ended', turnId, status: 'completed', reason: '' }];
       case 'record_denial':
         return finishCall(turnId, step.call, 'denied', `The user denied this call.${step.note ? ` They said: ${step.note}` : ''}`);
       case 'record_interruption':

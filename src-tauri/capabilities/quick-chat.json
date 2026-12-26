@@ -21,6 +21,7 @@
     "allow-open-provider-settings",
     "allow-provider-overview",
     "allow-send-message",
+    "allow-settle-question-card",
     "allow-stop-turn"
   ]
 }

@@ -105,6 +105,7 @@
     "allow-send-message",
     "allow-set-open-at-login",
     "allow-set-tool-rule",
+    "allow-settle-question-card",
     "allow-share-page",
     "allow-show-quick-chat",
     "allow-speech-providers",

@@ -3,6 +3,7 @@ import { ApiKeys, savedKeyName } from './api-keys.js';
 import { Attachments } from './attachments.js';
 import { ByoBoxes } from './boxes/byo-boxes.js';
 import { BoxHosts } from './boxes/hosts.js';
+import { askQuestionTool } from './cards/question/tool.js';
 import { CliRunner } from './cli-runner.js';
 import { vaultFormRoutes } from './cards/vault-form/routes.js';
 import { vaultFormTool } from './cards/vault-form/tool.js';
@@ -145,7 +146,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const policy = new ToolPolicy(config.home);
   const pages = { pages: new PageStore(db, secrets), renderer: new PageRenderer(secrets), findRelay: () => relayUrl(token) };
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null });
-  const tools = new ToolRegistry([...builtIn, ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
+  const tools = new ToolRegistry([...builtIn, askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const dictionary = new Dictionary(db, secrets);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const attachments = new Attachments(workspace);

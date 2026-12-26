@@ -12,6 +12,8 @@ import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
 import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
 import type { BoxHosts } from './boxes/hosts.js';
 import { BoxError, BoxHost, BoxName, BoxSpec, type BoxProblem } from './boxes/types.js';
+import { cardsIn, InvalidAnswer, Settlement } from './cards/question/card.js';
+import { settleCard } from './cards/question/settle.js';
 import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
 import { CloudAction, CloudProblem, type OrbitCloud } from './cloud/cloud.js';
@@ -304,6 +306,17 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
         if (!log.hasSession(id)) throw new HttpError(404, 'there is no such session');
         const events = log.read(id, Cursor.parse(request.url.searchParams.get('after') ?? undefined), EVENT_PAGE);
         return ok({ events });
+      },
+    ],
+    ['GET', '/v1/sessions/:id/question-cards', (request) => ok({ cards: cardsIn(log.read(session(request).id)) })],
+    [
+      'POST',
+      '/v1/sessions/:id/question-cards/:callId',
+      async (request) => {
+        const settled = settleCard({ engine, log }, session(request).id, param(request, 'callId'), await request.body(Settlement));
+        if (settled === 'unknown_card') throw new HttpError(404, 'there is no such question card');
+        if (settled === 'busy') throw new HttpError(409, 'the session is still working on the last message');
+        return ok(settled);
       },
     ],
     ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
@@ -714,7 +727,7 @@ function toHttpError(error: unknown): HttpError | null {
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
   if (error instanceof BoxError) return new HttpError(BOX_STATUS[error.kind], error.message);
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
-  if (error instanceof InvalidSchedule || error instanceof MemoryRefused || error instanceof WordRefused) return new HttpError(400, error.message);
+  if (error instanceof InvalidSchedule || error instanceof MemoryRefused || error instanceof WordRefused || error instanceof InvalidAnswer) return new HttpError(400, error.message);
   if (error instanceof SkillError) return new HttpError(SKILL_STATUS[error.kind], error.message);
   if (error instanceof LibraryError) return new HttpError(LIBRARY_STATUS[error.kind], error.message);
   if (error instanceof ByoError) return new HttpError(BYO_STATUS[error.kind], error.message);

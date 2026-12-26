@@ -2,6 +2,8 @@ import type { AgentEvent } from '../api/schema';
 import { vaultFormOf } from '../cards/vault-form/form';
 import { field, oneLine, visible } from '../lib/calls';
 import { describePageTool, endedPageCall, type PageCall } from '../pages/calls';
+import { cardIn, plainQuestions } from '../question-card/card';
+import { addEvents, emptyTranscript } from '../state/transcript';
 import type { Item, ItemOf } from './items';
 
 const GAP_MS = 30 * 60_000;
@@ -59,6 +61,7 @@ const runOf = (callId: string) => `${callId}:run`;
 export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const items: Item[] = [];
   const places = new Map<string, number>();
+  const cards = new Map(addEvents(emptyTranscript, events).entries.flatMap((entry) => (entry.kind === 'question' ? [[entry.card.callId, plainQuestions(entry.card)] as const] : [])));
   let lastAt = 0;
 
   const add = (item: Item) => void places.set(`${item.kind} ${item.id}`, items.push(item) - 1);
@@ -74,7 +77,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
     switch (event.kind) {
       case 'turn_started':
         if (at - lastAt > GAP_MS) add({ id: `time${event.seq}`, kind: 'time', label: new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), at });
-        add(userMessage(event.seq, event.text));
+        if (!event.card || !cards.has(event.card.callId)) add(userMessage(event.seq, event.text));
         break;
       case 'assistant_message': {
         const md = event.content.flatMap(({ type, text }) => (type === 'text' && text?.trim() ? [text] : [])).join('\n\n');
@@ -89,7 +92,8 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
           const detail = visible(JSON.stringify(event.input, null, 2) ?? '');
           add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: vaultForm?.name ?? title, expanded: true, ...(pageCall && { pageCall }), ...(vaultForm && { vaultForm }) });
         } else if (event.access === 'rejected') add({ ...tool, state: 'done', took: 'Blocked', steps: [] });
-        else add({ ...tool, state: 'running', steps: [{ label: 'Waiting' }] });
+        else if (!cardIn(event)) add({ ...tool, state: 'running', steps: [{ label: 'Waiting' }] });
+        cards.get(event.callId)?.forEach(add);
         break;
       }
       case 'waiting_approval':

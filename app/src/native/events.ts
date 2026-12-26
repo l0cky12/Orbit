@@ -1,8 +1,10 @@
 import { describePageTool, endedPageCall, type PageCall } from "../core/pages";
+import type { Settlement } from "../core/question-card";
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
 import { vaultFormFields } from "../core/cards/vault-form";
 import { oneLine, visible } from "../core/text";
 import type { IconName } from "../lib/icon-paths";
+import { placeQuestionCard } from "./question-card";
 
 interface EventBase {
   readonly seq: number;
@@ -13,7 +15,7 @@ interface CallEvent extends EventBase {
 }
 
 type ShownEvent =
-  | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string })
+  | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string; readonly card?: Settlement & { readonly callId: string } })
   | (EventBase & { readonly kind: "assistant_message"; readonly content: readonly { readonly type: string; readonly text?: string }[] })
   | (CallEvent & {
       readonly kind: "tool_call";
@@ -196,6 +198,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         status = null;
         break;
     }
+    placeQuestionCard(items, event);
     lastAt = at;
   }
 

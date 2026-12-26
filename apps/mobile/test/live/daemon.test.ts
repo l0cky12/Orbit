@@ -69,6 +69,28 @@ test('a chat runs an approved call, and the reply arrives through the stream', a
   expect((await client.sessions()).map(({ id }) => id)).toContain(chat.store.get().sessionId);
 });
 
+test('a question card goes to the Bot once, and is still answered in a chat that opens later', async () => {
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
+  const cardOf = ({ store }: Chat) => store.get().transcript.entries.flatMap((entry) => (entry.kind === 'question' ? [entry.card] : []))[0];
+  chat.resume();
+  await chat.send(call('ask_question', { questions: [{ id: 'tea', prompt: 'Which tea?', options: [{ id: 'green', label: 'Green' }, { id: 'black', label: 'Black' }] }] }));
+  await vi.waitFor(() => expect(chat.store.get()).toMatchObject({ phase: 'ready', transcript: { turnId: null, entries: [{}, { kind: 'question' }] } }), wait);
+  const { callId } = cardOf(chat)!;
+  const settlement = { state: 'answered' as const, answers: [{ questionId: 'tea', optionIds: ['green'] }] };
+  const id = chat.store.get().sessionId!;
+  await Promise.all([chat.settleQuestionCard(callId, settlement), client.settleQuestionCard(id, callId, settlement)]);
+  await vi.waitFor(() => expect(chat.store.get().transcript).toMatchObject({ turnId: null, entries: [{}, { card: { settlement } }, { kind: 'assistant' }] }), wait);
+  chat.pause();
+  expect(chat.store.get().problem).toBeNull();
+  const started = (await client.events(id, 0)).flatMap((event) => (event.kind === 'turn_started' ? [event.text] : []));
+  expect(started.slice(1)).toEqual(['You asked: "Which tea?"\nI picked: "Green"']);
+
+  const later = createChat({ client, sessionId: id, unsent: createUnsent(memoryVault()) });
+  later.resume();
+  await vi.waitFor(() => expect(cardOf(later)).toMatchObject({ callId, settlement }), wait);
+  later.pause();
+});
+
 test('stop ends a turn that waits for you', async () => {
   const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
   chat.resume();

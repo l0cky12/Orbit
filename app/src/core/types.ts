@@ -2,6 +2,7 @@ import type { IconName } from "../lib/icon-paths";
 import type { VaultForm } from "./cards/vault-form";
 import type { PageCall } from "./pages";
 import type { Selection } from "./providers/types";
+import type { QuestionCard } from "./question-card";
 
 export const SHAPES = [
   "pebble", "clover", "trefoil", "petal", "ripple", "tile", "gem", "drop", "bean", "crest", "nova", "drift", "kite",
@@ -155,6 +156,8 @@ export interface QuestionItem extends ItemBase<"question"> {
   readonly state: "open" | "answered" | "skipped";
   readonly answer?: readonly number[];
   readonly otherText?: string;
+  /** Only for a card of `ask_question` in agentd. The other fields then hold its first question. */
+  readonly card?: QuestionCard;
 }
 
 export interface ToolItem extends ItemBase<"tool"> {

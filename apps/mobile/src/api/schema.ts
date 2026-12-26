@@ -12,13 +12,21 @@ export const Selection = Choice;
 export type Selection = z.infer<typeof Choice>;
 const Block = z.object({ type: z.string(), text: z.string().optional() });
 
+const Answer = z.object({ questionId: z.string(), optionIds: z.array(z.string()), custom: z.string().optional() });
+export type Answer = z.infer<typeof Answer>;
+const Answered = z.object({ state: z.literal('answered'), answers: z.array(Answer) });
+const Dismissed = z.object({ state: z.literal('dismissed') });
+export type Settlement = z.infer<typeof Answered> | z.infer<typeof Dismissed>;
+const callOfCard = { callId: z.string() };
+const SettledCard = z.discriminatedUnion('state', [Answered.extend(callOfCard), Dismissed.extend(callOfCard)]);
+
 const stamp = { seq: z.number().int(), at: z.string() };
 const turn = { ...stamp, turnId: z.string() };
 const call = { ...turn, callId: z.string() };
 
 const KnownEvent = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('session_created'), ...stamp, title: z.string() }),
-  z.object({ kind: z.literal('turn_started'), ...turn, text: z.string(), selection: optional(Choice) }),
+  z.object({ kind: z.literal('turn_started'), ...turn, text: z.string(), selection: optional(Choice), card: SettledCard.optional().catch(undefined) }),
   z.object({ kind: z.literal('assistant_message'), ...turn, content: z.array(Block), model: z.string() }),
   z.object({ kind: z.literal('tool_call'), ...call, sessionId: z.string().optional(), tool: z.string(), input: z.unknown(), access: z.enum(['safe', 'needs_approval', 'rejected']) }),
   z.object({ kind: z.literal('waiting_approval'), ...call, reason: z.string() }),

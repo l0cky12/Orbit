@@ -14,6 +14,7 @@ import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { markdown } from "../markdown";
 import { SentFiles } from "./AttachmentViews";
+import { QuestionCardView } from "../question-card/QuestionCardView";
 import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
 import { LinkCards, VouchedUrls } from "./LinkCards";
 import { PageCard } from "../pages/PageCard";
@@ -157,7 +158,7 @@ export function Content({ item, botId }: { item: Said; botId: string }) {
     case "text":
       return <Bubble item={item} />;
     case "question":
-      return <QuestionCard item={item} botId={botId} />;
+      return item.card ? <QuestionCardView card={item.card} botId={botId} /> : <QuestionCard item={item} botId={botId} />;
     case "tool":
       return item.pageCall?.page ? <PageCard call={item.pageCall} page={item.pageCall.page} botId={botId} /> : <ToolCard item={item} botId={botId} />;
     case "approval":

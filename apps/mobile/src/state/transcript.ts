@@ -1,5 +1,6 @@
 import type { AgentEvent, Selection } from '../api/schema';
 import { describePageTool } from '../pages/calls';
+import { placeQuestionCard, type QuestionEntry } from '../question-card/card';
 import { describeCall, visible, type CallKind } from '../lib/calls';
 import { vaultRequestIn, type VaultRequest } from '../cards/vault-form/form';
 
@@ -26,7 +27,8 @@ export type Entry =
   | { kind: 'user'; id: string; turnId: string; text: string; at: number }
   | { kind: 'assistant'; id: string; text: string; model: string; at: number }
   | { kind: 'note'; id: string; text: string; tone: 'quiet' | 'bad' }
-  | Call;
+  | Call
+  | QuestionEntry;
 
 export type Transcript = { entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
 
@@ -113,6 +115,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
       default:
         event satisfies never;
     }
+    placeQuestionCard(entries, event);
   }
   return { entries, turnId, title, lastSeq, selection };
 }

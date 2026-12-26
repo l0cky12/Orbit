@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { Overview } from '../../api/schema';
+import type { Overview, Settlement } from '../../api/schema';
 import { ActivitySheet } from '../../chat/ActivitySheet';
 import { Composer } from '../../chat/Composer';
 import { EntryRow, OutgoingRow } from '../../chat/EntryRow';
@@ -54,6 +54,8 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const [sheet, setSheet] = useState<'activity' | 'model' | null>(null);
   const [text, setText] = useState(draft);
   const list = useRef<FlatList>(null);
+  /** `FlatList.scrollToEnd` guesses from the rows it has measured. A chat that arrives at once has none, so the list would stay at the top. */
+  const scrollToEnd = (animated: boolean) => list.current?.getNativeScrollRef()?.scrollToEnd({ animated });
   const isNearEnd = useRef(true);
   const isDragged = useRef(false);
 
@@ -69,6 +71,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const status = statusOf(transcript);
   const stop = useCallback(() => void chat.stop(), [chat]);
   const decide = useCallback((callId: string, decision: 'approve' | 'deny') => void chat.decide(callId, decision), [chat]);
+  const settle = useCallback((callId: string, settlement: Settlement) => void chat.settleQuestionCard(callId, settlement), [chat]);
   const discard = () => {
     const unsent = chat.discard();
     setText((typed) => [unsent, typed].filter(Boolean).join('\n'));
@@ -90,7 +93,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           ref={list}
           data={transcript.entries}
           keyExtractor={({ id }) => id}
-          renderItem={({ item }) => <EntryRow entry={item} isDeciding={deciding.includes(item.id)} onDecide={decide} onOpenActivity={openActivity} onOpenMenu={openMenu} />}
+          renderItem={({ item }) => <EntryRow sessionId={state.sessionId} entry={item} deciding={deciding} isRunning={status !== null} onDecide={decide} onSettle={settle} onOpenActivity={openActivity} onOpenMenu={openMenu} />}
           contentContainerStyle={[styles.list, { paddingTop: listTop + space.s }]}
           scrollIndicatorInsets={{ top: listTop }}
           keyboardDismissMode="interactive"
@@ -105,8 +108,8 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
             if (isDragged.current) isNearEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - NEAR_END;
           }}
           scrollEventThrottle={64}
-          onContentSizeChange={() => isNearEnd.current && list.current?.scrollToEnd({ animated: transcript.turnId !== null })}
-          onLayout={() => isNearEnd.current && list.current?.scrollToEnd({ animated: false })}
+          onContentSizeChange={() => isNearEnd.current && scrollToEnd(transcript.turnId !== null)}
+          onLayout={() => isNearEnd.current && scrollToEnd(false)}
           ListEmptyComponent={
             phase === 'loading' ? (
               <ActivityIndicator color={theme.textSoft} style={styles.loading} />

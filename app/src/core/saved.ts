@@ -5,7 +5,7 @@ import { pageCall } from "./pages";
 import { EFFORTS, type Selection } from "./providers/types";
 import {
   COLORS, OUTCOMES, SHAPES,
-  type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type Routine,
+  type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type QuestionItem, type Routine,
   type RoutineRun, type Step, type Suggestion, type Task, type Voice,
 } from "./types";
 
@@ -58,7 +58,7 @@ export const item = byKind<Item>({
   note: object({ id, kind: oneOf(["note"]), label: text }, {}),
   event: object({ id, kind: oneOf(["event"]), icon, lead: text }, { detail: text }),
   text: object({ id, kind: oneOf(["text"]), from: sender, md: text }, { reaction: text, replyTo: text, author: text }),
-  question: object(
+  question: object<Omit<QuestionItem, "card">>(
     { id, kind: oneOf(["question"]), title: text, options: list(text), state: oneOf(["open", "answered", "skipped"]) },
     { subtitle: text, multi: flag, other: flag, answer: list(number), otherText: text },
   ),

@@ -184,6 +184,7 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 | `read_file` | safe | `path` |
 | `list_files` | safe | `path` |
 | `write_file` | needs approval | `path`, `content` |
+| `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
 | `run_command` | needs approval | `program`, `args`, `cwd`, `env`, `timeoutMs` |
 | `memory_write` | needs approval | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
 | `memory_forget` | needs approval | `fact`, the exact text, and its `subject` if it has one |
@@ -332,6 +333,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/sessions/:id/stream` | | The events of one session, as SSE |
 | `GET /v1/stream` | | The events of every session, as SSE |
 | `GET /v1/approvals` | | `{approvals}` |
+| `GET /v1/sessions/:id/question-cards` | | `{cards}` |
+| `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
 | `POST /v1/sessions/:id/approvals/:callId` | `{decision, note?}` | `{result}`, which is `decided` or `already_decided` |
 | `GET /v1/cron` | | `{jobs}` |
 | `POST /v1/cron` | `{expression, prompt, timezone?}` | 201 and the job |
@@ -410,6 +413,14 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 An installation has a `state` of `pending`, `completed`, `failed`, `cancelled`, or `timed_out`, an `error`, and the last 8 KB of `output`. `POST /v1/providers/:provider/install` runs the command that `GET /v1/providers` shows in `install.command`. That command is `npm install --global --prefix ~/.local` with one package, and it never uses `sudo`.
 
 A session has a `status` of `idle`, `running`, or `waiting_approval`. A `decision` is `approve` or `deny`.
+
+A question card has a `state` of `pending`, `answered`, or `dismissed`. An option has a `style` of `default`, `primary`, or `danger`, and `select` is `single` or `multiple`.
+An answer is `{questionId, optionIds?, custom?}`. Send one for each question. `custom` is text of up to 2,000 characters, for a question with `allowCustom`.
+An `id` is 1 to 64 letters, digits, `_`, or `-`.
+`ask_question` ends the turn. The answer starts the next turn, and its `turn_started` event has the settled card in `card`.
+The first answer counts. A later one changes nothing and gets the settled card back.
+While the session works on another message, the answer is refused with 409.
+A routine's run that asks a question is `completed`, so the routine keeps its schedule while the card waits.
 
 These errors have a specific meaning:
 

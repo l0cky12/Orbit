@@ -1,4 +1,5 @@
 import { cut } from './output.js';
+import { asksQuestion } from './cards/question/card.js';
 import type { AgentEvent, Decision, Persona, SessionOrigin, TurnStatus } from './events.js';
 import { isToolUse, type AssistantBlock, type Message, type ToolSpec, type UserBlock } from './provider.js';
 import type { Scope } from './memory.js';
@@ -15,7 +16,7 @@ export type Call = {
   started: boolean;
   finished: boolean;
 };
-export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope };
+export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; isAsking: boolean };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
@@ -36,6 +37,7 @@ export type Step =
   | { kind: 'start_segment'; summarizeThrough: number | null }
   | { kind: 'call_model' }
   | { kind: 'stop_at_limit' }
+  | { kind: 'end_with_question' }
   | { kind: 'run_tool'; call: Call }
   | { kind: 'record_denial'; call: Call; note: string }
   | { kind: 'record_interruption'; call: Call };
@@ -67,6 +69,7 @@ export function fold(events: AgentEvent[]): SessionState {
           turnId: event.turnId,
           calls: [],
           modelCalls: 0,
+          isAsking: false,
           precededBy: previousSeq,
           selection: event.selection ?? state.selection,
           scope: state.persona?.id ?? null,
@@ -99,6 +102,7 @@ export function fold(events: AgentEvent[]): SessionState {
         break;
       case 'tool_result':
         call(event.callId).finished = true;
+        if (state.turn && asksQuestion(call(event.callId).tool, event.status)) state.turn.isAsking = true;
         break;
       case 'request_rejected':
         state.contextTokens = Infinity;
@@ -129,6 +133,7 @@ export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: nu
     if (call.approval.decision === 'deny') return { kind: 'record_denial', call, note: call.approval.note };
     return { kind: 'run_tool', call };
   }
+  if (turn.isAsking) return { kind: 'end_with_question' };
   if (turn.modelCalls >= limits.maxModelCallsPerTurn) return { kind: 'stop_at_limit' };
   if (!segmentTools) return { kind: 'start_segment', summarizeThrough: null };
   const outdated = state.contextTokens >= limits.compactAtTokens || !segmentTools.every(toolExists);

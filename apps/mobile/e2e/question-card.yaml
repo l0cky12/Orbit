@@ -1,0 +1,16 @@
+appId: dev.l0cky12.orbit
+---
+# run.sh runs this once for each appearance, and asks one more question in the same chat before each run.
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: 'Harbor log', timeout: 60000 }
+- tapOn: 'Harbor log'
+- extendedWaitUntil: { visible: { id: option-postgres }, timeout: 30000 }
+- assertVisible: 'Postgres, recommended'
+- takeScreenshot: 31-question-${APPEARANCE}
+- tapOn: { id: option-postgres }
+- extendedWaitUntil: { notVisible: { id: option-postgres }, timeout: 30000 }
+- extendedWaitUntil: { visible: 'ok', timeout: 30000 }
+- assertVisible: 'Postgres'
+- takeScreenshot: 32-question-answered-${APPEARANCE}
+- tapOn: 'Back'

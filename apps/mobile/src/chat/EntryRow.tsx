@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { QuestionCardView, type Settle } from '../question-card/QuestionCardView';
 import type { Outgoing } from '../state/chat';
 import type { Entry } from '../state/transcript';
 import { writtenPage } from '../pages/calls';
@@ -22,9 +23,9 @@ function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: str
   );
 }
 
-type Props = { entry: Entry; isDeciding: boolean; onDecide: Decide; onOpenActivity: () => void; onOpenMenu: (entryId: string) => void };
+type Props = { sessionId: string | null; entry: Entry; deciding: readonly string[]; isRunning: boolean; onDecide: Decide; onSettle: Settle; onOpenActivity: () => void; onOpenMenu: (entryId: string) => void };
 
-export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, onOpenActivity, onOpenMenu }: Props) {
+export const EntryRow = memo(function EntryRow({ sessionId, entry, deciding, isRunning, onDecide, onSettle, onOpenActivity, onOpenMenu }: Props) {
   const openMenu = () => onOpenMenu(entry.id);
   switch (entry.kind) {
     case 'user':
@@ -34,8 +35,10 @@ export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, on
     case 'call': {
       const written = writtenPage(entry);
       if (written) return <PageCard {...written} />;
-      return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={isDeciding} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
+      return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={deciding.includes(entry.id)} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
     }
+    case 'question':
+      return <QuestionCardView sessionId={sessionId} card={entry.card} isBusy={isRunning || deciding.includes(entry.card.callId)} onSettle={onSettle} />;
     case 'note':
       return (
         <Label variant="small" color={entry.tone === 'bad' ? 'danger' : 'textFaint'} selectable style={styles.note}>
