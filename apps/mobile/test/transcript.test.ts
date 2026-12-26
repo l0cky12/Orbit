@@ -66,3 +66,26 @@ test('hidden characters in a call are shown, not obeyed', () => {
   const [call] = callsOf(addEvents(emptyTranscript, events({ kind: 'tool_call', callId: 'c', tool: 'write_file', input: { path: 'a\u202Egnp.sh' }, access: 'needs_approval' })));
   expect(call?.title).toBe('Write a\\u202egnp.sh');
 });
+
+test('updates the newest matching call across overlapping batches of concurrent tools', () => {
+  const call = { kind: 'tool_call', tool: 'read_file', input: {}, access: 'safe' };
+  const stream = events(
+    { ...call, callId: 'a' },
+    { kind: 'tool_result', callId: 'a', status: 'ok', output: 'first' },
+    { ...call, callId: 'a' },
+    { ...call, callId: 'b' },
+    { kind: 'tool_started', callId: 'a' },
+    { kind: 'tool_started', callId: 'b' },
+    { kind: 'tool_result', callId: 'missing', status: 'error', output: 'unknown' },
+    { kind: 'tool_result', callId: 'a', status: 'ok', output: 'second' },
+  );
+  const running = addEvents(emptyTranscript, stream.slice(0, 6));
+  const resumed = addEvents(running, stream.slice(3));
+  expect(resumed).toEqual(addEvents(emptyTranscript, stream));
+  expect(callsOf(running).map(({ state }) => state)).toEqual(['ok', 'running', 'running']);
+  expect(callsOf(resumed)).toMatchObject([
+    { id: 'a', state: 'ok', output: 'first' },
+    { id: 'a', state: 'ok', output: 'second' },
+    { id: 'b', state: 'running', output: '' },
+  ]);
+});

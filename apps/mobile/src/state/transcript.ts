@@ -48,9 +48,12 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
   let { turnId, title, lastSeq, selection } = before;
 
   const edit = (callId: string, change: (call: Call) => Partial<Call>) => {
-    const index = entries.map((entry) => entry.kind === 'call' && entry.id === callId).lastIndexOf(true);
-    const call = entries[index];
-    if (call?.kind === 'call') entries[index] = { ...call, ...change(call) };
+    for (let index = entries.length - 1; index >= 0; index--) {
+      const call = entries[index];
+      if (call?.kind !== 'call' || call.id !== callId) continue;
+      entries[index] = { ...call, ...change(call) };
+      return;
+    }
   };
 
   for (const event of fresh) {
