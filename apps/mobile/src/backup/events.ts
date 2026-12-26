@@ -1,5 +1,10 @@
 import type { AgentEvent } from '../api/schema';
+import { vaultFormOf } from '../cards/vault-form/form';
+import { workerLine, type Source } from '../rooms/source';
 import { field, oneLine, visible } from '../lib/calls';
+import { describePageTool, endedPageCall, type PageCall } from '../pages/calls';
+import { cardIn, plainQuestions } from '../question-card/card';
+import { addEvents, emptyTranscript } from '../state/transcript';
 import type { Item, ItemOf } from './items';
 
 const GAP_MS = 30 * 60_000;
@@ -8,7 +13,9 @@ const QUOTE = /^> (.+)\n\n([\s\S]+)$/;
 const RUNNING = [{ label: 'Running', active: true }];
 const OUTCOME = { ok: 'Done', error: 'Failed', denied: 'Denied', interrupted: 'Interrupted', cancelled: 'Stopped' } as const;
 
-function describe(tool: string, input: unknown): { title: string; app: string } {
+function describe(tool: string, input: unknown): { title: string; app: string; pageCall?: PageCall } {
+  const pageTool = describePageTool(tool, input);
+  if (pageTool) return pageTool;
   const path = field(input, 'path');
   const slug = field(input, 'slug');
   switch (tool) {
@@ -23,6 +30,8 @@ function describe(tool: string, input: unknown): { title: string; app: string } 
     case 'remember':
     case 'memory_write':
       return { title: 'Remember this', app: 'star' };
+    case 'draft_external_message':
+      return { title: 'Draft a message', app: 'mail' };
     case 'memory_forget':
       return { title: 'Forget a saved fact', app: 'star' };
     case 'memory_recall':
@@ -46,6 +55,11 @@ function userMessage(seq: number, text: string): Item {
   return replyTo && md ? { ...message, md, replyTo } : { ...message, md: text };
 }
 
+function otherMessage(seq: number, from: Source, md: string): Item {
+  if (from.kind === 'subagent') return { id: `t${seq}`, kind: 'note', label: workerLine(from) };
+  return { id: `t${seq}`, kind: 'text', from: 'bot', md, author: from.kind === 'teammate' ? from.name : 'Another source' };
+}
+
 const runOf = (callId: string) => `${callId}:run`;
 
 /**
@@ -55,6 +69,8 @@ const runOf = (callId: string) => `${callId}:run`;
 export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const items: Item[] = [];
   const places = new Map<string, number>();
+  const cards = new Map(addEvents(emptyTranscript, events).entries.flatMap((entry) => (entry.kind === 'question' ? [[entry.card.callId, plainQuestions(entry.card)] as const] : [])));
+  let clock: Intl.DateTimeFormat | undefined;
   let lastAt = 0;
 
   const add = (item: Item) => void places.set(`${item.kind} ${item.id}`, items.push(item) - 1);
@@ -69,8 +85,11 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
     const at = Date.parse(event.at);
     switch (event.kind) {
       case 'turn_started':
-        if (at - lastAt > GAP_MS) add({ id: `time${event.seq}`, kind: 'time', label: new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), at });
-        add(userMessage(event.seq, event.text));
+        if (at - lastAt > GAP_MS) {
+          clock ??= new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+          add({ id: `time${event.seq}`, kind: 'time', label: clock.format(at), at });
+        }
+        if (!event.card || !cards.has(event.card.callId)) add(event.from ? otherMessage(event.seq, event.from, event.text) : userMessage(event.seq, event.text));
         break;
       case 'assistant_message': {
         const md = event.content.flatMap(({ type, text }) => (type === 'text' && text?.trim() ? [text] : [])).join('\n\n');
@@ -78,13 +97,15 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         break;
       }
       case 'tool_call': {
-        const { title, app } = describe(event.tool, event.input);
-        const tool = { id: event.callId, kind: 'tool', at, title, app } as const;
+        const vaultForm = vaultFormOf(event.tool, event.input);
+        const { title, app, pageCall } = event.access === 'needs_approval' && vaultForm ? { title: vaultForm.title, app: 'shield', pageCall: undefined } : describe(event.tool, event.input);
+        const tool = { id: event.callId, kind: 'tool', at, title, app, ...(pageCall && { pageCall }) } as const;
         if (event.access === 'needs_approval') {
           const detail = visible(JSON.stringify(event.input, null, 2) ?? '');
-          add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: title, expanded: true });
+          add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: vaultForm?.name ?? title, expanded: true, ...(pageCall && { pageCall }), ...(vaultForm && { vaultForm }) });
         } else if (event.access === 'rejected') add({ ...tool, state: 'done', took: 'Blocked', steps: [] });
-        else add({ ...tool, state: 'running', steps: [{ label: 'Waiting' }] });
+        else if (!cardIn(event)) add({ ...tool, state: 'running', steps: [{ label: 'Waiting' }] });
+        cards.get(event.callId)?.forEach(add);
         break;
       }
       case 'waiting_approval':
@@ -95,7 +116,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         break;
       case 'tool_started': {
         const approval = find('approval', event.callId);
-        if (approval) add({ id: runOf(event.callId), kind: 'tool', at, title: approval.title, app: approval.icon, state: 'running', steps: RUNNING });
+        if (approval && !approval.vaultForm) add({ id: runOf(event.callId), kind: 'tool', at, title: approval.title, app: approval.icon, state: 'running', steps: RUNNING, ...(approval.pageCall && { pageCall: approval.pageCall }) });
         edit('tool', event.callId, () => ({ steps: RUNNING }));
         break;
       }
@@ -104,7 +125,10 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         const output = event.output.trim();
         const label = (output.length > SHOWN_OUTPUT ? `${output.slice(0, SHOWN_OUTPUT)}…` : output) || OUTCOME[status];
         for (const id of [callId, runOf(callId)]) {
-          edit('tool', id, ({ took }) => ({ state: 'done', took: took ?? OUTCOME[status], steps: [{ label, done: status === 'ok' }] }));
+          edit('tool', id, ({ took, pageCall: before }) => {
+            const pageCall = endedPageCall(before, status === 'ok', output);
+            return { state: 'done', took: took ?? OUTCOME[status], steps: [{ label, done: status === 'ok' }], ...(pageCall && { pageCall }) };
+          });
         }
         edit('approval', callId, ({ state }) => (state === 'open' ? { state: status === 'cancelled' ? 'stopped' : 'denied' } : {}));
         break;

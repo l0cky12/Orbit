@@ -24,6 +24,7 @@ function fakeDaemon() {
     post: vi.fn(async (_: string, { text, turnId }: { text: string; turnId: string }) => (say({ kind: 'turn_started', text, turnId }), { result: 'started' as const })),
     stop: vi.fn(async (_: string, turnId: string) => (say({ kind: 'turn_ended', turnId, status: 'cancelled', reason: '' }), { result: 'stopped' as const })),
     decide: vi.fn(async (): Promise<unknown> => ({})),
+    settleQuestionCard: vi.fn(async (): Promise<unknown> => ({})),
     async *stream(_: string, after: number, signal: AbortSignal) {
       let cursor = after;
       signal.addEventListener('abort', () => wake());

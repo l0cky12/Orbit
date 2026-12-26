@@ -1,9 +1,6 @@
-import { createHmac } from 'node:crypto';
 import { z } from 'zod';
-
-const TICKET_LIFE_MS = 10 * 60_000;
-
-export const BoxName = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/, 'must be 1 to 32 lowercase letters, digits or hyphens');
+import { desktopLink } from './ticket.js';
+import { BoxName } from './types.js';
 
 export const ByoBoxSpec = z.strictObject({
   name: BoxName,
@@ -118,10 +115,4 @@ export const CLOUDS: Record<CloudId, Cloud> = {
   },
 };
 
-/** The bridge in the box checks the ticket: the time it ends, then a proof that needs the token. */
-export function connectionTo(address: string, token: string): BoxConnection {
-  const expires = Date.now() + TICKET_LIFE_MS;
-  const ticket = `${expires}.${createHmac('sha256', token).update(`desktop:${expires}`).digest('hex')}`;
-  const viewer = new URLSearchParams({ autoconnect: 'true', resize: 'scale', path: `socket?ticket=${ticket}` });
-  return { desktopUrl: `${address}/desktop/vnc.html#${viewer}`, phone: { address, token } };
-}
+export const connectionTo = (address: string, token: string): BoxConnection => ({ desktopUrl: desktopLink(address, token), phone: { address, token } });

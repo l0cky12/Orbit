@@ -10,6 +10,10 @@ import { approvalHistory, toCsv } from './approvals-audit.js';
 import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
 import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
 import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
+import type { BoxHosts } from './boxes/hosts.js';
+import { BoxError, BoxHost, BoxName, BoxSpec, type BoxProblem } from './boxes/types.js';
+import { cardsIn, InvalidAnswer, Settlement } from './cards/question/card.js';
+import { settleCard } from './cards/question/settle.js';
 import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
 import { CloudAction, CloudProblem, type OrbitCloud } from './cloud/cloud.js';
@@ -31,11 +35,15 @@ import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './poli
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
+import type { Secrets } from './secrets.js';
 import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
 import type { PulledSkillStore } from './skills/pulled-skills.js';
 import type { SkillSource, SkillStore } from './skills/skills.js';
 import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
 import type { ToolRegistry } from './tools.js';
+import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
+import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
+import { speak, SpeechRequest } from './voice/speech.js';
 
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
@@ -77,6 +85,7 @@ const FindMemories = z.object({ query: z.string().max(500).optional(), category:
 const FindMessages = z.object({ query: z.string().max(500), sessions: z.array(z.string()).optional(), limit: z.coerce.number().int().min(1).max(100).default(20) });
 const FilePath = z.object({ path: z.string().min(1).max(4_096) });
 const MemoryId = z.coerce.number().int().positive();
+const AddWords = z.strictObject({ words: Words });
 const SetRule = z.strictObject({ rule: Rule });
 const HistoryFormat = z.object({ format: z.enum(['json', 'csv']).default('json') });
 const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
@@ -97,24 +106,31 @@ export type ApiDeps = {
   cron: CronScheduler;
   routines: Routines;
   memory: MemoryStore;
+  dictionary: Dictionary;
   search: MessageSearch;
   skills: SkillStore;
   availableSkills: SkillSource;
   pulledSkills: PulledSkillStore;
   library: Library;
   attachments: Attachments;
+  /** Rejects while the saved secrets cannot be read, because a message that repeats one would be stored as it is. */
+  ready?: () => Promise<void>;
+  approvalRefusal?: (sessionId: string, callId: string) => string | null;
   connectors: Connectors;
   google: GoogleApps;
   tools: ToolRegistry;
   policy: ToolPolicy;
+  secrets: Secrets;
   linkPreviews: LinkPreviews;
   speech: SpeechProviders;
   byoBoxes: ByoBoxes;
+  boxHosts: BoxHosts;
   token: string;
   logger: Logger;
+  cardRoutes?: Route[];
 };
 type Reply = { status: number; body: unknown } | { content: FileContent };
-type Request = { params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
+type Request = { canStoreText: () => Promise<void>; params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
 export type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
 export const ok = (body: unknown, status = 200): Reply => ({ status, body });
@@ -163,13 +179,14 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes }: ApiDeps): Route[] {
+function routes({ cloud, engine, providers, log, cron, routines, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
   const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional() });
   const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
+  const CleanUp = CleanupRequest.extend({ selection });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
@@ -225,6 +242,8 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
     if (!found) throw new HttpError(404, `there is no such ${what}`);
     return ok({ removed: true });
   };
+  const boxProvider = (request: Request) => boxHosts.provider(param(request, 'host'));
+  const boxName = (request: Request) => BoxName.parse(param(request, 'box'));
   return [
     ['GET', '/v1/health', () => ok({ status: 'ok' })],
     ['GET', '/v1/cloud', async () => ok(await cloud.view())],
@@ -235,6 +254,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       '/v1/sessions',
       async (request) => {
         const created = await request.body(CreateSession);
+        await request.canStoreText();
         return ok(engine.view(engine.createSession(created.title, { kind: 'chat' }, created.selection)), 201);
       },
     ],
@@ -244,6 +264,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       '/v1/sessions/:id/messages',
       async (request) => {
         const message = await request.body(PostMessage);
+        await request.canStoreText();
         const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
@@ -256,6 +277,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       '/v1/sessions/:id/fork',
       async (request) => {
         const { title, at } = await request.body(ForkSession);
+        await request.canStoreText();
         const result = forkSession(log, param(request, 'id'), at, title);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'unknown_message') throw new HttpError(404, 'there is no such message in this session');
@@ -281,12 +303,26 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
         return ok({ events });
       },
     ],
+    ['GET', '/v1/sessions/:id/question-cards', (request) => ok({ cards: cardsIn(log.read(session(request).id)) })],
+    [
+      'POST',
+      '/v1/sessions/:id/question-cards/:callId',
+      async (request) => {
+        await request.canStoreText();
+        const settled = settleCard({ engine, log }, session(request).id, param(request, 'callId'), await request.body(Settlement));
+        if (settled === 'unknown_card') throw new HttpError(404, 'there is no such question card');
+        if (settled === 'busy') throw new HttpError(409, 'the session is still working on the last message');
+        return ok(settled);
+      },
+    ],
     ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
     [
       'POST',
       '/v1/sessions/:id/approvals/:callId',
       async (request) => {
         const { decision, note } = await request.body(DecideApproval);
+        const refusal = decision === 'approve' ? approvalRefusal?.(param(request, 'id'), param(request, 'callId')) : null;
+        if (refusal) throw new HttpError(409, refusal);
         const result = engine.decide(param(request, 'id'), param(request, 'callId'), decision, note);
         if (result === 'unknown_call') throw new HttpError(404, 'no call with this id is waiting for approval');
         if (result === 'turn_stopped') throw new HttpError(409, 'the turn was stopped, so this call will not run');
@@ -410,6 +446,22 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
         return removed(await google.remove(service.data, param(request, 'account')), 'account');
       },
     ],
+    ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],
+    ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(BoxHost)) }, 201)],
+    ['DELETE', '/v1/boxes/hosts/:host', (request) => removed(boxHosts.detach(param(request, 'host')), 'host')],
+    ['POST', '/v1/boxes/hosts/:host/boxes', async (request) => ok({ box: await boxProvider(request).createBox(await request.body(BoxSpec)) }, 201)],
+    ['GET', '/v1/boxes/hosts/:host/boxes/:box', async (request) => ok({ box: await boxProvider(request).status(boxName(request)) })],
+    ['POST', '/v1/boxes/hosts/:host/boxes/:box/start', async (request) => ok({ box: await boxProvider(request).startBox(boxName(request)) })],
+    ['POST', '/v1/boxes/hosts/:host/boxes/:box/stop', async (request) => ok({ box: await boxProvider(request).stopBox(boxName(request)) })],
+    ['POST', '/v1/boxes/hosts/:host/boxes/:box/connect', async (request) => ok({ connection: await boxProvider(request).connectUrl(boxName(request)) })],
+    [
+      'DELETE',
+      '/v1/boxes/hosts/:host/boxes/:box',
+      async (request) => {
+        await boxProvider(request).destroyBox(boxName(request));
+        return ok({ removed: true });
+      },
+    ],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
     [
       'POST',
@@ -489,6 +541,34 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       ({ url: { searchParams } }) => {
         const sessions = searchParams.has('session') ? searchParams.getAll('session') : undefined;
         return ok(search.find(FindMessages.parse({ ...Object.fromEntries(searchParams), sessions })));
+      },
+    ],
+    ['GET', '/v1/dictionary', () => ok({ words: dictionary.list() })],
+    ['POST', '/v1/dictionary', async (request) => ok({ words: dictionary.add((await request.body(AddWords)).words) }, 201)],
+    ['DELETE', '/v1/dictionary/:word', (request) => removed(dictionary.remove(param(request, 'word')), 'word')],
+    [
+      'POST',
+      '/v1/voice/cleanup',
+      async (request) => {
+        const { selection: chosen, ...spoken } = await request.body(CleanUp);
+        try {
+          return ok({ text: await cleanTranscript(providers.resolve(chosen ?? null), secrets, spoken, request.signal) });
+        } catch (error) {
+          throw new HttpError(502, errorMessage(error));
+        }
+      },
+    ],
+    [
+      'POST',
+      '/v1/voice/speech',
+      async (request) => {
+        const asked = secrets.redactDeep(await request.body(SpeechRequest));
+        try {
+          const samples = await speak(providers, asked, request.signal);
+          return { content: { size: samples.length, stream: Readable.from([samples]) } };
+        } catch (error) {
+          throw new HttpError(502, errorMessage(error));
+        }
       },
     ],
     ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams)), ALL_SCOPES) })],
@@ -626,12 +706,24 @@ const BYO_STATUS: Record<ByoProblem, number> = {
 
 const LIBRARY_STATUS: Record<LibraryError['kind'], number> = { refused: 400, missing: 404 };
 
+const BOX_STATUS: Record<BoxProblem, number> = {
+  host_unreachable: 502,
+  host_denied: 502,
+  engine_failed: 502,
+  image_missing: 409,
+  missing: 404,
+  exists: 409,
+  not_running: 409,
+  no_free_port: 409,
+};
+
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
   if (error instanceof CloudProblem) return new HttpError(error.kind === 'refused' ? 400 : 502, error.message);
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
+  if (error instanceof BoxError) return new HttpError(BOX_STATUS[error.kind], error.message);
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
-  if (error instanceof InvalidSchedule || error instanceof MemoryRefused) return new HttpError(400, error.message);
+  if (error instanceof InvalidSchedule || error instanceof MemoryRefused || error instanceof WordRefused || error instanceof InvalidAnswer) return new HttpError(400, error.message);
   if (error instanceof SkillError) return new HttpError(SKILL_STATUS[error.kind], error.message);
   if (error instanceof LibraryError) return new HttpError(LIBRARY_STATUS[error.kind], error.message);
   if (error instanceof ByoError) return new HttpError(BYO_STATUS[error.kind], error.message);
@@ -657,7 +749,12 @@ async function finishSignIn(finished: Promise<string | null>, response: ServerRe
 }
 
 export function createApi(deps: ApiDeps): Server {
-  const table = routes(deps);
+  const canStoreText = async () => {
+    await deps.ready?.().catch((error: unknown) => {
+      throw new HttpError(503, errorMessage(error));
+    });
+  };
+  const table = [...routes(deps), ...(deps.cardRoutes ?? [])];
 
   async function handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
     const proof = identityProof(incoming, deps.token);
@@ -669,6 +766,7 @@ export function createApi(deps: ApiDeps): Server {
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishLogin(url.searchParams).then(() => null), response);
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response);
+    for (const answer of isLocal(incoming) ? (openHandlers.get(server) ?? []) : []) if (await answer(incoming, response)) return;
     if (!isLocal(incoming) || !hasToken(incoming, deps.token)) throw new HttpError(401, 'send the token from the daemon home as a Bearer token');
     const streamed = url.pathname === '/v1/stream' ? {} : matchPath('/v1/sessions/:id/stream', url.pathname);
     if (streamed && incoming.method === 'GET') {
@@ -683,7 +781,7 @@ export function createApi(deps: ApiDeps): Server {
       const gone = new AbortController();
       response.on('close', () => gone.abort());
       const body: Request['body'] = async (schema, maxBytes = MAX_BODY_BYTES) => schema.parse(await readBody(incoming, maxBytes));
-      const reply = await run({ params, url, signal: gone.signal, body });
+      const reply = await run({ canStoreText, params, url, signal: gone.signal, body });
       return 'content' in reply ? sendFile(response, reply.content) : send(response, reply);
     }
     throw new HttpError(404, 'there is no such endpoint');
@@ -694,7 +792,7 @@ export function createApi(deps: ApiDeps): Server {
       const known = toHttpError(error);
       if (!known) deps.logger.error('request failed', { method: incoming.method, path: incoming.url, error: errorMessage(error) });
       if (response.headersSent) response.destroy();
-      else send(response, { status: known?.status ?? 500, body: { error: known?.message ?? 'internal error' } });
+      else send(response, { status: known?.status ?? 500, body: { error: deps.secrets.redact(known?.message ?? 'internal error') } });
     });
   });
   server.keepAliveTimeout = KEEP_ALIVE_MS;
@@ -706,6 +804,11 @@ const tables = new WeakMap<Server, Route[]>();
 
 /** For a feature that keeps its routes in its own folder. */
 export const addRoutes = (server: Server, more: Route[]) => void tables.get(server)?.push(...more);
+
+/** Answers a request that needs no token, or returns false to leave it to the routes that do. */
+export type OpenHandler = (incoming: IncomingMessage, response: ServerResponse) => Promise<boolean>;
+const openHandlers = new WeakMap<Server, OpenHandler[]>();
+export const addOpenHandler = (server: Server, answer: OpenHandler) => void openHandlers.set(server, [...(openHandlers.get(server) ?? []), answer]);
 
 async function sendFile(response: ServerResponse, { size, stream }: FileContent): Promise<void> {
   response.writeHead(200, { 'content-length': size, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
@@ -731,5 +834,7 @@ function send(response: ServerResponse, { status, body }: { status: number; body
 export async function listen(server: Server, port: number): Promise<string> {
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return urlOf(server);
 }
+
+export const urlOf = (server: Server) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

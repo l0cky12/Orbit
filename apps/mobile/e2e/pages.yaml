@@ -1,0 +1,38 @@
+appId: dev.l0cky12.orbit
+---
+# run.sh wrote the Page and edited it once, and runs this in light and in dark mode.
+- launchApp
+- extendedWaitUntil: { visible: 'Q4 review', timeout: 60000 }
+- tapOn: 'Q4 review'
+- extendedWaitUntil: { visible: { id: message }, timeout: 30000 }
+# The message that wrote the Page is taller than the screen.
+- scrollUntilVisible: { element: { id: page-card, text: '.*Page updated · Version 2' }, timeout: 60000 }
+- scroll
+- takeScreenshot: pages-${THEME}-1-card
+- tapOn: { id: page-card, text: '.*Page updated · Version 2' }
+- extendedWaitUntil: { visible: 'Revenue by quarter.*', timeout: 30000 }
+- assertVisible: { id: message }
+- takeScreenshot: pages-${THEME}-2-below-chat
+- tapOn: 'Full screen'
+- extendedWaitUntil: { visible: 'Show beside chat', timeout: 10000 }
+- takeScreenshot: pages-${THEME}-3-full-screen
+- tapOn: 'History, copy and share'
+- extendedWaitUntil: { visible: 'Create link', timeout: 10000 }
+- tapOn: 'Create link'
+- extendedWaitUntil: { visible: { id: page-link, text: 'http://100.100.100.100:7718/share/.*' }, timeout: 10000 }
+- takeScreenshot: pages-${THEME}-4-link
+- tapOn: 'Turn off link'
+- extendedWaitUntil: { visible: 'Create link', timeout: 10000 }
+- scrollUntilVisible: { element: { text: 'Version 1.*' }, timeout: 60000 }
+- takeScreenshot: pages-${THEME}-5-history
+- tapOn: 'Version 1.*'
+- extendedWaitUntil: { visible: 'This is version 1 of 2.*', timeout: 10000 }
+# This line is in the document itself, so it proves that the web view drew the old version.
+- extendedWaitUntil: { visible: 'Version 1 · .*', timeout: 30000 }
+- takeScreenshot: pages-${THEME}-6-old-version
+- tapOn: 'This is version 1 of 2.*'
+- extendedWaitUntil: { notVisible: 'This is version 1 of 2.*', timeout: 10000 }
+- tapOn: 'Close Page'
+- extendedWaitUntil: { notVisible: 'Close Page', timeout: 10000 }
+- tapOn: 'Back'
+- extendedWaitUntil: { visible: 'New chat', timeout: 10000 }

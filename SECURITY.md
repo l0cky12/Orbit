@@ -31,11 +31,16 @@ Orbit runs on your computer as your user. The design assumes that the model can 
 
 `agentd` is a local program. It listens on `127.0.0.1` only, not on the network.
 
-- Every request needs a random token. The token is in `~/.agentd/token`, which only your user can read.
+- Every request needs a random token, except one that reads a Page you shared. The token is in `~/.agentd/token`, which only your user can read. A share link has a random part of its own, and [Pages](docs/pages.md#safety) says what it shows.
 - `agentd` refuses a request whose `Host` header is not its own address. This stops web pages that try to reach it through a DNS trick.
 - The page inside the Orbit window never gets the token. The native part of Orbit holds it, and gives each window only the commands that the window needs.
 
 Every program that runs as your user can read the token. Orbit does not protect you from other programs in your own account.
+
+### Boxes
+
+A box has its own `agentd`, with its own token and keys. Its port is open on its host and, if you set up Tailscale, to the devices in your tailnet. [How a box is isolated](docs/architecture.md#how-a-box-is-isolated) lists the limits.
+The SSH key that Orbit uses for a host can control Docker there, and so the whole machine. Use a VM that does nothing else.
 
 ### Approvals
 
@@ -45,6 +50,7 @@ Every program that runs as your user can read the token. Orbit does not protect 
 | Write a file | Asks every time |
 | Run a command | Asks every time |
 | Save a fact to memory | Asks every time |
+| Write or edit a Page | Runs without a question, and keeps the earlier versions |
 | Call a tool of an MCP server | Asks every time, unless you list the tool in `safeTools` |
 | Any call that uses a stored secret | Asks every time |
 
@@ -68,6 +74,7 @@ The file tools do not use bubblewrap. They run in `agentd`, and refuse every pat
 
 Saved API keys and other secrets are in `~/.agentd/secrets.json`. Only your user can read the file, and it is not encrypted.
 The model sees only the name of a secret. `agentd` fills in the value when an approved tool runs, and removes known secrets from tool output, stored conversations, and its log.
+A secret that a Bot asks for in a form goes to the keychain of the system instead, or to an encrypted file if there is none.
 
 ### What is not protected
 

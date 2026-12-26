@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launch } from '../../tools/visual/browser.mjs';
 import { root, until } from './harness.mjs';
+import { roomsFlow } from './rooms-flow.mjs';
 
 const page = `${pathToFileURL(join(root, 'app/dist/index.html'))}?theme=dark&demo`;
 
@@ -155,4 +156,4 @@ const routinesFlow = {
   }),
 };
 
-export const appFlows = [appFlow, routinesFlow];
+export const appFlows = [appFlow, routinesFlow, roomsFlow];

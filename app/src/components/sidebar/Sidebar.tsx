@@ -9,6 +9,7 @@ import { openApps } from "../dialogs/apps";
 import { openCreateBot } from "../dialogs/bot-dialogs";
 import { openPalette } from "../dialogs/palette";
 import { Icon } from "../Icon";
+import { Rooms } from "../multi-agent/Rooms";
 import { openAccountMenu, openBotMenu } from "./menus";
 
 interface EntryProps {
@@ -130,6 +131,7 @@ function Bots() {
         ])}
       </nav>
       {archived.length > 0 && <Archived bots={archived} selected={selected} compact={compact} />}
+      <Rooms />
     </div>
   );
 }

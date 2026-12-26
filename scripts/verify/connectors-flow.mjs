@@ -53,9 +53,10 @@ async function useTab(tab, { agent, step, folder, remote }) {
     })()`);
   const connect = () => tab.click('.dialog-connector [type="submit"]');
 
-  await step('Settings lists the built-in connectors', async () => {
-    await tab.evaluate('Orbit.openSettings("connectors")');
-    for (const preset of ['github', 'google-workspace', 'vercel', 'tailscale', 'custom']) await shows(`[data-preset="${preset}"]`);
+  await step('Connect apps lists the built-in connectors and the Google services', async () => {
+    await tab.key('M', { ctrl: true, shift: true });
+    for (const preset of ['github', 'google-workspace', 'vercel', 'tailscale', 'custom']) await shows(`.dialog-apps [data-preset="${preset}"]`);
+    for (const service of ['gmail', 'calendar', 'sheets', 'docs', 'sites']) await shows(`.dialog-apps [data-google-service="${service}"]`);
     await shoot('1-presets');
   });
   await step('a server of your own can be called tailscale, and keeps its own sign-in', async () => {
@@ -106,6 +107,15 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await shoot('3-program-connected');
     await tab.key('Escape');
     await hides('.connector-page');
+  });
+  await step('the search finds one connector among those that are connected', async () => {
+    await tab.click('.dialog-apps [aria-label="Search apps"]');
+    await tab.type('local');
+    await hides('[data-connector="vercel"]');
+    await shows('[data-connector="local"]');
+    await tab.evaluate('document.activeElement.select()');
+    await tab.key('Backspace');
+    await shows('[data-connector="vercel"]');
   });
   await step('a server at a web address connects with a token that no answer repeats', async () => {
     await tab.click('[data-preset="custom"]');

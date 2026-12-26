@@ -9,8 +9,11 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-answer-vault-form",
     "allow-decide",
     "allow-desktop-status",
+    "allow-discard-draft-card",
+    "allow-draft-card",
     "allow-follow",
     "allow-hide-quick-chat",
     "allow-list-skills",
@@ -19,7 +22,10 @@
     "allow-open-main",
     "allow-open-provider-settings",
     "allow-provider-overview",
+    "allow-save-draft-card",
+    "allow-send-draft-card",
     "allow-send-message",
+    "allow-settle-question-card",
     "allow-stop-turn"
   ]
 }

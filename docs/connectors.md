@@ -1,6 +1,6 @@
 # Set up a connector
 
-A connector gives the bots of Orbit the tools of another service. You add and manage connectors in **Settings > Connectors**, in the desktop app.
+A connector gives the bots of Orbit the tools of another service. You add and manage connectors in **Connect apps**, in the desktop app. To open it, select **Connect apps** in the sidebar or press Ctrl+Shift+M.
 Orbit shows **Connected** only after the service, or its program on this computer, has accepted the sign-in and listed its tools.
 [Reference](reference.md#connectors) lists the routes and the limits, and [Design](design.md#connectors) explains which tools ask first and where the keys are kept.
 
@@ -27,7 +27,7 @@ With a token:
 
 ## Google
 
-Each Google service in **Settings > Connectors** has its own list of accounts. Select **Connect**, sign in in your browser, and select **Add another account** for the next one.
+Each Google service in **Connect apps** has its own list of accounts. Select **Connect**, sign in in your browser, and select **Add another account** for the next one.
 Before that works, the person who runs `agentd` sets up one OAuth client. Nobody else sees or enters it.
 
 ### Set up the OAuth client

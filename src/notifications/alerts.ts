@@ -40,6 +40,9 @@ function botOf(events: readonly AgentEvent[]): Bot {
   return bot;
 }
 
+/** A room and a background worker have no chat of their own on the phone, and a worker reports to its Bot, whose reply is announced. */
+const hasNoChat = (events: readonly AgentEvent[]) => events.some((event) => event.kind === 'session_created' && (event.origin.kind === 'room' || event.origin.kind === 'subagent'));
+
 function lastReply(events: readonly AgentEvent[], turnId: string): string {
   const said = events.findLast((event) => event.kind === 'assistant_message' && event.turnId === turnId);
   return said?.kind === 'assistant_message' ? said.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join(' ') : '';
@@ -60,6 +63,7 @@ export function alertFor(event: AgentEvent, readSession: () => readonly AgentEve
     case 'turn_ended': {
       if (event.status === 'cancelled') return null;
       const events = readSession();
+      if (hasNoChat(events)) return null;
       const about = { kind: 'reply' as const, bot: botOf(events), sessionId, callId: null };
       if (event.status === 'failed') return { ...about, summary: 'A Bot could not finish', detail: shorten(`Could not finish: ${event.reason}`) };
       return { ...about, summary: 'A Bot replied', detail: shorten(lastReply(events, event.turnId)) || 'Replied' };

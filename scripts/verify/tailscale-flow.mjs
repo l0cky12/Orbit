@@ -54,7 +54,7 @@ async function useTab(tab, { agent, step, folder }) {
   const signIn = async () => assert.equal((await fetch(await browser.openedPage())).status, 200);
 
   await step('Tailscale starts as one account that is not connected', async () => {
-    await tab.evaluate('Orbit.openSettings("connectors")');
+    await tab.key('M', { ctrl: true, shift: true });
     await shows('[data-preset="tailscale"]');
     await tab.evaluate(`document.querySelector('[data-preset="tailscale"]').scrollIntoView({ block: 'center' })`);
     await shoot('0-connected-apps');

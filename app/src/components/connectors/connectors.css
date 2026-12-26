@@ -1,4 +1,4 @@
-.settings-page .setting-row .app-tile { width: 36px; height: 36px; }
+.app-tile { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 11px; background: var(--menu-hover); color: var(--text); }
 .settings-page .setting-row .pill { height: 30px; padding: 0 13px; font-size: var(--label-size); }
 .connector-note { margin-bottom: 20px; padding: 0 15px; color: var(--text-soft); }
 .connector-trouble, .dialog-small form > .connector-trouble { color: var(--danger); overflow-wrap: anywhere; }

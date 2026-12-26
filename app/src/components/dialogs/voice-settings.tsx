@@ -6,9 +6,12 @@ import { build } from "../../ui/build";
 import { useView } from "../../ui/session";
 import { changeVoice, downloads } from "../../ui/voice";
 import { Fact, PickRow, Row, Section, type Choice } from "./setting-rows";
+import { CleanupSettings } from "./voice-cleanup";
 import { CloudKey } from "./voice-cloud";
+import { Dictionaries } from "./voice-dictionary";
 import { Microphones } from "./voice-microphones";
 import { Models } from "./voice-models";
+import { ReadAloudSettings } from "./voice-read-aloud";
 import { useVoiceStatus } from "./voice-state";
 
 const ENGINE_CHOICES: readonly Choice<VoiceConfig["engine"]>[] = [
@@ -63,13 +66,21 @@ function DesktopVoice({ voice }: { voice: VoiceConfig }) {
   );
 }
 
+const BrowserVoice = ({ voice }: { voice: VoiceConfig }) => (
+  <Section>
+    <EnginePick voice={voice} />
+    <Fact label="Needs the desktop app" value="Not ready" note="A browser page cannot record for these engines. Dictate stays simulated here." />
+  </Section>
+);
+
 export function Voice() {
   const voice = useView((v) => v.prefs.voice ?? firstVoice);
-  if (build.localVoice) return <DesktopVoice voice={voice} />;
   return (
-    <Section>
-      <EnginePick voice={voice} />
-      <Fact label="Needs the desktop app" value="Not ready" note="A browser page cannot record for these engines. Dictate stays simulated here." />
-    </Section>
+    <>
+      {build.localVoice ? <DesktopVoice voice={voice} /> : <BrowserVoice voice={voice} />}
+      <Dictionaries />
+      <CleanupSettings />
+      <ReadAloudSettings />
+    </>
   );
 }
