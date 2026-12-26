@@ -78,6 +78,11 @@
           "src/**/*.{ts,tsx}",
           "*.ts"
         ]
+      },
+      "packages/cloud-control-plane": {
+        "project": [
+          "{src,test}/**/*.ts"
+        ]
       }
     }
   }

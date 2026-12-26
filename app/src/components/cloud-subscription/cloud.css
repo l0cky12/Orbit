@@ -1,0 +1,20 @@
+.cloud .setting-row .pill { flex: none; height: 30px; padding: 0 13px; font-size: var(--label-size); }
+.cloud .setting-row .round { flex: none; width: 30px; height: 30px; }
+.cloud-note, .cloud-trouble { margin-bottom: 20px; padding: 0 15px; }
+.cloud-note { color: var(--text-soft); }
+.cloud-note code { font: 12px/17px var(--font-mono); }
+.cloud-trouble { color: var(--danger); overflow-wrap: anywhere; }
+.cloud-sign-in { display: grid; gap: 12px; max-width: 420px; padding: 0 15px; }
+.cloud-sign-in p { color: var(--text-soft); }
+.cloud-buttons { display: flex; gap: 8px; margin-top: 4px; }
+.cloud-buttons .pill { height: 34px; }
+.cloud-plan .setting-row { margin-bottom: 0; }
+.cloud-plan:is([data-standing="past_due"], [data-standing="on_hold"]) small { color: var(--danger); }
+.cloud-quota { display: grid; gap: 7px; margin: 0 14px; padding: 2px 0 14px; color: var(--text-soft); font-size: var(--label-size); font-variant-numeric: tabular-nums; }
+.cloud-meter { height: 6px; overflow: hidden; border-radius: 3px; background: var(--composer-button-fill); }
+.cloud-meter i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 240ms var(--ease-out); }
+.cloud .setting-row > .cloud-status { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--text-soft); font-size: var(--label-size); }
+.cloud-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+.cloud-status[data-status="running"]::before { background: var(--accent); }
+.cloud-status[data-status="provisioning"]::before, .cloud-status[data-status="restarting"]::before { background: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.cloud-status[data-status="failed"]::before { background: var(--danger); }

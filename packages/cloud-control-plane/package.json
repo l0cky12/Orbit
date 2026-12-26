@@ -1,0 +1,25 @@
+{
+  "name": "orbit-cloud-control-plane",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Accounts, Stripe plans and box quotas for Managed Orbit Cloud",
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "jose": "6.3.1",
+    "stripe": "23.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
