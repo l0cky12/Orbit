@@ -36,6 +36,10 @@ import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
 import { Workspace } from './workspace.js';
+import { DraftCards } from './cards/draft-send/cards.js';
+import { sendWithGmail, slackNotConnected } from './cards/draft-send/connectors.js';
+import { draftCardRoutes } from './cards/draft-send/routes.js';
+import { draftTool } from './cards/draft-send/tool.js';
 
 const CRON_TICK_MS = 1_000;
 
@@ -115,6 +119,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const policy = new ToolPolicy(config.home);
   const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), mcp, policy);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
+  const draftCards = new DraftCards({ db, secrets, connectors: { gmail: sendWithGmail(google), slack: slackNotConnected } });
+  tools.add(draftTool(draftCards.create.bind(draftCards), secrets));
   const attachments = new Attachments(workspace);
   const engine = new Engine({ log, tools, memory, skills, secrets, providers, attachments, limits: config, logger });
   const cron = new CronScheduler({
@@ -130,7 +136,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const routines = new Routines({ db, engine, secrets, logger });
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
-  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger, cardRoutes: draftCardRoutes(draftCards) });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
@@ -161,7 +167,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       clearInterval(timer);
       server.close();
       server.closeAllConnections();
-      await Promise.all([engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
+      await Promise.all([draftCards.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
       await Promise.all([connectors.close(), google.close()]);
       killOwned(config.home);
       release(releases);

@@ -100,6 +100,7 @@ export type ApiDeps = {
   byoBoxes: ByoBoxes;
   token: string;
   logger: Logger;
+  cardRoutes?: Route[];
 };
 type Reply = { status: number; body: unknown } | { content: FileContent };
 type Request = { params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
@@ -600,7 +601,7 @@ async function finishSignIn(finished: Promise<string | null>, response: ServerRe
 }
 
 export function createApi(deps: ApiDeps): Server {
-  const table = routes(deps);
+  const table = [...routes(deps), ...(deps.cardRoutes ?? [])];
 
   async function handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
     const proof = identityProof(incoming, deps.token);

@@ -151,6 +151,7 @@ It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a ke
 | `skill_load` | safe | `slug`, `file` for a helper file |
 | `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
 | `skill_delete` | needs approval | `slug` |
+| `draft_external_message` | safe | `gmail` or `slack`. It makes a card and never sends. See [Draft & Send cards](#draft--send-cards). |
 | `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server or connector |
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
@@ -286,6 +287,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/speech-providers/:provider/key` | | The entry of the provider |
 | `POST /v1/transcriptions` | `{provider, sound}`. `sound` is a WAV file in Base64. | `{text}`, which is empty when the provider heard no words. The status is 502, with the reason, when the provider refuses, cannot be reached, or sends an answer without a text field. |
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
+| `GET /v1/draft-cards/:id` | | `{card}` |
+| `PATCH /v1/draft-cards/:id` | `{changes}`, with only the fields that changed | `{card}` |
+| `POST /v1/draft-cards/:id/send` | `{draft, revision}` | `{card}`, after the service answered |
+| `POST /v1/draft-cards/:id/discard` | | `{card}` |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
 | `DELETE /v1/memories/:id` | | `{removed}` |
@@ -331,8 +336,8 @@ These errors have a specific meaning:
 |---|---|
 | 400 | The body, the schedule, the skill, or the path is not valid, or the memory is full or looks like a secret. |
 | 401 | The token is wrong, the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port, or the nonce of an identity check is not valid. |
-| 404 | There is no such endpoint, session, waiting call, job, routine, memory, skill, connector, or preset. |
-| 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, an installation of the CLI is already running, no installation is running to cancel, or a new skill has the slug of another one. |
+| 404 | There is no such endpoint, session, waiting call, job, routine, memory, skill, connector, preset, or draft card. |
+| 409 | The session is still busy, a draft card has changed since the user saw it, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, an installation of the CLI is already running, no installation is running to cancel, or a new skill has the slug of another one. |
 | 413 | The body is too large. |
 | 502 | The sign-in of a connector could not start, or the model gave no answer about the screenshot. |
 
@@ -348,6 +353,26 @@ Send the same `turnId` again when you retry a message. The daemon starts the tur
 4. Send the token on the same connection. The daemon keeps it open for 60 seconds after the reply.
 
 `agentctl` does this for each connection.
+
+### Draft & Send cards
+
+A Bot calls `draft_external_message` to write an email or a Slack message for the user. The call makes a card, and its result names the card in `draftCard`.
+The tool can only make a card. A message leaves the computer only through `POST /v1/draft-cards/:id/send`, which the Send button calls.
+
+A card has a `draft`, a `state`, a `revision` that grows with every change, an `error`, `unconfirmed`, and the time in `sentAt`.
+
+| State | Meaning | What can follow |
+|---|---|---|
+| `pending` | The user can edit it | `sending`, `discarded` |
+| `sending` | One send is under way | `sent`, `failed` |
+| `failed` | It was not sent. With `unconfirmed`, nobody knows whether this try or an earlier one was sent. `error` says why. | `sending`, `discarded` |
+| `sent` | The service accepted it | |
+| `discarded` | The user discarded it | |
+
+A send names the `draft` and the `revision` that the user saw. The daemon moves the card to `sending` only if that revision is still the newest. A second click or a repeated request therefore sends nothing, and the reply is the card as it is now, or the status 409 if the card is still open but has changed.
+A send without an answer, such as after a crash or a lost connection, becomes `failed` with `unconfirmed`. The daemon does not repeat it by itself. The user can check the Sent folder and then choose to send again.
+A draft with a missing or wrong recipient, or without a message, gets the status 400 and stays as it is.
+Gmail uses the accounts from **Settings > Connectors**. Orbit has no Slack connector yet, so a Slack card fails with that reason.
 
 ### Point & Chat
 
