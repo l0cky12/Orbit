@@ -295,6 +295,7 @@ const browser = {
       await until('the page to close when idle', () => views.at(-1)?.kind === 'closed');
       stop.abort();
       await watching;
+      await until('the profile to be deleted', () => !existsSync(profile));
     });
     await step('a saved login is encrypted, and its password never comes back', async () => {
       const { EncryptedFileKeychain } = await import('../../dist/keychain.js');
