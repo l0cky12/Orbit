@@ -6,9 +6,9 @@ import { Engine } from '../src/engine.js';
 import { FakeProvider } from '../src/fake.js';
 import { isToolUse, RequestRejected, type ModelReply, type ModelRequest } from '../src/provider.js';
 import { shortTranscript } from '../src/session.js';
-import { call, everythingServer, expectPrivateFile, makeHome, mcpProcesses, processesNaming, runCli, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
+import { call, everythingServer, expectPrivateFile, makeHome, mcpArgs, mcpProcesses, processesNaming, runCli, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
 
-const everything = { command: process.execPath, args: [everythingServer], safeTools: ['echo'] };
+const everything = { command: process.execPath, args: mcpArgs(everythingServer), safeTools: ['echo'] };
 const SILENT_SERVER = `
   require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
     const { id, method, params } = JSON.parse(line);
@@ -86,7 +86,7 @@ describe.concurrent('daemon', () => {
   it('starts a turn once when a client repeats its request', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const session = await Session.create(api);
-    const answers = await Promise.all([1, 2, 3].map(() => session.post(shell('true'), 'same-turn')));
+    const answers = await Promise.all([1, 2, 3].map(() => session.post(call('write_file', { path: 'once', content: 'ok' }), 'same-turn')));
     expect(answers.map((answer) => answer.result).sort()).toEqual(['duplicate', 'duplicate', 'started']);
     await session.settled();
     await expect(session.post('another')).rejects.toThrow('409');
@@ -325,8 +325,8 @@ describe.concurrent('MCP servers', () => {
     const warnings: string[] = [];
     process.on('warning', (warning) => warnings.push(warning.name));
     const provider = new FakeProvider();
-    const endless = { command: process.execPath, args: ['-e', ENDLESS_SERVER] };
-    const mute = { command: 'sleep', args: ['300'], timeoutMs: 500 };
+    const endless = { command: process.execPath, args: mcpArgs('-e', ENDLESS_SERVER) };
+    const mute = { command: process.execPath, args: mcpArgs('-e', 'setTimeout(() => {}, 300000)'), timeoutMs: 500 };
     const home = makeHome({ mcpServers: { missing: { command: 'no-such-program' }, mute, endless, everything } });
     const { api } = await startInProcess(home, provider);
     const session = await Session.create(api);
@@ -371,7 +371,7 @@ it('accepts MCP results that follow the 2020-12 schema rules', async ({ expect }
 });
 
 it('stops at once while an MCP server keeps it waiting for a tool list', async ({ expect }) => {
-  const home = makeHome({ mcpServers: { silent: { command: process.execPath, args: ['-e', SILENT_SERVER], timeoutMs: 60_000 } } });
+  const home = makeHome({ mcpServers: { silent: { command: process.execPath, args: mcpArgs('-e', SILENT_SERVER), timeoutMs: 60_000 } } });
   const { daemon, api } = await startInProcess(home);
   const session = await Session.create(api);
   await session.post('hello');

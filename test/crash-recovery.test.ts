@@ -2,28 +2,34 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { AgentEvent, EventBody } from '../src/events.js';
-import { call, makeHome, mcpProcesses, processesNaming, Session, shell, spawnDaemon, uniqueNap, until, type DaemonProcess, type Home } from './helpers.js';
+import { call, DaemonExit, makeHome, mcpArgs, mcpProcesses, onFileFinished, processesNaming, Session, shell, spawnDaemon, uniqueNap, until, type DaemonProcess, type Home } from './helpers.js';
 
 const APPENDS_IN_ONE_TURN = 19;
+const windows = process.platform === 'win32';
+const effect = (path: string, text: string) => windows ? call('write_file', { path, content: text + '\n' }) : shell(`echo ${text} >> ${path}`);
 const PROMPT = [
-  shell('echo effect >> effects.log'),
+  effect('effects.log', 'effect'),
   call('read_file', { path: 'effects.log' }),
   call('remember', { fact: 'the user likes green tea' }),
-  shell('echo second >> second.log'),
+  effect('second.log', 'second'),
 ].join('\n');
 
 type Crash = { at: number; when: 'before' | 'after'; everyLife?: boolean };
 
 async function finishDespiteCrashes(home: Home, crash: Crash): Promise<{ lives: number; events: AgentEvent[]; memories: number }> {
   const crashing = () => spawnDaemon(home, { entry: 'test/crashing-daemon.mjs', env: { CRASH_AT: String(crash.at), CRASH_WHEN: crash.when } });
+  const resume = () => spawnDaemon(home, windows ? { entry: 'test/crashing-daemon.mjs' } : {});
+  const wasKilled = ({ child }: Pick<DaemonProcess, 'child'>) => windows
+    ? child.exitCode === 1 && existsSync(join(home.path, `killed-${child.pid}`))
+    : child.signalCode === 'SIGKILL';
   let lives = 1;
   let daemon: DaemonProcess = await crashing();
   let sessionId: string | null = null;
   for (let attempt = 0; attempt < 400; attempt++) {
-    if (daemon.child.signalCode !== null) {
+    if (wasKilled(daemon)) {
       lives++;
-      const next = await (crash.everyLife ? crashing() : spawnDaemon(home)).catch((error: unknown) => {
-        if (crash.everyLife && String(error).includes('the daemon exited (SIGKILL)')) return null;
+      const next = await (crash.everyLife ? crashing() : resume()).catch((error: unknown) => {
+        if (crash.everyLife && error instanceof DaemonExit && wasKilled(error)) return null;
         throw error;
       });
       if (!next) continue;
@@ -46,13 +52,18 @@ async function finishDespiteCrashes(home: Home, crash: Crash): Promise<{ lives: 
       if (pending) await session.decide(pending.callId, 'approve');
     } catch (error) {
       await Promise.race([daemon.exited, new Promise((resolve) => setTimeout(resolve, 2_000))]);
-      if (daemon.child.signalCode === null) throw error;
+      if (!wasKilled(daemon)) throw error;
     }
   }
   throw new Error('the turn never finished');
 }
 
-const linesIn = (home: Home, file: string) => (home.read(file) ?? '').split('\n').filter(Boolean).length;
+function linesIn(home: Home, file: string): number {
+  const count = (path: string) => (home.read(path) ?? '').split('\n').filter(Boolean).length;
+  const lines = count(file);
+  if (windows && count(file + '.writes') !== lines) throw new Error(`repeated or missing write to ${file}`);
+  return lines;
+}
 
 function outcomes(events: AgentEvent[]): string[] {
   return events.flatMap((event) => (event.kind === 'tool_result' ? [event.status] : []));
@@ -122,11 +133,14 @@ describe.concurrent('a daemon killed from outside', () => {
   });
 
   it('leaves an MCP server that ignores its end, and the next daemon kills it', async ({ expect }) => {
-    const stubborn = { command: process.execPath, args: ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1_000)"], timeoutMs: 60_000 };
+    const stubborn = { command: process.execPath, args: mcpArgs('-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1_000)"), timeoutMs: 60_000 };
     const home = makeHome({ mcpServers: { stubborn } });
     const first = await spawnDaemon(home);
     await (await Session.create(first.api)).post('hello');
     const [left] = await until('the server to start', () => mcpProcesses(home).length > 0 && mcpProcesses(home));
+    if (windows) onFileFinished(async () => {
+      if (left && mcpProcesses(home).includes(left)) process.kill(left, 'SIGKILL');
+    });
     await first.kill();
     expect(mcpProcesses(home)).toEqual([left]);
 
@@ -137,20 +151,21 @@ describe.concurrent('a daemon killed from outside', () => {
 
   it('keeps waiting for an approval it was waiting for, and runs the call once', async ({ expect }) => {
     const home = makeHome();
-    const first = await spawnDaemon(home);
+    const start = () => spawnDaemon(home, windows ? { entry: 'test/crashing-daemon.mjs' } : {});
+    const first = await start();
     const session = await Session.create(first.api);
-    const before = await session.send(shell('echo effect >> effects.log'));
+    const before = await session.send(effect('effects.log', 'effect'));
     await first.kill();
 
-    const second = await spawnDaemon(home);
+    const second = await start();
     const resumed = new Session(second.api, session.id);
     expect(await resumed.view()).toEqual(before);
     expect(existsSync(home.file('effects.log'))).toBe(false);
     expect(await resumed.decideNext('approve')).toMatchObject({ status: 'idle', lastTurn: { status: 'completed' } });
     await second.kill();
 
-    const third = await spawnDaemon(home);
-    expect(await new Session(third.api, session.id).results()).toEqual([{ status: 'ok', output: expect.stringContaining('exit code 0') }]);
+    const third = await start();
+    expect(await new Session(third.api, session.id).results()).toEqual([{ status: 'ok', output: expect.stringContaining(windows ? 'wrote 7 bytes to effects.log' : 'exit code 0') }]);
     expect(linesIn(home, 'effects.log')).toBe(1);
   });
 });

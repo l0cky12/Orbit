@@ -12,7 +12,7 @@ import type { Connectors } from '../src/mcp/connectors.js';
 import { MAX_RESPONSE_BYTES } from '../src/mcp/fetch.js';
 import { presets, type Preset } from '../src/mcp/presets.js';
 import { Secrets } from '../src/secrets.js';
-import { call, expectPrivateFile, makeHome, mcpProcesses, root, runCli, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
+import { call, expectPrivateFile, makeHome, mcpArgs, mcpProcesses, root, runCli, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
 import { MockHttpMcp, STRAY_TOKEN } from './mock-http-mcp.js';
 import { startServer } from './model-server.js';
 
@@ -25,7 +25,7 @@ const TOKEN = 'mock-http-token-8d2e7b';
 const stdio = (more: Record<string, unknown> = {}) => ({
   type: 'stdio',
   command: process.execPath,
-  args: [join(root, 'test/mock-stdio-mcp.mjs')],
+  args: mcpArgs(join(root, 'test/mock-stdio-mcp.mjs')),
   env: { MOCK_MODE: 'quiet' },
   secretEnv: { MOCK_KEY: KEY },
   ...more,
@@ -304,7 +304,7 @@ describe.concurrent('connecting', () => {
   });
 
   it('gives connecting and listing one time limit together', async ({ expect }) => {
-    const server = { command: process.execPath, args: [join(root, 'test/mock-stdio-mcp.mjs')], env: { MOCK_MODE: 'slow' }, timeoutMs: 3_500 };
+    const server = { command: process.execPath, args: mcpArgs(join(root, 'test/mock-stdio-mcp.mjs')), env: { MOCK_MODE: 'slow' }, timeoutMs: 3_500 };
     const { api, log } = await spawnDaemon(makeHome({ mcpServers: { slow: server } }));
     await (await Session.create(api)).send('hello');
     const line = await until('the server to be left out', () => log.find((one) => one.includes('its tools are left out')));
