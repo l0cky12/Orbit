@@ -15,7 +15,7 @@ import { readSlackEvent, type OwnBots, type SlackSignal, type SlackTriggerEvent 
 import { SlackTriggerChange, SlackTriggerDraft, SlackTriggers } from '../../triggers/slack-triggers.js';
 import { SLACK_API, SlackApi, type AskSlack } from './api.js';
 import { openSlackDatabase } from './database.js';
-import { claimDelivery, cutOffDelivery, settleDelivery } from './delivery.js';
+import { claimDelivery, cutOffDelivery, planDelivery, plannedDeliveries, settleDelivery } from './delivery.js';
 import { findChannel, SlackDirectory } from './directory.js';
 import { isFromSlack, type SignedRequest } from './signature.js';
 import { SlackSocket, SOCKET_TIMING, type SocketTiming } from './socket.js';
@@ -86,16 +86,8 @@ export class SlackApps {
       this.#stops.push(() => clearInterval(timer));
     };
     this.#deliveryProblem = cutOffDelivery(this.#db);
-    // A reply can end just before agentd does. It is claimed before a post, so one without a claim was never sent.
-    const last = this.#routines.list().flatMap(({ id }) => this.#routines.runs(id, 1));
-    this.#work('Slack could not start', async () => {
-      await this.#load();
-      for (const { sessionId } of last) this.#deliverLater(sessionId);
-    });
-    every(RETRY_MS, () => {
-      this.#work('the Slack tokens could not be read', () => this.#load());
-      this.#settle();
-    });
+    this.#catchUp();
+    every(RETRY_MS, () => this.#catchUp());
     every(TICK_MS, () => this.#startRuns());
     this.#stops.push(this.#events.subscribe((sessionId) => this.#deliverLater(sessionId)));
   }
@@ -206,7 +198,17 @@ export class SlackApps {
     if (this.#workspaces.all().every(({ id }) => this.#workspaces.tokensOf(id))) return;
     await this.#workspaces.load();
     this.#sync();
-    this.#settle();
+  }
+
+  /** Goes on with what had to wait, for the keychain, for Slack, or because agentd stopped. */
+  #catchUp(): void {
+    this.#work('the Slack tokens could not be read', () =>
+      this.#load().finally(() => {
+        if (this.#closing.signal.aborted) return;
+        this.#settle();
+        for (const sessionId of plannedDeliveries(this.#db)) this.#deliverLater(sessionId);
+      }),
+    );
   }
 
   async #checked<T>(what: string, asked: Promise<T>): Promise<T> {
@@ -325,10 +327,10 @@ export class SlackApps {
     this.#work('a Slack event could not start its routine', async () => this.#triggers.tick());
   }
 
-  async #describe({ team, type, dedupeKey, channel, sender, isBot, text, ts, thread }: SlackSignal, receivedAt: string): Promise<SlackTriggerEvent> {
+  async #describe({ team, type, dedupeKey, channel, kind, sender, isBot, text, ts, thread }: SlackSignal, receivedAt: string): Promise<SlackTriggerEvent> {
     const { workspace, ask } = this.#connected(team);
     const [place, person] = await Promise.all([this.#directory.channel(ask, team, channel), this.#directory.user(ask, team, sender)]);
-    return { source: 'slack', type, dedupeKey, receivedAt, payload: { workspace: { id: team, name: workspace.name }, channel: place, sender: { ...person, isBot: isBot ?? person.isBot }, text, ts, thread } };
+    return { source: 'slack', type, dedupeKey, receivedAt, payload: { workspace: { id: team, name: workspace.name }, channel: { ...place, kind: kind ?? place.kind }, sender: { ...person, isBot: isBot ?? person.isBot }, text, ts, thread } };
   }
 
   #ownBots(): OwnBots {
@@ -341,19 +343,21 @@ export class SlackApps {
   }
 
   async #deliver(sessionId: string): Promise<void> {
-    const delivery = claimDelivery(sessionId, { db: this.#db, events: this.#events, routines: this.#routines, workspaces: this.#workspaces.all() });
+    if (this.#closing.signal.aborted) return;
+    const deps = { db: this.#db, events: this.#events, routines: this.#routines, workspaces: this.#workspaces.all(), isLoaded: (id: string) => this.#workspaces.tokensOf(id) !== undefined };
+    planDelivery(sessionId, deps);
+    const delivery = claimDelivery(sessionId, deps);
     if (delivery === null) return;
-    const { turnId, to } = delivery;
     try {
-      if ('problem' in to) throw new Error(to.problem);
-      const { workspace, channel, text } = to;
-      await this.#connected(workspace.id).ask('chat.postMessage', { channel: channel.id, text, unfurl_links: false, unfurl_media: false }, z.object({ ts: z.string() }));
+      if ('problem' in delivery) throw new Error(delivery.problem);
+      const { workspace, channel, text } = delivery;
+      await this.#connected(workspace).ask('chat.postMessage', { channel, text, unfurl_links: false, unfurl_media: false }, z.object({ ts: z.string() }));
       this.#deliveryProblem = null;
     } catch (error) {
       this.#deliveryProblem = this.#secrets.redact(errorMessage(error));
       throw error;
     } finally {
-      if (!this.#closing.signal.aborted) settleDelivery(this.#db, turnId);
+      if (!this.#closing.signal.aborted) settleDelivery(this.#db, sessionId);
     }
   }
 

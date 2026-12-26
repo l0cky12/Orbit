@@ -9,6 +9,7 @@ import type { Channel, Workspace } from './workspaces.js';
 const LINE = /^[ \t]*deliver to slack:[ \t]*(#?[\w.-]+)(?:[ \t]+in[ \t]+([\w.-]+))?[ \t]*$/im;
 const HELD = 'an event from Slack started the run, and it knew your memory, your skills or the names of your secrets, or used a tool without asking you. Read the reply in Orbit.';
 const CHANGED = 'the instructions of the routine changed while it ran. Read the reply in Orbit.';
+const GONE = 'its channel is no longer on the delivery list of a connected Slack workspace. Read the reply in Orbit.';
 const CUT = '\n_The reply was cut here. Orbit has all of it._';
 
 type Target = { workspace: Workspace; channel: Channel };
@@ -38,9 +39,11 @@ export function toSlackText(reply: string): string {
   return text.length <= MAX_POST_LENGTH ? text : `${text.slice(0, MAX_POST_LENGTH - CUT.length).replace(/&[a-z]{0,3}$/, '')}${CUT}`;
 }
 
+/** Only the last message is the reply. One before it is a note between two tool calls. */
 function replyOf(events: AgentEvent[], turnId: string): string {
-  const said = events.flatMap((event) => (event.kind === 'assistant_message' && event.turnId === turnId ? [event.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join('').trim()] : []));
-  return said.findLast((text) => text !== '') ?? '';
+  const last = events.findLast((event) => event.kind === 'assistant_message' && event.turnId === turnId);
+  if (last?.kind !== 'assistant_message') return '';
+  return last.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join('').trim();
 }
 
 /** Whoever wrote an event could talk the model into telling what it knows, so its reply is public only if the model saw nothing that the user did not approve. */
@@ -56,33 +59,58 @@ function couldTell(events: AgentEvent[], turnId: string): boolean {
 const LOST = 'Orbit stopped while it posted the reply of a routine. Look in Slack if it arrived. The reply is also in Orbit.';
 
 /** A post that was cut off may have reached Slack, so nothing posts it again. The user has to look. */
-export const cutOffDelivery = (db: Db): string | null => (db.prepare('UPDATE deliveries SET is_settled = 1 WHERE is_settled = 0').run().changes > 0 ? LOST : null);
-export const settleDelivery = (db: Db, turnId: string): void => void db.prepare('UPDATE deliveries SET is_settled = 1 WHERE turn_id = ?').run(turnId);
+export const cutOffDelivery = (db: Db): string | null => (db.prepare('DELETE FROM deliveries WHERE is_posting = 1').run().changes > 0 ? LOST : null);
+export const settleDelivery = (db: Db, sessionId: string): void => void db.prepare('DELETE FROM deliveries WHERE session_id = ?').run(sessionId);
+export const plannedDeliveries = (db: Db): string[] => db.prepare<[], string>('SELECT session_id FROM deliveries WHERE is_posting = 0').pluck().all();
 
-type Delivery = { turnId: string; to: (Target & { text: string }) | { problem: string } };
+type Destination = { workspace: string; channel: string } | { problem: string };
+type Planned = { turnId: string; routine: string; prompt: string; destination: string };
+type Deps = { db: Db; events: EventLog; routines: Routines; workspaces: Workspace[] };
 
-/** Answers what a session that just changed has to deliver, and claims it, so no reply is posted twice. */
-export function claimDelivery(sessionId: string, deps: { db: Db; events: EventLog; routines: Routines; workspaces: Workspace[] }): Delivery | null {
-  const [created] = deps.events.read(sessionId, 0, 1);
-  if (created?.kind !== 'session_created' || created.origin.kind !== 'cron') return null;
-  const routine = deps.routines.get(created.origin.jobId);
-  const target = routine && deliveryTarget(routine.prompt, deps.workspaces);
-  if (!target) return null;
+/** Records what a run may deliver, and where, when it starts. A later edit can stop that delivery, but cannot add one or send it elsewhere. */
+export function planDelivery(sessionId: string, { db, events, routines, workspaces }: Deps): void {
+  const [created] = events.read(sessionId, 0, 1);
+  if (created?.kind !== 'session_created' || created.origin.kind !== 'cron') return;
+  const routine = routines.get(created.origin.jobId);
+  const target = routine && deliveryTarget(routine.prompt, workspaces);
+  if (!target) return;
+  const soFar = events.read(sessionId);
+  const started = soFar.find((event) => event.kind === 'turn_started');
+  if (started?.kind !== 'turn_started' || soFar.some(({ kind }) => kind === 'assistant_message' || kind === 'turn_ended')) return;
+  // The text of an event follows the instructions.
+  if (started.text !== routine.prompt && !started.text.startsWith(`${routine.prompt}\n\n`)) return;
+  const destination: Destination = 'problem' in target ? target : { workspace: target.workspace.id, channel: target.channel.id };
+  db.prepare('INSERT OR IGNORE INTO deliveries (session_id, turn_id, routine, prompt, destination) VALUES (?, ?, ?, ?, ?)').run(sessionId, started.turnId, routine.id, routine.prompt, JSON.stringify(destination));
+}
+
+type Delivery = { workspace: string; channel: string; text: string } | { problem: string };
+
+/** Answers what a session has to deliver now that its run has ended, and claims it, so no reply is posted twice. Until the tokens of the workspace are loaded, the delivery stays planned. */
+export function claimDelivery(sessionId: string, deps: Deps & { isLoaded(workspace: string): boolean }): Delivery | null {
+  const planned = deps.db.prepare<[string], Planned>('SELECT turn_id AS turnId, routine, prompt, destination FROM deliveries WHERE session_id = ? AND is_posting = 0').get(sessionId);
+  if (!planned) return null;
   const events = deps.events.read(sessionId);
-  const ended = events.at(-1);
-  if (ended?.kind !== 'turn_ended' || ended.status !== 'completed') return null;
-  // A later message in the same session is a chat with the user, and only the run itself has the ID of a run.
-  const run = deps.routines.run(routine.id, ended.turnId);
-  const started = events.find((event) => event.kind === 'turn_started' && event.turnId === ended.turnId);
-  if (!run || started?.kind !== 'turn_started') return null;
-  // Only the instructions that started this run can make its reply public. The text of an event follows them.
-  const isUnchanged = run.trigger === 'event' ? started.text.startsWith(`${routine.prompt}\n\n`) : started.text === routine.prompt;
-  if (!isUnchanged && !LINE.test(started.text)) return null;
-  const reply = replyOf(events, ended.turnId);
-  if (reply === '') return null;
-  const isNew = deps.db.prepare('INSERT OR IGNORE INTO deliveries (turn_id, at) VALUES (?, ?)').run(ended.turnId, ended.at).changes > 0;
-  if (!isNew) return null;
-  if (!isUnchanged) return { turnId: run.id, to: { problem: CHANGED } };
-  if (run.trigger === 'event' && couldTell(events, ended.turnId)) return { turnId: run.id, to: { problem: HELD } };
-  return { turnId: run.id, to: 'problem' in target ? target : { ...target, text: toSlackText(reply) } };
+  const end = events.findIndex((event) => event.kind === 'turn_ended' && event.turnId === planned.turnId);
+  const ended = events[end];
+  if (ended?.kind !== 'turn_ended') return null;
+  // What follows the run in its session is a chat with the user.
+  const run = events.slice(0, end);
+  const reply = ended.status === 'completed' ? replyOf(run, planned.turnId) : '';
+  if (reply === '') {
+    settleDelivery(deps.db, sessionId);
+    return null;
+  }
+  const delivery = decide(planned, run, reply, deps);
+  if ('workspace' in delivery && !deps.isLoaded(delivery.workspace)) return null;
+  deps.db.prepare('UPDATE deliveries SET is_posting = 1 WHERE session_id = ?').run(sessionId);
+  return delivery;
+}
+
+function decide({ turnId, routine, prompt, destination }: Planned, run: AgentEvent[], reply: string, { routines, workspaces }: Deps): Delivery {
+  if (routines.get(routine)?.prompt !== prompt) return { problem: CHANGED };
+  const to = JSON.parse(destination) as Destination;
+  if ('problem' in to) return to;
+  if (!workspaces.some(({ id, deliverTo }) => id === to.workspace && deliverTo.some((channel) => channel.id === to.channel))) return { problem: GONE };
+  if (routines.run(routine, turnId)?.trigger === 'event' && couldTell(run, turnId)) return { problem: HELD };
+  return { ...to, text: toSlackText(reply) };
 }

@@ -24,6 +24,8 @@ export const MAX_RUNS_PER_HOUR = 20;
 export const MAX_WAITING = 20;
 const HOUR_MS = 60 * 60_000;
 const KEEP_MS = 7 * 24 * HOUR_MS;
+/** Slack can send an event again for a day. */
+const KEEP_ARRIVALS_MS = 2 * 24 * HOUR_MS;
 const SHOWN_MATCHES = 5;
 const KEPT_DROPPED = 100;
 /** For each workspace, so one whose lookups fail takes no place from another. */
@@ -110,35 +112,40 @@ export class SlackTriggers {
     this.#db.prepare('DELETE FROM inbox WHERE team = ?').run(workspace);
   }
 
-  /** Keeps an event before Slack hears that it arrived. Slack sends an event again when this throws. */
+  /**
+   * Keeps an event before Slack hears that it arrived. Slack sends an event again when this throws.
+   * The row stays without its content once the event is settled, or if no trigger wants it, so a second copy never counts as a new event.
+   */
   receive(signal: SlackSignal, now = new Date()): void {
-    if (!this.#listensFor(signal.team, signal.type)) return;
     const { team, type, dedupeKey } = signal;
-    const isKept = this.#db
-      .prepare(`INSERT OR IGNORE INTO inbox (team, dedupe_key, type, signal, at) SELECT ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM inbox WHERE team = ?) < ${MAX_INBOX}`)
-      .run(team, dedupeKey, type, JSON.stringify(this.#secrets.redactDeep(signal)), now.toISOString(), team).changes > 0;
-    if (!isKept && !this.#db.prepare('SELECT 1 FROM inbox WHERE dedupe_key = ? AND type = ?').get(dedupeKey, type)) throw new Error(`${MAX_INBOX} events of the workspace ${team} already wait`);
+    if (this.#db.prepare('SELECT 1 FROM inbox WHERE dedupe_key = ? AND type = ?').get(dedupeKey, type)) return;
+    const isWanted = this.#listensFor(team, type);
+    const waiting = this.#db.prepare<[string], number>('SELECT COUNT(*) FROM inbox WHERE team = ? AND signal IS NOT NULL').pluck().get(team) ?? 0;
+    if (isWanted && waiting >= MAX_INBOX) throw new Error(`${MAX_INBOX} events of the workspace ${team} already wait`);
+    this.#db
+      .prepare('INSERT INTO inbox (team, dedupe_key, type, signal, at) VALUES (?, ?, ?, ?, ?)')
+      .run(team, dedupeKey, type, isWanted ? JSON.stringify(this.#secrets.redactDeep(signal)) : null, now.toISOString());
   }
 
-  unsettled = (): string[] => this.#db.prepare<[], string>('SELECT DISTINCT team FROM inbox').pluck().all();
+  unsettled = (): string[] => this.#db.prepare<[], string>('SELECT DISTINCT team FROM inbox WHERE signal IS NOT NULL').pluck().all();
 
   /** Drops the events of a workspace that waited for more than an hour, and answers how many. */
-  expire = (team: string, now = new Date()): number => this.#db.prepare('DELETE FROM inbox WHERE team = ? AND at < ?').run(team, new Date(now.getTime() - HOUR_MS).toISOString()).changes;
+  expire = (team: string, now = new Date()): number => this.#db.prepare('UPDATE inbox SET signal = NULL WHERE team = ? AND signal IS NOT NULL AND at < ?').run(team, new Date(now.getTime() - HOUR_MS).toISOString()).changes;
 
   /** Takes the events of one workspace in their order, once `describe` finds their names, and answers how many. When it fails, they all stay for the next call. */
   async settle(team: string, describe: (signal: SlackSignal, receivedAt: string) => Promise<SlackTriggerEvent>): Promise<number> {
     let taken = 0;
     if (this.#settling.has(team)) return taken;
     this.#settling.add(team);
-    const oldest = this.#db.prepare<[string], Received>('SELECT id, signal, at FROM inbox WHERE team = ? ORDER BY id LIMIT 1');
-    const forget = this.#db.prepare('DELETE FROM inbox WHERE id = ?');
+    const oldest = this.#db.prepare<[string], Received>('SELECT id, signal, at FROM inbox WHERE team = ? AND signal IS NOT NULL ORDER BY id LIMIT 1');
+    const forget = this.#db.prepare('UPDATE inbox SET signal = NULL WHERE id = ? AND signal IS NOT NULL');
     try {
       for (let row = oldest.get(team); row; row = oldest.get(team)) {
         const { id, signal, at } = row;
         const event = await describe(JSON.parse(signal) as SlackSignal, at);
         this.#db.transaction(() => {
-          // The user can remove the workspace during the lookup, and its events go with it.
-          if (forget.run(id).changes > 0) this.#take(event, id);
+          // During the lookup, the user can remove the workspace, or the event can get too old.
+          if (forget.run(id).changes > 0) this.#take(event);
         })();
         taken++;
       }
@@ -156,9 +163,11 @@ export class SlackTriggers {
     this.#db.prepare(`UPDATE matches SET state = 'dropped' WHERE trigger_id = ? AND state = 'waiting'`).run(id);
   }
 
-  /** Slack sends an event again when it misses the answer, and the key of the event keeps the second copy out. */
-  #take(event: SlackTriggerEvent, inboxId: number, now = new Date()): void {
-    const listening = this.#db.prepare<[string, number], Row>(`SELECT ${COLUMNS} FROM triggers WHERE enabled = 1 AND workspace = ? AND since < ? ORDER BY rowid`).all(event.payload.workspace.id, inboxId);
+  /** A mention arrives twice, as a message and as an app_mention, and the first of the two tells if it came before the settings of a trigger. */
+  #take(event: SlackTriggerEvent, now = new Date()): void {
+    const listening = this.#db
+      .prepare<[string, string], Row>(`SELECT ${COLUMNS} FROM triggers WHERE enabled = 1 AND workspace = ? AND since < (SELECT MIN(id) FROM inbox WHERE dedupe_key = ?) ORDER BY rowid`)
+      .all(event.payload.workspace.id, event.dedupeKey);
     const add = this.#db.prepare('INSERT OR IGNORE INTO matches (trigger_id, dedupe_key, event, state, run_id, at) VALUES (?, ?, ?, ?, ?, ?)');
     const waiting = this.#db.prepare<[string], { count: number }>(`SELECT COUNT(*) AS count FROM matches WHERE trigger_id = ? AND state = 'waiting'`);
     const body = JSON.stringify(this.#secrets.redactDeep(event));
@@ -170,6 +179,7 @@ export class SlackTriggers {
   }
 
   tick(now = new Date()): void {
+    this.#db.prepare('DELETE FROM inbox WHERE signal IS NULL AND at < ?').run(new Date(now.getTime() - KEEP_ARRIVALS_MS).toISOString());
     this.#db.prepare(`DELETE FROM matches WHERE state != 'waiting' AND at < ?`).run(new Date(now.getTime() - KEEP_MS).toISOString());
     this.#db
       .prepare(`DELETE FROM matches WHERE rowid IN (SELECT row FROM (SELECT rowid AS row, ROW_NUMBER() OVER (PARTITION BY trigger_id ORDER BY rowid DESC) AS place FROM matches WHERE state = 'dropped') WHERE place > ${KEPT_DROPPED})`)

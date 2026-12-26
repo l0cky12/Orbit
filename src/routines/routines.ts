@@ -105,8 +105,8 @@ export class Routines {
     }
   }
 
-  runs(id: string, limit = 100): RoutineRun[] {
-    const rows = this.#db.prepare<[string, number], RunRow>(`${RUN_ROWS_WITH_REPLY} ORDER BY run.rowid DESC LIMIT ?`).all(id, limit);
+  runs(id: string): RoutineRun[] {
+    const rows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS_WITH_REPLY} ORDER BY run.rowid DESC LIMIT 100`).all(id);
     return rows.map((row) => this.#toRun(row));
   }
 

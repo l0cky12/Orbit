@@ -3,7 +3,8 @@ import { SlackRefusal, type AskSlack } from './api.js';
 import { ChannelId, type Channel } from './workspaces.js';
 
 export type ChannelKind = 'channel' | 'dm';
-export type KnownChannel = { id: string; name: string | null; kind: ChannelKind };
+/** `kind` is null when Slack does not tell. */
+export type KnownChannel = { id: string; name: string | null; kind: ChannelKind | null };
 /** `isBot` is null when Slack does not tell. */
 export type KnownUser = { id: string; handle: string | null; isBot: boolean | null };
 
@@ -63,7 +64,7 @@ export class SlackDirectory {
     return this.#keep(`${team} ${id}`, async () => {
       const { channel } = await ask('conversations.info', { channel: id }, z.object({ channel: Conversation }));
       return { id, name: channel.name ?? null, kind: channel.is_im || channel.is_mpim ? ('dm' as const) : ('channel' as const) };
-    }).catch(whenRefused({ id, name: null, kind: id.startsWith('D') ? ('dm' as const) : ('channel' as const) }));
+    }).catch(whenRefused({ id, name: null, kind: id.startsWith('D') ? ('dm' as const) : null }));
   }
 
   user(ask: AskSlack, team: string, id: string): Promise<KnownUser> {

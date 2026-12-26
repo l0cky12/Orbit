@@ -55,6 +55,12 @@ describe('reading a Slack event', () => {
     for (const odd of [null, 'text', {}, callback({ type: 'team_join' }), reaction({ item: { type: 'file', file: 'F1' } })]) expect(readSlackEvent(odd, own)).toBeNull();
   });
 
+  it('tells a direct message from a channel by what Slack says, and never guesses', ({ expect }) => {
+    const kindOf = (raw: unknown) => readSlackEvent(raw, own)?.kind;
+    expect(['channel', 'group', 'im', 'mpim', 'app_home'].map((type) => kindOf(message({ channel_type: type })))).toEqual(['channel', 'channel', 'dm', 'dm', null]);
+    expect([kindOf(message({ type: 'app_mention' })), kindOf(reaction())]).toEqual([null, null]);
+  });
+
   it('gives a mention and its message one key, and each reaction its own', ({ expect }) => {
     const keyOf = (raw: unknown) => readSlackEvent(raw, own)?.dedupeKey;
     expect(keyOf(message({ type: 'app_mention' }))).toBe(keyOf(message()));
@@ -73,6 +79,8 @@ describe('the filter of a Slack trigger', () => {
   const matches = (filter: Record<string, unknown>, given = event()) => matchesSlackFilter(SlackFilter.parse({ events: ['message'], ...filter }), given);
   const dm = event({ channel: { id: 'D1', name: null, kind: 'dm' } });
 
+  const unknown = event({ channel: { id: 'G1', name: null, kind: null } });
+
   it.for<[string, Record<string, unknown>, SlackTriggerEvent, boolean]>([
     ['every message without further conditions', {}, event(), true],
     ['only the chosen kinds of events', { events: ['app_mention'] }, event(), false],
@@ -86,6 +94,9 @@ describe('the filter of a Slack trigger', () => {
     ['direct messages', { where: 'dms' }, dm, true],
     ['no channel when only direct messages count', { where: 'dms' }, event(), false],
     ['no direct message when only channels count', { where: 'channels' }, dm, false],
+    ['no unknown place when only channels count', { where: 'channels' }, unknown, false],
+    ['no unknown place when only direct messages count', { where: 'dms' }, unknown, false],
+    ['an unknown place when every place counts', {}, unknown, true],
     ['no name that Slack did not give', { channels: ['general'] }, dm, false],
     ['no other bot', {}, event({ sender: { id: 'B9', handle: null, isBot: true } }), false],
     ['no sender that may be a bot', {}, event({ sender: { id: 'U9', handle: null, isBot: null } }), false],

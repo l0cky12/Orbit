@@ -50,6 +50,15 @@ describe('a Slack trigger', () => {
     expect((await recentOf(api)).map(({ type, place }) => [type, place])).toEqual([['reaction_added', 'a direct message'], ['message', 'a direct message']]);
   });
 
+  it('keeps a group conversation out of a trigger for channels, also if Slack does not know it', async ({ expect }) => {
+    const { api, slack, routine } = await withTrigger('Sort this out', { events: ['message', 'app_mention'], where: 'channels' });
+    await slack.emit(message('private', { channel: 'G024BE91L', channel_type: 'mpim' }));
+    await slack.emit(message('private too', { channel: 'G024BE91L', type: 'app_mention' }));
+    await slack.emit(message('public', { channel_type: 'channel' }));
+    await finished(api, routine.id, 1);
+    expect((await recentOf(api)).map(({ place }) => place)).toEqual(['#general']);
+  });
+
   it('keeps an event whose names Slack cannot tell yet, also over a restart', async ({ expect }) => {
     const { api, daemon, home, slack, routine } = await withTrigger('Sort this out', { channels: ['#general'] });
     slack.refusals.set('conversations.info', 'internal_error');

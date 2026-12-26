@@ -3,18 +3,21 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import type { Db } from '../../db.js';
 
-const VERSION = 1;
-/** Builds from before version 1 have some of these tables without the newer columns. Their triggers and their list of deliveries stay, so no reply is posted twice. */
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS triggers (
+const VERSION = 2;
+/** Only the triggers of an older build stay, and a post that it did not finish. What it had not posted or started is dropped, because it did not record enough to be safe. */
+const UPGRADE = `
+ALTER TABLE triggers RENAME TO old_triggers;
+CREATE TABLE triggers (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   workspace TEXT NOT NULL,
   routine TEXT NOT NULL,
   filter TEXT NOT NULL,
-  enabled INTEGER NOT NULL
+  enabled INTEGER NOT NULL,
+  since INTEGER NOT NULL DEFAULT 0
 ) STRICT;
-ALTER TABLE triggers ADD COLUMN since INTEGER NOT NULL DEFAULT 0;
+INSERT INTO triggers SELECT id, name, workspace, routine, filter, enabled, 0 FROM old_triggers;
+DROP TABLE old_triggers;
 DROP TABLE IF EXISTS matches;
 CREATE TABLE matches (
   trigger_id TEXT NOT NULL,
@@ -31,15 +34,27 @@ CREATE TABLE inbox (
   team TEXT NOT NULL,
   dedupe_key TEXT NOT NULL,
   type TEXT NOT NULL,
-  signal TEXT NOT NULL,
+  signal TEXT,
   at TEXT NOT NULL,
   UNIQUE (dedupe_key, type)
 ) STRICT;
-CREATE TABLE IF NOT EXISTS deliveries (turn_id TEXT PRIMARY KEY, at TEXT NOT NULL) STRICT;
+CREATE INDEX inbox_waiting ON inbox (team, id) WHERE signal IS NOT NULL;
 ALTER TABLE deliveries RENAME TO old_deliveries;
-CREATE TABLE deliveries (turn_id TEXT PRIMARY KEY, at TEXT NOT NULL, is_settled INTEGER NOT NULL DEFAULT 0) STRICT;
-INSERT INTO deliveries SELECT turn_id, at, 1 FROM old_deliveries;
+CREATE TABLE deliveries (
+  session_id TEXT PRIMARY KEY,
+  turn_id TEXT NOT NULL,
+  routine TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  destination TEXT NOT NULL,
+  is_posting INTEGER NOT NULL DEFAULT 0
+) STRICT;
+INSERT INTO deliveries SELECT turn_id, turn_id, '', '', '', 1 FROM old_deliveries WHERE is_settled = 0;
 DROP TABLE old_deliveries;
+`;
+/** The oldest tables that UPGRADE can read. */
+const OLDEST = `
+CREATE TABLE IF NOT EXISTS triggers (id TEXT PRIMARY KEY, name TEXT, workspace TEXT, routine TEXT, filter TEXT, enabled INTEGER) STRICT;
+CREATE TABLE IF NOT EXISTS deliveries (turn_id TEXT PRIMARY KEY) STRICT;
 `;
 
 /** Slack has its own database file, so its tables never depend on the version of the main one. */
@@ -53,7 +68,11 @@ export function openSlackDatabase(home: string): Db {
     if (version > VERSION) throw new Error(`${path} has version ${version}, but this agentd knows only version ${VERSION}. Install a newer agentd.`);
     if (version < VERSION)
       db.transaction(() => {
-        db.exec(SCHEMA);
+        db.exec(OLDEST);
+        // The first build did not record if a post was finished.
+        const columns = db.pragma('table_info(deliveries)') as { name: string }[];
+        if (!columns.some(({ name }) => name === 'is_settled')) db.exec('ALTER TABLE deliveries ADD COLUMN is_settled INTEGER NOT NULL DEFAULT 1');
+        db.exec(UPGRADE);
         db.pragma(`user_version = ${VERSION}`);
       }).immediate();
     return db;
