@@ -40,6 +40,8 @@ import { pageTools } from './pages/tools.js';
 import { ToolPolicy } from './policy.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
+import { Orchestrator } from './multi-agent/orchestrator.js';
+import { addMultiAgentRoutes } from './multi-agent/routes.js';
 import { Providers, skillProviders } from './providers.js';
 import { Routines } from './routines/routines.js';
 import { MessageSearch } from './search.js';
@@ -154,10 +156,11 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const dictionary = new Dictionary(db, secrets);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const draftCards = new DraftCards({ db, secrets, connectors: { gmail: sendWithGmail(google), slack: slackNotConnected } });
-  tools.add(draftTool(draftCards.create.bind(draftCards), secrets));
+  tools.add([draftTool(draftCards.create.bind(draftCards), secrets)]);
   const attachments = new Attachments(workspace);
-  tools.add(vaultFormTool(vault));
+  tools.add([vaultFormTool(vault)]);
   const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: vault.ready });
+  const team = new Orchestrator({ db, log, engine, tools, secrets, logger, outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -186,7 +189,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
   connectors.start(url);
   google.start(url);
   engine.resume();
+  addMultiAgentRoutes(server, team, providers.selection);
+  team.start();
   const tick = () => {
+    team.reconcile();
     for (const [name, scheduler] of Object.entries({ cron, routines })) {
       try {
         scheduler.tick();
@@ -205,6 +211,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     config,
     async stop() {
       clearInterval(timer);
+      team.stop();
       server.close();
       server.closeAllConnections();
       await Promise.all([draftCards.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);

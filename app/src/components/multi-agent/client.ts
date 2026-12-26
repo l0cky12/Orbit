@@ -1,0 +1,127 @@
+import { isNative, shell } from "../../native/bridge";
+import type { TeamAction } from "../../native/roster";
+
+export type Activity = "idle" | "running" | "waiting_approval";
+
+export interface Approval {
+  readonly sessionId: string;
+  readonly callId: string;
+  readonly tool: string;
+  readonly input: unknown;
+  readonly reason: string;
+}
+
+export interface RoomMessage {
+  readonly seq: number;
+  readonly id: string;
+  readonly kind: "user" | "agent" | "note";
+  readonly authorId: string | null;
+  readonly authorName: string;
+  readonly text: string;
+  readonly at: string;
+}
+
+export interface RoomMember {
+  readonly id: string;
+  readonly name: string;
+  readonly sessionId: string;
+  readonly status: Activity;
+}
+
+export interface RoomSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly createdAt: string;
+  readonly members: readonly RoomMember[];
+  readonly lastMessage: RoomMessage | null;
+}
+
+export interface Subagent {
+  readonly id: string;
+  readonly title: string;
+  readonly status: "running" | "completed" | "failed" | "stopped";
+  readonly sessionId: string;
+  readonly result: string;
+  readonly createdAt: string;
+  readonly finishedAt: string | null;
+  readonly activity: string;
+  readonly approvals: readonly Approval[];
+}
+
+export interface RoomView extends RoomSummary {
+  readonly messages: readonly RoomMessage[];
+  readonly approvals: readonly (Approval & { readonly agentId: string })[];
+  readonly subagents: readonly Subagent[];
+}
+
+export interface RoomChange {
+  readonly title?: string;
+  readonly members?: readonly string[];
+}
+
+export interface TeamClient {
+  rooms(): Promise<RoomSummary[]>;
+  room(id: string): Promise<RoomView>;
+  createRoom(title: string, members: readonly string[]): Promise<RoomView>;
+  updateRoom(id: string, change: RoomChange): Promise<RoomView>;
+  deleteRoom(id: string): Promise<void>;
+  post(id: string, text: string, messageId: string): Promise<void>;
+  stopRoom(id: string): Promise<void>;
+  subagents(agentId: string): Promise<Subagent[]>;
+  stopSubagent(id: string): Promise<void>;
+  decide(sessionId: string, callId: string, allow: boolean): Promise<void>;
+}
+
+/** A 404 from the routes of the rooms means an agentd that is older than they are. */
+export const isMissing = (error: unknown) => typeof error === "object" && error !== null && "kind" in error && error.kind === "missing";
+
+function desktopClient(): TeamClient {
+  const call = <T>(action: TeamAction) => shell.multiAgent<T>(action);
+  const room = async (action: TeamAction) => (await call<{ room: RoomView }>(action)).room;
+  return {
+    rooms: async () => (await call<{ rooms: RoomSummary[] }>({ kind: "listRooms" })).rooms,
+    room: (id) => room({ kind: "readRoom", room: id }),
+    createRoom: (title, members) => room({ kind: "createRoom", title, members }),
+    updateRoom: (id, change) => room({ kind: "updateRoom", room: id, ...change }),
+    deleteRoom: async (id) => void (await call({ kind: "deleteRoom", room: id })),
+    post: async (id, text, messageId) => void (await call({ kind: "postToRoom", room: id, text, id: messageId })),
+    stopRoom: async (id) => void (await call({ kind: "stopRoom", room: id })),
+    subagents: async (agent) => (await call<{ subagents: Subagent[] }>({ kind: "listSubagents", agent })).subagents,
+    stopSubagent: async (id) => void (await call({ kind: "stopSubagent", id })),
+    decide: (sessionId, callId, allow) => shell.decideRun({ sessionId, callId, allow }),
+  };
+}
+
+/** Calls the page's own origin. The proxy that serves the page adds the Bearer token, so the page never holds it. */
+export function httpClient(send: typeof fetch = (...request) => fetch(...request)): TeamClient {
+  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const response = await send(path, {
+      method,
+      ...(body !== undefined && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    });
+    const answer = await response.json().catch(() => null);
+    if (!response.ok || answer === null) {
+      const message = answer?.error ?? `agentd gave no usable answer (HTTP ${response.status}). Check that it is running.`;
+      throw Object.assign(new Error(message), response.status === 404 && { kind: "missing" });
+    }
+    return answer;
+  }
+  const at = encodeURIComponent;
+  const room = async (method: string, path: string, body?: unknown) => (await call<{ room: RoomView }>(method, path, body)).room;
+  return {
+    rooms: async () => (await call<{ rooms: RoomSummary[] }>("GET", "/v1/rooms")).rooms,
+    room: (id) => room("GET", `/v1/rooms/${at(id)}`),
+    createRoom: (title, members) => room("POST", "/v1/rooms", { title, members }),
+    updateRoom: (id, change) => room("PATCH", `/v1/rooms/${at(id)}`, change),
+    deleteRoom: async (id) => void (await call("DELETE", `/v1/rooms/${at(id)}`)),
+    post: async (id, text, messageId) => void (await call("POST", `/v1/rooms/${at(id)}/messages`, { text, id: messageId })),
+    stopRoom: async (id) => void (await call("POST", `/v1/rooms/${at(id)}/stop`, {})),
+    subagents: async (agent) => (await call<{ subagents: Subagent[] }>("GET", `/v1/subagents?agent=${at(agent)}`)).subagents,
+    stopSubagent: async (id) => void (await call("POST", `/v1/subagents/${at(id)}/stop`, {})),
+    decide: async (sessionId, callId, allow) =>
+      void (await call("POST", `/v1/sessions/${at(sessionId)}/approvals/${at(callId)}`, { decision: allow ? "approve" : "deny" })),
+  };
+}
+
+/** The simulated browser page has no agentd, so nothing of this feature shows there. */
+export const client: TeamClient | null = isNative ? desktopClient() : new URLSearchParams(location.search).has("agentd") ? httpClient() : null;

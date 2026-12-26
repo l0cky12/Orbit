@@ -1,5 +1,6 @@
 import type { AgentEvent } from '../api/schema';
 import { vaultFormOf } from '../cards/vault-form/form';
+import { workerLine, type Source } from '../rooms/source';
 import { field, oneLine, visible } from '../lib/calls';
 import { describePageTool, endedPageCall, type PageCall } from '../pages/calls';
 import { cardIn, plainQuestions } from '../question-card/card';
@@ -54,6 +55,11 @@ function userMessage(seq: number, text: string): Item {
   return replyTo && md ? { ...message, md, replyTo } : { ...message, md: text };
 }
 
+function otherMessage(seq: number, from: Source, md: string): Item {
+  if (from.kind === 'subagent') return { id: `t${seq}`, kind: 'note', label: workerLine(from) };
+  return { id: `t${seq}`, kind: 'text', from: 'bot', md, author: from.kind === 'teammate' ? from.name : 'Another source' };
+}
+
 const runOf = (callId: string) => `${callId}:run`;
 
 /**
@@ -79,7 +85,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
     switch (event.kind) {
       case 'turn_started':
         if (at - lastAt > GAP_MS) add({ id: `time${event.seq}`, kind: 'time', label: new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), at });
-        if (!event.card || !cards.has(event.card.callId)) add(userMessage(event.seq, event.text));
+        if (!event.card || !cards.has(event.card.callId)) add(event.from ? otherMessage(event.seq, event.from, event.text) : userMessage(event.seq, event.text));
         break;
       case 'assistant_message': {
         const md = event.content.flatMap(({ type, text }) => (type === 'text' && text?.trim() ? [text] : [])).join('\n\n');

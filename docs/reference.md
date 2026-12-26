@@ -189,6 +189,13 @@ A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 proce
 | `memory_write` | needs approval | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
 | `memory_forget` | needs approval | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
+| `list_teammates` | safe | |
+| `send_to_agent` | safe | `to`, `message`, `priority` |
+| `read_transcript` | safe | `agent`, `limit` |
+| `spawn_subagent` | safe | `title`, `task` |
+| `check_subagent` | safe | `id` |
+| `message_subagent` | safe | `id`, `message` |
+| `stop_subagent` | safe | `id` |
 | `skill_list` | safe | |
 | `skill_load` | safe | `slug`, `file` for a helper file |
 | `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
@@ -205,6 +212,8 @@ The program sees only the workspace, the system programs in `/usr`, some read-on
 A program that is installed somewhere else, such as in your home, `/opt`, or `/snap`, is missing there.
 If a signal ends the program, the exit code is 128 plus the signal number.
 The daemon does not offer `run_command` when bubblewrap cannot start.
+
+The tools from `list_teammates` to `stop_subagent` move work between Bots. [Design](design.md#teammates-rooms-and-background-workers) explains them. A Bot is named by its id or its name.
 
 ## Skills
 
@@ -337,6 +346,17 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |
 | `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
 | `POST /v1/sessions/:id/approvals/:callId` | `{decision, note?}` | `{result}`, which is `decided` or `already_decided` |
+| `GET /v1/agents` | | `{agents}`, the Bots with their `id`, `name`, and `sessionId` |
+| `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
+| `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every running worker of one conversation, and then the 20 newest that ended |
+| `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
+| `GET /v1/rooms` | | `{rooms}`, each with its `members` and its `lastMessage` |
+| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids. The first one is the lead. | 201 and `{room}` |
+| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, and the `subagents` of its Bots |
+| `PATCH /v1/rooms/:id` | `{title?, members?}` | `{room}` |
+| `DELETE /v1/rooms/:id` | | `{removed}` |
+| `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, which is `posted`, or `duplicate` for an `id` that the room has |
+| `POST /v1/rooms/:id/stop` | | `{stopped}`. Ends the turns of all Bots in the room, and stops their workers. |
 | `GET /v1/cron` | | `{jobs}` |
 | `POST /v1/cron` | `{expression, prompt, timezone?}` | 201 and the job |
 | `DELETE /v1/cron/:id` | | `{removed}` |
@@ -433,7 +453,7 @@ These errors have a specific meaning:
 |---|---|
 | 400 | The body, the schedule, the skill, or the path is not valid, or the memory is full or looks like a secret. |
 | 401 | The token is wrong, the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port, or the nonce of an identity check is not valid. |
-| 404 | There is no such endpoint, session, waiting call, job, routine, memory, skill, connector, preset, or draft card. |
+| 404 | There is no such endpoint, session, waiting call, job, routine, memory, skill, connector, preset, room, Bot, background worker, or draft card. |
 | 409 | The session is still busy, a draft card has changed since the user saw it, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, an installation of the CLI is already running, no installation is running to cancel, or a new skill has the slug of another one. |
 | 413 | The body is too large. |
 | 502 | The sign-in of a connector could not start, or the model gave no answer about the screenshot. |
@@ -540,7 +560,8 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 |---|---|
 | `session_created` | A session starts. |
 | `segment_started` | The daemon fixes the system prompt and the tool list for the following model calls. |
-| `turn_started` | A message arrives. |
+| `turn_started` | A message arrives. `from` names the teammate or the background worker that wrote it. Without `from`, the user did. |
+| `turn_steered` | A background worker gets new instructions while it works. |
 | `assistant_message` | The model replies. |
 | `tool_call` | The model asks for a tool. |
 | `waiting_approval` | The call needs your decision. |

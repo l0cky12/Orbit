@@ -104,6 +104,8 @@ export function fold(events: AgentEvent[]): SessionState {
         call(event.callId).finished = true;
         if (state.turn && asksQuestion(call(event.callId).tool, event.status)) state.turn.isAsking = true;
         break;
+      case 'turn_steered':
+        break;
       case 'request_rejected':
         state.contextTokens = Infinity;
         break;
@@ -122,7 +124,7 @@ export function fold(events: AgentEvent[]): SessionState {
 export const awaitingApproval = (turn: Turn | null) =>
   (turn?.calls ?? []).filter((call) => call.access === 'needs_approval' && call.approval === null && !call.finished);
 
-export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: number; compactAtTokens: number }, toolExists: (name: string) => boolean): Step {
+export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: number; compactAtTokens: number }, toolExists: (name: string) => boolean, expectedTools: readonly string[] = []): Step {
   const { turn, segmentTools } = state;
   if (!turn) return { kind: 'idle' };
   const call = turn.calls.find((candidate) => !candidate.finished);
@@ -138,6 +140,7 @@ export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: nu
   if (!segmentTools) return { kind: 'start_segment', summarizeThrough: null };
   const outdated = state.contextTokens >= limits.compactAtTokens || !segmentTools.every(toolExists);
   if (turn.modelCalls === 0 && outdated) return { kind: 'start_segment', summarizeThrough: state.lastTurn ? turn.precededBy : null };
+  if (turn.modelCalls === 0 && !expectedTools.every((name) => segmentTools.includes(name))) return { kind: 'start_segment', summarizeThrough: null };
   return { kind: 'call_model' };
 }
 
@@ -178,6 +181,7 @@ export function buildConversation(events: AgentEvent[], through = Infinity, { in
   for (const event of withoutForeignThinking(events)) {
     if (event.seq <= (summary?.through ?? 0) || event.seq > through) continue;
     if (event.kind === 'turn_started') pushUser({ type: 'text', text: `<context>\n${withoutLegacyFacts(event.context)}\n</context>\n\n${event.text}` });
+    if (event.kind === 'turn_steered') pushUser({ type: 'text', text: event.text });
     if (event.kind === 'assistant_message' && event.content.length > 0) messages.push({ role: 'assistant', content: event.content });
     if (event.kind === 'tool_result') pushUser({ type: 'tool_result', tool_use_id: event.callId, content: event.output, is_error: event.status !== 'ok' });
     if (event.kind === 'turn_ended' && event.status === 'cancelled') pushUser({ type: 'text', text: TURN_STOPPED });

@@ -22,6 +22,7 @@ import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
+import type { TeamAction } from "./roster";
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
@@ -368,6 +369,8 @@ export const shell = {
   stopCloudBox: (cloud: string, name: string) => invoke<void>("stop_cloud_box", { cloud, name }),
   destroyCloudBox: (cloud: string, name: string) => invoke<void>("destroy_cloud_box", { cloud, name }),
   connectCloudBox: (cloud: string, name: string) => invoke<CloudBoxConnection>("connect_cloud_box", { cloud, name }),
+
+  multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
   startGoogleLogin: (service: GoogleServiceId, account?: string) => invoke<GoogleOverview>("start_google_login", { service, account }),

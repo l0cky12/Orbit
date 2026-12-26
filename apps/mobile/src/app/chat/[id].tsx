@@ -24,6 +24,7 @@ import { Notice } from '../../ui/Screen';
 import { Sky } from '../../ui/Sky';
 import { space, TOUCH, useTheme } from '../../ui/theme';
 import { Toast } from '../../ui/Toast';
+import { SessionSubagents } from '../../rooms/SubagentPills';
 
 const NEAR_END = 120;
 
@@ -142,6 +143,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
             )}
           </Pressable>
         )}
+        <SessionSubagents sessionId={state.sessionId} />
         <Composer
           text={text}
           onChangeText={setText}

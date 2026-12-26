@@ -80,6 +80,7 @@
     "allow-load-pulled-skill",
     "allow-load-skill",
     "allow-login-status",
+    "allow-multi-agent",
     "allow-notify",
     "allow-open-main",
     "allow-open-page",

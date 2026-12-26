@@ -119,6 +119,7 @@ npx eas-cli@latest submit --platform ios --latest
 - **Settings > Library** shows the files in the workspace of your Orbit. It needs an Orbit that has the Library. If yours is too old, the screen asks you to update Orbit on your computer.
 - Orbit lists only the 50 latest chats, so a backup has at most those. The backup does not include imported copies.
 - The microphone button in a chat uses the speech recognition of iOS, on the iPhone when it can. It needs the real app, because Expo Go does not include speech recognition, so Expo Go shows no microphone button.
+- Group rooms and background workers need an Orbit that has them. The **Rooms** card on the **Chats** tab has a **New room** row once Orbit knows two Bots. A room shows what each Bot says, and asks you before a Bot changes a file. A pill above the message field shows each background worker that runs, or ended in the last 5 minutes. Tap it to see its result, to approve a call, or to stop it. If your Orbit is too old, the card and the pills stay hidden.
 - The address and token are in the iPhone keychain, on this device only. **Settings > Disconnect** deletes them.
 
 ## Notifications
@@ -215,4 +216,4 @@ npm run test:live        # the same code against a real daemon; run `npm ci && n
 npm run export:ios       # the JavaScript bundle for iOS
 ```
 
-`e2e/smoke.yaml` drives the app in the iOS Simulator. The **iOS** workflow runs it and keeps the screenshots.
+`e2e/smoke.yaml` drives the app in the iOS Simulator, and `e2e/rooms.yaml` then drives a room and a background worker with two Bots that `e2e/run.sh` creates. The **iOS** workflow runs them and keeps the screenshots.

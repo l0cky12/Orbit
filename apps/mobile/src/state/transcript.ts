@@ -3,6 +3,7 @@ import { describePageTool } from '../pages/calls';
 import { placeQuestionCard, type QuestionEntry } from '../question-card/card';
 import { describeCall, visible, type CallKind } from '../lib/calls';
 import { vaultRequestIn, type VaultRequest } from '../cards/vault-form/form';
+import { entryFor } from '../rooms/source';
 
 export type CallState = 'queued' | 'needs_approval' | 'running' | 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled' | 'blocked';
 export type Approval = 'waiting' | 'allowed' | 'denied' | 'stopped';
@@ -27,6 +28,7 @@ export type Entry =
   | { kind: 'user'; id: string; turnId: string; text: string; at: number }
   | { kind: 'assistant'; id: string; text: string; model: string; at: number }
   | { kind: 'note'; id: string; text: string; tone: 'quiet' | 'bad' }
+  | { kind: 'teammate'; id: string; name: string; text: string; at: number }
   | Call
   | QuestionEntry;
 
@@ -59,7 +61,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         title = event.title;
         break;
       case 'turn_started':
-        entries.push({ kind: 'user', id: `e${event.seq}`, turnId: event.turnId, text: event.text, at });
+        entries.push(event.from ? entryFor(event.from, `e${event.seq}`, event.text, at) : { kind: 'user', id: `e${event.seq}`, turnId: event.turnId, text: event.text, at });
         turnId = event.turnId;
         selection = event.selection ?? null;
         break;

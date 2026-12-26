@@ -464,7 +464,7 @@ impl Client {
         accepted(self.request(reqwest::Method::GET, path)?.send().await?).await
     }
 
-    async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
+    pub(crate) async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
         self.start_session(bot, "/v1/sessions", json!({ "title": short_title(title) })).await
     }
 

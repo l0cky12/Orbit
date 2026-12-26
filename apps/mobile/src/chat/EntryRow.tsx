@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { QuestionCardView, type Settle } from '../question-card/QuestionCardView';
+import { TeammateMessage } from '../rooms/TeammateMessage';
 import type { Outgoing } from '../state/chat';
 import type { Entry } from '../state/transcript';
 import { writtenPage } from '../pages/calls';
@@ -14,7 +15,7 @@ import { ApprovalCard, CallPill, type Decide } from './CallCard';
 import { DraftSendCard } from '../cards/draft-send/DraftSendCard';
 import { draftCardOf } from '../cards/draft-send/schema';
 
-function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: string; isPending?: boolean }) {
+export function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: string; isPending?: boolean }) {
   const theme = useTheme();
   return (
     <Pressable testID="user-message" accessibilityRole="text" {...holdProps(onLongPress)} style={[styles.user, { backgroundColor: theme.accentFill, opacity: isPending ? 0.6 : 1 }]}>
@@ -34,6 +35,8 @@ export const EntryRow = memo(function EntryRow({ sessionId, entry, deciding, isR
   switch (entry.kind) {
     case 'user':
       return <UserBubble text={entry.text} onLongPress={openMenu} />;
+    case 'teammate':
+      return <TeammateMessage name={entry.name} text={entry.text} />;
     case 'assistant':
       return <Markdown text={entry.text} onLongPress={openMenu} />;
     case 'call': {

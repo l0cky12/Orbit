@@ -15,6 +15,7 @@ mod hyprland;
 pub mod library;
 pub mod link_preview;
 pub mod memories;
+pub mod multi_agent;
 mod notify;
 pub mod pages;
 mod point_and_chat;

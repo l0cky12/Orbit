@@ -134,6 +134,52 @@ The database keeps only the decisions. The daemon reads the skills into memory a
 Each job stores its next run time. The run, the new session, and the next time are written in one transaction, and a unique index allows one run for each time slot.
 If the daemon was off for several slots, it runs only the latest one.
 
+## Teammates, rooms and background workers
+
+The code is in `src/multi-agent/`. The engine knows it only through the hooks in `TurnHooks`.
+
+The desktop app owns the Bots, so it sends `agentd` the list of them whenever one changes. `agentd` keeps that list, and can start a Bot while the app is closed.
+
+### One inbox
+
+Four things can reach a session without the user: a message from a teammate, a message in a room, the end of a background worker, and new instructions for a worker.
+Each is a row in `agent_inbox`. A row that wakes a session becomes a turn, and the id of the row is the id of that turn. The event log takes a turn id once, so neither a retry nor a crash can start it twice.
+A row that does not wake joins the context of the next turn, in the transaction that starts that turn.
+Each row also has a key made from its cause, such as the id of the tool call. A tool call that runs again after a crash finds its key and adds nothing.
+
+`reconcile` compares the event log with the tables and does what is missing. It runs after each event, once a second, and at the start.
+
+### Who a turn is from
+
+The model reads in the context of the turn that a teammate or a worker wrote it, and that it cannot approve a call or change the rules. The approvals of a tool stay the same for every turn.
+
+### Rooms
+
+A room has one timeline, and each Bot in it has a session of its own for that room. Its private chat and the room do not mix. Its memory is the same in both.
+
+- A message that names Bots with `@Name` goes to each of them.
+- A message of the user that names nobody goes to the lead, which is the first Bot of the room.
+- A message of a Bot that names nobody goes to nobody, so the exchange ends.
+
+A Bot reads what was said since its last turn when its next one starts.
+
+### Limits
+
+Each message of the user starts a chain, and everything that follows from it belongs to that chain.
+In one chain, Bots can wake each other 6 times, in a room or with `send_to_agent`. After that, a room shows a note and `send_to_agent` fails with a reason. The next message of the user starts a new chain.
+A chain can start 20 background workers, and a conversation can have 5 at a time. A worker cannot start workers.
+
+### Background workers
+
+A worker is a session with one task and the memory, tools and model of its parent.
+New instructions reach it before its next model call. If its turn ends first, they start another turn, and the worker counts as running until that one ends.
+When a worker ends, its parent gets one message. The message wakes the parent, except when the parent itself stopped the worker. Then it waits for the next turn, because the parent already knows. Stop in a room also stops the workers of its Bots, and their messages wait in the same way.
+
+### Transcripts
+
+`read_transcript` gives the words of the user and the Bot, and the name and outcome of each tool call. It leaves out arguments and output, because they can hold anything.
+It also removes known secrets, text that has the shape of a credential, and masked values such as `sk-...abcd`. This finds common shapes, not every secret that somebody typed.
+
 ## MCP servers
 
 The daemon starts each server when it first needs it.
