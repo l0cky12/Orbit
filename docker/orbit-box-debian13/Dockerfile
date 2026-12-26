@@ -10,6 +10,7 @@ ADD --checksum=sha256:5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e
 RUN mkdir /opt/novnc && tar -xzf /tmp/novnc.tar.gz -C /opt/novnc --strip-components=1
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
+COPY scripts/package-gmail.mjs ./scripts/
 RUN npm run build && npm prune --omit=dev && chmod +x dist/cli.js
 COPY apps/mobile/relay ./apps/mobile/relay
 COPY docker/orbit-box-debian13 ./docker/orbit-box-debian13
