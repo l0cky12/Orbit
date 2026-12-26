@@ -85,7 +85,7 @@ export const Memory = z.object({ id: z.number(), text: z.string(), createdAt: z.
 export type Memory = z.infer<typeof Memory>;
 export const Memories = z.object({ memories: z.array(Memory) });
 
-export const SkillSummary = z.object({ slug: z.string(), name: z.string(), description: z.string() });
+export const SkillSummary = z.object({ slug: z.string(), name: z.string(), description: z.string(), provider: z.string().optional() });
 export type SkillSummary = z.infer<typeof SkillSummary>;
 export const SkillList = z.object({ skills: z.array(SkillSummary), broken: z.array(z.object({ folder: z.string(), problem: z.string() })).default([]) });
 export type SkillList = z.infer<typeof SkillList>;

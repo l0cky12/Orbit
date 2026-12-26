@@ -49,7 +49,7 @@ export default function SkillScreen() {
       title={data?.name ?? 'Skill'}
       resource={resource}
       lead={<IconButton icon="chevron.left" label="Back" onPress={leave} />}
-      action={data && <IconButton icon="pencil" label="Edit skill" disabled={isDeleting} onPress={() => setEditing(true)} />}
+      action={data && !data.provider && <IconButton icon="pencil" label="Edit skill" disabled={isDeleting} onPress={() => setEditing(true)} />}
     >
       {error ? <Trouble error={error} onRetry={() => void reload()} /> : null}
       {data && (
@@ -59,7 +59,7 @@ export default function SkillScreen() {
               {data.description}
             </Label>
             <Label variant="small" color="textFaint" selectable>
-              {[`skills/${data.slug}/SKILL.md`, ...data.files].join('\n')}
+              {[data.provider ? `From ${data.provider}` : `skills/${data.slug}/SKILL.md`, ...data.files].join('\n')}
             </Label>
           </Card>
           <Card style={styles.card}>
@@ -73,7 +73,7 @@ export default function SkillScreen() {
           </Card>
           <View style={styles.actions}>
             <Button label={isRaw ? 'Show formatted' : 'Show raw text'} icon={isRaw ? 'doc.richtext' : 'chevron.left.forwardslash.chevron.right'} kind="soft" feel="tap" onPress={() => setRaw(!isRaw)} />
-            <Button label="Delete skill" icon="trash" kind="danger" isBusy={isDeleting} onPress={() => confirmRemove(data)} />
+            {!data.provider && <Button label="Delete skill" icon="trash" kind="danger" isBusy={isDeleting} onPress={() => confirmRemove(data)} />}
           </View>
         </>
       )}

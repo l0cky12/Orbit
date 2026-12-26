@@ -28,7 +28,7 @@ function exists(path: string): boolean {
 }
 
 export async function readUpTo(file: FileHandle, limit: number): Promise<{ bytes: Buffer; truncated: boolean }> {
-  const buffer = Buffer.alloc(limit + 1);
+  const buffer = Buffer.allocUnsafe(limit + 1);
   let length = 0;
   while (length < buffer.length) {
     const { bytesRead } = await file.read(buffer, length, buffer.length - length);

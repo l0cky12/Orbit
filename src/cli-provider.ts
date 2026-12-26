@@ -5,6 +5,7 @@ import type { CliRunner } from './cli-runner.js';
 import type { CommandResult } from './process.js';
 import { estimateTokens, newCallId, parseJson, RequestRejected, type ImageBlock, type Message, type ModelReply, type ModelRequest, type Provider } from './provider.js';
 import { ModelName, nativeEffort, type CliKind, type Effort, type ListedModel, type NativeEffort } from './selection.js';
+import type { ProviderSkills } from './skills/installed-skills.js';
 
 export type LoginMethod = 'browser' | 'device';
 type Choice = { model?: string | undefined; effort?: Effort | undefined };
@@ -35,6 +36,8 @@ export type CliTool = {
   isSignedIn(result: CommandResult): boolean | null;
   /** Some of its models need no account. */
   worksSignedOut?: boolean;
+  /** The user's skills for this program, which the user can approve for every Bot. */
+  skills: ProviderSkills;
   login: { args: Partial<Record<LoginMethod, string[]>>; domains: string[]; acceptsCode: boolean };
   models(query: Query, folder: string): Promise<ListedModel[]>;
   /** Tells that a saved name such as `opus` means this listed model. */

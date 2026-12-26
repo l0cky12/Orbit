@@ -79,6 +79,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Bots that work together: a Bot can message another Bot, wake it, and read what it did lately, and Bots stop after they have woken each other six times
 - Background workers, which a Bot starts, checks, redirects, and stops while it stays free to answer you. It hears once when a worker ends, also after a restart
 - Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
+- The skills that you installed for Claude Code, Codex, Grok and OpenCode, for every Bot after you approve them in **Settings, Skills** or with `agentctl skill approve`
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
 - Grok and OpenCode as model services, through their installed programs

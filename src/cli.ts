@@ -13,7 +13,8 @@ import type { DecideResult, PendingApproval, SessionView } from './engine.js';
 import type { AgentEvent } from './events.js';
 import { errorMessage } from './logger.js';
 import type { Memory } from './memory.js';
-import { composeSkill, parseSkill } from './skills/skill-file.js';
+import { formatSkill, parseSkill } from './skills/skill-file.js';
+import type { PulledSkill, PulledSkills, SkillReview } from './skills/pulled-skills.js';
 import { renderSkills, type Skill, type SkillList } from './skills/skills.js';
 
 const USAGE = `Usage: agentctl <command>
@@ -32,6 +33,10 @@ const USAGE = `Usage: agentctl <command>
   memory remove <id>
   skill list | skill show <slug> | skill remove <slug>
   skill save <slug> <file>             save a SKILL.md file as a skill, or replace the skill
+  skill pulled | skill refresh         list the skills found at your providers, or look for them again first
+  skill review <id>                    print a provider skill before you decide
+  skill approve <id> | skill reject <id>
+                                       let every Bot use a provider skill, or not
   doctor [--json]                      check the setup, and print a fix for each problem
   status [--json]                      show whether the daemon runs, and what it holds
   logs [--follow] [--lines <n>] [--file <path>]
@@ -116,6 +121,35 @@ async function decide(api: ApiClient, sessionId: string, callId: string, decisio
 
 const describeMemory = ({ id, category, subject, text }: Memory) => `${id}  [${category}] ${subject ? `${subject}: ` : ''}${text}`;
 
+const describePulled = ({ id, slug, provider, state, isUpdate, description }: PulledSkill) =>
+  `${id.slice(0, 12)}  ${state}${isUpdate ? ', changed since you approved it' : ''}  ${slug} (from ${provider}): ${description}`;
+
+function printPulled({ skills, broken }: PulledSkills): void {
+  if (skills.length + broken.length === 0) print('Your providers have no skills.');
+  for (const skill of skills) print(describePulled(skill));
+  for (const { folder, problem } of broken) print(`${JSON.stringify(folder)} cannot be used: ${problem}`);
+}
+
+async function findPulled(api: ApiClient, start: string): Promise<PulledSkill> {
+  const matches = (await api.call<PulledSkills>('GET', '/v1/pulled-skills')).skills.filter(({ id }) => start !== '' && id.startsWith(start));
+  const [match] = matches;
+  if (!match) throw new Error(`no provider skill has the id ${start}. Run: agentctl skill pulled`);
+  if (matches.length > 1) throw new Error(`more than one provider skill has an id that starts with ${start}`);
+  return match;
+}
+
+const pulledPath = ({ id }: PulledSkill) => `/v1/pulled-skills/${id}`;
+
+function printSkill({ name, description, instructions, files }: Skill): void {
+  print(formatSkill({ name, description, instructions }).trimEnd());
+  if (files.length > 0) process.stderr.write(`Helper files: ${visible(files.join(', '))}\n`);
+}
+
+function printReview({ source, files }: SkillReview): void {
+  print(source.trimEnd());
+  for (const { name, text } of files) print(`\n==> ${name} <==\n${text.trimEnd()}`);
+}
+
 type Options = { timezone?: string | undefined; category?: string | undefined; subject?: string | undefined };
 
 async function run(api: ApiClient, positionals: string[], { timezone, category, subject }: Options): Promise<void> {
@@ -175,12 +209,8 @@ async function run(api: ApiClient, positionals: string[], { timezone, category, 
       return;
     case 'skill list':
       return print(renderSkills(await api.call<SkillList>('GET', '/v1/skills')));
-    case 'skill show': {
-      const { name, description, instructions, files } = await api.call<Skill>('GET', skillPath(need(second)));
-      print(composeSkill({ name, description, instructions }).trimEnd());
-      if (files.length > 0) process.stderr.write(`Helper files: ${visible(files.join(', '))}\n`);
-      return;
-    }
+    case 'skill show':
+      return printSkill(await api.call<Skill>('GET', skillPath(need(second))));
     case 'skill save': {
       const path = skillPath(need(second));
       const { name, description, instructions } = parseSkill(readFileSync(need(third), 'utf8'));
@@ -190,6 +220,21 @@ async function run(api: ApiClient, positionals: string[], { timezone, category, 
     case 'skill remove':
       await api.call('DELETE', skillPath(need(second)));
       return;
+    case 'skill pulled':
+      return printPulled(await api.call<PulledSkills>('GET', '/v1/pulled-skills'));
+    case 'skill refresh':
+      return printPulled(await api.call<PulledSkills>('POST', '/v1/pulled-skills/refresh'));
+    case 'skill review': {
+      const skill = await findPulled(api, need(second));
+      process.stderr.write(`Folder: ${visible(skill.folder)}\n`);
+      return printReview(await api.call<SkillReview>('GET', pulledPath(skill)));
+    }
+    case 'skill approve':
+    case 'skill reject': {
+      const skill = await findPulled(api, need(second));
+      await api.call('POST', `${pulledPath(skill)}/decision`, { decision: first });
+      return print(`${first === 'approve' ? 'approved' : 'rejected'} ${skill.slug} (from ${skill.provider})`);
+    }
     default:
       throw new Error(USAGE);
   }

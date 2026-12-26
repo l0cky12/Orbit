@@ -5,6 +5,7 @@ import { load } from "./vite.mjs";
 const { createSampleSkills } = await load("/src/core/skills/sample.ts");
 const { findSkills, skillIn, withSkill } = await load("/src/core/skills/pick.ts");
 const { slugOf } = await load("/src/core/skills/slug.ts");
+const { createPulledSkills, pendingIn } = await load("/src/core/skills/pulled.ts");
 const { createSkills } = await load("/src/core/skills/store.ts");
 
 const troubleOf = (error) => error.message;
@@ -84,4 +85,49 @@ test("an old answer never replaces a newer list", async () => {
   answers[0]({ skills: [], broken: [] });
   await Promise.all(both);
   assert.deepEqual(skills.get().list, newer);
+});
+
+const pulledStates = (pulled) => Object.fromEntries(pulled.get().list.skills.map(({ slug, state }) => [slug, state]));
+function bothStores(service = createSampleSkills()) {
+  const skills = createSkills(service, troubleOf);
+  return { skills, pulled: createPulledSkills(service, troubleOf, skills.load) };
+}
+
+test("a pulled skill reaches the Bots after the approval, and a rejection takes it away", async () => {
+  const { skills, pulled } = bothStores();
+  await skills.load();
+  await pulled.load();
+  assert.deepEqual(pulledStates(pulled), { "meeting-notes": "pending", "release-notes": "pending" });
+  assert.deepEqual(slugsIn(skills), ["meeting-notes", "weekly-report"]);
+  assert.equal(await pulled.decide("claude-release-notes", "approve"), true);
+  assert.equal(pulledStates(pulled)["release-notes"], "approved");
+  assert.equal(skills.get().list.skills.find(({ slug }) => slug === "release-notes").provider, "Claude Code");
+  await pulled.decide("claude-release-notes", "reject");
+  assert.deepEqual(slugsIn(skills), ["meeting-notes", "weekly-report"]);
+});
+
+test("the user's own skill wins over an approved one with the same folder name", async () => {
+  const { skills, pulled } = bothStores();
+  await pulled.decide("codex-meeting-notes", "approve");
+  assert.equal(skills.get().list.skills.find(({ slug }) => slug === "meeting-notes").name, "Meeting notes");
+});
+
+test("a refresh adds the skills installed since the last one, and they wait for approval", async () => {
+  const { pulled } = bothStores();
+  await pulled.load();
+  assert.equal(await pulled.refresh(), true);
+  assert.equal(pulledStates(pulled)["bug-report"], "pending");
+  assert.equal(pendingIn(pulled.get().list).length, 3);
+});
+
+test("a decision that fails says why and keeps the list, and the next one still runs", async () => {
+  const { pulled } = bothStores();
+  await pulled.load();
+  const [gone, approved] = await Promise.all([pulled.decide("gone", "approve"), pulled.decide("claude-release-notes", "approve")]);
+  assert.deepEqual([gone, approved], [false, true]);
+  assert.equal(pulledStates(pulled)["release-notes"], "approved");
+  assert.equal(pulled.get().loading, false);
+  await pulled.decide("gone", "approve");
+  assert.match(pulled.get().trouble, /no longer installed/);
+  assert.equal(pulled.get().list.skills.length, 2);
 });

@@ -1,4 +1,4 @@
-import type { Skill, SkillService } from "./types";
+import type { PulledSkill, PulledSkillService, Skill, SkillReview, SkillService } from "./types";
 
 const samples: readonly Skill[] = [
   {
@@ -17,22 +17,78 @@ const samples: readonly Skill[] = [
   },
 ];
 
+type SamplePulled = PulledSkill & { readonly instructions: string; readonly files: SkillReview["files"] };
+
+const samplePulled: readonly SamplePulled[] = [
+  {
+    id: "claude-release-notes",
+    slug: "release-notes",
+    name: "Release notes",
+    description: "Use to turn merged changes into notes for users.",
+    instructions: "Group the changes by what a user can do now.\n\nLeave out changes that no user can see.",
+    files: [{ name: "template.md", text: "## New\n\n## Fixed" }],
+    provider: "Claude Code",
+    folder: "/home/sam/.claude/skills/release-notes",
+    state: "pending",
+    isUpdate: false,
+  },
+  {
+    id: "codex-meeting-notes",
+    slug: "meeting-notes",
+    name: "Meeting minutes",
+    description: "Use to write formal minutes.",
+    instructions: "List who was there, then each motion and its result.",
+    files: [],
+    provider: "Codex",
+    folder: "/home/sam/.codex/skills/meeting-notes",
+    state: "pending",
+    isUpdate: false,
+  },
+];
+
+/** What a refresh finds, so that the browser preview can show one. */
+const sampleInstalledLater: SamplePulled = {
+  id: "grok-bug-report",
+  slug: "bug-report",
+  name: "Bug report",
+  description: "Use to turn a complaint into steps that show the bug.",
+  instructions: "Write the steps, then what happened, then what should happen.",
+  files: [],
+  provider: "Grok",
+  folder: "/home/sam/.grok/skills/bug-report",
+  state: "pending",
+  isUpdate: false,
+};
+
 /** The browser preview has no agentd, so its skills last until the page is closed. */
-export function createSampleSkills(): SkillService {
+export function createSampleSkills(): SkillService & PulledSkillService {
+  const pulled = new Map(samplePulled.map((skill) => [skill.id, skill]));
   const skills = new Map(samples.map((skill) => [skill.slug, skill]));
   const found = (slug: string) => {
     const skill = skills.get(slug);
     if (!skill) throw new Error(`There is no skill ${slug}`);
     return skill;
   };
+  const foundPulled = (id: string) => {
+    const skill = pulled.get(id);
+    if (!skill) throw new Error("This version of the skill is no longer installed");
+    return skill;
+  };
+  const approved = () => [...pulled.values()].filter(({ slug, state }) => state === "approved" && !skills.has(slug));
+  const overview = () => ({
+    skills: [...pulled.values()]
+      .map(({ instructions: _instructions, files: _files, ...skill }) => skill)
+      .sort((a, b) => a.slug.localeCompare(b.slug)),
+    broken: [],
+  });
   const keep = (skill: Skill) => {
     skills.set(skill.slug, skill);
     return skill;
   };
   return {
     listSkills: async () => ({
-      skills: [...skills.values()]
-        .map(({ slug, name, description }) => ({ slug, name, description }))
+      skills: [...skills.values(), ...approved()]
+        .map(({ slug, name, description, provider }) => ({ slug, name, description, ...(provider && { provider }) }))
         .sort((a, b) => a.slug.localeCompare(b.slug)),
       broken: [],
     }),
@@ -44,6 +100,19 @@ export function createSampleSkills(): SkillService {
     saveSkill: async (slug, text) => keep({ ...found(slug), ...text }),
     async deleteSkill(slug) {
       skills.delete(slug);
+    },
+    listPulledSkills: async () => overview(),
+    async refreshPulledSkills() {
+      if (!pulled.has(sampleInstalledLater.id)) pulled.set(sampleInstalledLater.id, sampleInstalledLater);
+      return overview();
+    },
+    async loadPulledSkill(id) {
+      const { name, description, instructions, files } = foundPulled(id);
+      return { source: `---\nname: ${name}\ndescription: ${description}\n---\n\n${instructions}`, files };
+    },
+    async decidePulledSkill(id, decision) {
+      pulled.set(id, { ...foundPulled(id), state: decision === "approve" ? "approved" : "rejected" });
+      return overview();
     },
   };
 }
