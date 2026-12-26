@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { GoogleUrls } from './oauth.js';
 import type { ServiceId } from './services.js';
@@ -200,6 +201,7 @@ const fileFields = 'id,name,description,createdTime,modifiedTime,webViewLink,sha
 const Person = z.object({ displayName: text, emailAddress: text });
 const File = z.object({
   id: z.string(),
+  mimeType: text,
   name: text,
   description: text,
   createdTime: text,
@@ -211,7 +213,9 @@ const File = z.object({
 });
 const allDrives = { supportsAllDrives: true };
 
-function finds(name: string, what: string, mimeType: string): GoogleTool {
+function finds(name: string, what: string, mimeType?: string): GoogleTool {
+  const type = mimeType ? `mimeType='application/vnd.google-apps.${mimeType}' and ` : '';
+  const fields = mimeType ? fileFields : `mimeType,${fileFields}`;
   return reads(name, `Lists the ${what} of an account, the last changed first.`, { name: Search.optional().describe('Words from the name'), limit: Limit }, ({ name: wanted, limit }, google) => {
     const named = wanted === undefined ? '' : ` and name contains '${wanted.replace(/[\\']/g, String.raw`\$&`)}'`;
     return asked(
@@ -219,7 +223,7 @@ function finds(name: string, what: string, mimeType: string): GoogleTool {
       google({
         api: 'drive',
         path: '/files',
-        query: { q: `mimeType='application/vnd.google-apps.${mimeType}' and trashed=false${named}`, pageSize: limit, orderBy: 'modifiedTime desc', fields: `files(${fileFields})`, includeItemsFromAllDrives: true, ...allDrives },
+        query: { q: `${type}trashed=false${named}`, pageSize: limit, orderBy: 'modifiedTime desc', fields: `files(${fields})`, includeItemsFromAllDrives: true, ...allDrives },
       }),
     );
   });
@@ -297,4 +301,97 @@ const sites: GoogleTool[] = [
   }),
 ];
 
-export const TOOLS: Record<ServiceId, GoogleTool[]> = { gmail, calendar, sheets, docs, sites };
+const drive: GoogleTool[] = [
+  finds('find_files', 'files in Google Drive'),
+  reads('get_file_metadata', 'Shows details of a Drive file without reading its contents.', { id: FileId }, ({ id }, google) =>
+    asked(File, google({ api: 'drive', path: `/files/${at(id)}`, query: { fields: `mimeType,${fileFields}`, ...allDrives } })),
+  ),
+];
+
+const TaskId = z.string().regex(/^[\w-]{1,200}={0,2}$/, 'must be an ID');
+const ListId = z.union([TaskId, z.literal('@default')]).default('@default').describe('The ID from list_task_lists. Defaults to the main task list.');
+const Task = z.object({ id: z.string(), title: text, notes: text, status: text, due: text, completed: text, webViewLink: text });
+const taskFields = 'id,title,notes,status,due,completed,webViewLink';
+const tasksOf = (listId: string) => `/lists/${at(listId)}/tasks`;
+
+const tasks: GoogleTool[] = [
+  reads('list_task_lists', 'Lists the task lists of an account.', { limit: Limit }, ({ limit }, google) =>
+    asked(z.object({ items: z.array(z.object({ id: z.string(), title: text })).default([]) }), google({ api: 'tasks', path: '/users/@me/lists', query: { maxResults: limit, fields: 'items(id,title)' } })),
+  ),
+  reads('list_tasks', 'Lists open tasks in a task list. Set includeCompleted to also see completed tasks.', { listId: ListId, limit: Limit, includeCompleted: z.boolean().default(false) }, ({ listId, limit, includeCompleted }, google) =>
+    asked(z.object({ items: z.array(Task).default([]) }), google({ api: 'tasks', path: tasksOf(listId), query: { maxResults: limit, showCompleted: includeCompleted, showHidden: includeCompleted, fields: `items(${taskFields})` } })),
+  ),
+  writes('create_task', 'Adds a task to a task list.', { listId: ListId, title: Line.min(1), notes: z.string().max(8192).optional(), due: z.iso.date().optional().describe('Scheduled date, YYYY-MM-DD') }, ({ listId, title, notes, due }, google) =>
+    asked(Task, google({ api: 'tasks', path: tasksOf(listId), method: 'POST', query: { fields: taskFields }, body: { title, notes, due: due && `${due}T00:00:00Z` } })),
+  ),
+  writes('complete_task', 'Marks one task as complete.', { listId: ListId, taskId: TaskId.describe('The task ID from list_tasks') }, ({ listId, taskId }, google) =>
+    asked(Task, google({ api: 'tasks', path: `${tasksOf(listId)}/${at(taskId)}`, method: 'PATCH', query: { fields: taskFields }, body: { status: 'completed' } })),
+  ),
+];
+
+const SlideText = z.object({ textElements: z.array(z.object({ textRun: z.object({ content: text }).optional() })).default([]) })
+  .transform(({ textElements }) => textElements.map(({ textRun }) => textRun?.content).join('').trimEnd());
+const Slide = z.object({
+  objectId: z.string(),
+  pageElements: z.array(z.object({ shape: z.object({ text: SlideText.optional() }).optional() })).default([]),
+});
+const Presentation = z.object({ presentationId: z.string(), title: text });
+
+const slides: GoogleTool[] = [
+  finds('find_presentations', 'presentations', 'presentation'),
+  reads('read_presentation', 'Reads the text in shapes on each slide, in slide order.', { id: FileId }, async ({ id }, google) => {
+    const { slides, ...presentation } = await asked(
+      Presentation.extend({ slides: z.array(Slide).default([]) }),
+      google({ api: 'slides', path: `/presentations/${at(id)}`, query: { fields: 'presentationId,title,slides(objectId,pageElements/shape/text/textElements/textRun/content)' } }),
+    );
+    return {
+      ...presentation,
+      slides: slides.map(({ objectId, pageElements }) => ({
+        objectId,
+        text: pageElements.map(({ shape }) => shape?.text).filter(Boolean).join('\n'),
+      })),
+    };
+  }),
+  writes('create_presentation', 'Creates a presentation. Add slides with add_text_slide.', { title: Line.min(1) }, ({ title }, google) =>
+    asked(Presentation, google({ api: 'slides', path: '/presentations', method: 'POST', query: { fields: 'presentationId,title' }, body: { title } })),
+  ),
+  writes('add_text_slide', 'Appends a slide with a single text box to a presentation.', { id: FileId, text: z.string().min(1).max(8000) }, async ({ id, text }, google) => {
+    const slideId = randomUUID();
+    const boxId = randomUUID();
+    const elementProperties = {
+      pageObjectId: slideId,
+      size: { width: { magnitude: 460, unit: 'PT' }, height: { magnitude: 300, unit: 'PT' } },
+      transform: { scaleX: 1, scaleY: 1, translateX: 36, translateY: 36, unit: 'PT' },
+    };
+    const requests = [
+      { createSlide: { objectId: slideId } },
+      { createShape: { objectId: boxId, shapeType: 'TEXT_BOX', elementProperties } },
+      { insertText: { objectId: boxId, text } },
+    ];
+    await google({ api: 'slides', path: `/presentations/${at(id)}:batchUpdate`, method: 'POST', body: { requests } });
+    return { slideId };
+  }),
+];
+
+const Contact = z.object({
+  names: z.array(z.object({ displayName: text })).optional(),
+  emailAddresses: z.array(z.object({ value: text })).optional(),
+  phoneNumbers: z.array(z.object({ value: text })).optional(),
+});
+const contactMask = 'names,emailAddresses,phoneNumbers';
+const contactFields = 'names(displayName),emailAddresses(value),phoneNumbers(value)';
+
+const contacts: GoogleTool[] = [
+  reads('list_contacts', 'Lists the names, email addresses and phone numbers of saved contacts.', { limit: Limit }, ({ limit }, google) =>
+    asked(z.object({ connections: z.array(Contact).default([]) }), google({ api: 'people', path: '/people/me/connections', query: { personFields: contactMask, pageSize: limit, fields: `connections(${contactFields})` } })),
+  ),
+  reads('search_contacts', 'Searches saved contacts by name, email address or phone number.', { query: Search, limit: z.number().int().min(1).max(30).default(10) }, async ({ query, limit }, google) => {
+    const search = (term: string) => google({ api: 'people', path: '/people:searchContacts', query: { query: term, readMask: contactMask, pageSize: limit, fields: `results(person(${contactFields}))` } });
+    // Google asks clients to refresh the contacts cache with an empty query before searching.
+    await search('');
+    const { results } = await asked(z.object({ results: z.array(z.object({ person: Contact })).default([]) }), search(query));
+    return { connections: results.map(({ person }) => person) };
+  }),
+];
+
+export const TOOLS: Record<ServiceId, GoogleTool[]> = { gmail, calendar, sheets, docs, sites, drive, tasks, slides, contacts };

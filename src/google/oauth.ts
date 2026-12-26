@@ -12,6 +12,9 @@ export const GOOGLE_URLS = {
   sheets: 'https://sheets.googleapis.com/v4',
   docs: 'https://docs.googleapis.com/v1',
   drive: 'https://www.googleapis.com/drive/v3',
+  tasks: 'https://tasks.googleapis.com/tasks/v1',
+  slides: 'https://slides.googleapis.com/v1',
+  people: 'https://people.googleapis.com/v1',
 };
 export type GoogleUrls = typeof GOOGLE_URLS;
 
