@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { describe, it } from 'vitest';
 import { MAX_RUNS_PER_HOUR } from '../src/triggers/slack-triggers.js';
 import { call, Session, until } from './helpers.js';
@@ -71,13 +73,40 @@ describe('a Slack trigger', () => {
     expect((await recentOf(api)).map(({ sender }) => sender)).toEqual(['ana']);
   });
 
-  it('ignores a reaction if Slack does not tell who is a bot, and still takes the message of a person', async ({ expect }) => {
+  it('ignores a sender that Slack does not know, or of whom it does not tell if it is a bot', async ({ expect }) => {
     const { api, slack, routine } = await withTrigger('Sort this out', { events: ['reaction_added', 'message'] });
-    slack.refusals.set('users.info', 'missing_scope');
-    await slack.emit({ type: 'reaction_added', user: 'U0ROBOT', reaction: 'eyes', event_ts: '5.1', item: { type: 'message', channel: 'C0GENERAL', ts: '4.1' } });
+    for (const user of ['U0VAGUE', 'U0NOBODY']) {
+      await slack.emit({ type: 'reaction_added', user, reaction: 'eyes', event_ts: '5.1', item: { type: 'message', channel: 'C0GENERAL', ts: '4.1' } });
+      await slack.emit(message('hello', { user }));
+    }
     await slack.emit(message('hello'));
     await finished(api, routine.id, 1);
-    expect((await recentOf(api)).map(({ type }) => type)).toEqual(['message']);
+    expect((await recentOf(api)).map(({ sender }) => sender)).toEqual(['ana']);
+  });
+
+  it('keeps events while the app lacks a permission, and says so', async ({ expect }) => {
+    const { api, slack, routine } = await withTrigger();
+    slack.refusals.set('users.info', 'missing_scope');
+    await slack.emit(message('one'));
+    await until('the reason', async () => (await overview(api)).workspaces[0]?.problem?.includes('lacks a permission'));
+    slack.refusals.clear();
+    await slack.emit(message('two'));
+    await finished(api, routine.id, 2);
+    expect((await overview(api)).workspaces[0]?.problem).toBeNull();
+  });
+
+  it('says that old events were dropped, also while the next lookup fails', async ({ expect }) => {
+    const { daemon, home, slack } = await withTrigger();
+    slack.refusals.set('users.info', 'internal_error');
+    await slack.emit(message('old'));
+    await slack.emit(message('new'));
+    await daemon.stop();
+    const db = new Database(join(home.path, 'slack.sqlite'));
+    db.prepare('UPDATE inbox SET at = ? WHERE id = (SELECT MIN(id) FROM inbox)').run(new Date(Date.now() - 2 * 60 * 60_000).toISOString());
+    db.close();
+    const again = await boot(home, slack);
+    const problem = await until('the reason', async () => (await overview(again.api)).workspaces[0]?.problem);
+    expect(problem).toMatch(/were dropped \(1\)\. Events wait until Slack answers again\./);
   });
 
   it('waits while the last run needs approval, and never approves a call by itself', async ({ expect }) => {

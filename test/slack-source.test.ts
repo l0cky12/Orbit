@@ -40,7 +40,8 @@ describe('the signature of Slack', () => {
 
 describe('reading a Slack event', () => {
   it('never passes on what Orbit itself posted, in any connected workspace', ({ expect }) => {
-    expect(readSlackEvent(message(), own)).toMatchObject({ sender: 'U0ANA', isBot: false });
+    expect(readSlackEvent(message(), own)).toMatchObject({ sender: 'U0ANA', isBot: null });
+    expect(readSlackEvent(message({ user: 'USLACKBOT' }), own)).toMatchObject({ isBot: true });
     for (const self of [{ user: 'U0ORBIT' }, { user: 'U1ORBIT' }, { bot_id: 'B0ORBIT' }, { user: undefined, bot_id: 'B1ORBIT', subtype: 'bot_message' }]) {
       expect(readSlackEvent(message(self), own)).toBeNull();
       expect(readSlackEvent(message({ ...self, type: 'app_mention' }), own)).toBeNull();

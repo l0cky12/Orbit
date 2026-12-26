@@ -22,7 +22,7 @@ const CHANNELS = [
   { id: 'C0DAILY', name: 'daily', is_member: true },
   { id: 'C0ALERTS', name: 'alerts', is_member: true },
 ];
-const USERS: Record<string, { name: string; is_bot?: boolean }> = { U0ANA: { name: 'ana' }, U0BO: { name: 'bo' }, U0ROBOT: { name: 'robot', is_bot: true } };
+const USERS: Record<string, { name: string; is_bot?: boolean }> = { U0ANA: { name: 'ana', is_bot: false }, U0BO: { name: 'bo', is_bot: false }, U0ROBOT: { name: 'robot', is_bot: true }, U0VAGUE: { name: 'vague' } };
 const HISTORY = [
   { ts: '1700000003.000100', user: 'U0ANA', text: 'The deploy is green' },
   { ts: '1700000002.000100', user: 'U0BO', text: 'Lunch?' },

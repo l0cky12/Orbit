@@ -29,7 +29,7 @@ const KEPT_DROPPED = 100;
 /** For each workspace, so one whose lookups fail takes no place from another. */
 export const MAX_INBOX = 1_000;
 const START_RETRY_MS = 30_000;
-const ROUTING = ['workspace', 'routine', 'filter'] as const;
+const ROUTING = ['workspace', 'routine', 'filter', 'enabled'] as const;
 
 const COLUMNS = 'id, name, workspace, routine, filter, enabled';
 
@@ -78,19 +78,22 @@ export class SlackTriggers {
   }
 
   create(draft: Draft): void {
-    this.#put({ ...draft, id: randomUUID(), enabled: true });
+    const id = randomUUID();
+    this.#db.transaction(() => {
+      this.#put({ ...draft, id, enabled: true });
+      this.#startAfresh(id);
+    })();
   }
 
-  /** An event that waits was matched by the old settings, so it does not run under new ones. */
   update(id: string, change: z.infer<typeof SlackTriggerChange>): boolean {
     const before = this.list().find((trigger) => trigger.id === id);
     if (!before) return false;
     const given = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
     const after: Trigger = { ...before, ...given };
-    const isSame = after.enabled && ROUTING.every((key) => isDeepStrictEqual(after[key], before[key]));
+    const isSame = ROUTING.every((key) => isDeepStrictEqual(after[key], before[key]));
     this.#db.transaction(() => {
       this.#put(after);
-      if (!isSame) this.#db.prepare(`UPDATE matches SET state = 'dropped' WHERE trigger_id = ? AND state = 'waiting'`).run(id);
+      if (!isSame) this.#startAfresh(id);
     })();
     return true;
   }
@@ -119,29 +122,27 @@ export class SlackTriggers {
 
   unsettled = (): string[] => this.#db.prepare<[], string>('SELECT DISTINCT team FROM inbox').pluck().all();
 
-  /** Takes the events of one workspace in their order, once `describe` finds their names. When it fails, they all stay for the next call. One that is an hour old is dropped. */
-  async settle(team: string, describe: (signal: SlackSignal, receivedAt: string) => Promise<SlackTriggerEvent>): Promise<{ taken: number; expired: number }> {
-    const count = { taken: 0, expired: 0 };
-    if (this.#settling.has(team)) return count;
+  /** Drops the events of a workspace that waited for more than an hour, and answers how many. */
+  expire = (team: string, now = new Date()): number => this.#db.prepare('DELETE FROM inbox WHERE team = ? AND at < ?').run(team, new Date(now.getTime() - HOUR_MS).toISOString()).changes;
+
+  /** Takes the events of one workspace in their order, once `describe` finds their names, and answers how many. When it fails, they all stay for the next call. */
+  async settle(team: string, describe: (signal: SlackSignal, receivedAt: string) => Promise<SlackTriggerEvent>): Promise<number> {
+    let taken = 0;
+    if (this.#settling.has(team)) return taken;
     this.#settling.add(team);
     const oldest = this.#db.prepare<[string], Received>('SELECT id, signal, at FROM inbox WHERE team = ? ORDER BY id LIMIT 1');
     const forget = this.#db.prepare('DELETE FROM inbox WHERE id = ?');
     try {
       for (let row = oldest.get(team); row; row = oldest.get(team)) {
         const { id, signal, at } = row;
-        if (Date.now() - Date.parse(at) > HOUR_MS) {
-          forget.run(id);
-          count.expired++;
-          continue;
-        }
         const event = await describe(JSON.parse(signal) as SlackSignal, at);
         this.#db.transaction(() => {
           // The user can remove the workspace during the lookup, and its events go with it.
-          if (forget.run(id).changes > 0) this.#take(event);
+          if (forget.run(id).changes > 0) this.#take(event, id);
         })();
-        count.taken++;
+        taken++;
       }
-      return count;
+      return taken;
     } finally {
       this.#settling.delete(team);
     }
@@ -149,13 +150,20 @@ export class SlackTriggers {
 
   #listensFor = (workspace: string, type: SlackEventType): boolean => this.list().some((trigger) => trigger.enabled && trigger.workspace === workspace && trigger.filter.events.includes(type));
 
+  /** The settings of a trigger do not apply to an event that came before them, matched or not. */
+  #startAfresh(id: string): void {
+    this.#db.prepare(`UPDATE triggers SET since = COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'inbox'), 0) WHERE id = ?`).run(id);
+    this.#db.prepare(`UPDATE matches SET state = 'dropped' WHERE trigger_id = ? AND state = 'waiting'`).run(id);
+  }
+
   /** Slack sends an event again when it misses the answer, and the key of the event keeps the second copy out. */
-  #take(event: SlackTriggerEvent, now = new Date()): void {
+  #take(event: SlackTriggerEvent, inboxId: number, now = new Date()): void {
+    const listening = this.#db.prepare<[string, number], Row>(`SELECT ${COLUMNS} FROM triggers WHERE enabled = 1 AND workspace = ? AND since < ? ORDER BY rowid`).all(event.payload.workspace.id, inboxId);
     const add = this.#db.prepare('INSERT OR IGNORE INTO matches (trigger_id, dedupe_key, event, state, run_id, at) VALUES (?, ?, ?, ?, ?, ?)');
     const waiting = this.#db.prepare<[string], { count: number }>(`SELECT COUNT(*) AS count FROM matches WHERE trigger_id = ? AND state = 'waiting'`);
     const body = JSON.stringify(this.#secrets.redactDeep(event));
-    for (const trigger of this.list()) {
-      if (!trigger.enabled || trigger.workspace !== event.payload.workspace.id || !matchesSlackFilter(trigger.filter, event)) continue;
+    for (const trigger of listening.map(toTrigger)) {
+      if (!matchesSlackFilter(trigger.filter, event)) continue;
       const isFull = (waiting.get(trigger.id)?.count ?? 0) >= MAX_WAITING;
       add.run(trigger.id, event.dedupeKey, body, isFull ? 'dropped' : 'waiting', randomUUID(), now.toISOString());
     }

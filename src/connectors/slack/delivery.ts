@@ -8,6 +8,7 @@ import type { Channel, Workspace } from './workspaces.js';
 
 const LINE = /^[ \t]*deliver to slack:[ \t]*(#?[\w.-]+)(?:[ \t]+in[ \t]+([\w.-]+))?[ \t]*$/im;
 const HELD = 'an event from Slack started the run, and it knew your memory, your skills or the names of your secrets, or used a tool without asking you. Read the reply in Orbit.';
+const CHANGED = 'the instructions of the routine changed while it ran. Read the reply in Orbit.';
 const CUT = '\n_The reply was cut here. Orbit has all of it._';
 
 type Target = { workspace: Workspace; channel: Channel };
@@ -71,12 +72,17 @@ export function claimDelivery(sessionId: string, deps: { db: Db; events: EventLo
   const ended = events.at(-1);
   if (ended?.kind !== 'turn_ended' || ended.status !== 'completed') return null;
   // A later message in the same session is a chat with the user, and only the run itself has the ID of a run.
-  const run = deps.routines.runs(routine.id).find(({ id }) => id === ended.turnId);
-  if (!run) return null;
+  const run = deps.routines.run(routine.id, ended.turnId);
+  const started = events.find((event) => event.kind === 'turn_started' && event.turnId === ended.turnId);
+  if (!run || started?.kind !== 'turn_started') return null;
+  // Only the instructions that started this run can make its reply public. The text of an event follows them.
+  const isUnchanged = run.trigger === 'event' ? started.text.startsWith(`${routine.prompt}\n\n`) : started.text === routine.prompt;
+  if (!isUnchanged && !LINE.test(started.text)) return null;
   const reply = replyOf(events, ended.turnId);
   if (reply === '') return null;
   const isNew = deps.db.prepare('INSERT OR IGNORE INTO deliveries (turn_id, at) VALUES (?, ?)').run(ended.turnId, ended.at).changes > 0;
   if (!isNew) return null;
+  if (!isUnchanged) return { turnId: run.id, to: { problem: CHANGED } };
   if (run.trigger === 'event' && couldTell(events, ended.turnId)) return { turnId: run.id, to: { problem: HELD } };
   return { turnId: run.id, to: 'problem' in target ? target : { ...target, text: toSlackText(reply) } };
 }

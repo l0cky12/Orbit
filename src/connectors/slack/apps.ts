@@ -57,8 +57,10 @@ export class SlackApps {
   /** By app-level token. Workspaces of one app share its connection, because Slack sends each event to only one connection of an app. */
   readonly #sockets = new Map<string, SlackSocket>();
   readonly #heardAt = new Map<string, string>();
-  /** By workspace, why its last events wait or were dropped. */
-  readonly #eventProblems = new Map<string, string>();
+  /** By workspace, why its events wait. */
+  readonly #waits = new Map<string, string>();
+  /** By workspace, how many events were dropped since Slack last answered. */
+  readonly #expired = new Map<string, number>();
   readonly #working = new Set<Promise<void>>();
   #stops: (() => void)[] = [];
   #deliveryProblem: string | null = null;
@@ -84,13 +86,18 @@ export class SlackApps {
       this.#stops.push(() => clearInterval(timer));
     };
     this.#deliveryProblem = cutOffDelivery(this.#db);
-    this.#work('Slack could not start', () => this.#load());
+    // A reply can end just before agentd does. It is claimed before a post, so one without a claim was never sent.
+    const last = this.#routines.list().flatMap(({ id }) => this.#routines.runs(id, 1));
+    this.#work('Slack could not start', async () => {
+      await this.#load();
+      for (const { sessionId } of last) this.#deliverLater(sessionId);
+    });
     every(RETRY_MS, () => {
       this.#work('the Slack tokens could not be read', () => this.#load());
       this.#settle();
     });
     every(TICK_MS, () => this.#startRuns());
-    this.#stops.push(this.#events.subscribe((sessionId) => this.#work('a routine could not deliver to Slack', () => this.#deliver(sessionId))));
+    this.#stops.push(this.#events.subscribe((sessionId) => this.#deliverLater(sessionId)));
   }
 
   overview() {
@@ -98,7 +105,7 @@ export class SlackApps {
       workspaces: this.#workspaces.all().map((workspace) => {
         const { id, name, host, mode, deliverTo } = workspace;
         const { state, problem } = this.#healthOf(workspace);
-        return { id, name, host, mode, deliverTo, state, problem: problem ?? this.#eventProblems.get(id) ?? null, lastEventAt: this.#heardAt.get(id) ?? null, eventsPath: mode === 'events' ? HOOK_PATH : null };
+        return { id, name, host, mode, deliverTo, state, problem: problem ?? this.#eventProblemOf(id), lastEventAt: this.#heardAt.get(id) ?? null, eventsPath: mode === 'events' ? HOOK_PATH : null };
       }),
       triggers: this.#triggers.overview(),
       routines: this.#routines.list().map(({ id, title }) => ({ id, title })),
@@ -123,7 +130,8 @@ export class SlackApps {
     await this.#inKeychain(this.#workspaces.remove(id));
     this.#triggers.removeWorkspace(id);
     this.#heardAt.delete(id);
-    this.#eventProblems.delete(id);
+    this.#waits.delete(id);
+    this.#expired.delete(id);
     this.#sync();
     return true;
   }
@@ -155,11 +163,11 @@ export class SlackApps {
 
   /** Answers a request to the public address. The signature is its only proof, and tells which app sent it, so nothing in the body is read before it holds. */
   receiveHook(request: SignedRequest): { status: number; body: unknown } {
-    const signed = this.#workspaces.all().filter(({ id, mode }) => {
-      const tokens = this.#workspaces.tokensOf(id);
-      return mode === 'events' && tokens !== undefined && isFromSlack(tokens.event, request);
-    });
-    if (signed.length === 0) return { status: 401, body: { error: 'the request is not signed by Slack' } };
+    const known = this.#workspaces.all().filter(({ mode }) => mode === 'events').map(({ id }) => ({ id, tokens: this.#workspaces.tokensOf(id) }));
+    const signed = known.filter(({ tokens }) => tokens && isFromSlack(tokens.event, request));
+    // Slack sends an event again after a 503, and by then the keychain can be open.
+    const later = { status: 503, body: { error: 'the signing secret of a workspace is not loaded yet' } };
+    if (signed.length === 0) return known.some(({ tokens }) => !tokens) ? later : { status: 401, body: { error: 'the request is not signed by Slack' } };
     const raw = parseJson(request.body.toString());
     const hook = HookBody.safeParse(raw).data;
     if (!hook) return { status: 400, body: { error: 'the request is not a Slack event' } };
@@ -167,6 +175,7 @@ export class SlackApps {
       for (const { id } of signed) this.#heardAt.set(id, new Date().toISOString());
       return { status: 200, body: { challenge: hook.challenge } };
     }
+    if (known.some(({ id, tokens }) => id === hook.team_id && !tokens)) return later;
     // An app can still be installed in a workspace that the user removed here. Slack turns the events of an app off if too many are refused.
     if (signed.some(({ id }) => id === hook.team_id)) this.#receive(raw);
     return { status: 200, body: {} };
@@ -290,17 +299,26 @@ export class SlackApps {
   }
 
   async #settleTeam(team: string): Promise<void> {
+    const expired = this.#triggers.expire(team);
+    if (expired > 0) {
+      this.#expired.set(team, (this.#expired.get(team) ?? 0) + expired);
+      this.#log.error('Slack events waited for more than an hour, so they were dropped', { team, count: expired });
+    }
     try {
-      const { taken, expired } = await this.#triggers.settle(team, (signal, receivedAt) => this.#describe(signal, receivedAt));
-      if (expired > 0) {
-        this.#eventProblems.set(team, `Events that waited for more than an hour were dropped (${expired}).`);
-        this.#log.error('Slack events waited for more than an hour, so they were dropped', { team, count: expired });
-      } else if (taken > 0) this.#eventProblems.delete(team);
+      const taken = await this.#triggers.settle(team, (signal, receivedAt) => this.#describe(signal, receivedAt));
+      this.#waits.delete(team);
+      if (taken > 0 && expired === 0) this.#expired.delete(team);
     } catch (error) {
-      this.#eventProblems.set(team, `Events wait until Slack answers again. ${this.#secrets.redact(errorMessage(error))}`);
+      this.#waits.set(team, `Events wait until Slack answers again. ${this.#secrets.redact(errorMessage(error))}`);
       throw error;
     }
     this.#startRuns();
+  }
+
+  #eventProblemOf(team: string): string | null {
+    const expired = this.#expired.get(team);
+    const dropped = expired === undefined ? [] : [`Events that waited for more than an hour were dropped (${expired}).`];
+    return [...dropped, this.#waits.get(team) ?? []].flat().join(' ') || null;
   }
 
   #startRuns(): void {
@@ -310,12 +328,16 @@ export class SlackApps {
   async #describe({ team, type, dedupeKey, channel, sender, isBot, text, ts, thread }: SlackSignal, receivedAt: string): Promise<SlackTriggerEvent> {
     const { workspace, ask } = this.#connected(team);
     const [place, person] = await Promise.all([this.#directory.channel(ask, team, channel), this.#directory.user(ask, team, sender)]);
-    return { source: 'slack', type, dedupeKey, receivedAt, payload: { workspace: { id: team, name: workspace.name }, channel: place, sender: { ...person, isBot: person.isBot === true || (isBot ?? person.isBot) }, text, ts, thread } };
+    return { source: 'slack', type, dedupeKey, receivedAt, payload: { workspace: { id: team, name: workspace.name }, channel: place, sender: { ...person, isBot: isBot ?? person.isBot }, text, ts, thread } };
   }
 
   #ownBots(): OwnBots {
     const all = this.#workspaces.all();
     return { users: new Set(all.map(({ botUserId }) => botUserId)), bots: new Set(all.flatMap(({ botId }) => botId ?? [])) };
+  }
+
+  #deliverLater(sessionId: string): void {
+    this.#work('a routine could not deliver to Slack', () => this.#deliver(sessionId));
   }
 
   async #deliver(sessionId: string): Promise<void> {

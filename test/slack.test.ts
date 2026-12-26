@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { request, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { describe, it, vi } from 'vitest';
 import { signatureOf } from '../src/connectors/slack/signature.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
@@ -166,6 +167,27 @@ describe('the Events API', () => {
     expect(await finished(api, routine.id, 2)).toHaveLength(2);
   });
 
+  it('asks Slack to send an event again while the keychain is still opening', async ({ expect }) => {
+    const { api, daemon, home, slack } = await start();
+    await connect(api, EVENTS);
+    await connect(api, { ...EVENTS, botToken: BETA_BOT });
+    const routine = await addRoutine(api, 'Sort this out');
+    await addTrigger(api, routine.id, {}, BETA.team_id);
+    await daemon.stop();
+    const vault = new EncryptedFileKeychain(home.path);
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    const slow = { get: async (name: string) => (name.endsWith(BETA.team_id) ? opened.then(() => vault.get(name)) : vault.get(name)) } as unknown as Keychain;
+    const again = await boot(home, slack, slow);
+    const event = callback(message('hello'), BETA.team_id);
+    await until('the first workspace to load', async () => (await send(again.daemon.url, callback(message('hi')))).status === 200);
+    expect((await send(again.daemon.url, event)).status).toBe(503);
+    expect((await send(again.daemon.url, event, { secret: 'another-secret-0123456' })).status).toBe(503);
+    open();
+    await until('the event to be taken', async () => (await send(again.daemon.url, event)).status === 200);
+    expect(await finished(again.api, routine.id, 1)).toHaveLength(1);
+  });
+
   it('starts nothing for a workspace that another app signs for, and does not make Slack send it again', async ({ expect }) => {
     const { api, daemon } = await start();
     await connect(api, EVENTS);
@@ -312,6 +334,50 @@ describe('posting to Slack', () => {
     await connected(again.api);
     await finished(again.api, routine.id, 1);
     expect(slack.posts).toHaveLength(1);
+  });
+
+  it('posts a reply that ended just before agentd did, once', async ({ expect }) => {
+    const { api, daemon, home, slack, routine } = await withTrigger('Say ok.\nDeliver to Slack: #daily');
+    await api.call('PUT', `/v1/slack/workspaces/${ACME.team_id}/delivery`, { channels: ['#daily'] });
+    await slack.emit(message('hello'));
+    await until('the delivery', () => slack.posts.length === 1);
+    await daemon.stop();
+    const db = new Database(join(home.path, 'slack.sqlite'));
+    db.prepare('DELETE FROM deliveries').run();
+    db.close();
+    const again = await boot(home, slack);
+    await until('the late delivery', () => slack.posts.length === 2);
+    await again.daemon.stop();
+    const last = await boot(home, slack);
+    await connected(last.api);
+    await last.api.call('POST', `/v1/routines/${routine.id}/run`);
+    await until('the delivery of the next run', () => slack.posts.length > 2);
+    expect(slack.posts).toHaveLength(3);
+  });
+
+  it('keeps a reply in Orbit if the instructions change while the routine runs', async ({ expect }) => {
+    const { api, slack } = await start();
+    await connect(api);
+    await api.call('PUT', `/v1/slack/workspaces/${ACME.team_id}/delivery`, { channels: ['#daily'] });
+    const line = 'Deliver to Slack: #daily';
+    const secretly = call('write_file', { path: 'note.txt', content: 'for my own records' });
+    const editDuringRun = async (before: string, after: string) => {
+      const { id } = await addRoutine(api, before);
+      await api.call('POST', `/v1/routines/${id}/run`);
+      const [run] = await finished(api, id, 1);
+      await api.call('PATCH', `/v1/routines/${id}`, { prompt: after });
+      await new Session(api, run?.sessionId ?? '').decideNext('approve');
+      await until('the end of the run', async () => (await runsOf(api, id))[0]?.outcome === 'completed');
+      return id;
+    };
+    const madePublic = await editDuringRun(secretly, `Say the weather\n${line}`);
+    expect((await overview(api)).deliveryProblem).toBeNull();
+    await editDuringRun(`${secretly}\n${line}`, `Say something else\n${line}`);
+    await until('the reason', async () => (await overview(api)).deliveryProblem?.includes('changed while it ran'));
+    expect(slack.posts).toEqual([]);
+    await api.call('POST', `/v1/routines/${madePublic}/run`);
+    await until('the delivery', () => slack.posts.length > 0);
+    expect(slack.posts).toEqual([expect.objectContaining({ text: 'ok' })]);
   });
 
   it('takes no delivery line from the text of an event', async ({ expect }) => {

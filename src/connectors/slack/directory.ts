@@ -50,12 +50,12 @@ export async function findChannel(ask: AskSlack, wanted: string): Promise<Channe
 
 function whenRefused<T>(unnamed: T): (error: unknown) => T {
   return (error) => {
-    if (error instanceof SlackRefusal && !error.isForNow) return unnamed;
+    if (error instanceof SlackRefusal && !error.isForNow && !error.isFinal) return unnamed;
     throw error;
   };
 }
 
-/** Looks up the names that a filter compares. One that Slack refuses to tell stays empty, so a filter on names does not match. */
+/** Looks up the names that a filter compares. One that Slack does not know stays empty, so a filter on names does not match. A lookup that can work later, or once the user repairs the app, throws. */
 export class SlackDirectory {
   readonly #kept = new Map<string, { value: Promise<unknown>; until: number }>();
 
@@ -68,7 +68,7 @@ export class SlackDirectory {
 
   user(ask: AskSlack, team: string, id: string): Promise<KnownUser> {
     return this.#keep(`${team} ${id}`, async () => {
-      const { user } = await ask('users.info', { user: id }, z.object({ user: z.object({ name: z.string(), is_bot: z.boolean().default(false) }) }));
+      const { user } = await ask('users.info', { user: id }, z.object({ user: z.object({ name: z.string(), is_bot: z.boolean().nullable().default(null) }) }));
       return { id, handle: user.name, isBot: user.is_bot };
     }).catch(whenRefused({ id, handle: null, isBot: null }));
   }

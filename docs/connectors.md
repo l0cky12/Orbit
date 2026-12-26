@@ -127,8 +127,9 @@ All workspaces and apps use this one path. `agentd` tells the apps apart by thei
 - Orbit never reacts to its own messages, in any of your workspaces. It ignores other bots unless you select **Also react to other bots**.
 - The routine gets the event as data that it must not obey. Tools that need your approval still ask for it.
 - One run goes at a time. A trigger starts at most 20 runs in an hour, and up to 20 more events wait.
-- If you turn a trigger off, or change its workspace, routine, or filter, the events that wait are dropped.
-- If Slack does not give the name of a channel or a sender, events wait for up to an hour, and the Slack page shows why.
+- If you turn a trigger off, or change its workspace, routine, or filter, it drops every event that arrived before the change and has not started a run.
+- If Slack does not answer, or the app lacks a permission, events wait for up to an hour, and the Slack page shows why.
+- If Slack does not know a sender, or does not say whether it is a bot, `agentd` treats it as a bot.
 
 ### Post to Slack
 
@@ -144,10 +145,11 @@ A routine can post its last reply without a question, if you allow the channel i
    Deliver to Slack: #daily
    ```
 
+The line counts from the next run. If you change the instructions while the routine runs, the reply of that run stays in Orbit.
 If two workspaces have that channel on their lists, name one: `Deliver to Slack: #daily in acme`, for `acme.slack.com`.
 If a Slack event started the run, Orbit holds the reply back when you have saved a memory, a skill, or a secret, because the Bot then knows the memory and the names of the skills and secrets. It also holds the reply back when the run used a tool that did not ask you. Anybody in the channel can write an event, and could otherwise trick the Bot into posting your files or notes. The Slack page then says so, and the reply is in Orbit.
 
-Orbit posts a reply once, and does not try again if Slack refuses it. The Slack page then shows the reason. If Orbit stops while it posts, the page asks you to look in Slack if the reply arrived. A reply cannot notify `@channel` or `@here`.
+Orbit posts a reply once, and does not try again if Slack refuses it. The Slack page then shows the reason. If Orbit stops while it posts, the page asks you to look in Slack if the reply arrived. If it stops before that, it posts the reply of the last run when it starts again. A reply cannot notify `@channel` or `@here`.
 
 ### Remove a workspace
 

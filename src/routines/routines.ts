@@ -105,16 +105,21 @@ export class Routines {
     }
   }
 
-  runs(id: string): RoutineRun[] {
-    const rows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS_WITH_REPLY} ORDER BY run.rowid DESC LIMIT 100`).all(id);
+  runs(id: string, limit = 100): RoutineRun[] {
+    const rows = this.#db.prepare<[string, number], RunRow>(`${RUN_ROWS_WITH_REPLY} ORDER BY run.rowid DESC LIMIT ?`).all(id, limit);
     return rows.map((row) => this.#toRun(row));
+  }
+
+  run(id: string, runId: string): RoutineRun | null {
+    const row = this.#db.prepare<[string, string], RunRow>(`${RUN_ROWS_WITH_REPLY} AND run.id = ?`).get(id, runId);
+    return row ? this.#toRun(row) : null;
   }
 
   /** `event` is what started the run, when that was not the user. The model reads its text after the instructions of the routine. A second call with the same `runId` answers with the first run. */
   runNow(id: string, now = new Date(), event?: { runId: string; text: string }): RoutineRun | 'active' | null {
     const routine = this.#stored(id);
     if (!routine) return null;
-    const known = event && this.runs(id).find((run) => run.id === event.runId);
+    const known = event && this.run(id, event.runId);
     if (known) return known;
     if (this.#isBusy(id)) return 'active';
     const [asked, start] = event

@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { describe, it, vi } from 'vitest';
 import { openSlackDatabase } from '../src/connectors/slack/database.js';
 import type { Routines } from '../src/routines/routines.js';
@@ -9,7 +11,7 @@ import { closeLater, makeHome } from './helpers.js';
 const ROUTINE = '00000000-0000-4000-8000-000000000001';
 const HOUR_MS = 60 * 60_000;
 const DRAFT = { name: 'Triage', workspace: 'T0ACME', routine: ROUTINE, filter: { events: ['message' as const], where: 'anywhere' as const, channels: [], senders: [], keywords: [], bots: false } };
-const signal = (index: number, team = 'T0ACME'): SlackSignal => ({ team, type: 'message', dedupeKey: `${team}-${index}`, channel: 'C0GENERAL', sender: 'U0ANA', isBot: false, text: `event ${index}`, ts: '1.1', thread: null });
+const signal = (index: number, team = 'T0ACME'): SlackSignal => ({ team, type: 'message', dedupeKey: `${team}-${index}`, channel: 'C0GENERAL', sender: 'U0ANA', isBot: null, text: `event ${index}`, ts: '1.1', thread: null });
 const describeSignal = async ({ team, type, dedupeKey, text, ts, thread }: SlackSignal, receivedAt: string): Promise<SlackTriggerEvent> => ({
   source: 'slack',
   type,
@@ -95,21 +97,56 @@ describe('the inbox of Slack events', () => {
     expect(() => triggers.receive(signal(MAX_INBOX))).toThrow(/already wait/);
     expect(() => triggers.receive(signal(0))).not.toThrow();
     triggers.receive(signal(1, 'T0BETA'));
-    expect(await triggers.settle('T0BETA', describeSignal)).toEqual({ taken: 1, expired: 0 });
+    expect(await triggers.settle('T0BETA', describeSignal)).toBe(1);
   });
 
-  it('keeps the order of events over a failed lookup, and drops one that is an hour old without a lookup', async ({ expect }) => {
+  it('keeps the order of events over a failed lookup', async ({ expect }) => {
     const { triggers } = queueWith(() => 'active');
-    triggers.receive(signal(0), new Date(Date.now() - HOUR_MS - 1_000));
     triggers.receive(signal(1));
     triggers.receive(signal(2));
     const lookup = vi.fn(describeSignal);
     lookup.mockRejectedValueOnce(new Error('Slack is down'));
     await expect(triggers.settle('T0ACME', lookup)).rejects.toThrow('Slack is down');
-    expect(await triggers.settle('T0ACME', lookup)).toEqual({ taken: 2, expired: 0 });
+    expect(await triggers.settle('T0ACME', lookup)).toBe(2);
     expect(lookup.mock.calls.map(([{ text }]) => text)).toEqual(['event 1', 'event 1', 'event 2']);
-    triggers.receive(signal(3), new Date(Date.now() - HOUR_MS - 1_000));
-    expect(await triggers.settle('T0ACME', lookup)).toEqual({ taken: 0, expired: 1 });
+  });
+
+  it('drops only the events of the workspace that are an hour old', ({ expect }) => {
+    const { triggers } = queueWith(() => 'active');
+    triggers.create({ ...DRAFT, workspace: 'T0BETA' });
+    const old = new Date(Date.now() - HOUR_MS - 1_000);
+    triggers.receive(signal(1), old);
+    triggers.receive(signal(2));
+    triggers.receive(signal(1, 'T0BETA'), old);
+    expect([triggers.expire('T0ACME'), triggers.expire('T0ACME')]).toEqual([1, 0]);
+    expect(triggers.unsettled().sort()).toEqual(['T0ACME', 'T0BETA']);
+  });
+
+  it.for([
+    ['its routine changes', (triggers: SlackTriggers, id: string) => triggers.update(id, { routine: '00000000-0000-4000-8000-000000000002' })],
+    ['it is turned off and on', (triggers: SlackTriggers, id: string) => [false, true].map((enabled) => triggers.update(id, { enabled }))],
+    ['it is made again', (triggers: SlackTriggers, id: string) => [triggers.remove(id), triggers.create(DRAFT)]],
+  ] as const)('gives a trigger no event from before %s, also during the lookup', async ([, change], { expect }) => {
+    const { triggers, count, id } = queueWith(() => 'active');
+    triggers.receive(signal(1));
+    await triggers.settle('T0ACME', async (given, at) => {
+      change(triggers, id);
+      return describeSignal(given, at);
+    });
+    expect(count('waiting')).toBe(0);
+    triggers.receive(signal(2));
+    await triggers.settle('T0ACME', describeSignal);
+    expect(count('waiting')).toBe(1);
+  });
+
+  it('gives a trigger that only gets another name the event that is being looked up', async ({ expect }) => {
+    const { triggers, count, id } = queueWith(() => 'active');
+    triggers.receive(signal(1));
+    await triggers.settle('T0ACME', async (given, at) => {
+      triggers.update(id, { name: 'Renamed' });
+      return describeSignal(given, at);
+    });
+    expect(count('waiting')).toBe(1);
   });
 
   it('forgets an event whose workspace is removed during the lookup, also if it is connected again', async ({ expect }) => {
@@ -121,5 +158,37 @@ describe('the inbox of Slack events', () => {
       return describeSignal(given, at);
     });
     expect(count('waiting')).toBe(0);
+  });
+});
+
+describe('the database of Slack', () => {
+  const TRIGGERS = 'CREATE TABLE triggers (id TEXT PRIMARY KEY, name TEXT NOT NULL, workspace TEXT NOT NULL, routine TEXT NOT NULL, filter TEXT NOT NULL, enabled INTEGER NOT NULL) STRICT;';
+  it.for([
+    ['without settled deliveries', 'CREATE TABLE deliveries (turn_id TEXT PRIMARY KEY, at TEXT NOT NULL) STRICT;'],
+    ['with settled deliveries', 'CREATE TABLE deliveries (turn_id TEXT PRIMARY KEY, at TEXT NOT NULL, is_settled INTEGER NOT NULL DEFAULT 0) STRICT;'],
+  ] as const)('keeps the triggers and deliveries of an older build %s', async ([, deliveries], { expect }) => {
+    const home = makeHome().path;
+    const old = new Database(join(home, 'slack.sqlite'));
+    old.exec(`${TRIGGERS}${deliveries}
+      CREATE TABLE matches (trigger_id TEXT NOT NULL, dedupe_key TEXT NOT NULL, event TEXT NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (trigger_id, dedupe_key)) STRICT;
+      CREATE TABLE inbox (id INTEGER PRIMARY KEY AUTOINCREMENT, dedupe_key TEXT NOT NULL, type TEXT NOT NULL, signal TEXT NOT NULL, at TEXT NOT NULL, UNIQUE (dedupe_key, type)) STRICT;
+      INSERT INTO deliveries (turn_id, at) VALUES ('turn-1', '2026-01-01T00:00:00.000Z');`);
+    old.prepare('INSERT INTO triggers VALUES (?, ?, ?, ?, ?, 1)').run('kept', DRAFT.name, DRAFT.workspace, DRAFT.routine, JSON.stringify(DRAFT.filter));
+    old.close();
+    openSlackDatabase(home).close();
+    const db = closeLater(openSlackDatabase(home));
+    expect(db.prepare('SELECT turn_id, is_settled FROM deliveries').all()).toEqual([{ turn_id: 'turn-1', is_settled: 1 }]);
+    const triggers = new SlackTriggers({ db, routines: {} as Routines, secrets: new Secrets({}) });
+    expect(triggers.list()).toEqual([{ ...DRAFT, id: 'kept', enabled: true }]);
+    triggers.receive(signal(1));
+    expect(await triggers.settle('T0ACME', describeSignal)).toBe(1);
+  });
+
+  it('refuses the file of a newer agentd', ({ expect }) => {
+    const home = makeHome().path;
+    const newer = new Database(join(home, 'slack.sqlite'));
+    newer.pragma('user_version = 99');
+    newer.close();
+    expect(() => openSlackDatabase(home)).toThrow(/Install a newer agentd/);
   });
 });

@@ -310,9 +310,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/slack/workspaces/:team` | | `{removed}`. Deletes its tokens and triggers. |
 | `PUT /v1/slack/workspaces/:team/delivery` | `{channels}`, up to 20 names or IDs | The overview |
 | `POST /v1/slack/triggers` | `{name, workspace, routine, filter}`. `filter` is `{events, where?, channels?, senders?, keywords?, bots?}`. | 201 and the overview |
-| `PATCH /v1/slack/triggers/:id` | Any of those fields, and `enabled` | The overview. Drops the events that wait, unless only the name changed. |
+| `PATCH /v1/slack/triggers/:id` | Any of those fields, and `enabled` | The overview. Unless only the name changed, drops the events that arrived before and have not started a run. |
 | `DELETE /v1/slack/triggers/:id` | | `{removed}` |
-| `POST /slack/events` | An event from Slack, with `X-Slack-Signature` instead of the token | 200, 401 if the signature is wrong or old, or 500 if the event could not be kept, so Slack sends it again |
+| `POST /slack/events` | An event from Slack, with `X-Slack-Signature` instead of the token | 200, or 401 if the signature is wrong or old. 500 if the event could not be kept, and 503 if the keychain has not returned a signing secret yet. Slack sends the event again after both. |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
 | `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh`, `vercel`, or `tailscale` on this computer |

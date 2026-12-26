@@ -173,6 +173,11 @@ describe('the routine clock', () => {
     await latest(routine, 'completed');
     expect(routines.runNow(routine.id, at('10:04:00'), event)).toMatchObject({ id: event.runId, outcome: 'completed' });
     expect(routines.runs(routine.id)).toHaveLength(1);
+    for (let newer = 0; newer < 100; newer++) {
+      routines.runNow(routine.id, at('10:05:00'));
+      await latest(routine, 'completed');
+    }
+    expect(routines.runNow(routine.id, at('10:06:00'), event)).toMatchObject({ id: event.runId, outcome: 'completed' });
   });
 
   it('refuses schedules that are wrong, never run or hold a secret, and hides secrets in the text', ({ expect }) => {

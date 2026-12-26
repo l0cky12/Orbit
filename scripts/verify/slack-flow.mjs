@@ -26,7 +26,7 @@ async function startSlack() {
       'auth.test': () => team,
       'conversations.list': () => ({ channels }),
       'conversations.info': () => ({ channel: channels.find(({ id }) => id === form.channel) }),
-      'users.info': () => ({ user: { name: 'ana' } }),
+      'users.info': () => ({ user: { name: 'ana', is_bot: false } }),
       'chat.postMessage': () => {
         posts.push(form);
         return { channel: form.channel, ts: '1700000009.000100' };
