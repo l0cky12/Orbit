@@ -270,7 +270,9 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       'GET',
       '/v1/sessions/:id/events',
       (request) => {
-        const events = log.read(session(request).id, Cursor.parse(request.url.searchParams.get('after') ?? undefined), EVENT_PAGE);
+        const id = param(request, 'id');
+        if (!log.hasSession(id)) throw new HttpError(404, 'there is no such session');
+        const events = log.read(id, Cursor.parse(request.url.searchParams.get('after') ?? undefined), EVENT_PAGE);
         return ok({ events });
       },
     ],
@@ -638,7 +640,7 @@ export function createApi(deps: ApiDeps): Server {
     const streamed = url.pathname === '/v1/stream' ? {} : matchPath('/v1/sessions/:id/stream', url.pathname);
     if (streamed && incoming.method === 'GET') {
       const sessionId = streamed.id ?? null;
-      if (sessionId !== null && !deps.engine.view(sessionId)) throw new HttpError(404, 'there is no such session');
+      if (sessionId !== null && !deps.log.hasSession(sessionId)) throw new HttpError(404, 'there is no such session');
       const after = Cursor.parse(incoming.headers['last-event-id'] ?? url.searchParams.get('after') ?? undefined);
       return streamEvents(deps.log, sessionId, after, response);
     }

@@ -131,6 +131,10 @@ export class EventLog {
       .map((row) => row.session_id);
   }
 
+  hasSession(sessionId: string): boolean {
+    return this.#db.prepare('SELECT 1 FROM events WHERE session_id = ? AND seq > 0 LIMIT 1').get(sessionId) !== undefined;
+  }
+
   subscribe(listener: (sessionId: string) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
