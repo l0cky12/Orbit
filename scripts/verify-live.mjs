@@ -9,8 +9,9 @@ import { cloudFlow } from './verify/cloud-flow.mjs';
 import { connectorsFlow } from './verify/connectors-flow.mjs';
 import { daemonFlows } from './verify/daemon-flows.mjs';
 import { root, runFlow } from './verify/harness.mjs';
+import { vaultFlow } from './verify/vault-flow.mjs';
 
-const pageFlows = [...appFlows, connectorsFlow, byoBoxesFlow, cloudFlow];
+const pageFlows = [...appFlows, connectorsFlow, byoBoxesFlow, cloudFlow, vaultFlow];
 const flows = [...daemonFlows, ...pageFlows];
 const names = flows.map(({ name }) => name).join(', ');
 const artifacts = join(root, 'artifacts/verify-live');

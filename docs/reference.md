@@ -7,7 +7,8 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | File | Contents |
 |---|---|
 | `config.json` | Your configuration. Optional. |
-| `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
+| `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
+| `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
 | `keychain/` | The refresh tokens of Google accounts in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
@@ -81,11 +82,25 @@ This example adds a file server and gives another server a secret:
 
 ## Secrets
 
-Put secrets in `secrets.json`. A name has only letters, digits, and underscores. A value has at least 8 characters.
+Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The keys of providers, the Google client, and a value over 60,000 characters stay in the file.
 
 The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
-A call that uses a secret always needs approval.
+A secret adds no approval. The tool that uses it still follows its own rule.
 If a value comes back in tool output, the daemon replaces it with `[redacted:NAME]`.
+
+### Entries of the Vault
+
+| Entry | Names for `{{secret:NAME}}` |
+|---|---|
+| API key | Its own name, such as `STRIPE_SECRET_KEY` |
+| Website login | `GITHUB_USERNAME`, `GITHUB_PASSWORD`, and `GITHUB_TOTP` for the current 2FA code. The first part comes from the title |
+| Payment card | `CARD_4242_NUMBER`, `CARD_4242_EXPIRY`, `CARD_4242_ZIP` |
+| Contact | None. `vault_list` shows contacts to Bots |
+
+A new title does not change the names, so routines keep working. A second login with the same title gets `GITHUB_2`.
+An import of a `.env` file does not tick values that look like settings, such as `production` or `localhost:3000`, because `agentd` would hide those words in every chat.
+A backup is one JSON file. Its key comes from your passphrase with scrypt (N=131072, r=8, p=1), and the content is encrypted with AES-256-GCM. A restore adds what is missing and keeps the newer version of each entry.
+While `agentd` cannot read the Vault, for example with a locked keyring, no Bot can answer, because `agentd` could not keep the saved values out of the chat.
 
 ## Connectors
 

@@ -63,7 +63,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Allow a tool without a card | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow runs a tool that needs approval without a card"` |
 | Ask before a safe tool | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "ask shows a card for a tool that is safe by default"` |
 | Deny a tool, and deny wins | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "deny"` |
-| Secrets and network commands still ask | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "allow still asks before a call uses a secret"` |
+| Network commands still ask | `PUT /v1/tools/:name/rule` | `npx vitest run test/tool-policy.test.ts -t "run_command_with_network cannot be allowed"` |
 | Clear a rule | `DELETE /v1/tools/:name/rule`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "clears a rule"` |
 | Rules survive a restart | `agentd` | `npx vitest run test/tool-policy.test.ts -t "keeps rules after the daemon restarts"` |
 | Export the approval history as CSV or JSON | `GET /v1/approvals/history`, Settings, Permissions | `npx vitest run test/tool-policy.test.ts -t "exports the history as JSON and CSV without secrets"` |
@@ -128,6 +128,20 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Sign in, see the plan and the boxes, choose a plan, manage billing, and create, open, restart or delete a box | `GET /v1/cloud`, `POST /v1/cloud` | `npm run verify:live -- cloud`, `npx vitest run test/cloud.test.ts` |
+
+### Vault
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Save, edit and delete API keys, logins, contacts and cards | `GET /v1/vault`, `POST /v1/vault/entries`, `PATCH /v1/vault/entries/:id`, `DELETE /v1/vault/entries/:id`, Settings, Vault | `npx vitest run test/vault.test.ts -t "adds, lists, edits and deletes an entry of every category"` |
+| Bots use an entry with no approval, and it shows who used it | `{{secret:NAME}}` | `npm run verify:live -- vault`, `npx vitest run test/vault.test.ts -t "uses an entry that was saved during the chat with no approval"` |
+| Bots see what is saved, without the secrets | `vault_list` | `npx vitest run test/vault.test.ts -t "lists entries for a Bot with names to use and no secret"` |
+| The current 2FA code of a login | `GET /v1/vault/entries/:id/code` | `npm run verify:live -- vault`, `npx vitest run test/vault-parsing.test.ts -t "match RFC 6238"` |
+| Test a key with its provider | `POST /v1/vault/entries/:id/test` | `npx vitest run test/vault.test.ts -t "once, with the key only in a header"` |
+| Import a `.env` file, or an export of 1Password, Bitwarden or Chrome | `POST /v1/vault/import/preview`, `POST /v1/vault/import` | `npm run verify:live -- vault`, `npx vitest run test/vault-parsing.test.ts` |
+| Encrypted backup, and restore on another computer | `POST /v1/vault/backup`, `POST /v1/vault/restore` | `npm run verify:live -- vault`, `npx vitest run test/vault.test.ts -t "refuses a wrong passphrase"` |
+| Secrets in `secrets.json` move to the Vault | `agentd` | `npx vitest run test/vault.test.ts -t "moves them to API keys without changing how Bots use them"` |
+| Secrets of the Vault stay out of the model, storage, API and logs | `agentd` | `npx vitest run test/vault.test.ts -t "keeps every secret out of the model"` |
 
 ### Workspace files
 
@@ -433,3 +447,4 @@ The features of the iPhone app have their checks in `apps/mobile`. Run them ther
 - **Ask Orbit** and **Send to Bot** in Siri, Shortcuts and the share sheet: `test/inbox.test.ts`
 - Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
 - Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`
+- Save, edit, delete, test and import Vault entries, show a 2FA code, back up and restore, in **Settings > Vault**: `test/vault.test.ts`, `test/live/daemon.test.ts`

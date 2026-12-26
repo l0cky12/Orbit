@@ -55,6 +55,15 @@ Four cases get through:
 - A secret that an MCP server writes to its error output in parts, with a pause of 200 ms or more between them.
 - A credential from `ant auth login`, because the daemon does not read it.
 
+### The Vault
+
+`src/vault/` keeps every entry in one encrypted file, and only its key in the keychain. An import of 1,000 logins is then one write that happens or does not, and the keychain is asked once. Entries in the keychain itself would each need a call to `secret-tool`, which also refuses values over 8,191 bytes.
+
+`Secrets` asks the Vault for a value at the moment a tool runs, so an entry works as soon as it is saved, and a 2FA code is always the current one. A turn first waits until the Vault is open, because the daemon cannot redact what it has not read.
+Redaction replaces a value wherever it appears, also in the names inside saved events. A value such as `completed` would damage them, so the daemon hides common words and short values only in the output of the call that used them.
+
+Using an entry never asks, because the user decided that when they saved it. The rule of the tool still applies: a command with network access asks every time.
+
 ## What the workspace protects
 
 The file tools cannot leave the workspace. They resolve symbolic links first and then check the real path.

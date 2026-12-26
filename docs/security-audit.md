@@ -303,7 +303,7 @@ Findings: M2 and L6.
 
 Sound, by reading the code and the existing tests:
 
-- `write_file`, `run_command`, `memory_write`, `memory_forget` and every MCP tool that is not in `safeTools` ask first. A call that uses a secret always asks.
+- `write_file`, `run_command`, `memory_write`, `memory_forget` and every MCP tool that is not in `safeTools` ask first. Since the Vault, a secret adds no question of its own.
 - A routine run uses the same approval path as a chat. It cannot approve its own calls.
 - A decision counts once. A second, different decision gets an error.
 - After a crash, an approved call does not run again.
@@ -331,7 +331,7 @@ These changes landed on `main` after the audited commit. Only the states above w
 | #42 | MCP connectors | Adds servers over HTTP, OAuth and routes in `agentd`. Audit it before v1. |
 | #38 | Signed updates and Linux packages | Orbit contains the Tauri updater, but the app does not look for updates or install them yet. The public key in `src-tauri/tauri.conf.json` is still a placeholder. PR #62 tests the updater. Audit it before v1. |
 | #41, #52, #61 | Memory and skills | Saved text from earlier chats and from skill files reaches the model in later chats. |
-| #45, #56 | Keychain | `SecretStore` in `src/secrets.ts` can move keys from `secrets.json` to the keychain, but only its tests use it. `src/daemon.ts` still reads `secrets.json`, so keys stay there unencrypted. |
+| #45, #56 | Keychain | `SecretStore` in `src/secrets.ts` can move keys from `secrets.json` to the keychain, but only its tests use it. `src/daemon.ts` still reads `secrets.json`, so the keys of providers stay there unencrypted. The other names move to the encrypted Vault. |
 | #50 | Point & Chat | A new window and a new daemon route send a picture of the screen to the model. Audit it before v1. |
 | #51, #60 | Diagnostics and telemetry settings | The user can copy a redacted report. The telemetry choice is saved, but nothing sends telemetry yet. |
 | #55 | Network access for a command | See [H1](#h1-the-sandbox-shares-the-network-of-the-computer-fixed). |

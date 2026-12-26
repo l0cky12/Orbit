@@ -28,6 +28,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Schedule builder in the routine dialog, which shows the next five runs before you save
 - Gmail, Google Calendar, Sheets, Docs, and Sites in **Settings > Connectors**, with several accounts for each and one sign-in for each account
 - Search results that open the conversation at the message ([#22])
+- **Settings > Vault** for API keys, website logins with 2FA codes, contacts, and payment cards, which Bots use without asking. It tests keys, imports `.env` files and exports of 1Password, Bitwarden, and Chrome, and makes an encrypted backup. The iPhone app has it too
 - Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
