@@ -101,7 +101,7 @@ export class Orchestrator {
     const { log, outputLimitBytes, secrets } = this.#deps;
     this.#botOf(readerSession);
     const { name, sessionId } = this.roster.resolve(who);
-    let lines = transcriptLines(log.read(sessionId), name, limit);
+    let lines = transcriptLines(log, sessionId, name, limit);
     const size = () => Buffer.byteLength(lines.join('\n')) + Buffer.byteLength(TRANSCRIPT_NOTE) + 1;
     while (lines.length > 1 && size() > outputLimitBytes) lines = lines.slice(1);
     return renderText(lines.length > 0 ? `${TRANSCRIPT_NOTE}\n${lines.join('\n')}` : 'this Bot has no messages yet', outputLimitBytes, secrets);

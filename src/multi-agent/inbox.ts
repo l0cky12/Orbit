@@ -13,6 +13,9 @@ export type InboxItem = { id: string; ref: string | null; sessionId: string; kin
 type NewItem = Omit<InboxItem, 'id' | 'ref' | 'source'> & { dedupeKey: string; wakes: boolean; ref?: string; source?: TurnSource };
 type Row = Omit<InboxItem, 'source'> & { source: string | null };
 
+// SQLite needs the literal partial-index predicate to use open_agent_inbox for waiting and running rows.
+export const WAITING = `state != 'done' AND state = 'waiting'`;
+
 const COLUMNS = 'id, ref, session_id AS sessionId, kind, source, text, chain_id AS chainId';
 const toItem = (row: Row): InboxItem => ({ ...row, source: row.source === null ? null : (JSON.parse(row.source) as TurnSource) });
 
@@ -49,13 +52,13 @@ export class Inbox {
 
   sessionsToWake(): string[] {
     return this.#db
-      .prepare<[], { sessionId: string }>(`SELECT DISTINCT session_id AS sessionId FROM agent_inbox WHERE state = 'waiting' AND wakes = 1`)
+      .prepare<[], { sessionId: string }>(`SELECT session_id AS sessionId FROM agent_inbox WHERE ${WAITING} AND wakes = 1 GROUP BY session_id ORDER BY MIN(seq)`)
       .all()
       .map(({ sessionId }) => sessionId);
   }
 
   nextWake(sessionId: string): InboxItem | null {
-    const row = this.#db.prepare<[string], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE state = 'waiting' AND wakes = 1 AND session_id = ? ORDER BY seq LIMIT 1`).get(sessionId);
+    const row = this.#db.prepare<[string], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE ${WAITING} AND wakes = 1 AND session_id = ? ORDER BY seq LIMIT 1`).get(sessionId);
     return row ? toItem(row) : null;
   }
 
@@ -64,7 +67,7 @@ export class Inbox {
   }
 
   running(): InboxItem[] {
-    return this.#db.prepare<[], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE state = 'running' ORDER BY seq`).all().map(toItem);
+    return this.#db.prepare<[], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE state != 'done' AND state = 'running' ORDER BY seq`).all().map(toItem);
   }
 
   start(id: string): void {
@@ -84,13 +87,13 @@ export class Inbox {
   }
 
   drop(sessionId: string): void {
-    this.#db.prepare(`DELETE FROM agent_inbox WHERE state = 'waiting' AND session_id = ?`).run(sessionId);
+    this.#db.prepare(`DELETE FROM agent_inbox WHERE ${WAITING} AND session_id = ?`).run(sessionId);
   }
 
   /** Drops what waits for a session, except the end of a worker, which then waits for the next turn. */
   hush(sessionId: string): void {
-    this.#db.prepare(`UPDATE agent_inbox SET wakes = 0 WHERE state = 'waiting' AND kind = 'subagent' AND session_id = ?`).run(sessionId);
-    this.#db.prepare(`DELETE FROM agent_inbox WHERE state = 'waiting' AND kind != 'subagent' AND session_id = ?`).run(sessionId);
+    this.#db.prepare(`UPDATE agent_inbox SET wakes = 0 WHERE ${WAITING} AND kind = 'subagent' AND session_id = ?`).run(sessionId);
+    this.#db.prepare(`DELETE FROM agent_inbox WHERE ${WAITING} AND kind != 'subagent' AND session_id = ?`).run(sessionId);
   }
 
   /** The user starts a new chain with each message. A turn that agentd started stays in the chain of its item. */
@@ -104,7 +107,7 @@ export class Inbox {
   }
 
   #take(sessionId: string, turnId: string, which: string): InboxItem[] {
-    const where = `state = 'waiting' AND session_id = ? AND ${which}`;
+    const where = `${WAITING} AND session_id = ? AND ${which}`;
     const items = this.#db.prepare<[string], Row>(`SELECT ${COLUMNS} FROM agent_inbox WHERE ${where} ORDER BY seq`).all(sessionId).map(toItem);
     this.#db.prepare(`UPDATE agent_inbox SET state = 'done', turn_id = ? WHERE ${where}`).run(turnId, sessionId);
     return items;

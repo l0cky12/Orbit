@@ -196,6 +196,49 @@ describe('rendering', () => {
     expect(ticks).toBeGreaterThan(5);
   });
 
+  it('serves empty and cached requests during a miss and rechecks mixed requests when queued', async ({ expect }) => {
+    const diagrams = new Diagrams();
+    const original = 'graph TD\nA --> B';
+    const edited = 'graph TD\nA --> C';
+    const warm = await diagrams.draw([original], 5_000);
+    let finished = false;
+    const pending = diagrams.draw([edited], 5_000).finally(() => { finished = true; });
+    const mixed = diagrams.draw([original, edited, edited], 5_000);
+    const [empty, hit] = await Promise.all([diagrams.draw([], 5_000), diagrams.draw([original, original], 5_000)]);
+    const bypassed = !finished;
+    const [fresh, both] = await Promise.all([pending, mixed]);
+    expect(bypassed).toBe(true);
+    expect(empty.size).toBe(0);
+    expect(hit.size).toBe(1);
+    expect(hit.get(original)).toBe(warm.get(original));
+    expect(both.size).toBe(2);
+    expect(both.get(original)).toBe(warm.get(original));
+    expect(both.get(edited)).toBe(fresh.get(edited));
+    expect(both.get(edited)).not.toEqual(warm.get(original));
+  });
+
+  it('retries failed diagrams and evicts the oldest success after 200 entries', async ({ expect }) => {
+    const diagrams = new Diagrams();
+    const sources = Array.from({ length: 200 }, (_, i) => `graph TD\nA --> B${i}`);
+    const first = 'graph TD\nA --> B0';
+    const last = 'graph TD\nA --> B199';
+    const warm = await diagrams.draw(sources, 5_000);
+    const failed = await diagrams.draw(['gantt'], 5_000);
+    expect(failed.get('gantt')).toHaveProperty('problem');
+    expect((await diagrams.draw([first], 5_000)).get(first)).toBe(warm.get(first));
+    const added = 'graph TD\nA --> B200';
+    const [retry, again] = await Promise.all([
+      diagrams.draw(['gantt', added], 5_000),
+      diagrams.draw([first, last, added], 5_000),
+    ]);
+    expect(retry.get('gantt')).toHaveProperty('problem');
+    expect(retry.get('gantt')).not.toBe(failed.get('gantt'));
+    expect(again.get(added)).toBe(retry.get(added));
+    expect(again.get(first)).toHaveProperty('light');
+    expect(again.get(first)).not.toBe(warm.get(first));
+    expect(again.get(last)).toBe(warm.get(last));
+  });
+
   it('draws a diagram once for many requests at the same time', async ({ expect }) => {
     const diagrams = new Diagrams();
     const drawn = await Promise.all(Array.from({ length: 6 }, () => diagrams.draw(['graph TD\nA --> B'], 5_000)));

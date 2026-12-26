@@ -4,7 +4,7 @@ import type { Engine, PendingApproval, SessionView } from '../engine.js';
 import type { EventLog } from '../events.js';
 import { cut } from '../output.js';
 import type { Secrets } from '../secrets.js';
-import { HOP_BUDGET, type Inbox, type InboxItem } from './inbox.js';
+import { HOP_BUDGET, WAITING, type Inbox, type InboxItem } from './inbox.js';
 import { mentioned } from './mentions.js';
 import type { Agent, Roster } from './roster.js';
 import { Refused } from './schema.js';
@@ -178,7 +178,7 @@ export class Rooms {
   #nextDelivery(sessionId: string): number | null {
     return (
       this.#deps.db
-        .prepare<[string], { seq: number | null }>(`SELECT MIN(seq) AS seq FROM room_messages WHERE id IN (SELECT ref FROM agent_inbox WHERE state = 'waiting' AND kind = 'room' AND session_id = ?)`)
+        .prepare<[string], { seq: number | null }>(`SELECT MIN(seq) AS seq FROM room_messages WHERE id IN (SELECT ref FROM agent_inbox WHERE ${WAITING} AND kind = 'room' AND session_id = ?)`)
         .get(sessionId)?.seq ?? null
     );
   }
