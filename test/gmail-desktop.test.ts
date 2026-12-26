@@ -71,6 +71,13 @@ it('connects all services in one packaged grant, refreshes after restart, and ke
   for (const service of (await again.overview()).services) expect(service.accounts).toEqual([{ id: ANA.sub, email: ANA.email, problem: null }]);
   google.answers = {
     'GET /calendar/users/me/calendarList': { items: [{ id: 'work', summary: 'Meetings' }] },
+    'GET /sheets/spreadsheets/s1': { properties: { title: 'Budget' } },
+    'GET /docs/documents/d1': { title: 'Proposal' },
+    'GET /drive/files': { files: [{ id: 'site1', name: 'Intranet' }] },
+    'GET /drive/files/f1': { id: 'f1', name: 'Receipts' },
+    'GET /tasks/users/@me/lists': { items: [{ id: 'tasks1', title: 'Errands' }] },
+    'GET /slides/presentations/p1': { presentationId: 'p1', title: 'Pitch' },
+    'GET /people/people/me/connections': { connections: [{ names: [{ displayName: 'Taylor' }] }] },
     'GET /gmail/users/me/messages': { messages: [{ id: 'm1' }] },
     'GET /gmail/users/me/messages/m1': { id: 'm1', threadId: 't1', payload: { mimeType: 'text/plain', body: { data: Buffer.from('Test mail').toString('base64url') } } },
     'POST /gmail/users/me/drafts': { id: 'draft1' },
@@ -80,6 +87,13 @@ it('connects all services in one packaged grant, refreshes after restart, and ke
   const session = await Session.create(again.api);
   for (const [tool, input, expected] of [
     ['calendar__list_calendars', {}, 'Meetings'],
+    ['sheets__get_spreadsheet', { id: 's1' }, 'Budget'],
+    ['docs__read_document', { id: 'd1' }, 'Proposal'],
+    ['sites__list_sites', {}, 'Intranet'],
+    ['drive__get_file_metadata', { id: 'f1' }, 'Receipts'],
+    ['tasks__list_task_lists', {}, 'Errands'],
+    ['slides__read_presentation', { id: 'p1' }, 'Pitch'],
+    ['contacts__list_contacts', {}, 'Taylor'],
     ['gmail__search_messages', { query: 'Orbit' }, 'm1'],
     ['gmail__read_message', { id: 'm1' }, 'Test mail'],
     ['gmail__create_draft', mail, 'draft1'],
