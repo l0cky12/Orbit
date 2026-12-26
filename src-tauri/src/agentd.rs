@@ -446,7 +446,7 @@ impl Client {
         accepted(self.request(reqwest::Method::GET, path)?.send().await?).await
     }
 
-    async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
+    pub(crate) async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
         let title: String = title.chars().take(200).collect();
         let made = self.call(reqwest::Method::POST, "/v1/sessions", Some(json!({ "title": title }))).await?;
         let session = made["id"].as_str().ok_or_else(|| ApiError::Refused("agentd returned a session without an id".to_owned()))?;

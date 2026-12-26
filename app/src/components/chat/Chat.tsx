@@ -7,6 +7,7 @@ import { useStatus, useView, useWorld, view } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { Icon } from "../Icon";
 import { Loading } from "../Loading";
+import { Workers } from "../multi-agent/Workers";
 import { SetupBars, useSetup } from "../onboarding/SetupBars";
 import { Composer, type ComposerMode } from "./Composer";
 import { Find } from "./Find";
@@ -61,6 +62,7 @@ export function Chat({ bot }: { bot: Bot }) {
       <Find matches={matches} />
       <Transcript bot={bot} items={items} />
       <div className="dock" id="dock">
+        <Workers botId={bot.id} />
         <StatusLine bot={bot} />
         <SetupBars {...setup} />
         <div className="reply-bar" id="reply-bar" hidden={!target}>

@@ -6,6 +6,7 @@ import { closeDialog, toast, topDialog } from "../ui/overlay-state";
 import { core, currentBot, native, onNews, view } from "../ui/session";
 import { isNative, shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
 import type { News } from "./core";
+import { watchRoster } from "./roster";
 import { placeOfRun } from "./routines";
 
 export const desktop = createStore<{ readonly status: DesktopStatus | null }>({ status: null });
@@ -131,6 +132,7 @@ function showProviderSettings() {
 
 export async function runMainWindow() {
   syncDesktop();
+  watchRoster(desktop);
   trackUnread();
   native?.followRoutines();
   let failed = false;

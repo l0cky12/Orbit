@@ -9,8 +9,13 @@ interface CallEvent extends EventBase {
   readonly callId: string;
 }
 
+/** Who wrote the text of a turn, when it was not the user. */
+type TurnSource =
+  | { readonly kind: "teammate"; readonly id: string; readonly name: string }
+  | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" };
+
 type ShownEvent =
-  | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string })
+  | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string; readonly from?: TurnSource })
   | (EventBase & { readonly kind: "assistant_message"; readonly content: readonly { readonly type: string; readonly text?: string }[] })
   | (CallEvent & {
       readonly kind: "tool_call";
@@ -57,7 +62,7 @@ const fieldOf = (input: unknown, name: string): string => {
   return Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : "";
 };
 
-function describe(tool: string, input: unknown): { title: string; app: IconName } {
+export function describe(tool: string, input: unknown): { title: string; app: IconName } {
   const path = oneLine(fieldOf(input, "path"));
   switch (tool) {
     case "read_file":
@@ -83,6 +88,20 @@ function describe(tool: string, input: unknown): { title: string; app: IconName 
       return { title: `Save the skill ${oneLine(fieldOf(input, "slug"))}`, app: "edit" };
     case "skill_delete":
       return { title: `Delete the skill ${oneLine(fieldOf(input, "slug"))}`, app: "page" };
+    case "list_teammates":
+      return { title: "List teammates", app: "people" };
+    case "send_to_agent":
+      return { title: `Message ${oneLine(fieldOf(input, "to"))}`, app: "people" };
+    case "read_transcript":
+      return { title: `Read the chat of ${oneLine(fieldOf(input, "agent"))}`, app: "people" };
+    case "spawn_subagent":
+      return { title: `Start a worker: ${oneLine(fieldOf(input, "title"))}`, app: "bot" };
+    case "check_subagent":
+      return { title: "Check a worker", app: "bot" };
+    case "message_subagent":
+      return { title: "Message a worker", app: "bot" };
+    case "stop_subagent":
+      return { title: "Stop a worker", app: "bot" };
     default:
       return { title: `Use ${oneLine(tool)}`, app: "apps" };
   }
@@ -99,6 +118,14 @@ const OUTCOME = {
 } as const;
 
 const QUOTE = /^> (.+)\n\n([\s\S]+)$/;
+
+const ENDED = { completed: "Worker finished", failed: "Worker failed", stopped: "Worker stopped" } as const;
+
+function turnText({ seq, text, from }: Extract<AgentEvent, { kind: "turn_started" }>): Item {
+  if (from?.kind === "teammate") return { id: `t${seq}`, kind: "text", from: "bot", author: from.id, md: text };
+  if (from?.kind === "subagent") return { id: `ev${seq}`, kind: "event", icon: "bot", lead: `${ENDED[from.status]}:`, detail: from.title };
+  return userMessage(seq, text);
+}
 
 function userMessage(seq: number, text: string): TextItem {
   const [, replyTo, md] = QUOTE.exec(text) ?? [];
@@ -130,7 +157,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           const label = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
           items.push({ id: `time${event.seq}`, kind: "time", label, at });
         }
-        items.push(userMessage(event.seq, event.text));
+        items.push(turnText(event));
         turnId = event.turnId;
         status = THINKING;
         break;

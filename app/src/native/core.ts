@@ -24,7 +24,7 @@ export interface Outgoing {
 }
 
 /** The name goes with the instructions, because an older `agentd` refuses a message with a field that it does not know. */
-function instructionsOf({ name, instructions = "" }: Bot) {
+export function instructionsOf({ name, instructions = "" }: Bot) {
   const named = `The user calls you ${JSON.stringify(name)}.${instructions && `\n\n${instructions}`}`;
   return named.length > INSTRUCTIONS_LIMIT ? instructions : named;
 }
@@ -53,6 +53,8 @@ export interface NativeCore extends Mock {
   openRun(runId: string): void;
   /** The id in agentd of a routine that saveRoutine returned an id for. */
   routineId(id: string): string;
+  /** How often Start over has run, because it gives each Bot a new conversation in agentd. */
+  resets(): number;
 }
 
 interface Link {
@@ -128,6 +130,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
   let listing: Listing | null = null;
   let listingFollower: ((next: Listing) => void) | null = null;
   let viewing = "";
+  let resets = 0;
   let offline: Conversation | null = null;
 
   const mock = createMock({
@@ -274,6 +277,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         undelivered.clear();
         refused.clear();
         links.clear();
+        resets++;
         deleted.clear();
         listing = listing && withRoutines(listing, ({ botId }) => botId === null);
         mock.replace({ ...freshWorld(), runs: [] });
@@ -348,6 +352,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       if (runOf(runId)) follow(runId, shell.followRun);
     },
     routineId: (id) => made.get(id) ?? id,
+    resets: () => resets,
 
     createBot(look) {
       const id = `bot-${crypto.randomUUID()}`;

@@ -58,6 +58,7 @@ const COMMANDS: &[&str] = &[
     "load_skill",
     "login_status",
     "looking_at",
+    "multi_agent",
     "notify",
     "open_main",
     "open_provider_settings",

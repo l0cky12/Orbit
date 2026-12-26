@@ -7,6 +7,7 @@ import { isWaiting } from "../core/routines";
 import { speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
 import { cancelActiveRecording, dictate, type Dictation } from "../native/dictation";
+import { closeRoom } from "../components/multi-agent/state";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
@@ -19,6 +20,7 @@ import { voiceOf } from "./voice";
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
 
 export function selectBot(botId: string) {
+  closeRoom();
   cancelDictation();
   view.set({ ...freshChat, selected: botId });
   core.updateBot({ botId, patch: { unread: false } });

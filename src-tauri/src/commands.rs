@@ -23,6 +23,7 @@ use crate::{
     library::{FilePreview, LibraryFiles, downloads_folder},
     link_preview::PreviewAnswer,
     memories::{Memory, NewMemory},
+    multi_agent::Action as TeamAction,
     notify::Notice,
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
@@ -104,6 +105,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         load_skill,
         login_status,
         looking_at,
+        multi_agent,
         notify,
         open_main,
         open_provider_settings,
@@ -296,6 +298,11 @@ async fn stop_run(shell: State<'_, Shell>, session_id: String, turn_id: String) 
 #[tauri::command]
 async fn decide_run(shell: State<'_, Shell>, session_id: String, call_id: String, allow: bool) -> Answer {
     shell.client.decide_run(&session_id, &call_id, decision(allow)).await
+}
+
+#[tauri::command]
+async fn multi_agent(shell: State<'_, Shell>, action: TeamAction) -> Answer<Value> {
+    shell.client.multi_agent(action).await
 }
 
 #[tauri::command]
