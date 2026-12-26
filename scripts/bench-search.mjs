@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const builds = process.argv.slice(2);
-assert.equal(builds.length, 2, 'node scripts/verify/search.mjs <baseline-dist> <candidate-dist>');
+assert.equal(builds.length, 2, 'node scripts/bench-search.mjs <baseline-dist> <candidate-dist>');
 const load = (dir, name) => import(pathToFileURL(resolve(dir, name + '.js')));
 const { openDatabase } = await load(builds[0], 'db');
 const daemons = await Promise.all(builds.map((dir) => load(dir, 'daemon')));
