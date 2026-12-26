@@ -1,4 +1,3 @@
-.google-service + .google-service { margin-top: 10px; }
 .google-service .app-tile svg { display: block; width: 20px; height: 20px; }
 .google-service .setting-row b { overflow-wrap: anywhere; }
 .google-service .setting-row a.pill { text-decoration: none; }
