@@ -1,8 +1,13 @@
+import { createPulledSkills } from "../core/skills/pulled";
 import { createSampleSkills } from "../core/skills/sample";
 import { createSkills } from "../core/skills/store";
 import { useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 
-export const skills = createSkills(isNative ? shell : createSampleSkills(), troubleOf);
+const service = isNative ? shell : createSampleSkills();
+
+export const skills = createSkills(service, troubleOf);
+export const pulledSkills = createPulledSkills(service, troubleOf, skills.load);
 
 export const useSkills = () => useStore(skills, (state) => state);
+export const usePulledSkills = () => useStore(pulledSkills, (state) => state);

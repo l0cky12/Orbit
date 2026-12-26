@@ -10,7 +10,7 @@ import type { PreviewAnswer } from "../core/links";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
-import type { Skill, SkillList, SkillText } from "../core/skills/types";
+import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
@@ -317,6 +317,10 @@ export const shell = {
   createSkill: (slug: string, text: SkillText) => invoke<Skill>("create_skill", { slug, text }),
   saveSkill: (slug: string, text: SkillText) => invoke<Skill>("save_skill", { slug, text }),
   deleteSkill: (slug: string) => invoke<void>("delete_skill", { slug }),
+  listPulledSkills: () => invoke<PulledSkills>("list_pulled_skills"),
+  refreshPulledSkills: () => invoke<PulledSkills>("refresh_pulled_skills"),
+  loadPulledSkill: (id: string) => invoke<SkillReview>("load_pulled_skill", { id }),
+  decidePulledSkill: (id: string, decision: SkillDecision) => invoke<PulledSkills>("decide_pulled_skill", { id, decision }),
 
   cloudView: () => invoke<CloudView>("cloud_view"),
   actOnCloud: (action: CloudAction) => invoke<CloudView>("act_on_cloud", { action }),
