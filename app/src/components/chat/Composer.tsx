@@ -27,6 +27,7 @@ const Wave = () => (
 
 export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const draft = useView((v) => v.drafts[bot.id] ?? "");
+  const wordWrap = useView((v) => v.prefs.wordWrap);
   const muted = useView((v) => v.voiceMuted);
   const files = usePending(bot.id);
   useFileDrop(bot.id);
@@ -47,13 +48,13 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
         onSubmit={onSubmit}
         onPaste={(event) => onPasteFiles(bot.id, event)}
       >
-        {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : mode === "dictate" ? <Dictating /> : <Writing bot={bot} draft={draft} />}
+        {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : mode === "dictate" ? <Dictating /> : <Writing bot={bot} draft={draft} wordWrap={wordWrap} />}
       </form>
     </>
   );
 }
 
-function Writing({ bot, draft }: { bot: Bot; draft: string }) {
+function Writing({ bot, draft, wordWrap }: { bot: Bot; draft: string; wordWrap: boolean }) {
   const asked = useItems(bot.id).some((item) => item.kind === "question" && item.state === "open");
   const slash = useSlashMenu(bot.id, draft);
   const onKeyDown = (event: KeyboardEvent) => {
@@ -78,6 +79,7 @@ function Writing({ bot, draft }: { bot: Bot; draft: string }) {
       <textarea
         id="composer-input"
         rows={1}
+        wrap={wordWrap ? "soft" : "off"}
         aria-label="Message"
         placeholder={asked ? "Type your answer, or talk about something else" : `Message ${bot.name}`}
         value={draft}

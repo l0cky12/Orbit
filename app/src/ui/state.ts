@@ -44,6 +44,7 @@ export interface Prefs {
   readonly density: Density;
   readonly language: (typeof LANGUAGES)[number];
   readonly spelling: boolean;
+  readonly wordWrap: boolean;
   readonly modifierSend: boolean;
   readonly chatShortcut: boolean;
   readonly login: boolean;
@@ -113,7 +114,8 @@ export const firstView: SavedView = {
   drafts: {},
   hiddenSuggestions: [],
   prefs: {
-    accent: "Bot color", density: "cozy", language: "Follow system", spelling: true, modifierSend: false, chatShortcut: true, login: true,
+    accent: "Bot color", density: "cozy", language: "Follow system", spelling: true,
+    wordWrap: false, modifierSend: false, chatShortcut: true, login: true,
     voiceOnPoint: false, tray: true, notify: true, sound: false, autoUpdate: true, reads: true, writes: false,
   },
 };
@@ -151,7 +153,8 @@ export const parseView: Parse<SavedView> = object<SavedView>({
   drafts: record(text),
   hiddenSuggestions: list(text),
   prefs: object<Prefs>({
-    accent: oneOf(ACCENTS), density: parseDensity, language: oneOf(LANGUAGES), spelling: flag, modifierSend: flag, chatShortcut: flag, login: flag,
+    accent: oneOf(ACCENTS), density: parseDensity, language: oneOf(LANGUAGES), spelling: flag,
+    wordWrap: (input = firstView.prefs.wordWrap, path) => flag(input, path), modifierSend: flag, chatShortcut: flag, login: flag,
     voiceOnPoint: flag, tray: flag, notify: flag, sound: flag, autoUpdate: flag, reads: flag, writes: flag,
   }, {
     quickLayout: oneOf(QUICK_LAYOUTS),

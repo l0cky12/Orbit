@@ -4,7 +4,7 @@ import { cx } from "../../lib/cx";
 import { describeTool } from "../../native/events";
 import { toggleSidebar } from "../../ui/actions";
 import { announce } from "../../ui/overlay-state";
-import { useLayout, useWorld, view } from "../../ui/session";
+import { useLayout, useView, useWorld, view } from "../../ui/session";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 import { Loading } from "../Loading";
@@ -161,6 +161,7 @@ function RoomComposer({ room }: { room: RoomView }) {
   const [busy, setBusy] = useState(false);
   const attempt = useRef<{ text: string; id: string } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const wordWrap = useView((v) => v.prefs.wordWrap);
   useLayoutEffect(fitComposer);
 
   const found = mention && !mention.dismissed ? findMembers(room.members, mention.query) : [];
@@ -227,6 +228,7 @@ function RoomComposer({ room }: { room: RoomView }) {
         id="composer-input"
         ref={input}
         rows={1}
+        wrap={wordWrap ? "soft" : "off"}
         aria-label="Message the room"
         placeholder={lead ? `Message ${lead}, or @ a Bot` : "Message the room"}
         value={text}
