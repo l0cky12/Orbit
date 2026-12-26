@@ -43,6 +43,15 @@ function withoutThinking(event: AgentEvent): AgentEvent {
   return { ...event, content: event.content.filter((block) => block.type === 'text' || block.type === 'tool_use') };
 }
 
+function hasValidViewSuffix(events: AgentEvent[]): boolean {
+  const start = events[2];
+  if (!start) return true; // Idle.
+  if (start.kind !== 'turn_started') return false;
+  return events.slice(3).every((event) =>
+    event.kind === 'segment_started' || ('turnId' in event && event.kind !== 'turn_started' && event.turnId === start.turnId),
+  );
+}
+
 export class EventLog {
   readonly #db: Db;
   readonly #secrets: Secrets;
@@ -52,12 +61,14 @@ export class EventLog {
   constructor(db: Db, secrets: Secrets) {
     this.#db = db;
     this.#secrets = secrets;
-    this.#viewRows = db.prepare<[string, string], Row>(`
-      SELECT seq, session_id, body, created_at FROM events
-      WHERE seq IN (
-        (SELECT MIN(seq) FROM events WHERE session_id = ? AND seq > 0),
-        (SELECT MAX(seq) FROM events WHERE session_id = ? AND seq > 0)
-      ) AND kind IN ('session_created', 'turn_ended')
+    this.#viewRows = db.prepare<{ id: string }, Row & { kind: string }>(`
+      SELECT seq, session_id, kind, body, created_at FROM events
+      WHERE seq = (SELECT MIN(seq) FROM events WHERE session_id = @id AND seq > 0)
+      UNION ALL
+      SELECT seq, session_id, kind, body, created_at FROM events
+      WHERE session_id = @id AND seq >= (
+        SELECT MAX(seq) FROM events WHERE session_id = @id AND seq > 0 AND kind = 'turn_ended'
+      )
       ORDER BY seq`);
   }
 
@@ -76,12 +87,12 @@ export class EventLog {
   }
 
   readForView(sessionId: string): AgentEvent[] {
-    // Only creation sets session metadata. A terminal turn clears all active work,
-    // so these two events suffice for the view, never for resuming a conversation.
-    const rows = this.#viewRows.all(sessionId, sessionId);
-    if (rows.length === 2) {
+    // Creation sets metadata and the last end clears active calls. Only the
+    // suffix can affect approvals and status. Never use this for execution.
+    const rows = this.#viewRows.all({ id: sessionId });
+    if (rows[0]?.kind === 'session_created' && rows[1]?.kind === 'turn_ended') {
       const events = this.#load(rows);
-      if (events[0]?.kind === 'session_created' && events[1]?.kind === 'turn_ended') return events;
+      if (events.every((event, i) => event.kind === rows[i]?.kind) && hasValidViewSuffix(events)) return events;
     }
     return this.read(sessionId);
   }
