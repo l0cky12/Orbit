@@ -1,7 +1,7 @@
 import {
-  approvalStatus, dateLabel, DRAFT_OUTCOMES, fileTime, loadedItems, progress, QUESTION_OUTCOMES, safeName, type ExportFile,
+  approvalStatus, createDateLabel, DRAFT_OUTCOMES, fileTime, loadedItems, progress, QUESTION_OUTCOMES, safeName, type ExportFile,
 } from "../core/export";
-import type { Item, Sender, Step, World } from "../core/types";
+import type { Item, Sender, Step, TimeItem, World } from "../core/types";
 import { escapeHtml } from "../lib/html";
 import transcriptStyles from "./transcript.css?inline";
 import pageStyles from "./transcript-page.css?inline";
@@ -22,7 +22,12 @@ function stepHtml({ label, detail, done = false }: Step): string {
 const entry = (from: Sender, heading: string, ...body: readonly string[]) =>
   `<article class="transcript-entry" data-from="${from}"><h3>${escapeHtml(heading)}</h3>${body.join("")}</article>`;
 
-function itemHtml(item: Item, botName: string, nameOf: (botId: string) => string): string {
+function itemHtml(
+  item: Item,
+  botName: string,
+  nameOf: (botId: string) => string,
+  dateLabel: (item: TimeItem) => string,
+): string {
   const by = (from: Sender) => (from === "user" ? "You" : botName);
   switch (item.kind) {
     case "time":
@@ -87,8 +92,10 @@ function itemHtml(item: Item, botName: string, nameOf: (botId: string) => string
   }
 }
 
-export const conversationHtml = (items: readonly Item[], botName: string, nameOf: (botId: string) => string): string =>
-  items.map((item) => itemHtml(item, botName, nameOf)).join("\n");
+export const conversationHtml = (items: readonly Item[], botName: string, nameOf: (botId: string) => string): string => {
+  const dateLabel = createDateLabel();
+  return items.map((item) => itemHtml(item, botName, nameOf, dateLabel)).join("\n");
+};
 
 const POLICY = ["default-src 'none'", "style-src 'unsafe-inline'", "base-uri 'none'", "form-action 'none'"].join("; ");
 
