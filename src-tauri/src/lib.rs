@@ -20,6 +20,7 @@ pub mod providers;
 mod quick_chat;
 pub mod routines;
 pub mod search;
+pub mod settings_vault;
 mod shortcut;
 pub mod skills;
 pub mod speech;
@@ -27,7 +28,6 @@ mod sse;
 pub mod store;
 mod tray;
 pub mod updater;
-pub mod vault;
 pub mod voice;
 mod windows;
 

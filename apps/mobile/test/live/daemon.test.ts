@@ -192,16 +192,6 @@ test('a wrong token is caught before it is sent', async () => {
   await expect(stranger.health()).rejects.toMatchObject({ problem: 'unproven', message: expect.stringContaining('does not match') });
 });
 
-test('a routine is created, edited and deleted', async () => {
-  const made = await client.createRoutine({ title: 'Report', prompt: 'write it', schedule: { kind: 'cron', expression: '0 9 * * 1-5', timezone: 'America/Chicago' } });
-  expect(made).toMatchObject({ title: 'Report', paused: false, schedule: { expression: '0 9 * * 1-5', timezone: 'America/Chicago' } });
-  const renamed = await client.updateRoutine(made.id, { title: 'Weekly report' });
-  expect(renamed).toEqual({ ...made, title: 'Weekly report' });
-  expect(await client.updateRoutine(made.id, { schedule: { kind: 'interval', everySeconds: 7_200 } })).toMatchObject({ title: 'Weekly report', schedule: { kind: 'interval', everySeconds: 7_200 } });
-  await client.removeRoutine(made.id);
-  expect((await client.routines()).map(({ id }) => id)).not.toContain(made.id);
-});
-
 test('the Vault saves, edits, imports, backs up and restores without showing a secret', async () => {
   const vault = vaultCalls(client);
   const login = { ...newDraft('login'), values: { title: 'GitHub', url: 'https://github.com', username: 'ana', password: 'Dummy-Pa55!word', totp: 'GEZDGNBVGY3TQOJQ' } };
@@ -227,4 +217,14 @@ test('the Vault saves, edits, imports, backs up and restores without showing a s
   expect(JSON.stringify([entries, rows, bundle])).not.toMatch(/Dummy-Pa55|GEZDGNBV|42424242|sk-dummy/);
   for (const { id } of entries) await vault.remove(id);
   expect((await vault.list()).entries).toEqual([]);
+});
+
+test('a routine is created, edited and deleted', async () => {
+  const made = await client.createRoutine({ title: 'Report', prompt: 'write it', schedule: { kind: 'cron', expression: '0 9 * * 1-5', timezone: 'America/Chicago' } });
+  expect(made).toMatchObject({ title: 'Report', paused: false, schedule: { expression: '0 9 * * 1-5', timezone: 'America/Chicago' } });
+  const renamed = await client.updateRoutine(made.id, { title: 'Weekly report' });
+  expect(renamed).toEqual({ ...made, title: 'Weekly report' });
+  expect(await client.updateRoutine(made.id, { schedule: { kind: 'interval', everySeconds: 7_200 } })).toMatchObject({ title: 'Weekly report', schedule: { kind: 'interval', everySeconds: 7_200 } });
+  await client.removeRoutine(made.id);
+  expect((await client.routines()).map(({ id }) => id)).not.toContain(made.id);
 });

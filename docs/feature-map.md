@@ -443,8 +443,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 The features of the iPhone app have their checks in `apps/mobile`. Run them there with `npm test` and `npm run test:live`:
 
 - Notifications, mutes, quiet hours and ntfy, in **Settings > Notifications**: `test/notifications.test.ts`, `test/live/notifications.test.ts`
+- Save, edit, delete, test and import Vault entries, show a 2FA code, back up and restore, in **Settings > Vault**: `test/vault.test.ts`, `test/live/daemon.test.ts`
 - `orbit://` links, and links that lead nowhere: `test/links.test.ts`, `e2e/links.yaml`
 - **Ask Orbit** and **Send to Bot** in Siri, Shortcuts and the share sheet: `test/inbox.test.ts`
 - Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
 - Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`
-- Save, edit, delete, test and import Vault entries, show a 2FA code, back up and restore, in **Settings > Vault**: `test/vault.test.ts`, `test/live/daemon.test.ts`

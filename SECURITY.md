@@ -68,7 +68,7 @@ The file tools do not use bubblewrap. They run in `agentd`, and refuse every pat
 
 The API keys of the **Providers** page are in `~/.agentd/secrets.json`. Only your user can read the file, and it is not encrypted.
 What you save in **Settings > Vault** is in `~/.agentd/vault.enc`, encrypted with AES-256-GCM. The key is in the keyring of your desktop. Without a keyring, the key is in `~/.agentd/keychain/`, which protects a copy of `vault.enc` but not a copy of the whole folder.
-The model sees only the name of a secret. `agentd` fills in the value when the tool runs, and removes known secrets from tool output, stored conversations, and its log.
+The model sees only the name of a secret. `agentd` fills in the value when an approved tool runs, and removes known secrets from tool output, stored conversations, and its log.
 
 ### What is not protected
 

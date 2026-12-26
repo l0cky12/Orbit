@@ -30,11 +30,11 @@ use crate::{
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
     search::Found,
+    settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
     speech::SpeechProvider,
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
-    vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
     voice::{
         self, Engine,
         downloads::{self, Adopted},

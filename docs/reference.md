@@ -88,20 +88,6 @@ The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, a
 A secret adds no approval. The tool that uses it still follows its own rule.
 If a value comes back in tool output, the daemon replaces it with `[redacted:NAME]`.
 
-### Entries of the Vault
-
-| Entry | Names for `{{secret:NAME}}` |
-|---|---|
-| API key | Its own name, such as `STRIPE_SECRET_KEY` |
-| Website login | `GITHUB_USERNAME`, `GITHUB_PASSWORD`, and `GITHUB_TOTP` for the current 2FA code. The first part comes from the title |
-| Payment card | `CARD_4242_NUMBER`, `CARD_4242_EXPIRY`, `CARD_4242_ZIP` |
-| Contact | None. `vault_list` shows contacts to Bots |
-
-A new title does not change the names, so routines keep working. A second login with the same title gets `GITHUB_2`.
-An import of a `.env` file does not tick values that look like settings, such as `production` or `localhost:3000`, because `agentd` would hide those words in every chat.
-A backup is one JSON file. Its key comes from your passphrase with scrypt (N=131072, r=8, p=1), and the content is encrypted with AES-256-GCM. A restore adds what is missing and keeps the newer version of each entry.
-While `agentd` cannot read the Vault, for example with a locked keyring, no Bot can answer, because `agentd` could not keep the saved values out of the chat.
-
 ## Connectors
 
 [Set up a connector](connectors.md) has the steps for each service.
@@ -177,6 +163,20 @@ The program sees only the workspace, the system programs in `/usr`, some read-on
 A program that is installed somewhere else, such as in your home, `/opt`, or `/snap`, is missing there.
 If a signal ends the program, the exit code is 128 plus the signal number.
 The daemon does not offer `run_command` when bubblewrap cannot start.
+
+## Vault
+
+| Entry | Names for `{{secret:NAME}}` |
+|---|---|
+| API key | Its own name, such as `STRIPE_SECRET_KEY` |
+| Website login | `GITHUB_USERNAME`, `GITHUB_PASSWORD`, and `GITHUB_TOTP` for the current 2FA code. The first part comes from the title |
+| Payment card | `CARD_4242_NUMBER`, `CARD_4242_EXPIRY`, `CARD_4242_ZIP` |
+| Contact | None. `vault_list` shows contacts to Bots |
+
+A new title does not change the names, so routines keep working. A second login with the same title gets `GITHUB_2`.
+An import of a `.env` file does not tick values that look like settings, such as `production` or `localhost:3000`, because `agentd` would hide those words in every chat.
+A backup is one JSON file. Its key comes from your passphrase with scrypt (N=131072, r=8, p=1), and the content is encrypted with AES-256-GCM. A restore adds what is missing and keeps the newer version of each entry.
+While `agentd` cannot read the Vault, for example with a locked keyring, no Bot can answer, because `agentd` could not keep the saved values out of the chat.
 
 ## Skills
 
