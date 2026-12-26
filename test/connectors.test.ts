@@ -191,14 +191,15 @@ describe.concurrent('connecting', () => {
     expect((await session.results())[0]?.status).toBe('error');
   });
 
-  it('does not repeat a call that the user approved for its secret, even if the tool runs without asking', async ({ expect }) => {
+  it('does not repeat a call that the user approved, even if the tool is safe', async ({ expect }) => {
     const mock = await MockHttpMcp.start();
-    const { api } = await startInProcess(makeHome({}, { DEMO: 'Secret/Zone' }));
+    const { api } = await startInProcess(makeHome());
     await add(api, { name: 'notes', server: { type: 'http', url: mock.url } });
     await patch(api, 'notes', { safe: { read_note: true } });
+    await api.call('PUT', '/v1/tools/mcp__notes__read_note/rule', { rule: 'ask' });
     mock.callStatus = 404;
     const session = await Session.create(api);
-    await session.send(call('mcp__notes__read_note', { query: '{{secret:DEMO}}' }));
+    await session.send(call('mcp__notes__read_note', {}));
     await session.approveAll();
     expect(mock.calls).toEqual(['read_note']);
     expect((await session.results())[0]?.status).toBe('error');
@@ -802,14 +803,15 @@ describe.concurrent('signing in with OAuth', () => {
     expect(mock.calls).toEqual(['write_note']);
   });
 
-  it.for(['asks again', 'is changed by the server'] as const)('sends a call that the user approved for its secret, even if the tool %s during a renewal', async (change, { expect }) => {
-    const { mock, api } = await startWithOAuth({ sessions: false, streams: true }, { DEMO: 'Secret/Zone' });
+  it.for(['asks again', 'is changed by the server'] as const)('sends a call that the user approved, even if the tool %s during a renewal', async (change, { expect }) => {
+    const { mock, api } = await startWithOAuth({ sessions: false, streams: true });
     await signIn(api, 'notes');
     await until('the stream to open', () => mock.streamsOpened === 1);
     await patch(api, 'notes', { safe: { read_note: true } });
+    await api.call('PUT', '/v1/tools/mcp__notes__read_note/rule', { rule: 'ask' });
     const session = await Session.create(api);
-    const waiting = await session.send(call('mcp__notes__read_note', { query: '{{secret:DEMO}}' }));
-    expect(waiting.approvals).toMatchObject([{ reason: 'uses the secret DEMO' }]);
+    const waiting = await session.send(call('mcp__notes__read_note', {}));
+    expect(waiting.approvals).toMatchObject([{ reason: 'your rule asks before this tool runs' }]);
     let release = () => {};
     mock.refreshGate = new Promise((resolve) => (release = resolve));
     mock.expireAccessToken();
@@ -1072,14 +1074,14 @@ describe.concurrent('turning off and disconnecting', () => {
   });
 
   it('stops the server and deletes its secrets when the user disconnects it', async ({ expect }) => {
-    const home = makeHome({}, { OTHER_KEY: 'mock-other-secret-1b2c' });
+    const home = makeHome({}, { GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
     const { api } = await startInProcess(home);
     await add(api, { name: 'notes', server: stdio() });
     expect(saved(home)).toContain(KEY);
     await api.call('DELETE', '/v1/connectors/notes');
     await until('the server to end', () => mcpProcesses(home).length === 0);
     expect((await overview(api)).connectors).toEqual([]);
-    expect(JSON.parse(saved(home))).toEqual({ OTHER_KEY: 'mock-other-secret-1b2c', 'mcp-connectors': {} });
+    expect(JSON.parse(saved(home))).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id', 'mcp-connectors': {} });
     await expect(patch(api, 'notes', { enabled: true })).rejects.toThrow('404');
   });
 
@@ -1138,17 +1140,17 @@ describe.concurrent('secrets', () => {
   it('keeps connectors when a provider key changes, and the provider key when a connector changes', async ({ expect }) => {
     const providerKey = 'dummy-provider-key-41d7';
     const server = await startServer();
-    const home = makeHome({ providers: [{ kind: 'openai', baseURL: server.url }] }, { OTHER_SECRET: 'dummy-other-secret' });
+    const home = makeHome({ providers: [{ kind: 'openai', baseURL: server.url }] }, { GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
     const { api, daemon } = await startInProcess(home);
     const names = () => Object.keys(JSON.parse(saved(home)) as object).sort();
     await add(api, { name: 'notes', server: stdio() });
 
     await api.call('PUT', '/v1/providers/openai/key', { value: providerKey });
-    expect(names()).toEqual(['OPENAI_API_KEY', 'OTHER_SECRET', 'mcp-connectors']);
+    expect(names()).toEqual(['GOOGLE_OAUTH_CLIENT_ID', 'OPENAI_API_KEY', 'mcp-connectors']);
     await patch(api, 'notes', { safe: { read_note: true } });
     expect(saved(home)).toContain(providerKey);
     await api.call('DELETE', '/v1/providers/openai/key');
-    expect(names()).toEqual(['OTHER_SECRET', 'mcp-connectors']);
+    expect(names()).toEqual(['GOOGLE_OAUTH_CLIENT_ID', 'mcp-connectors']);
     await daemon.stop();
 
     const again = await startInProcess(home);
@@ -1226,7 +1228,7 @@ describe.concurrent('secrets', () => {
   });
 
   it('starts a local server outside the workspace, with only the environment it was given', async ({ expect }) => {
-    const home = makeHome({}, { OTHER_KEY: 'mock-other-secret-1b2c' });
+    const home = makeHome({}, { GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
     const { api } = await startInProcess(home);
     await add(api, { name: 'notes', server: stdio() });
     const session = await Session.create(api);

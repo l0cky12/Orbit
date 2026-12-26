@@ -29,10 +29,11 @@ export const allowedByRule = (tool: string) => `Allowed without asking by your r
 export const deniedByRule = (tool: string) =>
   `Not run: the user set a rule that never runs ${tool}. Do not try to get the same effect another way. Tell the user, and they can change the rule in Settings.`;
 
-/** Why a call must wait for the user. An allow rule removes the tool's own reason, never the one for a secret. */
-export function approvalReasons(rule: Rule | null, tool: Pick<Tool, 'access' | 'approvalReason'>, secretNames: string[]): string[] {
-  const own = rule === 'allow' ? [] : tool.access === 'needs_approval' ? [tool.approvalReason] : rule === 'ask' ? [ASKED_BY_RULE] : [];
-  return [...own, ...(secretNames.length > 0 ? [`uses the secret ${secretNames.join(', ')}`] : [])];
+/** Why a call must wait for the user, or null. A secret is never a reason: the user allowed it by saving it. */
+export function approvalReason(rule: Rule | null, tool: Pick<Tool, 'access' | 'approvalReason'>): string | null {
+  if (rule === 'allow') return null;
+  if (tool.access === 'needs_approval') return tool.approvalReason;
+  return rule === 'ask' ? ASKED_BY_RULE : null;
 }
 
 export class ToolPolicy implements ToolRules {

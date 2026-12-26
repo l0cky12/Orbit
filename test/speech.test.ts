@@ -58,7 +58,7 @@ describe('speech providers', () => {
   });
 
   it('keeps each key in secrets.json, never shows it, and shares the OpenAI and xAI keys with the chat models', async ({ expect }) => {
-    const home = makeHome({}, { OTHER_SECRET: 'dummy-other-secret' });
+    const home = makeHome({}, { GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
     const { api, save } = await start(home, () => Response.json({}));
     const saved = () => JSON.parse(readFileSync(join(home.path, 'secrets.json'), 'utf8')) as Record<string, string>;
     for (const id of IDS) {
@@ -66,11 +66,11 @@ describe('speech providers', () => {
       expect(view).toMatchObject({ id, key: { name: NAMES[id], configured: true, source: 'secrets.json' } });
       expect(JSON.stringify(view)).not.toContain(keyOf(id));
     }
-    expect(saved()).toEqual({ OTHER_SECRET: 'dummy-other-secret', ...Object.fromEntries(IDS.map((id) => [NAMES[id], keyOf(id)])) });
+    expect(saved()).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id', ...Object.fromEntries(IDS.map((id) => [NAMES[id], keyOf(id)])) });
     const chat = await api.call<{ api: { provider: string; key: { configured: boolean } | null }[] }>('GET', '/v1/providers');
     expect(chat.api.filter(({ provider, key }) => ['openai', 'xai'].includes(provider) && key?.configured)).toHaveLength(2);
     for (const id of IDS) await api.call('DELETE', `/v1/speech-providers/${id}/key`);
-    expect(saved()).toEqual({ OTHER_SECRET: 'dummy-other-secret' });
+    expect(saved()).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
     const { providers } = await api.call<{ providers: SpeechProviderView[] }>('GET', '/v1/speech-providers');
     expect(providers.map(({ id, key }) => [id, key?.configured])).toEqual(IDS.map((id) => [id, false]));
   });

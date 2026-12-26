@@ -45,7 +45,7 @@ export type McpServer = {
   timeoutMs: number;
   connectTimeoutMs: number;
   isSafe(tool: string): boolean;
-  open(): Transport;
+  open(): Transport | Promise<Transport>;
   listed?(tools: ListedTool[]): void;
   failed?(error: unknown): void;
   toolFailed?(tool: string, message: string): void;
@@ -221,7 +221,8 @@ export class McpServers {
       timeoutMs: server.timeoutMs,
       connectTimeoutMs: server.timeoutMs,
       isSafe: (tool) => server.safeTools.includes(tool),
-      open: () => {
+      open: async () => {
+        if (this.#secrets.mentionedIn(server.env).length > 0) await this.#secrets.ready();
         const { home, workspace } = this.#config;
         const cwd = mcpFolder(home);
         mkdirSync(cwd, { recursive: true, mode: 0o700 });
@@ -353,7 +354,7 @@ export class McpServers {
   async #open({ name, server, closing, permits }: Entry, onClose: () => void): Promise<Connection> {
     closing.signal.throwIfAborted();
     if (this.#entries.get(name)?.server !== server) throw new Error(`the MCP server ${name} has a new sign-in; try again`);
-    const transport = server.open();
+    const transport = await server.open();
     if (transport instanceof StdioClientTransport && transport.stderr) this.#logStderr(name, transport.stderr as Readable);
     const client = new Client({ name: 'agentd', version: '0.1.0' });
     const connection: Connection = { client, listing: null, wasListed: false, users: 0 };

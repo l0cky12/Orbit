@@ -199,7 +199,7 @@ describe.concurrent('secret redaction', () => {
     const { api } = await startInProcess(home, provider);
     await new Session(api, session.id).send('hello again');
     const fresh = await Session.create(api);
-    await fresh.send('recall key');
+    await fresh.send('recall the key is');
     expect(await fresh.reply()).toBe('- the key is [redacted:DEMO]');
     const seen = JSON.stringify([provider.requests, await new Session(api, session.id).events(), await api.call('GET', '/v1/memories'), await api.call('GET', '/v1/cron')]);
     expect(leaks(seen)).toEqual([]);

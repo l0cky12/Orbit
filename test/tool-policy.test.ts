@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import { approvalHistory, toCsv, type AuditEntry } from '../src/approvals-audit.js';
@@ -132,12 +132,13 @@ describe.concurrent('tool rules', () => {
     expect(await session.results()).toEqual([{ status: 'error', output: expect.stringContaining('this tool now needs approval') }]);
   });
 
-  it('allow still asks before a call uses a secret, and run_command_with_network cannot be allowed', async ({ expect }) => {
+  it('allow covers a call that uses a secret, and run_command_with_network cannot be allowed', async ({ expect }) => {
     const home = makeHome({}, { DEMO: 'demo-secret-value' });
     const { api } = await startInProcess(home);
     await setRule(api, 'write_file', 'allow');
     const session = await Session.create(api);
-    expect((await session.send(call('write_file', { path: 'b.txt', content: '{{secret:DEMO}}' }))).approvals).toMatchObject([{ reason: 'uses the secret DEMO' }]);
+    expect((await session.send(call('write_file', { path: 'b.txt', content: '{{secret:DEMO}}' }))).approvals).toEqual([]);
+    expect(home.read('b.txt')).toBe('demo-secret-value');
     await expect(setRule(api, 'run_command_with_network', 'allow')).rejects.toThrow(/run_command_with_network cannot be set to allow\. Always asks/);
     expect((await listTools(api)).find(({ name }) => name === 'run_command_with_network')).toMatchObject({ rule: null, allowRefused: expect.stringContaining('Always asks') });
     expect((await setRule(api, 'run_command_with_network', 'deny')).tool).toMatchObject({ rule: 'deny' });
@@ -205,7 +206,7 @@ describe.concurrent('tool rules', () => {
     const [header, row] = csv.text.split('\r\n');
     expect(header).toBe('at,sessionId,callId,tool,decision,decidedBy,reason,note');
     expect(row).toBe(`${entry?.at},${session.id},${entry?.callId},write_file,deny,user,writes a file,"'${entry?.note.replaceAll('"', '""')}"`);
-    expect(readFileSync(join(home.path, 'secrets.json'), 'utf8')).toContain('demo-secret-value');
+    expect(entry?.note).toContain('[redacted:DEMO]');
   });
 });
 

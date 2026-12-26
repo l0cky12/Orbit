@@ -35,6 +35,9 @@ import { Secrets } from './secrets.js';
 import { fold } from './session.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
+import { addVaultRoutes } from './vault/routes.js';
+import { vaultListTool } from './vault/tool.js';
+import { VaultStore } from './vault/vault-store.js';
 import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
 import { Workspace } from './workspace.js';
 
@@ -47,6 +50,7 @@ type Override = {
   presets?: Preset[];
   cliFolders?: string[];
   speechFetch?: typeof fetch;
+  vaultFetch?: typeof fetch;
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> };
 };
@@ -117,6 +121,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
     isTaken: (server) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined,
     ...override.google,
   });
+  const vaultStore = new VaultStore({ home: config.home, openKeychain: openVault, secrets, logger, fetch: override.vaultFetch });
+  secrets.attach(vaultStore);
+  const readsVault = vaultStore.migrate(Object.keys(injectable)).catch((error: unknown) => logger.error('secrets.json was not moved to the Vault', { error: errorMessage(error) })).then(vaultStore.ready);
+  readsVault.catch((error: unknown) => logger.error('no Bot can answer until the Vault opens', { error: errorMessage(error) }));
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
@@ -144,6 +152,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addNotificationRoutes(server, notifications);
+  tools.add(vaultListTool(vaultStore, config.outputLimitBytes, secrets));
+  addVaultRoutes(server, vaultStore);
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
   connectors.start(url);

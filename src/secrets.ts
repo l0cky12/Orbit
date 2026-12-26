@@ -6,14 +6,29 @@ const PLACEHOLDER = /\{\{secret:([A-Za-z0-9_]+)\}\}/g;
 export const MIN_SECRET_LENGTH = 8;
 const HEAD_LENGTH = 32;
 const FORMS_PER_PATTERN = 16;
+const SHORTEST_CLEANED = 4;
 const MAX_OLD_HIDDEN = 10;
 export const OLD_HIDDEN_MS = 2 * 60_000;
 const BREAK = String.raw`(?:\s|\\+[nr])*`;
 const BREAK_AT = /\s|\\+(?:[nr]|$)/y;
 
+const BREAKS = /\s|\\+[nr]/g;
+const CLUE_LENGTH = MIN_SECRET_LENGTH - 1;
+
 type Form = { name: string; text: string; wraps: boolean; borders: number[] };
 type Span = { start: number; end: number; name: string };
 type FormGroup = { forms: Form[]; heads: RegExp };
+
+export type LiveSecret = { value: string; isSecret: boolean };
+/** Named values that change while the daemon runs. */
+export interface LiveSecrets {
+  /** Rejects while the values cannot be read. */
+  ready(): Promise<void>;
+  names(): string[];
+  read(name: string): LiveSecret | null;
+  used(names: string[], by: string): void;
+}
+export type Filled<T> = { input: T; names: string[]; clean(output: string): string };
 
 function base64Cores(bytes: Buffer, encoding: 'base64' | 'base64url'): string[] {
   return [0, 1, 2].map((offset) => {
@@ -52,6 +67,14 @@ const headOf = ({ text, wraps }: Form) => {
   const head = [...text].slice(0, HEAD_LENGTH).map(escapeRegExp);
   return head.join(wraps ? BREAK : '');
 };
+
+/* The first letter stays out, because a backslash before it can make it look like the end of a line break. */
+const clueOf = ({ text }: Form) => text.slice(1, 1 + CLUE_LENGTH);
+
+function hasClue(text: string, clues: ReadonlySet<string>): boolean {
+  for (let at = 1; at + CLUE_LENGTH <= text.length; at++) if (clues.has(text.slice(at, at + CLUE_LENGTH))) return true;
+  return false;
+}
 
 function scan(text: string, from: number, { name, text: wanted, wraps, borders }: Form): { whole: Span[]; unfinished: number } {
   const whole: Span[] = [];
@@ -100,11 +123,13 @@ function replaceSpans(text: string, spans: Span[]): string {
 }
 
 export class Secrets {
-  readonly #values: ReadonlyMap<string, string>;
+  readonly #values: Map<string, string>;
   readonly #permanent = new Map<string, string>();
   readonly #rotating = new Map<string, { value: string; until: number }[]>();
   #forms: Form[] = [];
   #groups: FormGroup[] = [];
+  #clues: ReadonlySet<string> = new Set();
+  #live: LiveSecrets | null = null;
 
   constructor(injectable: Record<string, string>, redactOnly: Record<string, string> = {}) {
     this.#values = new Map(Object.entries(injectable));
@@ -118,6 +143,15 @@ export class Secrets {
       if (!this.#permanent.has(value)) this.#permanent.set(value, name);
     }
     this.#compile();
+  }
+
+  hideAll(named: (readonly [name: string, value: string])[]): void {
+    const added = named.filter(([, value]) => !this.#permanent.has(value));
+    for (const [name, value] of added) {
+      assertLongEnough(name, value);
+      this.#permanent.set(value, name);
+    }
+    if (added.length > 0) this.#compile();
   }
 
   hideRotating(name: string, values: string[]): void {
@@ -139,6 +173,7 @@ export class Secrets {
     }
     const forms = [...byText.values()].sort((a, b) => b.text.length - a.text.length);
     this.#forms = forms;
+    this.#clues = new Set(forms.map(clueOf));
     this.#groups = Array.from({ length: Math.ceil(forms.length / FORMS_PER_PATTERN) }, (_, index) => {
       const group = forms.slice(index * FORMS_PER_PATTERN, (index + 1) * FORMS_PER_PATTERN);
       return { forms: group, heads: new RegExp(group.map(headOf).join('|')) };
@@ -150,21 +185,44 @@ export class Secrets {
   }
 
   get names(): string[] {
-    return [...this.#values.keys()];
+    return [...new Set([...this.#values.keys(), ...(this.#live?.names() ?? [])])];
   }
+
+  attach(live: LiveSecrets): void {
+    this.#live = live;
+  }
+
+  release(names: string[]): void {
+    for (const name of names) this.#values.delete(name);
+  }
+
+  ready = async (): Promise<void> => this.#live?.ready();
+
+  used = (names: string[], by: string): void => this.#live?.used(names, by);
 
   mentionedIn(value: unknown): string[] {
     return [...new Set([...JSON.stringify(value ?? null).matchAll(PLACEHOLDER)].map((match) => match[1] ?? ''))];
   }
 
   inject<T>(value: T): T {
-    return mapStrings(value, (text) =>
+    return this.fill(value).input;
+  }
+
+  /** `clean` also takes out the values that are too short to look for everywhere, such as a 2FA code. */
+  fill<T>(value: T): Filled<T> {
+    const filled = new Map<string, LiveSecret>();
+    const input = mapStrings(value, (text) =>
       text.replace(PLACEHOLDER, (_, name: string) => {
-        const secret = this.#values.get(name);
-        if (secret === undefined) throw new Error(`unknown secret ${name}`);
-        return secret;
+        const saved = this.#values.get(name);
+        const secret = filled.get(name) ?? this.#live?.read(name) ?? (saved === undefined ? null : { value: saved, isSecret: true });
+        if (secret === null) throw new Error(`unknown secret ${name}`);
+        filled.set(name, secret);
+        return secret.value;
       }),
     );
+    const short = [...filled].filter(([, { value: text, isSecret }]) => isSecret && text.length >= SHORTEST_CLEANED).sort(([, a], [, b]) => b.value.length - a.value.length);
+    const clean = (output: string) => short.reduce((text, [name, secret]) => text.replaceAll(secret.value, `[redacted:${name}]`), output);
+    return { input, names: [...filled.keys()], clean };
   }
 
   redact = (text: string): string => replaceSpans(text, this.#spansIn(text));
@@ -179,7 +237,11 @@ export class Secrets {
     return { clean: replaceSpans(text.slice(0, cut), spans.filter(({ end }) => end <= cut)), unfinished: text.slice(cut) };
   }
 
+  /** Most text holds no secret. This finds that out in one pass, however many secrets there are. */
+  #canHoldSecret = (text: string): boolean => hasClue(text, this.#clues) || hasClue(text.replace(BREAKS, ''), this.#clues);
+
   #spansIn(text: string): Span[] {
+    if (!this.#canHoldSecret(text)) return [];
     const found = this.#groups.flatMap(({ forms, heads }) => {
       const first = text.search(heads);
       return first === -1 ? [] : forms.flatMap((form) => scan(text, first, form).whole);
