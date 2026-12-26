@@ -13,3 +13,4 @@ appId: dev.l0cky12.orbit
 - extendedWaitUntil: { visible: 'ok', timeout: 30000 }
 - assertVisible: 'Postgres'
 - takeScreenshot: 32-question-answered-${APPEARANCE}
+- tapOn: 'Back'
