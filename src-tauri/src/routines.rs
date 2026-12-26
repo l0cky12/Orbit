@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -87,25 +87,55 @@ pub struct Listing {
     pub runs: Vec<Run>,
 }
 
+// Bound synchronous work in agentd and keep at most 16 histories in a response.
+const BATCH: usize = 16;
+
+fn histories_path(routines: &[Routine]) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    for routine in routines.iter().take(BATCH) {
+        query.append_pair("routine", &routine.id);
+    }
+    format!("/v1/routine-runs?{}", query.finish())
+}
+
 impl Client {
     async fn list<T: DeserializeOwned>(&self, path: &str, field: &str) -> Result<Vec<T>, ApiError> {
         understood(self.call(Method::GET, path, None).await?[field].take())
     }
 
-    async fn owned_routines(&self) -> Result<Vec<Routine>, ApiError> {
+    async fn owned_routines(&self) -> Result<(Vec<Routine>, bool), ApiError> {
         let _not_while_one_is_made = self.opening.lock().await;
-        let mut routines: Vec<Routine> = self.list("/v1/routines", "routines").await?;
+        let mut answer = self.call(Method::GET, "/v1/routines?capabilities=1", None).await?;
+        let mut routines: Vec<Routine> = understood(answer["routines"].take())?;
         let forgotten = self.sessions.forgotten_routines();
         routines.retain(|routine| !forgotten.contains(&routine.id));
         for routine in &mut routines {
             routine.bot_id = self.sessions.bot_of(&routine.id);
         }
-        Ok(routines)
+        Ok((routines, answer["batchHistories"] == true))
     }
 
     pub async fn routines(&self) -> Result<Listing, ApiError> {
         let mut listing = Listing { routines: Vec::new(), runs: Vec::new() };
-        for routine in self.owned_routines().await? {
+        let (routines, batch) = self.owned_routines().await?;
+        let mut remaining = routines.into_iter();
+        while batch && remaining.len() > 1 {
+            let path = histories_path(remaining.as_slice());
+            let mut histories: HashMap<String, Vec<Run>> = match self.call(Method::GET, &path, None).await {
+                Ok(mut answer) => understood(answer["histories"].take())?,
+                // The daemon may have restarted on an older version since the list request.
+                Err(ApiError::Missing(_)) => break,
+                Err(error) => return Err(error),
+            };
+            for routine in remaining.by_ref().take(BATCH) {
+                // A deletion between requests omits the key. An empty history still has one.
+                if let Some(runs) = histories.remove(&routine.id) {
+                    listing.runs.extend(runs);
+                    listing.routines.push(routine);
+                }
+            }
+        }
+        for routine in remaining {
             match self.list(&path_of(&["routines", &routine.id, "runs"]), "runs").await {
                 Ok(runs) => {
                     listing.runs.extend(runs);

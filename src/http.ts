@@ -2,6 +2,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setImmediate } from 'node:timers/promises';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { Readable } from 'node:stream';
@@ -33,7 +34,7 @@ import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { findCliTool, type Providers } from './providers.js';
-import type { Routines } from './routines/routines.js';
+import type { RoutineRun, Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
 import type { Secrets } from './secrets.js';
 import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
@@ -78,6 +79,7 @@ const CreateRoutine = z.strictObject({
     z.strictObject({ kind: z.literal('interval'), everySeconds: z.number().int().min(60).max(31_536_000) }),
   ]),
 });
+const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
 const UpdateRoutine = CreateRoutine.partial().extend({ paused: z.boolean().optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
 const AddMemory = z.strictObject({ text: FactText, category: Category.optional(), subject: Subject.optional() });
@@ -477,7 +479,11 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
     ],
     ['DELETE', '/v1/cron/:id', (request) => removed(cron.remove(param(request, 'id')), 'cron job')],
     ['GET', '/v1/cron/:id/runs', (request) => ok({ runs: cron.runs(param(request, 'id')) })],
-    ['GET', '/v1/routines', () => ok({ routines: routines.list() })],
+    [
+      'GET',
+      '/v1/routines',
+      ({ url }) => ok({ routines: routines.list(), ...(url.searchParams.get('capabilities') === '1' && { batchHistories: true }) }),
+    ],
     ['POST', '/v1/routines', async (request) => ok(routines.create(await request.body(CreateRoutine)), 201)],
     ['GET', '/v1/routines/:id', (request) => ok(known(routines.get(param(request, 'id'))))],
     ['PATCH', '/v1/routines/:id', async (request) => ok(known(routines.update(param(request, 'id'), await request.body(UpdateRoutine))))],
@@ -489,6 +495,21 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
         const run = known(routines.runNow(param(request, 'id')));
         if (run === 'active') throw new HttpError(409, 'the last run of this routine is still active');
         return ok(run, 202);
+      },
+    ],
+    [
+      'GET',
+      '/v1/routine-runs',
+      async ({ url, signal }) => {
+        const ids = new Set(HistoryIds.parse(url.searchParams.getAll('routine')));
+        const histories = new Map<string, RoutineRun[]>();
+        for (const id of ids) {
+          // Give foreground requests a turn between potentially expensive histories.
+          if (histories.size) await setImmediate();
+          if (signal.aborted) break;
+          if (routines.get(id)) histories.set(id, routines.runs(id));
+        }
+        return ok({ histories: Object.fromEntries(histories) });
       },
     ],
     ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
