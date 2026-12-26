@@ -4,6 +4,7 @@ Find your problem in this list:
 
 - [Bots cannot run commands on Ubuntu](#bots-cannot-run-commands-on-ubuntu)
 - [A command cannot use the network](#a-command-cannot-use-the-network)
+- [Bots cannot open web pages](#bots-cannot-open-web-pages)
 - [Orbit does not connect to agentd](#orbit-does-not-connect-to-agentd)
 - [Restore the database from a backup](#restore-the-database-from-a-backup)
 - [Text looks soft on a scaled monitor](#text-looks-soft-on-a-scaled-monitor)
@@ -121,6 +122,22 @@ A conversation that is already open gets `run_command` only after its next summa
 A command that a Bot runs fails with a message such as `Could not resolve host`. `npm install`, `git fetch`, and `curl` are examples.
 
 This is intended. The sandbox has no network, so a command cannot reach the internet, your local network, or services on your own computer. No setting turns it on. Run the command yourself in the workspace folder, and let the Bot continue with the files.
+
+## Bots cannot open web pages
+
+If the Bot says that it has no browser, `agentd` found no Chromium when it started. Its log then has the line `the browser tools are off, because there is no Chromium`.
+
+1. Install Chromium or Google Chrome from the packages of your system. If it is not on `PATH`, set `browser.path` in `~/.agentd/config.json` to its absolute path.
+2. Restart `agentd`.
+3. Create a new Bot, or wait for the next summary of an open conversation.
+
+If the Bot has the tools but every page fails with a message from Chromium about its sandbox, the system does not let that Chromium create one. This happens on Ubuntu with a Chromium that did not come from a package. Use the packaged one. `agentd` does not start Chromium without its sandbox.
+
+If the **Browser** tab says that no page is open, the page was not used for ten minutes, or the Bot has not opened one. Type an address there to open one yourself.
+
+If the Vault cannot show or save a website login, the keyring of your desktop is locked or not running. Unlock it, then open the Vault again.
+
+If only addresses on your own computer or network fail, this is intended. Bots can open only sites on the public internet.
 
 ## Orbit does not connect to agentd
 

@@ -13,6 +13,7 @@ export const NO_RULES: ToolRules = { ruleFor: () => null };
 const ALWAYS_ASKS: Record<string, string> = {
   run_command_with_network:
     'Always asks. The program can reach the internet and services on this computer, so it could send your files or secrets anywhere.',
+  browser_sign_in: 'Always asks. The call uses a password that you saved.',
 };
 
 export const allowRefusal = (tool: string): string | null => ALWAYS_ASKS[tool] ?? null;

@@ -9,12 +9,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { afterAll } from 'vitest';
 import { ApiClient } from '../src/client.js';
-import { startDaemon } from '../src/daemon.js';
+import { startDaemon, type Override } from '../src/daemon.js';
 import type { Db } from '../src/db.js';
 import type { SessionView } from '../src/engine.js';
+import { openKeychain } from '../src/keychain.js';
 import type { AgentEvent } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
-import type { Preset } from '../src/mcp/presets.js';
 import type { Provider } from '../src/provider.js';
 
 export const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -181,8 +181,8 @@ export const mcpProcesses = (home: Home) => processesWhere((read) => read('envir
 let naps = 0;
 export const uniqueNap = () => `300.${process.pid}${String(naps++).padStart(4, '0')}`;
 
-export async function startInProcess(home: Home, provider: Provider = new FakeProvider(), presets?: Preset[], cliFolders?: string[]) {
-  const daemon = await startDaemon(home.path, { provider, ...(presets && { presets }), ...(cliFolders && { cliFolders }) });
+export async function startInProcess(home: Home, provider: Provider = new FakeProvider(), override: Override = {}) {
+  const daemon = await startDaemon(home.path, { provider, openVault: () => openKeychain({ home: home.path, backend: 'encrypted-file' }), ...override });
   onFileFinished(() => daemon.stop().catch(() => {}));
   return { daemon, api: new ApiClient(daemon.url, daemon.token) };
 }

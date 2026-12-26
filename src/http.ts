@@ -10,6 +10,9 @@ import { approvalHistory, everyEvent, toCsv } from './approvals-audit.js';
 import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
 import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
 import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
+import { profileOf, type Browser, type BrowserView } from './browser/browser.js';
+import { LoginSite, SaveLogin, type SiteLogins } from './browser/logins.js';
+import { PersonAction } from './browser/person.js';
 import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
@@ -91,6 +94,8 @@ export type ApiDeps = {
   skills: SkillStore;
   library: Library;
   attachments: Attachments;
+  browser: Browser | null;
+  siteLogins: Pick<SiteLogins, 'list' | 'save' | 'remove'>;
   connectors: Connectors;
   google: GoogleApps;
   tools: ToolRegistry;
@@ -108,6 +113,14 @@ export type Route = [method: string, path: string, handle: (request: Request) =>
 export const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const filePath = (request: Request) => FilePath.parse(Object.fromEntries(request.url.searchParams)).path;
 export const param = (request: Request, name: string) => request.params[name] ?? '';
+
+const BrowserAction = z.strictObject({ page: z.string().max(200).nullable(), action: PersonAction });
+
+/** The user can do something about these failures, such as unlock the keyring, so they get the message. */
+const orRefuse = <Result>(work: Promise<Result>): Promise<Result> =>
+  work.catch((error: unknown) => {
+    throw new HttpError(409, errorMessage(error));
+  });
 
 async function readBody(incoming: IncomingMessage, maxBytes: number): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -151,7 +164,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, browser, siteLogins, connectors, google, tools, policy, linkPreviews, speech, byoBoxes }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -344,6 +357,27 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
         return ok(install);
       },
     ],
+    [
+      'POST',
+      '/v1/browser/bots/:bot/actions',
+      async (request) => {
+        const { page, action } = await request.body(BrowserAction);
+        if (!browser) throw new HttpError(409, 'there is no Chromium on this computer');
+        await orRefuse(browser.perform(profileOf(param(request, 'bot')), page, action, request.signal));
+        return ok({ done: true });
+      },
+    ],
+    ['GET', '/v1/browser/logins', async () => ok(await orRefuse(siteLogins.list()))],
+    [
+      'PUT',
+      '/v1/browser/logins/:site',
+      async (request) => {
+        const site = LoginSite.parse(param(request, 'site'));
+        await orRefuse(siteLogins.save(site, await request.body(SaveLogin)));
+        return ok({ site });
+      },
+    ],
+    ['DELETE', '/v1/browser/logins/:site', async (request) => removed(await orRefuse(siteLogins.remove(LoginSite.parse(param(request, 'site')))), 'login')],
     ['GET', '/v1/connectors', () => ok(connectors.overview())],
     ['GET', '/v1/connectors/cli/:program', async (request) => ok({ login: await connectors.inspectCli(connectorProgram(request)) })],
     ['POST', '/v1/connectors', async (request) => ok({ connector: connectors.add(await request.body(AddConnector)) }, 201)],
@@ -498,37 +532,68 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
   ];
 }
 
-async function streamEvents(log: EventLog, sessionId: string | null, after: number, response: ServerResponse): Promise<void> {
+async function sendStream(response: ServerResponse, follow: (closed: AbortSignal) => AsyncIterable<string>): Promise<void> {
   response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
   response.flushHeaders();
   const heartbeat = setInterval(() => response.write(': ping\n\n'), HEARTBEAT_MS);
-  let wake = () => {};
   const closed = new AbortController();
-  response.on('close', () => {
-    closed.abort();
-    wake();
-  });
+  response.on('close', () => closed.abort());
+  try {
+    for await (const text of follow(closed.signal)) {
+      if (!response.write(text)) await once(response, 'drain', { signal: closed.signal });
+    }
+  } catch (error) {
+    if (!closed.signal.aborted) throw error;
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+
+async function* newEvents(log: EventLog, sessionId: string | null, after: number, closed: AbortSignal): AsyncGenerator<string> {
+  let wake = () => {};
+  closed.addEventListener('abort', () => wake());
   const unsubscribe = log.subscribe((changed) => {
     if (sessionId === null || changed === sessionId) wake();
   });
   let cursor = after;
   try {
-    while (!closed.signal.aborted) {
+    while (!closed.aborted) {
       const changed = new Promise<void>((resolve) => {
         wake = resolve;
       });
       const page = sessionId === null ? log.readAll(cursor, EVENT_PAGE) : log.read(sessionId, cursor, EVENT_PAGE);
       for (const event of page) {
         cursor = event.seq;
-        if (!response.write(formatEvent(event))) await once(response, 'drain', { signal: closed.signal });
+        yield formatEvent(event);
       }
       if (page.length < EVENT_PAGE) await changed;
     }
-  } catch (error) {
-    if (!closed.signal.aborted) throw error;
   } finally {
-    clearInterval(heartbeat);
     unsubscribe();
+  }
+}
+
+/** A reader that is slow misses views in between, never the newest one. */
+async function* newViews(browser: Browser | null, profile: string, closed: AbortSignal): AsyncGenerator<string> {
+  let wake = () => {};
+  let newest: BrowserView | null = browser ? null : { kind: 'missing' };
+  closed.addEventListener('abort', () => wake());
+  const stop = browser?.watch(profile, (view) => {
+    newest = view;
+    wake();
+  });
+  try {
+    while (!closed.aborted) {
+      const view = newest;
+      newest = null;
+      if (view) yield `event: view\ndata: ${JSON.stringify(view)}\n\n`;
+      else
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+    }
+  } finally {
+    stop?.();
   }
 }
 
@@ -618,8 +683,10 @@ export function createApi(deps: ApiDeps): Server {
       const sessionId = streamed.id ?? null;
       if (sessionId !== null && !deps.engine.view(sessionId)) throw new HttpError(404, 'there is no such session');
       const after = Cursor.parse(incoming.headers['last-event-id'] ?? url.searchParams.get('after') ?? undefined);
-      return streamEvents(deps.log, sessionId, after, response);
+      return sendStream(response, (closed) => newEvents(deps.log, sessionId, after, closed));
     }
+    const watched = incoming.method === 'GET' ? matchPath('/v1/browser/bots/:bot/stream', url.pathname) : null;
+    if (watched) return sendStream(response, (closed) => newViews(deps.browser, profileOf(watched.bot ?? ''), closed));
     for (const [method, path, run] of table) {
       const params = method === incoming.method ? matchPath(path, url.pathname) : null;
       if (!params) continue;

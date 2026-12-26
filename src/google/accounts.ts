@@ -36,7 +36,6 @@ export class GoogleAccounts {
   readonly #held = new Map<string, Held>();
   readonly #queues = new Map<string, Promise<unknown>>();
   #accounts: ReadonlyMap<string, GoogleAccount>;
-  #vault: Promise<Keychain> | null = null;
 
   constructor(deps: { home: string; oauth: GoogleOAuth; openVault: () => Promise<Keychain>; secrets: Secrets; log: Logger }) {
     this.#path = join(deps.home, 'google-accounts.json');
@@ -73,7 +72,7 @@ export class GoogleAccounts {
       if ([...this.#accounts.values()].some((other) => other.id !== id && other.email === email)) {
         throw new Error(`${email} now belongs to another Google account. Remove the old one from its Google services in Orbit, then sign in again.`);
       }
-      const vault = await this.#keychain();
+      const vault = await this.#openVault();
       const refreshToken = signIn.refreshToken ?? (await vault.get(vaultName(id)));
       if (refreshToken === null) return { scopes, consent: true };
       const tokens = signIn.refreshToken === undefined ? await this.#refreshOrNull(refreshToken) : signIn;
@@ -98,7 +97,7 @@ export class GoogleAccounts {
         this.#put({ ...account, services });
         return true;
       }
-      const vault = await this.#keychain();
+      const vault = await this.#openVault();
       const refreshToken = await vault.get(vaultName(id));
       await vault.delete(vaultName(id));
       this.#held.delete(id);
@@ -138,7 +137,7 @@ export class GoogleAccounts {
     const account = this.get(id);
     if (!account) throw new Error('this Google account is no longer connected');
     if (account.ended !== null && account.ended !== 'missing') throw new GrantEnded(account.ended);
-    const vault = await this.#keychain();
+    const vault = await this.#openVault();
     const saved = await vault.get(vaultName(id));
     try {
       if (saved === null) throw new GrantEnded('missing');
@@ -172,16 +171,6 @@ export class GoogleAccounts {
   #hold(id: string, { accessToken, expiresAt }: Tokens, refreshToken: string): void {
     this.#secrets.hideRotating(`google ${id}`, [accessToken, refreshToken]);
     this.#held.set(id, { token: accessToken, expiresAt });
-  }
-
-  async #keychain(): Promise<Keychain> {
-    this.#vault ??= this.#openVault();
-    try {
-      return await this.#vault;
-    } catch (error) {
-      this.#vault = null;
-      throw error;
-    }
   }
 
   #alone<T>(id: string, work: () => Promise<T>): Promise<T> {

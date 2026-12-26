@@ -9,7 +9,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `config.json` | Your configuration. Optional. |
 | `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
-| `keychain/` | The refresh tokens of Google accounts in an encrypted file, if the system has no Secret Service. |
+| `keychain/` | The [logins for websites](#logins-for-websites) and the refresh tokens of Google accounts, encrypted, and the key that opens them. When the keyring of the desktop holds them, the folder has only a marker file. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, cron jobs, routines, and the runs of both. |
@@ -36,6 +36,8 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
 | `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
+| `browser.path` | The first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. |
+| `browser.idleMs` | `600000` | A page that is not used for this long closes. Chromium stops with the last page. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 
 The `kind` of the provider decides which other keys it takes:
@@ -85,6 +87,12 @@ Put secrets in `secrets.json`. A name has only letters, digits, and underscores.
 The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
 A call that uses a secret always needs approval.
 If a value comes back in tool output, the daemon replaces it with `[redacted:NAME]`.
+
+### Logins for websites
+
+A login has a site, a user name, and a password with at least 8 characters. The site is one exact `https` host, so `example.com` and `www.example.com` need two logins.
+The daemon keeps logins in the keyring of the desktop, which it reaches with `secret-tool`. Without a keyring it encrypts them with AES-256-GCM in `keychain/secrets.enc`. The key is next to that file, so the encryption protects a copy of the file, and not the whole folder.
+No reply of the API contains a password as text. A site can still draw one in the [live view](#live-view), which only you see.
 
 ## Connectors
 
@@ -144,6 +152,12 @@ It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a ke
 | `list_files` | safe | `path` |
 | `write_file` | needs approval | `path`, `content` |
 | `run_command` | needs approval | `program`, `args`, `cwd`, `env`, `timeoutMs` |
+| `browser_open` | needs approval | `url`, which starts with `http://` or `https://` |
+| `browser_read` | safe | `from`, the line to start at, optional |
+| `browser_click` | needs approval | `site`, `element`, `label` |
+| `browser_type` | needs approval | `site`, `element`, `label`, `text`, and `submit` to press Enter afterwards |
+| `browser_sign_in` | always asks | `site`, and `username`, `password`, or both. Each is a field, as `element` and `label`. |
+| `browser_screenshot` | safe | |
 | `memory_write` | needs approval | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
 | `memory_forget` | needs approval | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
@@ -161,6 +175,13 @@ The program sees only the workspace, the system programs in `/usr`, some read-on
 A program that is installed somewhere else, such as in your home, `/opt`, or `/snap`, is missing there.
 If a signal ends the program, the exit code is 128 plus the signal number.
 The daemon does not offer `run_command` when bubblewrap cannot start.
+
+The browser tools open pages in a Chromium without a window. The daemon offers them only when it finds a Chromium at start. It looks on `PATH` for `chrome-headless-shell`, `chromium`, `chromium-browser`, `google-chrome-stable`, and `google-chrome`, in that order.
+Each chat has one page, and up to three more that the page itself opens. The tools use the newest one, and one more page closes the oldest. `browser_open` closes all but the newest and loads the address there. A page comes back as text, with each control written as `[button 12 "Pay now"]`. `browser_click` and `browser_type` take the number and the label from there.
+At most six chats have a page open at once. A seventh closes the page that was used longest ago, or is refused while all six are in use.
+`browser_sign_in` fills in the login that you saved for the site, and presses Enter in the last field. The password goes only into a password field. The Bot does not see what was filled in, but a site can show the user name elsewhere after the sign-in.
+`browser_screenshot` saves a JPEG picture in the workspace, and the model sees it. It is refused while the text of the page shows a secret, or a field has the saved user name. The daemon cannot see a secret in a frame or inside an image.
+The browser does not read the text of frames, or transfer files. [Design](design.md#one-browser-for-every-bot) explains how it works.
 
 ## Skills
 
@@ -302,6 +323,11 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/google/login` | `{service, account?}`. `account` is the ID of an account to reconnect. | 202 and the overview. Open `login.url` in a browser. |
 | `POST /v1/google/login/cancel` | | The overview |
 | `DELETE /v1/google/:service/accounts/:account` | | `{removed}`. Revokes the sign-in if this was the last service of the account. |
+| `GET /v1/browser/bots/:bot/stream` | | What the browser of a Bot shows, as SSE. See [Live view](#live-view). |
+| `POST /v1/browser/bots/:bot/actions` | `{page, action}` | `{done}`. `page` is the one from the live view, or `null` when no page is open. The daemon refuses the action when the browser shows another page by then. It refuses a click, scrolling, text, or a key also when the page has another document. |
+| `GET /v1/browser/logins` | | `{store, logins}`. `store` is `secret-service` or `encrypted-file`. Each login has a `site` and a `username`. |
+| `PUT /v1/browser/logins/:site` | `{username, password}` | `{site}` |
+| `DELETE /v1/browser/logins/:site` | | `{removed}` |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
 | `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh`, `vercel`, or `tailscale` on this computer |
@@ -320,6 +346,29 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/byo-boxes/:cloud/boxes/:box/connect` | | `{connection}`, with a `desktopUrl` that works for 10 minutes, and the `address` and `token` for the iPhone app in `phone` |
 | `DELETE /v1/byo-boxes/:cloud/boxes/:box` | | `{removed}`. Deletes the files in the box too. |
 | `GET /oauth/callback` | | A page that says whether the sign-in worked |
+
+### Live view
+
+`GET /v1/browser/bots/:bot/stream` sends an event `view` when something changes. A slow reader misses pictures, but always gets the newest one.
+
+| `kind` | Meaning |
+|---|---|
+| `missing` | The daemon found no Chromium |
+| `closed` | The Bot has no page open |
+| `page` | `page`, `url`, `title`, `canGoBack`, `canGoForward`, and `image`, a JPEG picture as Base64. `width` and `height` are the size of the page in its own pixels. |
+
+An `action` has one of these forms. A place is in the pixels of the page.
+
+- `{kind: "open", url}`
+- `{kind: "back"}`, `{kind: "forward"}`, or `{kind: "reload"}`
+- `{kind: "click", x, y, count}`, with a `count` from 1 to 3
+- `{kind: "scroll", x, y, deltaX, deltaY}`
+- `{kind: "text", text}`, which goes into the field that has the focus
+- `{kind: "key", key}`, such as `Enter`, `Tab`, `Backspace`, or `ArrowDown`
+
+The daemon answers 409 if the action does not work, for example because another page is open now.
+
+### Installations and sessions
 
 An installation has a `state` of `pending`, `completed`, `failed`, `cancelled`, or `timed_out`, an `error`, and the last 8 KB of `output`. `POST /v1/providers/:provider/install` runs the command that `GET /v1/providers` shows in `install.command`. That command is `npm install --global --prefix ~/.local` with one package, and it never uses `sudo`.
 

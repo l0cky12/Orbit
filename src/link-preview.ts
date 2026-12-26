@@ -70,10 +70,10 @@ class Refused extends Error {
   }
 }
 
-const systemResolve: Resolve = (hostname) => dns.lookup(hostname, { all: true, verbatim: true });
+export const systemResolve: Resolve = (hostname) => dns.lookup(hostname, { all: true, verbatim: true });
 
 /* Node connects to the address this returns, so a name cannot pass the check and then resolve to another address. */
-function guardedLookup(resolve: Resolve, isAllowed: (address: string) => boolean): LookupFunction {
+export function guardedLookup(resolve: Resolve, isAllowed: (address: string) => boolean): LookupFunction {
   return (hostname, options, callback) => {
     resolve(hostname).then(
       (addresses) => {

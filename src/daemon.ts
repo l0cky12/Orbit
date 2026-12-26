@@ -1,9 +1,15 @@
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { ApiKeys, savedKeyName } from './api-keys.js';
 import { Attachments } from './attachments.js';
 import { ByoBoxes } from './boxes/byo-boxes.js';
+import { Browser } from './browser/browser.js';
+import { findChromium } from './browser/chromium.js';
+import { SiteLogins } from './browser/logins.js';
+import { isBrowsable } from './browser/proxy.js';
+import { browserTools } from './browser/tools.js';
 import { CliRunner } from './cli-runner.js';
-import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
+import { chromiumProfile, loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
 import { Engine } from './engine.js';
@@ -41,7 +47,15 @@ const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
 
-type Override = { provider?: Provider; presets?: Preset[]; cliFolders?: string[]; speechFetch?: typeof fetch; google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> } };
+export type Override = {
+  provider?: Provider;
+  presets?: Preset[];
+  cliFolders?: string[];
+  speechFetch?: typeof fetch;
+  google?: { urls: GoogleUrls };
+  isBrowsable?: (address: string) => boolean;
+  openVault?: () => Promise<Keychain>;
+};
 
 export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
   const config = loadConfig(home);
@@ -97,7 +111,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     cliAccounts: new CliAccounts(cliRunner),
     hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
   });
-  const openVault = sharedKeychain({ home: config.home });
+  const openVault = override.openVault ?? sharedKeychain({ home: config.home });
   const google = new GoogleApps({
     config,
     mcp,
@@ -113,9 +127,15 @@ async function start(config: Config, override: Override, releases: (() => void)[
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
-  const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), mcp, policy);
-  const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
+  rmSync(chromiumProfile(config.home), { recursive: true, force: true });
+  const program = findChromium(config.browser.path);
+  if (program === null) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
+  const browser = program === null ? null : new Browser({ program, home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
   const attachments = new Attachments(workspace);
+  const siteLogins = new SiteLogins(openVault, secrets);
+  const builtIn = [...builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), ...(browser ? browserTools({ browser, logins: siteLogins, attachments, config, secrets }) : [])];
+  const tools = new ToolRegistry(builtIn, mcp, policy);
+  const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const engine = new Engine({ log, tools, memory, skills, secrets, providers, attachments, limits: config, logger });
   const cron = new CronScheduler({
     db,
@@ -130,7 +150,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const routines = new Routines({ db, engine, secrets, logger });
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
-  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
@@ -161,7 +181,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       clearInterval(timer);
       server.close();
       server.closeAllConnections();
-      await Promise.all([engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
+      await Promise.all([engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close()]);
       await Promise.all([connectors.close(), google.close()]);
       killOwned(config.home);
       release(releases);

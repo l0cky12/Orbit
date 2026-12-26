@@ -20,7 +20,7 @@ const DAY = 24 * 60 * MINUTE;
 const CREDENTIALS = { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret };
 
 async function boot(home: Home, google: MockGoogle, vault: Keychain = new EncryptedFileKeychain(home.path)) {
-  const daemon = await startDaemon(home.path, { provider: new FakeProvider(), google: { urls: google.urls, openVault: async () => vault } });
+  const daemon = await startDaemon(home.path, { provider: new FakeProvider(), google: { urls: google.urls }, openVault: async () => vault });
   onFileFinished(() => daemon.stop().catch(() => {}));
   return { daemon, api: new ApiClient(daemon.url, daemon.token) };
 }

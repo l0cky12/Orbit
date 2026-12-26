@@ -1317,7 +1317,7 @@ describe.concurrent('presets', () => {
         return { name, server: server.type === 'http' ? { ...server, url: mock.url } : server };
       },
     }));
-    const { api } = await startInProcess(makeHome(), undefined, pointedAtMock);
+    const { api } = await startInProcess(makeHome(), undefined, { presets: pointedAtMock });
     expect(await add(api, { preset: 'github', values: { token: TOKEN } })).toMatchObject({ name: 'github', preset: 'github', status: 'connected', toolCount: 3 });
     await expect(add(api, { preset: 'github', values: {} })).rejects.toThrow('400');
     await expect(add(api, { preset: 'google-workspace', values: { service: 'maps', clientId: 'mine', clientSecret: TOKEN } })).rejects.toThrow('400');
@@ -1327,7 +1327,7 @@ describe.concurrent('presets', () => {
   it('can go away without breaking a connector that was saved from one', async ({ expect }) => {
     const home = makeHome();
     const retired: Preset = { id: 'retired', label: 'Retired', description: '', setup: '', setupUrl: '', fields: [], build: () => ({ name: 'notes', server: { ...stdio(), type: 'stdio' } }) };
-    const first = await startInProcess(home, undefined, [retired]);
+    const first = await startInProcess(home, undefined, { presets: [retired] });
     await add(first.api, { preset: 'retired', values: {} });
     await first.daemon.stop();
     const { api } = await startInProcess(home);
