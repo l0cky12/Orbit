@@ -89,6 +89,7 @@ export type Override = {
   vaultFetch?: typeof fetch;
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls };
+  browserArgs?: string[];
   isBrowsable?: (address: string) => boolean;
   githubUrl?: string;
   openVault?: () => Promise<Keychain>;
@@ -188,7 +189,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   rmSync(chromiumProfile(config.home), { recursive: true, force: true });
   const program = findChromium(config.browser.path);
   if (program === null) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
-  const browser = program === null ? null : new Browser({ program, home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
+  const browser = program === null ? null : new Browser({ program, args: override.browserArgs ?? [], home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
   const attachments = new Attachments(workspace);
   const siteLogins = new SiteLogins(openVault, secrets);
   if (browser) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
