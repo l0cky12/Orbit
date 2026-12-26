@@ -11,6 +11,7 @@ const Result = z.object({
   result: z.string().optional(),
   structured_output: z.unknown().optional(),
   stop_reason: z.string().nullish(),
+  api_error_type: z.string().nullish(),
   usage: z.object({ output_tokens: z.number() }),
   modelUsage: z.record(z.string(), z.unknown()).default({}),
 });
@@ -22,6 +23,9 @@ const FAMILIES = ['Fable', 'Opus', 'Sonnet', 'Haiku'].map((name): ListedModel =>
 const STREAMED = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
 const ISOLATED = ['--tools', '', '--safe-mode', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence'];
 const INITIALIZE = `${JSON.stringify({ type: 'control_request', request_id: 'models', request: { subtype: 'initialize' } })}\n`;
+const REJECTED_MODEL = /^There's an issue with the selected model \((.+?)\)\./;
+
+const isAlias = (saved: string, id: string) => id.includes(`claude-${saved}-`);
 
 function versionedName(id: string): string | undefined {
   const [, family, major, minor] = /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(id) ?? [];
@@ -29,9 +33,13 @@ function versionedName(id: string): string | undefined {
 }
 
 /** Claude Code answers this request before any turn, so it uses no part of the subscription. */
-async function listModels(query: Query): Promise<ListedModel[]> {
+async function listedByClaude(query: Query): Promise<z.infer<typeof ListedByClaude>[]> {
   const { stdout } = await query([...STREAMED, ...ISOLATED], INITIALIZE);
-  const listed = stdout.bytes.toString().split('\n').flatMap((line) => Initialized.safeParse(parseJson(line)).data?.response.response.models ?? []);
+  return stdout.bytes.toString().split('\n').flatMap((line) => Initialized.safeParse(parseJson(line)).data?.response.response.models ?? []);
+}
+
+async function listModels(query: Query): Promise<ListedModel[]> {
+  const listed = await listedByClaude(query);
   const defaultLast = [...listed.filter(({ value }) => value !== 'default'), ...listed.filter(({ value }) => value === 'default')];
   const models = new Map<string, ListedModel>();
   for (const { value, resolvedModel: id = value, displayName, supportedEffortLevels } of defaultLast) {
@@ -53,7 +61,11 @@ export const claudeCli: CliTool = {
     const models = await listModels(query).catch(() => []);
     return models.length > 0 ? models : FAMILIES;
   },
-  isAlias: (saved, id) => id.includes(`claude-${saved}-`),
+  isAlias,
+  async aliasOf(id, query) {
+    const listed = await listedByClaude(query);
+    return listed.find(({ value, resolvedModel }) => value !== 'default' && resolvedModel === id && isAlias(value, id))?.value;
+  },
   turnArgs: ({ instructionsFile, image, schema, model, effort }) => [
     ...(image ? STREAMED : ['-p', '--output-format', 'json']),
     ...['--json-schema', schema, '--system-prompt-file', instructionsFile],
@@ -70,6 +82,7 @@ export const claudeCli: CliTool = {
       answer: data.structured_output,
       failure: data.is_error ? (data.result ?? 'no reason given') : undefined,
       refused: data.stop_reason === 'refusal',
+      rejectedModel: data.is_error && data.api_error_type === 'not_found_error' ? REJECTED_MODEL.exec(data.result ?? '')?.[1] : undefined,
       outputTokens: data.usage.output_tokens,
       model: Object.keys(data.modelUsage)[0],
     };

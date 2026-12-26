@@ -2,7 +2,7 @@ import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } fro
 import { join } from 'node:path';
 
 const [directory, program, ...args] = process.argv.slice(2);
-const { signedIn = true, catalogue = true, version, replies = [], login = '', install = {} } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
+const { signedIn = true, catalogue = true, version, replies = [], rejects = [], login = '', install = {} } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
 const print = (value) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value)}\n`);
 const flag = (name) => args[args.indexOf(name) + 1];
 const record = (call) => appendFileSync(join(directory, `${program}.jsonl`), `${JSON.stringify({ args, env: process.env, ...call })}\n`);
@@ -14,11 +14,16 @@ function finishTurn(reply, prompt, instructionsFile) {
   const picture = args.includes('--file') ? flag('--file') : args.find((arg) => arg.startsWith('--image='))?.slice('--image='.length);
   const image = picture && readFileSync(picture, 'base64');
   record({ prompt, image, instructions: readFileSync(instructionsFile, 'utf8') });
+  if (program === 'claude' && rejects.includes(flag('--model'))) {
+    const result = `There's an issue with the selected model (${flag('--model')}). It may not exist or you may not have access to it.`;
+    print({ type: 'result', is_error: true, api_error_status: 404, api_error_type: 'not_found_error', result, usage: { output_tokens: 0 }, modelUsage: {} });
+    return void (process.exitCode = 1);
+  }
   const next = reply[Math.min(earlier, reply.length - 1)];
   if (next.hang) return stay();
   if (next.crash) return process.kill(process.pid, 'SIGSEGV');
   if (next.stderr) process.stderr.write(next.stderr);
-  if (program === 'claude') print({ type: 'result', is_error: Boolean(next.error), result: next.error ?? '', structured_output: next.answer, stop_reason: next.refused ? 'refusal' : 'end_turn', usage: { output_tokens: 7 }, modelUsage: { 'claude-stub-1': {} } });
+  if (program === 'claude') print({ type: 'result', is_error: Boolean(next.error), result: next.error ?? '', structured_output: next.answer, stop_reason: next.refused ? 'refusal' : 'end_turn', usage: { output_tokens: 7 }, modelUsage: { [flag('--model') === 'sonnet' ? 'claude-sonnet-5-5' : 'claude-stub-1']: {} } });
   else if (program === 'grok') {
     if (next.ownTool) process.stderr.write(`Warning: "${next.ownTool}" names no tool\n`);
     print(next.error ? { type: 'error', message: next.error } : { text: JSON.stringify(next.answer), structuredOutput: next.answer, stopReason: 'end_turn', usage: { output_tokens: 7 }, modelUsage: { 'grok-stub': {} } });
@@ -59,7 +64,7 @@ function listClaudeModels() {
     model('default', 'claude-opus-5-6', 'Default (recommended)', all),
     model('opus', 'claude-opus-5-6', 'Opus', all),
     model('claude-fable-5-1[1m]', 'claude-fable-5-1', 'Fable', all),
-    model('sonnet', 'claude-sonnet-5', 'Sonnet', ['low', 'high', 'later']),
+    model('sonnet', 'claude-sonnet-5-6', 'Sonnet', ['low', 'high', 'later']),
     model('haiku', 'claude-haiku-4-5-20251001', 'Haiku'),
     model('preview', 'internal-preview', 'Preview'),
   ];
