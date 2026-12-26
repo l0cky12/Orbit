@@ -27,6 +27,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Schedule builder in the routine dialog, which shows the next five runs before you save
 - Gmail, Google Calendar, Sheets, Docs, and Sites in **Connect apps**, with several accounts for each and one sign-in for each account
+- Slack in **Connect apps**, with several workspaces over Socket Mode or the Events API. A message, a mention, or a reaction can start a routine, and a routine can post its reply to a channel that you allow. Everything else that a Bot posts waits for your approval
 - Group rooms, where you and two or more Bots share one conversation. `@` a Bot to give it the message, and the first Bot answers when you name nobody
 - Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Search results that open the conversation at the message ([#22])
@@ -44,7 +45,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - Links in a reply show as pills with their domain. A reply gets up to three cards with the title and description of pages you sent or a tool returned. `agentd` reads the pages, never the window, and refuses private addresses
 - Pages: a Bot writes a report, plan or dashboard with tables, charts, KPI tiles and diagrams, and changes it in place. A card in the chat opens it beside the chat or in the whole window, with its earlier versions, copy and download as Markdown or HTML, and a read-only share link
-- Draft & Send cards: a Bot writes an email or a Slack message as a card in the chat, on the desktop and the iPhone. You edit it and select **Send** or **Discard**, and it is sent at most once for each click. Slack cards cannot be sent until Orbit has a Slack connector
+- Draft & Send cards: a Bot writes an email or a Slack message as a card in the chat, on the desktop and the iPhone. You edit it and select **Send** or **Discard**, and it is sent at most once for each click. Slack cards cannot be sent yet, also when Slack is connected
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
 - Tool rules on the **Permissions** page: set each tool to Allow, Ask, or Deny, and export the approval history as CSV or JSON
 - A **Computer** view with the real system, Orbit and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`

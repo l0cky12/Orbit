@@ -410,6 +410,8 @@ In a browser without the `agentd` option there are no rooms, because the simulat
 | `src/mcp.ts` | One client for each MCP server, from the configuration or a connector |
 | `src/mcp/connectors.ts` | Adding, changing, and signing in to connectors, and their status |
 | `src/google/` | The Google sign-in, one refresh token for each account, and the tools of the five services |
+| `src/connectors/slack/` | The Slack workspaces, Socket Mode, the signature of the Events API, the tools, and routine delivery |
+| `src/triggers/slack-source.ts`, `slack-triggers.ts` | Reading and filtering Slack events, and the queue that starts routines |
 | `src/mcp/store.ts` | The stored form of a connector, and its place in `secrets.json` |
 | `src/mcp/oauth.ts` | The sign-in and its renewal, with the OAuth functions of the MCP SDK |
 | `src/mcp/fetch.ts` | The size limit for an answer from a remote server |
@@ -426,6 +428,7 @@ The page in `app/src/components/connectors/` uses the `ConnectorsClient` interfa
 `sample.ts` simulates connectors in a browser. It connects to nothing and keeps no key.
 `agentd.ts` calls the HTTP API, and the page uses it when the address has the `agentd` option.
 It sends no token, so a server on the same address has to add the token and pass the request on. `servePage` in `scripts/verify/harness.mjs` does that.
+The Slack section in `components/connectors/slack/` has the same three clients, and its commands are in `src-tauri/src/slack.rs`.
 
 ## Boxes in your own cloud
 

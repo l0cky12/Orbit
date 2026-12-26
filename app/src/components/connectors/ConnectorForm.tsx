@@ -57,7 +57,7 @@ interface SelectProps {
   value?: string;
   onPick?: (value: string) => void;
 }
-const Select = ({ label, name, options, value, onPick }: SelectProps) => (
+export const Select = ({ label, name, options, value, onPick }: SelectProps) => (
   <label className="field">
     <span>{label}</span>
     <select name={name} value={value} onChange={onPick && ((event) => onPick(event.currentTarget.value))}>

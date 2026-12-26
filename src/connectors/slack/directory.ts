@@ -1,0 +1,86 @@
+import { z } from 'zod';
+import { SlackRefusal, type AskSlack } from './api.js';
+import { ChannelId, type Channel } from './workspaces.js';
+
+export type ChannelKind = 'channel' | 'dm';
+/** `kind` is null when Slack does not tell. */
+export type KnownChannel = { id: string; name: string | null; kind: ChannelKind | null };
+/** `isBot` is null when Slack does not tell. */
+export type KnownUser = { id: string; handle: string | null; isBot: boolean | null };
+
+const KEEP_MS = 10 * 60_000;
+const PAGE = 200;
+const MAX_PAGES = 25;
+
+const Conversation = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  is_im: z.boolean().default(false),
+  is_mpim: z.boolean().default(false),
+  is_member: z.boolean().default(false),
+  is_private: z.boolean().default(false),
+  topic: z.object({ value: z.string() }).optional(),
+});
+type Conversation = z.infer<typeof Conversation>;
+const Cursor = z.object({ next_cursor: z.string().optional() }).optional();
+
+export const plainName = (name: string) => name.trim().replace(/^[#@]/, '').toLowerCase();
+
+export async function everyChannel(ask: AskSlack): Promise<Conversation[]> {
+  const found: Conversation[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const answer = await ask('conversations.list', { types: 'public_channel,private_channel', exclude_archived: true, limit: PAGE, cursor }, z.object({ channels: z.array(Conversation), response_metadata: Cursor }));
+    found.push(...answer.channels);
+    cursor = answer.response_metadata?.next_cursor;
+    if (!cursor) return found;
+  }
+  return found;
+}
+
+export async function findChannel(ask: AskSlack, wanted: string): Promise<Channel> {
+  if (ChannelId.safeParse(wanted.trim()).success) {
+    const { channel } = await ask('conversations.info', { channel: wanted.trim() }, z.object({ channel: Conversation }));
+    return { id: channel.id, name: channel.name ?? channel.id };
+  }
+  const name = plainName(wanted);
+  const found = (await everyChannel(ask)).find((channel) => channel.name === name);
+  if (!found) throw new Error(`Slack shows no channel named #${name} to the app. Invite the app to it if it is private.`);
+  return { id: found.id, name };
+}
+
+function whenRefused<T>(unnamed: T): (error: unknown) => T {
+  return (error) => {
+    if (error instanceof SlackRefusal && !error.isForNow && !error.isFinal) return unnamed;
+    throw error;
+  };
+}
+
+/** Looks up the names that a filter compares. One that Slack does not know stays empty, so a filter on names does not match. A lookup that can work later, or once the user repairs the app, throws. */
+export class SlackDirectory {
+  readonly #kept = new Map<string, { value: Promise<unknown>; until: number }>();
+
+  channel(ask: AskSlack, team: string, id: string): Promise<KnownChannel> {
+    return this.#keep(`${team} ${id}`, async () => {
+      const { channel } = await ask('conversations.info', { channel: id }, z.object({ channel: Conversation }));
+      return { id, name: channel.name ?? null, kind: channel.is_im || channel.is_mpim ? ('dm' as const) : ('channel' as const) };
+    }).catch(whenRefused({ id, name: null, kind: id.startsWith('D') ? ('dm' as const) : null }));
+  }
+
+  user(ask: AskSlack, team: string, id: string): Promise<KnownUser> {
+    return this.#keep(`${team} ${id}`, async () => {
+      const { user } = await ask('users.info', { user: id }, z.object({ user: z.object({ name: z.string(), is_bot: z.boolean().nullable().default(null) }) }));
+      return { id, handle: user.name, isBot: user.is_bot };
+    }).catch(whenRefused({ id, handle: null, isBot: null }));
+  }
+
+  #keep<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const kept = this.#kept.get(key);
+    if (kept && kept.until > Date.now()) return kept.value as Promise<T>;
+    for (const [old, { until }] of this.#kept) if (until <= Date.now()) this.#kept.delete(old);
+    const value = load();
+    this.#kept.set(key, { value, until: Date.now() + KEEP_MS });
+    value.catch(() => this.#kept.delete(key));
+    return value;
+  }
+}

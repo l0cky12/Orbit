@@ -1,0 +1,17 @@
+.slack-logo svg { display: block; width: 20px; height: 20px; }
+.dialog.dialog-slack-page { width: 620px; }
+.slack-page .setting-row .pill, .slack-actions .pill { height: 30px; padding: 0 13px; font-size: var(--label-size); }
+.slack-page .setting-row > .connector-badge { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--text-soft); font-size: var(--label-size); white-space: nowrap; }
+.slack-page .setting-row > .connector-badge[data-health="error"] { color: var(--danger); }
+.slack-page .connector-note { padding: 0 15px; }
+.slack-workspace + .slack-workspace { margin-top: 10px; }
+.slack-problem { margin: 0; padding: 4px 14px 10px; }
+.slack-actions { padding: 10px 14px 12px; }
+.slack-add { padding: 12px 15px 0; color: var(--text-soft); font-size: var(--label-size); }
+.slack-add:hover { color: var(--text); }
+.dialog-slack form { max-height: calc(100vh - 100px); }
+.slack-events { margin: 12px 0; padding: 0; border: 0; }
+.slack-events legend { padding: 0 6px 4px; color: var(--text-soft); font-size: var(--label-size); }
+.slack-check { display: flex; align-items: center; gap: 8px; padding: 4px 6px; }
+.slack-check input { flex: none; appearance: auto; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.dialog-small .field + .slack-check { margin-top: 10px; }

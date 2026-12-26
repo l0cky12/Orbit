@@ -12,7 +12,7 @@ type RoutineChange = { [K in keyof RoutineDraft]?: RoutineDraft[K] | undefined }
 export type Routine = RoutineDraft & { id: string; paused: boolean; nextRunAt: string | null; createdAt: string; updatedAt: string };
 
 export type RunOutcome = 'running' | 'waiting_approval' | 'completed' | 'stopped' | 'failed';
-type RunStart = { id: string; routineId: string; trigger: 'schedule' | 'manual'; scheduledFor: string | null; startedAt: string; sessionId: string };
+type RunStart = { id: string; routineId: string; trigger: 'schedule' | 'manual' | 'event'; scheduledFor: string | null; startedAt: string; sessionId: string };
 /** `reply` is the first line of the run's last reply, or empty before it replies. */
 export type RoutineRun = RunStart & { outcome: RunOutcome; reason: string; reply: string };
 
@@ -110,11 +110,22 @@ export class Routines {
     return rows.map((row) => this.#toRun(row));
   }
 
-  runNow(id: string, now = new Date()): RoutineRun | 'active' | null {
+  run(id: string, runId: string): RoutineRun | null {
+    const row = this.#db.prepare<[string, string], RunRow>(`${RUN_ROWS_WITH_REPLY} AND run.id = ?`).get(id, runId);
+    return row ? this.#toRun(row) : null;
+  }
+
+  /** `event` is what started the run, when that was not the user. The model reads its text after the instructions of the routine. A second call with the same `runId` answers with the first run. */
+  runNow(id: string, now = new Date(), event?: { runId: string; text: string }): RoutineRun | 'active' | null {
     const routine = this.#stored(id);
     if (!routine) return null;
+    const known = event && this.run(id, event.runId);
+    if (known) return known;
     if (this.#isBusy(id)) return 'active';
-    const run = this.#db.transaction(() => this.#start(routine, { trigger: 'manual', scheduledFor: null }, now)).immediate();
+    const [asked, start] = event
+      ? [{ ...routine, prompt: `${routine.prompt}\n\n${event.text}` }, { id: event.runId, trigger: 'event' as const, scheduledFor: null }]
+      : [routine, { id: randomUUID(), trigger: 'manual' as const, scheduledFor: null }];
+    const run = this.#db.transaction(() => this.#start(asked, start, now)).immediate();
     return { ...run, outcome: 'running', reason: '', reply: '' };
   }
 
@@ -132,14 +143,14 @@ export class Routines {
   #fire(routine: Routine, nextRunAt: string, now: Date): void {
     const { due, next } = slotsAt(routine.schedule, nextRunAt, now);
     if (this.#isBusy(routine.id)) this.#logger.info('routine skipped a slot, because its last run is still active', { routineId: routine.id, scheduledFor: due });
-    else this.#start(routine, { trigger: 'schedule', scheduledFor: due }, now);
+    else this.#start(routine, { id: randomUUID(), trigger: 'schedule', scheduledFor: due }, now);
     this.#db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(next, routine.id);
   }
 
-  #start({ id: routineId, title, prompt }: Routine, start: Pick<RunStart, 'trigger' | 'scheduledFor'>, now: Date): RunStart {
+  #start({ id: routineId, title, prompt }: Routine, start: Pick<RunStart, 'id' | 'trigger' | 'scheduledFor'>, now: Date): RunStart {
     const startedAt = now.toISOString();
     const sessionId = this.#engine.createSession(`Routine: ${title}`, { kind: 'cron', jobId: routineId, scheduledFor: start.scheduledFor ?? startedAt });
-    const run: RunStart = { id: randomUUID(), routineId, ...start, startedAt, sessionId };
+    const run: RunStart = { routineId, ...start, startedAt, sessionId };
     this.#db
       .prepare('INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (@id, @routineId, @trigger, @scheduledFor, @startedAt, @sessionId)')
       .run(run);
