@@ -72,7 +72,7 @@ export function Permissions() {
       <section>
         <h3>Tool rules</h3>
         <p className="rules-intro">
-          Allow runs a tool without asking. Ask shows an approval card. Deny never runs it. A call that uses a secret always asks, unless its tool is denied.
+          Allow runs a tool without asking. Ask shows an approval card. Deny never runs it. What you save in the Vault never adds a question.
           {isSimulated && " Simulated here, so nothing is saved."}
         </p>
         {trouble && <p className="rules-trouble" role="alert">{trouble}</p>}

@@ -11,6 +11,7 @@ import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
+import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
 import type { Hardware } from "../core/voice/recommend";
@@ -336,6 +337,17 @@ export const shell = {
   startGoogleLogin: (service: GoogleServiceId, account?: string) => invoke<GoogleOverview>("start_google_login", { service, account }),
   cancelGoogleLogin: () => invoke<GoogleOverview>("cancel_google_login"),
   removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),
+
+  vaultOverview: () => invoke<VaultOverview>("vault_overview"),
+  addVaultEntry: (entry: VaultFields & { readonly category: VaultCategory }) => invoke<void>("add_vault_entry", { entry }),
+  updateVaultEntry: (id: string, change: VaultFields) => invoke<void>("update_vault_entry", { id, change }),
+  deleteVaultEntry: (id: string) => invoke<void>("delete_vault_entry", { id }),
+  testVaultKey: (id: string) => invoke<KeyTest>("test_vault_key", { id }),
+  vaultCode: (id: string) => invoke<LoginCode>("vault_code", { id }),
+  previewVaultImport: (text: string) => invoke<ImportPreview>("preview_vault_import", { text }),
+  importToVault: (text: string, rows: readonly number[]) => invoke<Saved>("import_to_vault", { text, rows }),
+  backUpVault: (passphrase: string) => invoke<string>("back_up_vault", { passphrase }),
+  restoreVault: (bundle: string, passphrase: string) => invoke<Saved>("restore_vault", { bundle, passphrase }),
 
   detectHardware: () => invoke<Hardware>("detect_hardware"),
   voiceStatus: (engine: SpeechEngine) => invoke<VoiceStatus>("voice_status", { engine }),

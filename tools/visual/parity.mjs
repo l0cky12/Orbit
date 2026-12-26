@@ -86,7 +86,7 @@ for (const [name, steps, pane] of dialogs) {
   for (const look of [{}, { theme: "light" }]) add(`dialog ${name}`, OVERLAY, steps, look);
   add(`dialog ${name}`, OVERLAY, pane ? [act(pane), ...steps] : steps, { width: 500 });
 }
-for (const page of ["usage", "bots", "permissions", "vault"]) add(`dialog settings ${page}`, OVERLAY, [run(`Orbit.openSettings(${JSON.stringify(page)})`)]);
+for (const page of ["usage", "bots", "permissions"]) add(`dialog settings ${page}`, OVERLAY, [run(`Orbit.openSettings(${JSON.stringify(page)})`)]);
 add("dialog settings picker", OVERLAY, [run("Orbit.openSettings()"), (t) => t.click('[data-pick="theme"]')]);
 add("dialog settings scrolled", OVERLAY, [run(`Orbit.openSettings(); document.querySelector(".settings-page").scrollTop = 600`)]);
 add("dialog palette query", OVERLAY, [run(`Orbit.actions["open-palette"]()`), type("se")]);

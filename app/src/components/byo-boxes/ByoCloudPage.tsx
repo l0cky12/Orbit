@@ -128,6 +128,10 @@ export function ByoCloudPage() {
 export function StoredCloudTokens() {
   const stored = useClouds()?.filter(hasToken) ?? [];
   useEffect(() => void refresh(), []);
-  if (stored.length === 0) return <Fact label="Nothing stored" value="" note="agentd reads provider keys itself. This window never holds them." />;
-  return stored.map(({ id, label }) => <Fact key={id} label={`${label} API token`} value="Stored" note="Remove it on the BYO Cloud page." />);
+  if (stored.length === 0) return null;
+  return (
+    <Section title="Used by Orbit itself">
+      {stored.map(({ id, label }) => <Fact key={id} label={`${label} API token`} value="Stored" note="Remove it on the BYO Cloud page." />)}
+    </Section>
+  );
 }

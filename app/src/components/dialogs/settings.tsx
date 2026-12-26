@@ -7,10 +7,11 @@ import { build } from "../../ui/build";
 import { useView, useWorld, view } from "../../ui/session";
 import { ACCENTS, LANGUAGES, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
-import { ByoCloudPage, StoredCloudTokens } from "../byo-boxes/ByoCloudPage";
+import { ByoCloudPage } from "../byo-boxes/ByoCloudPage";
 import { CloudPage } from "../cloud-subscription/CloudPage";
 import { ConnectorsPage } from "../connectors/ConnectorsPage";
 import { Icon } from "../Icon";
+import { VaultPage } from "../vault/VaultPage";
 import { openBackup } from "./backup";
 import { confirmReset } from "./bot-dialogs";
 import { Caps } from "./Caps";
@@ -170,12 +171,6 @@ function Roster() {
   );
 }
 
-const Vault = () => (
-  <Section title="Stored keys">
-    <StoredCloudTokens />
-  </Section>
-);
-
 interface Shown {
   readonly page: SettingsPage;
   readonly skillSlug?: string | undefined;
@@ -193,7 +188,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "connectors", label: "Connectors", icon: "globe", Content: ConnectorsPage },
   { id: "byo-cloud", label: "BYO Cloud", icon: "globe", Content: ByoCloudPage },
   { id: "permissions", label: "Permissions", icon: "shield", Content: Permissions },
-  { id: "vault", label: "Vault", icon: "vault", Content: Vault },
+  { id: "vault", label: "Vault", icon: "vault", Content: VaultPage },
 ];
 
 function Settings({ first }: { first: Shown }) {
