@@ -19,6 +19,7 @@ const REFUSALS: Record<string, string> = {
   channel_not_found: 'Slack finds no such channel, or the app is not a member of it.',
   not_in_channel: 'The Slack app is not a member of this channel. Invite it there first.',
   is_archived: 'This channel is archived.',
+  unknown_form: 'Slack answered in a form that Orbit does not know.',
 };
 const FINAL = new Set(['invalid_auth', 'not_authed', 'account_inactive', 'token_revoked', 'token_expired', 'not_allowed_token_type', 'missing_scope']);
 const FOR_NOW = new Set(['internal_error', 'fatal_error', 'service_unavailable', 'request_timeout', 'ratelimited']);
@@ -72,7 +73,7 @@ export class SlackApi {
       const answer = Answer.parse(await response.json());
       if (!answer.ok) throw new SlackRefusal(answer.error ?? 'unknown_error', answer.needed);
       const result = schema.safeParse(answer);
-      if (!result.success) throw new Error(`Slack answered ${method} in a form that Orbit does not know`);
+      if (!result.success) throw new SlackRefusal('unknown_form');
       return result.data;
     }
   }

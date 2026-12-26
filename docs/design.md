@@ -205,11 +205,13 @@ Each call names its account, so the approval shows whose data it reaches.
 
 `src/connectors/slack/` holds the workspaces, and `src/triggers/` turns their events into runs of routines. The tokens are in the same keychain as those of Google. No answer, file, or log line contains one.
 
-`POST /slack/events/:team` is the one address that may face the internet, so it needs no token and no local `Host`. The daemon checks the HMAC signature over the raw body, and its age, before it reads the JSON.
+`POST /slack/events` is the one address that may face the internet, so it needs no token and no local `Host`. The daemon checks the HMAC signature over the raw body, and its age, before it reads the JSON. The signing secret that fits also tells which app sent the request.
+Several Slack apps can be in one workspace. An event counts only if it comes from the app that the user connected there. The signing secret shows that for the Events API, and the app ID that Slack sends when a socket opens shows it for Socket Mode.
 
 Anybody in a channel can write an event, so an event never adds rights. It reaches the routine between two random markers, as data. The delivery line counts only in the saved instructions of a routine, never in an event.
-The reply to an event can go to a channel without a question. The daemon therefore holds it back if the run had memory in its context, or used a tool that did not ask the user.
-The daemon stores an event before it answers Slack, and looks up the names of its channel and sender afterwards. It repeats a lookup that fails for up to an hour. It marks an event as started before the run, so a crash can lose a run but cannot repeat one. The same holds for a delivery.
+The reply to an event can go to a channel without a question. The daemon therefore holds it back if the instructions of the run had memory, skills, or the names of secrets in them, or if it used a tool that did not ask the user. For the same reason, no rule can let `post_message` run without a question.
+The daemon stores an event before it answers Slack, and looks up the names of its channel and sender afterwards. It repeats a lookup that fails for up to an hour, and keeps the events of the workspace in order meanwhile. When 1,000 events of a workspace wait, it does not acknowledge more, so Slack sends them again.
+Each match gets the ID of its run before the run starts. After a crash, the daemon asks for the same run again, and `Routines.runNow` answers with the one that exists. Slack has no such key for a post, so the daemon records a delivery first and never repeats it. If it stopped during the post, the Slack page says that the reply may be missing.
 
 Triggers and matches are in `slack.sqlite`, not in the main database. `SlackTriggerEvent` has the fields that a general trigger engine needs (`source`, `type`, `dedupeKey`, `payload`, and `receivedAt`), so such an engine can take over the queue later.
 

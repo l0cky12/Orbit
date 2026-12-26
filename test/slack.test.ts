@@ -6,8 +6,8 @@ import { describe, it, vi } from 'vitest';
 import { signatureOf } from '../src/connectors/slack/signature.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import { call, Session, until } from './helpers.js';
-import { ACME, ACME_BOT, APP_TOKEN, BETA, BETA_BOT, SIGNING_SECRET } from './mock-slack.js';
-import { addRoutine, addTrigger, boot, connect, connected, finished, message, overview, SOCKET, start, withTrigger } from './slack-helpers.js';
+import { ACME, ACME_BOT, APP_TOKEN, BETA, BETA_BOT, OTHER_APP_TOKEN, SECOND_APP_TOKEN, SIGNING_SECRET } from './mock-slack.js';
+import { addRoutine, addTrigger, boot, connect, connected, finished, message, overview, runsOf, SOCKET, start, withTrigger } from './slack-helpers.js';
 
 const EVENTS = { mode: 'events', botToken: ACME_BOT, signingSecret: SIGNING_SECRET };
 
@@ -73,6 +73,25 @@ describe('connecting Slack', () => {
 });
 
 describe('Socket Mode', () => {
+  it('takes an event only from the app that the user connected to its workspace', async ({ expect }) => {
+    const { api, slack } = await start();
+    await connect(api);
+    await connected(api);
+    await connect(api, { ...SOCKET, botToken: BETA_BOT, appToken: OTHER_APP_TOKEN });
+    await connected(api, BETA.team_id);
+    const routine = await addRoutine(api, 'Sort this out');
+    await addTrigger(api, routine.id, {}, BETA.team_id);
+    await slack.emit(message('from the app of Acme'), BETA.team_id, slack.sockets[0]);
+    await slack.emit(message('from the app of Beta'), BETA.team_id, slack.sockets[1]);
+    await finished(api, routine.id, 1);
+    expect(await runsOf(api, routine.id)).toHaveLength(1);
+    expect((await overview(api)).triggers[0]?.recent).toHaveLength(1);
+    await connect(api, { ...SOCKET, botToken: BETA_BOT, appToken: SECOND_APP_TOKEN });
+    await connected(api, BETA.team_id);
+    await slack.emit(message('from the same app, over the other token'), BETA.team_id, slack.sockets[0]);
+    await finished(api, routine.id, 2);
+  });
+
   it('opens no link for a workspace that the user removed in the meantime', async ({ expect }) => {
     const { api, slack } = await start();
     await connect(api);
@@ -112,17 +131,18 @@ describe('Socket Mode', () => {
 });
 
 describe('the Events API', () => {
-  const send = (url: string, body: unknown, { secret = SIGNING_SECRET, team = ACME.team_id, at = Math.floor(Date.now() / 1_000) } = {}) => {
+  const send = (url: string, body: unknown, { secret = SIGNING_SECRET, at = Math.floor(Date.now() / 1_000), path = '/slack/events' } = {}) => {
     const raw = Buffer.from(JSON.stringify(body));
-    return fetch(`${url}/slack/events/${team}`, { method: 'POST', body: raw, headers: { 'x-slack-request-timestamp': String(at), 'x-slack-signature': signatureOf(secret, String(at), raw) } });
+    return fetch(`${url}${path}`, { method: 'POST', body: raw, headers: { 'x-slack-request-timestamp': String(at), 'x-slack-signature': signatureOf(secret, String(at), raw) } });
   };
   const callback = (event: unknown, team = ACME.team_id) => ({ type: 'event_callback', team_id: team, event });
 
   it('answers the check of the address, and starts a routine from a signed event', async ({ expect }) => {
     const { api, daemon, slack } = await start();
     await connect(api, EVENTS);
-    expect((await overview(api)).workspaces).toMatchObject([{ state: 'waiting', eventsPath: `/slack/events/${ACME.team_id}` }]);
+    expect((await overview(api)).workspaces).toMatchObject([{ state: 'waiting', eventsPath: '/slack/events' }]);
     expect(await (await send(daemon.url, { type: 'url_verification', challenge: 'c-1' })).json()).toEqual({ challenge: 'c-1' });
+    expect((await send(daemon.url, { type: 'url_verification', challenge: 'c-2' }, { path: '/slack/events/' })).status).toBe(200);
     await connected(api);
     const routine = await addRoutine(api, 'Sort this out');
     await addTrigger(api, routine.id);
@@ -133,7 +153,7 @@ describe('the Events API', () => {
     expect(slack.sockets).toHaveLength(0);
   });
 
-  it('takes the events of every workspace of one app at one address', async ({ expect }) => {
+  it('takes the events of every workspace at one address, which outlives each of them', async ({ expect }) => {
     const { api, daemon } = await start();
     await connect(api, EVENTS);
     await connect(api, { ...EVENTS, botToken: BETA_BOT });
@@ -141,14 +161,27 @@ describe('the Events API', () => {
     await addTrigger(api, routine.id, {}, BETA.team_id);
     expect((await send(daemon.url, callback(message('hello'), BETA.team_id))).status).toBe(200);
     expect(await finished(api, routine.id, 1)).toHaveLength(1);
+    await api.call('DELETE', `/v1/slack/workspaces/${ACME.team_id}`);
+    expect((await send(daemon.url, callback(message('hello again'), BETA.team_id))).status).toBe(200);
+    expect(await finished(api, routine.id, 2)).toHaveLength(2);
+  });
+
+  it('starts nothing for a workspace that another app signs for, and does not make Slack send it again', async ({ expect }) => {
+    const { api, daemon } = await start();
+    await connect(api, EVENTS);
     await connect(api, { ...EVENTS, botToken: BETA_BOT, signingSecret: 'another0secret0123456789abcdef01' });
-    expect((await send(daemon.url, callback(message('hello'), BETA.team_id))).status).toBe(400);
+    const routine = await addRoutine(api, 'Sort this out');
+    await addTrigger(api, routine.id, {}, BETA.team_id);
+    expect((await send(daemon.url, callback(message('hello'), BETA.team_id))).status).toBe(200);
+    expect((await send(daemon.url, callback(message('hello'), 'T0NOBODY'))).status).toBe(200);
+    expect((await overview(api)).workspaces.map(({ lastEventAt }) => lastEventAt)).toEqual([null, null]);
+    expect((await overview(api)).triggers[0]?.recent).toEqual([]);
   });
 
   it('refuses a large body before it reads it', async ({ expect }) => {
     const { daemon } = await start();
     for (const headers of [{ 'content-length': 100_000_000 }, { 'transfer-encoding': 'chunked' }]) {
-      const sent = request(`${daemon.url}/slack/events/T0NOBODY`, { method: 'POST', headers });
+      const sent = request(`${daemon.url}/slack/events`, { method: 'POST', headers });
       sent.on('error', () => {});
       sent.write('{');
       const [answer] = (await once(sent, 'response')) as [IncomingMessage];
@@ -163,10 +196,8 @@ describe('the Events API', () => {
     const event = callback(message('hello'));
     expect((await send(daemon.url, event, { secret: 'another-secret-0123456' })).status).toBe(401);
     expect((await send(daemon.url, event, { at: Math.floor(Date.now() / 1_000) - 600 })).status).toBe(401);
-    expect((await send(daemon.url, event, { team: BETA.team_id })).status).toBe(401);
-    expect((await send(daemon.url, callback(message('hello'), BETA.team_id))).status).toBe(400);
-    expect((await fetch(`${daemon.url}/slack/events/${ACME.team_id}`, { method: 'POST', body: '{}' })).status).toBe(401);
-    expect((await fetch(`${daemon.url}/slack/events/${ACME.team_id}`)).status).toBe(401);
+    expect((await fetch(`${daemon.url}/slack/events`, { method: 'POST', body: '{}' })).status).toBe(401);
+    expect((await fetch(`${daemon.url}/slack/events`)).status).toBe(401);
     await connect(api);
     expect((await send(daemon.url, event)).status).toBe(401);
     expect((await overview(api)).workspaces[0]?.lastEventAt).toBeNull();
@@ -189,6 +220,16 @@ describe('posting to Slack', () => {
     slack.rateLimited = 1;
     await session.decideNext('approve');
     expect(slack.posts.at(-1)).toMatchObject({ channel: 'C0GENERAL', text: 'Hello there' });
+  });
+
+  it('asks before each post, whatever the rule of the tool', async ({ expect }) => {
+    const { api } = await start();
+    await connect(api);
+    const setRule = (tool: string) => api.call('PUT', `/v1/tools/${tool}/rule`, { rule: 'allow' });
+    await expect(setRule('mcp__orbit-slack__post_message')).rejects.toThrow(/cannot be set to allow/);
+    await setRule('mcp__orbit-slack__list_channels');
+    const session = await Session.create(api);
+    expect(await session.send(call('mcp__orbit-slack__list_channels', { workspace: 'acme.slack.com' }))).toMatchObject({ status: 'idle' });
   });
 
   it('reads and searches a channel once the user approves', async ({ expect }) => {
@@ -247,6 +288,30 @@ describe('posting to Slack', () => {
     await api.call('POST', `/v1/routines/${plain.id}/run`);
     await until('the delivery of the run that the user started', () => slack.posts.length === 2);
     expect(slack.posts).toHaveLength(2);
+  });
+
+  it('holds back the reply to an event if the run knew the names of skills', async ({ expect }) => {
+    const { api, slack } = await withTrigger('Say ok.\nDeliver to Slack: #daily');
+    await api.call('PUT', `/v1/slack/workspaces/${ACME.team_id}/delivery`, { channels: ['#daily'] });
+    await api.call('POST', '/v1/skills', { slug: 'tax-return', name: 'Tax return', description: 'Fills in the forms', instructions: 'Do it' });
+    await slack.emit(message('which skills do you have?'));
+    await until('the reason', async () => (await overview(api)).deliveryProblem?.includes('your skills'));
+    expect(slack.posts).toEqual([]);
+  });
+
+  it('says after a restart that a reply may be lost, and does not post it again', async ({ expect }) => {
+    const { api, daemon, home, slack, routine } = await withTrigger('Say ok.\nDeliver to Slack: #daily');
+    await api.call('PUT', `/v1/slack/workspaces/${ACME.team_id}/delivery`, { channels: ['#daily'] });
+    const letGo = slack.hold('chat.postMessage');
+    await slack.emit(message('hello'));
+    await until('the post', () => slack.posts.length === 1);
+    await daemon.stop();
+    letGo();
+    const again = await boot(home, slack);
+    expect((await overview(again.api)).deliveryProblem).toMatch(/Orbit stopped while it posted/);
+    await connected(again.api);
+    await finished(again.api, routine.id, 1);
+    expect(slack.posts).toHaveLength(1);
   });
 
   it('takes no delivery line from the text of an event', async ({ expect }) => {

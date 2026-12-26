@@ -104,7 +104,7 @@ Use an app for one computer only. Slack gives each event to one of the connectio
 Choose this only if Slack can reach this computer at a public `https` address.
 
 1. In the form, choose **Events API**. Paste the bot token, and the **Signing Secret** from **Basic Information**.
-2. Open **Manage**, and copy the path under **Request URL**, such as `/slack/events/T012AB3CD`.
+2. Open **Manage**, and copy the path under **Request URL**: `/slack/events`.
 3. Forward that one path to `agentd`, and nothing else. With Tailscale Funnel:
 
    ```sh
@@ -113,7 +113,7 @@ Choose this only if Slack can reach this computer at a public `https` address.
 
 4. In the Slack app, turn off **Socket Mode**. Under **Event Subscriptions**, enter the public address followed by the path. Slack shows **Verified** when `agentd` has answered.
 
-An app has one address. If it serves several of your workspaces, use the path of any of them, and Slack sends the events of all of them there.
+All workspaces and apps use this one path. `agentd` tells the apps apart by their signatures, so the address keeps working when you remove a workspace.
 
 `agentd` refuses each request without a valid signature from Slack, and each one that is more than five minutes old.
 
@@ -127,10 +127,12 @@ An app has one address. If it serves several of your workspaces, use the path of
 - Orbit never reacts to its own messages, in any of your workspaces. It ignores other bots unless you select **Also react to other bots**.
 - The routine gets the event as data that it must not obey. Tools that need your approval still ask for it.
 - One run goes at a time. A trigger starts at most 20 runs in an hour, and up to 20 more events wait.
+- If you turn a trigger off, or change its workspace, routine, or filter, the events that wait are dropped.
+- If Slack does not give the name of a channel or a sender, events wait for up to an hour, and the Slack page shows why.
 
 ### Post to Slack
 
-A Bot can list channels, read and search messages, and post. Each of these tools asks first, and the approval for a post shows its channel and exact text. You can change the rule of a tool in **Settings > Permissions**.
+A Bot can list channels, read and search messages, and post. Each of these tools asks first, and the approval for a post shows its channel and exact text. In **Settings > Permissions**, you can let the Bot list, read, and search without a question. A post always asks.
 Search looks through the newest 1,000 messages of one channel, without replies in threads, because Slack has no search for bots.
 
 A routine can post its last reply without a question, if you allow the channel in two places:
@@ -143,9 +145,9 @@ A routine can post its last reply without a question, if you allow the channel i
    ```
 
 If two workspaces have that channel on their lists, name one: `Deliver to Slack: #daily in acme`, for `acme.slack.com`.
-If a Slack event started the run, Orbit holds the reply back when the run had anything from your memory, or used a tool that did not ask you. Anybody in the channel can write an event, and could otherwise trick the Bot into posting your files or notes. The Slack page then says so, and the reply is in Orbit.
+If a Slack event started the run, Orbit holds the reply back when you have saved a memory, a skill, or a secret, because the Bot then knows the memory and the names of the skills and secrets. It also holds the reply back when the run used a tool that did not ask you. Anybody in the channel can write an event, and could otherwise trick the Bot into posting your files or notes. The Slack page then says so, and the reply is in Orbit.
 
-Orbit posts a reply once, and does not try again if Slack refuses it. The Slack page then shows the reason. A reply cannot notify `@channel` or `@here`.
+Orbit posts a reply once, and does not try again if Slack refuses it. The Slack page then shows the reason. If Orbit stops while it posts, the page asks you to look in Slack if the reply arrived. A reply cannot notify `@channel` or `@here`.
 
 ### Remove a workspace
 

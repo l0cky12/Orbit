@@ -559,16 +559,18 @@ function identityProof(incoming: IncomingMessage, token: string): string | null 
   return createHmac('sha256', token).update(`${nonce}:${incoming.socket.localPort}`).digest('hex');
 }
 
+/* A proxy that maps this one path, such as Tailscale Funnel, can add the slash. */
+const SLACK_HOOK = /^\/slack\/events\/?$/;
+
 /** Slack calls this through a public address, so it has no token and any Host. The signature of the request takes their place. */
 async function slackHook({ slack }: ApiDeps, incoming: IncomingMessage, response: ServerResponse, path: string): Promise<Extract<Reply, { status: number }> | null> {
-  const team = incoming.method === 'POST' ? matchPath('/slack/events/:team', path)?.team : undefined;
-  if (team === undefined) return null;
+  if (incoming.method !== 'POST' || !SLACK_HOOK.test(path)) return null;
   if (!(Number(incoming.headers['content-length']) <= MAX_BODY_BYTES)) {
     response.setHeader('connection', 'close');
     throw new HttpError(413, 'the request body is too large');
   }
   const header = (name: string) => String(incoming.headers[name] ?? '');
-  return slack.receiveHook(team, { signature: header('x-slack-signature'), timestamp: header('x-slack-request-timestamp'), body: await readBytes(incoming, MAX_BODY_BYTES) });
+  return slack.receiveHook({ signature: header('x-slack-signature'), timestamp: header('x-slack-request-timestamp'), body: await readBytes(incoming, MAX_BODY_BYTES) });
 }
 
 const SKILL_STATUS: Record<SkillError['kind'], number> = { invalid: 400, missing: 404, exists: 409 };

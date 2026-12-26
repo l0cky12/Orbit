@@ -1,4 +1,5 @@
 import type { Db } from '../../db.js';
+import { BLANK_SYSTEM_PROMPT } from '../../engine.js';
 import type { AgentEvent, EventLog } from '../../events.js';
 import type { Routines } from '../../routines/routines.js';
 import { plainName } from './directory.js';
@@ -6,7 +7,7 @@ import { MAX_POST_LENGTH } from './tools.js';
 import type { Channel, Workspace } from './workspaces.js';
 
 const LINE = /^[ \t]*deliver to slack:[ \t]*(#?[\w.-]+)(?:[ \t]+in[ \t]+([\w.-]+))?[ \t]*$/im;
-const HELD = 'an event from Slack started the run, and it had your memory or used a tool without asking you. Read the reply in Orbit.';
+const HELD = 'an event from Slack started the run, and it knew your memory, your skills or the names of your secrets, or used a tool without asking you. Read the reply in Orbit.';
 const CUT = '\n_The reply was cut here. Orbit has all of it._';
 
 type Target = { workspace: Workspace; channel: Channel };
@@ -45,13 +46,22 @@ function replyOf(events: AgentEvent[], turnId: string): string {
 function couldTell(events: AgentEvent[], turnId: string): boolean {
   const asked = new Set(events.flatMap((event) => (event.kind === 'waiting_approval' ? [event.callId] : [])));
   return events.some((event) => {
-    if (event.kind === 'segment_started' || event.kind === 'turn_started') return Boolean(event.memory);
+    if (event.kind === 'segment_started') return Boolean(event.memory) || event.system !== BLANK_SYSTEM_PROMPT;
+    if (event.kind === 'turn_started') return Boolean(event.memory);
     return event.kind === 'tool_call' && event.turnId === turnId && event.access !== 'rejected' && !asked.has(event.callId);
   });
 }
 
+const LOST = 'Orbit stopped while it posted the reply of a routine. Look in Slack if it arrived. The reply is also in Orbit.';
+
+/** A post that was cut off may have reached Slack, so nothing posts it again. The user has to look. */
+export const cutOffDelivery = (db: Db): string | null => (db.prepare('UPDATE deliveries SET is_settled = 1 WHERE is_settled = 0').run().changes > 0 ? LOST : null);
+export const settleDelivery = (db: Db, turnId: string): void => void db.prepare('UPDATE deliveries SET is_settled = 1 WHERE turn_id = ?').run(turnId);
+
+type Delivery = { turnId: string; to: (Target & { text: string }) | { problem: string } };
+
 /** Answers what a session that just changed has to deliver, and claims it, so no reply is posted twice. */
-export function claimDelivery(sessionId: string, deps: { db: Db; events: EventLog; routines: Routines; workspaces: Workspace[] }): (Target & { text: string }) | { problem: string } | null {
+export function claimDelivery(sessionId: string, deps: { db: Db; events: EventLog; routines: Routines; workspaces: Workspace[] }): Delivery | null {
   const [created] = deps.events.read(sessionId, 0, 1);
   if (created?.kind !== 'session_created' || created.origin.kind !== 'cron') return null;
   const routine = deps.routines.get(created.origin.jobId);
@@ -67,6 +77,6 @@ export function claimDelivery(sessionId: string, deps: { db: Db; events: EventLo
   if (reply === '') return null;
   const isNew = deps.db.prepare('INSERT OR IGNORE INTO deliveries (turn_id, at) VALUES (?, ?)').run(ended.turnId, ended.at).changes > 0;
   if (!isNew) return null;
-  if (run.trigger === 'event' && couldTell(events, ended.turnId)) return { problem: HELD };
-  return 'problem' in target ? target : { ...target, text: toSlackText(reply) };
+  if (run.trigger === 'event' && couldTell(events, ended.turnId)) return { turnId: run.id, to: { problem: HELD } };
+  return { turnId: run.id, to: 'problem' in target ? target : { ...target, text: toSlackText(reply) } };
 }

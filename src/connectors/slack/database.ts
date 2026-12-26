@@ -17,18 +17,20 @@ CREATE TABLE IF NOT EXISTS matches (
   dedupe_key TEXT NOT NULL,
   event TEXT NOT NULL,
   state TEXT NOT NULL,
+  run_id TEXT NOT NULL,
   at TEXT NOT NULL,
   PRIMARY KEY (trigger_id, dedupe_key)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS inbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  team TEXT NOT NULL,
   dedupe_key TEXT NOT NULL,
   type TEXT NOT NULL,
   signal TEXT NOT NULL,
   at TEXT NOT NULL,
   UNIQUE (dedupe_key, type)
 ) STRICT;
-CREATE TABLE IF NOT EXISTS deliveries (turn_id TEXT PRIMARY KEY, at TEXT NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS deliveries (turn_id TEXT PRIMARY KEY, at TEXT NOT NULL, is_settled INTEGER NOT NULL DEFAULT 0) STRICT;
 `;
 
 /** Slack has its own database file, so its tables never depend on the version of the main one. */

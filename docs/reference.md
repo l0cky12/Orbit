@@ -153,7 +153,7 @@ It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a ke
 | `skill_load` | safe | `slug`, `file` for a helper file |
 | `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
 | `skill_delete` | needs approval | `slug` |
-| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | needs approval | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. |
+| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | needs approval | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. A rule cannot allow `post_message`. |
 | `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server or connector |
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
@@ -247,7 +247,7 @@ A schedule is a cron expression with five fields, or six fields when the first o
 
 ## HTTP API
 
-The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity`, `GET /oauth/callback`, and `POST /slack/events/:team`.
+The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity`, `GET /oauth/callback`, and `POST /slack/events`.
 Bodies and replies are JSON, except where the table says otherwise. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB, and one with a screenshot about 5 MB.
 
 | Request | Body | Reply |
@@ -310,9 +310,9 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/slack/workspaces/:team` | | `{removed}`. Deletes its tokens and triggers. |
 | `PUT /v1/slack/workspaces/:team/delivery` | `{channels}`, up to 20 names or IDs | The overview |
 | `POST /v1/slack/triggers` | `{name, workspace, routine, filter}`. `filter` is `{events, where?, channels?, senders?, keywords?, bots?}`. | 201 and the overview |
-| `PATCH /v1/slack/triggers/:id` | Any of those fields, and `enabled` | The overview |
+| `PATCH /v1/slack/triggers/:id` | Any of those fields, and `enabled` | The overview. Drops the events that wait, unless only the name changed. |
 | `DELETE /v1/slack/triggers/:id` | | `{removed}` |
-| `POST /slack/events/:team` | An event from Slack, with `X-Slack-Signature` instead of the token | 200, or 401 if the signature is wrong or old |
+| `POST /slack/events` | An event from Slack, with `X-Slack-Signature` instead of the token | 200, 401 if the signature is wrong or old, or 500 if the event could not be kept, so Slack sends it again |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
 | `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh`, `vercel`, or `tailscale` on this computer |

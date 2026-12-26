@@ -24,7 +24,7 @@ export function sampleSlack(): SlackClient {
       const isSocket = mode === "socket";
       setWorkspaces([
         ...state.workspaces,
-        { ...team, mode, state: isSocket ? "connected" : "waiting", problem: null, lastEventAt: null, eventsPath: isSocket ? null : `/slack/events/${team.id}`, deliverTo: [] },
+        { ...team, mode, state: isSocket ? "connected" : "waiting", problem: null, lastEventAt: null, eventsPath: isSocket ? null : "/slack/events", deliverTo: [] },
       ]);
     },
     async remove(workspace) {

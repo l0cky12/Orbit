@@ -15,7 +15,7 @@ const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const LINK_DISABLED = 'Socket Mode is turned off in the settings of the Slack app.';
 
 const Frame = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('hello') }),
+  z.object({ type: z.literal('hello'), connection_info: z.object({ app_id: z.string() }).optional() }),
   z.object({ type: z.literal('disconnect'), reason: z.string().optional() }),
   z.object({ type: z.literal('events_api'), envelope_id: z.string(), payload: z.unknown() }),
 ]);
@@ -30,6 +30,7 @@ export class SlackSocket {
   readonly #closing = new AbortController();
   readonly #live = new Set<WebSocket>();
   #state: SocketState = { kind: 'connecting', error: null };
+  #app: string | null = null;
 
   constructor(deps: { open: () => Promise<string>; onEvent: (payload: unknown) => void; log: Logger; timing: SocketTiming }) {
     this.#open = deps.open;
@@ -41,6 +42,11 @@ export class SlackSocket {
 
   get state(): SocketState {
     return this.#state;
+  }
+
+  /** The ID of the Slack app behind the token, once Slack has told it. */
+  get app(): string | null {
+    return this.#app;
   }
 
   close(): void {
@@ -93,6 +99,7 @@ export class SlackSocket {
         if (envelope.success) socket.send(JSON.stringify({ envelope_id: envelope.data.envelope_id }));
         if (frame?.type === 'hello') {
           onHello();
+          this.#app = frame.connection_info?.app_id ?? null;
           this.#state = { kind: 'connected' };
           for (const other of this.#live) if (other !== socket) other.close();
         }

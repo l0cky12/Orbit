@@ -108,7 +108,7 @@ async function useTab(tab, { agent, step, folder, slack, routine }) {
     await fill('botToken', tokens.betaBot);
     await fill('signingSecret', tokens.signing);
     await submit();
-    await says('[data-slack-workspace="T0BETA"]', '/slack/events/T0BETA');
+    await says('[data-slack-workspace="T0BETA"]', '/slack/events');
     await says('[data-slack-workspace="T0BETA"] .connector-badge', 'Waiting for Slack');
   });
   await step('the delivery list of a workspace names a real channel', async () => {

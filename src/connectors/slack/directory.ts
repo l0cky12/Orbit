@@ -4,7 +4,8 @@ import { ChannelId, type Channel } from './workspaces.js';
 
 export type ChannelKind = 'channel' | 'dm';
 export type KnownChannel = { id: string; name: string | null; kind: ChannelKind };
-export type KnownUser = { id: string; handle: string | null; isBot: boolean };
+/** `isBot` is null when Slack does not tell. */
+export type KnownUser = { id: string; handle: string | null; isBot: boolean | null };
 
 const KEEP_MS = 10 * 60_000;
 const PAGE = 200;
@@ -69,7 +70,7 @@ export class SlackDirectory {
     return this.#keep(`${team} ${id}`, async () => {
       const { user } = await ask('users.info', { user: id }, z.object({ user: z.object({ name: z.string(), is_bot: z.boolean().default(false) }) }));
       return { id, handle: user.name, isBot: user.is_bot };
-    }).catch(whenRefused({ id, handle: null, isBot: false }));
+    }).catch(whenRefused({ id, handle: null, isBot: null }));
   }
 
   #keep<T>(key: string, load: () => Promise<T>): Promise<T> {

@@ -11,6 +11,9 @@ export const BETA = { team: 'Beta', team_id: 'T0BETA', user_id: 'U1ORBIT', bot_i
 export const ACME_BOT = 'xoxb-mock-acme-0123456789';
 export const BETA_BOT = 'xoxb-mock-beta-0123456789';
 export const APP_TOKEN = 'xapp-1-A0MOCK-0123456789';
+export const SECOND_APP_TOKEN = 'xapp-1-A0MOCK-9876543210';
+export const OTHER_APP_TOKEN = 'xapp-1-A0OTHER-0123456789';
+const APPS: Record<string, string> = { [APP_TOKEN]: 'A0MOCK', [SECOND_APP_TOKEN]: 'A0MOCK', [OTHER_APP_TOKEN]: 'A0OTHER' };
 export const SIGNING_SECRET = 'mock0signing0secret0123456789abcd';
 
 const PING_MS = 200;
@@ -42,10 +45,10 @@ export class MockSlack {
     const mock = new MockSlack();
     const server = createServer((request, response) => void mock.#serve(request, response));
     const links = new WebSocketServer({ server });
-    links.on('connection', (socket) => {
+    links.on('connection', (socket, request) => {
       mock.sockets.push(socket);
       socket.on('message', (data) => mock.acks.push((JSON.parse(data.toString()) as { envelope_id: string }).envelope_id));
-      socket.send(JSON.stringify({ type: 'hello', num_connections: 1 }));
+      socket.send(JSON.stringify({ type: 'hello', num_connections: 1, connection_info: { app_id: request.url?.split('app=')[1] } }));
     });
     const pings = setInterval(() => {
       if (!mock.isSilent) for (const socket of links.clients) socket.ping();
@@ -78,10 +81,9 @@ export class MockSlack {
     return letGo;
   }
 
-  /** Sends an event over the newest open connection, and waits until agentd has acknowledged it. */
-  async emit(event: Record<string, unknown>, team = ACME.team_id): Promise<void> {
+  /** Sends an event over the newest open connection, or over the given one, and waits until agentd has acknowledged it. */
+  async emit(event: Record<string, unknown>, team = ACME.team_id, socket = this.sockets.findLast(({ readyState }) => readyState === 1)): Promise<void> {
     const envelope = `envelope-${++this.#envelopes}`;
-    const socket = this.sockets.findLast(({ readyState }) => readyState === 1);
     socket?.send(JSON.stringify({ type: 'events_api', envelope_id: envelope, accepts_response_payload: false, payload: { type: 'event_callback', team_id: team, event } }));
     await until(`the answer to ${envelope}`, () => this.acks.includes(envelope));
   }
@@ -102,7 +104,7 @@ export class MockSlack {
   #answer(method: string, token: string, form: Record<string, string>): unknown {
     const refusal = this.refusals.get(method);
     if (refusal !== undefined) return { ok: false, error: refusal };
-    if (method === 'apps.connections.open') return token === APP_TOKEN ? { ok: true, url: `ws://${this.#address}/link?ticket=1` } : { ok: false, error: 'invalid_auth' };
+    if (method === 'apps.connections.open') return APPS[token] ? { ok: true, url: `ws://${this.#address}/link?app=${APPS[token]}` } : { ok: false, error: 'invalid_auth' };
     const identity = { [ACME_BOT]: ACME, [BETA_BOT]: BETA }[token];
     if (!identity) return { ok: false, error: 'invalid_auth' };
     const channel = form.channel?.startsWith('D') ? { id: form.channel, is_im: true } : CHANNELS.find(({ id }) => id === form.channel);

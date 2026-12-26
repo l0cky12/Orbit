@@ -54,6 +54,7 @@ describe('a Slack trigger', () => {
     await slack.emit(message('hello'));
     await until('the lookup', () => slack.requests.some(({ method }) => method === 'conversations.info'));
     expect(await recentOf(api)).toEqual([]);
+    await until('the reason', async () => (await overview(api)).workspaces[0]?.problem?.startsWith('Events wait until Slack answers again.'));
     await daemon.stop();
     slack.refusals.clear();
     const again = await boot(home, slack);
@@ -68,6 +69,15 @@ describe('a Slack trigger', () => {
     await slack.emit(reaction('U0ANA'));
     await finished(api, routine.id, 1);
     expect((await recentOf(api)).map(({ sender }) => sender)).toEqual(['ana']);
+  });
+
+  it('ignores a reaction if Slack does not tell who is a bot, and still takes the message of a person', async ({ expect }) => {
+    const { api, slack, routine } = await withTrigger('Sort this out', { events: ['reaction_added', 'message'] });
+    slack.refusals.set('users.info', 'missing_scope');
+    await slack.emit({ type: 'reaction_added', user: 'U0ROBOT', reaction: 'eyes', event_ts: '5.1', item: { type: 'message', channel: 'C0GENERAL', ts: '4.1' } });
+    await slack.emit(message('hello'));
+    await finished(api, routine.id, 1);
+    expect((await recentOf(api)).map(({ type }) => type)).toEqual(['message']);
   });
 
   it('waits while the last run needs approval, and never approves a call by itself', async ({ expect }) => {

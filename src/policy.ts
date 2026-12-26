@@ -13,6 +13,7 @@ export const NO_RULES: ToolRules = { ruleFor: () => null };
 const ALWAYS_ASKS: Record<string, string> = {
   run_command_with_network:
     'Always asks. The program can reach the internet and services on this computer, so it could send your files or secrets anywhere.',
+  'mcp__orbit-slack__post_message': 'Always asks. Other people read the message, and a text from Slack could trick the Bot into posting something of yours.',
 };
 
 export const allowRefusal = (tool: string): string | null => ALWAYS_ASKS[tool] ?? null;

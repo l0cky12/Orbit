@@ -15,7 +15,7 @@ import { readSlackEvent, type OwnBots, type SlackSignal, type SlackTriggerEvent 
 import { SlackTriggerChange, SlackTriggerDraft, SlackTriggers } from '../../triggers/slack-triggers.js';
 import { SLACK_API, SlackApi, type AskSlack } from './api.js';
 import { openSlackDatabase } from './database.js';
-import { claimDelivery } from './delivery.js';
+import { claimDelivery, cutOffDelivery, settleDelivery } from './delivery.js';
 import { findChannel, SlackDirectory } from './directory.js';
 import { isFromSlack, type SignedRequest } from './signature.js';
 import { SlackSocket, SOCKET_TIMING, type SocketTiming } from './socket.js';
@@ -28,10 +28,12 @@ const CALL_TIMEOUT_MS = 60_000;
 const CONNECT_TIMEOUT_MS = 15_000;
 const TICK_MS = 1_000;
 const RETRY_MS = 30_000;
+const HOOK_PATH = '/slack/events';
 
 const Identity = z.object({ team: z.string(), team_id: TeamId, user_id: UserId, bot_id: UserId.optional(), url: z.url() });
 const SocketUrl = z.object({ url: z.url({ protocol: /^wss?$/ }) });
-const HookBody = z.union([z.object({ type: z.literal('url_verification'), challenge: z.string().max(1_000) }), z.object({ type: z.literal('event_callback'), team_id: z.string() })]);
+const SentTo = z.object({ team_id: z.string() });
+const HookBody = z.union([z.object({ type: z.literal('url_verification'), challenge: z.string().max(1_000) }), SentTo.extend({ type: z.literal('event_callback') })]);
 
 type Health = { state: 'connected' | 'connecting' | 'waiting' | 'problem'; problem: string | null };
 export type SlackSettings = { api: string; timing: SocketTiming };
@@ -55,6 +57,8 @@ export class SlackApps {
   /** By app-level token. Workspaces of one app share its connection, because Slack sends each event to only one connection of an app. */
   readonly #sockets = new Map<string, SlackSocket>();
   readonly #heardAt = new Map<string, string>();
+  /** By workspace, why its last events wait or were dropped. */
+  readonly #eventProblems = new Map<string, string>();
   readonly #working = new Set<Promise<void>>();
   #stops: (() => void)[] = [];
   #deliveryProblem: string | null = null;
@@ -79,12 +83,13 @@ export class SlackApps {
       const timer = setInterval(work, ms);
       this.#stops.push(() => clearInterval(timer));
     };
+    this.#deliveryProblem = cutOffDelivery(this.#db);
     this.#work('Slack could not start', () => this.#load());
     every(RETRY_MS, () => {
       this.#work('the Slack tokens could not be read', () => this.#load());
       this.#settle();
     });
-    every(TICK_MS, () => this.#work('a Slack event could not start its routine', async () => this.#triggers.tick()));
+    every(TICK_MS, () => this.#startRuns());
     this.#stops.push(this.#events.subscribe((sessionId) => this.#work('a routine could not deliver to Slack', () => this.#deliver(sessionId))));
   }
 
@@ -92,7 +97,8 @@ export class SlackApps {
     return {
       workspaces: this.#workspaces.all().map((workspace) => {
         const { id, name, host, mode, deliverTo } = workspace;
-        return { id, name, host, mode, deliverTo, ...this.#healthOf(workspace), lastEventAt: this.#heardAt.get(id) ?? null, eventsPath: mode === 'events' ? `/slack/events/${id}` : null };
+        const { state, problem } = this.#healthOf(workspace);
+        return { id, name, host, mode, deliverTo, state, problem: problem ?? this.#eventProblems.get(id) ?? null, lastEventAt: this.#heardAt.get(id) ?? null, eventsPath: mode === 'events' ? HOOK_PATH : null };
       }),
       triggers: this.#triggers.overview(),
       routines: this.#routines.list().map(({ id, title }) => ({ id, title })),
@@ -117,17 +123,18 @@ export class SlackApps {
     await this.#inKeychain(this.#workspaces.remove(id));
     this.#triggers.removeWorkspace(id);
     this.#heardAt.delete(id);
+    this.#eventProblems.delete(id);
     this.#sync();
     return true;
   }
 
   async setDelivery(id: string, { channels }: z.infer<typeof SetDelivery>) {
-    const { ask } = this.#connected(id);
+    const { ask, tokens } = this.#connected(id);
     const found = await Promise.all(channels.map((channel) => findChannel(ask, channel))).catch((error: unknown) => {
       throw new ConnectorProblem('invalid', errorMessage(error));
     });
     const workspace = this.#workspaces.get(id);
-    if (!workspace) throw new ConnectorProblem('missing', 'there is no such Slack workspace');
+    if (!workspace || this.#workspaces.tokensOf(id) !== tokens) throw new ConnectorProblem('missing', 'there is no such Slack workspace any more, or it was connected again');
     this.#workspaces.update({ ...workspace, deliverTo: [...new Map(found.map((channel) => [channel.id, channel])).values()] });
     return this.overview();
   }
@@ -146,21 +153,22 @@ export class SlackApps {
 
   removeTrigger = (id: string): boolean => this.#triggers.remove(id);
 
-  /** Answers a request to the public address of a workspace. The signature is its only proof, so nothing in the body is read before it holds. */
-  receiveHook(id: string, request: SignedRequest): { status: number; body: unknown } {
-    const workspace = this.#workspaces.get(id);
-    const tokens = this.#workspaces.tokensOf(id);
-    if (workspace?.mode !== 'events' || !tokens || !isFromSlack(tokens.event, request)) return { status: 401, body: { error: 'the request is not signed by Slack' } };
+  /** Answers a request to the public address. The signature is its only proof, and tells which app sent it, so nothing in the body is read before it holds. */
+  receiveHook(request: SignedRequest): { status: number; body: unknown } {
+    const signed = this.#workspaces.all().filter(({ id, mode }) => {
+      const tokens = this.#workspaces.tokensOf(id);
+      return mode === 'events' && tokens !== undefined && isFromSlack(tokens.event, request);
+    });
+    if (signed.length === 0) return { status: 401, body: { error: 'the request is not signed by Slack' } };
     const raw = parseJson(request.body.toString());
     const hook = HookBody.safeParse(raw).data;
     if (!hook) return { status: 400, body: { error: 'the request is not a Slack event' } };
     if (hook.type === 'url_verification') {
-      this.#heardAt.set(id, new Date().toISOString());
+      for (const { id } of signed) this.#heardAt.set(id, new Date().toISOString());
       return { status: 200, body: { challenge: hook.challenge } };
     }
-    // An app has one request URL, so the events of all its workspaces arrive at the address of one of them.
-    if (this.#workspaces.tokensOf(hook.team_id)?.event !== tokens.event) return { status: 400, body: { error: 'the event belongs to another workspace' } };
-    this.#receive(raw, 'events');
+    // An app can still be installed in a workspace that the user removed here. Slack turns the events of an app off if too many are refused.
+    if (signed.some(({ id }) => id === hook.team_id)) this.#receive(raw);
     return { status: 200, body: {} };
   }
 
@@ -208,12 +216,12 @@ export class SlackApps {
     }
   }
 
-  #connected(id: string): { workspace: Workspace; ask: AskSlack } {
+  #connected(id: string): { workspace: Workspace; tokens: Tokens; ask: AskSlack } {
     const workspace = this.#workspaces.get(id);
     if (!workspace) throw new ConnectorProblem('missing', 'there is no such Slack workspace');
     const tokens = this.#workspaces.tokensOf(id);
     if (!tokens) throw new ConnectorProblem('conflict', this.#workspaces.problemOf(id) ?? 'the tokens of this workspace are not loaded yet');
-    return { workspace, ask: this.#api.as(tokens.bot) };
+    return { workspace, tokens, ask: this.#api.as(tokens.bot) };
   }
 
   #checkTrigger({ workspace, routine }: { workspace?: string | undefined; routine?: string | undefined }): void {
@@ -250,27 +258,59 @@ export class SlackApps {
     }
     for (const token of wanted) {
       if (this.#sockets.has(token)) continue;
-      this.#sockets.set(token, new SlackSocket({ open: () => this.#openSocket(token), onEvent: (payload) => this.#receive(payload, 'socket'), log: this.#log, timing: this.#timing }));
+      this.#sockets.set(token, new SlackSocket({ open: () => this.#openSocket(token), onEvent: (payload) => this.#receiveFromSocket(payload, token), log: this.#log, timing: this.#timing }));
     }
     this.#offerTools(connected.map(({ workspace }) => workspace));
   }
 
-  #receive(raw: unknown, mode: Workspace['mode']): void {
+  /** Several apps can be installed in one workspace, so an event counts only if it comes from the app that the user connected there. */
+  #receiveFromSocket(raw: unknown, token: string): void {
+    const team = SentTo.safeParse(raw).data?.team_id;
+    const workspace = team === undefined ? undefined : this.#workspaces.get(team);
+    if (workspace?.mode !== 'socket') return;
+    const { tokens } = this.#connected(workspace.id);
+    if (tokens.event !== token) {
+      const [expected, sender] = [this.#sockets.get(tokens.event)?.app, this.#sockets.get(token)?.app];
+      if (!expected || !sender) throw new Error(`Slack has not told yet which app ${workspace.host} uses`);
+      if (expected !== sender) return;
+    }
+    this.#receive(raw);
+  }
+
+  #receive(raw: unknown): void {
     const signal = readSlackEvent(raw, this.#ownBots());
-    if (!signal || this.#workspaces.get(signal.team)?.mode !== mode) return;
+    if (!signal) return;
     this.#heardAt.set(signal.team, new Date().toISOString());
     this.#triggers.receive(signal);
     this.#settle();
   }
 
   #settle(): void {
-    this.#work('a Slack event has to wait', () => this.#triggers.settle((signal, receivedAt) => this.#describe(signal, receivedAt)));
+    for (const team of this.#triggers.unsettled()) this.#work('a Slack event has to wait', () => this.#settleTeam(team));
+  }
+
+  async #settleTeam(team: string): Promise<void> {
+    try {
+      const { taken, expired } = await this.#triggers.settle(team, (signal, receivedAt) => this.#describe(signal, receivedAt));
+      if (expired > 0) {
+        this.#eventProblems.set(team, `Events that waited for more than an hour were dropped (${expired}).`);
+        this.#log.error('Slack events waited for more than an hour, so they were dropped', { team, count: expired });
+      } else if (taken > 0) this.#eventProblems.delete(team);
+    } catch (error) {
+      this.#eventProblems.set(team, `Events wait until Slack answers again. ${this.#secrets.redact(errorMessage(error))}`);
+      throw error;
+    }
+    this.#startRuns();
+  }
+
+  #startRuns(): void {
+    this.#work('a Slack event could not start its routine', async () => this.#triggers.tick());
   }
 
   async #describe({ team, type, dedupeKey, channel, sender, isBot, text, ts, thread }: SlackSignal, receivedAt: string): Promise<SlackTriggerEvent> {
     const { workspace, ask } = this.#connected(team);
     const [place, person] = await Promise.all([this.#directory.channel(ask, team, channel), this.#directory.user(ask, team, sender)]);
-    return { source: 'slack', type, dedupeKey, receivedAt, payload: { workspace: { id: team, name: workspace.name }, channel: place, sender: { ...person, isBot: isBot || person.isBot }, text, ts, thread } };
+    return { source: 'slack', type, dedupeKey, receivedAt, payload: { workspace: { id: team, name: workspace.name }, channel: place, sender: { ...person, isBot: person.isBot === true || (isBot ?? person.isBot) }, text, ts, thread } };
   }
 
   #ownBots(): OwnBots {
@@ -281,14 +321,17 @@ export class SlackApps {
   async #deliver(sessionId: string): Promise<void> {
     const delivery = claimDelivery(sessionId, { db: this.#db, events: this.#events, routines: this.#routines, workspaces: this.#workspaces.all() });
     if (delivery === null) return;
+    const { turnId, to } = delivery;
     try {
-      if ('problem' in delivery) throw new Error(delivery.problem);
-      const { workspace, channel, text } = delivery;
+      if ('problem' in to) throw new Error(to.problem);
+      const { workspace, channel, text } = to;
       await this.#connected(workspace.id).ask('chat.postMessage', { channel: channel.id, text, unfurl_links: false, unfurl_media: false }, z.object({ ts: z.string() }));
       this.#deliveryProblem = null;
     } catch (error) {
       this.#deliveryProblem = this.#secrets.redact(errorMessage(error));
       throw error;
+    } finally {
+      if (!this.#closing.signal.aborted) settleDelivery(this.#db, turnId);
     }
   }
 

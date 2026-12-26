@@ -32,7 +32,7 @@ Orbit runs on your computer as your user. The design assumes that the model can 
 `agentd` is a local program. It listens on `127.0.0.1` only, not on the network.
 
 - Every request needs a random token. The token is in `~/.agentd/token`, which only your user can read.
-- The [HTTP API](docs/reference.md#http-api) names three exceptions. `POST /slack/events/:team` is one: it needs the signature of your Slack app instead, because Slack calls it from the internet if you set up the Events API.
+- The [HTTP API](docs/reference.md#http-api) names three exceptions. `POST /slack/events` is one: it needs the signature of your Slack app instead, because Slack calls it from the internet if you set up the Events API.
 - `agentd` refuses a request whose `Host` header is not its own address. This stops web pages that try to reach it through a DNS trick.
 - The page inside the Orbit window never gets the token. The native part of Orbit holds it, and gives each window only the commands that the window needs.
 

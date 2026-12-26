@@ -47,9 +47,9 @@ test("each workspace has its own health, Remove and delivery list, below them is
 });
 
 test("the Events API shows the path for the request URL until Slack calls it", () => {
-  const markup = details({ workspaces: [workspace({ mode: "events", state: "waiting", eventsPath: "/slack/events/T0ACME" })] });
+  const markup = details({ workspaces: [workspace({ mode: "events", state: "waiting", eventsPath: "/slack/events" })] });
   assert.match(markup, /Waiting for Slack/);
-  assert.match(markup, /<code>\/slack\/events\/T0ACME<\/code>/);
+  assert.match(markup, /<code>\/slack\/events<\/code>/);
 });
 
 test("a trigger says what it takes, what it runs and what happened last", () => {

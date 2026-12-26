@@ -87,6 +87,7 @@ describe('the filter of a Slack trigger', () => {
     ['no direct message when only channels count', { where: 'channels' }, dm, false],
     ['no name that Slack did not give', { channels: ['general'] }, dm, false],
     ['no other bot', {}, event({ sender: { id: 'B9', handle: null, isBot: true } }), false],
+    ['no sender that may be a bot', {}, event({ sender: { id: 'U9', handle: null, isBot: null } }), false],
     ['other bots when the user asks for them', { bots: true }, event({ sender: { id: 'B9', handle: null, isBot: true } }), true],
     ['an emoji as a keyword', { events: ['reaction_added'], keywords: ['eyes'] }, event({ text: 'eyes' }, 'reaction_added'), true],
   ])('takes %s', ([, filter, given, expected], { expect }) => {

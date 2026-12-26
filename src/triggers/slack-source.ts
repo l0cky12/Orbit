@@ -17,8 +17,8 @@ export type SlackPayload = {
 /** The shape that every trigger source gives, so one pipeline can take events of all of them. */
 export type SlackTriggerEvent = { source: 'slack'; type: SlackEventType; dedupeKey: string; payload: SlackPayload; receivedAt: string };
 
-/** What a Slack event says before the names of its channel and its sender are looked up. */
-export type SlackSignal = { team: string; type: SlackEventType; channel: string; sender: string; isBot: boolean; text: string; ts: string; thread: string | null; dedupeKey: string };
+/** What a Slack event says before the names of its channel and its sender are looked up. `isBot` is null for a reaction, because Slack does not mark those of bots. */
+export type SlackSignal = { team: string; type: SlackEventType; channel: string; sender: string; isBot: boolean | null; text: string; ts: string; thread: string | null; dedupeKey: string };
 
 /** The identities that Orbit posts under, in every connected workspace. A shared channel shows the bot of one workspace to another. */
 export type OwnBots = { users: ReadonlySet<string>; bots: ReadonlySet<string> };
@@ -48,15 +48,14 @@ export function readSlackEvent(raw: unknown, own: OwnBots): SlackSignal | null {
   if ((user !== undefined && own.users.has(user)) || (bot !== undefined && own.bots.has(bot))) return null;
   const sender = user ?? bot;
   if (sender === undefined) return null;
-  const isBot = bot !== undefined;
   if (event.type === 'reaction_added') {
     const { reaction, event_ts: at, item } = event;
-    return { team, type: event.type, channel: item.channel, sender, isBot, text: reaction, ts: item.ts, thread: null, dedupeKey: `slack:${team}:${item.channel}:${item.ts}:${sender}:${reaction}:${at}` };
+    return { team, type: event.type, channel: item.channel, sender, isBot: bot === undefined ? null : true, text: reaction, ts: item.ts, thread: null, dedupeKey: `slack:${team}:${item.channel}:${item.ts}:${sender}:${reaction}:${at}` };
   }
   if (!WRITTEN_SUBTYPES.has(event.subtype)) return null;
   const { channel, text, ts, thread_ts: thread = null } = event;
   // Slack sends a mention twice, as a message and as an app_mention, so both have the key of the one message.
-  return { team, type: event.type, channel, sender, isBot, text, ts, thread, dedupeKey: `slack:${team}:${channel}:${ts}` };
+  return { team, type: event.type, channel, sender, isBot: bot !== undefined, text, ts, thread, dedupeKey: `slack:${team}:${channel}:${ts}` };
 }
 
 const Terms = z.array(z.string().trim().min(1).max(100)).max(50).default([]);
@@ -78,7 +77,7 @@ export function matchesSlackFilter(filter: SlackFilter, { type, payload: { chann
   const said = text.toLowerCase();
   return (
     filter.events.includes(type) &&
-    (filter.bots || !sender.isBot) &&
+    (filter.bots || sender.isBot === false) &&
     (filter.where === 'anywhere' || PLACES[filter.where] === channel.kind) &&
     names(filter.channels, channel) &&
     names(filter.senders, { id: sender.id, name: sender.handle }) &&
