@@ -35,7 +35,7 @@ export class DockerEngine {
   readonly failing = new Set<string>();
   /** Requests that the engine carries out, but whose answer never arrives. */
   readonly losing = new Set<string>();
-  before: (request: string) => Promise<void> = async () => {};
+  before: (request: string, query: URLSearchParams) => Promise<void> = async () => {};
   socket = '';
   close = async (): Promise<void> => {};
 
@@ -48,7 +48,7 @@ export class DockerEngine {
       void json(request)
         .catch(() => null)
         .then(async (body) => {
-          await engine.before(`${request.method} ${url.pathname}`);
+          await engine.before(`${request.method} ${url.pathname}`, url.searchParams);
           const [status, answer] = engine.#answer(request.method ?? '', url, body);
           if (isListed(engine.losing, request.method, url)) return response.destroy();
           response.writeHead(status, { 'content-type': 'application/json' }).end(status === 204 || status === 304 ? undefined : JSON.stringify(answer));
@@ -66,8 +66,8 @@ export class DockerEngine {
     return `unix://${this.socket}`;
   }
 
-  add(name: string, spec: Partial<ContainerSpec>): void {
-    this.containers.set(randomBytes(8).toString('hex'), { id: name, anonymous: [], name, spec: spec as ContainerSpec, state: 'running', health: 'healthy' });
+  add(name: string, spec: Partial<ContainerSpec>, state: Container['state'] = 'running'): void {
+    this.containers.set(name, { id: name, anonymous: [], name, spec: spec as ContainerSpec, state, health: 'healthy' });
   }
 
   only(): Container {
@@ -103,7 +103,7 @@ export class DockerEngine {
     if (kind === 'volumes') return this.volumes.delete(id) ? [204, null] : refuse(404, 'no such volume');
     if (path === '/containers/json') {
       const shown = [...this.containers.values()].filter(({ spec }) => isWanted(spec.Labels));
-      return [200, shown.map(({ id: Id, state, health, spec }) => ({ Id, State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
+      return [200, shown.map(({ id: Id, name, state, health, spec }) => ({ Id, Names: [`/${name}`], State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
     }
     if (path === '/containers/create') {
       const name = url.searchParams.get('name') ?? '';

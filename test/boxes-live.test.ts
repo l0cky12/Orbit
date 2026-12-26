@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,6 +21,23 @@ describe.skipIf(host === null)('a real Docker host', () => {
     if (!host) throw new Error('set ORBIT_BOX_TEST_HOST');
     return new DockerHostProvider(new DockerHost(host, folder));
   };
+
+  const docker = (...command: string[]) => execFileSync('docker', ['--host', process.env.ORBIT_BOX_TEST_HOST ?? '', ...command], { encoding: 'utf8' }).trim();
+
+  it('deletes the container that it left behind to read the covers, but no copy of it', async () => {
+    const name = newBoxName();
+    const label = `orbit.probe=${name}`;
+    const copy = `copy-of-${name}`;
+    const provider = connect();
+    try {
+      for (const container of [`orbit-probe-${randomBytes(6).toString('hex')}`, copy]) docker('create', '--name', container, '--label', label, '--tmpfs', '/workspace', '--tmpfs', '/home/orbit', IMAGE);
+      await provider.destroyBox(name);
+      expect(docker('ps', '--all', '--filter', `label=${label}`, '--format', '{{.Names}}')).toBe(copy);
+    } finally {
+      docker('rm', copy);
+      provider.close();
+    }
+  });
 
   describe('keeps the contract', () => {
     boxProviderContract(async () => connect());
@@ -70,7 +88,7 @@ describe.skipIf(host === null)('a real Docker host', () => {
     });
 
     describe('inside', () => {
-      const inBox = (...command: string[]) => execFileSync('docker', ['--host', process.env.ORBIT_BOX_TEST_HOST ?? '', 'exec', `orbit-box-${name}`, ...command], { encoding: 'utf8' }).trim();
+      const inBox = (...command: string[]) => docker('exec', `orbit-box-${name}`, ...command);
 
       /* agentd proves the address that a client reached, and an ssh tunnel has a port of its own. */
       it.skipIf(host?.kind !== 'unix')('lets a client with the token use agentd', async () => {
@@ -111,7 +129,6 @@ describe.skipIf(host === null)('a real Docker host', () => {
       });
 
       it('keeps the covers of Docker outside /proc', () => {
-        const docker = (...command: string[]) => execFileSync('docker', ['--host', process.env.ORBIT_BOX_TEST_HOST ?? '', ...command], { encoding: 'utf8' }).trim();
         const covers = (container: string) => JSON.parse(docker('inspect', '--format', '{{json .HostConfig.MaskedPaths}}', container)) as string[];
         const plain = docker('create', IMAGE);
         try {

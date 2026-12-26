@@ -46,7 +46,7 @@ The firewall lets a box reach the DNS servers that the VM uses when the script r
 3. Type a name, and paste the `ssh://` address that the script printed.
 
 To try boxes without a server, attach **This computer**. [Build the image](#build-the-image-yourself) first.
-On Linux, a box shares the kernel of your computer. It can read some facts that Docker hides by default, such as the interrupt counters and the list of SCSI disks, and a bug in the kernel could let it out. So use a VM for Bots that you leave running. [Architecture](architecture.md#how-a-box-is-isolated) has the details.
+When Docker runs directly on Linux, a box shares the kernel of your computer. It can read some facts that Docker hides by default, such as the interrupt counters and the list of SCSI disks, and a bug in the kernel could let it out. So use a VM for Bots that you leave running. [Architecture](architecture.md#how-a-box-is-isolated) has the details.
 
 On a host that the script did not prepare, no firewall stands between a box and your home network, so a box can reach the devices there.
 If the Docker of that host is older than version 28, those devices can also reach the port of a box. They still need its token.

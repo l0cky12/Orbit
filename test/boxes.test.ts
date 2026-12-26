@@ -86,7 +86,35 @@ describe('the Docker driver', () => {
     expect(engine.volumes.size).toBe(0);
   });
 
-  it('leaves nothing behind when the answer about that container is lost', async () => {
+  it('deletes and makes a box even when the engine never lets go of that container', async () => {
+    engine.failing.add('DELETE /containers/');
+    await provider.createBox({ name: 'research' });
+    const stuck = [...engine.containers.values()].find(({ state }) => state === 'created');
+    engine.failing.clear();
+    engine.failing.add(`DELETE /containers/${stuck?.id}`);
+    await provider.destroyBox('research');
+    expect([...engine.containers.values()]).toEqual([stuck]);
+    expect(engine.volumes.size).toBe(0);
+    expect(await provider.createBox({ name: 'research' })).toMatchObject({ state: 'running' });
+  });
+
+  it('leaves a copy of that container alone', async () => {
+    engine.add('my-copy', { Labels: { 'orbit.probe': 'research' } }, 'created');
+    engine.add('orbit-probe-0123456789ab', { Labels: { 'orbit.probe': 'research' } }, 'exited');
+    await provider.createBox({ name: 'research' });
+    await provider.destroyBox('research');
+    expect([...engine.containers.keys()]).toEqual(['my-copy', 'orbit-probe-0123456789ab']);
+  });
+
+  it('leaves the container alone that already has the name it picked', async () => {
+    engine.before = async (request, query) => {
+      if (request.endsWith('/containers/create')) engine.add(query.get('name') ?? '', {}, 'created');
+    };
+    await expect(provider.createBox({ name: 'research' })).rejects.toMatchObject({ kind: 'engine_failed' });
+    expect(engine.only().name).toMatch(/^orbit-probe-/);
+  });
+
+  it('leaves nothing behind when the engine made that container and its answer is lost', async () => {
     engine.losing.add('POST /containers/create');
     await expect(provider.createBox({ name: 'research' })).rejects.toMatchObject({ kind: 'host_unreachable' });
     expect(engine.asked).toContainEqual(expect.stringMatching(/^POST .*\/containers\/create$/));
