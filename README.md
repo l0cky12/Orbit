@@ -175,6 +175,8 @@ npm test
 
 The tests use the fake provider and local MCP servers. They need bubblewrap, and no API key.
 
+When Node reports more than eight available CPUs, `npm test` runs up to four test files at once. You can override the limit with `npm test -- --maxWorkers=8`. On shared machines, finish the full test suite before starting a Rust build. Running both together can cause daemon startup timeouts.
+
 ## Read more
 
 - [Install Orbit on Linux](docs/install.md) covers each package, updates, removal, and how to publish a release.
