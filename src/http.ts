@@ -67,6 +67,7 @@ const CreateRoutine = z.strictObject({
     z.strictObject({ kind: z.literal('interval'), everySeconds: z.number().int().min(60).max(31_536_000) }),
   ]),
 });
+const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
 const UpdateRoutine = CreateRoutine.partial().extend({ paused: z.boolean().optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
 const AddMemory = z.strictObject({ text: FactText, category: Category.optional(), subject: Subject.optional() });
@@ -423,6 +424,15 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
         const run = known(routines.runNow(param(request, 'id')));
         if (run === 'active') throw new HttpError(409, 'the last run of this routine is still active');
         return ok(run, 202);
+      },
+    ],
+    [
+      'GET',
+      '/v1/routine-runs',
+      ({ url }) => {
+        const ids = new Set(HistoryIds.parse(url.searchParams.getAll('routine')));
+        const present = [...ids].filter((id) => routines.get(id));
+        return ok({ histories: Object.fromEntries(present.map((id) => [id, routines.runs(id)])) });
       },
     ],
     ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],

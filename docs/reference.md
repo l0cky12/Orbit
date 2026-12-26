@@ -271,6 +271,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `PATCH /v1/routines/:id` | `{title?, prompt?, schedule?, paused?}` | The routine |
 | `DELETE /v1/routines/:id` | | `{removed}` |
 | `POST /v1/routines/:id/run` | | 202 and the run |
+| `GET /v1/routine-runs?routine=:id&routine=:id` | 1–16 routine IDs | `{histories}` maps each existing ID to its 100 newest runs, newest first. Missing routines are omitted. |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
 | `GET /v1/providers` | | `{configured, cli, api}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. |
 | `PUT /v1/providers/:provider/key` | `{value}` | The entry of the provider in `api`. The reply never contains the key. |

@@ -666,7 +666,7 @@ pub(crate) fn end_with_this_thread(command: &mut Command) {
 #[cfg(test)]
 mod tests {
     use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
+        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
         net::TcpListener,
     };
 
@@ -720,6 +720,59 @@ mod tests {
         assert!(!served(&[&socket([0; 4], 7717, "0A", 1000, 11)]), "agentd listens on 127.0.0.1 only");
         assert!(!served(&[&socket(local, 7717, "01", 1000, 11)]), "an old connection is not a listener");
         assert!(!served(&[&mine, &socket(local, 7717, "01", 1001, 12)]), "a fake daemon may still hold a connection");
+    }
+
+    #[tokio::test]
+    async fn routine_batches_skip_forgotten_ids_and_fall_back_only_on_a_missing_route() {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let endpoint = Endpoint { url: format!("http://{addr}"), port: addr.port(), token: "test".into() };
+        let (_link, linked) = watch::channel(Link::Connected(endpoint));
+        let home = tempfile::tempdir().unwrap();
+        let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();
+        sessions.set_routine("forgotten", "gone").unwrap();
+        sessions.forget("gone").unwrap();
+        sessions.set_routine("z", "pip").unwrap();
+        let client = Client::new(linked, sessions);
+        let routine = |id| json!({"id":id,"title":"t","prompt":"p","paused":true,"schedule":{"kind":"interval","everySeconds":60}});
+        let all = json!({"routines":[routine("z"),routine("forgotten"),routine("deleted"),routine("a")]});
+        let run = |id| {
+            json!({
+                "id": id, "routineId": id, "sessionId": id, "startedAt": "2030-01-01T10:05:00.000Z",
+                "trigger": "manual", "outcome": "running", "reason": ""
+            })
+        };
+        let batch = "/v1/routine-runs?routine=z&routine=deleted&routine=a";
+        let serve = async {
+            for (path, status, body) in [
+                ("/v1/routines", 200, all.clone()),
+                (batch, 200, json!({"histories":{"a":[run("a")],"z":[run("z")]}})),
+                ("/v1/routines", 200, all.clone()),
+                (batch, 404, json!({})),
+                ("/v1/routines/z/runs", 200, json!({"runs":[run("z")]})),
+                ("/v1/routines/deleted/runs", 404, json!({})),
+                ("/v1/routines/a/runs", 200, json!({"runs":[run("a")]})),
+                ("/v1/routines", 200, all),
+                (batch, 500, json!({})),
+            ] {
+                let (mut socket, _) = server.accept().await.unwrap();
+                let mut lines = BufReader::new(&mut socket).lines();
+                assert_eq!(lines.next_line().await.unwrap().unwrap(), format!("GET {path} HTTP/1.1"));
+                while !lines.next_line().await.unwrap().unwrap().is_empty() {}
+                let body = body.to_string();
+                let reply = format!("HTTP/1.1 {status} Test\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+                socket.write_all(reply.as_bytes()).await.unwrap();
+            }
+        };
+        let poll = async {
+            let listing = client.routines().await.unwrap();
+            assert_eq!(listing.routines.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["z", "a"]);
+            assert_eq!(listing.runs.iter().map(|r| r.routine_id.as_str()).collect::<Vec<_>>(), ["z", "a"]);
+            assert_eq!(listing.routines[0].bot_id.as_deref(), Some("pip"));
+            assert_eq!(client.routines().await.unwrap(), listing);
+            assert!(matches!(client.routines().await, Err(ApiError::Refused(_))));
+        };
+        timeout(ANSWER_WITHIN, async { tokio::join!(serve, poll) }).await.unwrap();
     }
 
     #[tokio::test]

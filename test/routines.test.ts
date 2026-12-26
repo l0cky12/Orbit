@@ -274,6 +274,32 @@ async function startNap(api: ApiClient) {
 }
 
 describe.concurrent('the routines API', () => {
+  it('batches the newest 100 runs per routine and distinguishes empty from deleted', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    const first = await create(api, 'first');
+    const second = await create(api, 'second');
+    const empty = await create(api, 'empty');
+    const db = openDatabase(join(home.path, 'agentd.sqlite'));
+    try {
+      const insert = db.prepare("INSERT INTO routine_runs VALUES (?, ?, 'manual', NULL, ?, ?)");
+      db.transaction(() => {
+        for (let i = 0; i < 101; i++) {
+          for (const { id } of [first, second]) insert.run(id + i, id, first.createdAt, id + i);
+        }
+      })();
+    } finally {
+      db.close();
+    }
+    const path = `/v1/routine-runs?routine=${second.id}&routine=gone&routine=${empty.id}&routine=${first.id}`;
+    const runs = await history(api, first);
+    expect(runs).toHaveLength(100);
+    expect(runs[0]?.id).toBe(first.id + '100');
+    expect(await api.call('GET', path)).toEqual({ histories: { [second.id]: await history(api, second), [empty.id]: [], [first.id]: runs } });
+    await expect(api.call('GET', '/v1/routine-runs')).rejects.toThrow('400');
+    await expect(api.call('GET', '/v1/routine-runs?' + 'routine=x&'.repeat(17))).rejects.toThrow('400');
+  });
+
   it('creates, reads, changes, pauses, resumes and deletes a routine', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const routine = await create(api, 'say hello');
@@ -319,6 +345,7 @@ describe.concurrent('the routines API', () => {
     await session.settled();
     expect(await approvals(api)).toMatchObject([{ sessionId: run.sessionId, tool: 'write_file' }]);
     expect(await history(api, routine)).toMatchObject([{ id: run.id, outcome: 'waiting_approval' }]);
+    expect(await api.call('GET', `/v1/routine-runs?routine=${routine.id}`)).toEqual({ histories: { [routine.id]: await history(api, routine) } });
     expect(home.read('report.txt')).toBeNull();
     await expect(runNow(api, routine)).rejects.toThrow('409');
 
@@ -327,6 +354,7 @@ describe.concurrent('the routines API', () => {
     expect(await session.results()).toMatchObject([{ status: result }]);
     expect(home.read('report.txt')).toBe(file);
     expect(await history(api, routine)).toMatchObject([{ id: run.id, outcome: 'completed' }]);
+    expect(await api.call('GET', `/v1/routine-runs?routine=${routine.id}`)).toEqual({ histories: { [routine.id]: await history(api, routine) } });
   });
 
   it('records why a run failed', async ({ expect }) => {
