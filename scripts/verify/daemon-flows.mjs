@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { call, daemonFlow, root, until } from './harness.mjs';
@@ -259,4 +260,61 @@ const routines = {
   },
 };
 
-export const daemonFlows = [sessions, approvals, stop, memory, skills, cron, routines].map(daemonFlow);
+const triggers = {
+  name: 'triggers',
+  async run({ agent, step }) {
+    const file = join(agent.home, 'workspace/report.txt');
+    const sign = (secret, id, body) => {
+      const sentAt = Math.floor(Date.now() / 1000);
+      const signature = createHmac('sha256', Buffer.from(secret.replace('whsec_', ''), 'base64')).update(`${id}.${sentAt}.${body}`).digest('base64');
+      return { 'webhook-id': id, 'webhook-timestamp': String(sentAt), 'webhook-signature': `v1,${signature}` };
+    };
+    const schedule = { kind: 'event', source: { kind: 'webhook' }, filter: [{ path: 'branch', op: 'is', value: 'main' }], maxRunsPerHour: 1 };
+    const id = await step('a routine is created that a webhook starts', async () => {
+      const routine = await agent.http('POST', '/v1/routines', { title: 'Broken build', prompt: call('write_file', { path: 'report.txt', content: 'broken\n' }), schedule });
+      assert.deepEqual([routine.nextRunAt, routine.schedule.cooldownSeconds], [null, 0]);
+      return routine.id;
+    });
+    const events = async () => (await agent.http('GET', `/v1/routines/${id}/events`)).events;
+    const secret = await step('its secret is shown once, and is in no file', async () => {
+      const { secret: made } = await agent.client.call('POST', `/v1/routines/${id}/hook-secret`, {});
+      const { hook } = await agent.http('GET', `/v1/routines/${id}/events`);
+      assert.deepEqual(hook, { url: `${agent.url}/hooks/${id}`, isPublic: false, hasSecret: true });
+      for (const name of ['agentd.sqlite', 'agentd.sqlite-wal', 'secrets.json']) {
+        const path = join(agent.home, name);
+        assert.equal(existsSync(path) && readFileSync(path).includes(made.replace('whsec_', '')), false, name);
+      }
+      return made;
+    });
+    const deliver = async (messageId, payload, key = secret) => {
+      const body = JSON.stringify(payload);
+      const response = await fetch(`${agent.url}/hooks/${id}`, { method: 'POST', headers: { 'content-type': 'application/json', ...sign(key, messageId, body) }, body });
+      return response.status;
+    };
+    await step('a dry run tells which events match, and starts nothing', async () => {
+      const { results } = await agent.http('POST', '/v1/triggers/test', { schedule, routineId: id });
+      assert.deepEqual(results.map(({ matched }) => matched), [true]);
+      assert.deepEqual(await events(), []);
+    });
+    await step('a wrong signature is refused, and leaves no event', async () => {
+      assert.equal(await deliver('m0', { branch: 'main' }, 'whsec_d3Jvbmcgc2VjcmV0'), 401);
+      assert.deepEqual(await events(), []);
+    });
+    await step('the filter, the dedupe key and the hourly cap each hold back an event', async () => {
+      for (const [messageId, branch] of [['m1', 'other'], ['m2', 'main'], ['m2', 'main'], ['m3', 'main']]) assert.equal(await deliver(messageId, { branch }), 202);
+      assert.deepEqual((await events()).map(({ outcome }) => outcome), ['rate_limited', 'matched', 'filtered']);
+      assert.equal((await agent.http('GET', `/v1/routines/${id}/runs`)).runs.length, 1);
+    });
+    await step('the run waits for approval before it writes, although a rule allows writing', async () => {
+      await agent.http('PUT', '/v1/tools/write_file/rule', { rule: 'allow' });
+      const [{ sessionId }] = (await events()).filter(({ outcome }) => outcome === 'matched');
+      await until('the approval', async () => (await agent.session(sessionId)).status === 'waiting_approval');
+      assert.equal(existsSync(file), false);
+      await agent.cli('approve', ...(await agent.nextApproval()));
+      await until('the end of the run', async () => (await agent.session(sessionId)).lastTurn?.status === 'completed');
+      assert.equal(readFileSync(file, 'utf8'), 'broken\n');
+    });
+  },
+};
+
+export const daemonFlows = [sessions, approvals, stop, memory, skills, cron, routines, triggers].map(daemonFlow);
