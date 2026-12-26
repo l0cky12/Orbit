@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { VaultEntry } from '../cards/vault-form/form.js';
 import { MIN_SECRET_LENGTH } from '../secrets.js';
+import { VaultProblem } from './problem.js';
 import { ProviderId } from './providers.js';
 import { Totp, TotpText } from './totp.js';
 
@@ -54,7 +56,9 @@ const ContactFields = z.strictObject({
 });
 const CardFields = z.strictObject({ category: z.literal('card'), cardholder: needed(200), number: CardNumber, expiry: Expiry, billingZip: line(20).default('') });
 
-export const Fields = z.discriminatedUnion('category', [ApiKeyFields, LoginFields, ContactFields, CardFields]);
+const FormFields = VaultEntry.extend({ category: z.literal('form'), name: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/) });
+
+export const Fields = z.discriminatedUnion('category', [ApiKeyFields, LoginFields, ContactFields, CardFields, FormFields]);
 export type Fields = z.infer<typeof Fields>;
 type FieldsOf<Category extends Fields['category']> = Extract<Fields, { category: Category }>;
 
@@ -65,13 +69,16 @@ export type Draft = z.infer<typeof Draft>;
 const changeOf = <Shape extends z.ZodRawShape>(schema: z.ZodObject<Shape>) => z.strictObject(Object.fromEntries(Object.entries(schema.shape).map(([name, field]) => [name, unwrapped(field as z.ZodType).optional()])));
 /* A default would write over the saved value of a field that the change leaves out. */
 const unwrapped = (field: z.ZodType): z.ZodType => (field instanceof z.ZodDefault ? (field.unwrap() as z.ZodType) : field);
-const CHANGES: Record<Fields['category'], z.ZodType<Record<string, unknown>>> = {
+const CHANGES: Record<Draft['category'], z.ZodType<Record<string, unknown>>> = {
   api_key: changeOf(ApiKeyFields.omit({ category: true })),
   login: changeOf(LoginFields.omit({ category: true }).extend({ totp: TotpText.nullable() })),
   contact: changeOf(ContactFields.omit({ category: true })),
   card: changeOf(CardFields.omit({ category: true })),
 };
-export const withChange = (fields: Fields, change: unknown): Fields => Fields.parse({ ...fields, ...CHANGES[fields.category].parse(change) });
+export function withChange(fields: Fields, change: unknown): Fields {
+  if (fields.category === 'form') throw new VaultProblem('invalid', 'Use a replacement form to change this entry.');
+  return Fields.parse({ ...fields, ...CHANGES[fields.category].parse(change) });
+}
 
 const Use = z.object({ by: z.string(), at: z.iso.datetime() });
 export const Entry = z.object({
@@ -91,6 +98,8 @@ const given = (values: (NamedValue & { has?: boolean })[]): NamedValue[] => valu
 /** What a Bot can write in `{{secret:NAME}}`. */
 export function valuesOf({ handle, fields }: Entry, codeOf: (totp: Totp) => string): NamedValue[] {
   switch (fields.category) {
+    case 'form':
+      return fields.fields.map(({ name, value, secret }) => ({ name, value: () => value, isSecret: secret }));
     case 'api_key':
       return [{ name: handle, value: () => fields.value, isSecret: true }];
     case 'login': {
@@ -112,10 +121,11 @@ export function valuesOf({ handle, fields }: Entry, codeOf: (totp: Totp) => stri
   }
 }
 
-const SUFFIXES: Record<Fields['category'], string[]> = { api_key: [''], login: ['_USERNAME', '_PASSWORD', '_TOTP'], card: ['_NUMBER', '_EXPIRY', '_ZIP'], contact: [] };
+const SUFFIXES: Record<Draft['category'], string[]> = { api_key: [''], login: ['_USERNAME', '_PASSWORD', '_TOTP'], card: ['_NUMBER', '_EXPIRY', '_ZIP'], contact: [] };
 
 /** Every name that an entry can answer to, also after the user adds a 2FA key or a ZIP. */
-export const reservedNames = (handle: string, { category }: Fields): string[] => SUFFIXES[category].map((suffix) => handle + suffix);
+export const reservedNames = (handle: string, fields: Fields): string[] =>
+  fields.category === 'form' ? fields.fields.map(({ name }) => name) : SUFFIXES[fields.category].map((suffix) => handle + suffix);
 
 const slug = (text: string) =>
   text
@@ -133,6 +143,7 @@ export const hostOf = (url: string) => {
 
 export function wantedHandle(fields: Fields): string {
   switch (fields.category) {
+    case 'form':
     case 'api_key':
       return fields.name;
     case 'login':
@@ -147,8 +158,9 @@ export function wantedHandle(fields: Fields): string {
 /** Two entries with the same identity are the same thing, so an import or a backup updates one instead of adding a second. */
 export function identityOf(fields: Fields): string {
   switch (fields.category) {
+    case 'form':
     case 'api_key':
-      return `api_key ${fields.name}`;
+      return `${fields.category} ${fields.name}`;
     case 'login':
       return `login ${hostOf(fields.url) || fields.title.toLowerCase()} ${fields.username.toLowerCase()}`;
     case 'contact':
@@ -179,6 +191,8 @@ type Hidden = [name: string, value: string];
 
 function secretsIn({ handle, fields }: Entry): Hidden[] {
   switch (fields.category) {
+    case 'form':
+      return [...fields.fields, ...(fields.replaced?.fields ?? [])].filter((field) => field.secret).map(({ name, value }) => [name, value]);
     case 'api_key':
       return [[handle, fields.value]];
     case 'login':
@@ -191,7 +205,7 @@ function secretsIn({ handle, fields }: Entry): Hidden[] {
 }
 
 /** Values that Orbit takes out of every chat, log and answer. */
-export const hiddenValues = (entry: Entry): Hidden[] => secretsIn(entry).filter(([, value]) => canHide(value));
+export const hiddenValues = (entry: Entry): Hidden[] => entry.fields.category === 'form' ? secretsIn(entry) : secretsIn(entry).filter(([, value]) => canHide(value));
 const isWeak = (entry: Entry) => secretsIn(entry).some(([, value]) => !canHide(value));
 
 function brandOf(number: string): string {
@@ -218,6 +232,8 @@ const shown = {
 
 function shownFields(fields: Fields) {
   switch (fields.category) {
+    case 'form':
+      return { category: 'api_key' as const, title: fields.name, provider: null };
     case 'api_key':
       return shown.api_key(fields);
     case 'login':

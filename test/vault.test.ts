@@ -4,6 +4,7 @@ import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import { FakeProvider } from '../src/fake.js';
+import { openBackup } from '../src/vault/backup.js';
 import type { EntryView } from '../src/vault/entries.js';
 import type { ImportRow } from '../src/vault/imports.js';
 import type { TotpCode } from '../src/vault/totp.js';
@@ -377,6 +378,43 @@ describe.concurrent('testing a key', () => {
 });
 
 describe.concurrent('encrypted backup', () => {
+  it('restores arbitrary Vault form fields on a fresh computer without exposing their values', async ({ expect }) => {
+    const source = await startInProcess(makeHome());
+    const session = await Session.create(source.api);
+    const form = { name: 'PROJECT', title: 'Project access', fields: [{ name: 'tenant', label: 'Tenant', kind: 'text' }, { name: 'token', label: 'Token' }] };
+    const save = async (values: { tenant: string; token: string }, replace: boolean) => {
+      const { approvals } = await session.send(call('request_secret_form', { ...form, replace }));
+      await source.api.call('POST', `/v1/sessions/${session.id}/vault-forms/${approvals[0]?.callId}`, { values });
+      await session.settled();
+    };
+    const values = { tenant: 'example-tenant-73', token: KEY };
+    await save({ tenant: 'earlier', token: PASSWORD }, false);
+    await save(values, true);
+    const bundle = await backup(source.api);
+    expect(JSON.stringify(await openBackup(bundle, PASSPHRASE))).not.toContain(PASSWORD);
+    const home = makeHome();
+    const fresh = await startInProcess(home);
+    expect(await restore(fresh.api, bundle)).toEqual({ added: 1, updated: 0, unchanged: 0 });
+    expect(await restore(fresh.api, bundle)).toEqual({ added: 0, updated: 0, unchanged: 1 });
+    await fresh.daemon.stop();
+
+    const provider = new FakeProvider();
+    const { api } = await startInProcess(home, provider);
+    expect(await list(api)).toMatchObject([{ title: 'PROJECT' }]);
+    await expect(add(api, { ...API_KEY, name: 'PROJECT_TOKEN' })).rejects.toThrow('409');
+    const bot = await Session.create(api);
+    await bot.send(call('vault_list', {}));
+    const placeholders = '{{secret:PROJECT_TENANT}} {{secret:PROJECT_TOKEN}}';
+    for (const name of placeholders.split(' ')) expect((await bot.results())[0]?.output).toContain(name);
+    await api.call('PUT', '/v1/tools/write_file/rule', { rule: 'allow' });
+    expect((await bot.send(call('write_file', { path: 'project.txt', content: placeholders }))).approvals).toEqual([]);
+    expect(home.read('project.txt') === `${values.tenant} ${values.token}`).toBe(true);
+    await bot.send(call('read_file', { path: 'project.txt' }));
+    const visible = JSON.stringify([bundle, await list(api), await session.events(), await bot.events(), provider.requests]);
+    for (const secret of [KEY, PASSWORD]) expect(visible).not.toContain(secret);
+    expect(visible).toContain('[redacted:PROJECT_TOKEN]');
+  });
+
   it('restores every entry on a new Orbit, and restoring again changes nothing', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     for (const entry of ALL) await add(api, entry);

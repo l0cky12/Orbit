@@ -369,12 +369,13 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
-| A Bot asks for a secret in a masked form | `request_secret_form`, `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves a sign-in in the keychain and tells the turn only the names"` |
+| Restore a form with custom fields | `POST /v1/vault/backup`, `POST /v1/vault/restore` | `npx vitest run test/vault.test.ts -t "restores arbitrary Vault form fields on a fresh computer without exposing their values"` |
+| A Bot asks for a secret in a masked form | `request_secret_form`, `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves a sign-in in the encrypted Vault and tells the turn only the names"` |
 | The values stay out of the database, the model, the API and the logs | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "keeps the values out of the database, the model, the API and the logs, also after a restart"` |
 | Cancel a form, and nothing is saved | `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | `npx vitest run test/vault-form.test.ts -t "writes nothing when it is dismissed, and stays closed"` |
 | A form that is submitted twice saves once | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves once when it is submitted twice, together or later, and never replaces the value"` |
 | A saved entry is replaced only when the form says so | `request_secret_form` | `npx vitest run test/vault-form.test.ts -t "replaces a saved entry only when the form says so"` |
-| A crash or a stop during a save takes the value back | `agentd` | `npx vitest run test/vault-form.test.ts -t "takes the value back when the turn stops during the save"`, `npx vitest run test/vault-form.test.ts -t "takes the value back after a restart when the keychain refused to do so before"` |
+| A crash or a stop during a save takes the value back | `agentd` | `npx vitest run test/vault-form.test.ts -t "takes the value back when the turn stops during the save"`, `npx vitest run test/vault-form.test.ts -t "takes the value back after a restart when the rollback write failed"` |
 | No turn runs while the keyring is locked | `agentd` | `npx vitest run test/vault-form.test.ts -t "runs no turn while the keyring is locked, and still starts at once"` |
 | Fill in the form in the desktop app | `app/src/components/cards/vault-form/` | `node tools/visual/vault-form.mjs "a sign-in form masks the password, sends it once and locks" "Cancel sends no values and closes the form" "a failed save says why and keeps the form open"` |
 

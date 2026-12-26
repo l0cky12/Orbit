@@ -94,9 +94,9 @@ A Bot can use web pages in a Chromium that `agentd` starts without a window. It 
 The API keys of the **Providers** page are in `~/.agentd/secrets.json`. Only your user can read the file, and it is not encrypted.
 What you save in **Settings > Vault** is in `~/.agentd/vault.enc`, encrypted with AES-256-GCM. The key is in the keyring of your desktop. Without a keyring, the key is in `~/.agentd/keychain/`, which protects a copy of `vault.enc` but not a copy of the whole folder.
 The model sees only the name of a secret. `agentd` fills in the value when an approved tool runs, and removes known secrets from tool output, stored conversations, and its log.
-A secret that a Bot asks for in a form goes to the keychain of the system instead, or to an encrypted file if there is none.
+Orbit saves form answers in the same encrypted Vault. Backups include the current fields and omit replaced values.
 
-Logins for websites are not in that file. They are in the keyring of your desktop. If there is no keyring, they are encrypted in `~/.agentd/keychain`, and the key is in the same folder.
+The separate Website logins section for `browser_sign_in` saves its entries in the desktop keyring. Vault backups omit those entries. If there is no keyring, they are encrypted in `~/.agentd/keychain`, and the key is in the same folder.
 
 - You type the password in the Vault of Orbit. It cannot be shown again.
 - The Bot names the fields to fill in, and gets neither the user name nor the password. If a page shows the password, `agentd` removes it from the text.

@@ -30,7 +30,13 @@ const keyFrom = (passphrase: string, salt: Buffer) =>
 export async function sealBackup(entries: Entry[], passphrase: string): Promise<Bundle> {
   const salt = randomBytes(16);
   const key = await keyFrom(passphrase, salt);
-  const contents: z.infer<typeof Contents> = { entries: entries.map((entry) => ({ ...entry, lastUsed: null })) };
+  const contents: z.infer<typeof Contents> = {
+    entries: entries.map(({ fields, ...entry }) => ({
+      ...entry,
+      lastUsed: null,
+      fields: fields.category === 'form' ? { category: fields.category, name: fields.name, fields: fields.fields, savedBy: fields.savedBy } : fields,
+    })),
+  };
   return {
     format: 'orbit-vault',
     version: 1,
@@ -57,5 +63,7 @@ export async function openBackup(text: string, passphrase: string): Promise<Entr
   } catch {
     throw new VaultProblem('invalid', 'This passphrase does not open the backup. Nothing was changed.');
   }
-  return Contents.parse(JSON.parse(plain)).entries;
+  const contents = Contents.safeParse(JSON.parse(plain));
+  if (!contents.success) throw new VaultProblem('invalid', 'Orbit could not read the entries in this backup. Nothing was changed.');
+  return contents.data.entries;
 }

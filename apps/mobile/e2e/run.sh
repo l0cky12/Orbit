@@ -78,7 +78,14 @@ password=dummy-p4ssword-1
 chat=$(ask sessions -d '{"title":"Invoices"}' | jq -r .id)
 add "sessions/$chat/messages" '{"text":"call request_secret_form {\"name\":\"EXAMPLE_LOGIN\",\"title\":\"Sign in to example.com\",\"reason\":\"I need it to read this month.\",\"fields\":[{\"name\":\"username\",\"label\":\"Username\",\"kind\":\"username\"},{\"name\":\"password\",\"label\":\"Password\"}]}"}'
 maestro test --test-output-dir ../e2e-output -e "PASSWORD=$password" vault-form.yaml
-node --input-type=module -e "import { EncryptedFileKeychain } from '$root/dist/keychain.js'; console.log(await new EncryptedFileKeychain('$AGENTD_HOME').get('vault:EXAMPLE_LOGIN'))" | grep -q "$password"
+ask vault/backup -d '{"passphrase":"simulator test only"}' | PASSWORD="$password" node --input-type=module -e '
+  import { openBackup } from "../../../dist/vault/backup.js";
+  import { readFileSync } from "node:fs";
+  const { bundle } = JSON.parse(readFileSync(0, "utf8"));
+  const entries = await openBackup(bundle, "simulator test only");
+  const login = entries.find(({ handle }) => handle === "EXAMPLE_LOGIN");
+  if (!login?.fields.fields.some(({ name, value }) => name === "EXAMPLE_LOGIN_PASSWORD" && value === process.env.PASSWORD)) process.exit(1);
+'
 if grep -rlF "$password" "$AGENTD_HOME"; then
 	echo 'The password is in a file that is not encrypted.'
 	exit 1

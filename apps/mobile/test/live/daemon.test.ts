@@ -272,7 +272,15 @@ test('a Vault form saves through the relay, and the chat shows only its name', a
   chat.pause();
   expect(lines(chat)[1]).toBe('Example key: ok');
   expect(JSON.stringify(chat.store.get())).not.toContain(secret);
-  expect(await keychain.get('vault:PHONE_KEY')).toContain(secret);
+  expect(await keychain.get('vault:PHONE_KEY')).toBeNull();
+  const vault = vaultCalls(client);
+  const entry = (await vault.list()).entries.find(({ title }) => title === 'PHONE_KEY')!;
+  expect(entry).toBeDefined();
+  expect(JSON.stringify(entry)).not.toContain(secret);
+  const bundle = await vault.backup('a long passphrase');
+  await vault.remove(entry.id);
+  expect(await vault.restore(bundle, 'a long passphrase')).toMatchObject({ added: 1 });
+  expect((await vault.list()).entries).toContainEqual(entry);
 });
 
 test('a Page is opened, edited in place, exported and shared through the relay', async () => {

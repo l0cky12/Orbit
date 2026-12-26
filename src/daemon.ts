@@ -127,8 +127,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   releases.push(() => void db.close());
   const log = new EventLog(db, secrets);
   const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
-  const vault = new Vault({ home: config.home, openKeychain: openVault, secrets, isUnfinished: (savedBy) => isUnfinished(log, savedBy) });
-  vault.ready().catch((error: unknown) => logger.error('no turn can run until the Vault opens', { error: errorMessage(error) }));
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
   const pulledSkills = new PulledSkillStore(db, skillProviders, secrets, config.outputLimitBytes);
@@ -167,11 +165,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
     isTaken,
     ...override.google,
   });
-  const vaultStore = new VaultStore({ home: config.home, openKeychain: openVault, secrets, logger, fetch: override.vaultFetch });
+  const vaultStore = new VaultStore({ home: config.home, openKeychain: openVault, secrets, logger, fetch: override.vaultFetch, isUnfinished: (savedBy) => isUnfinished(log, savedBy) });
   secrets.attach(vaultStore);
-  const ready = async () => {
-    await Promise.all([vault.ready(), secrets.ready()]);
-  };
+  const vault = new Vault(vaultStore, secrets);
+  const ready = vaultStore.ready;
   const readsVault = vaultStore.migrate(Object.keys(injectable)).catch((error: unknown) => logger.error('secrets.json was not moved to the Vault', { error: errorMessage(error) })).then(vaultStore.ready);
   readsVault.catch((error: unknown) => logger.error('no Bot can answer until the Vault opens', { error: errorMessage(error) }));
   const problem = await sandboxProblem(config.home, config.workspace);

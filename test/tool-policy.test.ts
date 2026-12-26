@@ -135,7 +135,7 @@ describe.concurrent('tool rules', () => {
     expect(await session.results()).toEqual([{ status: 'error', output: expect.stringContaining('this tool now needs approval') }]);
   });
 
-  it('allow covers a call that uses a secret, and neither run_command_with_network nor browser_sign_in can be allowed', async ({ expect }) => {
+  it('allow covers a call that uses a secret, but run_command_with_network cannot be allowed and neither can browser_sign_in', async ({ expect }) => {
     const home = makeHome({}, { DEMO: 'demo-secret-value' });
     const { api } = await startInProcess(home);
     await setRule(api, 'write_file', 'allow');

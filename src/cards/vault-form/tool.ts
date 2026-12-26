@@ -15,7 +15,7 @@ export const vaultFormTool = (vault: Vault): BuiltInTool =>
       if (conflict !== null) throw new Error(conflict);
     },
     run: async ({ name }) => {
-      await vault.open();
+      await vault.ready();
       if (!vault.has(name)) return { status: 'error', output: `The Vault does not have ${name}.` };
       return { status: 'ok', output: `The user saved ${name} in the Vault. You never see its values. To use them, write ${vault.placeholdersOf(name)} in a tool argument.` };
     },

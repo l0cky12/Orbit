@@ -61,21 +61,14 @@ export class VaultForms {
 
   async #save(form: VaultForm, saved: Saved): Promise<SubmitAnswer> {
     const { sessionId, callId } = saved.savedBy;
-    await this.#vault.open();
+    await this.#vault.ready();
     const conflict = this.#vault.conflictOf(form);
     if (conflict !== null) {
       this.#engine.decide(sessionId, callId, 'deny', `Nothing was saved, because ${conflict}`);
       throw new VaultFormProblem('closed', `The Vault already uses the name ${form.name}, so nothing was changed.`);
     }
-    await this.#vault.put(form.name, saved);
-    let isApproved = false;
-    try {
-      isApproved = this.#engine.decide(sessionId, callId, 'approve', '') === 'decided';
-    } finally {
-      if (!isApproved) await this.#vault.reload();
-    }
-    if (isApproved) return { result: 'saved' };
-    throw new VaultFormProblem('closed', 'This form was closed while it was being saved, so nothing was saved.');
+    await this.#vault.put(form, saved, () => this.#engine.decide(sessionId, callId, 'approve', '') === 'decided');
+    return { result: 'saved' };
   }
 
   #stateOf(sessionId: string, callId: string): FormState {

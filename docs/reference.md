@@ -10,10 +10,10 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
 | `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
-| `vault-in-use` | An empty file that tells `agentd` to read the Vault when it starts. |
+| `vault-in-use` | A marker for older forms. Orbit removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
 | `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, the keys of the events from the last two days, and the replies that still have to be posted. |
-| `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the entries of the Vault in an encrypted file, if the system has no Secret Service. |
+| `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the Vault encryption key in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, the runs of both, trigger events, and your decisions about [provider skills](#skills-from-your-providers). |
@@ -103,11 +103,11 @@ No reply of the API contains a password as text. A site can still draw one in th
 
 ### Vault forms in chat
 
-A Bot can ask for a secret with the tool `request_secret_form`. Orbit shows a form in the chat, and your answer goes to the Vault: the Secret Service, or the encrypted file in `keychain/`.
+A Bot can ask for a secret with the tool `request_secret_form`. Orbit saves your answer in `vault.enc`.
 `agentctl` and the approval route can deny a form, but not approve it.
 The turn learns only the names. One field is `{{secret:NAME}}`, and several fields are `{{secret:NAME_FIELD}}`.
 A secret in a form has at least 8 characters too. The Vault does not take a secret that is a common word of Orbit itself, such as `password`.
-Entries saved in chat are separate from Settings and its backups. To change a form value, ask the Bot to replace it. The keychain keeps the replaced values, so that they stay out of the chat too.
+Forms appear under API keys in Settings. Encrypted Vault backups include every current form field. To change a form value, ask the Bot to replace it. Orbit keeps earlier secrets on this computer to redact them in chat.
 While the keyring is locked, no Bot can answer, because `agentd` could not keep the saved values out of the chat.
 
 ## Connectors

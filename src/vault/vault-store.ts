@@ -1,13 +1,15 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { VaultFormProblem, type Saved as FormSave, type VaultForm } from '../cards/vault-form/form.js';
 import { loadSecrets, saveSecrets } from '../config.js';
 import type { Keychain } from '../keychain.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { LiveSecret, LiveSecrets, Secrets } from '../secrets.js';
 import { Entry, Fields, hiddenValues, identityOf, reservedNames, valuesOf, viewOf, wantedHandle, withChange, type Draft, type EntryView, type NamedValue } from './entries.js';
+import { formEntry, formIn, legacyForms, recoverForms, type Unfinished } from './forms.js';
 import { mergedInto, readImport, type ImportRead } from './imports.js';
 import { VaultProblem } from './problem.js';
 import { providerNamed, testKey, type KeyTest } from './providers.js';
@@ -17,7 +19,7 @@ import { totpCode, type TotpCode } from './totp.js';
 const KEY_NAME = 'vault-key';
 const CONTEXT = 'orbit-vault-v1';
 const VaultFile = z.object({ version: z.literal(1), sealed: Sealed });
-const Contents = z.object({ entries: z.array(Entry) });
+const Contents = z.object({ entries: z.array(Entry), retired: z.array(z.tuple([z.string(), z.string()])).default([]) });
 
 export type Saved = { added: number; updated: number; unchanged: number };
 
@@ -28,6 +30,9 @@ export type Saved = { added: number; updated: number; unchanged: number };
 export class VaultStore implements LiveSecrets {
   readonly #home: string;
   readonly #path: string;
+  readonly #legacyMarker: string;
+  readonly #unfinished: Unfinished;
+  #retired = new Map<string, string>();
   readonly #openKeychain: () => Promise<Keychain>;
   readonly #secrets: Secrets;
   readonly #logger: Logger;
@@ -37,9 +42,11 @@ export class VaultStore implements LiveSecrets {
   #values: ReadonlyMap<string, { entry: Entry; value: NamedValue }> = new Map();
   #lastChange: Promise<unknown> = Promise.resolve();
 
-  constructor(deps: { home: string; openKeychain: () => Promise<Keychain>; secrets: Secrets; logger: Logger; fetch?: typeof fetch | undefined }) {
+  constructor(deps: { home: string; openKeychain: () => Promise<Keychain>; secrets: Secrets; logger: Logger; isUnfinished: Unfinished; fetch?: typeof fetch | undefined }) {
     this.#home = deps.home;
     this.#path = join(deps.home, 'vault.enc');
+    this.#legacyMarker = join(deps.home, 'vault-in-use');
+    this.#unfinished = deps.isUnfinished;
     this.#openKeychain = deps.openKeychain;
     this.#secrets = deps.secrets;
     this.#logger = deps.logger;
@@ -48,7 +55,7 @@ export class VaultStore implements LiveSecrets {
 
   /** Turns wait for this, because agentd can keep a saved value out of a chat only after it has read it. An empty Vault never opens the keychain. */
   ready = async (): Promise<void> => {
-    if (existsSync(this.#path)) await this.#open();
+    if (existsSync(this.#path) || existsSync(this.#legacyMarker)) await this.#open();
   };
 
   names = (): string[] => [...this.#values.keys()];
@@ -82,11 +89,33 @@ export class VaultStore implements LiveSecrets {
       const known = new Set([...entries.values()].map(({ fields }) => identityOf(fields)));
       saveInto(entries, found.filter((fields) => !known.has(identityOf(fields))));
     });
-    const saved = new Map([...this.#readFile(await this.#open()).values()].flatMap(({ fields }) => (fields.category === 'api_key' ? [[fields.name, fields.value]] : [])));
+    const saved = new Map([...this.#readFile(await this.#open()).entries.values()].flatMap(({ fields }) => (fields.category === 'api_key' ? [[fields.name, fields.value]] : [])));
     const moved = offered.flatMap(([name, value]) => (saved.get(name) === value ? [name] : []));
     saveSecrets(this.#home, Object.fromEntries(Object.entries(loadSecrets(this.#home)).filter(([name, value]) => !moved.includes(name) || saved.get(name) !== value)));
     this.#secrets.withdraw(names.filter((name) => saved.has(name)));
     this.#logger.info('moved secrets from secrets.json to the Vault', { moved: moved.length, left: offered.length - moved.length });
+  }
+
+  formNames(name: string): string[] {
+    const fields = formIn(this.#entries, name)?.fields;
+    return fields?.category === 'form' ? fields.fields.map((field) => field.name) : [];
+  }
+
+  async saveForm({ name, replace }: VaultForm, saved: FormSave, accept: () => boolean): Promise<void> {
+    this.#secrets.hideAll(saved.fields.filter((field) => field.secret).map((field) => [field.name, field.value]));
+    try {
+      await this.#change((entries) => {
+        const before = formIn(entries, name);
+        if (before && !replace) throw new VaultFormProblem('closed', 'The Vault already has this entry.');
+        const entry = formEntry(name, saved, before);
+        freeHandle(entries, entry.fields, entry.id);
+        entries.set(entry.id, entry);
+      }, accept);
+    } catch (cause) {
+      if (cause instanceof VaultFormProblem) throw cause;
+      if (cause instanceof VaultProblem && cause.kind === 'conflict') throw new VaultFormProblem('closed', cause.message);
+      throw new VaultFormProblem('unavailable', 'The Vault could not save this form. Unlock the keyring and try again.', { cause });
+    }
   }
 
   async list(): Promise<EntryView[]> {
@@ -174,7 +203,7 @@ export class VaultStore implements LiveSecrets {
           saved.unchanged++;
         } else {
           const isRenamedKey = entry.fields.category === 'api_key' && entry.fields.name !== before.handle;
-          const handle = isRenamedKey ? freeHandle(entries, entry.fields, before.id) : before.handle;
+          const handle = isRenamedKey || entry.fields.category === 'form' ? freeHandle(entries, entry.fields, before.id) : before.handle;
           entries.set(before.id, { ...before, handle, fields: entry.fields, updatedAt: entry.updatedAt });
           saved.updated++;
         }
@@ -184,12 +213,27 @@ export class VaultStore implements LiveSecrets {
   }
 
   /** Runs one change at a time on a copy, so a change that fails leaves the Vault as it was. */
-  #change<T>(change: (entries: Map<string, Entry>) => T): Promise<T> {
+  #change<T>(change: (entries: Map<string, Entry>) => T, accept?: () => boolean): Promise<T> {
     const done = this.#lastChange.then(async () => {
       const key = await this.#open();
       const next = new Map(this.#entries);
       const result = change(next);
-      this.#writeFile(key, next);
+      const retired = new Map(this.#retired);
+      for (const [id, prior] of this.#entries) {
+        if (prior.fields.category !== 'form' || next.get(id)?.fields === prior.fields || !next.has(id)) continue;
+        for (const [name, value] of hiddenValues(prior)) retired.set(value, name);
+      }
+      try {
+        this.#writeFile(key, next, retired);
+        if (accept && !accept()) {
+          this.#writeFile(key, this.#entries, this.#retired);
+          throw new VaultFormProblem('closed', 'This form was closed while it was being saved, so nothing was saved.');
+        }
+      } catch (error) {
+        this.#opening = null;
+        throw error;
+      }
+      this.#retired = retired;
       this.#show(next);
       return result;
     });
@@ -204,7 +248,7 @@ export class VaultStore implements LiveSecrets {
     } catch (error) {
       this.#opening = null;
       if (error instanceof VaultProblem) throw error;
-      throw new VaultProblem('locked', 'The Vault is locked. Unlock the keyring of this computer and try again.', { cause: error });
+      throw new VaultProblem('locked', 'The Vault is locked. Unlock it and try again.', { cause: error });
     }
   }
 
@@ -216,28 +260,48 @@ export class VaultStore implements LiveSecrets {
     }
     const key = saved === null ? randomBytes(KEY_BYTES) : Buffer.from(saved, 'base64');
     if (saved === null) await keychain.set(KEY_NAME, key.toString('base64'));
-    this.#show(this.#readFile(key));
+    const { entries, retired } = this.#readFile(key);
+    const legacy = existsSync(this.#legacyMarker) ? await legacyForms(keychain, retired) : null;
+    if (legacy) recoverForms(legacy.forms, this.#unfinished, retired);
+    for (const entry of legacy?.forms.values() ?? []) {
+      const before = formIn(entries, entry.handle);
+      if (before && isDeepStrictEqual(before.fields, entry.fields)) continue;
+      freeHandle(entries, entry.fields, entry.id);
+      entries.set(entry.id, entry);
+    }
+    const recovered = recoverForms(entries, this.#unfinished, retired);
+    if (legacy || recovered) this.#writeFile(key, entries, retired);
+    if (legacy) {
+      if (await keychain.get(KEY_NAME) !== key.toString('base64') || !isDeepStrictEqual(this.#readFile(key), { entries, retired })) {
+        throw new VaultProblem('locked', 'Orbit could not verify the migration. The original forms are still in the keychain.');
+      }
+      for (const item of legacy.items) await keychain.delete(item);
+      rmSync(this.#legacyMarker, { force: true });
+    }
+    this.#retired = retired;
+    this.#secrets.hideAll([...retired].map(([value, name]) => [name, value]));
+    this.#show(entries);
     return key;
   }
 
-  #readFile(key: Buffer): Map<string, Entry> {
-    if (!existsSync(this.#path)) return new Map();
+  #readFile(key: Buffer): { entries: Map<string, Entry>; retired: Map<string, string> } {
+    if (!existsSync(this.#path)) return { entries: new Map(), retired: new Map() };
     try {
       const { sealed } = VaultFile.parse(JSON.parse(readFileSync(this.#path, 'utf8')));
-      const { entries } = Contents.parse(JSON.parse(unseal(key, sealed, CONTEXT)));
-      return new Map(entries.map((entry) => [entry.id, entry]));
+      const { entries, retired } = Contents.parse(JSON.parse(unseal(key, sealed, CONTEXT)));
+      return { entries: new Map(entries.map((entry) => [entry.id, entry])), retired: new Map(retired) };
     } catch {
       throw new VaultProblem('locked', `Orbit can't open ${this.#path}. The file is damaged, or it belongs to another keychain. To start with an empty Vault, move it away. Then restore your backup.`);
     }
   }
 
-  #writeFile(key: Buffer, entries: ReadonlyMap<string, Entry>): void {
-    const contents = Contents.parse({ entries: [...entries.values()] });
+  #writeFile(key: Buffer, entries: ReadonlyMap<string, Entry>, retired: ReadonlyMap<string, string>): void {
+    const contents = Contents.parse({ entries: [...entries.values()], retired: [...retired] });
     const file: z.infer<typeof VaultFile> = { version: 1, sealed: seal(key, JSON.stringify(contents), CONTEXT) };
     const draft = `${this.#path}.new`;
     rmSync(draft, { force: true });
     writeFileSync(draft, `${JSON.stringify(file)}\n`, { mode: 0o600, flag: 'wx', flush: true });
-    renameSync(draft, this.#path);
+    fs.renameSync(draft, this.#path);
   }
 
   #show(entries: ReadonlyMap<string, Entry>): void {
@@ -258,6 +322,7 @@ function known(entry: Entry | undefined): Entry {
 
 function describe(fields: Fields): string {
   switch (fields.category) {
+    case 'form':
     case 'api_key':
       return fields.name;
     case 'login':
@@ -299,6 +364,6 @@ function freeHandle(entries: ReadonlyMap<string, Entry>, fields: Fields, id: str
   const taken = new Set([...entries.values()].filter((entry) => entry.id !== id).flatMap((entry) => [entry.handle, ...reservedNames(entry.handle, entry.fields)]));
   const isFree = (handle: string) => !taken.has(handle) && reservedNames(handle, fields).every((name) => !taken.has(name));
   if (isFree(wanted)) return wanted;
-  if (fields.category === 'api_key') throw new VaultProblem('conflict', `Another entry already uses the name ${wanted}.`);
+  if (fields.category === 'api_key' || fields.category === 'form') throw new VaultProblem('conflict', `Another entry already uses the name ${wanted}.`);
   for (let count = 2; ; count++) if (isFree(`${wanted}_${count}`)) return `${wanted}_${count}`;
 }

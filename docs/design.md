@@ -277,7 +277,7 @@ Google's address ends in `v1self`. Google offers it for clients that cannot show
 
 `src/cards/vault-form/` lets a Bot ask for a secret without seeing it. The form is a call that waits for approval, so it survives a restart and ends with **Stop** like any other. The event log holds the questions and never the answers.
 
-The answer has its own endpoint. The daemon hides the secret values, writes the entry to the keychain as one item, and only then approves the call. So an approved form is always a saved one: the approval route refuses a form, and no rule can allow the tool.
+The answer has its own endpoint. The daemon hides the secret values, writes the whole entry to `vault.enc`, and only then approves the call. So an approved form is always a saved one: the approval route refuses a form, and no rule can allow the tool.
 Saves wait for each other. A second submit joins the first one while it runs, and gets `already_saved` after it.
 An entry also holds the values that it replaced and the call that saved it. When the daemon reads the Vault, it takes back each entry whose call was never approved. That covers a crash, a failed write, and a form that was closed during the write.
 
