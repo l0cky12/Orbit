@@ -1,6 +1,7 @@
 import { chmodSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
+import { Engine } from '../src/engine.js';
 import { FakeProvider } from '../src/fake.js';
 import { isToolUse, RequestRejected, type ModelReply, type ModelRequest } from '../src/provider.js';
 import { shortTranscript } from '../src/session.js';
@@ -198,6 +199,52 @@ describe.concurrent('daemon', () => {
       await session.send('recall dentist');
       expect(await session.reply()).toBe('- the dentist is on Friday');
     }
+  });
+
+  it('checks session existence before validating event cursors without rebuilding the view', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const session = await Session.create(api);
+    const path = '/v1/sessions/' + session.id;
+    const { lastSeq } = await session.view();
+    const view = vi.spyOn(Engine.prototype, 'view');
+    try {
+      await expect(api.call('GET', '/v1/sessions/missing/events?after=bad')).rejects.toThrow('404: there is no such session');
+      await expect(api.events('missing', -1).next()).rejects.toThrow('404: there is no such session');
+      await expect(api.call('GET', path + '/events?after=bad')).rejects.toThrow('400:');
+      await expect(api.events(session.id, -1).next()).rejects.toThrow('400:');
+      await expect(api.call('GET', path + '/events?after=' + lastSeq)).resolves.toEqual({ events: [] });
+      const stream = api.events(session.id, 0, AbortSignal.timeout(5000));
+      try {
+        expect((await stream.next()).value).toMatchObject({ seq: lastSeq, sessionId: session.id });
+      } finally {
+        await stream.return(undefined);
+      }
+      expect(view).not.toHaveBeenCalledWith(session.id);
+    } finally {
+      view.mockRestore();
+    }
+  });
+
+  it('redacts newly configured secrets in both event pages and resumed streams', async ({ expect }) => {
+    const home = makeHome();
+    const first = await startInProcess(home);
+    const session = await Session.create(first.api);
+    const { lastSeq } = await session.view();
+    const secret = 'example-secret-for-replay';
+    await session.send(secret);
+    await first.daemon.stop();
+    writeFileSync(join(home.path, 'secrets.json'), JSON.stringify({ DEMO: secret }));
+
+    const { api } = await startInProcess(home);
+    const page = await api.call<{ events: unknown[] }>('GET', `/v1/sessions/${session.id}/events?after=${lastSeq}`);
+    expect(JSON.stringify(page.events)).toContain('[redacted:DEMO]');
+    expect(JSON.stringify(page.events)).not.toContain(secret);
+    const replay = [];
+    for await (const event of api.events(session.id, lastSeq, AbortSignal.timeout(5000))) {
+      replay.push(event);
+      if (replay.length === page.events.length) break;
+    }
+    expect(replay).toEqual(page.events);
   });
 
   it('resumes a stream from the last event a client saw', async ({ expect }) => {

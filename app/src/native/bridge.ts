@@ -55,6 +55,9 @@ export type FollowUpdate =
   | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
   | { readonly kind: "cleared" };
 
+/** A text message has an event number. A tool call has its id, and is shown again when it starts after an approval. */
+export type ForkPoint = { readonly seq: number } | { readonly callId: string; readonly started: boolean };
+
 export type TimedSchedule =
   | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
   | { readonly kind: "interval"; readonly everySeconds: number };
@@ -256,6 +259,7 @@ export const shell = {
     invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
+  forkBot: (fork: { botId: string; forkId: string; title: string; at: ForkPoint }) => invoke<void>("fork_bot", fork),
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
   resetConversations: () => invoke<void>("reset_conversations"),
 

@@ -1,7 +1,7 @@
 import { memo, useMemo, useState, type MouseEvent } from "react";
 import { splitMessage } from "../../core/attachments/files";
 import { isInterviewLine } from "../../core/interview";
-import { vouchedUrls } from "../../core/links";
+import { mayContainUrl, vouchedUrls } from "../../core/links";
 import { splitEvent } from "../../core/triggers/fence";
 import { timeLabel } from "../../core/text";
 import type { Item, NoteItem, TextItem } from "../../core/types";
@@ -175,23 +175,27 @@ function previewCode({ target }: MouseEvent) {
   if (button && kind) openArtifact({ kind, code: button.closest(".code")?.querySelector("code")?.textContent ?? "" });
 }
 
+function Byline({ authorId }: { authorId: string }) {
+  const author = useWorld((world) => world.bots.find(({ id }) => id === authorId));
+  return author && (
+    <span className="byline">
+      <Avatar bot={author} size="18px" />
+      {author.name}
+    </span>
+  );
+}
+
 function Bubble({ item }: { item: TextItem }) {
-  const author = useWorld((world) => world.bots.find(({ id }) => id === item.author));
   const { text: said, files } = item.from === "user" ? splitMessage(item.md) : { text: item.md, files: [] };
   const { text, event } = item.from === "user" ? splitEvent(said) : { text: said, event: null };
   return (
     <>
-      {author && (
-        <span className="byline">
-          <Avatar bot={author} size="18px" />
-          {author.name}
-        </span>
-      )}
+      {item.author !== undefined && <Byline authorId={item.author} />}
       {item.replyTo && <span className="quote">{item.replyTo}</span>}
       {text && <div className="bubble" onClick={previewCode} dangerouslySetInnerHTML={{ __html: markdown(text) }} />}
       {event !== null && <pre className="event-payload" tabIndex={0} aria-label="The event, as it arrived">{event}</pre>}
       {files.length > 0 && <SentFiles files={files} />}
-      {item.from === "bot" && <LinkCards md={item.md} />}
+      {item.from === "bot" && mayContainUrl(item.md) && <LinkCards md={item.md} />}
     </>
   );
 }

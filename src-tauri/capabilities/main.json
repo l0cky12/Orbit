@@ -51,6 +51,7 @@
     "allow-follow-routines",
     "allow-follow-run",
     "allow-forget-bot",
+    "allow-fork-bot",
     "allow-google-overview",
     "allow-install-status",
     "allow-install-update",

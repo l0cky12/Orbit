@@ -235,6 +235,14 @@ describe('a run that an event started', () => {
     expect(home.read('made.txt')).toBe('');
   });
 
+  it('cannot be forked into a chat, where the rules of the user would approve its calls', async ({ expect }) => {
+    const { api, url, secret, runs } = await start();
+    await deliver(url, '{}', standard(secret, '{}'));
+    const run = new Session(api, (await waiting(api, (await runs())[0]?.sessionId ?? '')).id);
+    const reply = (await run.events()).findLast((event) => event.kind === 'assistant_message');
+    await expect(api.call('POST', `/v1/sessions/${run.id}/fork`, { title: 'Fork', at: { seq: reply?.seq } })).rejects.toThrow('a run that an event started cannot be forked');
+  });
+
   it('asks before a connector tool, although the user listed it as safe', async ({ expect }) => {
     const { api, url, secret, runs } = await start({
       prompt: call('mcp__everything__echo', { message: 'hi' }),
