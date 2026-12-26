@@ -121,7 +121,7 @@ test('routines list, pause and run', async () => {
   await vi.waitFor(async () => expect(await client.runs(routine!.id)).toMatchObject([{ id: run.id, trigger: 'manual', outcome: 'completed' }]), wait);
 });
 
-test('memories list and delete, and adding one works or says that the daemon is too old', async () => {
+test('memories list and delete, and adding one works', async () => {
   const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
   chat.resume();
   await chat.send(call('remember', { fact: 'likes tea' }));
@@ -129,8 +129,8 @@ test('memories list and delete, and adding one works or says that the daemon is 
   await chat.decide(callsOf(chat.store.get().transcript)[0]!.id, 'approve');
   await vi.waitFor(async () => expect((await client.memories()).map(({ text }) => text)).toContain('likes tea'), wait);
   chat.pause();
-  const added = await client.addMemory('drinks coffee too').then(() => 'added', (error: { problem?: string }) => error.problem);
-  expect(['added', 'unsupported']).toContain(added);
+  await client.addMemory('drinks coffee too');
+  expect((await client.memories()).map(({ text }) => text)).toContain('drinks coffee too');
   for (const { id } of await client.memories()) await client.removeMemory(id);
   expect(await client.memories()).toEqual([]);
 });
