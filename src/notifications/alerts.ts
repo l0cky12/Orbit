@@ -48,7 +48,7 @@ function lastReply(events: readonly AgentEvent[], turnId: string): string {
   return said?.kind === 'assistant_message' ? said.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join(' ') : '';
 }
 
-/** `readSession` gives the events of the same session up to and including `event`. It runs only for an event that matters, because a session can be long. */
+/** `readSession` gives the relevant events of the same session as of `event`. It runs only for an event that matters, because a session can be long. */
 export function alertFor(event: AgentEvent, readSession: () => readonly AgentEvent[]): Alert | null {
   const { sessionId } = event;
   switch (event.kind) {

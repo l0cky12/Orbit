@@ -86,7 +86,7 @@ function openNotifications(apns: Apns | null) {
     return id;
   };
   const register = (more: Partial<Registration>, id: string = randomUUID()) => notifications.register(id, Registration.parse(more));
-  return { home, log, notifications, say, create, register };
+  return { home, log, secrets, notifications, say, create, register };
 }
 
 const put = (api: ApiClient, id: string, body: object) => api.call<{ device: DeviceView }>('PUT', `/v1/notifications/devices/${id}`, body);
@@ -207,6 +207,42 @@ describe.concurrent('dispatch', () => {
       { topic: TOPIC, title: 'Orbit', message: 'A Bot needs your approval', click: `orbit://card/${card}`, priority: 4 },
     ]);
     expect(await api.call('GET', `/v1/notifications/cards/${card}`)).toEqual({ sessionId: run.sessionId });
+  });
+
+  it('uses the persona and redacted answer at the time of the reply, even when later events are already stored', async ({ expect }) => {
+    const { notifications, log, secrets, create, register } = openNotifications(null);
+    const chat = create('Notes about private-value');
+    const { id } = register({ showPreview: true, mutedBots: [chat, 'later'] });
+    const fullRead = vi.spyOn(log, 'read');
+    log.append(chat, [
+      { kind: 'turn_started', turnId: 'a', text: '', context: '', persona: { id: 'first', instructions: '' } },
+      { kind: 'turn_ended', turnId: 'a', status: 'cancelled', reason: '' },
+      { kind: 'turn_started', turnId: 'private-value', text: '', context: '' },
+      { kind: 'assistant_message', turnId: 'private-value', content: [{ type: 'text', text: 'answer private-value' }], stopReason: 'end_turn', usage, model: 'fake' },
+      { kind: 'turn_ended', turnId: 'private-value', status: 'completed', reason: '' },
+      { kind: 'turn_started', turnId: 'b', text: '', context: '', persona: { id: 'later', instructions: '' } },
+      { kind: 'assistant_message', turnId: 'b', content: [{ type: 'text', text: 'future' }], stopReason: 'end_turn', usage, model: 'fake' },
+      { kind: 'turn_ended', turnId: 'b', status: 'failed', reason: 'muted' },
+    ]);
+    secrets.hide({ key: 'private-value' });
+    await until('the first reply', () => notifications.collect(id)?.length);
+    expect(notifications.collect(id)).toMatchObject([{ message: { title: 'Notes about [redacted:key]', body: 'answer [redacted:key]' } }]);
+    expect(fullRead).not.toHaveBeenCalled();
+  });
+
+  it('never borrows a preview from another turn and keeps the failure reason', async ({ expect }) => {
+    const { notifications, log, create, register } = openNotifications(null);
+    const { id } = register({ showPreview: true });
+    const chat = create('Chat');
+    log.append(chat, [
+      { kind: 'assistant_message', turnId: 'a', content: [{ type: 'text', text: 'earlier' }], stopReason: 'end_turn', usage, model: 'fake' },
+      { kind: 'assistant_message', turnId: 'b', content: [{ type: 'text', text: 'other' }], stopReason: 'end_turn', usage, model: 'fake' },
+      { kind: 'turn_ended', turnId: 'a', status: 'completed', reason: '' },
+    ]);
+    await until('the matching answer', () => notifications.collect(id)?.length);
+    expect(notifications.collect(id)).toMatchObject([{ message: { body: 'earlier' } }]);
+    log.append(chat, [{ kind: 'turn_ended', turnId: 'c', status: 'failed', reason: 'offline' }]);
+    await until('the failure', () => notifications.collect(id)?.[0]?.message.body === 'Could not finish: offline');
   });
 
   it('shows the content when the user turned previews on', async ({ expect }) => {

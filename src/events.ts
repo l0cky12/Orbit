@@ -85,6 +85,25 @@ export class EventLog {
     return this.read(sessionId);
   }
 
+  readForReply({ sessionId, seq, turnId, status }: Extract<AgentEvent, { kind: 'turn_ended' }>): AgentEvent[] {
+    // Only creation, the latest persona and the last answer affect a reply alert.
+    const rows = this.#db
+      .prepare<{ sessionId: string; seq: number; completed: number }, Row>(`
+        SELECT seq, session_id, body, created_at FROM events WHERE seq IN (
+          (SELECT MIN(seq) FROM events WHERE session_id = @sessionId AND seq BETWEEN 1 AND @seq),
+          (SELECT MAX(seq) FROM events WHERE session_id = @sessionId AND seq BETWEEN 1 AND @seq
+            AND kind = 'turn_started' AND json_extract(body, '$.persona') IS NOT NULL),
+          (SELECT MAX(seq) FROM events WHERE @completed AND session_id = @sessionId AND seq BETWEEN 1 AND @seq
+            AND kind = 'assistant_message')
+        ) ORDER BY seq`)
+      .all({ sessionId, seq, completed: Number(status === 'completed') });
+    const events = this.#load(rows);
+    // Compare turn IDs after live redaction, just as lastReply does. An earlier
+    // message may match if another turn intervened.
+    if (events[0]?.kind === 'session_created' && !events.some((event) => event.kind === 'assistant_message' && event.turnId !== turnId)) return events;
+    return this.read(sessionId).filter((event) => event.seq <= seq);
+  }
+
   read(sessionId: string, after = 0, limit = -1): AgentEvent[] {
     return this.#load(
       this.#db

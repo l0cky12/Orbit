@@ -121,7 +121,9 @@ export class Notifications {
   }
 
   #announce(event: AgentEvent): void {
-    const alert = alertFor(event, () => this.#log.read(event.sessionId).filter(({ seq }) => seq <= event.seq));
+    const alert = alertFor(event, () =>
+      event.kind === 'turn_ended' ? this.#log.readForReply(event) : this.#log.read(event.sessionId).filter(({ seq }) => seq <= event.seq),
+    );
     if (!alert) return;
     for (const device of this.#devices.all()) {
       if (!isSilent(device, alert, new Date(event.at))) this.#deliver(device, alert).catch((error: unknown) => this.#logger.error('a notification could not be saved', { error: errorMessage(error) }));
