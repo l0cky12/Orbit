@@ -4,13 +4,14 @@ import { firstLine } from "../../core/text";
 import { copyText } from "../../ui/actions";
 import { useChatItems } from "../../ui/interview";
 import { useStatus, useView, useWorld, view } from "../../ui/session";
-import { cssVars } from "../Avatar";
+import { Avatar, cssVars } from "../Avatar";
 import { Icon } from "../Icon";
 import { Loading } from "../Loading";
 import { RoomPane } from "../multi-agent/RoomPane";
 import { useTeam } from "../multi-agent/state";
 import { Workers } from "../multi-agent/Workers";
 import { SetupBars, useSetup } from "../onboarding/SetupBars";
+import { closePage, useViewer } from "../pages/state";
 import { Composer, type ComposerMode } from "./Composer";
 import { Find } from "./Find";
 import { Head } from "./Head";
@@ -53,6 +54,9 @@ function BotChat({ bot }: { bot: Bot }) {
   const replyId = useView((v) => v.replyTo);
   const target = items.find(({ id }) => id === replyId);
   const setup = useSetup(bot);
+  const { id: pageId } = useViewer();
+  const lastReply = pageId && items.findLast((item) => item.kind === "text" && item.from === "bot");
+  const excerpt = lastReply ? firstLine(lastReply) : "";
 
   useScrolling({ botId: bot.id, items, ready, status, dockKey: `${mode} ${target?.id} ${setup.noProvider} ${setup.question !== null}` });
   const matches = useMatches(items);
@@ -64,6 +68,13 @@ function BotChat({ bot }: { bot: Bot }) {
       <Find matches={matches} />
       <Transcript bot={bot} items={items} />
       <div className="dock" id="dock">
+        {pageId && (
+          <button className="page-return" onClick={closePage} aria-label="Return to chat">
+            <Avatar bot={bot} size="22px" />
+            <span className="page-reply">{excerpt && !excerpt.startsWith("{") ? excerpt : "Return to chat"}</span>
+            <Icon name="chevronUp" size={16} />
+          </button>
+        )}
         <Workers botId={bot.id} />
         <StatusLine bot={bot} />
         <SetupBars {...setup} />

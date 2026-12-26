@@ -1,4 +1,4 @@
-import { useEffect, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { PageFormat, PageView } from "../../core/pages";
 import { shell, troubleOf } from "../../native/bridge";
 import { copyLater, saveFile } from "../../ui/actions";
@@ -6,11 +6,9 @@ import { openMenu, toast, type MenuEntry } from "../../ui/overlay-state";
 import { Icon } from "../Icon";
 import { Loading } from "../Loading";
 import "./pages.css";
+import { PageFrame } from "./PageFrame";
 import { openPageShare } from "./PageShare";
-import { closePage, reloadPage, showVersion, toggleFull, usePage, useViewer } from "./state";
-
-/** No scripts and no origin. A link opens in the browser, which is the only thing a Page may ask of the window. */
-const FRAME_SANDBOX = "allow-popups allow-popups-to-escape-sandbox";
+import { closePage, reloadPage, showVersion, usePage, useViewer } from "./state";
 
 const NOT_EXPORTED = "The Page could not be exported";
 
@@ -24,7 +22,7 @@ const versionsOf = ({ version, latest, revisions }: PageView): MenuEntry[] =>
     run: () => showVersion(revision.version === latest ? null : revision.version),
   }));
 
-function exportsOf({ id, version }: PageView): MenuEntry[] {
+export function exportsOf({ id, version }: PageView): MenuEntry[] {
   const fileAs = (format: PageFormat) => shell.exportPage(id, version, format);
   const copy = (format: PageFormat, said: string) => () => void copyLater(fileAs(format).then(({ text }) => text), said, NOT_EXPORTED);
   const download = (format: PageFormat) => () =>
@@ -41,15 +39,16 @@ function exportsOf({ id, version }: PageView): MenuEntry[] {
 function Panel({ botId, id }: { botId: string; id: string }) {
   const viewer = useViewer();
   const { page, trouble } = usePage(botId, id, viewer);
-  const { isFull } = viewer;
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
-    event.stopPropagation();
-    if (isFull) toggleFull();
-    else closePage();
-  };
+  const close = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const opener = document.activeElement;
+    close.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement) requestAnimationFrame(() => opener.focus({ preventScroll: true }));
+    };
+  }, []);
   return (
-    <aside className="page-panel" id="page-panel" data-full={isFull || undefined} aria-label="Page" onKeyDown={onKeyDown}>
+    <aside className="page-panel" id="page-panel" aria-label="Page">
       <header className="page-head">
         {page && (
           <>
@@ -62,10 +61,7 @@ function Panel({ botId, id }: { botId: string; id: string }) {
             </button>
           </>
         )}
-        <button className="round" data-action="page-full" aria-label="Full screen" aria-pressed={isFull} onClick={toggleFull}>
-          <Icon name={isFull ? "columns" : "expand"} size={16} />
-        </button>
-        <button className="round" data-action="close-page" aria-label="Close Page" onClick={closePage}>
+        <button ref={close} className="round" data-action="close-page" aria-label="Close Page" onClick={closePage}>
           <Icon name="close" size={16} />
         </button>
       </header>
@@ -75,7 +71,7 @@ function Panel({ botId, id }: { botId: string; id: string }) {
           <button className="link-button" data-action="latest-page" onClick={() => showVersion(null)}>Show the latest</button>
         </p>
       )}
-      {page ? <iframe className="page-frame" title={page.title} sandbox={FRAME_SANDBOX} srcDoc={page.html} /> : trouble === null ? <Loading label="Opening the Page" /> : (
+      {page ? <PageFrame page={page} /> : trouble === null ? <Loading label="Opening the Page" /> : (
         <div className="page-trouble" role="alert">
           <p>{`The Page could not be opened: ${trouble}`}</p>
           <button className="pill" onClick={reloadPage}>Try again</button>
