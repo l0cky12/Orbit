@@ -9,7 +9,8 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `config.json` | Your configuration. Optional. |
 | `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
-| `keychain/` | The refresh tokens of Google accounts in an encrypted file, if the system has no Secret Service. |
+| `vault-in-use` | An empty file that tells `agentd` to read the Vault when it starts. |
+| `keychain/` | The refresh tokens of Google accounts and the entries of the Vault in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, cron jobs, routines, and the runs of both. |
@@ -85,6 +86,15 @@ Put secrets in `secrets.json`. A name has only letters, digits, and underscores.
 The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
 A call that uses a secret always needs approval.
 If a value comes back in tool output, the daemon replaces it with `[redacted:NAME]`.
+
+### Vault
+
+A Bot can ask for a secret with the tool `request_secret_form`. Orbit shows a form in the chat, and your answer goes to the Vault: the Secret Service, or the encrypted file in `keychain/`.
+`agentctl` and the approval route can deny a form, but not approve it.
+The turn learns only the names. One field is `{{secret:NAME}}`, and several fields are `{{secret:NAME_FIELD}}`.
+A secret in a form has at least 8 characters too. The Vault does not take a secret that is a common word of Orbit itself, such as `password`.
+No tool deletes an entry. To change a value, ask the Bot to replace it. The keychain keeps the replaced values, so that they stay out of the chat too.
+While the keyring is locked, no Bot can answer, because `agentd` could not keep the saved values out of the chat.
 
 ## Connectors
 
@@ -253,6 +263,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/health` | | `{status}` |
 | `GET /v1/sessions` | | `{sessions}` |
 | `POST /v1/sessions` | `{title?}` | 201 and the session |
+| `POST /v1/sessions/:id/vault-forms/:callId` | `{values}`, with a text for each field | `{result}`, which is `saved` or `already_saved`. Never a value |
+| `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | | `{result}`, which is `dismissed` or `already_dismissed` |
 | `GET /v1/sessions/:id` | | The session |
 | `POST /v1/sessions/:id/messages` | `{text, turnId?}` | 202 and `{result}`, which is `started` or `duplicate` |
 | `GET /v1/sessions/:id/events?after=<seq>` | | `{events}`, up to 200 |

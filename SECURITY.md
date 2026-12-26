@@ -68,6 +68,7 @@ The file tools do not use bubblewrap. They run in `agentd`, and refuse every pat
 
 Saved API keys and other secrets are in `~/.agentd/secrets.json`. Only your user can read the file, and it is not encrypted.
 The model sees only the name of a secret. `agentd` fills in the value when an approved tool runs, and removes known secrets from tool output, stored conversations, and its log.
+A secret that a Bot asks for in a form goes to the keychain of the system instead, or to an encrypted file if there is none.
 
 ### What is not protected
 

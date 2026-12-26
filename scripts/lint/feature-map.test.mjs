@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { appFlows } from '../verify/app-flows.mjs';
@@ -26,12 +26,15 @@ const commands = [
   { form: /^npx vitest run (test\/\S+\.test\.ts)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts) -t "([^"]+)"$/, exists: testExists },
   { form: /^ORBIT_PAGE=app\/dist\/index\.html node (tools\/visual\/interact\.mjs) (".+")$/, exists: checksExist },
-  { form: /^node (tools\/visual\/saving\.mjs) (".+")$/, exists: checksExist },
+  { form: /^node (tools\/visual\/(?:saving|vault-form)\.mjs) (".+")$/, exists: checksExist },
 ];
+
+const routesIn = (text) => matches(text, /'((?:GET|POST|PUT|PATCH|DELETE)',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' '));
 
 const shipped = {
   'agentctl command': matches(/const USAGE = `([^`]+)`/.exec(read('src/cli.ts'))[1], /(?:^ {2}|\| )((?:cron |memory |skill )?[a-z]+)/gm).map((command) => `agentctl ${command}`),
-  'HTTP route': matches(read('src/http.ts'), /'((?:GET|POST|PUT|PATCH|DELETE)',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
+  'HTTP route': routesIn(read('src/http.ts')),
+  'HTTP route of a card': globSync('src/cards/*/routes.ts', { cwd: root }).flatMap((file) => routesIn(read(file))),
   'HTTP stream': matches(read('src/http.ts'), /'(\/v1\/[^']*stream)'/g).map((path) => `GET ${path}`),
   'notification route': matches(read('src/notifications/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),
   'provider kind': matches(read('src/config.ts'), /(?:kind: z\.literal|hosted)\('([^']+)'/g),
