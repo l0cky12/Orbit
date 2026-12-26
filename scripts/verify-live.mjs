@@ -4,12 +4,13 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { appFlows } from './verify/app-flows.mjs';
+import { byoBoxesFlow } from './verify/byo-boxes-flow.mjs';
 import { connectorsFlow } from './verify/connectors-flow.mjs';
 import { daemonFlows } from './verify/daemon-flows.mjs';
 import { root, runFlow } from './verify/harness.mjs';
 import { questionCardsFlow } from './verify/question-cards-flow.mjs';
 
-const pageFlows = [...appFlows, connectorsFlow, questionCardsFlow];
+const pageFlows = [...appFlows, connectorsFlow, byoBoxesFlow, questionCardsFlow];
 const flows = [...daemonFlows, ...pageFlows];
 const names = flows.map(({ name }) => name).join(', ');
 const artifacts = join(root, 'artifacts/verify-live');

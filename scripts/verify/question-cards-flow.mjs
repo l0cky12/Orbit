@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch } from '../../tools/visual/browser.mjs';
-import { servePage } from './connectors-flow.mjs';
-import { call, daemonFlow, until } from './harness.mjs';
+import { call, daemonFlow, servePage, until } from './harness.mjs';
 
 const single = {
   questions: [{
