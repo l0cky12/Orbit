@@ -33,6 +33,7 @@ import type { Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
 import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
 import type { SkillStore } from './skills/skills.js';
+import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
 import type { ToolRegistry } from './tools.js';
 
 const MAX_BODY_BYTES = 1_048_576;
@@ -73,7 +74,7 @@ const SetRule = z.strictObject({ rule: Rule });
 const HistoryFormat = z.object({ format: z.enum(['json', 'csv']).default('json') });
 const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
 
-class HttpError extends Error {
+export class HttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
     super(message);
@@ -97,17 +98,18 @@ export type ApiDeps = {
   tools: ToolRegistry;
   policy: ToolPolicy;
   linkPreviews: LinkPreviews;
+  speech: SpeechProviders;
   byoBoxes: ByoBoxes;
   token: string;
   logger: Logger;
 };
 type Reply = { status: number; body: unknown } | { content: FileContent };
 type Request = { params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
-type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
+export type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
-const ok = (body: unknown, status = 200): Reply => ({ status, body });
+export const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const filePath = (request: Request) => FilePath.parse(Object.fromEntries(request.url.searchParams)).path;
-const param = (request: Request, name: string) => request.params[name] ?? '';
+export const param = (request: Request, name: string) => request.params[name] ?? '';
 
 async function readBody(incoming: IncomingMessage, maxBytes: number): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -151,7 +153,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, google, tools, policy, linkPreviews, byoBoxes }: ApiDeps): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -173,16 +175,26 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
     if (!program.success) throw new HttpError(404, 'connectors do not use this program');
     return program.data;
   };
+  const changingSecrets = async <T>(change: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await change();
+    } catch (error) {
+      throw new HttpError(500, `cannot change secrets.json: ${error instanceof z.ZodError ? 'it must hold only names with text values' : errorMessage(error)}`);
+    }
+  };
   const changeKey = async (request: Request, value: string | null) => {
     const config = providers.findApiProvider(param(request, 'provider'));
     if (!config) throw new HttpError(400, 'there is no such API-key provider');
     const keyName = savedKeyName(config);
     if (keyName === undefined) throw new HttpError(400, `${config.kind} has no key name: set apiKeyName for it in config.json and restart the daemon`);
-    try {
-      return ok(await providers.changeKey(config, keyName, value));
-    } catch (error) {
-      throw new HttpError(500, `cannot change secrets.json: ${error instanceof z.ZodError ? 'it must hold only names with text values' : errorMessage(error)}`);
-    }
+    return ok(await changingSecrets(() => providers.changeKey(config, keyName, value)));
+  };
+  const changeSpeechKey = async (request: Request, value: string | null) => {
+    const id = SpeechProviderId.safeParse(param(request, 'provider')).data;
+    if (!id) throw new HttpError(404, 'there is no such speech provider');
+    await changingSecrets(() => speech.changeKey(id, value));
+    providers.keysChanged();
+    return ok(speech.view(id));
   };
   const session = (request: Request) => {
     const view = engine.view(param(request, 'id'));
@@ -416,6 +428,21 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
         }
       },
     ],
+    ['GET', '/v1/speech-providers', () => ok({ providers: speech.overview() })],
+    ['PUT', '/v1/speech-providers/:provider/key', async (request) => changeSpeechKey(request, (await request.body(SaveKey)).value)],
+    ['DELETE', '/v1/speech-providers/:provider/key', (request) => changeSpeechKey(request, null)],
+    [
+      'POST',
+      '/v1/transcriptions',
+      async (request) => {
+        const asked = await request.body(Transcription, MAX_TRANSCRIPTION_BYTES);
+        try {
+          return ok(await speech.transcribe(asked, request.signal));
+        } catch (error) {
+          throw new HttpError(502, errorMessage(error));
+        }
+      },
+    ],
     ['GET', '/v1/link-preview', async (request) => ok(await linkPreviews.preview(request.url.searchParams.get('url') ?? ''))],
     ['GET', '/v1/byo-boxes', async () => ok({ clouds: await byoBoxes.overview() })],
     ['PUT', '/v1/byo-boxes/:cloud/token', async (request) => ok({ cloud: await byoBoxes.saveToken(cloudOf(request), (await request.body(SaveCloudToken)).value) })],
@@ -627,8 +654,14 @@ export function createApi(deps: ApiDeps): Server {
     });
   });
   server.keepAliveTimeout = KEEP_ALIVE_MS;
+  tables.set(server, table);
   return server;
 }
+
+const tables = new WeakMap<Server, Route[]>();
+
+/** For a feature that keeps its routes in its own folder. */
+export const addRoutes = (server: Server, more: Route[]) => void tables.get(server)?.push(...more);
 
 async function sendFile(response: ServerResponse, { size, stream }: FileContent): Promise<void> {
   response.writeHead(200, { 'content-length': size, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });

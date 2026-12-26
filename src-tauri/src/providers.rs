@@ -95,9 +95,9 @@ pub struct ApiProvider {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct KeyStatus {
+pub struct KeyStatus {
     name: String,
-    configured: bool,
+    pub configured: bool,
     source: Option<String>,
     shadowed_by: Option<String>,
 }

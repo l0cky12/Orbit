@@ -22,6 +22,7 @@ pub mod routines;
 pub mod search;
 mod shortcut;
 pub mod skills;
+pub mod speech;
 mod sse;
 pub mod store;
 mod tray;
@@ -58,7 +59,7 @@ use crate::{
     point_and_chat::PointAndChat,
     shortcut::Shortcut,
     store::{Documents, Sessions},
-    voice::Voice,
+    voice::{Voice, downloads::Catalog},
     windows::{MAIN, POINT_AND_CHAT, QUICK_CHAT},
 };
 
@@ -177,6 +178,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     async_runtime::spawn(async move { cleaning.clean_up().await });
     let decorated = hyprland.is_none();
     app.manage(Supervisor { quit, task: Mutex::new(Some(supervisor)) });
+    let voice = Voice::new(data.join("voice-models"), Catalog::of_the_page(), search_path(), client.clone());
     app.manage(Shell {
         client,
         autostart,
@@ -190,7 +192,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         shortcut,
         hyprland,
         point_and_chat: PointAndChat::default(),
-        voice: Voice::new(data.join("voice-models"), search_path()),
+        voice,
         follows: Mutex::default(),
         in_quick_chat: Mutex::default(),
     });
@@ -272,13 +274,14 @@ async fn quit_on_signal(app: AppHandle) {
     app.exit(0);
 }
 
-/// A page that reloads forgets its dictation, so the microphone must not stay open for it.
+/// A page that reloads forgets its dictation and its download, so neither may go on without it.
 fn on_page_load(webview: &Webview, load: &PageLoadPayload<'_>) {
     if webview.label() == MAIN
         && load.event() == PageLoadEvent::Started
         && let Some(shell) = webview.try_state::<Shell>()
     {
         shell.voice.stop();
+        shell.voice.downloads.cancel();
     }
 }
 

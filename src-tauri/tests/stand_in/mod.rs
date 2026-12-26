@@ -27,7 +27,7 @@ pub struct Request {
 
 /// Stands in for agentd: it records each request, and gives the answer of the route.
 pub struct Daemon {
-    pub client: Client,
+    pub client: Arc<Client>,
     pub requests: Arc<Mutex<Vec<Request>>>,
     _home: tempfile::TempDir,
     _quit: watch::Sender<bool>,
@@ -62,7 +62,7 @@ impl Daemon {
         tokio::spawn(supervise(home.path().to_owned(), None, home.path().join("log"), link, quitting));
         timeout(Duration::from_secs(20), linked.wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
         let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();
-        let client = Client::new(linked, sessions);
+        let client = Arc::new(Client::new(linked, sessions));
         Self { client, requests, _home: home, _quit: quit }
     }
 
