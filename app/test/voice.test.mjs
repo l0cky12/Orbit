@@ -6,7 +6,7 @@ globalThis.location = new URL("http://orbit.test/");
 globalThis.window = globalThis;
 const { firstVoice, speechEngine } = await load("/src/core/voice/config.ts");
 const { testMicrophone } = await load("/src/native/microphone-test.ts");
-const { cancelActiveRecording, dictate } = await load("/src/native/dictation.ts");
+const { cancelActiveRecording, dictate, dictationLevels } = await load("/src/native/dictation.ts");
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -14,6 +14,7 @@ let asked;
 beforeEach(() => {
   asked = [];
   globalThis.__TAURI_INTERNALS__ = {
+    transformCallback: () => 1,
     invoke: (command, args) => new Promise((resolve, reject) => asked.push({ command, args, resolve, reject })),
   };
 });
@@ -50,6 +51,19 @@ test("a dictation opens, listens, writes and gives its text", async () => {
   assert.deepEqual(commands(), ["start_dictation", "finish_dictation"]);
   assert.equal(asked[1].args.id, asked[0].args.id);
   assert.deepEqual(asked[0].args.microphones, ["usb"]);
+});
+
+test("dictation clears the waveform on stop and ignores levels while transcribing", async () => {
+  const { dictation } = listen();
+  const { levels } = asked[0].args;
+  levels.onmessage(0.12);
+  await answer("start_dictation", "resolve");
+  assert.equal(dictationLevels.get().history.at(-1), 0.12, "the first samples survive microphone startup");
+  dictation.finish();
+  levels.onmessage(0.5);
+  assert.ok(dictationLevels.get().history.every((sample) => sample === 0));
+  await settled();
+  await answer("finish_dictation", "resolve", "Done");
 });
 
 test("a page that is loaded again does not repeat the number of a dictation", async () => {

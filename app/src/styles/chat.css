@@ -402,8 +402,41 @@ body:has(.pending-files) .toast { bottom: 154px; }
 .slash-menu > :is(.picker-notice, .skill-status:not(:empty)) { padding: 8px 17px; }
 .composer-note { flex: none; margin-right: 10px; color: var(--text-faint); font-size: var(--small-size); }
 .voice-face { display: flex; }
-.composer .is-end, .composer [data-action="dictate-done"] { margin-left: 8px; }
+.composer .is-end { margin-left: 8px; }
 .wave { display: flex; align-items: center; justify-content: center; flex: 1; gap: 3px; min-width: 0; height: 24px; margin: 0 12px; overflow: hidden; }
 .wave i { flex: none; width: 2.5px; height: calc(22px * var(--h)); border-radius: 2px; background: var(--fill); animation: wave 900ms ease-in-out calc(var(--i) * -73ms) infinite alternate; }
 .is-muted .wave i { height: 3px; background: var(--text-faint); animation: none; }
+.chat:has(.dictation-status) .chat-column { --status-slot: 108px; }
+.dictation-status {
+  position: absolute;
+  bottom: calc(100% + var(--status-slot));
+  inset-inline: 0;
+  margin-inline: auto;
+  display: grid;
+  place-items: center;
+  width: min(276px, 100%);
+  height: 44px;
+  padding-inline: 10px;
+  border: 1px solid var(--composer-border);
+  border-radius: 22px;
+  background: var(--bg-center);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 12%);
+  animation: dictation-in 160ms var(--ease-out);
+}
+.dictation-status .wave {
+  width: 100%;
+  gap: 0;
+  justify-content: space-between;
+  margin: 0;
+  mask-image: linear-gradient(to right, transparent, black 32%, black 86%, rgb(0 0 0 / 55%));
+}
+.dictation-status .wave i { background: var(--text-soft); animation: none; transition: height 50ms linear; }
+.dictation-status .composer-note { margin: 0; text-align: center; color: var(--text-soft); font-size: var(--label-size); }
+.dictation-status .wave + .composer-note { position: absolute; clip-path: inset(50%); }
+.composer-button[data-action="dictate-done"] { background: transparent; }
+.composer-button[data-action="dictate-done"]::before { content: ""; width: 11px; height: 11px; border-radius: 2px; background: var(--danger); }
+.composer-button[data-action="dictate-done"]:hover { background: var(--composer-button-fill); }
+.composer-button[data-action="dictate-done"]:disabled { opacity: 0.4; transform: none; }
+.composer-button[data-action="dictate-cancel"] { margin-left: 8px; }
+@keyframes dictation-in { from { opacity: 0; transform: translateY(4px); } }
 @keyframes wave { from { transform: scaleY(0.28); } to { transform: scaleY(1); } }

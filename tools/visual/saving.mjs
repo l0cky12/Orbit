@@ -4300,6 +4300,30 @@ check("the microphone test ends the dictation of the composer, and closing or hi
   equal(await recordings(t), ["start_dictation", "cancel_dictation", "start_microphone_test", "cancel_dictation", "start_microphone_test", "cancel_dictation"], "the calls");
   equal(await t.evaluate(DRAFT), "", "the draft");
 });
+check("the dictation waveform tracks speech and ignores a cancelled recording", async (t) => {
+  await useLocalVoice(t);
+  await t.act("dictate");
+  await hearsVoice(t);
+  const heights = `[...document.querySelectorAll(".dictation-status .wave i")].map(bar => bar.getBoundingClientRect().height)`;
+  const last = `(${heights}).at(-1)`;
+  const dot = await t.evaluate(last);
+  await t.evaluate(`window.level = shellCallbacks.get(voiceCalls.findLast(([cmd]) => cmd === "start_dictation")[1].levels.id)`);
+  await t.evaluate("level({ index: 0, message: 0.01 })");
+  await t.until(`${last} > ${dot} + 3`);
+  await t.evaluate("level({ index: 1, message: 0.25 })");
+  await t.until(`${last} > 20 && (${heights}).at(-2) < 12`);
+  await t.evaluate("level({ index: 2, message: 0 })");
+  await t.until(`${last} === ${dot} && (${heights}).at(-2) > 20`);
+  await t.act("dictate-cancel");
+  await t.gone(".dictation-status");
+  await t.act("dictate");
+  await hearsVoice(t);
+  await t.evaluate("level({ index: 3, message: 1 })");
+  await t.settle();
+  equal(await t.evaluate(`Math.max(...${heights})`), dot, "new recording starts silent");
+  await t.act("dictate-done");
+  await t.gone(".dictation-status");
+});
 check("a local dictation lands after the words that are already in the composer", async (t) => {
   await useLocalVoice(t);
   await t.click("#composer-input");

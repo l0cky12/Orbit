@@ -432,8 +432,8 @@ export const shell = {
   listMicrophones: () => invoke<readonly Microphone[]>("list_microphones"),
   startMicrophoneTest: (id: number, microphones: readonly string[]) => invoke<void>("start_microphone_test", { id, microphones }),
   finishMicrophoneTest: (id: number) => invoke<ArrayBuffer>("finish_microphone_test", { id }),
-  startDictation: (id: number, engine: SpeechEngine, microphones: readonly string[]) =>
-    invoke<void>("start_dictation", { id, engine, microphones }),
+  startDictation: (id: number, engine: SpeechEngine, microphones: readonly string[], onLevel: (rms: number) => void) =>
+    invoke<void>("start_dictation", { id, engine, microphones, levels: channelTo(onLevel) }),
   finishDictation: (id: number) => invoke<string>("finish_dictation", { id }),
   cancelDictation: (id: number) => invoke<void>("cancel_dictation", { id }),
 

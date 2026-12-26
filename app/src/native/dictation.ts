@@ -1,4 +1,5 @@
 import type { SpeechEngine } from "../core/voice/config";
+import { createStore } from "../lib/store";
 import { shell, troubleOf } from "./bridge";
 
 export type DictationPhase = "opening" | "listening" | "writing";
@@ -17,6 +18,9 @@ export interface Dictation {
 
 /** The shell stops recording a minute later, so a long dictation is written instead of cut. */
 const LONGEST_MS = 5 * 60_000;
+
+const silence = Array<number>(48).fill(0);
+export const dictationLevels = createStore({ history: silence });
 
 let active: { cancel(): void } | null = null;
 
@@ -42,6 +46,7 @@ export function dictate(engine: SpeechEngine, microphones: readonly string[], { 
 
   const enter = (next: DictationPhase | null) => {
     phase = next;
+    if (next !== "listening") dictationLevels.set({ history: silence });
     onPhase(next);
   };
   const end = (tell?: () => void) => {
@@ -65,7 +70,11 @@ export function dictate(engine: SpeechEngine, microphones: readonly string[], { 
   };
 
   enter("opening");
-  const opened = shell.startDictation(id, engine, microphones);
+  const opened = shell.startDictation(id, engine, microphones, (rms) => {
+    if (phase !== "opening" && phase !== "listening") return;
+    const history = dictationLevels.get().history;
+    dictationLevels.set({ history: [...history.slice(1), rms] });
+  });
   opened.then(() => {
     isOpen = true;
     if (phase !== "opening") return;

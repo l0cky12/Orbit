@@ -135,19 +135,26 @@ impl Voice {
     }
 
     /// Records with the first of the microphones that is connected, or with another one.
-    pub async fn start(&self, id: u32, engine: Engine, microphones: &[String]) -> Answer {
+    pub async fn start(&self, id: u32, engine: Engine, microphones: &[String], levels: impl FnMut(f32) + Send + 'static) -> Answer {
         let ready = async { self.ready(&engine).await.map(drop) };
-        self.listen(id, ready, microphones, Some(engine.clone())).await
+        self.listen(id, ready, microphones, Some(engine.clone()), Some(Box::new(levels))).await
     }
 
     pub async fn start_test(&self, id: u32, microphones: &[String]) -> Answer {
-        self.listen(id, async { Ok(()) }, microphones, None).await
+        self.listen(id, async { Ok(()) }, microphones, None, None).await
     }
 
-    async fn listen(&self, id: u32, ready: impl Future<Output = Answer>, microphones: &[String], engine: Option<Engine>) -> Answer {
+    async fn listen(
+        &self,
+        id: u32,
+        ready: impl Future<Output = Answer>,
+        microphones: &[String],
+        engine: Option<Engine>,
+        levels: Option<microphones::Levels>,
+    ) -> Answer {
         let opening = async {
             ready.await?;
-            open_microphone(&self.search, microphones).await
+            open_microphone(&self.search, microphones, levels).await
         };
         let (working, cancelled) = working(id);
         *self.lock() = Some(working);

@@ -99,7 +99,7 @@ impl Computer {
 
     async fn dictate(&self, engine: Engine) -> Result<String, String> {
         let voice = self.voice();
-        voice.start(1, engine, &[]).await?;
+        voice.start(1, engine, &[], |_| {}).await?;
         voice.finish(1).await
     }
 
@@ -265,7 +265,7 @@ async fn sherpa_reads_a_long_recording_in_pieces_and_keeps_their_order() {
     let script = r#"for clip; do case $clip in /proc/*) n=$((n + 1)); echo "{\"text\": \"$n $(head -c 49 $clip | tail -c 5) $(wc -c < $clip).\"}";; esac; done"#;
     computer.program("sherpa-onnx-offline", script);
     let voice = computer.voice();
-    voice.start(1, sherpa(), &[]).await.unwrap();
+    voice.start(1, sherpa(), &[], |_| {}).await.unwrap();
     sleep(Duration::from_millis(500)).await;
     let words = voice.finish(1).await.unwrap();
     let words: Vec<_> = words.split(' ').collect();
@@ -351,12 +351,25 @@ async fn a_recorder_that_gives_no_sound_does_not_hold_the_dictation() {
 }
 
 #[tokio::test]
+async fn dictation_reports_levels_while_recording() {
+    let computer = Computer::ready(HEARS);
+    computer.program("parec", "head -c 1600 /dev/zero; exec sleep 30");
+    let voice = computer.voice();
+    let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
+    voice.start(1, computer.base(), &[], move |level| send.send(level).unwrap()).await.unwrap();
+
+    assert_eq!(timeout(Duration::from_secs(2), receive.recv()).await.unwrap(), Some(0.0));
+    voice.cancel(1);
+    assert_eq!(timeout(Duration::from_secs(2), receive.recv()).await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn a_recorder_that_ends_during_the_dictation_is_named() {
     let computer = Computer::ready(HEARS);
     let note = format!("echo $$ > {}", text(&computer.at("recorder")));
     computer.program("parec", &format!("{note}; yes loud | head -c 32000; sleep 0.2; echo 'Device lost' >&2; exit 1"));
     let voice = computer.voice();
-    voice.start(1, computer.base(), &[]).await.unwrap();
+    voice.start(1, computer.base(), &[], |_| {}).await.unwrap();
     computer.wait_until_running("recorder", false).await;
     sleep(Duration::from_millis(100)).await;
     assert_eq!(voice.finish(1).await.unwrap_err(), "The microphone stopped during the dictation. Device lost");
@@ -367,7 +380,7 @@ async fn a_recorder_that_stops_sending_but_lives_on_is_named() {
     let computer = Computer::ready(HEARS);
     computer.program("parec", "yes loud | head -c 32000; echo 'Device lost' >&2; exec >&-; exec sleep 30");
     let voice = computer.voice();
-    voice.start(1, computer.base(), &[]).await.unwrap();
+    voice.start(1, computer.base(), &[], |_| {}).await.unwrap();
     sleep(Duration::from_millis(500)).await;
     assert_eq!(voice.finish(1).await.unwrap_err(), "The microphone stopped during the dictation. Device lost");
 }
@@ -404,7 +417,7 @@ async fn stop_closes_the_microphone_of_any_dictation() {
     computer.program("whisper-cli", HEARS);
     let voice = computer.voice();
 
-    voice.start(7, computer.base(), &[]).await.unwrap();
+    voice.start(7, computer.base(), &[], |_| {}).await.unwrap();
     computer.wait_until_running("recorder", true).await;
     voice.stop();
     computer.wait_until_running("recorder", false).await;
@@ -420,7 +433,7 @@ async fn cancel_ends_the_recorder_and_the_transcription() {
     computer.program("whisper-cli", &noting_id("transcriber", "exec sleep 30"));
     let voice = Arc::new(computer.voice());
 
-    voice.start(1, computer.base(), &[]).await.unwrap();
+    voice.start(1, computer.base(), &[], |_| {}).await.unwrap();
     computer.wait_until_running("recorder", true).await;
     voice.cancel(2);
     assert!(computer.is_running("recorder"), "the id of another dictation ended this one");
@@ -428,7 +441,7 @@ async fn cancel_ends_the_recorder_and_the_transcription() {
     computer.wait_until_running("recorder", false).await;
     assert!(voice.finish(1).await.is_err());
 
-    voice.start(2, computer.base(), &[]).await.unwrap();
+    voice.start(2, computer.base(), &[], |_| {}).await.unwrap();
     let writing = tokio::spawn({
         let voice = voice.clone();
         async move { voice.finish(2).await }
@@ -444,7 +457,7 @@ async fn cancel_ends_what_a_launcher_script_started() {
     let computer = Computer::ready("");
     computer.program("whisper-cli", &format!("sleep 30 & echo $! > {}; wait", text(&computer.at("real"))));
     let voice = Arc::new(computer.voice());
-    voice.start(1, computer.base(), &[]).await.unwrap();
+    voice.start(1, computer.base(), &[], |_| {}).await.unwrap();
     let writing = tokio::spawn({
         let voice = voice.clone();
         async move { voice.finish(1).await }
@@ -461,13 +474,13 @@ async fn a_recorder_that_a_launcher_script_started_ends_with_the_dictation() {
     for ending in ["wait", "exit"] {
         computer.program("parec", &format!("({MICROPHONE}) & echo $! > {}; {ending}", text(&computer.at("real"))));
         let voice = computer.voice();
-        voice.start(1, computer.base(), &[]).await.unwrap();
+        voice.start(1, computer.base(), &[], |_| {}).await.unwrap();
         computer.wait_until_running("real", true).await;
         let text = timeout(Duration::from_secs(4), voice.finish(1)).await.expect("the recorder held the dictation");
         assert_eq!(text.unwrap(), "Plan the launch week. And invite the team.", "{ending}");
         computer.wait_until_running("real", false).await;
 
-        voice.start(2, computer.base(), &[]).await.unwrap();
+        voice.start(2, computer.base(), &[], |_| {}).await.unwrap();
         computer.wait_until_running("real", true).await;
         voice.cancel(2);
         computer.wait_until_running("real", false).await;
@@ -483,7 +496,7 @@ async fn a_crash_ends_the_recorder() {
     thread::scope(|scope| {
         scope.spawn(|| {
             let runtime = runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            runtime.block_on(voice.start(1, computer.base(), &[])).unwrap();
+            runtime.block_on(voice.start(1, computer.base(), &[], |_| {})).unwrap();
             assert!(computer.is_running("recorder"));
         });
     });
@@ -494,8 +507,8 @@ async fn a_crash_ends_the_recorder() {
 async fn a_new_dictation_takes_the_place_of_the_old_one() {
     let computer = Computer::ready(HEARS);
     let voice = computer.voice();
-    voice.start(1, computer.base(), &[]).await.unwrap();
-    voice.start(2, computer.base(), &[]).await.unwrap();
+    voice.start(1, computer.base(), &[], |_| {}).await.unwrap();
+    voice.start(2, computer.base(), &[], |_| {}).await.unwrap();
     assert_has(&voice.finish(1).await.unwrap_err(), "already ended");
     assert!(voice.finish(2).await.is_ok());
 }
@@ -569,7 +582,7 @@ async fn a_speech_server_must_be_on_this_computer() {
         ["https://api.openai.com/v1/audio/transcriptions", "http://192.168.1.4:8080/", "http://localhost.example.com/", "file:///tmp"]
     {
         assert_has(&missing(voice.status(&server(address)).await.engine), "Use an http address on this computer");
-        assert_has(&voice.start(1, server(address), &[]).await.unwrap_err(), "Use an http address on this computer");
+        assert_has(&voice.start(1, server(address), &[], |_| {}).await.unwrap_err(), "Use an http address on this computer");
     }
 }
 
@@ -641,7 +654,7 @@ async fn the_first_connected_microphone_in_the_list_records() {
 
     let used = async |wanted: &[&str]| {
         let wanted: Vec<_> = wanted.iter().map(ToString::to_string).collect();
-        voice.start(1, computer.base(), &wanted).await.unwrap();
+        voice.start(1, computer.base(), &wanted, |_| {}).await.unwrap();
         fs::read_to_string(computer.at("used")).unwrap()
     };
     assert_has(&used(&["unplugged", "desk", "usb"]).await, "--device=desk ");
@@ -672,7 +685,7 @@ async fn a_microphone_that_does_not_open_gives_its_place_to_the_next() {
     with_two_microphones(&computer);
     computer.program("parec", &format!("case $1 in --device=desk) echo 'Device busy' >&2; exit 1;; esac; {MICROPHONE}"));
     let voice = computer.voice();
-    voice.start(1, computer.base(), &["desk".into()]).await.unwrap();
+    voice.start(1, computer.base(), &["desk".into()], |_| {}).await.unwrap();
     assert!(voice.finish(1).await.is_ok());
 }
 
