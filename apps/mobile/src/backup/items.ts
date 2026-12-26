@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { VaultForm } from '../cards/vault-form/form';
+import { PageCall } from '../pages/calls';
 
 /** The items of a desktop conversation, which is what an Orbit export holds. Keep them the same as `item` in app/src/core/saved.ts. */
 const id = z.string();
@@ -22,7 +24,7 @@ const QuestionItem = z.object({
   answer: z.array(z.number()).optional(),
   otherText: text.optional(),
 });
-const ToolItem = z.object({ id, kind: z.literal('tool'), title: text, app: text, state: z.enum(['running', 'done']), steps: z.array(Step), took: text.optional(), expanded: flag, at });
+const ToolItem = z.object({ id, kind: z.literal('tool'), title: text, app: text, state: z.enum(['running', 'done']), steps: z.array(Step), took: text.optional(), expanded: flag, at, pageCall: PageCall.optional() });
 const ApprovalItem = z.object({
   id,
   kind: z.literal('approval'),
@@ -33,9 +35,11 @@ const ApprovalItem = z.object({
   state: z.enum(['open', 'processing', 'allowed', 'denied', 'stopped']),
   body: text.optional(),
   detail: text.optional(),
+  vaultForm: VaultForm.optional(),
   always: flag,
   expanded: flag,
   at,
+  pageCall: PageCall.optional(),
 });
 
 export const Item = z

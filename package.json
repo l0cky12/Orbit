@@ -13,7 +13,9 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "build:tailnet": "cd sidecar/tailnet && CGO_ENABLED=0 go build -trimpath -ldflags=\"-s -w\" -o ../../dist/orbit-tailnet .",
+    "test:tailnet": "cd sidecar/tailnet && go vet ./... && go test ./...",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile artifacts/typecheck.tsbuildinfo",
     "test": "vitest run",
     "lint": "eslint . --max-warnings 0 --suppressions-location scripts/lint/suppressions.json && knip --treat-config-hints-as-errors",
     "lint:rules": "node --test scripts/lint/*.test.mjs",
@@ -25,14 +27,17 @@
     "@anthropic-ai/sdk": "1.25.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "ajv": "8.20.0",
+    "beautiful-mermaid": "1.1.3",
     "better-sqlite3": "12.11.1",
     "croner": "11.2.0",
+    "markdown-it": "14.3.3",
     "ws": "8.23.4",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@modelcontextprotocol/server-everything": "1.0.0",
     "@types/better-sqlite3": "7.6.13",
+    "@types/markdown-it": "14.2.0",
     "@types/node": "24.19.5",
     "@types/ws": "8.18.2",
     "@typescript/native": "npm:typescript@7.1.2",
@@ -46,7 +51,9 @@
   "knip": {
     "ignoreExportsUsedInFile": true,
     "ignoreBinaries": [
-      "bwrap"
+      "bwrap",
+      "go",
+      "xdg-open"
     ],
     "ignoreDependencies": [
       "tsx"
@@ -55,6 +62,7 @@
       ".": {
         "entry": [
           "src/{main,cli}.ts",
+          "src/pages/diagram-worker.ts",
           "prototypes/*.ts",
           "test/*.mjs",
           "tools/*.mjs",

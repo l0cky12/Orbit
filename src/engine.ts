@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Attachments } from './attachments.js';
-import type { AgentEvent, Decision, EventBody, EventLog, Persona, SessionOrigin, ToolStatus } from './events.js';
+import type { SettledCard } from './cards/question/card.js';
+import type { AgentEvent, Decision, EventBody, EventLog, Persona, SessionOrigin, ToolStatus, TurnSource } from './events.js';
 import { errorMessage, type Logger } from './logger.js';
 import type { MemoryStore, Scope } from './memory.js';
 import { renderText } from './output.js';
@@ -28,6 +29,17 @@ export type SessionView = {
 export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session' | 'other_bot';
 export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call';
 export type StopResult = 'stopped' | 'not_running';
+
+/** What another module adds to a turn. `open` and `interject` run in the transaction that writes their answer to the log. */
+export type TurnHooks = {
+  /** Tools that this conversation must offer, also when it started before they existed. */
+  toolsFor(sessionId: string): readonly string[];
+  /** The Bot of a session that no message has named yet. */
+  personaOf(sessionId: string): Persona | undefined;
+  open(sessionId: string, turnId: string): { context: string[]; from?: TurnSource };
+  /** Text for a running turn, asked for before each model call. */
+  interject(sessionId: string, turnId: string): string | null;
+};
 
 type ProviderChoice = { resolve(selection: Selection | null): Provider };
 type Run = { controller: AbortController; done: Promise<void> };
@@ -90,10 +102,12 @@ export class Engine {
   readonly #attachments: Attachments;
   readonly #limits: Limits;
   readonly #logger: Logger;
+  readonly #ready: () => Promise<void>;
   readonly #running = new Map<string, Run>();
   #shuttingDown = false;
+  #hooks: TurnHooks | null = null;
 
-  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; attachments: Attachments; limits: Limits; logger: Logger }) {
+  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void> }) {
     this.#log = deps.log;
     this.#tools = deps.tools;
     this.#memory = deps.memory;
@@ -103,6 +117,11 @@ export class Engine {
     this.#attachments = deps.attachments;
     this.#limits = deps.limits;
     this.#logger = deps.logger;
+    this.#ready = deps.ready ?? (async () => {});
+  }
+
+  use(hooks: TurnHooks): void {
+    this.#hooks = hooks;
   }
 
   resume(): void {
@@ -161,19 +180,21 @@ export class Engine {
     return sessionId;
   }
 
-  post(sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, persona?: Persona): PostResult {
+  post(sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, given?: Persona, card?: SettledCard): PostResult {
     const result = this.#log.transaction((): PostResult => {
       const events = this.#log.read(sessionId);
       if (events.length === 0) return 'unknown_session';
       if (events.some((event) => event.kind === 'turn_started' && event.turnId === turnId)) return 'duplicate';
       const state = fold(events);
       if (state.turn) return 'busy';
+      const persona = given ?? (state.persona ? undefined : this.#hooks?.personaOf(sessionId));
       if (persona && state.persona && persona.id !== state.persona.id) return 'other_bot';
       const memory = this.#memory.section((persona ?? state.persona)?.id ?? null);
       const changed = state.segmentTools !== null && memory !== state.memory;
       const newPersona = persona !== undefined && !isDeepStrictEqual(persona, state.persona);
+      const { context = [], from } = this.#hooks?.open(sessionId, turnId) ?? {};
       this.#log.append(sessionId, [
-        { kind: 'turn_started', turnId, text, context: `Current time: ${new Date().toString()}`, selection, ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}) },
+        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...context].join('\n\n'), selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card }) },
       ]);
       return 'started';
     });
@@ -201,7 +222,7 @@ export class Engine {
     const last = events.at(-1);
     if (!last) return null;
     const state = fold(events);
-    const step = this.#nextStep(state).kind;
+    const step = this.#nextStep(sessionId, state).kind;
     return {
       id: sessionId,
       title: state.title,
@@ -218,8 +239,8 @@ export class Engine {
     return this.#log.sessionsWithOpenTurn().flatMap((sessionId) => this.view(sessionId)?.approvals ?? []);
   }
 
-  #nextStep(state: SessionState): Step {
-    return nextStep(state, this.#limits, (name) => this.#tools.find(name) !== null);
+  #nextStep(sessionId: string, state: SessionState): Step {
+    return nextStep(state, this.#limits, (name) => this.#tools.find(name) !== null, this.#hooks?.toolsFor(sessionId));
   }
 
   #kick(sessionId: string): void {
@@ -231,10 +252,12 @@ export class Engine {
   async #advance(sessionId: string, signal: AbortSignal): Promise<void> {
     try {
       while (!signal.aborted) {
+        await untilAborted(signal, this.#ready().catch(() => {}));
         const events = this.#log.read(sessionId);
         const state = fold(events);
-        const step = this.#nextStep(state);
+        const step = this.#nextStep(sessionId, state);
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;
+        if (step.kind === 'call_model' && this.#interject(sessionId, state.turn.turnId)) continue;
         const bodies = await this.#perform(sessionId, state.turn, events, step, signal);
         if (signal.aborted) break;
         this.#log.append(sessionId, bodies);
@@ -248,6 +271,14 @@ export class Engine {
     if (signal.aborted) this.#kick(sessionId);
   }
 
+  #interject(sessionId: string, turnId: string): boolean {
+    return this.#log.transaction(() => {
+      const text = this.#hooks?.interject(sessionId, turnId) ?? null;
+      if (text !== null) this.#log.append(sessionId, [{ kind: 'turn_steered', turnId, text }]);
+      return text !== null;
+    });
+  }
+
   async #perform(sessionId: string, { turnId, selection, scope }: Turn, events: AgentEvent[], step: Exclude<Step, { kind: 'idle' | 'wait_for_approval' }>, signal: AbortSignal): Promise<EventBody[]> {
     switch (step.kind) {
       case 'start_segment':
@@ -259,6 +290,8 @@ export class Engine {
         });
       case 'stop_at_limit':
         return [{ kind: 'turn_ended', turnId, status: 'failed', reason: `stopped after ${this.#limits.maxModelCallsPerTurn} model calls` }];
+      case 'end_with_question':
+        return [{ kind: 'turn_ended', turnId, status: 'completed', reason: '' }];
       case 'record_denial':
         return finishCall(turnId, step.call, 'denied', `The user denied this call.${step.note ? ` They said: ${step.note}` : ''}`);
       case 'record_interruption':
@@ -272,7 +305,7 @@ export class Engine {
 
   async #withModel(turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>): Promise<EventBody[]> {
     try {
-      return await untilAborted(signal, work());
+      return await untilAborted(signal, this.#ready().then(work));
     } catch (error) {
       return [
         ...(error instanceof RequestRejected ? [{ kind: 'request_rejected' as const, turnId }] : []),
@@ -282,7 +315,8 @@ export class Engine {
   }
 
   async #startSegment(events: AgentEvent[], selection: Selection | null, scope: Scope, summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
-    const summary = summarizeThrough === null ? null : { text: await this.#summarize(this.#providers.resolve(selection), events, summarizeThrough, signal), through: summarizeThrough };
+    const kept = events.findLast((event) => event.kind === 'segment_started')?.summary ?? null;
+    const summary = summarizeThrough === null ? kept : { text: await this.#summarize(this.#providers.resolve(selection), events, summarizeThrough, signal), through: summarizeThrough };
     const tools = await this.#tools.specs();
     const skills = await renderCatalog(this.#skills);
     return [{ kind: 'segment_started', system: systemPrompt(skills, this.#secrets.names), tools, summary, memory: this.#memory.section(scope) }];
@@ -373,6 +407,7 @@ export class Engine {
     if (!call.started) this.#log.append(sessionId, [{ kind: 'tool_started', turnId, callId: call.callId }]);
     let result: ToolOutput;
     try {
+      await untilAborted(signal, this.#ready());
       if (!tool) throw new Error(`there is no tool named ${call.tool}`);
       result = await tool.run(this.#secrets.inject(call.input), { sessionId, callId: call.callId, scope, signal });
     } catch (error) {

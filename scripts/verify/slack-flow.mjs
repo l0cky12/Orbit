@@ -7,6 +7,7 @@ import { text } from 'node:stream/consumers';
 import { WebSocketServer } from 'ws';
 import { launch } from '../../tools/visual/browser.mjs';
 import { Agent, call, root, servePage, until } from './harness.mjs';
+import { watching } from './page.mjs';
 
 const tokens = { bot: 'xoxb-verify-live-acme-01', app: 'xapp-1-A0VERIFY-live-01', betaBot: 'xoxb-verify-live-beta-01', signing: 'verifylivesigningsecret01' };
 const teams = {
@@ -62,14 +63,7 @@ async function startSlack() {
 }
 
 async function useTab(tab, { agent, step, folder, slack, routine }) {
-  const becomes = (expression) => until(expression, () => tab.evaluate(`Boolean(${expression})`));
-  const shows = (selector) => becomes(`document.querySelector(${JSON.stringify(selector)})`);
-  const hides = (selector) => becomes(`!document.querySelector(${JSON.stringify(selector)})`);
-  const says = (selector, wanted) => becomes(`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(wanted)})`);
-  const shoot = async (name) => {
-    await tab.wait(400);
-    writeFileSync(join(folder, `${name}.png`), await tab.screenshot());
-  };
+  const { shows, hides, says, shoot } = watching(tab, folder);
   const fill = async (name, value) => {
     await tab.click(`.dialog-slack [name="${name}"]`);
     await tab.type(value);
@@ -77,9 +71,9 @@ async function useTab(tab, { agent, step, folder, slack, routine }) {
   const submit = () => tab.click('.dialog-slack [type="submit"]');
   const runs = async () => (await agent.http('GET', `/v1/routines/${routine}/runs`)).runs;
 
-  await step('Settings has a Slack row that connects a workspace over Socket Mode', async () => {
-    await tab.evaluate('Orbit.openSettings("connectors")');
-    await shows('[data-slack-open]');
+  await step('Connect apps has a Slack row that connects a workspace over Socket Mode', async () => {
+    await tab.key('M', { ctrl: true, shift: true });
+    await shows('.dialog-apps [data-slack-open]');
     await tab.evaluate(`document.querySelector('[data-slack-open]').scrollIntoView({ block: 'center' })`);
     await shoot('1-connected-apps');
     await tab.click('[data-slack-open]');
@@ -95,6 +89,24 @@ async function useTab(tab, { agent, step, folder, slack, routine }) {
     await submit();
     await hides('.dialog-slack');
     await says('[data-slack-workspace="T0ACME"] .connector-badge', 'Connected');
+  });
+  await step('the search in Connect apps finds Slack by its name and by a workspace', async () => {
+    await tab.key('Escape');
+    await hides('.slack-page');
+    const search = async (words) => {
+      await tab.evaluate(`document.querySelector('.dialog-apps [aria-label="Search apps"]').select()`);
+      await tab.type(words);
+    };
+    await tab.click('.dialog-apps [aria-label="Search apps"]');
+    await search('vercel');
+    await hides('[data-slack-open]');
+    for (const words of ['slack', 'acme']) {
+      await search(words);
+      await shows('[data-slack-open]');
+      await hides('.dialog-apps [data-preset="vercel"]');
+    }
+    await tab.click('[data-slack-open]');
+    await shows('.slack-page');
   });
   await step('a second workspace connects through the Events API and shows its request path', async () => {
     await tab.click('[data-slack-add]');

@@ -1,15 +1,21 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { QuestionCardView, type Settle } from '../question-card/QuestionCardView';
+import { TeammateMessage } from '../rooms/TeammateMessage';
 import type { Outgoing } from '../state/chat';
 import type { Entry } from '../state/transcript';
+import { writtenPage } from '../pages/calls';
+import { PageCard } from '../pages/PageCard';
 import { Button } from '../ui/Button';
 import { holdProps, type Hold } from '../ui/hold';
 import { Label } from '../ui/Label';
 import { Markdown } from '../ui/Markdown';
 import { radius, space, useTheme } from '../ui/theme';
 import { ApprovalCard, CallPill, type Decide } from './CallCard';
+import { DraftSendCard } from '../cards/draft-send/DraftSendCard';
+import { draftCardOf } from '../cards/draft-send/schema';
 
-function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: string; isPending?: boolean }) {
+export function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: string; isPending?: boolean }) {
   const theme = useTheme();
   return (
     <Pressable testID="user-message" accessibilityRole="text" {...holdProps(onLongPress)} style={[styles.user, { backgroundColor: theme.accentFill, opacity: isPending ? 0.6 : 1 }]}>
@@ -20,17 +26,26 @@ function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: str
   );
 }
 
-type Props = { entry: Entry; isDeciding: boolean; onDecide: Decide; onOpenActivity: () => void; onOpenMenu: (entryId: string) => void };
+type Props = { sessionId: string | null; entry: Entry; deciding: readonly string[]; isRunning: boolean; onDecide: Decide; onSettle: Settle; onOpenActivity: () => void; onOpenMenu: (entryId: string) => void };
 
-export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, onOpenActivity, onOpenMenu }: Props) {
+export const EntryRow = memo(function EntryRow({ sessionId, entry, deciding, isRunning, onDecide, onSettle, onOpenActivity, onOpenMenu }: Props) {
   const openMenu = () => onOpenMenu(entry.id);
+  const draftCard = entry.kind === 'call' && draftCardOf(entry);
+  if (draftCard) return <DraftSendCard id={draftCard} fallback={<CallPill call={entry} onPress={onOpenActivity} />} />;
   switch (entry.kind) {
     case 'user':
       return <UserBubble text={entry.text} onLongPress={openMenu} />;
+    case 'teammate':
+      return <TeammateMessage name={entry.name} text={entry.text} />;
     case 'assistant':
       return <Markdown text={entry.text} onLongPress={openMenu} />;
-    case 'call':
-      return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={isDeciding} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
+    case 'call': {
+      const written = writtenPage(entry);
+      if (written) return <PageCard {...written} />;
+      return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={deciding.includes(entry.id)} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
+    }
+    case 'question':
+      return <QuestionCardView sessionId={sessionId} card={entry.card} isBusy={isRunning || deciding.includes(entry.card.callId)} onSettle={onSettle} />;
     case 'note':
       return (
         <Label variant="small" color={entry.tone === 'bad' ? 'danger' : 'textFaint'} selectable style={styles.note}>

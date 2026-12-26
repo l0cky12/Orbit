@@ -37,7 +37,7 @@ const browser = {
 
 const desktop: typeof browser = {
   name: "Desktop build, milestone 3",
-  about: "Conversations and routines run on agentd. Files and apps are still examples.",
+  about: "Conversations and routines run on agentd. The app switches in Manage are still examples.",
   simulated: false,
   voice: false,
   localVoice: true,

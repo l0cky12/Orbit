@@ -143,13 +143,13 @@ describe.concurrent('daemon', () => {
   it('recovers with default settings when the model accepts far less than the summary threshold', async ({ expect }) => {
     class Tiny extends FakeProvider {
       override complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
-        if (Buffer.byteLength(JSON.stringify(request)) > 16_000) return Promise.reject(new RequestRejected('prompt is too long'));
+        if (Buffer.byteLength(JSON.stringify(request.messages)) > 16_000) return Promise.reject(new RequestRejected('prompt is too long'));
         return super.complete(request, signal);
       }
     }
     const { api } = await startInProcess(makeHome(), new Tiny());
     const session = await Session.create(api);
-    await session.send('the launch code word is heron');
+    expect((await session.send('the launch code word is heron')).lastTurn).toMatchObject({ status: 'completed' });
     expect((await session.send('large '.repeat(7_000))).lastTurn).toMatchObject({ status: 'failed' });
     expect((await session.send('recall heron')).lastTurn).toMatchObject({ status: 'completed' });
     expect(await session.reply()).toContain('the launch code word is heron');

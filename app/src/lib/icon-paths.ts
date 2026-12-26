@@ -17,6 +17,7 @@ export const paths = {
   mic: '<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   voice: '<path d="M3.4 9.5v5M7.7 3v18M12 7v10M16.3 3v18M20.6 9.5v5" stroke-width="2.7"/>',
   arrowUp: '<path d="M12 20V4.5M5 11.5l7-7 7 7" stroke-width="2.2"/>',
+  play: '<path d="M8.5 6.2v11.6a.7.7 0 0 0 1.07.6l9.1-5.8a.7.7 0 0 0 0-1.2l-9.1-5.8a.7.7 0 0 0-1.07.6z" fill="currentColor"/>',
   stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/>',
   smile: '<circle cx="12" cy="12" r="8.7"/><path d="M8.2 13.8c1.9 3 5.7 3 7.6 0M9.2 9v.6M14.8 9v.6"/>',
   smilePlus: '<path d="M20.5 11.2A8.7 8.7 0 1 1 13.4 3.4M8.2 13.8c1.9 3 5.7 3 7.6 0M9.2 9v.6M14.8 9v.6M19 2.5v6M16 5.5h6"/>',
@@ -57,6 +58,7 @@ export const paths = {
   bars: '<path d="M5.5 20v-6M12 20V4.5M18.5 20V9.5"/>',
   vault: '<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><rect x="8" y="8" width="8" height="8" rx="2"/><path d="M8.3 8.3 6.6 6.6M15.7 8.3l1.7-1.7M8.3 15.7l-1.7 1.7M15.7 15.7l1.7 1.7"/>',
   keyboard: '<rect x="2.5" y="6" width="19" height="12.5" rx="2"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M8 14.5h8"/>',
+  tailscale: '<g fill="currentColor" stroke="none"><path d="M0 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M18 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M9 21a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/><path opacity=".3" d="M0 3a3 3 0 1 0 6 0 3 3 0 1 0-6 0M9 3a3 3 0 1 0 6 0 3 3 0 1 0-6 0M18 3a3 3 0 1 0 6 0 3 3 0 1 0-6 0M0 21a3 3 0 1 0 6 0 3 3 0 1 0-6 0M18 21a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></g>',
 };
 
 export type IconName = keyof typeof paths;

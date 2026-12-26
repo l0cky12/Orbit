@@ -1,5 +1,8 @@
 import type { IconName } from "../lib/icon-paths";
+import type { VaultForm } from "./cards/vault-form";
+import type { PageCall } from "./pages";
 import type { Selection } from "./providers/types";
+import type { QuestionCard } from "./question-card";
 
 export const SHAPES = [
   "pebble", "clover", "trefoil", "petal", "ripple", "tile", "gem", "drop", "bean", "crest", "nova", "drift", "kite",
@@ -153,6 +156,8 @@ export interface QuestionItem extends ItemBase<"question"> {
   readonly state: "open" | "answered" | "skipped";
   readonly answer?: readonly number[];
   readonly otherText?: string;
+  /** Only for a card of `ask_question` in agentd. The other fields then hold its first question. */
+  readonly card?: QuestionCard;
 }
 
 export interface ToolItem extends ItemBase<"tool"> {
@@ -161,9 +166,11 @@ export interface ToolItem extends ItemBase<"tool"> {
   readonly state: "running" | "done";
   readonly took?: string;
   readonly steps: readonly Step[];
+  readonly draftCardId?: string;
   readonly expanded?: boolean;
   /** When the call was made, or when it started if it needed approval, in milliseconds since 1970. Data saved by an older version has none. */
   readonly at?: number;
+  readonly pageCall?: PageCall;
 }
 
 export interface ApprovalItem extends ItemBase<"approval"> {
@@ -174,10 +181,12 @@ export interface ApprovalItem extends ItemBase<"approval"> {
   readonly body?: string;
   readonly detail?: string;
   readonly rule: string;
+  readonly vaultForm?: VaultForm;
   readonly always?: boolean;
   readonly expanded?: boolean;
   /** When the Bot asked, in milliseconds since 1970. Data saved by an older version has none. */
   readonly at?: number;
+  readonly pageCall?: PageCall;
 }
 
 export interface DraftItem extends ItemBase<"draft"> {
@@ -288,6 +297,8 @@ export interface Core {
   writeOther(entry: ItemRef & { text: string }): void;
   answer(ref: ItemRef): void;
   resolveApproval(decision: ItemRef & { allow: boolean }): void;
+  /** `null` dismisses the form. A failure comes back to the card, so that the values are kept nowhere else. */
+  answerVaultForm(answer: ItemRef & { values: Readonly<Record<string, string>> | null }): Promise<void>;
   setAlways(rule: ItemRef & { always: boolean }): void;
   setDraft(change: ItemRef & { state: DraftItem["state"] }): void;
   writeDraft(change: ItemRef & { body: string }): void;
@@ -303,6 +314,5 @@ export interface Core {
   deleteRoutine(routine: { botId: string; routineId: string }): void;
   /** Starts a run now. Does nothing while the routine's last run is still active. */
   runRoutine(routine: { botId: string; routineId: string }): void;
-  setApp(change: { name: string; on: boolean }): void;
   removeLibraryItem(change: { botId: string; name: string }): void;
 }

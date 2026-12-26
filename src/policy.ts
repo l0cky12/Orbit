@@ -1,6 +1,8 @@
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { writePrivateJson } from './config.js';
+import { VAULT_FORM_TOOL } from './cards/vault-form/form.js';
 import type { Tool, ToolRegistry } from './tools.js';
 
 export const Rule = z.enum(['allow', 'ask', 'deny']);
@@ -14,6 +16,7 @@ const ALWAYS_ASKS: Record<string, string> = {
   run_command_with_network:
     'Always asks. The program can reach the internet and services on this computer, so it could send your files or secrets anywhere.',
   'mcp__orbit-slack__post_message': 'Always asks. Other people read the message, and a text from Slack could trick the Bot into posting something of yours.',
+  [VAULT_FORM_TOOL]: 'Always asks. Only you can fill in the form.',
 };
 
 export const allowRefusal = (tool: string): string | null => ALWAYS_ASKS[tool] ?? null;
@@ -53,10 +56,7 @@ export class ToolPolicy implements ToolRules {
     const had = next.delete(tool);
     if (rule !== null) next.set(tool, rule);
     const content = RulesFile.parse({ rules: Object.fromEntries(next) });
-    const draft = `${this.#path}.new`;
-    rmSync(draft, { force: true });
-    writeFileSync(draft, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
-    renameSync(draft, this.#path);
+    writePrivateJson(this.#path, content);
     this.#rules = next;
     return had;
   }

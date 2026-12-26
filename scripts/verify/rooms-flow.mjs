@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { join } from 'node:path';
+import { launch } from '../../tools/visual/browser.mjs';
+import { call, daemonFlow, root, until } from './harness.mjs';
+
+// The page never holds agentd's token, so its server adds the token to each request.
+async function servePage(agent) {
+  const server = createServer(async (request, response) => {
+    if (!request.url.startsWith('/v1/')) {
+      return response.writeHead(200, { 'content-type': 'text/html' }).end(readFileSync(join(root, 'app/dist/index.html')));
+    }
+    const answer = await fetch(`${agent.url}${request.url}`, {
+      method: request.method,
+      headers: { authorization: `Bearer ${readFileSync(join(agent.home, 'token'), 'utf8').trim()}`, 'content-type': 'application/json' },
+      ...(request.method === 'GET' ? {} : { body: await new Response(request).text() }),
+    });
+    response.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text());
+  });
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close().closeAllConnections() };
+}
+
+const finishAnimations = `Promise.allSettled(document.getAnimations()
+  .filter((animation) => animation.effect.getComputedTiming().endTime < Infinity)
+  .map((animation) => animation.finished)).then(() => true)`;
+
+async function enlist(agent, ...bots) {
+  const sessions = {};
+  for (const [id] of bots) sessions[id] = (await agent.http('POST', '/v1/sessions', { title: id })).id;
+  await agent.http('PUT', '/v1/agents', {
+    agents: bots.map(([id, name]) => ({ id, name, instructions: `You are ${name}.`, selection: null, sessionId: sessions[id] })),
+  });
+  return sessions;
+}
+
+async function useTab(tab, { agent, page, step, folder }) {
+  const becomes = (expression) => until(expression, () => tab.evaluate(`Boolean(${expression})`));
+  const shows = (selector) => becomes(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`);
+  const hides = (selector) => becomes(`!document.querySelector(${JSON.stringify(selector)})`);
+  const says = (selector, text) => becomes(`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`);
+  const bubbles = (text) => becomes(`[...document.querySelectorAll('.room-pane .bubble')].some((bubble) => bubble.textContent.includes(${JSON.stringify(text)}))`);
+  const shoot = async (name) => {
+    await tab.evaluate(finishAnimations);
+    await tab.settle();
+    writeFileSync(join(folder, `${name}.png`), await tab.screenshot());
+  };
+  const say = async (text) => {
+    await tab.click('#composer-input');
+    await tab.type(text);
+    await tab.key('Enter');
+  };
+  const workspace = (name) => join(agent.home, 'workspace', name);
+  const spawn = (title, path) => say(call('spawn_subagent', { title, task: call('write_file', { path, content: `${title}\n` }) }));
+
+  const sessions = await enlist(agent, ['marlow', 'Marlow'], ['pip', 'Pip']);
+
+  await step('the page shows no rooms yet, and a New room button under the Bots', async () => {
+    await tab.open(`${page.url}/?agentd&demo&theme=dark`);
+    await shows('[data-action="new-room"]');
+    assert.equal(await tab.evaluate('document.querySelectorAll(".room-row").length'), 0);
+  });
+  await step('a room is made from two Bots, and the first one picked leads', async () => {
+    await tab.click('[data-action="new-room"]');
+    await tab.click('dialog[open] input[name="title"]');
+    await tab.type('Launch plan');
+    assert.equal(await tab.evaluate('document.querySelector("dialog[open] [type=submit]").disabled'), true);
+    await tab.click('dialog[open] [data-pick="marlow"]');
+    await tab.click('dialog[open] [data-pick="pip"]');
+    await says('dialog[open] .room-picks', 'Lead');
+    await shoot('1-new-room');
+    await tab.click('dialog[open] [type="submit"]');
+    await shows('.room-pane #composer-input');
+    await shows('.room-row[aria-current]');
+    assert.equal(await tab.evaluate('document.querySelector("#composer-input").placeholder'), 'Message Marlow, or @ a Bot');
+    const { rooms } = await agent.http('GET', '/v1/rooms');
+    assert.deepEqual(rooms[0].members.map(({ id }) => id), ['marlow', 'pip']);
+  });
+  await step('a message goes to the lead, and the answer shows with its name', async () => {
+    await say('hello team');
+    await bubbles('hello team');
+    await bubbles('ok');
+    await says('.room-pane .byline', 'Marlow');
+  });
+  await step('typing @ offers the Bots, and a pick names one of them', async () => {
+    await tab.click('#composer-input');
+    await tab.type('@');
+    await shows('.slash-menu [role="option"]');
+    assert.equal(await tab.evaluate('document.querySelectorAll(".slash-menu [role=option]").length'), 2);
+    await tab.key('ArrowDown');
+    await tab.key('Enter');
+    assert.equal(await tab.evaluate('document.querySelector("#composer-input").value'), '@Pip ');
+    await tab.type('what do you think?');
+    await tab.key('Enter');
+    await bubbles('what do you think?');
+    await becomes('[...document.querySelectorAll(".room-pane .byline")].some((line) => line.textContent.includes("Pip"))');
+  });
+  await step('a worker shows as a pill that needs approval, and its popover allows the call', async () => {
+    await spawn('Research', 'notes.md');
+    await shows('.worker-pill[data-status="running"]');
+    await says('.worker-pill', 'Needs approval');
+    await tab.click('.worker-pill');
+    await shows('.worker-menu [data-action="worker-allow"]');
+    await shoot('2-pill-popover-dark');
+    await tab.click('[data-action="worker-allow"]');
+    await shows('.worker-pill[data-status="completed"]');
+    assert.equal(readFileSync(workspace('notes.md'), 'utf8'), 'Research\n');
+    await says('.worker-menu', 'Done');
+    await tab.key('Escape');
+    await hides('.worker-menu');
+  });
+  await step('two Bots talk through send_to_agent', async () => {
+    await say(call('send_to_agent', { to: 'Pip', message: 'Pip, the notes are ready', priority: true }));
+    const turn = await until('the message in the private chat of Pip', async () =>
+      (await agent.events(sessions.pip)).find((event) => event.kind === 'turn_started' && event.from?.kind === 'teammate'));
+    assert.deepEqual(turn.from, { kind: 'teammate', id: 'marlow', name: 'Marlow' });
+    assert.match(turn.text, /the notes are ready/);
+    await bubbles('Sent. Pip starts on it now');
+    await shoot('3-room-dark');
+  });
+  await step('a worker that is stopped shows as stopped', async () => {
+    await spawn('Draft', 'draft.md');
+    await becomes('document.querySelectorAll(".worker-pill").length === 2 && document.querySelector(\'.worker-pill[data-status="running"]\')');
+    await tab.click('.worker-pill[data-status="running"]');
+    await tab.click('[data-action="worker-stop"]');
+    await shows('.worker-pill[data-status="stopped"]');
+    assert.equal(existsSync(workspace('draft.md')), false);
+    await tab.key('Escape');
+  });
+  await step('the same room reads well in the light theme, with a worker waiting', async () => {
+    await spawn('Summarise the long road of battery recycling rules in forty countries', 'summary.md');
+    await shows('.worker-pill[data-status="running"]');
+    await tab.open(`${page.url}/?agentd&demo&theme=light`);
+    await tab.click('.room-row');
+    await shows('.worker-pill[data-status="running"]');
+    await shoot('4-room-light');
+    await tab.click('.worker-pill[data-status="running"]');
+    await shows('.worker-menu [data-action="worker-allow"]');
+    await shoot('5-pill-popover-light');
+    await tab.key('Escape');
+  });
+  await step('the room menu renames the room, and delete asks first', async () => {
+    await tab.click('[data-action="room-menu"]');
+    await tab.click('.menu-item');
+    await tab.click('dialog[open] input[name="title"]');
+    await tab.key('a', { ctrl: true });
+    await tab.type('Launch plan for the neighbourhood seed swap and the poster that is still missing');
+    await tab.click('dialog[open] [type="submit"]');
+    await says('.room-row', 'Launch plan for the neighbourhood');
+    await tab.click('[data-action="room-menu"]');
+    await tab.evaluate('[...document.querySelectorAll(".menu-item")].find((item) => item.textContent === "Delete").click()');
+    await shows('dialog[open] .is-danger');
+    await tab.click('dialog[open] [data-action="close-dialog"]');
+    assert.equal((await agent.http('GET', '/v1/rooms')).rooms.length, 1);
+  });
+  await step('the rooms show in the compact rail and the drawer, and a Bot closes the room', async () => {
+    await tab.resize(800, 912);
+    await shows('.room-row');
+    await shoot('6-rail');
+    await tab.resize(500, 912);
+    await tab.click('#menu-button');
+    await shows('.room-row');
+    await shoot('7-drawer');
+    await tab.click('#sidebar [data-bot="pip"]');
+    await hides('.room-pane');
+    await tab.resize(1536, 912);
+  });
+  await step('the page reported no error', () => assert.deepEqual(tab.errors, []));
+}
+
+export const roomsFlow = daemonFlow({
+  name: 'rooms',
+  causes: ['was stopped', 'turn failed'],
+  async run({ agent, step, folder }) {
+    const [page, browser] = await Promise.all([servePage(agent), launch()]);
+    try {
+      const tab = await browser.page({ width: 1536, height: 912 });
+      await useTab(tab, { agent, page, step, folder });
+    } finally {
+      await browser.close();
+      page.close();
+    }
+  },
+});

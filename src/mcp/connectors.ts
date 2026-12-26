@@ -16,12 +16,15 @@ import { SIGN_IN_COMMANDS, type CliAccounts, type CliProgram } from './cli-accou
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from './fetch.js';
 import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
 import { valuesSchema, type Preset } from './presets.js';
-import { openService } from './services.js';
-import { ConnectorName, secretsOf, SecretText, ServerInput, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TokenAuth } from './store.js';
+import { openService, vercelService } from './services.js';
+import { ConnectorName, secretsOf, SecretText, ServerInput, TAILNET_CONNECTOR, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TailnetServer, type TokenAuth } from './store.js';
+import { tailnetService } from './tailnet-tools.js';
+import { Tailnets, type TailnetsDeps } from './tailnets.js';
 
 const CALL_TIMEOUT_MS = 60_000;
 const STDIO_CONNECT_TIMEOUT_MS = 30_000;
 const CLI_CONNECT_TIMEOUT_MS = 30_000;
+const TAILNET_CONNECT_TIMEOUT_MS = 30_000;
 const HTTP_CONNECT_TIMEOUT_MS = 15_000;
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
 const RENEW_BEFORE_MS = 60_000;
@@ -39,7 +42,12 @@ export const AddConnector = z.union([
   z.strictObject({ preset: z.string(), cli: z.literal(true) }),
   z.strictObject({ name: ConnectorName, server: ServerInput }),
 ]);
-export const UpdateConnector = z.strictObject({ enabled: z.boolean().optional(), safe: z.record(z.string(), z.boolean()).optional(), token: SecretText.optional() });
+export const UpdateConnector = z.strictObject({
+  enabled: z.boolean().optional(),
+  safe: z.record(z.string(), z.boolean()).optional(),
+  token: SecretText.optional(),
+  defaultAccount: z.string().optional(),
+});
 
 export class ConnectorProblem extends Error {
   readonly kind: 'missing' | 'conflict' | 'invalid' | 'unreachable';
@@ -83,6 +91,7 @@ async function request(input: string | URL, init?: RequestInit): Promise<Respons
 
 function connectTimeoutOf(server: ConnectorServer): number {
   if (server.type === 'stdio') return STDIO_CONNECT_TIMEOUT_MS;
+  if (server.type === 'tailnet') return TAILNET_CONNECT_TIMEOUT_MS;
   return server.auth.type === 'cli' ? CLI_CONNECT_TIMEOUT_MS : HTTP_CONNECT_TIMEOUT_MS;
 }
 
@@ -96,7 +105,7 @@ const signInOf = (name: string) => `${name} sign-in`;
 const ghOf = (name: string) => `${name} gh`;
 const headerValue = ({ header, token }: TokenAuth) => (header.toLowerCase() === 'authorization' ? `Bearer ${token}` : token);
 
-function serverView(server: ConnectorServer) {
+function serverView(server: Exclude<ConnectorServer, TailnetServer>) {
   if (server.type === 'stdio') {
     const { type, command, args, env, secretEnv } = server;
     return { type, command, args, env: Object.keys(env), secretEnv: Object.keys(secretEnv) };
@@ -119,8 +128,9 @@ export class Connectors {
   readonly #log: Logger;
   readonly #presets: Preset[];
   readonly #cliAccounts: CliAccounts;
+  readonly #tailnets: Tailnets;
   readonly #closing = new AbortController();
-  readonly #hasOpenCall: (name: string) => boolean;
+  readonly #hasOpenCall: (name: string, except?: string) => boolean;
   readonly #live = new Map<string, Live>();
   readonly #logins = new Map<string, Login>();
   readonly #renewals = new Map<string, { done: Promise<void> }>();
@@ -128,7 +138,18 @@ export class Connectors {
   readonly #toolErrors = new Map<string, ToolError[]>();
   #origin = '';
 
-  constructor(deps: { config: Config; store: ConnectorStore; mcp: McpServers; secrets: Secrets; log: Logger; presets: Preset[]; cliAccounts: CliAccounts; hasOpenCall(name: string): boolean }) {
+  constructor(deps: {
+    config: Config;
+    store: ConnectorStore;
+    mcp: McpServers;
+    secrets: Secrets;
+    log: Logger;
+    presets: Preset[];
+    cliAccounts: CliAccounts;
+    tailnet?: Pick<TailnetsDeps, 'program' | 'openPage'> | undefined;
+    /** Leaves out the calls to the tool `except`. */
+    hasOpenCall(name: string, except?: string): boolean;
+  }) {
     this.#config = deps.config;
     this.#store = deps.store;
     this.#mcp = deps.mcp;
@@ -137,11 +158,22 @@ export class Connectors {
     this.#presets = deps.presets;
     this.#cliAccounts = deps.cliAccounts;
     this.#hasOpenCall = deps.hasOpenCall;
+    this.#tailnets = new Tailnets({
+      ...deps.tailnet,
+      config: deps.config,
+      log: deps.log,
+      accounts: () => this.#tailnetServer()?.accounts ?? [],
+      save: (accounts) => this.#store.put(TAILNET_CONNECTOR, { ...this.#find(TAILNET_CONNECTOR), server: { type: 'tailnet', accounts } }),
+      changed: () => {
+        if (this.#live.has(TAILNET_CONNECTOR)) void this.#mcp.list(TAILNET_CONNECTOR);
+      },
+    });
     for (const [name, connector] of this.#store.entries()) this.#hide(name, secretsOf(connector));
   }
 
   start(origin: string): void {
     this.#origin = origin;
+    this.#tailnets.forgetUnknown();
     for (const [name, { enabled }] of this.#store.entries()) if (enabled) this.#connect(name);
   }
 
@@ -166,6 +198,11 @@ export class Connectors {
     if (this.#isReserved(name)) throw new ConnectorProblem('conflict', `mcpServers in the config file already has a server named ${name}`);
     if (isGoogleServer(name)) throw new ConnectorProblem('conflict', `Orbit uses the name ${name} for a Google service`);
     if (name === SLACK_SERVER) throw new ConnectorProblem('conflict', `Orbit uses the name ${name} for Slack`);
+    const current = this.#store.get(name)?.server.type;
+    if (current !== undefined && (current === 'tailnet' || server.type === 'tailnet')) {
+      if (current === server.type) return this.update(name, { enabled: true });
+      throw new ConnectorProblem('conflict', `${name} is connected already; remove it first`);
+    }
     this.#refuseOpenCall(name);
     const connector = { ...(preset !== undefined && { preset }), enabled: true, safeTools: [], server };
     this.#hide(name, secretsOf(connector));
@@ -177,9 +214,13 @@ export class Connectors {
     return this.view(name);
   }
 
-  update(name: string, { enabled, safe = {}, token }: z.infer<typeof UpdateConnector>) {
-    const connector = this.#find(name);
+  update(name: string, { enabled, safe = {}, token, defaultAccount }: z.infer<typeof UpdateConnector>) {
     if (token !== undefined) this.#refuseOpenCall(name);
+    if (defaultAccount !== undefined) {
+      this.#findAccount(name, defaultAccount);
+      this.#refuseOpenCall(name);
+    }
+    const connector = this.#find(name);
     const readOnly = readOnlyNames(this.#live.get(name)?.tools ?? []);
     const safeTools = new Set(connector.safeTools);
     for (const [tool, isSafe] of Object.entries(safe)) {
@@ -187,7 +228,9 @@ export class Connectors {
       else if (readOnly.has(tool)) safeTools.add(tool);
       else if (!safeTools.has(tool)) throw new ConnectorProblem('invalid', 'only a tool that its server lists as read-only can run without asking');
     }
-    const next = { ...connector, enabled: enabled ?? connector.enabled, safeTools: [...safeTools], ...(token !== undefined && { server: withToken(connector.server, token) }) };
+    const signedIn = token === undefined ? undefined : withToken(connector.server, token);
+    if (defaultAccount !== undefined) this.#tailnets.setDefault(defaultAccount);
+    const next = { ...connector, enabled: enabled ?? connector.enabled, safeTools: [...safeTools], server: signedIn ?? this.#find(name).server };
     this.#hide(name, secretsOf(next));
     this.#store.put(name, next);
     this.#mcp.withdraw(name, connector.safeTools.filter((tool) => !safeTools.has(tool)));
@@ -203,12 +246,21 @@ export class Connectors {
   }
 
   remove(name: string): boolean {
-    if (!this.#store.get(name)) return false;
+    const connector = this.#store.get(name);
+    if (!connector) return false;
     this.#store.remove(name);
     this.#renewals.delete(name);
     this.#toolErrors.delete(name);
+    if (connector.server.type === 'tailnet') for (const { id } of connector.server.accounts) this.#tailnets.forget(id);
     this.#disconnect(name);
     return true;
+  }
+
+  removeAccount(name: string, id: string) {
+    this.#findAccount(name, id);
+    this.#refuseOpenCall(name);
+    this.#tailnets.remove(id);
+    return this.view(name);
   }
 
   /** Calls that overlap share one check, and a check that ended moments ago is not repeated, so an open page cannot flood a server. */
@@ -221,7 +273,19 @@ export class Connectors {
     return this.view(name);
   }
 
-  async startLogin(name: string) {
+  /** Without an account, a Tailscale sign-in adds one. With an account, it signs that one in again, maybe as someone else. */
+  async startLogin(name: string, { account, attempt }: { account?: string; attempt?: string | undefined } = {}) {
+    if (account !== undefined) {
+      this.#findAccount(name, account);
+      this.#refuseOpenCall(name);
+    }
+    if (this.#find(name).server.type === 'tailnet') {
+      if (!this.#find(name).enabled) throw new ConnectorProblem('conflict', 'this connector is turned off; turn it on instead');
+      await this.#tailnets.signIn(account, attempt).catch((error: unknown) => {
+        throw new ConnectorProblem('unreachable', `the sign-in could not start: ${this.#text(error)}`);
+      });
+      return this.view(name);
+    }
     const { url, auth } = this.#oauthServer(name);
     const login: Login = { expiresAt: Date.now() + LOGIN_TIMEOUT_MS, error: null, pending: null };
     this.#logins.set(name, login);
@@ -235,9 +299,9 @@ export class Connectors {
     return this.view(name);
   }
 
-  cancelLogin(name: string) {
-    this.#find(name);
-    if (!this.#logins.delete(name)) throw new ConnectorProblem('conflict', 'no sign-in for this connector is waiting');
+  cancelLogin(name: string, attempt?: string) {
+    const { server } = this.#find(name);
+    if (!(server.type === 'tailnet' ? this.#tailnets.cancelSignIn(attempt) : this.#logins.delete(name))) throw new ConnectorProblem('conflict', 'no sign-in for this connector is waiting');
     return this.view(name);
   }
 
@@ -270,7 +334,7 @@ export class Connectors {
     this.#closing.abort(new Error('the daemon is stopping'));
     this.#logins.clear();
     const saving = Promise.allSettled([...this.#renewals.values()].map(({ done }) => done));
-    await Promise.race([saving, sleep(MAX_SAVE_WAIT_MS, undefined, { ref: false })]);
+    await Promise.race([Promise.all([saving, this.#tailnets.close()]), sleep(MAX_SAVE_WAIT_MS, undefined, { ref: false })]);
     this.#store.close();
   }
 
@@ -281,12 +345,12 @@ export class Connectors {
       name,
       preset: preset ?? null,
       enabled,
-      server: serverView(server),
+      server: server.type === 'tailnet' ? { type: server.type, accounts: this.#tailnets.view() } : serverView(server),
       status,
       error,
       toolCount: status === 'connected' && tools ? tools.length : null,
       tools: (tools ?? []).map((tool) => ({ ...tool, safe: safeTools.includes(tool.name) })),
-      login: this.#loginView(name),
+      login: server.type === 'tailnet' ? this.#tailnets.signInView() : this.#loginView(name),
       health: {
         checkedAt: live?.checkedAt ? new Date(live.checkedAt).toISOString() : null,
         latencyMs: status === 'connected' ? (live?.latencyMs ?? null) : null,
@@ -316,9 +380,19 @@ export class Connectors {
     return connector;
   }
 
-  /** A call that waits for an approval must not run with the account of a later token. */
-  #refuseOpenCall(name: string): void {
-    if (this.#hasOpenCall(name)) throw new ConnectorProblem('conflict', `a chat still has an open call to ${name}; answer it or stop that chat first`);
+  #tailnetServer(): TailnetServer | null {
+    const server = this.#store.get(TAILNET_CONNECTOR)?.server;
+    return server?.type === 'tailnet' ? server : null;
+  }
+
+  #findAccount(name: string, id: string): void {
+    const { server } = this.#find(name);
+    if (server.type !== 'tailnet' || !server.accounts.some((account) => account.id === id)) throw new ConnectorProblem('missing', 'there is no such account');
+  }
+
+  /** A call that waits for an approval must not run with the account of a later token or default. */
+  #refuseOpenCall(name: string, except?: string): void {
+    if (this.#hasOpenCall(name, except)) throw new ConnectorProblem('conflict', `a chat still has an open call to ${name}; answer it or stop that chat first`);
   }
 
   #oauthServer(name: string): HttpServer & { auth: OAuth } {
@@ -355,6 +429,7 @@ export class Connectors {
     const live: Live = { status: 'connecting', error: null, tools: null, checkedAt: null, latencyMs: null, checking: null };
     this.#live.set(name, live);
     if (this.#isReserved(name)) return this.#fail(live, new Error(`mcpServers in the config file already has a server named ${name}`));
+    if (server.type === 'tailnet') this.#tailnets.start();
     this.#mcp[keepsCalls ? 'replace' : 'put'](name, {
       timeoutMs: CALL_TIMEOUT_MS,
       connectTimeoutMs: connectTimeoutOf(server),
@@ -372,6 +447,7 @@ export class Connectors {
 
   #disconnect(name: string): void {
     if (!this.#isReserved(name)) this.#mcp.remove(name);
+    if (name === TAILNET_CONNECTOR) this.#tailnets.stop();
     this.#live.delete(name);
     this.#logins.delete(name);
   }
@@ -394,7 +470,13 @@ export class Connectors {
   #open(name: string, server: ConnectorServer, live: Live): Transport {
     if (server.type === 'stdio') return this.#openStdio(name, server);
     if (server.type === 'http') return this.#openHttp(name, server, live);
-    return openService(server, this.#cliAccounts, (error) => this.#fail(live, error));
+    if (server.type === 'service') return openService(name, vercelService(server, this.#cliAccounts), (error) => this.#fail(live, error));
+    // One account that fails a call does not stop the others, so the state of the connector comes from the accounts.
+    const setDefault = (id: string) => {
+      this.#refuseOpenCall(name, 'set_default');
+      this.#tailnets.setDefault(id);
+    };
+    return openService(name, tailnetService(this.#tailnets, setDefault), () => undefined);
   }
 
   #openStdio(name: string, { command, args, env, secretEnv }: StdioServer): Transport {

@@ -1,0 +1,60 @@
+appId: dev.l0cky12.orbit
+---
+# run.sh seeded the Bots Marlow and Pip, and started a background worker of Marlow that waits for an approval.
+- launchApp
+- extendedWaitUntil: { visible: 'New room', timeout: 60000 }
+- takeScreenshot: 31-rooms-card
+- tapOn: 'New room'
+- extendedWaitUntil: { visible: 'Pick at least two Bots.*', timeout: 10000 }
+- assertVisible: { text: 'Create room', enabled: false }
+# The simulator can drop a key press when the machine is busy.
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: room-title }
+      - eraseText
+      - inputText: Trip plans
+      - assertVisible: { id: room-title, text: 'Trip plans' }
+- pressKey: Enter
+- tapOn: 'Marlow.*'
+- tapOn: 'Pip.*'
+- assertVisible: 'Marlow, Lead'
+- takeScreenshot: 32-new-room
+- tapOn: 'Create room'
+- extendedWaitUntil: { visible: 'Nothing said yet', timeout: 30000 }
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: room-message }
+      - eraseText
+      - inputText: hello team
+      - assertVisible: { id: room-message, text: 'hello team' }
+- tapOn: 'Send'
+- extendedWaitUntil: { visible: 'ok', timeout: 30000 }
+- assertVisible: 'Marlow'
+- takeScreenshot: 33-room
+- tapOn: 'Mention Pip'
+- assertVisible: { id: room-message, text: '@Pip.*' }
+- tapOn: { id: room-message }
+- inputText: status
+- tapOn: 'Send'
+- extendedWaitUntil: { visible: 'Pip', timeout: 30000 }
+- takeScreenshot: 34-room-mention
+- tapOn: 'Back'
+- extendedWaitUntil: { visible: 'Trip plans.*', timeout: 10000 }
+- takeScreenshot: 35-rooms-card-with-room
+
+# Marlow started the worker Research, and it waits for the approval of write_file.
+- tapOn: 'Marlow.*'
+- extendedWaitUntil: { visible: 'Worker Research, Needs you', timeout: 30000 }
+- takeScreenshot: 36-worker-pill
+- tapOn: 'Worker Research, Needs you'
+- extendedWaitUntil: { visible: 'Allow', timeout: 10000 }
+- takeScreenshot: 37-worker-sheet
+- tapOn: 'Allow'
+- extendedWaitUntil: { visible: 'Done', timeout: 30000 }
+- takeScreenshot: 38-worker-done
+- tapOn: 'Close'
+- extendedWaitUntil: { visible: 'Worker finished: Research', timeout: 30000 }
+- takeScreenshot: 39-worker-note
+- tapOn: 'Back'

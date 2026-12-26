@@ -1,0 +1,9 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!src
+!apps/mobile/relay
+!docker/orbit-box-debian13
+**/node_modules

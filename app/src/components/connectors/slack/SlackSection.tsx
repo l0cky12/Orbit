@@ -159,8 +159,8 @@ export function SlackRow({ overview }: { overview: SlackOverview }) {
   );
 }
 
-export function SlackSection() {
-  const { overview, trouble } = useSlack();
+export function SlackSection({ overview, trouble }: { overview: SlackOverview | null; trouble: string | null }) {
+  if (!overview && !trouble) return null;
   return (
     <Section title="Team chat">
       {trouble && <p className="connector-trouble slack-problem" role="alert">{trouble}</p>}

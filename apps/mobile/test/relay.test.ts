@@ -42,6 +42,16 @@ async function setUp() {
 }
 const headers = { authorization: 'Bearer t' };
 
+test('passes on a shared Page without a token, and nothing else', async () => {
+  const { relay, seen } = await setUp();
+  const path = `/share/${'aB3_-'.repeat(8)}abc`;
+  expect((await fetch(relay + path)).status).toBe(202);
+  expect(seen).toMatchObject([{ method: 'GET', url: path, body: '' }]);
+  for (const other of ['/share/', '/share/short', `${path}/..`, `${path}?x=1`, `${path}x`]) expect((await fetch(relay + other)).status, other).toBe(404);
+  for (const method of ['POST', 'PUT', 'DELETE']) expect((await fetch(relay + path, { method })).status, method).toBe(404);
+  expect(seen).toHaveLength(1);
+});
+
 function rawGet(relay: string, path: string): Promise<number | undefined> {
   const { hostname, port } = new URL(relay);
   return new Promise((resolve, reject) => {

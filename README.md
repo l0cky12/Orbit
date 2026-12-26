@@ -76,6 +76,7 @@ If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 You need Linux and Node 24.
 To let the agent run commands, you also need [bubblewrap](https://github.com/containers/bubblewrap). Most distributions have it as the package `bubblewrap`.
 Without bubblewrap the daemon still works, but it does not offer `run_command`.
+The Tailscale connector also needs a program written in Go. With Go 1.27.4 or later, build it with `npm run build:tailnet`. The packages include it.
 
 ### Try it without an API key
 
@@ -181,9 +182,11 @@ When Node reports more than eight available CPUs, `npm test` runs up to four tes
 
 - [Install Orbit on Linux](docs/install.md) covers each package, updates, removal, and how to publish a release.
 - [Troubleshooting](docs/troubleshooting.md) covers Ubuntu, Wayland, and Hyprland.
+- [Run Bots on a computer that stays on](docs/boxes.md) covers boxes on a Proxmox VM or another Docker host.
 - [Set up a connector](docs/connectors.md) covers GitHub, Google, Slack, Vercel, and Tailscale.
 - [Security policy](SECURITY.md) explains how to report a vulnerability, and what the sandbox protects.
 - [Changelog](CHANGELOG.md) lists what is in v1.0.
 - [Reference](docs/reference.md) lists the configuration, tools, skills, commands, and HTTP API.
+- [Pages](docs/pages.md) covers what a Bot can put on a Page, share links, and how a Page is kept safe.
 - [Design](docs/design.md) explains crash recovery, approvals, secrets, and what the workspace does not protect.
 - [Prototype results](docs/prototypes.md) has the measurements behind three design choices.

@@ -1,6 +1,6 @@
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../../../core/slack/types";
 import { isNative, shell } from "../../../native/bridge";
-import { agentdCall } from "../agentd";
+import { agentdCall } from "../../../native/agentd-call";
 import { isSimulated } from "../client";
 import { sampleSlack } from "./sample";
 
