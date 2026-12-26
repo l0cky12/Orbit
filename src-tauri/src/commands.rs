@@ -14,6 +14,7 @@ use crate::{
     Followed, Shell,
     agentd::{self, ApiError, Decision, Link, Message},
     byo_boxes::{Cloud, CloudBoxConnection},
+    cloud::CloudView,
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
@@ -45,6 +46,7 @@ type Answer<T = ()> = Result<T, ApiError>;
 
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        act_on_cloud,
         add_connector,
         add_memory,
         adopt_model,
@@ -61,6 +63,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         captured_region,
         check_connector,
         check_for_update,
+        cloud_view,
         collect_diagnostics,
         connect_cloud_box,
         connector_cli_login,
@@ -379,6 +382,20 @@ async fn load_pulled_skill(shell: State<'_, Shell>, id: String) -> Answer<SkillR
 #[tauri::command]
 async fn decide_pulled_skill(shell: State<'_, Shell>, id: String, decision: SkillDecision) -> Answer<PulledSkills> {
     shell.client.decide_pulled_skill(&id, decision).await
+}
+
+#[tauri::command]
+async fn cloud_view(shell: State<'_, Shell>) -> Answer<CloudView> {
+    shell.client.cloud().await
+}
+
+#[tauri::command]
+async fn act_on_cloud(shell: State<'_, Shell>, action: Value) -> Answer<CloudView> {
+    let answer = shell.client.act_on_cloud(action).await?;
+    if let Some(page) = answer.open {
+        windows::open_web_page(&page);
+    }
+    Ok(answer.view)
 }
 
 #[tauri::command]
