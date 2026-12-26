@@ -22,7 +22,7 @@ export function installStubs(home: Home, scripts: Partial<Record<Program, Script
   const recorded = (program: Program): RecordedCall[] => {
     const journal = join(directory, `${program}.jsonl`);
     if (!existsSync(journal)) return [];
-    return readFileSync(journal, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as RecordedCall);
+    return readFileSync(journal, 'utf8').split('\n').slice(0, -1).map((line) => JSON.parse(line) as RecordedCall);
   };
   return { directory, path: `${directory}:${process.env.PATH}`, set, recorded, running: () => processesNaming(directory) };
 }
