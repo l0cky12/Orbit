@@ -110,7 +110,7 @@ function AccountRow({ service, account, login, configured }: { service: GoogleSe
           Make default
         </button>
       )}
-      <button className="pill is-quiet" data-google-remove={id} aria-label={`Remove ${email} from ${service.label}`} onClick={() => confirmRemove(service, account)}>
+      <button className="pill is-quiet" data-google-remove={id} aria-label={`Remove ${email} from ${service.label}`} disabled={pending} onClick={() => confirmRemove(service, account)}>
         Remove
       </button>
     </Row>

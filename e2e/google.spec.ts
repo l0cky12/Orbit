@@ -50,6 +50,7 @@ test("Connect all lists every permission before sign-in and keeps defaults separ
   await apps.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(connectAll).toHaveCount(0);
   await search.fill("Connect all Google apps");
+  await expect(apps.locator("[data-google-service]")).toHaveCount(0);
   await connectAll.click();
   await proceed.click();
   await expect(review).toHaveCount(0);
@@ -97,6 +98,7 @@ test("Reconnect and Cancel apply to the selected Google account and attempt", as
   const reconnect = drive.getByRole("button", { name: "Reconnect ana@example.com to Google Drive" });
   await reconnect.click();
   await expect(page.getByRole("button", { name: "Reconnect ana@example.com to Google Docs" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Remove ana@example.com from Google Docs" })).toBeDisabled();
   await expect(drive.getByText("Connecting...")).toBeVisible();
   await expect(drive.getByRole("button", { name: /Remove/ })).toHaveCount(0);
   await drive.getByRole("button", { name: "Cancel" }).click();

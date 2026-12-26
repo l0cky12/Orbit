@@ -118,9 +118,9 @@ export class GoogleAccounts {
       if (tokens === null) return { scopes, consent: true };
       const granted = (scope: string) => tokens.scopes.includes(scope);
       if (!scopes.every(granted)) {
-        // A refresh can rotate the existing grant while we still need consent for the new service.
-        if (signIn.refreshToken === undefined && tokens.refreshToken !== undefined && scopesOf(existing).every(granted)) {
-          await vault.set(this.#vaultName(id), tokens.refreshToken);
+        const rotatedToken = signIn.refreshToken === undefined ? tokens.refreshToken : undefined;
+        if (rotatedToken !== undefined && scopesOf(existing).every(granted)) {
+          await vault.set(this.#vaultName(id), rotatedToken);
         }
         return { scopes, consent: signIn.refreshToken === undefined };
       }

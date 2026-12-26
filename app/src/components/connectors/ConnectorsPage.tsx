@@ -135,9 +135,10 @@ export function ConnectorsPage() {
   const shownServices = services.filter(({ id, label, description, accounts }) =>
     (login?.state === "pending" && login.service === id) ||
     ((recommended || (connected && accounts.length) || category === (id === "gmail" ? "Communication" : "Productivity")) &&
-      (hit("Google", label, description, ...accounts.map(({ email }) => email)) || hit(CONNECT_ALL))),
+      hit("Google", label, description, ...accounts.map(({ email }) => email))),
   );
-  const showGoogle = shownServices.length > 0 || (login?.service === "all" && login.state === "pending");
+  const showAllGoogle = recommended && services.length > 0 && (shownServices.length > 0 || hit(CONNECT_ALL));
+  const showGoogle = showAllGoogle || shownServices.length > 0 || login?.service === "all";
   const showsSlack = !!slack.overview && (recommended || category === "Communication" || (connected && workspaces.length > 0)) &&
     hit("Slack", ...workspaces.flatMap(({ name, host }) => [name, host]));
   const shownPresets = presets.filter(({ id, label, description }) =>
@@ -196,7 +197,7 @@ export function ConnectorsPage() {
         )}
         {(showGoogle || showsSlack) && (
           <Group title={all ? "Recommended for you" : category} viewAll={viewAll("Recommended for you")}
-            action={google.overview && showGoogle && <ConnectAllGoogle overview={google.overview} />}>
+            action={google.overview && showAllGoogle && <ConnectAllGoogle overview={google.overview} />}>
             {google.overview && showGoogle && <GoogleServices overview={{ ...google.overview, services: shownServices }} />}
             {showsSlack && slack.overview && <SlackRow overview={slack.overview} />}
           </Group>

@@ -15,11 +15,11 @@ const services: readonly GoogleService[] = [
   { id: "calendar", label: "Google Calendar", description: "Read calendars, and add, change or delete events", accounts: [] },
   { id: "sheets", label: "Google Sheets", description: "Find, read, create and edit spreadsheets", accounts: [] },
   { id: "docs", label: "Google Docs", description: "Find, read, create and add to documents", accounts: [] },
-  { id: "sites", label: "Google Sites", description: "List your sites and see who changed them. Google has no way to edit them from here.", accounts: [] },
-  { id: "drive", label: "Google Drive", description: "Find files and view file details", accounts: [] },
-  { id: "tasks", label: "Google Tasks", description: "Read, create, update and delete tasks and task lists", accounts: [] },
-  { id: "slides", label: "Google Slides", description: "Find, read, create and edit presentations", accounts: [] },
-  { id: "contacts", label: "Google Contacts", description: "Find contacts, email addresses and phone numbers", accounts: [] },
+  { id: "sites", label: "Google Sites", description: "List sites and see who changed them", accounts: [] },
+  { id: "drive", label: "Google Drive", description: "Find files and view their metadata", accounts: [] },
+  { id: "tasks", label: "Google Tasks", description: "View task lists, add tasks and mark them complete", accounts: [] },
+  { id: "slides", label: "Google Slides", description: "Find, read and create presentations, and add text slides", accounts: [] },
+  { id: "contacts", label: "Google Contacts", description: "List and search contacts by name, email or phone number", accounts: [] },
 ];
 
 /** Simulated like the rest of the browser build: nobody signs in, and each new account is the next fictional person. */
