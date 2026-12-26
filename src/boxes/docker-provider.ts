@@ -54,8 +54,8 @@ const labelled = (label: string) => encodeURIComponent(JSON.stringify({ label: [
 const ownedBy = (name?: string) => labelled(name === undefined ? 'orbit.box' : `orbit.box=${name}`);
 const containerName = (name: string) => `orbit-box-${name}`;
 const newProbeName = () => `orbit-probe-${randomBytes(6).toString('hex')}`;
-/* Someone can copy a probe, label and all, so the label alone does not make a container one of Orbit's. */
-const isOwnProbe = ({ Names, State }: z.infer<typeof Probe>) => State === 'created' && Names.some((name) => /^\/orbit-probe-[0-9a-f]{12}$/.test(name));
+/* Someone can copy a probe, label and all, so the label alone does not make a container one of Orbit's. A probe is dead when the engine began to delete it and failed. */
+const isOwnProbe = ({ Names, State }: z.infer<typeof Probe>) => ['created', 'dead'].includes(State) && Names.some((name) => /^\/orbit-probe-[0-9a-f]{12}$/.test(name));
 /* A volume that has the name already is mounted as it is, so the name is new each time and only the label says whose it is. */
 const newVolume = (name: string, target: string) => ({ Type: 'volume', Source: `${containerName(name)}-${randomBytes(6).toString('hex')}`, Target: target, VolumeOptions: { Labels: { 'orbit.box': name } } });
 
@@ -108,7 +108,7 @@ export class DockerHostProvider implements BoxProvider {
     const [rows, { hasImage, publishAddress }] = await Promise.all([this.#rows(), this.#inspectHost(), this.#ensureNetwork()]);
     if (rows.some((row) => row.Labels['orbit.box'] === name)) throw new BoxError('exists', `there is already a box named ${name}`);
     if (!hasImage) throw imageMissing();
-    await this.#deleteLeftovers(name);
+    await this.#deleteVolumes(name);
     const publishOn = ['127.0.0.1', ...(publishAddress === null ? [] : [publishAddress])];
     const defaultMasks = await this.#defaultMasks(name);
     const token = randomBytes(32).toString('hex');
@@ -140,7 +140,8 @@ export class DockerHostProvider implements BoxProvider {
       this.#closeTunnel(Labels['orbit.port']);
       await this.#call('DELETE', `/containers/${Id}?force=true`, undefined, [404]);
     }
-    await this.#deleteLeftovers(name);
+    await this.#deleteVolumes(name);
+    await this.#deleteProbes(name);
   }
 
   async status(name: string): Promise<Box> {
@@ -170,22 +171,15 @@ export class DockerHostProvider implements BoxProvider {
 
   /** Newer engines cover more, and some covers depend on the processor of the host. Only a container shows the list, so this makes one that never starts. */
   async #defaultMasks(name: string): Promise<string[]> {
-    const probe = newProbeName();
-    const takeBack = () => this.#takeBack([`/containers/${probe}`]);
     /* Without the tmpfs mounts, the engine makes a volume for each volume path of the image. */
     const container = { Image: IMAGE, Labels: { 'orbit.probe': name }, HostConfig: { Tmpfs: { '/workspace': '', '/home/orbit': '' } } };
-    /* When the answer is lost, the engine can have made the container. When it refuses, a container of this name is not Orbit's. */
-    const created = await this.#host.request('POST', `/containers/create?name=${probe}`, container, CHANGE_WITHIN_MS).catch(async (lost: unknown) => {
-      await takeBack();
-      throw lost;
-    });
-    if (created.status === 404) throw imageMissing();
-    if (created.status >= 400) throw engineFailed(created);
     try {
-      const { HostConfig } = parsed(Masks, await this.#call('GET', `/containers/${probe}/json`));
+      const created = await this.#call('POST', `/containers/create?name=${newProbeName()}`, container, [404]);
+      if (created.status === 404) throw imageMissing();
+      const { HostConfig } = parsed(Masks, await this.#call('GET', `/containers/${parsed(Created, created).Id}/json`));
       return HostConfig.MaskedPaths ?? ['/sys/firmware', '/sys/devices/virtual/powercap'];
     } finally {
-      await takeBack();
+      await this.#deleteProbes(name);
     }
   }
 
@@ -212,12 +206,19 @@ export class DockerHostProvider implements BoxProvider {
   }
 
   /** A create or a delete that lost its connection halfway leaves these behind. */
-  async #deleteLeftovers(name: string): Promise<void> {
+  async #deleteVolumes(name: string): Promise<void> {
     const { Volumes: volumes } = parsed(Volumes, await this.#call('GET', `/volumes?filters=${ownedBy(name)}`));
     for (const { Name } of volumes ?? []) await this.#call('DELETE', `/volumes/${Name}`, undefined, [404]);
-    const probes = parsed(z.array(Probe), await this.#call('GET', `/containers/json?all=true&filters=${labelled(`orbit.probe=${name}`)}`));
-    /* A probe holds no files of a box, so one that the engine cannot delete must not stop the user. */
-    await this.#takeBack(probes.filter(isOwnProbe).map(({ Id }) => `/containers/${Id}`));
+  }
+
+  /** Asks the engine which probes there are, because the answer that names a new one can be lost. A probe holds no files of a box, so a failure here must not stop the user. */
+  async #deleteProbes(name: string): Promise<void> {
+    try {
+      const probes = parsed(z.array(Probe), await this.#call('GET', `/containers/json?all=true&filters=${labelled(`orbit.probe=${name}`)}`));
+      await this.#takeBack(probes.filter(isOwnProbe).map(({ Id }) => `/containers/${Id}`));
+    } catch {
+      /* The next create or delete of this box looks again. */
+    }
   }
 
   async #tunnelTo(port: number): Promise<number> {

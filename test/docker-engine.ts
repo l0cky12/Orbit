@@ -12,7 +12,7 @@ export type ContainerSpec = {
   Env: string[];
   HostConfig: { PortBindings: Record<string, { HostIp: string; HostPort: string }[]>; Tmpfs?: Record<string, string>; Mounts: { Source: string; Target: string; VolumeOptions: { Labels: Record<string, string> } }[]; CapDrop: string[]; SecurityOpt: string[]; MaskedPaths: string[]; ReadonlyPaths: string[]; NetworkMode: string };
 };
-type Container = { id: string; anonymous: string[]; name: string; spec: ContainerSpec; state: 'created' | 'running' | 'exited'; health: 'healthy' | 'unhealthy' | 'health: starting' };
+type Container = { id: string; anonymous: string[]; name: string; spec: ContainerSpec; state: 'created' | 'running' | 'exited' | 'dead'; health: 'healthy' | 'unhealthy' | 'health: starting' };
 
 const VOLUME_PATHS = ['/workspace', '/home/orbit'];
 const isListed = (starts: Set<string>, method: string | undefined, { pathname, search }: URL) =>
@@ -82,9 +82,14 @@ export class DockerEngine {
     if (this.broken !== null) return refuse(500, this.broken);
     if (url.pathname === '/version') return [200, { MinAPIVersion: `1.${this.oldestApi}` }];
     const [, api = '0', path = ''] = /^\/v1\.(\d+)(\/.*)$/.exec(url.pathname) ?? [];
-    if (isListed(this.failing, method, url)) return refuse(500, 'it failed on purpose');
-    if (Number(api) < this.oldestApi) return refuse(400, `client version 1.${api} is too old`);
     const [, kind = '', id = '', action = ''] = path.split('/');
+    const container = this.containers.get(id) ?? [...this.containers.values()].find(({ name }) => name === id);
+    if (isListed(this.failing, method, url)) {
+      /* The engine marks a container as dead before it removes the files, and the mark stays when that fails. */
+      if (method === 'DELETE' && kind === 'containers' && container) container.state = 'dead';
+      return refuse(500, 'it failed on purpose');
+    }
+    if (Number(api) < this.oldestApi) return refuse(400, `client version 1.${api} is too old`);
 
     if (path === '/info') return [200, { ServerVersion: '29.0.0', Labels: this.labels }];
     if (kind === 'images') return this.hasImage ? [200, {}] : refuse(404, 'No such image');
@@ -119,7 +124,6 @@ export class DockerEngine {
       for (const volume of anonymous) this.volumes.set(volume, {});
       return [201, { Id: created }];
     }
-    const container = this.containers.get(id) ?? [...this.containers.values()].find(({ name }) => name === id);
     if (!container) return refuse(404, 'No such container');
     if (method === 'DELETE') {
       this.containers.delete(container.id);
