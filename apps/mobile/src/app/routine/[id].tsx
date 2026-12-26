@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Alert, StyleSheet, Switch, View } from 'react-native';
 import { problemText } from '../../api/client';
 import type { Routine, Run } from '../../api/schema';
-import { relativeTime, scheduleText } from '../../lib/when';
+import { nextRunText, relativeTime, scheduleText } from '../../lib/when';
 import { RoutineEditor } from '../../routines/RoutineEditor';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
@@ -16,6 +16,7 @@ import { Screen, Trouble } from '../../ui/Screen';
 import { useTheme } from '../../ui/theme';
 
 const REFRESH_MS = 5_000;
+const STARTED: Record<Run['trigger'], string> = { manual: 'Started by you', schedule: 'On schedule', event: 'Started by an event' };
 const OUTCOMES = {
   running: ['Working', 'accent'],
   waiting_approval: ['Needs you', 'warn'],
@@ -89,7 +90,7 @@ export default function RoutineScreen() {
               <View style={styles.grow}>
                 <Label variant="strong">{scheduleText(data.routine.schedule)}</Label>
                 <Label variant="small" color="textSoft">
-                  {data.routine.nextRunAt ? `Next run ${relativeTime(Date.parse(data.routine.nextRunAt))}` : 'Paused'}
+                  {nextRunText(data.routine)}
                 </Label>
               </View>
               <Switch
@@ -119,7 +120,7 @@ export default function RoutineScreen() {
                 <Row
                   key={runId}
                   title={relativeTime(Date.parse(startedAt))}
-                  detail={reason || (trigger === 'manual' ? 'Started by you' : 'On schedule')}
+                  detail={reason || STARTED[trigger]}
                   end={<Chip text={text} tone={tone} />}
                   onPress={() => openRun(sessionId)}
                 />

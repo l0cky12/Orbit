@@ -57,12 +57,15 @@ const Schedule = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('interval'), everySeconds: z.number() }),
 ]);
 export type Schedule = z.infer<typeof Schedule>;
+/** The phone shows a routine that starts on events, but only the desktop app can change those events. */
+const SavedSchedule = z.union([Schedule, z.object({ kind: z.literal('event'), source: z.object({ kind: z.string() }) })]);
+export type SavedSchedule = z.infer<typeof SavedSchedule>;
 
 export const Routine = z.object({
   id: z.string(),
   title: z.string(),
   prompt: z.string(),
-  schedule: Schedule,
+  schedule: SavedSchedule,
   paused: z.boolean(),
   nextRunAt: z.string().nullable(),
 });
@@ -72,7 +75,7 @@ export const Routines = z.object({ routines: z.array(Routine) });
 export const Run = z.object({
   id: z.string(),
   sessionId: z.string(),
-  trigger: z.enum(['schedule', 'manual']),
+  trigger: z.enum(['schedule', 'manual', 'event']),
   startedAt: z.string(),
   outcome: z.enum(['running', 'waiting_approval', 'completed', 'stopped', 'failed']),
   reason: z.string(),
@@ -91,7 +94,7 @@ export type SkillList = z.infer<typeof SkillList>;
 export const Skill = SkillSummary.extend({ instructions: z.string(), files: z.array(z.string()).default([]) });
 export type Skill = z.infer<typeof Skill>;
 export type SkillText = Pick<Skill, 'name' | 'description' | 'instructions'>;
-export type RoutineDraft = Pick<Routine, 'title' | 'prompt' | 'schedule'>;
+export type RoutineDraft = Pick<Routine, 'title' | 'prompt'> & { schedule: Schedule };
 
 export const LibraryFile = z.object({ path: z.string(), type: z.string(), size: z.number(), modifiedAt: z.string() });
 export type LibraryFile = z.infer<typeof LibraryFile>;
