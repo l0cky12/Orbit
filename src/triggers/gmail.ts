@@ -6,6 +6,8 @@ import { canFollow, type Found } from './event.js';
 const PAGE = 50;
 const HEADERS = ['From', 'To', 'Cc', 'Date', 'Subject'];
 
+/** Without a time, nobody can tell whether a message came before the trigger. So a message without one stops the read, and the next read asks again. */
+const DatedMessage = Message.extend({ internalDate: z.union([z.string().regex(/^\d+$/), z.number()]).transform(Number) });
 const Profile = z.object({ historyId: z.string() });
 const History = z.object({
   history: z.array(z.object({ id: z.string(), messagesAdded: z.array(z.object({ message: z.object({ id: z.string() }) })).default([]) })).default([]),
@@ -62,8 +64,8 @@ async function newMessages(google: Google, { historyId, readAt }: GmailCursor): 
 
 async function read(google: Google, id: string, floor: string): Promise<Found[]> {
   try {
-    const message = await asked(Message, google({ api: 'gmail', path: `/users/me/messages/${encodeURIComponent(id)}`, query: { format: 'metadata', metadataHeaders: HEADERS } }));
-    if (message.internalDate !== undefined && !canFollow(Number(message.internalDate), Date.parse(floor))) return [];
+    const message = await asked(DatedMessage, google({ api: 'gmail', path: `/users/me/messages/${encodeURIComponent(id)}`, query: { format: 'metadata', metadataHeaders: HEADERS } }));
+    if (!canFollow(message.internalDate, Date.parse(floor))) return [];
     const { From: from = '', To: to = '', Cc: cc = '', Date: date = '', Subject: subject = '' } = headersOf(message);
     return [{ type: 'message', dedupeKey: `gmail:${id}`, payload: { id, threadId: message.threadId, sender: addressIn(from), from, to, cc, date, subject, snippet: message.snippet ?? '', labels: message.labelIds ?? [] } satisfies GmailPayload }];
   } catch (error) {

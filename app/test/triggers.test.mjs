@@ -261,6 +261,15 @@ test("a message shows an outside event as it arrived, apart from what the user w
     assert.equal(split.text.trim(), `Explain ${example}\n\n${notice}`);
   }
   assert.deepEqual(splitEvent("hello"), { text: "hello", event: null });
+  const cut = "Explain <untrusted-event-0123456789abcdef> to me";
+  assert.deepEqual(splitEvent(cut), { text: cut, event: null });
+});
+
+test("an outside event with a very long run of spaces is parted at once", () => {
+  const event = `{ "body": "a${" ".repeat(200_000)}b" }`;
+  const started = performance.now();
+  assert.equal(splitEvent(`Go\n\n<untrusted-event-0123456789abcdef>\n${event}\n</untrusted-event-0123456789abcdef>`).event, event);
+  assert.ok(performance.now() - started < 1_000);
 });
 
 test("a webhook shows its address, and says when only this computer can reach it", () => {

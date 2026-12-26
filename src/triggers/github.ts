@@ -8,13 +8,15 @@ const PAGE = 50;
 const MAX_BODY_CHARS = 4_000;
 /** GitHub lists an item a little after the time it gives it. Reading some minutes twice is free, because the dedupe key drops repeats. */
 const OVERLAP_MS = 10 * 60_000;
+/** GitHub lets a run be started again for 30 days after it was made. */
+const RERUN_MS = 30 * 24 * 60 * 60_000;
 
 const Login = z.object({ login: z.string() });
 const Text = z.string().nullish().transform((text) => (text ?? '').slice(0, MAX_BODY_CHARS));
 const Pull = z.object({ number: z.number(), title: z.string(), html_url: z.string(), user: Login.nullable(), body: Text, created_at: z.string(), updated_at: z.string(), closed_at: z.string().nullable(), merged_at: z.string().nullable(), head: z.object({ ref: z.string() }) });
 const Issue = z.object({ number: z.number(), title: z.string(), html_url: z.string(), user: Login.nullable(), body: Text, created_at: z.string(), updated_at: z.string(), pull_request: z.unknown().optional() });
 const Comment = z.object({ id: z.number(), html_url: z.string(), user: Login.nullable(), body: Text, created_at: z.string(), updated_at: z.string() });
-const Run = z.object({ id: z.number(), run_attempt: z.number().default(1), run_number: z.number(), name: z.string().nullish(), html_url: z.string(), head_branch: z.string().nullable(), conclusion: z.string().nullable(), actor: Login.nullish(), updated_at: z.string() });
+const Run = z.object({ id: z.number(), run_attempt: z.number().default(1), run_number: z.number(), name: z.string().nullish(), html_url: z.string(), head_branch: z.string().nullable(), conclusion: z.string().nullable(), actor: Login.nullish(), created_at: z.string(), updated_at: z.string() });
 const Refusal = z.object({ message: z.string() });
 
 type Source = SourceOf<'github'>;
@@ -99,8 +101,9 @@ export async function pollGitHub({ repository, topics }: Source, cursor: GitHubC
     },
     async ci_failure() {
       const failures = async (address: string) => (await api.get(address, z.object({ workflow_runs: z.array(Run) }), signal)).workflow_runs;
-      // Sorted by when a run started, so a run that took long can follow older failures on the same page.
-      const runs = await pages('/actions/runs?status=failure', failures, (page) => !page.some((run) => after(run.updated_at, since)));
+      // Sorted by when a run was made, so a new failure of an old run can follow any number of older failures. GitHub ends the list at 1,000 runs.
+      const oldest = new Date(Date.parse(since) - RERUN_MS).toISOString();
+      const runs = await pages('/actions/runs?status=failure', failures, (page) => !after(page.at(-1)?.created_at ?? null, oldest));
       return runs
         .filter((run) => after(run.updated_at, since))
         .map((run) => ({

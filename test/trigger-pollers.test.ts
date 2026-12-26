@@ -68,7 +68,7 @@ describe('the GitHub poller', () => {
   it('reports each failed attempt of a CI run', async ({ expect }) => {
     const { github, poll, events } = await makeRig(watch('ci_failure'));
     await poll(0);
-    const run = { id: 9, run_attempt: 1, run_number: 41, name: 'CI', html_url: 'https://github.com/ana/site/actions/runs/9', head_branch: 'main', conclusion: 'failure', actor: { login: 'bo' }, updated_at: time(1) };
+    const run = { id: 9, run_attempt: 1, run_number: 41, name: 'CI', html_url: 'https://github.com/ana/site/actions/runs/9', head_branch: 'main', conclusion: 'failure', actor: { login: 'bo' }, created_at: time(1), updated_at: time(1) };
     github.set('/actions/runs', [run]);
     await poll(2);
     await poll(3);
@@ -166,10 +166,21 @@ describe('the GitHub poller', () => {
   it('reads every failed run after a long outage', async ({ expect }) => {
     const { github, poll, events } = await makeRig(watch('ci_failure'));
     await poll(0);
-    const run = (id: number) => ({ id, run_number: id, html_url: `https://github.com/ana/site/actions/runs/${id}`, head_branch: 'main', conclusion: 'failure', updated_at: time(1) });
+    const run = (id: number) => ({ id, run_number: id, html_url: `https://github.com/ana/site/actions/runs/${id}`, head_branch: 'main', conclusion: 'failure', created_at: time(1), updated_at: time(1) });
     github.set('/actions/runs', Array.from({ length: 120 }, (_, index) => run(index)));
     await poll(60);
     expect(events()).toHaveLength(120);
+  });
+
+  it('finds a new failure of an old run behind many older failures, and stops where no run can be started again', async ({ expect }) => {
+    const { github, poll, events } = await makeRig(watch('ci_failure'));
+    const DAY = 24 * 60;
+    const run = (id: number, createdAt: number, failedAt = createdAt) => ({ id, run_number: id, html_url: `https://github.com/ana/site/actions/runs/${id}`, head_branch: 'main', conclusion: 'failure', created_at: time(createdAt), updated_at: time(failedAt) });
+    const old = Array.from({ length: 100 }, (_, index) => run(500 - index, -60 - index));
+    github.set('/actions/runs', [...old, run(300, -29 * DAY, 1), ...Array.from({ length: 200 }, (_, index) => run(299 - index, -40 * DAY - index))]);
+    await poll(2);
+    expect(events()).toMatchObject([{ type: 'ci_failure', payload: { number: 300 } }]);
+    expect(github.requests).toHaveLength(3);
   });
 
   it('keeps its place when only the topics change', async ({ expect }) => {
@@ -267,6 +278,31 @@ describe('the Gmail poller', () => {
     delete mailbox.answers['/users/me/history'];
     await poll(20);
     expect(events().map(({ payload }) => (payload as { sender: string }).sender)).toEqual(['whole@example.com', 'late@example.com']);
+  });
+
+  it.for([['no time', undefined], ['a time that is no number', 'soon'], ['an empty time', '']] as const)('waits, and says so, when Google gives a message %s', async ([, internalDate], { expect }) => {
+    const mailbox = makeMailbox();
+    const { poll, pollers, id, events } = await makeRig(GMAIL, mailbox);
+    mailbox.receive('01', 'ana@example.com');
+    const whole = mailbox.answers['/users/me/messages/01'] as object;
+    mailbox.answers['/users/me/messages/01'] = { ...whole, internalDate };
+    mailbox.answers['/users/me/messages'] = { messages: [{ id: '01' }] };
+    await poll(2);
+    expect(events()).toEqual([]);
+    expect(pollers.state(id)).toEqual({ checkedAt: null, problem: 'Google answered in a form that Orbit does not know' });
+    mailbox.answers['/users/me/messages/01'] = whole;
+    await poll(4);
+    expect(events()).toHaveLength(1);
+  });
+
+  it('takes a time that Google gives as a number', async ({ expect }) => {
+    const mailbox = makeMailbox();
+    const { poll, events } = await makeRig(GMAIL, mailbox);
+    mailbox.receive('01', 'ana@example.com');
+    mailbox.answers['/users/me/messages/01'] = { ...(mailbox.answers['/users/me/messages/01'] as object), internalDate: at(1).getTime() };
+    mailbox.answers['/users/me/messages'] = { messages: [{ id: '01' }] };
+    await poll(2);
+    expect(events()).toHaveLength(1);
   });
 
   it('looks back to the last whole read when Google drops the history between two parts', async ({ expect }) => {
