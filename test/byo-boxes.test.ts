@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -237,7 +238,48 @@ describe('Hetzner', () => {
     expect(packages).toContain('docker.io');
     expect(file('/etc/orbit-box/tailscale-key')).toMatchObject({ permissions: '0600', content: TAILSCALE_KEY });
     expect(file('/etc/orbit-box/env')).toMatchObject({ permissions: '0600', content: expect.stringMatching(/^ORBIT_BOX_TOKEN=[0-9a-f]{64}\nORBIT_BOX_PORT=7720\n$/) });
-    expect(file('/etc/systemd/system/orbit-box.service')?.content).toContain(IMAGE);
+    expect(packages).toContain('jq');
+    const service = file('/etc/systemd/system/orbit-box.service')?.content;
+    expect(service).toContain('ExecStartPre=/usr/local/sbin/orbit-box-create');
+    expect(service).toContain('ExecStart=/usr/bin/docker start --attach orbit-box');
+    const create = file('/usr/local/sbin/orbit-box-create')?.content;
+    expect(create).toContain(IMAGE);
+    expect(create).toContain('--cap-drop ALL --security-opt no-new-privileges');
+    expect(create).not.toContain('systempaths=unconfined');
+  });
+
+  it.skipIf(!process.env.CI && spawnSync('jq', ['--version']).status !== 0)('keeps Docker masks and read-only paths outside /proc', async () => {
+    const { boxes, clouds } = await signedIn('hetzner');
+    await boxes.create('hetzner', SPECS.hetzner);
+    const script = cloudInitOf(clouds).write_files.find((file) => file.path === '/usr/local/sbin/orbit-box-create')?.content;
+    if (!script) throw new Error('missing container creation script');
+    const defaults = {
+      AutoRemove: true,
+      Binds: ['orbit-home:/home/orbit', 'orbit-workspace:/workspace'],
+      PortBindings: { '7720/tcp': [{ HostIp: '127.0.0.1', HostPort: '7720' }] },
+      CapDrop: ['ALL'],
+      SecurityOpt: ['no-new-privileges'],
+      ShmSize: 536870912,
+      PidsLimit: 2048,
+      MaskedPaths: ['/proc/keys', '/sys/firmware', '/sys/new-mask'],
+      ReadonlyPaths: ['/proc/sys', '/sys/new-readonly'],
+    };
+    const output = execFileSync('bash', ['-c', `
+      docker() {
+        case "$1" in
+          create) echo probe ;;
+          inspect) cat ;;
+          rm) : ;;
+          *) exit 1 ;;
+        esac
+      }
+      curl() { cat >&3; }
+      exec 3>&1
+      ${script.replace('/etc/orbit-box/env', '/dev/null')}
+    `], { input: JSON.stringify([{ HostConfig: defaults }]), encoding: 'utf8' });
+    expect(JSON.parse(output)).toMatchObject({
+      HostConfig: { ...defaults, MaskedPaths: ['/sys/firmware', '/sys/new-mask'], ReadonlyPaths: ['/sys/new-readonly'] },
+    });
   });
 
   it('reuses its firewall, and gives a box that is created again a new name in the tailnet', async () => {

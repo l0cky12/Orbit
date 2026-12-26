@@ -67,8 +67,33 @@ fi
 tailscale serve --bg --tcp=${PORT} tcp://127.0.0.1:${PORT}
 `;
 
+/* docker run can only remove all system path protections together. Ask the engine for
+ * its defaults and keep every path outside /proc so bubblewrap can mount its own procfs. */
+const createScript = (image: string) => String.raw`#!/bin/bash
+set -euo pipefail
+probe=$(docker create --rm --publish 127.0.0.1:${PORT}:${PORT} \
+  --volume orbit-home:/home/orbit --volume orbit-workspace:/workspace \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --security-opt apparmor=unconfined --security-opt seccomp=unconfined \
+  --shm-size 512m --pids-limit 2048 ${image})
+trap 'docker rm -v "$probe" >/dev/null' EXIT
+docker inspect "$probe" | jq -e --rawfile env /etc/orbit-box/env '
+  def outside_proc: map(select(startswith("/proc/") | not));
+  .[0] | {
+    Image, Env: ($env | split("\n") | map(select(length > 0))),
+    ExposedPorts: .Config.ExposedPorts,
+    HostConfig: (.HostConfig | {
+      AutoRemove, Binds, PortBindings, CapDrop, SecurityOpt, ShmSize, PidsLimit,
+      MaskedPaths: (.MaskedPaths | outside_proc),
+      ReadonlyPaths: (.ReadonlyPaths | outside_proc)
+    })
+  }
+' | curl -fsS --unix-socket /var/run/docker.sock -H 'Content-Type: application/json' \
+  --data-binary @- 'http://localhost/containers/create?name=orbit-box' >/dev/null
+`;
+
 /* bubblewrap in the box needs user namespaces and mounts, which the default profiles of Docker refuse. The server runs nothing else, so the server is the boundary. */
-const service = (image: string) => `[Unit]
+const service = () => `[Unit]
 Description=Orbit box
 Requires=docker.service
 Wants=network-online.target
@@ -78,7 +103,8 @@ After=docker.service network-online.target
 TimeoutStartSec=infinity
 ExecStartPre=/usr/local/sbin/orbit-box-setup
 ExecStartPre=-/usr/bin/docker rm --force orbit-box
-ExecStart=/usr/bin/docker run --rm --name orbit-box --env-file /etc/orbit-box/env --publish 127.0.0.1:${PORT}:${PORT} --volume orbit-home:/home/orbit --volume orbit-workspace:/workspace --cap-drop ALL --security-opt no-new-privileges --security-opt apparmor=unconfined --security-opt seccomp=unconfined --shm-size 512m --pids-limit 2048 ${image}
+ExecStartPre=/usr/local/sbin/orbit-box-create
+ExecStart=/usr/bin/docker start --attach orbit-box
 ExecStop=/usr/bin/docker stop orbit-box
 Restart=always
 RestartSec=15
@@ -91,12 +117,13 @@ WantedBy=multi-user.target
 function cloudInit({ image, host, token, tailscaleKey }: { image: string; host: string; token: string; tailscaleKey: string }): string {
   return `#cloud-config\n${JSON.stringify({
     package_update: true,
-    packages: ['ca-certificates', 'curl', 'docker.io', 'iptables'],
+    packages: ['ca-certificates', 'curl', 'docker.io', 'iptables', 'jq'],
     write_files: [
       { path: '/etc/orbit-box/env', permissions: '0600', content: `ORBIT_BOX_TOKEN=${token}\nORBIT_BOX_PORT=${PORT}\n` },
       { path: '/etc/orbit-box/tailscale-key', permissions: '0600', content: tailscaleKey },
       { path: '/usr/local/sbin/orbit-box-setup', permissions: '0755', content: setupScript(host) },
-      { path: '/etc/systemd/system/orbit-box.service', permissions: '0644', content: service(image) },
+      { path: '/usr/local/sbin/orbit-box-create', permissions: '0755', content: createScript(image) },
+      { path: '/etc/systemd/system/orbit-box.service', permissions: '0644', content: service() },
     ],
     runcmd: [
       ['systemctl', 'daemon-reload'],
