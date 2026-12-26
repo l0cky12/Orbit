@@ -3,6 +3,7 @@ import { imageToWire } from './anthropic.js';
 import type { CliTool, Query } from './cli-provider.js';
 import { parseJson } from './provider.js';
 import { EFFORTS, publicEfforts, type ListedModel } from './selection.js';
+import { claudeFolder, installedSkills } from './skills/installed-skills.js';
 
 const Status = z.object({ loggedIn: z.boolean() });
 const Result = z.object({
@@ -44,6 +45,7 @@ export const claudeCli: CliTool = {
   name: 'Claude Code',
   program: 'claude',
   package: '@anthropic-ai/claude-code',
+  skills: installedSkills('Claude Code', claudeFolder),
   statusArgs: ['auth', 'status'],
   isSignedIn: ({ stdout }) => Status.safeParse(parseJson(stdout.bytes.toString())).data?.loggedIn ?? null,
   login: { args: { browser: ['auth', 'login'] }, domains: ['claude.ai', 'claude.com', 'anthropic.com'], acceptsCode: true },

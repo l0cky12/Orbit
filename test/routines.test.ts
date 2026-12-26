@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import { Attachments } from '../src/attachments.js';
 import type { ApiClient } from '../src/client.js';
 import { loadConfig } from '../src/config.js';
@@ -35,7 +35,7 @@ function makeClockRig() {
   const provider = new FakeProvider();
   const workspace = new Workspace(config.workspace);
   const tools = new ToolRegistry(
-    builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: false }),
+    builtInTools({ config, workspace, secrets, memory, skills, availableSkills: skills, canRunCommands: false }),
     new McpServers({ config, secrets, log: logger, wasApproved: () => false }),
   );
   const engine = new Engine({ log, tools, memory, skills, secrets, providers: { resolve: () => provider }, attachments: new Attachments(workspace), limits: config, logger });
@@ -51,8 +51,35 @@ function makeClockRig() {
       return run?.outcome === outcome && run;
     });
   const slots = (routine: Routine) => routines.runs(routine.id).map((run) => run.scheduledFor);
-  return { engine, routines, open, latest, slots, logged };
+  return { engine, routines, open, latest, slots, logged, log };
 }
+
+it.for([
+  { prompt: 'hello', status: 'completed' },
+  { prompt: 'call read_file invalid-json', status: 'failed' },
+])('runs a follow-up from the $status listener without replaying closed turns', async ({ prompt, status }, { expect }) => {
+  const { engine, log } = makeClockRig();
+  const id = engine.createSession('follow-up');
+  const read = log.read.bind(log);
+  const reads = vi.spyOn(log, 'read');
+  const posts: string[] = [];
+  const unsubscribe = log.subscribe(() => {
+    const last = read(id).at(-1);
+    if (last?.kind === 'turn_ended' && last.turnId === 'first') {
+      posts.push(engine.post(id, 'again', 'second'));
+    }
+  });
+  expect(engine.post(id, prompt, 'first')).toBe('started');
+  await until('both turns to end', () => read(id).filter((event) => event.kind === 'turn_ended').length >= 2);
+  unsubscribe();
+  expect(posts).toEqual(['started']);
+  expect(read(id).filter((event) => event.kind === 'turn_ended').map((event) => [event.turnId, event.status])).toEqual([
+    ['first', status],
+    ['second', 'completed'],
+  ]);
+  // Only the follow-up post needs to read a log ending in turn_ended.
+  expect(reads.mock.results.filter((result) => result.type === 'return' && result.value.at(-1)?.kind === 'turn_ended')).toHaveLength(1);
+});
 
 const brief = { title: 'Morning brief', prompt: 'say hello', schedule: everyFiveMinutes };
 
