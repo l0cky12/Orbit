@@ -17,6 +17,8 @@ import { Engine } from './engine.js';
 import { EventLog } from './events.js';
 import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
+import { SLACK_SETTINGS, SlackApps, type SlackSettings } from './connectors/slack/apps.js';
+import { addSlackRoutes } from './connectors/slack/routes.js';
 import { createApi, listen } from './http.js';
 import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
@@ -74,6 +76,7 @@ type Override = {
   vaultFetch?: typeof fetch;
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> };
+  slack?: { settings: SlackSettings; openVault: () => Promise<Keychain> };
   tailnet?: Pick<TailnetsDeps, 'program' | 'openPage'>;
 };
 
@@ -139,6 +142,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     hasOpenCall: (name, except) =>
       log.sessionsWithOpenTurn().some((id) => callsOf(id).some(({ finished, tool }) => !finished && tool.startsWith(`mcp__${name}__`) && tool !== `mcp__${name}__${except}`)),
   });
+  const isTaken = (server: string) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined;
   const google = new GoogleApps({
     config,
     mcp,
@@ -147,7 +151,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     client: googleClient,
     urls: GOOGLE_URLS,
     openVault,
-    isTaken: (server) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined,
+    isTaken,
     ...override.google,
   });
   const vaultStore = new VaultStore({ home: config.home, openKeychain: openVault, secrets, logger, fetch: override.vaultFetch });
@@ -184,22 +188,25 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const vaultForms = new VaultForms({ engine, log, vault });
   const routines = new Routines({ db, engine, secrets, logger });
+  const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addNotificationRoutes(server, notifications);
+  addSlackRoutes(server, slack);
   addVaultRoutes(server, vaultStore);
   addPageRoutes(server, pages);
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
   connectors.start(url);
   google.start(url);
+  slack.start();
   engine.resume();
   addMultiAgentRoutes(server, team, providers.selection);
   team.start();
@@ -227,7 +234,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       server.close();
       server.closeAllConnections();
       await Promise.all([draftCards.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
-      await Promise.all([connectors.close(), google.close()]);
+      await Promise.all([connectors.close(), google.close(), slack.close()]);
       killOwned(config.home);
       release(releases);
       logger.info('daemon stopped');

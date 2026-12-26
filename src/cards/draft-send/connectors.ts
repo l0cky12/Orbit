@@ -49,5 +49,5 @@ export const sendWithGmail = (google: GoogleApps): Deliver<Mail> => async ({ acc
 };
 
 export const slackNotConnected: Deliver<SlackMessage> = async () => {
-  throw new NotSent('Slack is not connected, so Orbit cannot send this message yet.');
+  throw new NotSent('Slack is not connected to draft cards yet, so Orbit cannot send this message from here. If you connected a Slack workspace, ask the Bot to post it with its Slack tool.');
 };

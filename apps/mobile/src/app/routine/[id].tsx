@@ -23,6 +23,7 @@ const OUTCOMES = {
   stopped: ['Stopped', 'quiet'],
   failed: ['Failed', 'danger'],
 } as const satisfies Record<Run['outcome'], readonly [string, string]>;
+const STARTED: Record<Run['trigger'], string> = { manual: 'Started by you', schedule: 'On schedule', event: 'Started by an event' };
 
 export default function RoutineScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -119,7 +120,7 @@ export default function RoutineScreen() {
                 <Row
                   key={runId}
                   title={relativeTime(Date.parse(startedAt))}
-                  detail={reason || (trigger === 'manual' ? 'Started by you' : 'On schedule')}
+                  detail={reason || STARTED[trigger]}
                   end={<Chip text={text} tone={tone} />}
                   onPress={() => openRun(sessionId)}
                 />

@@ -37,6 +37,7 @@ use crate::{
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
     shortcut::Shortcut,
     skills::{PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
+    slack::SlackOverview,
     speech::SpeechProvider,
     spoken::{PlaybackProvider, Transcript},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
@@ -56,6 +57,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         add_connector,
         add_dictionary_words,
         add_memory,
+        add_slack_trigger,
         add_vault_entry,
         adopt_model,
         answer_vault_form,
@@ -80,6 +82,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         collect_diagnostics,
         connect_box,
         connect_cloud_box,
+        connect_slack,
         connector_cli_login,
         connector_overview,
         create_box,
@@ -151,6 +154,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_dictionary_word,
         remove_document,
         remove_google_account,
+        remove_slack_trigger,
+        remove_slack_workspace,
         reset_conversations,
         restore_vault,
         run_routine,
@@ -166,11 +171,13 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         send_draft_card,
         send_message,
         set_open_at_login,
+        set_slack_delivery,
         set_tool_rule,
         settle_question_card,
         share_page,
         show_point_and_chat,
         show_quick_chat,
+        slack_overview,
         speech_providers,
         start_box,
         start_cloud_box,
@@ -190,6 +197,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         test_vault_key,
         update_connector,
         update_routine,
+        update_slack_trigger,
         update_vault_entry,
         vault_code,
         vault_overview,
@@ -716,6 +724,41 @@ async fn cancel_google_login(shell: State<'_, Shell>) -> Answer<GoogleOverview> 
 #[tauri::command]
 async fn remove_google_account(shell: State<'_, Shell>, service: String, account: String) -> Answer {
     shell.client.remove_google_account(&service, &account).await
+}
+
+#[tauri::command]
+async fn slack_overview(shell: State<'_, Shell>) -> Answer<SlackOverview> {
+    shell.client.slack().await
+}
+
+#[tauri::command]
+async fn connect_slack(shell: State<'_, Shell>, workspace: Value) -> Answer {
+    shell.client.connect_slack(workspace).await
+}
+
+#[tauri::command]
+async fn remove_slack_workspace(shell: State<'_, Shell>, workspace: String) -> Answer {
+    shell.client.remove_slack_workspace(&workspace).await
+}
+
+#[tauri::command]
+async fn set_slack_delivery(shell: State<'_, Shell>, workspace: String, channels: Vec<String>) -> Answer {
+    shell.client.set_slack_delivery(&workspace, &channels).await
+}
+
+#[tauri::command]
+async fn add_slack_trigger(shell: State<'_, Shell>, trigger: Value) -> Answer {
+    shell.client.add_slack_trigger(trigger).await
+}
+
+#[tauri::command]
+async fn update_slack_trigger(shell: State<'_, Shell>, id: String, change: Value) -> Answer {
+    shell.client.update_slack_trigger(&id, change).await
+}
+
+#[tauri::command]
+async fn remove_slack_trigger(shell: State<'_, Shell>, id: String) -> Answer {
+    shell.client.remove_slack_trigger(&id).await
 }
 
 #[tauri::command]

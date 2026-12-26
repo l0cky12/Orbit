@@ -63,6 +63,7 @@ pub enum Outcome {
 pub enum Trigger {
     Schedule,
     Manual,
+    Event,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

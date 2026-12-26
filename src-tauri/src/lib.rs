@@ -28,6 +28,7 @@ pub mod search;
 pub mod settings_vault;
 mod shortcut;
 pub mod skills;
+pub mod slack;
 pub mod speech;
 pub mod spoken;
 mod sse;
