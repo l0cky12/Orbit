@@ -13,7 +13,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile artifacts/typecheck.tsbuildinfo",
     "test": "vitest run",
     "lint": "eslint . --max-warnings 0 --suppressions-location scripts/lint/suppressions.json && knip --treat-config-hints-as-errors",
     "lint:rules": "node --test scripts/lint/*.test.mjs",
