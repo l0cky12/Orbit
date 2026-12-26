@@ -155,7 +155,7 @@ export class GoogleOAuth {
     const ended = GoogleRefusal.safeParse(code);
     if (ended.success) throw new GrantEnded(ended.data);
     const rejectedClient = code === 'invalid_client' || (code === 'invalid_request' && refusal?.error_description?.includes('client_secret'));
-    if (this.packagedId && rejectedClient) throw new Error('Google rejected Gmail sign-in for this build of Orbit. Check for an update.');
+    if (this.packagedId && rejectedClient) throw new Error('Google rejected sign-in for this build of Orbit. Check for an update.');
     if (code === 'invalid_client') throw new Error(`Google does not accept the OAuth client; check ${CLIENT_ID_NAME} and ${CLIENT_SECRET_NAME}`);
     throw new Error(`Google answered ${response.status}${code ? ` ${code}` : ''}`);
   }
