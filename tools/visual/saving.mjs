@@ -4949,6 +4949,101 @@ check("Attach files in the plus menu opens the file picker", async (t) => {
   equal(await waiting(t), ["main.rs, RS, 13 bytes"], "the waiting files");
 });
 
+/** Keeps draft cards like agentd, and counts the messages that a connector would send. */
+function draftCards() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const at = "2026-11-01T09:00:00.000Z";
+  const mail = { service: "gmail", account: "", to: "kim@example.com", cc: "", bcc: "", subject: "Friday", body: "See you at nine.", threadId: "" };
+  const drafts = [mail, { service: "slack", target: "#team", threadTs: "1.2", body: "Standup moved to ten." }];
+  const saved = JSON.parse(sessionStorage.getItem("cards"));
+  const cards = new Map(saved ?? drafts.map((draft, n) => [`00000000-0000-4000-8000-00000000000${n}`, { draft, state: "pending", revision: 0, error: null, unconfirmed: false, sentAt: null }]));
+  const ids = [...cards.keys()];
+  const change = (id, next) => {
+    cards.set(id, { ...cards.get(id), ...next, revision: cards.get(id).revision + 1 });
+    sessionStorage.setItem("cards", JSON.stringify([...cards]));
+    return { id, ...cards.get(id) };
+  };
+  const isOpen = (id) => ["pending", "failed"].includes(cards.get(id).state);
+  globalThis.connectorCalls = [];
+  const events = ids.flatMap((id, n) => [
+    { seq: 2 + 2 * n, at, kind: "tool_call", callId: `call-${n}`, tool: "draft_external_message", input: {}, access: "safe" },
+    { seq: 3 + 2 * n, at, kind: "tool_result", callId: `call-${n}`, status: "ok", output: JSON.stringify({ draftCard: id, note: "Nothing was sent." }) },
+  ]);
+  const answers = {
+    follow({ botId, updates }) {
+      const send = shellCallbacks.get(updates.id);
+      const isPip = botId === "pip";
+      send({ index: 0, message: { kind: "opening", lastSeq: isPip ? 5 : 0 } });
+      if (isPip) send({ index: 1, message: { kind: "events", events: [{ seq: 1, at, kind: "turn_started", turnId: "chat-1", text: "Tell Kim and the team" }, ...events] } });
+    },
+    draft_card: ({ id }) => ({ id, ...cards.get(id) }),
+    save_draft_card: ({ id, changes }) => change(id, isOpen(id) ? { draft: { ...cards.get(id).draft, ...changes } } : {}),
+    discard_draft_card: ({ id }) => change(id, isOpen(id) ? { state: "discarded", error: null } : {}),
+    async send_draft_card({ id, draft, revision }) {
+      if (!isOpen(id)) return { id, ...cards.get(id) };
+      if (cards.get(id).revision !== revision) throw { kind: "busy", message: "This draft changed on another device. Check it, then send again." };
+      change(id, { draft, state: "sending", error: null });
+      connectorCalls.push(draft);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const sent = draft.service === "gmail";
+      return change(id, sent ? { state: "sent", sentAt: at } : { state: "failed", error: "Slack is not connected, so Orbit cannot send this message yet." });
+    },
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) ?? null : invoke(command, args));
+}
+const draftField = (service, name) => `.draft-send[aria-label="${service} draft"] [data-field="${name}"]`;
+const draftButton = (service, name) => `.draft-send[aria-label="${service} draft"] [data-action="draft-send-${name}"]`;
+const draftText = (t, service, name) => t.evaluate(`document.querySelector(${js(draftField(service, name))})?.value`);
+async function editDraft(t, service, name, text) {
+  await t.evaluate(`document.querySelector(${js(draftField(service, name))}).select()`);
+  await t.type(text);
+}
+
+async function openDraftCards(t) {
+  await openUsedDesktop(t, draftCards);
+  await openPip(t);
+}
+async function openPip(t) {
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.see(".draft-send", "Gmail");
+}
+async function reloadCards(t) {
+  await t.open(installed);
+  await t.until(`document.querySelector('#sidebar [data-bot="pip"]')`);
+  await openPip(t);
+}
+
+check("a draft card sends the edited email once, and stays sent after a reload", async (t) => {
+  await openDraftCards(t);
+  await editDraft(t, "Email", "To", "lee@example.com");
+  await editDraft(t, "Email", "Message", "See you at ten.");
+  equal(await t.evaluate("connectorCalls.length"), 0, "messages sent by editing");
+  await reloadCards(t);
+  equal([await draftText(t, "Email", "To"), await draftText(t, "Email", "Message")], ["lee@example.com", "See you at ten."], "the edits after a reload");
+
+  await editDraft(t, "Email", "Subject", "New time");
+  await t.evaluate(`{ const send = document.querySelector(${js(draftButton("Email", "send"))}); send.click(); send.click(); }`);
+  await t.see('.draft-send[data-state="sent"]', "Sent · lee@example.com");
+  equal(await t.evaluate("connectorCalls.map(({ to, subject, body }) => [to, subject, body])"), [["lee@example.com", "New time", "See you at ten."]], "the messages the connector got");
+  await reloadCards(t);
+  await t.see('.draft-send[data-state="sent"]', "Sent · lee@example.com");
+  equal(await has(t, draftButton("Email", "send")), false, "a Send button on a sent card");
+}, SAVED_THEME);
+
+check("a draft card that cannot be sent says why, keeps the edits, and can be discarded", async (t) => {
+  await openDraftCards(t);
+  await editDraft(t, "Slack", "To", "#launch");
+  await t.click(draftButton("Slack", "send"));
+  await t.see('.draft-send[data-state="failed"] [role="alert"]', "Slack is not connected");
+  equal(await draftText(t, "Slack", "To"), "#launch", "the channel after a failed send");
+  await t.see(draftButton("Slack", "send"), "Send again");
+  await t.click(draftButton("Slack", "discard"));
+  await t.see('.draft-send[data-state="discarded"]', "Discarded · #launch");
+  await reloadCards(t);
+  await t.see('.draft-send[data-state="discarded"]', "Discarded · #launch");
+  equal(await t.evaluate("connectorCalls.length"), 0, "messages sent after the reload");
+}, SAVED_THEME);
+
 await run(process.argv.slice(2));
 server.close();
 await rm(files, { recursive: true });

@@ -1,4 +1,5 @@
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
+import { draftCardIn } from "../core/cards/draft-send";
 import type { IconName } from "../lib/icon-paths";
 
 interface EventBase {
@@ -71,6 +72,8 @@ function describe(tool: string, input: unknown): { title: string; app: IconName 
     case "remember":
     case "memory_write":
       return { title: "Remember this", app: "star" };
+    case "draft_external_message":
+      return { title: "Draft a message", app: "mail" };
     case "memory_forget":
       return { title: "Forget a saved fact", app: "star" };
     case "memory_recall":
@@ -175,6 +178,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       case "tool_result": {
         const finish = (item: ToolItem): ToolItem => ({
           ...item,
+          ...draftCardIn(event),
           state: "done",
           took: item.took ?? OUTCOME[event.status],
           steps: [{ label: shortened(event.output.trim()) || OUTCOME[event.status], done: event.status === "ok" }],

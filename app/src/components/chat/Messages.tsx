@@ -11,6 +11,7 @@ import { core, useWorld } from "../../ui/session";
 import { artifactKind } from "./artifact";
 import { openArtifact } from "./ArtifactPanel";
 import { Avatar } from "../Avatar";
+import { DraftSendCard } from "../cards/draft-send/DraftSendCard";
 import { Icon } from "../Icon";
 import { markdown } from "../markdown";
 import { SentFiles } from "./AttachmentViews";
@@ -154,7 +155,7 @@ export function Content({ item, botId }: { item: Said; botId: string }) {
     case "question":
       return <QuestionCard item={item} botId={botId} />;
     case "tool":
-      return <ToolCard item={item} botId={botId} />;
+      return item.draftCardId ? <DraftSendCard id={item.draftCardId} fallback={<ToolCard item={item} botId={botId} />} /> : <ToolCard item={item} botId={botId} />;
     case "approval":
       return <ApprovalCard item={item} botId={botId} />;
     case "draft":

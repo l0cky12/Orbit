@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
+import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
 import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
@@ -293,6 +294,11 @@ export const shell = {
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
 
   searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
+
+  draftCard: (id: string) => invoke<DraftCard>("draft_card", { id }),
+  saveDraftCard: (id: string, changes: Changes) => invoke<DraftCard>("save_draft_card", { id, changes }),
+  sendDraftCard: (id: string, draft: Draft, revision: number) => invoke<DraftCard>("send_draft_card", { id, draft, revision }),
+  discardDraftCard: (id: string) => invoke<DraftCard>("discard_draft_card", { id }),
 
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),

@@ -161,6 +161,7 @@ export interface ToolItem extends ItemBase<"tool"> {
   readonly state: "running" | "done";
   readonly took?: string;
   readonly steps: readonly Step[];
+  readonly draftCardId?: string;
   readonly expanded?: boolean;
   /** When the call was made, or when it started if it needed approval, in milliseconds since 1970. Data saved by an older version has none. */
   readonly at?: number;
