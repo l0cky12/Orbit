@@ -92,9 +92,13 @@ export class Providers {
   async changeKey(config: ApiProviderConfig, keyName: string, value: string | null): Promise<ApiProviderView> {
     if (value === null) this.#keys.remove(keyName);
     else this.#keys.save(keyName, value);
+    this.keysChanged();
+    return this.#view(config);
+  }
+
+  keysChanged(): void {
     this.#default = undefined;
     this.#models.forgetAll();
-    return this.#view(config);
   }
 
   async #viewCli(tool: CliTool): Promise<CliView> {

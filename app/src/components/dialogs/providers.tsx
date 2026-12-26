@@ -4,7 +4,7 @@ import { isWaiting } from "../../core/providers/store";
 import type { ApiProvider, Overview } from "../../core/providers/types";
 import { providers, useProviders } from "../../ui/models";
 import { CliRow } from "./provider-cli";
-import { keyBrands, KeyForm, SetupSteps, type KeyBrand } from "./provider-keys";
+import { keyBrands, ModelKeyForm, SetupSteps, type KeyBrand } from "./provider-keys";
 import { ProviderRow } from "./provider-row";
 
 const POLL_MS = 1000;
@@ -33,7 +33,7 @@ function KeyRow({ brand, overview }: { brand: KeyBrand; overview: Overview }) {
   );
   return (
     <ProviderRow provider={id} name={name} note={note} tone={isReady && !api?.modelsProblem ? "good" : "quiet"} status={status} action={action} models={models}>
-      {open && (key ? <KeyForm brand={brand} status={key} problem={api.problem} /> : <SetupSteps brand={brand} api={api} />)}
+      {open && (key ? <ModelKeyForm brand={brand} status={key} problem={api.problem} /> : <SetupSteps brand={brand} api={api} />)}
     </ProviderRow>
   );
 }

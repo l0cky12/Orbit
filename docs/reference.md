@@ -16,6 +16,8 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
+| `notifications.json` | The iPhones that get [notifications](#notifications), with their push tokens and ntfy topics. The daemon writes it. |
+| `apns.json` | The credentials for push over APNs. Optional. Must have mode `0600`. |
 | `skills/` | Your [skills](#skills), one folder each. The daemon creates it. |
 
 ## Configuration
@@ -32,6 +34,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `memoryTokenBudget` | `8000` | The most memory the daemon stores and adds to a prompt, estimated as four characters for each token. |
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
+| `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 
@@ -185,6 +188,27 @@ The model sees the slug, the name, and the description of each skill at the star
 This catalog has up to 8,000 bytes, with up to 300 bytes for each description. After that, the model calls `skill_list` to see the others.
 A session that has already started gets a new catalog only after its next summary.
 
+## Boxes in your own cloud
+
+A box is a Debian 13 computer with `agentd` and a desktop, which runs in your own account at a cloud. The cloud bills you directly.
+
+| | Fly.io (`fly`) | Hetzner Cloud (`hetzner`) |
+|---|---|---|
+| You need | An organization token | A project token with read and write access, and a Tailscale auth key for each box |
+| Runs on | One Machine with a 10 GB volume | One Debian 13 server with Docker |
+| Reached at | `https://<app>.fly.dev` | Port 7720 in your tailnet. The firewall of the server accepts nothing from the internet. |
+| When nobody is connected | It sleeps, even if a Bot is still working. Opening it wakes it. | It keeps running. |
+| Cost when stopped | Storage, about $1.80 a month | The same as when it runs |
+
+The daemon keeps the cloud tokens, and a key for each box, in the Secret Service of the computer. Without one, it keeps them in its own encrypted file, and the key of that file is on the same disk. It never writes them in plain text, and never shows a cloud token again.
+Only the computer that created a box has its key, so only that computer can connect to it. A computer with the same cloud token can still list, start, stop, and destroy it.
+The daemon does not keep the Tailscale key. Hetzner keeps it in the user data of the server, so use a key that works once.
+
+The daemon checks that everyone can download `byoBoxImage` before it creates anything. If Fly.io cannot create the whole box, the daemon deletes the parts it made. If that fails too, the box stays in the list as `unhealthy`, and you must destroy it to end its cost.
+On Hetzner, all boxes share a firewall named `orbit-box`. It is free, and the daemon never deletes it.
+A box has a `state` of `starting`, `running`, `stopping`, `stopped`, or `unhealthy`. On Hetzner, `running` means that the server is on. The box in it needs a few more minutes the first time, and never answers if the Tailscale key was used or expired.
+An `unhealthy` box did not start, or is not complete. Its `region` and `size` are `null` if the cloud does not know them.
+
 ## Commands
 
 | Command | Result |
@@ -257,6 +281,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/providers/:provider/install` | | The installation, or `null` if none has started |
 | `POST /v1/providers/:provider/install` | | 202 and the installation |
 | `POST /v1/providers/:provider/install/cancel` | | The installation |
+| `GET /v1/speech-providers` | | `{providers}`. Each entry has `id`, `name`, `model`, and `key`, which says where the key comes from and never contains it. |
+| `PUT /v1/speech-providers/:provider/key` | `{value}` | The entry of the provider. OpenAI and xAI share the key with their chat models. |
+| `DELETE /v1/speech-providers/:provider/key` | | The entry of the provider |
+| `POST /v1/transcriptions` | `{provider, sound}`. `sound` is a WAV file in Base64. | `{text}`, which is empty when the provider heard no words. The status is 502, with the reason, when the provider refuses, cannot be reached, or sends an answer without a text field. |
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
@@ -288,6 +316,14 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |
 | `POST /v1/connectors/:name/login/cancel` | | `{connector}` |
+| `GET /v1/byo-boxes` | | `{clouds}`, each with its regions, sizes, prices, and a `status` of `no_token`, `ready` with its `boxes`, `error` with a `message` when the cloud does not list the boxes, or `keychain_error` with a `message` |
+| `PUT /v1/byo-boxes/:cloud/token` | `{value}` | `{cloud}`. The daemon saves the token only if the cloud accepts it. |
+| `DELETE /v1/byo-boxes/:cloud/token` | | `{cloud}`. The boxes keep running, and keep costing money. |
+| `POST /v1/byo-boxes/:cloud/boxes` | `{name, region, size, tailscaleKey?}` | 201 and `{box}`. Hetzner needs the `tailscaleKey`. |
+| `POST /v1/byo-boxes/:cloud/boxes/:box/start` | | `{box}` |
+| `POST /v1/byo-boxes/:cloud/boxes/:box/stop` | | `{box}` |
+| `POST /v1/byo-boxes/:cloud/boxes/:box/connect` | | `{connection}`, with a `desktopUrl` that works for 10 minutes, and the `address` and `token` for the iPhone app in `phone` |
+| `DELETE /v1/byo-boxes/:cloud/boxes/:box` | | `{removed}`. Deletes the files in the box too. |
 | `GET /oauth/callback` | | A page that says whether the sign-in worked |
 
 An installation has a `state` of `pending`, `completed`, `failed`, `cancelled`, or `timed_out`, an `error`, and the last 8 KB of `output`. `POST /v1/providers/:provider/install` runs the command that `GET /v1/providers` shows in `install.command`. That command is `npm install --global --prefix ~/.local` with one package, and it never uses `sudo`.
@@ -353,6 +389,29 @@ Deleting a routine stops its active run and deletes its history. The sessions of
 
 A run has an `outcome` of `running`, `waiting_approval`, `completed`, `stopped`, or `failed`.
 A run asks for approval like any other session. To stop a run, send its `id` as the `turnId` to `POST /v1/sessions/:id/stop`, with the run's `sessionId` in the path.
+
+### Notifications
+
+The daemon tells each registered iPhone about a reply, a turn that failed, a routine that started, and a card that needs approval. It drops the message for a Bot in `mutedBots`, and for an event inside `quietHours`. A message that waits for the phone is held back during quiet hours too. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
+
+The daemon tries these channels in order, and takes the next one when a channel fails:
+
+1. `apns`, if `apns.json` is valid and the phone sent a push token.
+2. `webhook`, if the phone has the address of an [ntfy](https://ntfy.sh) topic. The daemon publishes JSON to that server.
+3. `local`. The daemon keeps the newest 50 messages until the phone collects them.
+
+`apns.json` has `keyFile`, `keyId`, and `teamId`, and optionally `bundleId` and `environment`, which is `production` or `development`. If it cannot be used, the daemon logs why and goes on without APNs.
+
+| Request | Body | Reply |
+|---|---|---|
+| `GET /v1/notifications` | | `{devices}`. A device never shows its push token. |
+| `PUT /v1/notifications/devices/:id` | `{apnsToken?, webhook?, mutedBots?, quietHours?, showPreview?}`. `:id` is a UUID that the phone makes. `quietHours` is `{start, end, timezone}`. A missing field goes back to its default. | `{device}`, with the `channel` it uses |
+| `DELETE /v1/notifications/devices/:id` | | `{removed}` |
+| `POST /v1/notifications/devices/:id/test` | | `{channel}`. Ignores mutes and quiet hours. |
+| `POST /v1/notifications/devices/:id/collect` | `{shown?}`, the `entry` ids of the messages that the phone showed | `{waiting}`, without the cards that were decided |
+| `GET /v1/notifications/bots` | | `{bots}`, the 200 that were active last, each with its newest `sessionId` |
+| `GET /v1/notifications/bots/:id` | | One Bot |
+| `GET /v1/notifications/cards/:id` | | `{sessionId}`. `:id` is `<sessionId>.<callId>`, as in `orbit://card/<id>`. |
 
 ### Events
 

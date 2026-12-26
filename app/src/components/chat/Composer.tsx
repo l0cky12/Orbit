@@ -1,5 +1,6 @@
 import { useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot } from "../../core/types";
+import { cloudNameOf } from "../../core/voice/config";
 import { cx } from "../../lib/cx";
 import {
   cancelDictation, endVoiceChat, finishDictation, startDictation, startVoiceChat, toggleMute, writeMessage,
@@ -107,20 +108,22 @@ function Writing({ bot, draft }: { bot: Bot; draft: string }) {
 const DICTATION_NOTES = {
   simulated: "Simulated dictation",
   opening: "Opening the microphone",
-  listening: "Listening on this computer",
+  listening: "Listening",
   writing: "Writing the text",
   cleaning: "Cleaning up the text",
 };
 
 const Dictating = () => {
   const recording = useView((v) => v.recording) ?? "simulated";
+  const provider = useView((v) => cloudNameOf(v.prefs.voice));
+  const place = recording === "listening" ? (provider ? ` for ${provider}` : " on this computer") : "";
   return (
     <>
       <button type="button" className="composer-button" data-action="dictate-cancel" aria-label="Cancel dictation" onClick={cancelDictation}>
         <Icon name="close" size={15} />
       </button>
       <Wave />
-      <small className="composer-note" role="status">{DICTATION_NOTES[recording]}</small>
+      <small className="composer-note" role="status">{DICTATION_NOTES[recording]}{place}</small>
       <button
         type="button" className="composer-button is-fill" data-action="dictate-done" aria-label="Use dictated text"
         disabled={recording === "writing" || recording === "cleaning"} onClick={finishDictation}

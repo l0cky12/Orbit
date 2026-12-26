@@ -1,0 +1,48 @@
+appId: dev.l0cky12.orbit
+---
+- openLink: orbit://card/${CARD}
+- runFlow:
+    when: { visible: 'Open in .*' }
+    commands:
+      - tapOn: 'Open'
+- extendedWaitUntil: { visible: 'Allow', timeout: 30000 }
+- takeScreenshot: 31-link-to-card
+- tapOn: 'Back'
+- openLink: orbit://bot/${CHAT}
+- extendedWaitUntil: { visible: 'Allow', timeout: 30000 }
+- tapOn: 'Back'
+- openLink: orbit://bot/nobody
+- extendedWaitUntil: { visible: 'Not found', timeout: 30000 }
+- takeScreenshot: 32-link-to-nothing
+- tapOn: 'Back'
+- openLink: orbit://chat/a/b
+- openLink: orbit://chat/%E0%A4%A
+- openLink: orbit://nonsense
+- extendedWaitUntil: { visible: 'Linked chat', timeout: 30000 }
+- assertVisible: 'Routines'
+
+# iOS starts the app with the link here.
+- stopApp
+- openLink: orbit://chat/${CHAT}
+- extendedWaitUntil: { visible: 'Allow', timeout: 30000 }
+- takeScreenshot: 33-link-at-launch
+- tapOn: 'Back'
+- extendedWaitUntil: { visible: 'New chat', timeout: 30000 }
+
+- tapOn: 'Settings'
+- scrollUntilVisible: { element: { text: 'Notifications.*' } }
+- tapOn: 'Notifications.*'
+- extendedWaitUntil: { visible: 'Turn on notifications', timeout: 30000 }
+- takeScreenshot: 34-notifications
+- tapOn: 'Turn on notifications'
+# Maestro can allow notifications before the app asks.
+- tapOn: { text: 'Allow', optional: true }
+- extendedWaitUntil: { visible: 'Notifications are on', timeout: 60000 }
+- takeScreenshot: 35-notifications-on
+- tapOn: 'Send a test'
+- extendedWaitUntil: { visible: '.*Notifications work on this iPhone.*', timeout: 30000 }
+- takeScreenshot: 36-notification
+- extendedWaitUntil: { notVisible: '.*Notifications work on this iPhone.*', timeout: 30000 }
+- tapOn: 'Back'
+- tapOn: 'Chats'
+- extendedWaitUntil: { visible: 'New chat', timeout: 30000 }

@@ -13,6 +13,7 @@ use tauri::{
 use crate::{
     Followed, Shell,
     agentd::{self, ApiError, Decision, Link, Message},
+    byo_boxes::{Cloud, CloudBoxConnection},
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
@@ -28,12 +29,16 @@ use crate::{
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run},
     search::Found,
-    search_path,
     shortcut::Shortcut,
     skills::{Skill, SkillList, SkillText},
+    speech::SpeechProvider,
     spoken::{PlaybackProvider, Transcript},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
-    voice::{self, Engine},
+    voice::{
+        self, Engine,
+        downloads::{self, Adopted},
+        microphones::Microphone,
+    },
     windows::{self, QUICK_CHAT},
 };
 
@@ -44,9 +49,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         add_connector,
         add_dictionary_words,
         add_memory,
+        adopt_model,
         ask_about_screen,
+        byo_clouds,
         cancel_connector_login,
         cancel_dictation,
+        cancel_download,
         cancel_google_login,
         cancel_install,
         cancel_login,
@@ -57,23 +65,30 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         check_for_update,
         clean_transcript,
         collect_diagnostics,
+        connect_cloud_box,
         connector_cli_login,
         connector_overview,
+        create_cloud_box,
         create_routine,
         create_skill,
         decide,
         decide_run,
+        delete_cloud_token,
         delete_library_file,
         delete_memory,
         delete_provider_key,
         delete_routine,
         delete_skill,
+        delete_speech_key,
         desktop_status,
+        destroy_cloud_box,
         detect_hardware,
         dismiss_point_and_chat,
+        download_model,
         export_approvals,
         finish_connector_login,
         finish_dictation,
+        finish_microphone_test,
         follow,
         follow_routines,
         follow_run,
@@ -86,6 +101,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         list_dictionary,
         list_library_files,
         list_memories,
+        list_microphones,
         list_skills,
         list_tool_rules,
         load_documents,
@@ -107,21 +123,27 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         reset_conversations,
         run_routine,
         save_attachment,
+        save_cloud_token,
         save_document,
         save_library_file,
         save_provider_key,
         save_skill,
+        save_speech_key,
         search_messages,
         send_message,
         set_open_at_login,
         set_tool_rule,
         show_point_and_chat,
         show_quick_chat,
+        speech_providers,
+        start_cloud_box,
         start_connector_login,
         start_dictation,
         start_google_login,
         start_install,
         start_login,
+        start_microphone_test,
+        stop_cloud_box,
         stop_run,
         stop_turn,
         submit_login_code,
@@ -417,6 +439,46 @@ async fn cancel_connector_login(shell: State<'_, Shell>, name: String) -> Answer
 }
 
 #[tauri::command]
+async fn byo_clouds(shell: State<'_, Shell>) -> Answer<Vec<Cloud>> {
+    shell.client.byo_clouds().await
+}
+
+#[tauri::command]
+async fn save_cloud_token(shell: State<'_, Shell>, cloud: String, value: String) -> Answer {
+    shell.client.save_cloud_token(&cloud, &value).await
+}
+
+#[tauri::command]
+async fn delete_cloud_token(shell: State<'_, Shell>, cloud: String) -> Answer {
+    shell.client.delete_cloud_token(&cloud).await
+}
+
+#[tauri::command]
+async fn create_cloud_box(shell: State<'_, Shell>, cloud: String, spec: Value) -> Answer {
+    shell.client.create_cloud_box(&cloud, spec).await
+}
+
+#[tauri::command]
+async fn start_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer {
+    shell.client.start_cloud_box(&cloud, &name).await
+}
+
+#[tauri::command]
+async fn stop_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer {
+    shell.client.stop_cloud_box(&cloud, &name).await
+}
+
+#[tauri::command]
+async fn destroy_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer {
+    shell.client.destroy_cloud_box(&cloud, &name).await
+}
+
+#[tauri::command]
+async fn connect_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer<CloudBoxConnection> {
+    shell.client.connect_cloud_box(&cloud, &name).await
+}
+
+#[tauri::command]
 async fn google_overview(shell: State<'_, Shell>) -> Answer<GoogleOverview> {
     shell.client.google().await
 }
@@ -650,7 +712,7 @@ async fn install_update(app: AppHandle, channel: ReleaseChannel, version: String
 
 #[tauri::command]
 async fn detect_hardware() -> Answer<Hardware> {
-    Ok(hardware::detect(Path::new("/"), &search_path()).await)
+    Ok(hardware::detect(Path::new("/")))
 }
 
 #[tauri::command]
@@ -659,8 +721,53 @@ async fn voice_status(shell: State<'_, Shell>, engine: Engine) -> Answer<voice::
 }
 
 #[tauri::command]
-async fn start_dictation(shell: State<'_, Shell>, id: u32, engine: Engine) -> Answer {
-    shell.voice.start(id, engine).await.map_err(ApiError::Refused)
+async fn download_model(shell: State<'_, Shell>, id: String, progress: Channel<downloads::Progress>) -> Answer {
+    shell.voice.install(&id, |step| drop(progress.send(step))).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+fn cancel_download(shell: State<'_, Shell>) {
+    shell.voice.downloads.cancel();
+}
+
+#[tauri::command]
+async fn adopt_model(shell: State<'_, Shell>, path: String) -> Answer<Adopted> {
+    shell.voice.downloads.adopt(&path).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn speech_providers(shell: State<'_, Shell>) -> Answer<Vec<SpeechProvider>> {
+    shell.client.speech_providers().await
+}
+
+#[tauri::command]
+async fn save_speech_key(shell: State<'_, Shell>, provider: String, value: String) -> Answer<SpeechProvider> {
+    shell.client.save_speech_key(&provider, &value).await
+}
+
+#[tauri::command]
+async fn delete_speech_key(shell: State<'_, Shell>, provider: String) -> Answer<SpeechProvider> {
+    shell.client.delete_speech_key(&provider).await
+}
+
+#[tauri::command]
+async fn list_microphones(shell: State<'_, Shell>) -> Answer<Vec<Microphone>> {
+    shell.voice.microphones().await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn start_microphone_test(shell: State<'_, Shell>, id: u32, microphones: Vec<String>) -> Answer {
+    shell.voice.start_test(id, &microphones).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn finish_microphone_test(shell: State<'_, Shell>, id: u32) -> Answer<Response> {
+    shell.voice.finish_test(id).await.map(Response::new).map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn start_dictation(shell: State<'_, Shell>, id: u32, engine: Engine, microphones: Vec<String>) -> Answer {
+    shell.voice.start(id, engine, &microphones).await.map_err(ApiError::Refused)
 }
 
 #[tauri::command]

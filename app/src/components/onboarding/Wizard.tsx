@@ -7,7 +7,7 @@ import { copyText } from "../../ui/actions";
 import { build } from "../../ui/build";
 import { chooseModel, providers, useChoice } from "../../ui/models";
 import { CliRow } from "../dialogs/provider-cli";
-import { keyBrands, KeyForm } from "../dialogs/provider-keys";
+import { keyBrands, ModelKeyForm } from "../dialogs/provider-keys";
 import { Chip, ProviderRow, type Tone } from "../dialogs/provider-row";
 import { useLiveProviders } from "../dialogs/providers";
 import { PickerTrigger } from "../models/PickerTrigger";
@@ -66,7 +66,7 @@ function ApiKey({ overview }: { overview: Overview }) {
           </button>
         ))}
       </div>
-      <KeyForm {...shown} key={shown.brand.id} />
+      <ModelKeyForm {...shown} key={shown.brand.id} />
     </>
   );
 }

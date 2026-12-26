@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { ApiKeys, savedKeyName } from './api-keys.js';
 import { Attachments } from './attachments.js';
+import { ByoBoxes } from './boxes/byo-boxes.js';
 import { CliRunner } from './cli-runner.js';
 import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
@@ -10,10 +11,13 @@ import { EventLog } from './events.js';
 import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
 import { createApi, listen } from './http.js';
-import { openKeychain, type Keychain } from './keychain.js';
+import { sharedKeychain, type Keychain } from './keychain.js';
 import { Library } from './library.js';
 import { LinkPreviews } from './link-preview.js';
 import { createLogger, errorMessage } from './logger.js';
+import { loadApns } from './notifications/apns.js';
+import { Notifications } from './notifications/notifications.js';
+import { addNotificationRoutes } from './notifications/routes.js';
 import { CliAccounts } from './mcp/cli-accounts.js';
 import { Connectors } from './mcp/connectors.js';
 import { presets, type Preset } from './mcp/presets.js';
@@ -30,6 +34,7 @@ import { Secrets } from './secrets.js';
 import { fold } from './session.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
+import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
 import { Workspace } from './workspace.js';
 import { Dictionary } from './voice/dictionary.js';
 
@@ -37,7 +42,7 @@ const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
 
-type Override = { provider?: Provider; presets?: Preset[]; cliFolders?: string[]; google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> } };
+type Override = { provider?: Provider; presets?: Preset[]; cliFolders?: string[]; speechFetch?: typeof fetch; google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> } };
 
 export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
   const config = loadConfig(home);
@@ -59,11 +64,12 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const token = loadOrCreateToken(config.home);
   const stored = loadSecrets(config.home);
   const configs = providerConfigs(config);
-  const keyNames = [...configs.map(savedKeyName), CLIENT_ID_NAME, CLIENT_SECRET_NAME];
+  const keyOwners = [...configs, ...SPEECH_KEY_OWNERS];
+  const keyNames = [...keyOwners.map(savedKeyName), CLIENT_ID_NAME, CLIENT_SECRET_NAME];
   const googleClient = findClient(stored);
   const injectable = Object.fromEntries(Object.entries(stored).filter(([name]) => !keyNames.includes(name)));
   const secrets = new Secrets(injectable, { DAEMON_TOKEN: token, ...(googleClient && { [CLIENT_SECRET_NAME]: googleClient.secret }) });
-  const keys = new ApiKeys(config.home, stored, secrets, configs);
+  const keys = new ApiKeys(config.home, stored, secrets, keyOwners);
   const logger = createLogger(secrets.redactDeep);
   const orphans = killOwned(config.home);
   if (orphans > 0) logger.info('killed processes left by an earlier run', { count: orphans });
@@ -92,6 +98,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     cliAccounts: new CliAccounts(cliRunner),
     hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
   });
+  const openVault = sharedKeychain({ home: config.home });
   const google = new GoogleApps({
     config,
     mcp,
@@ -99,7 +106,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     log: logger,
     client: googleClient,
     urls: GOOGLE_URLS,
-    openVault: () => openKeychain({ home: config.home }),
+    openVault,
     isTaken: (server) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined,
     ...override.google,
   });
@@ -124,8 +131,12 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const routines = new Routines({ db, engine, secrets, logger });
 
-  const server = createApi({ engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, secrets, linkPreviews: new LinkPreviews(), token, logger });
+  const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
+  const server = createApi({ engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, secrets, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
   releases.push(() => void server.close());
+  const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
+  releases.push(() => notifications.close());
+  addNotificationRoutes(server, notifications);
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
   connectors.start(url);

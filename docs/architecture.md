@@ -145,7 +145,7 @@ The checks use these options in the page address.
 | `bot=quill` | Opens a Bot |
 | `layout=wide` | Uses the wider right pane and messages of some captures |
 | `freeze` | Stops all motion, and neither reads nor writes saved data |
-| `agentd` | Connects the Connectors page to an `agentd` behind the same address |
+| `agentd` | Connects the Connectors and BYO Cloud pages to an `agentd` behind the same address |
 | `slow=1500` | Delays the first load and each conversation by 1500 ms, which shows the loading states |
 
 The page also has a global object, `Orbit`, that the checks use to set up a scene.
@@ -300,33 +300,38 @@ With `ORBIT_SCREEN_CAPTURE=mock`, the shell uses a fixed picture and leaves the 
 
 The microphone button uses the speech recognition of the web view. WebKitGTK has none, so the desktop app asks the user to type.
 
-### Local voice-to-text
+### Voice-to-text
 
-With **Local AI** chosen in Settings, Voice, the composer dictates with a speech model on the same computer.
+The composer dictates with the engine that is chosen in Settings, Voice. **Local** is the default. The others are Deepgram, ElevenLabs, OpenAI Whisper, and xAI Grok.
 The shell does the work in `src-tauri/src/voice.rs`, because WebKitGTK has no speech recognition and the page may not connect to a server.
 
-1. `start_dictation` starts a recorder that is already installed: `parec`, then `pw-record`, then `arecord`. The sound is 16 kHz mono and stays in memory.
-2. `finish_dictation` stops the recorder and gives the sound to the runtime of the chosen model.
-3. The page puts the text in the draft. `cancel_dictation` stops the recorder or the transcription at any point.
+1. `start_dictation` starts a recorder that is already installed: `parec`, then `pw-record`, then `arecord`. It records from the first connected microphone in the list of the user. If that one does not open, it tries the next one. If the microphones cannot be listed, the system chooses. The sound is 16 kHz mono and stays in memory while it records.
+2. `finish_dictation` stops the recorder and gives the sound to the chosen engine.
+3. The page puts the text in the draft. `cancel_dictation` stops the recorder or the transcription at any point. A change of the engine also cancels, so a recording never goes to a provider that the user just left.
 
-| Runtime | Models | How the shell reaches it |
+| Engine | Models | How the shell reaches it |
 | --- | --- | --- |
-| sherpa-onnx | Moonshine, Parakeet, Canary, SenseVoice, Distil-Whisper | Starts `sherpa-onnx-offline` on the CPU |
-| whisper.cpp | Whisper, and any ggml file | Starts `whisper-cli`, which uses the GPU when it is built for one |
-| Speech server | Faster-Whisper, the MLX and Core ML models, the large speech models, and any OpenAI-compatible server | Posts to an address on this computer |
+| Local, from the list | Parakeet, Canary, Moonshine, Whisper, Distil-Whisper | Starts `sherpa-onnx-offline` on the CPU |
+| Local, your own file | Any ggml file | Starts `whisper-cli`, which must be installed |
+| Local, your own server | Any OpenAI-compatible server on this computer | Posts to a loopback address. The shell refuses any other address |
+| Cloud | One model for each provider | Posts to `agentd`, which holds the key and calls the provider |
 
-`app/src/core/voice/catalog.ts` lists the models with their needs, and `recommend.ts` picks from it.
-`detect_hardware` reads `/proc` and `/sys`, and asks `nvidia-smi` when it is installed. The answer stays on the computer.
-The page lists every GPU, but only the cards that the acceleration can use count for a model. A model on more than one card is split in equal parts, so each card must hold its part.
-The best fit is the most accurate model that is fast on this hardware and knows the language of the user. A model on the CPU may use half of the memory.
-The speed and memory numbers are estimates. The page can also show what suits a phone, a laptop, a Mac, or a server, but the iPhone app has no dictation yet.
+`app/src/core/voice/downloads.json` lists the files of each model with their size and SHA-256. The page and the shell both read it.
+**Use** downloads a missing model, and sherpa-onnx with the first one. The shell checks each file against its SHA-256 before it moves the file into place. The model files come from a fixed commit on Hugging Face.
+The user can also name the folder of a model that another app downloaded. The shell checks its files in the same way and links to them.
+
+`detect_hardware` reads `/proc`, and the answer stays on the computer.
+`recommend.ts` picks the most accurate model that is not slow on this hardware and knows the language of the user. A model may use half of the memory.
+The speed and memory numbers are estimates.
+
+`src/speech.ts` holds the address, the model, and the answer format of each cloud provider. The routes are `/v1/speech-providers` and `/v1/transcriptions`.
+The keys are `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, `OPENAI_API_KEY`, and `XAI_API_KEY`, in `secrets.json` or in the environment of `agentd`. OpenAI and xAI use the same key as their chat models. `agentd` never gives a key back to the shell or the page.
 
 `whisper-cli` gives no text when it reads from a pipe, and `sherpa-onnx-offline` takes only file names. The shell therefore passes the sound as a temporary file without a name, which is gone when the program ends.
-Small models lose their way in long recordings, so sherpa-onnx gets a recording in pieces of up to 28 seconds, cut at the pauses.
-A speech server must be on this computer. The shell refuses any other address, so the sound cannot leave the machine.
-The page can name another program and another model file. The shell starts that program without a command line shell, and always with the same options.
+Models lose their way in long recordings, so sherpa-onnx gets a recording in pieces of up to 28 seconds, cut at the pauses.
 The microphone also closes when the page reloads, when the main window goes to the tray, and after a time limit.
-Orbit does not install a runtime or download a model. The Voice page shows each missing step with a command to copy. The commands need no `sudo`. They check the SHA-256 of the sherpa-onnx program and of every sherpa-onnx and ggml model, and they build whisper.cpp from a fixed release. The model files come from a fixed commit on Hugging Face, because the files of a GitHub release can be replaced.
+`upgrade.ts` reads the settings from before this page. A whisper.cpp file or a server that the old page set up stays in use.
+The microphone test records for ten seconds and plays the sound back in the page. It uses no engine, and Orbit does not keep the sound.
 Quick Chat has no permission for these commands.
 
 ### Dictionaries, cleanup, and read aloud
@@ -400,7 +405,23 @@ The page in `app/src/components/connectors/` uses the `ConnectorsClient` interfa
 `client.ts` has the one for the desktop app. It calls the commands in `src-tauri/src/connectors.rs`, which pass each request to `agentd` and add its token. The page never sees that token, and the shell opens a sign-in page in the browser itself.
 `sample.ts` simulates connectors in a browser. It connects to nothing and keeps no key.
 `agentd.ts` calls the HTTP API, and the page uses it when the address has the `agentd` option.
-It sends no token, so a server on the same address has to add the token and pass the request on. `scripts/verify/connectors-flow.mjs` has one.
+It sends no token, so a server on the same address has to add the token and pass the request on. `servePage` in `scripts/verify/harness.mjs` does that.
+
+## Boxes in your own cloud
+
+`agentd` creates and controls the boxes through the web API of each cloud. [Reference](reference.md#boxes-in-your-own-cloud) explains what each cloud does and lists the routes.
+
+| File | Contents |
+| --- | --- |
+| `src/boxes/byo-types.ts` | The `ByoBoxProvider` interface, and the table with the regions, sizes, and prices of each cloud |
+| `src/boxes/byo-boxes.ts` | The tokens in the keychain, and one provider for each cloud |
+| `src/boxes/fly-provider.ts`, `src/boxes/hetzner-provider.ts` | One cloud each |
+| `src/boxes/byo-api.ts` | One request to a cloud, with secrets removed from its errors |
+| `src/boxes/byo-image.ts` | The check that everyone can download the image |
+
+A cloud is the only record of its boxes. `agentd` finds them by the app name on Fly.io and by a label on Hetzner, so it touches nothing else in the account.
+The page in `app/src/components/byo-boxes/` has the same three kinds of client as the Connectors page. `src-tauri/src/byo_boxes.rs` has the commands for the desktop app.
+The tests and `npm run verify:live -- byo-boxes` use the stand-ins in `test/fake-clouds.ts`. They never reach a real cloud.
 
 ## Planned application
 

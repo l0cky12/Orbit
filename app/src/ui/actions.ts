@@ -4,9 +4,9 @@ import type { ExportFile } from "../core/export";
 import type { Look } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
 import { isWaiting } from "../core/routines";
-import { localEngine, type VoiceConfig } from "../core/voice/config";
+import { speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
-import { cancelActiveDictation, dictate, type Dictation } from "../native/dictation";
+import { cancelActiveRecording, dictate, type Dictation } from "../native/dictation";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
@@ -15,6 +15,7 @@ import { params } from "./params";
 import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, startView, view } from "./session";
 import { dropSpoken, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
+import { voiceOf } from "./voice";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
 
@@ -141,10 +142,11 @@ async function writeSpoken(botId: string, transcript: string) {
   if (input instanceof HTMLTextAreaElement) input.setSelectionRange(input.value.length, input.value.length);
 }
 
-function dictateLocally(voice: VoiceConfig) {
+function dictateFromMicrophone() {
   const bot = currentBot();
+  const voice = voiceOf();
   if (!bot) return;
-  dictation = dictate(localEngine(voice), {
+  dictation = dictate(speechEngine(voice), voice.microphones.map(({ id }) => id), {
     onPhase: (recording) => view.set({ recording }),
     onText: (transcript) => void writeSpoken(bot.id, transcript),
     onTrouble: toast,
@@ -153,18 +155,12 @@ function dictateLocally(voice: VoiceConfig) {
 
 export function startDictation() {
   prepareSpoken();
-  const { voice } = view.get().prefs;
-  if (voice?.engine === "local" && build.localVoice) {
-    if (params.quick) toast("Dictate in the main Orbit window");
-    else dictateLocally(voice);
-    return;
-  }
-  if (voice?.engine === "local") toast("Local AI needs the desktop app, so this dictation is simulated");
-  if (!build.voice) toast(NO_VOICE);
-  else view.set({ recording: "simulated" });
+  if (!build.localVoice) view.set({ recording: "simulated" });
+  else if (params.quick) toast("Dictate in the main Orbit window");
+  else dictateFromMicrophone();
 }
 export function cancelDictation() {
-  cancelActiveDictation();
+  cancelActiveRecording();
   dropSpoken();
   view.set({ recording: null });
 }
