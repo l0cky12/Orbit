@@ -197,3 +197,25 @@ test('a routine is created, edited and deleted', async () => {
   await client.removeRoutine(made.id);
   expect((await client.routines()).map(({ id }) => id)).not.toContain(made.id);
 });
+
+test('a Vault form saves through the relay, and the chat shows only its name', async () => {
+  /* The encrypted file is in use before agentd looks for a keyring, so the test never writes to a real one. */
+  const { EncryptedFileKeychain } = (await import(new URL('../../../../dist/keychain.js', import.meta.url).href)) as { EncryptedFileKeychain: new (home: string) => { set(name: string, value: string): Promise<void>; get(name: string): Promise<string | null> } };
+  const keychain = new EncryptedFileKeychain(home);
+  await keychain.set('test', 'marker');
+  const secret = 'sk-dummy-0123456789';
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
+  chat.resume();
+  await chat.send(call('request_secret_form', { name: 'PHONE_KEY', title: 'Example key', fields: [{ name: 'key', label: 'API key' }] }));
+  await vi.waitFor(() => expect(callsOf(chat.store.get().transcript)[0]?.state).toBe('needs_approval'), wait);
+  const { id, vaultRequest } = callsOf(chat.store.get().transcript)[0]!;
+  const sessionId = chat.store.get().sessionId!;
+  expect(vaultRequest).toMatchObject({ sessionId, form: { name: 'PHONE_KEY' } });
+  await expect(client.answerVaultForm(sessionId, id, { key: 'short' })).rejects.toThrow('at least 8 characters');
+  await client.answerVaultForm(sessionId, id, { key: secret });
+  await vi.waitFor(() => expect(chat.store.get()).toMatchObject({ transcript: { turnId: null } }), wait);
+  chat.pause();
+  expect(lines(chat)[1]).toBe('Example key: ok');
+  expect(JSON.stringify(chat.store.get())).not.toContain(secret);
+  expect(await keychain.get('vault:PHONE_KEY')).toContain(secret);
+});

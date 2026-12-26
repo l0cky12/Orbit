@@ -1,0 +1,18 @@
+.vault-form { overflow-wrap: anywhere; }
+.vault-form form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 14px; }
+.vault-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.vault-field label { color: var(--text-soft); font-size: var(--label-size); }
+.vault-input { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border: 1px solid var(--field-border); border-radius: 11px; background: var(--field); }
+.vault-input:focus-within { border-color: var(--accent); }
+.vault-input input { flex: 1; min-width: 0; height: 100%; }
+.vault-input input:focus-visible { outline: none; }
+.vault-input .link-button { flex: none; color: var(--text-soft); }
+.vault-input .link-button:hover { color: var(--text); }
+.vault-note { display: flex; gap: 8px; color: var(--text-soft); font-size: var(--label-size); }
+.vault-note .icon { flex: none; margin-top: 3px; }
+.vault-note code, .vault-done code { font: 12.5px/19px var(--font-mono); letter-spacing: 0; overflow-wrap: anywhere; }
+.vault-trouble { color: var(--danger); font-size: var(--label-size); overflow-wrap: anywhere; }
+.vault-form .card-actions { margin-top: 4px; }
+.vault-done { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; padding-block: 12px; color: var(--text-soft); }
+.vault-done[data-state="allowed"] .icon { color: var(--bot-green-fill); }
+.vault-done code { color: var(--text); }

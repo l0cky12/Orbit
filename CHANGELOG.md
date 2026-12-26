@@ -28,6 +28,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Schedule builder in the routine dialog, which shows the next five runs before you save
 - Gmail, Google Calendar, Sheets, Docs, and Sites in **Settings > Connectors**, with several accounts for each and one sign-in for each account
 - Search results that open the conversation at the message ([#22])
+- Masked forms in the chat for a password, an API key, or a sign-in that a Bot needs, which save it in the keychain and tell the Bot only its name
 - Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**

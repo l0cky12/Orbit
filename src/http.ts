@@ -104,6 +104,9 @@ export type ApiDeps = {
   pulledSkills: PulledSkillStore;
   library: Library;
   attachments: Attachments;
+  /** Rejects while the saved secrets cannot be read, because a message that repeats one would be stored as it is. */
+  ready?: () => Promise<void>;
+  approvalRefusal?: (sessionId: string, callId: string) => string | null;
   connectors: Connectors;
   google: GoogleApps;
   tools: ToolRegistry;
@@ -114,6 +117,7 @@ export type ApiDeps = {
   boxHosts: BoxHosts;
   token: string;
   logger: Logger;
+  cardRoutes?: Route[];
 };
 type Reply = { status: number; body: unknown } | { content: FileContent };
 type Request = { params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
@@ -165,13 +169,18 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes, boxHosts }: ApiDeps): Route[] {
+function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes, boxHosts, approvalRefusal, ready }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
   const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional() });
   const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
+  const canStoreText = async () => {
+    await ready?.().catch((error: unknown) => {
+      throw new HttpError(503, errorMessage(error));
+    });
+  };
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
@@ -239,6 +248,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       '/v1/sessions',
       async (request) => {
         const created = await request.body(CreateSession);
+        await canStoreText();
         return ok(engine.view(engine.createSession(created.title, { kind: 'chat' }, created.selection)), 201);
       },
     ],
@@ -248,6 +258,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       '/v1/sessions/:id/messages',
       async (request) => {
         const message = await request.body(PostMessage);
+        await canStoreText();
         const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
@@ -260,6 +271,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       '/v1/sessions/:id/fork',
       async (request) => {
         const { title, at } = await request.body(ForkSession);
+        await canStoreText();
         const result = forkSession(log, param(request, 'id'), at, title);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'unknown_message') throw new HttpError(404, 'there is no such message in this session');
@@ -291,6 +303,8 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       '/v1/sessions/:id/approvals/:callId',
       async (request) => {
         const { decision, note } = await request.body(DecideApproval);
+        const refusal = decision === 'approve' ? approvalRefusal?.(param(request, 'id'), param(request, 'callId')) : null;
+        if (refusal) throw new HttpError(409, refusal);
         const result = engine.decide(param(request, 'id'), param(request, 'callId'), decision, note);
         if (result === 'unknown_call') throw new HttpError(404, 'no call with this id is waiting for approval');
         if (result === 'turn_stopped') throw new HttpError(409, 'the turn was stopped, so this call will not run');
@@ -680,7 +694,7 @@ async function finishSignIn(finished: Promise<string | null>, response: ServerRe
 }
 
 export function createApi(deps: ApiDeps): Server {
-  const table = routes(deps);
+  const table = [...routes(deps), ...(deps.cardRoutes ?? [])];
 
   async function handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
     const proof = identityProof(incoming, deps.token);

@@ -8,6 +8,8 @@ const REQUEST_MS = 15_000;
 const OVERVIEW_MS = 60_000;
 /** agentd sends a ping every 15 seconds, so a longer silence means that the connection is dead. */
 const SILENCE_MS = 40_000;
+/** agentd waits up to a minute while its user unlocks the keyring. */
+const VAULT_MS = 70_000;
 /** A preview can carry an image of 8 MB. */
 const PREVIEW_MS = 60_000;
 
@@ -125,6 +127,9 @@ export class DaemonClient {
   library = () => this.#call('/v1/library', Library);
   previewFile = (path: string) => this.#call(`/v1/library/preview?path=${seg(path)}`, LibraryPreview, { timeoutMs: PREVIEW_MS });
   removeFile = (path: string) => this.#call(`/v1/library?path=${seg(path)}`, z.unknown(), { method: 'DELETE' });
+
+  answerVaultForm = (id: string, callId: string, values: Readonly<Record<string, string>> | null) =>
+    this.#call(`/v1/sessions/${seg(id)}/vault-forms/${seg(callId)}${values ? '' : '/dismiss'}`, z.unknown(), { method: 'POST', body: values ? { values } : {}, timeoutMs: VAULT_MS });
 
   /** One page of the saved events after `after`. An empty page is the end. */
   events = async (id: string, after: number) => (await this.#call(`/v1/sessions/${seg(id)}/events?after=${after}`, EventsPage)).events;

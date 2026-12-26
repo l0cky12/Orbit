@@ -1,4 +1,6 @@
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
+import { vaultFormFields } from "../core/cards/vault-form";
+import { oneLine, visible } from "../core/text";
 import type { IconName } from "../lib/icon-paths";
 
 interface EventBase {
@@ -45,12 +47,6 @@ export const emptyChat: Chat = { items: [], turnId: null, status: null, waiting:
 const THINKING: Status = { state: "thinking", label: "Thinking" };
 const GAP_MS = 30 * 60_000;
 const SHOWN_OUTPUT = 600;
-
-const UNPRINTABLE = /(?!\n)[\p{Cc}\p{Cf}\u2028\u2029]/gu;
-
-const visible = (text: string) =>
-  text.replace(UNPRINTABLE, (character) => character.split("").map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
-const oneLine = (text: string) => visible(text).replaceAll("\n", "\\n");
 
 const fieldOf = (input: unknown, name: string): string => {
   const value = typeof input === "object" && input !== null ? Reflect.get(input, name) : undefined;
@@ -145,6 +141,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           items.push({
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
             detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true,
+            ...vaultFormFields(event.tool, event.input),
           });
         } else if (event.access === "rejected") {
           items.push({ id: event.callId, kind: "tool", at, ...about, state: "done", took: "Blocked", steps: [] });
@@ -162,7 +159,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         break;
       case "tool_started": {
         const approval = approvalOf(event.callId);
-        if (approval) {
+        if (approval && !approval.vaultForm) {
           items.push({ id: runOf(event.callId), kind: "tool", at, title: approval.title, app: approval.icon, state: "running", steps: RUNNING });
           status = { state: "working", label: approval.title };
         }

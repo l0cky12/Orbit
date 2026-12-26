@@ -1,4 +1,5 @@
 import type { AgentEvent } from '../api/schema';
+import { vaultFormOf } from '../cards/vault-form/form';
 import { field, oneLine, visible } from '../lib/calls';
 import type { Item, ItemOf } from './items';
 
@@ -78,11 +79,12 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         break;
       }
       case 'tool_call': {
-        const { title, app } = describe(event.tool, event.input);
+        const vaultForm = vaultFormOf(event.tool, event.input);
+        const { title, app } = event.access === 'needs_approval' && vaultForm ? { title: vaultForm.title, app: 'shield' } : describe(event.tool, event.input);
         const tool = { id: event.callId, kind: 'tool', at, title, app } as const;
         if (event.access === 'needs_approval') {
           const detail = visible(JSON.stringify(event.input, null, 2) ?? '');
-          add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: title, expanded: true });
+          add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: vaultForm?.name ?? title, expanded: true, ...(vaultForm && { vaultForm }) });
         } else if (event.access === 'rejected') add({ ...tool, state: 'done', took: 'Blocked', steps: [] });
         else add({ ...tool, state: 'running', steps: [{ label: 'Waiting' }] });
         break;
@@ -95,7 +97,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         break;
       case 'tool_started': {
         const approval = find('approval', event.callId);
-        if (approval) add({ id: runOf(event.callId), kind: 'tool', at, title: approval.title, app: approval.icon, state: 'running', steps: RUNNING });
+        if (approval && !approval.vaultForm) add({ id: runOf(event.callId), kind: 'tool', at, title: approval.title, app: approval.icon, state: 'running', steps: RUNNING });
         edit('tool', event.callId, () => ({ steps: RUNNING }));
         break;
       }

@@ -269,6 +269,19 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | A link preview never reaches a private address | `GET /v1/link-preview` | `npx vitest run test/link-preview.test.ts -t "refuses private and loopback addresses without connecting"`, `npx vitest run test/link-preview.test.ts -t "refuses localhost and any name that resolves to a private address"`, `npx vitest run test/link-preview.test.ts -t "refuses a redirect to a private address"` |
 | A link preview has limits on scheme, size, time and content | `GET /v1/link-preview` | `npx vitest run test/link-preview.test.ts -t "refuses every scheme but http and https, and addresses with credentials"`, `npx vitest run test/link-preview.test.ts -t "refuses a body larger than the limit"`, `npx vitest run test/link-preview.test.ts -t "gives up on a server that does not answer in time"`, `npx vitest run test/link-preview.test.ts -t "parses only HTML that is not compressed and was found"`, `npx vitest run test/link-preview.test.ts -t "sends no cookies or credentials, also after a redirect that sets a cookie"` |
 
+### Vault forms
+
+| Feature | Reached through | Check |
+|---|---|---|
+| A Bot asks for a secret in a masked form | `request_secret_form`, `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves a sign-in in the keychain and tells the turn only the names"` |
+| The values stay out of the database, the model, the API and the logs | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "keeps the values out of the database, the model, the API and the logs, also after a restart"` |
+| Cancel a form, and nothing is saved | `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | `npx vitest run test/vault-form.test.ts -t "writes nothing when it is dismissed, and stays closed"` |
+| A form that is submitted twice saves once | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves once when it is submitted twice, together or later, and never replaces the value"` |
+| A saved entry is replaced only when the form says so | `request_secret_form` | `npx vitest run test/vault-form.test.ts -t "replaces a saved entry only when the form says so"` |
+| A crash or a stop during a save takes the value back | `agentd` | `npx vitest run test/vault-form.test.ts -t "takes the value back when the turn stops during the save"`, `npx vitest run test/vault-form.test.ts -t "takes the value back after a restart when the keychain refused to do so before"` |
+| No turn runs while the keyring is locked | `agentd` | `npx vitest run test/vault-form.test.ts -t "runs no turn while the keyring is locked, and still starts at once"` |
+| Fill in the form in the desktop app | `app/src/components/cards/vault-form/` | `node tools/visual/vault-form.mjs "a sign-in form masks the password, sends it once and locks" "Cancel sends no values and closes the form" "a failed save says why and keeps the form open"` |
+
 ### Safety of the daemon
 
 | Feature | Reached through | Check |
@@ -457,3 +470,4 @@ The features of the iPhone app have their checks in `apps/mobile`. Run them ther
 - **Ask Orbit** and **Send to Bot** in Siri, Shortcuts and the share sheet: `test/inbox.test.ts`
 - Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
 - Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`
+- Fill in or dismiss a Vault form in the chat: `test/vault-form.test.ts`, `test/live/daemon.test.ts`

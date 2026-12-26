@@ -3,6 +3,7 @@ const COMMANDS: &[&str] = &[
     "add_connector",
     "add_memory",
     "adopt_model",
+    "answer_vault_form",
     "ask_about_screen",
     "attach_box_host",
     "box_overview",

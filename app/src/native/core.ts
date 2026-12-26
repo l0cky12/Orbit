@@ -32,6 +32,7 @@ function instructionsOf({ name, instructions = "" }: Bot) {
 export interface NativeOptions {
   readonly shell: Pick<
     Shell,
+    | "answerVaultForm"
     | "follow" | "sendMessage" | "stopTurn" | "decide" | "forkBot" | "forgetBot" | "resetConversations"
     | "followRoutines" | "followRun" | "createRoutine" | "updateRoutine" | "deleteRoutine" | "runRoutine" | "stopRun" | "decideRun"
   >;
@@ -338,6 +339,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         onTrouble(error);
       });
     },
+    answerVaultForm: ({ botId, itemId, values }) => shell.answerVaultForm({ conversation: botId, isRun: runOf(botId) !== undefined, callId: itemId, values }),
     endVoiceChat() {},
 
     saveRoutine({ botId, routine: { id, ...wanted } }) {

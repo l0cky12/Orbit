@@ -16,6 +16,7 @@
     "allow-attach-box-host",
     "allow-box-overview",
     "allow-byo-clouds",
+    "allow-answer-vault-form",
     "allow-cancel-connector-login",
     "allow-cancel-dictation",
     "allow-cancel-download",

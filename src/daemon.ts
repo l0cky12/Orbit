@@ -4,6 +4,10 @@ import { Attachments } from './attachments.js';
 import { ByoBoxes } from './boxes/byo-boxes.js';
 import { BoxHosts } from './boxes/hosts.js';
 import { CliRunner } from './cli-runner.js';
+import { vaultFormRoutes } from './cards/vault-form/routes.js';
+import { vaultFormTool } from './cards/vault-form/tool.js';
+import { isUnfinished, VaultForms } from './cards/vault-form/vault-forms.js';
+import { Vault } from './cards/vault-form/vault.js';
 import { OrbitCloud } from './cloud/cloud.js';
 import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
@@ -87,6 +91,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
   const log = new EventLog(db, secrets);
+  const openVault = sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
+  const vault = new Vault({ home: config.home, openKeychain: openVault, secrets, isUnfinished: (savedBy) => isUnfinished(log, savedBy) });
+  vault.ready().catch((error: unknown) => logger.error('no turn can run until the Vault opens', { error: errorMessage(error) }));
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
   const pulledSkills = new PulledSkillStore(db, skillProviders, secrets, config.outputLimitBytes);
@@ -111,7 +118,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
     cliAccounts: new CliAccounts(cliRunner),
     hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
   });
-  const openVault = sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const google = new GoogleApps({
     config,
     mcp,
@@ -130,7 +136,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null }), mcp, policy);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const attachments = new Attachments(workspace);
-  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger });
+  tools.add(vaultFormTool(vault));
+  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: vault.ready });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -141,13 +148,14 @@ async function start(config: Config, override: Override, releases: (() => void)[
       return sessionId;
     },
   });
+  const vaultForms = new VaultForms({ engine, log, vault });
   const routines = new Routines({ db, engine, secrets, logger });
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger, cardRoutes: vaultFormRoutes(vaultForms), approvalRefusal: vaultForms.approvalRefusal, ready: vault.ready });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());

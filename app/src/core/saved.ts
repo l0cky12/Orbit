@@ -1,5 +1,6 @@
 import { byKind, flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { paths, type IconName } from "../lib/icon-paths";
+import { vaultForm } from "./cards/vault-form";
 import { EFFORTS, type Selection } from "./providers/types";
 import {
   COLORS, OUTCOMES, SHAPES,
@@ -72,7 +73,7 @@ export const item = byKind<Item>({
       id, kind: oneOf(["approval"]), app: text, icon, title: text, rule: text,
       state: oneOf(["open", "processing", "allowed", "denied", "stopped"]),
     },
-    { body: text, detail: text, always: flag, expanded: flag, at: number },
+    { body: text, detail: text, vaultForm, always: flag, expanded: flag, at: number },
   ),
   draft: object(
     { id, kind: oneOf(["draft"]), app: text, icon, title: text, body: text, action: text, state: oneOf(["open", "editing", "sent", "discarded"]) },
