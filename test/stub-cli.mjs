@@ -2,6 +2,7 @@ import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } fro
 import { join } from 'node:path';
 
 const [directory, program, ...args] = process.argv.slice(2);
+if (process.platform === 'win32') appendFileSync(join(directory, 'pids'), `${process.pid}\n`);
 const { signedIn = true, catalogue = true, version, replies = [], login = '', install = {} } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
 const print = (value) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value)}\n`);
 const flag = (name) => args[args.indexOf(name) + 1];
@@ -16,7 +17,7 @@ function finishTurn(reply, prompt, instructionsFile) {
   record({ prompt, image, instructions: readFileSync(instructionsFile, 'utf8') });
   const next = reply[Math.min(earlier, reply.length - 1)];
   if (next.hang) return stay();
-  if (next.crash) return process.kill(process.pid, 'SIGSEGV');
+  if (next.crash) return process.kill(process.pid, process.platform === 'win32' ? 'SIGKILL' : 'SIGSEGV');
   if (next.stderr) process.stderr.write(next.stderr);
   if (program === 'claude') print({ type: 'result', is_error: Boolean(next.error), result: next.error ?? '', structured_output: next.answer, stop_reason: next.refused ? 'refusal' : 'end_turn', usage: { output_tokens: 7 }, modelUsage: { 'claude-stub-1': {} } });
   else if (program === 'grok') {
@@ -83,6 +84,13 @@ function installPackage() {
   if (install.hang) return stay();
   process.exitCode = install.code ?? 0;
   if (process.exitCode !== 0 || !args.at(-1).startsWith('@opencode/')) return;
+  if (process.platform === 'win32') {
+    const target = join(flag('--prefix'), 'node_modules', '@opencode', 'cli');
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, 'package.json'), JSON.stringify({ bin: { opencode: './cli.mjs' } }));
+    writeFileSync(join(target, 'cli.mjs'), `process.argv.splice(2, 0, ${JSON.stringify(directory)}, 'opencode');\nawait import(${JSON.stringify(import.meta.url)});`);
+    return;
+  }
   const folder = join(flag('--prefix'), 'bin');
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'opencode'), `#!/bin/sh\nexec '${process.execPath}' '${process.argv[1]}' '${directory}' opencode "$@"\n`);

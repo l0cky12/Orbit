@@ -95,8 +95,8 @@ describe.concurrent('skill store', () => {
     await store.save('mine', REPORT);
     await store.save('other', REPORT);
     symlinkSync(join(home.path, 'secrets.json'), skillPath(home, 'mine', 'link.json'));
-    symlinkSync(home.path, skillPath(home, 'mine', 'up'));
-    symlinkSync(home.path, skillPath(home, 'linked'));
+    symlinkSync(home.path, skillPath(home, 'mine', 'up'), 'junction');
+    symlinkSync(home.path, skillPath(home, 'linked'), 'junction');
     for (const file of ['../../secrets.json', '../other/SKILL.md', 'link.json', 'up/secrets.json', 'a\0b']) {
       await expect(store.readFile('mine', file, 100), file).rejects.toThrow('leads out of the skill mine');
     }
@@ -122,7 +122,7 @@ describe.concurrent('skill store', () => {
   it('refuses a skills directory that is a link', ({ expect }) => {
     const home = makeHome();
     mkdirSync(join(home.path, 'elsewhere'));
-    symlinkSync(join(home.path, 'elsewhere'), skillPath(home));
+    symlinkSync(join(home.path, 'elsewhere'), skillPath(home), 'junction');
     expect(() => new SkillStore(home.path, new Secrets({}))).toThrow('must be a directory, not a symbolic link');
   });
 

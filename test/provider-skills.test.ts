@@ -8,7 +8,7 @@ import { Secrets } from '../src/secrets.js';
 import { installedSkills, type ProviderSkills } from '../src/skills/installed-skills.js';
 import { PulledSkillStore, type PulledSkill, type PulledSkills, type SkillReview } from '../src/skills/pulled-skills.js';
 import type { Skill, SkillList } from '../src/skills/skills.js';
-import { call, makeHome, runCli, Session, spawnDaemon, startInProcess } from './helpers.js';
+import { call, closeLater, makeHome, runCli, Session, spawnDaemon, startInProcess } from './helpers.js';
 import { installStubs } from './stubs.js';
 
 const skillText = (name: string, instructions = 'Read the diff.') => `---\nname: ${name}\ndescription: Use for ${name}\n---\n\n${instructions}`;
@@ -22,6 +22,7 @@ function write(path: string, text: string) {
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'provider-skills-'));
   vi.stubEnv('HOME', folder);
+  if (process.platform === 'win32') vi.stubEnv('USERPROFILE', folder);
   for (const name of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME', 'OPENCODE_CONFIG_DIR', 'XDG_CONFIG_HOME']) vi.stubEnv(name, undefined);
 });
 
@@ -60,7 +61,7 @@ describe('the skills installed for a provider', () => {
     write('skills/Bad_Name/SKILL.md', skillText('bad'));
     write('skills/.system/hidden/SKILL.md', skillText('hidden'));
     write('skills/no-skill-here/README.md', 'nothing');
-    symlinkSync(join(folder, 'gone'), join(folder, 'skills/broken-link'));
+    symlinkSync(join(folder, 'gone'), join(folder, 'skills/broken-link'), 'junction');
     const { skills, broken } = await installed.list();
     expect(skills).toMatchObject([
       { slug: 'plain-text', name: 'plain-text', description: 'Tidy the notes', files: [] },
@@ -76,11 +77,13 @@ describe('the skills installed for a provider', () => {
     write('elsewhere/linked/SKILL.md', skillText('linked'));
     write('elsewhere/private.txt', 'private text');
     mkdirSync(join(folder, 'skills'));
-    symlinkSync(join(folder, 'elsewhere/linked'), join(folder, 'skills/linked'));
-    symlinkSync(join(folder, 'elsewhere/private.txt'), join(folder, 'elsewhere/linked/private.txt'));
+    symlinkSync(join(folder, 'elsewhere/linked'), join(folder, 'skills/linked'), 'junction');
+    const linkedFile = process.platform === 'win32' ? 'up/private.txt' : 'private.txt';
+    if (process.platform === 'win32') symlinkSync(join(folder, 'elsewhere'), join(folder, 'elsewhere/linked/up'), 'junction');
+    else symlinkSync(join(folder, 'elsewhere/private.txt'), join(folder, 'elsewhere/linked/private.txt'));
     const linked = await read('linked');
     expect(linked.files).toEqual([]);
-    for (const file of ['private.txt', '../private.txt']) await expect(linked.readFile(file, 100)).rejects.toThrow('has no file');
+    for (const file of [linkedFile, '../private.txt']) await expect(linked.readFile(file, 100)).rejects.toThrow('has no file');
   });
 
   it('gives a skill a new id when its text or a helper file changes, and refuses a helper file that changed', async () => {
@@ -315,7 +318,7 @@ describe('provider skills in agentd', () => {
   it('makes bots wait for the first pull only if a skill is approved', async () => {
     write('skills/review/SKILL.md', skillText('review'));
     const installed = installedSkills('Some Provider', () => join(folder, 'skills'));
-    const db = openDatabase(join(folder, 'agentd.sqlite'));
+    const db = closeLater(openDatabase(join(makeHome().path, 'agentd.sqlite')));
     const startSlowly = () => {
       let finishPull = () => {};
       const disk = new Promise<void>((resolve) => (finishPull = resolve));
@@ -346,7 +349,7 @@ describe('provider skills in agentd', () => {
   it('keeps the skills of the other providers when one of them fails', async () => {
     write('skills/plan/SKILL.md', skillText('plan'));
     const failing: ProviderSkills = { name: 'Failing', list: () => Promise.reject(new Error('disk is gone')) };
-    const store = new PulledSkillStore(openDatabase(join(folder, 'agentd.sqlite')), [failing, installedSkills('Working', () => join(folder, 'skills'))], new Secrets({}, {}), 1_000);
+    const store = new PulledSkillStore(closeLater(openDatabase(join(makeHome().path, 'agentd.sqlite'))), [failing, installedSkills('Working', () => join(folder, 'skills'))], new Secrets({}, {}), 1_000);
     await store.pull();
     expect(await store.overview()).toMatchObject({ skills: [{ slug: 'plan', provider: 'Working' }], broken: [{ provider: 'Failing', problem: 'disk is gone' }] });
   });
@@ -357,11 +360,11 @@ describe('provider skills in agentd', () => {
     const load = { answer: { text: '', tool_calls: [{ name: 'skill_load', input: '{"slug":"review"}' }] } };
     const done = { answer: { text: 'done', tool_calls: [] } };
     const stubs = installStubs(home, { claude: { replies: [load, done] }, codex: { replies: [load, done] } });
-    const env = { PATH: stubs.path };
+    const env = { PATH: stubs.path, USERPROFILE: folder };
     const first = await spawnDaemon(home, { env });
 
     const [id = ''] = /^\S{12}(?=  pending  review \(from Claude Code\))/m.exec((await runCli(home, 'skill', 'pulled')).stdout) ?? [];
-    expect(await runCli(home, 'skill', 'review', id)).toMatchObject({ code: 0, stdout: expect.stringContaining('Read the diff.'), stderr: expect.stringContaining('.claude/skills/review') });
+    expect(await runCli(home, 'skill', 'review', id)).toMatchObject({ code: 0, stdout: expect.stringContaining('Read the diff.'), stderr: expect.stringContaining(join('.claude', 'skills', 'review')) });
     expect((await runCli(home, 'skill', 'approve', id)).stdout).toBe('approved review (from Claude Code)\n');
     expect((await runCli(home, 'skill', 'approve', 'ffff')).stderr).toContain('no provider skill has the id ffff');
     expect((await runCli(home, 'skill', 'refresh')).stdout).toContain('approved  review');

@@ -105,7 +105,7 @@ export class CliLogins {
     const feed = (input: Writable) => {
       login.input = input;
     };
-    const end = await this.#runner.run(tool.program, args, { feed, onOutput, timeoutMs: this.#timeoutMs, signal }).then(
+    const end = await this.#runner.run(tool, args, { feed, onOutput, timeoutMs: this.#timeoutMs, signal }).then(
       (result) => ending(result, signal.aborted),
       (error: unknown) => ({ state: 'failed' as const, error: errorMessage(error) }),
     );
