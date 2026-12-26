@@ -173,6 +173,48 @@ test("the end of a turn is told however it ends, once for each update", async ()
   assert.equal(turnsEnded(), 2);
 });
 
+test("history reports the first finished turn and catches up once, even when the last batch starts a turn", async () => {
+  const { update, events, turnsEnded, other } = await openCore();
+  update({ kind: "opening", lastSeq: 9 });
+  events(started(1, "One"), ended(2));
+  assert.equal(turnsEnded(), 1);
+  events(started(3, "Two"), ended(4, "failed"));
+  events(started(5, "Three"), ended(6, "cancelled"));
+  assert.equal(turnsEnded(), 1);
+
+  update({ kind: "opening", lastSeq: 0 }, other);
+  update({ kind: "events", events: [started(1, "Live"), ended(2)] }, other);
+  assert.equal(turnsEnded(), 2);
+  events(started(9, "Still working"));
+  assert.equal(turnsEnded(), 3);
+  events(ended(10));
+  assert.equal(turnsEnded(), 4);
+});
+
+test("clearing history flushes pending turns once and a new history starts clean", async () => {
+  const { update, events, turnsEnded } = await openCore();
+  update({ kind: "opening", lastSeq: 8 });
+  events(started(1, "One"), ended(2));
+  events(started(3, "Two"), ended(4));
+  assert.equal(turnsEnded(), 1);
+  update({ kind: "cleared" });
+  assert.equal(turnsEnded(), 2);
+  update({ kind: "opening", lastSeq: 1 });
+  events(started(1, "New"));
+  assert.equal(turnsEnded(), 2);
+  events(ended(2));
+  assert.equal(turnsEnded(), 3);
+});
+
+test("a replay ending in a batch with live turns reports that batch once", async () => {
+  const { update, events, turnsEnded } = await openCore();
+  update({ kind: "opening", lastSeq: 6 });
+  events(started(1, "One"), ended(2));
+  events(started(3, "Two"), ended(4));
+  events(started(5, "Three"), ended(6), started(7, "Live"), ended(8));
+  assert.equal(turnsEnded(), 2);
+});
+
 test("live events are news, and mark a Bot that is not on screen as unread", async () => {
   const { core, bot, other, update, events, news } = await openCore();
   update({ kind: "opening", lastSeq: 0 });

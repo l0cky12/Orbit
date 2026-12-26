@@ -40,7 +40,7 @@ export interface NativeOptions {
   onArrived(message: Outgoing): void;
   onTrouble(error: unknown): void;
   onNews(news: News): void;
-  /** Also for a turn that was stopped, one of a routine, and one that ended before Orbit connected. */
+  /** Includes stopped turns and routines. During replay, report the first batch with endings and coalesce the rest. */
   onTurnEnded(): void;
 }
 
@@ -57,7 +57,7 @@ export interface NativeCore extends Mock {
 
 interface Link {
   chat: Chat;
-  history: { readonly lastSeq: number | null } | null;
+  history: { readonly lastSeq: number | null; turns?: "reported" | "pending" } | null;
   readonly deciding: Set<string>;
 }
 
@@ -183,25 +183,39 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     onArrived(given.message);
   }
 
+  function finishHistory(link: Link) {
+    const pending = link.history?.turns === "pending";
+    link.history = null;
+    if (pending) onTurnEnded();
+  }
+
   function onUpdate(botId: string, link: Link, update: FollowUpdate) {
     if (links.get(botId) !== link) return;
     switch (update.kind) {
       case "opening":
+        finishHistory(link);
         link.history = update.lastSeq > 0 ? { lastSeq: update.lastSeq } : null;
         if (link.history) publish();
         break;
       case "cleared":
         link.chat = emptyChat;
-        link.history = null;
+        finishHistory(link);
         link.deciding.clear();
         break;
       case "events": {
         for (const event of update.events) if (event.kind === "turn_started") arrived(event.turnId);
         link.chat = addEvents(link.chat, update.events);
-        if (update.events.some(({ kind }) => kind === "turn_ended")) onTurnEnded();
         const { history } = link;
+        if (update.events.some(({ kind }) => kind === "turn_ended")) {
+          // Show files promptly even if replay stalls. Later chunks share one final workspace scan.
+          if (history?.turns) history.turns = "pending";
+          else {
+            if (history && history.lastSeq !== null) history.turns = "reported";
+            onTurnEnded();
+          }
+        }
         if (history) {
-          if (history.lastSeq !== null && (update.events.at(-1)?.seq ?? 0) >= history.lastSeq) link.history = null;
+          if (history.lastSeq !== null && (update.events.at(-1)?.seq ?? 0) >= history.lastSeq) finishHistory(link);
           break;
         }
         const news = newsIn(update.events, link.chat);
