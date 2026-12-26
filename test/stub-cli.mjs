@@ -2,13 +2,14 @@ import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } fro
 import { join } from 'node:path';
 
 const [directory, program, ...args] = process.argv.slice(2);
-if (process.platform === 'win32') appendFileSync(join(directory, 'pids'), `${process.pid}\n`);
 const { signedIn = true, catalogue = true, version, replies = [], login = '', install = {} } = JSON.parse(readFileSync(join(directory, `${program}.json`), 'utf8'));
 const print = (value) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value)}\n`);
 const flag = (name) => args[args.indexOf(name) + 1];
 const record = (call) => appendFileSync(join(directory, `${program}.jsonl`), `${JSON.stringify({ args, env: process.env, ...call })}\n`);
 const setting = (name) => args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
 const stay = () => setInterval(() => {}, 1_000);
+
+if (process.platform === 'win32') appendFileSync(join(directory, 'pids'), `${process.pid}\n`);
 
 function finishTurn(reply, prompt, instructionsFile) {
   const earlier = prompt.split('\n').filter((line) => line.startsWith('{"role":"tool"')).length;

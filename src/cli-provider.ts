@@ -106,7 +106,7 @@ function describeEnd({ outcome }: CommandResult): string {
 const queryIn =
   (tool: CliTool, runner: CliRunner, folder: string, signal: AbortSignal): Query =>
   (args, input = '') =>
-    runner.run(tool, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: QUERY_TIMEOUT_MS, signal });
+    runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: QUERY_TIMEOUT_MS, signal });
 
 /** Two answers can come from one command, and it needs to run only once. */
 function askedOnce(query: Query): Query {
@@ -123,7 +123,7 @@ export const loginMethods = ({ login }: CliTool) => (['browser', 'device'] as co
 const loginCommand = ({ program, login }: CliTool) => [program, ...(login.args.browser ?? login.args.device ?? [])].join(' ');
 
 export async function readStatus(tool: CliTool, runner: CliRunner): Promise<CliStatus> {
-  const path = runner.find(tool);
+  const path = runner.find(tool.program);
   const found = { provider: tool.kind, name: tool.name, path, version: null, signedIn: null, models: [], problem: null };
   if (path === null) return found;
   return runner.withFolder(async (folder) => {
@@ -174,7 +174,7 @@ export class CliProvider implements Provider {
       ...{ image, model: this.#choice.model, effort: this.#effort },
     });
     const input = (image && tool.inputWithImage?.(transcript, image)) ?? transcript;
-    const result = await this.#runner.run(tool, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
+    const result = await this.#runner.run(tool.program, args, { env: tool.isolate?.(folder) ?? {}, feed: (stdin) => void stdin.end(input), timeoutMs: TURN_TIMEOUT_MS, signal });
     signal.throwIfAborted();
     const turn = tool.readTurn(result.stdout.bytes.toString(), result.stderr.bytes.toString());
     const reply = {
