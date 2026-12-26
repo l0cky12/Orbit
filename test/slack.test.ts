@@ -444,6 +444,7 @@ describe('posting to Slack', () => {
   it('holds back the reply to an event once the user approves a skill of a provider', async ({ expect }) => {
     const folder = makeHome().path;
     vi.stubEnv('HOME', folder);
+    if (process.platform === 'win32') vi.stubEnv('USERPROFILE', folder);
     vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
     onTestFinished(() => void vi.unstubAllEnvs());
     mkdirSync(join(folder, '.claude/skills/tax-return'), { recursive: true });
