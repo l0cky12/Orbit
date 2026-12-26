@@ -14,6 +14,10 @@ permissions:
 
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -25,9 +29,10 @@ jobs:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
+      - if: matrix.shard == 1
+        run: npm run typecheck
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends bubblewrap
-      - run: npm test
+      - run: npm test -- --shard=${{ matrix.shard }}/3
         env:
           # Ubuntu lets only a Chromium from a package create a sandbox, and agentd starts none without it.
           ORBIT_CHROMIUM: /usr/bin/google-chrome-stable
