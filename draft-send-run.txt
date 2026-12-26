@@ -1,0 +1,8 @@
+1 create   card=pending revision=0 gmail sends=0
+2 edit     card=pending subject="Friday, new time" gmail sends=0
+  reload right after the last key: message="Hi Kim,\n\nSee you at ten on Friday.\n\nAna"
+3 send     double click in the window: card=sent gmail sends=1
+4 re-click straight to agentd: old revision 2 -> sent, newest revision 4 -> sent, body unchanged=true; gmail sends=1
+  gmail got Subject: Friday, new time / "Hi Kim,\n\nSee you at ten on Friday.\n\nAna"
+5 others   slack=failed (Slack is not connected, so Orbit cannot send this message yet.) third=discarded
+6 total Gmail sends: 1; page errors: 0
