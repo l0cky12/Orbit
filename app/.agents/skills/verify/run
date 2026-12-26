@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../../../.."
+case "${1:-}" in
+  doctor) set -- smoke.spec.ts -g 'loads the sample conversation and composer' ;;
+  chat) set -- smoke.spec.ts -g 'sends a chat message' ;;
+  approvals|export|search) set -- "$1.spec.ts" ;;
+  *) echo 'Usage: run doctor|chat|approvals|export|search' >&2; exit 2 ;;
+esac
+
+mkdir -p artifacts/orbit
+proof=$(mktemp -d "$PWD/artifacts/orbit/run.XXXXXXXX")
+echo "$proof"
+unset ORBIT_E2E_BASE_URL
+export CI=1
+export ORBIT_E2E_PORT=${ORBIT_E2E_PORT:-4173}
+(
+  echo "Revision $(git rev-parse HEAD), port $ORBIT_E2E_PORT, tests $*"
+  cd e2e
+  status=0
+  node_modules/.bin/playwright test "$@" --workers=1 --retries=0 \
+    --reporter=list --trace=on --output="$proof/results" || status=$?
+  echo "Exit $status"
+  exit "$status"
+) 2>&1 | tee "$proof/run.log"

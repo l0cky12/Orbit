@@ -51,6 +51,17 @@ test.describe("Orbit search", () => {
     await expect(find).toBeHidden();
   });
 
+  test("sidebar Search jumps to a message in another conversation", async ({ page }) => {
+    await openApp(page, "/?demo&bot=marlow");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    const palette = page.getByRole("dialog", { name: "Search" });
+    await palette.getByRole("combobox", { name: "Search" }).fill("yesterday's high tide");
+    await palette.getByRole("option", { name: /yesterday's high tide/ }).click();
+    await expect(palette).toHaveCount(0);
+    await expect(page.locator("#identity")).toContainText("Sprocket");
+    await expect(page.locator(".msg[data-jumped]", { hasText: "yesterday's high tide after midnight" })).toBeInViewport();
+  });
+
   test("a message search result opens its conversation scrolled to the message", async ({ page }) => {
     const target = page.locator(".msg", { hasText: "yesterday's high tide after midnight" });
     await openApp(page, "/?demo&bot=sprocket");
