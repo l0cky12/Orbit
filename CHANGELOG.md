@@ -47,6 +47,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Voice-to-text with Deepgram, ElevenLabs, OpenAI, or xAI, each with your own API key
 - A priority list for your microphones, and a ten-second microphone test in the **Voice** settings
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
+- **Boxes** in the settings: run Bots in Debian 13 desktops on your own Docker host or Proxmox VM, which keep working while your computer is off. `scripts/proxmox-box-host.sh` prepares the VM
 
 #### iPhone app
 

@@ -413,6 +413,40 @@ A cloud is the only record of its boxes. `agentd` finds them by the app name on 
 The page in `app/src/components/byo-boxes/` has the same three kinds of client as the Connectors page. `src-tauri/src/byo_boxes.rs` has the commands for the desktop app.
 The tests and `npm run verify:live -- byo-boxes` use the stand-ins in `test/fake-clouds.ts`. They never reach a real cloud.
 
+## Boxes
+
+`agentd` manages boxes on the Docker hosts that the user attached, and the Boxes page in Settings only shows and changes them.
+[Run Bots on a computer that stays on](boxes.md) has the steps, and [Reference](reference.md#boxes) lists the routes.
+
+| File | Contents |
+| --- | --- |
+| `src/boxes/provider.ts` | `BoxProvider`, the contract that each kind of host implements |
+| `src/boxes/docker-provider.ts` | `DockerHostProvider`, which runs each box as a container |
+| `src/boxes/docker-host.ts` | The Docker Engine API over a Unix socket or through `ssh` |
+| `src/boxes/hosts.ts` | The attached hosts, in `box-hosts.json` |
+| `src/boxes/seccomp.ts` | The system calls that a box may make |
+| `docker/orbit-box-debian13/` | The image: the desktop, `agentd`, and the bridge |
+| `scripts/proxmox-box-host.sh` | Turns a Debian 13 VM into a host |
+
+`test/box-contract.ts` holds the tests for the contract. They run against a stand-in for the Docker Engine, and against real Docker when `ORBIT_BOX_TEST_HOST` names one.
+
+### How clients reach a box
+
+Each box publishes one port, and the bridge in `bridge.mjs` answers on it.
+
+- `/v1/` goes to the `agentd` of the box, through the same relay as the iPhone app. It needs the token of the box.
+- `/desktop/` serves noVNC. Its socket needs a ticket that `agentd` signs with the token, and that opens a desktop for 10 minutes. The link never holds the token.
+- `/healthz` says whether `agentd` and the desktop answer. Docker reads it, and restarts a box whose process ends.
+
+The port is open on the loopback address of the host, and on its Tailscale address when the host names one in the `orbit.publish` label of its Docker daemon. The firewall of `scripts/proxmox-box-host.sh` keeps the home network out. Docker itself does that only since version 28.
+The desktop app reaches a remote host through `ssh`, for Docker and for the desktop. So the host opens no port for Docker, and Orbit stores no key.
+
+### How a box is isolated
+
+A box runs as a normal user, without any Linux capability, on a network where boxes cannot reach each other.
+Its seccomp profile is the default profile of Docker and the calls that create namespaces. bubblewrap and Chromium need those calls for their own sandboxes, so the commands of a Bot stay as confined as on your computer.
+For the same reason AppArmor does not confine a box. A bug in the namespace code of the kernel is the main risk that this adds, so the host is a VM of its own.
+
 ## Planned application
 
 These parts are designs for later milestones and have not been built or tested.
