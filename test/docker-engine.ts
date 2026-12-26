@@ -12,7 +12,7 @@ export type ContainerSpec = {
   Env: string[];
   HostConfig: { PortBindings: Record<string, { HostIp: string; HostPort: string }[]>; Tmpfs?: Record<string, string>; Mounts: { Source: string; Target: string; VolumeOptions: { Labels: Record<string, string> } }[]; CapDrop: string[]; SecurityOpt: string[]; MaskedPaths: string[]; ReadonlyPaths: string[]; NetworkMode: string };
 };
-type Container = { id: string; anonymous: string[]; name: string; spec: ContainerSpec; state: 'created' | 'running' | 'exited' | 'dead'; health: 'healthy' | 'unhealthy' | 'health: starting' };
+type Container = { id: string; createdAt: number; anonymous: string[]; name: string; spec: ContainerSpec; state: 'created' | 'running' | 'exited' | 'dead'; health: 'healthy' | 'unhealthy' | 'health: starting' };
 
 const VOLUME_PATHS = ['/workspace', '/home/orbit'];
 const isListed = (starts: Set<string>, method: string | undefined, { pathname, search }: URL) =>
@@ -26,6 +26,8 @@ export class DockerEngine {
   readonly busyPorts = new Set<string>();
   readonly asked: string[] = [];
   oldestApi = 41;
+  /** In seconds. It is years behind on purpose, because the clock of a host can be wrong. */
+  clock = 1_600_000_000;
   labels: string[] = [];
   hasImage = true;
   defaultMasks = ['/proc/kcore', '/proc/scsi', '/sys/firmware', '/sys/devices/system/cpu/cpu0/thermal_throttle'];
@@ -67,7 +69,7 @@ export class DockerEngine {
   }
 
   add(name: string, spec: Partial<ContainerSpec>, state: Container['state'] = 'running'): void {
-    this.containers.set(name, { id: name, anonymous: [], name, spec: spec as ContainerSpec, state, health: 'healthy' });
+    this.containers.set(name, { id: name, createdAt: this.clock, anonymous: [], name, spec: spec as ContainerSpec, state, health: 'healthy' });
   }
 
   only(): Container {
@@ -108,7 +110,7 @@ export class DockerEngine {
     if (kind === 'volumes') return this.volumes.delete(id) ? [204, null] : refuse(404, 'no such volume');
     if (path === '/containers/json') {
       const shown = [...this.containers.values()].filter(({ spec }) => isWanted(spec.Labels));
-      return [200, shown.map(({ id: Id, name, state, health, spec }) => ({ Id, Names: [`/${name}`], State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
+      return [200, shown.map(({ id: Id, createdAt: Created, name, state, health, spec }) => ({ Id, Created, Names: [`/${name}`], State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
     }
     if (path === '/containers/create') {
       const name = url.searchParams.get('name') ?? '';
@@ -119,7 +121,7 @@ export class DockerEngine {
       const created = randomBytes(8).toString('hex');
       const { Mounts, Tmpfs = {} } = spec.HostConfig;
       const anonymous = VOLUME_PATHS.filter((path) => !(path in Tmpfs) && !Mounts.some(({ Target }) => Target === path)).map(() => randomBytes(32).toString('hex'));
-      this.containers.set(created, { id: created, anonymous, name, spec, state: 'created', health: this.nextHealth });
+      this.containers.set(created, { id: created, createdAt: this.clock, anonymous, name, spec, state: 'created', health: this.nextHealth });
       for (const { Source, VolumeOptions } of Mounts) this.volumes.set(Source, VolumeOptions.Labels);
       for (const volume of anonymous) this.volumes.set(volume, {});
       return [201, { Id: created }];
@@ -130,7 +132,7 @@ export class DockerEngine {
       if (url.searchParams.get('v') === 'true') for (const volume of container.anonymous) this.volumes.delete(volume);
       return [204, null];
     }
-    if (action === 'json') return [200, { Config: { Env: container.spec.Env }, HostConfig: container.spec.HostConfig }];
+    if (action === 'json') return [200, { Created: new Date(container.createdAt * 1000).toISOString(), Config: { Env: container.spec.Env }, HostConfig: container.spec.HostConfig }];
     if (action === 'stop') {
       if (container.state !== 'running') return [304, null];
       container.state = 'exited';

@@ -19,6 +19,7 @@ import { DockerEngine } from './docker-engine.js';
 import { makeHome, onFileFinished, root, startInProcess } from './helpers.js';
 
 const LIST_PROBES = `GET /containers/json?all=true&filters=${encodeURIComponent('{"label":["orbit.probe')}`;
+const HOUR_S = 3_600;
 
 async function startEngine(): Promise<DockerEngine> {
   const engine = await DockerEngine.start();
@@ -54,6 +55,7 @@ describe('a Docker host through ssh', () => {
 describe('the Docker driver', () => {
   let engine: DockerEngine;
   let provider: DockerHostProvider;
+  const probes = () => [...engine.containers.values()].map(({ name }) => name).filter((name) => name.startsWith('orbit-probe-'));
   beforeEach(async () => {
     engine = await startEngine();
     provider = providerAt(engine.address);
@@ -76,57 +78,58 @@ describe('the Docker driver', () => {
     expect(engine.only().spec.HostConfig).toMatchObject({ MaskedPaths: ['/sys/firmware', '/sys/devices/system/cpu/cpu0/thermal_throttle'], ReadonlyPaths: [] });
   });
 
-  it('deletes the container that showed the covers later, when it could not do so at once', async () => {
+  it('deletes the container that showed the covers with a later box, when it could not do so at once', async () => {
     engine.failing.add('DELETE /containers/');
     expect(await provider.createBox({ name: 'research' })).toMatchObject({ state: 'running' });
-    expect(engine.containers.size).toBe(2);
+    expect(probes()).toHaveLength(1);
     expect(engine.volumes.size).toBe(2);
     expect(await provider.listBoxes()).toHaveLength(1);
     engine.failing.clear();
-    await provider.destroyBox('research');
-    expect(engine.containers.size).toBe(0);
-    expect(engine.volumes.size).toBe(0);
+    engine.clock += 2 * HOUR_S;
+    await provider.createBox({ name: 'mail' });
+    expect(probes()).toEqual([]);
   });
 
-  it('deletes and makes a box even when the engine never lets go of that container', async () => {
-    engine.failing.add('DELETE /containers/');
-    await provider.createBox({ name: 'research' });
-    const stuck = [...engine.containers.values()].find(({ state }) => state === 'dead');
-    engine.failing.clear();
-    engine.failing.add(`DELETE /containers/${stuck?.id}`);
-    await provider.destroyBox('research');
-    expect([...engine.containers.values()]).toEqual([stuck]);
-    expect(engine.volumes.size).toBe(0);
+  it('makes a box even when the engine never lets go of an old one of those containers', async () => {
+    engine.add('orbit-probe-0123456789ab', { Labels: { 'orbit.probe': 'research' } }, 'dead');
+    engine.clock += 2 * HOUR_S;
+    engine.failing.add('DELETE /containers/orbit-probe-0123456789ab');
     expect(await provider.createBox({ name: 'research' })).toMatchObject({ state: 'running' });
+    expect(probes()).toEqual(['orbit-probe-0123456789ab']);
   });
 
-  it('makes and deletes a box even when the engine cannot list those containers', async () => {
+  it('makes a box and deletes that container even when the engine cannot list the old ones', async () => {
     engine.failing.add(LIST_PROBES);
     expect(await provider.createBox({ name: 'research' })).toMatchObject({ state: 'running' });
-    await provider.destroyBox('research');
-    expect(engine.volumes.size).toBe(0);
-    expect(engine.only().name).toMatch(/^orbit-probe-/);
-    engine.failing.clear();
-    await provider.createBox({ name: 'research' });
     expect(engine.only().name).toBe('orbit-box-research');
   });
 
-  it('deletes the files of a box before it looks for those containers', async () => {
-    await provider.createBox({ name: 'research' });
-    const volumesLeft: number[] = [];
-    engine.before = async (_, query) => {
-      if (query.get('filters')?.includes('orbit.probe')) volumesLeft.push(engine.volumes.size);
-    };
-    await provider.destroyBox('research');
-    expect(volumesLeft).toEqual([0]);
-  });
-
-  it('leaves a copy of that container alone', async () => {
+  it('leaves an old copy of that container alone', async () => {
     engine.add('my-copy', { Labels: { 'orbit.probe': 'research' } }, 'created');
     engine.add('orbit-probe-0123456789ab', { Labels: { 'orbit.probe': 'research' } }, 'exited');
+    engine.clock += 2 * HOUR_S;
     await provider.createBox({ name: 'research' });
-    await provider.destroyBox('research');
-    expect([...engine.containers.keys()]).toEqual(['my-copy', 'orbit-probe-0123456789ab']);
+    expect([...engine.containers.values()].map(({ name }) => name)).toEqual(['my-copy', 'orbit-probe-0123456789ab', 'orbit-box-research']);
+  });
+
+  it.for([
+    ['makes', { state: 'running' }, { kind: 'exists' }],
+    ['fails to make', { kind: 'engine_failed' }, { state: 'running' }],
+  ] as const)('can still read the covers when another computer %s the same box meanwhile', async ([, theirs, ours]) => {
+    const other = providerAt(engine.address);
+    const create = (from: DockerHostProvider) => from.createBox({ name: 'research' }).catch((error: unknown) => error);
+    let otherResult: unknown;
+    engine.before = async (request) => {
+      if (!/\/containers\/[^/]+\/json$/.test(request)) return;
+      engine.before = async () => {};
+      if ('kind' in theirs) engine.failing.add('POST /containers/create');
+      otherResult = await create(other);
+      engine.failing.clear();
+    };
+    const result = await create(provider);
+    expect(otherResult).toMatchObject(theirs);
+    expect(result).toMatchObject(ours);
+    expect(engine.only().name).toBe('orbit-box-research');
   });
 
   it.for([
@@ -135,18 +138,21 @@ describe('the Docker driver', () => {
   ] as const)('leaves the container alone that already has the name it picked, when %s', async ([, kind, losing]) => {
     for (const request of losing) engine.losing.add(request);
     engine.before = async (request, query) => {
-      if (request.endsWith('/containers/create')) engine.add(query.get('name') ?? '', {}, 'created');
+      if (request.endsWith('/containers/create')) engine.add(query.get('name') ?? '', { Labels: { 'orbit.probe': 'research' } }, 'created');
     };
     await expect(provider.createBox({ name: 'research' })).rejects.toMatchObject({ kind });
-    expect(engine.only().name).toMatch(/^orbit-probe-/);
+    expect(probes()).toHaveLength(1);
   });
 
-  it('leaves nothing behind when the engine made that container and its answer is lost', async () => {
+  it('leaves no files behind when the engine made that container and its answer is lost, and deletes it with a later box', async () => {
     engine.losing.add('POST /containers/create');
     await expect(provider.createBox({ name: 'research' })).rejects.toMatchObject({ kind: 'host_unreachable' });
-    expect(engine.asked).toContainEqual(expect.stringMatching(/^POST .*\/containers\/create$/));
-    expect(engine.containers.size).toBe(0);
+    expect(probes()).toHaveLength(1);
     expect(engine.volumes.size).toBe(0);
+    engine.losing.clear();
+    engine.clock += 2 * HOUR_S;
+    await provider.createBox({ name: 'mail' });
+    expect(engine.only().name).toBe('orbit-box-mail');
   });
 
   it('publishes a box to the host alone unless the host names its Tailscale address', async () => {

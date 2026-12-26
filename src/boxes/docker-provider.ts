@@ -15,6 +15,8 @@ const LAST_PORT = 7819;
 const STOP_GRACE_S = 10;
 const CHANGE_WITHIN_MS = 45_000;
 const GIB = 1024 ** 3;
+/* Far longer than a create can take, so no computer still reads a probe this old. */
+const PROBE_IS_OLD_S = 3_600;
 
 /** `scripts/proxmox-box-host.sh` sets this label on the Docker daemon to the Tailscale address of the host. */
 const PUBLISH_LABEL = /^orbit\.publish=(100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})$/;
@@ -23,12 +25,12 @@ const Info = z.object({ ServerVersion: z.string(), Labels: z.array(z.string()).n
 const Row = z.object({ Id: z.string(), State: z.string(), Status: z.string(), Labels: z.object({ 'orbit.box': z.string(), 'orbit.port': z.coerce.number().int() }) });
 type Row = z.infer<typeof Row>;
 const Created = z.object({ Id: z.string() });
-const Probe = z.object({ Id: z.string(), Names: z.array(z.string()), State: z.string() });
+const Probe = z.object({ Id: z.string(), Created: z.number(), Names: z.array(z.string()), State: z.string() });
 const Details = z.object({
   Config: z.object({ Env: z.array(z.string()) }),
   HostConfig: z.object({ PortBindings: z.record(z.string(), z.array(z.object({ HostIp: z.string() }))) }),
 });
-const Masks = z.object({ HostConfig: z.object({ MaskedPaths: z.array(z.string()).nullish() }) });
+const ProbeDetails = z.object({ Created: z.string(), HostConfig: z.object({ MaskedPaths: z.array(z.string()).nullish() }) });
 const Volumes = z.object({ Volumes: z.array(z.object({ Name: z.string() })).nullish() });
 const Network = z.object({ Driver: z.string(), Options: z.record(z.string(), z.string()).nullish() });
 
@@ -141,7 +143,6 @@ export class DockerHostProvider implements BoxProvider {
       await this.#call('DELETE', `/containers/${Id}?force=true`, undefined, [404]);
     }
     await this.#deleteVolumes(name);
-    await this.#deleteProbes(name);
   }
 
   async status(name: string): Promise<Box> {
@@ -173,13 +174,15 @@ export class DockerHostProvider implements BoxProvider {
   async #defaultMasks(name: string): Promise<string[]> {
     /* Without the tmpfs mounts, the engine makes a volume for each volume path of the image. */
     const container = { Image: IMAGE, Labels: { 'orbit.probe': name }, HostConfig: { Tmpfs: { '/workspace': '', '/home/orbit': '' } } };
+    const created = await this.#call('POST', `/containers/create?name=${newProbeName()}`, container, [404]);
+    if (created.status === 404) throw imageMissing();
+    const { Id } = parsed(Created, created);
     try {
-      const created = await this.#call('POST', `/containers/create?name=${newProbeName()}`, container, [404]);
-      if (created.status === 404) throw imageMissing();
-      const { HostConfig } = parsed(Masks, await this.#call('GET', `/containers/${parsed(Created, created).Id}/json`));
+      const { Created: now, HostConfig } = parsed(ProbeDetails, await this.#call('GET', `/containers/${Id}/json`));
+      await this.#deleteOldProbes(Date.parse(now) / 1_000 - PROBE_IS_OLD_S);
       return HostConfig.MaskedPaths ?? ['/sys/firmware', '/sys/devices/virtual/powercap'];
     } finally {
-      await this.#deleteProbes(name);
+      await this.#takeBack([`/containers/${Id}`]);
     }
   }
 
@@ -211,13 +214,13 @@ export class DockerHostProvider implements BoxProvider {
     for (const { Name } of volumes ?? []) await this.#call('DELETE', `/volumes/${Name}`, undefined, [404]);
   }
 
-  /** Asks the engine which probes there are, because the answer that names a new one can be lost. A probe holds no files of a box, so a failure here must not stop the user. */
-  async #deleteProbes(name: string): Promise<void> {
+  /** A lost answer or a failed delete leaves a probe behind. Another computer can be reading a newer one, so only its age, by the clock of the host, shows that nobody needs it. */
+  async #deleteOldProbes(madeBefore: number): Promise<void> {
     try {
-      const probes = parsed(z.array(Probe), await this.#call('GET', `/containers/json?all=true&filters=${labelled(`orbit.probe=${name}`)}`));
-      await this.#takeBack(probes.filter(isOwnProbe).map(({ Id }) => `/containers/${Id}`));
+      const probes = parsed(z.array(Probe), await this.#call('GET', `/containers/json?all=true&filters=${labelled('orbit.probe')}`));
+      await this.#takeBack(probes.filter((probe) => isOwnProbe(probe) && probe.Created < madeBefore).map(({ Id }) => `/containers/${Id}`));
     } catch {
-      /* The next create or delete of this box looks again. */
+      /* A probe holds no files of a box, so this must not stop the user. The next create looks again. */
     }
   }
 

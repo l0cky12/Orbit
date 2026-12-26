@@ -24,17 +24,18 @@ describe.skipIf(host === null)('a real Docker host', () => {
 
   const docker = (...command: string[]) => execFileSync('docker', ['--host', process.env.ORBIT_BOX_TEST_HOST ?? '', ...command], { encoding: 'utf8' }).trim();
 
-  it('deletes the container that it left behind to read the covers, but no copy of it', async () => {
+  it('deletes the container that it made to read the covers, but not the one that another computer uses', async () => {
     const name = newBoxName();
     const label = `orbit.probe=${name}`;
-    const copy = `copy-of-${name}`;
+    const theirs = `orbit-probe-${randomBytes(6).toString('hex')}`;
     const provider = connect();
     try {
-      for (const container of [`orbit-probe-${randomBytes(6).toString('hex')}`, copy]) docker('create', '--name', container, '--label', label, '--tmpfs', '/workspace', '--tmpfs', '/home/orbit', IMAGE);
-      await provider.destroyBox(name);
-      expect(docker('ps', '--all', '--filter', `label=${label}`, '--format', '{{.Names}}')).toBe(copy);
+      docker('create', '--name', theirs, '--label', label, '--tmpfs', '/workspace', '--tmpfs', '/home/orbit', IMAGE);
+      await provider.createBox({ name });
+      expect(docker('ps', '--all', '--filter', `label=${label}`, '--format', '{{.Names}}')).toBe(theirs);
     } finally {
-      docker('rm', copy);
+      docker('rm', theirs);
+      await provider.destroyBox(name);
       provider.close();
     }
   });
