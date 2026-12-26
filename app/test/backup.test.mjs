@@ -76,6 +76,32 @@ test("the HTML export is one readable file that loads nothing", () => {
   assert.match(file.text, /<h3>You<\/h3><p>Hi<\/p>/);
 });
 
+test("Markdown and HTML date separators use the local time zone of each export", (t) => {
+  const original = process.env.TZ;
+  t.after(() => {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  });
+
+  // At 05:30 UTC, Chicago is before midnight in standard time and after it in daylight time.
+  const world = worldOf({
+    pip: ready(
+      { kind: "time", at: Date.parse("2024-03-10T05:30Z"), label: "First" },
+      { kind: "time", at: NaN, label: "Unknown" },
+      { kind: "time", label: "Undated" },
+      { kind: "time", at: Date.parse("2024-03-11T05:30Z"), label: "Last" },
+    ),
+  });
+  for (const [zone, day] of [["UTC", 10], ["America/Chicago", 9]]) {
+    process.env.TZ = zone;
+    const labels = [`Mar ${day}, 2024, First`, "Invalid Date, Unknown", "Undated", "Mar 11, 2024, Last"];
+    const md = exportConversation(world, "pip", "md", now).text;
+    const html = exportHtml(world, "pip", now).text;
+    assert.deepEqual([...md.matchAll(/^\*(.+)\*$/gm)].map((match) => match[1]), labels);
+    assert.deepEqual([...html.matchAll(/<p class="transcript-aside">(.+?)<\/p>/g)].map((match) => match[1]), labels);
+  }
+});
+
 test("the app window cannot open an HTML export as a page of its own", () => {
   const { type } = exportHtml(worldOf({ pip: ready(said("Hello")) }), "pip", now);
   assert.equal(type, "application/octet-stream");
