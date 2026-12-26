@@ -12,7 +12,8 @@ import { startPublicProxy } from './proxy.js';
 const PROGRAMS = ['chrome-headless-shell', 'chromium', 'chromium-browser', 'google-chrome-stable', 'google-chrome'];
 const ANSWER_MS = 20_000;
 const EXIT_GRACE_MS = 3_000;
-const STDERR_KEPT = 2_000;
+const STDERR_KEPT = 20_000;
+const REASON_LENGTH = 2_000;
 
 export function findChromium(configured: string | undefined): string | null {
   if (configured !== undefined) return isProgram(configured) ? configured : null;
@@ -73,7 +74,7 @@ export async function launchChromium({ program, home, isAllowed }: ChromiumOptio
     };
     child.once('error', (error) => finish(`Chromium could not start: ${error.message}`));
     child.once('exit', killAll);
-    child.once('close', () => finish(`Chromium stopped. Its last output was:\n${stderr.trim() || '(none)'}`));
+    child.once('close', () => finish(`Chromium stopped. ${reasonIn(stderr)}`));
   });
 
   return {
@@ -92,4 +93,10 @@ export async function launchChromium({ program, home, isAllowed }: ChromiumOptio
       clearTimeout(deadline);
     },
   };
+}
+
+/** A long stack trace follows the line that says why. */
+function reasonIn(output: string): string {
+  const why = /:FATAL:\S* (.+)/.exec(output)?.[1];
+  return why ? `It said: ${why.slice(0, REASON_LENGTH)}` : `Its last output was:\n${output.trim().slice(-REASON_LENGTH) || '(none)'}`;
 }

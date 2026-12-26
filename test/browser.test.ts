@@ -408,6 +408,19 @@ describe('what the browser needs', () => {
     expect(existsSync(profile)).toBe(false);
   });
 
+  it('says why Chromium stopped, although a long stack trace follows', async ({ expect }) => {
+    const script = `#!/bin/sh
+echo '[7:7:1226/024640.1:FATAL:content/browser/zygote_host/zygote_host_impl_linux.cc:128] No usable sandbox! Update your kernel.' >&2
+for line in $(seq 200); do echo "#$line 0x5597aaa5f412 base::debug::CollectStackTrace()" >&2; done
+exit 1
+`;
+    const { session } = await startBrokenBrowser(script);
+    await session.settled();
+    const { output } = (await session.results()).at(-1) ?? {};
+    expect(output).toContain('Chromium stopped. It said: No usable sandbox! Update your kernel.');
+    expect(output).not.toContain('CollectStackTrace');
+  });
+
   it('counts the public addresses of this computer and its network as local', ({ expect }) => {
     const at = (cidr: string, family: 'IPv4' | 'IPv6') => ({ cidr, family, address: cidr.split('/')[0] ?? '', netmask: '', mac: '', internal: false, scopeid: 0 });
     const interfaces = { eth0: [at('8.8.4.10/24', 'IPv4'), at('2600:1f00::10/64', 'IPv6')] };
