@@ -4,8 +4,11 @@ import { describe, it } from 'vitest';
 import { approvalHistory, toCsv, type AuditEntry } from '../src/approvals-audit.js';
 import type { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
+import { openDatabase } from '../src/db.js';
+import { EventLog, type EventBody } from '../src/events.js';
+import { Secrets } from '../src/secrets.js';
 import { ToolPolicy, type ToolRuleView } from '../src/policy.js';
-import { call, everythingServer, makeHome, Session, spawnDaemon, startInProcess } from './helpers.js';
+import { call, closeLater, everythingServer, makeHome, Session, spawnDaemon, startInProcess } from './helpers.js';
 
 const setRule = (api: ApiClient, tool: string, rule: string) => api.call<{ tool: ToolRuleView }>('PUT', `/v1/tools/${tool}/rule`, { rule });
 const listTools = async (api: ApiClient) => (await api.call<{ tools: ToolRuleView[] }>('GET', '/v1/tools')).tools;
@@ -212,6 +215,36 @@ describe.concurrent('tool rules', () => {
 describe('the approval history', () => {
   const at = '2026-12-24T10:00:00.000Z';
   const base = { sessionId: 's1', at, turnId: 't1' };
+  it('keeps interleaved calls in sequence across audit pages and redacts secrets added later', ({ expect }) => {
+    const db = closeLater(openDatabase(join(makeHome().path, 'agentd.sqlite')));
+    const secrets = new Secrets({});
+    const log = new EventLog(db, secrets);
+    const call = { kind: 'tool_call', turnId: 't', callId: 'shared', tool: 'write_file', input: {}, access: 'needs_approval' } as const;
+    log.append('a', [
+      ...Array.from({ length: 998 }, (_, i): EventBody => ({ ...call, callId: String(i) })),
+      call,
+      { kind: 'waiting_approval', turnId: 't', callId: 'shared', reason: 'private-value' },
+    ]);
+    log.append('b', [
+      { ...call, tool: 'read_file', access: 'rejected' },
+      { kind: 'tool_result', turnId: 't', callId: 'shared', status: 'denied', output: 'private-value' },
+    ]);
+    log.append('a', [
+      { kind: 'approval_decided', turnId: 't', callId: 'shared', decision: 'deny', note: 'no' },
+      { kind: 'tool_result', turnId: 't', callId: 'shared', status: 'denied', output: 'duplicate' },
+      { kind: 'turn_ended', turnId: 't', status: 'completed', reason: '' },
+    ]);
+    secrets.hide({ TOKEN: 'private-value' });
+
+    const events = [...log.approvalEvents()];
+    expect(events).toHaveLength(1004);
+    expect(approvalHistory(events)).toEqual(approvalHistory(log.readAll(0, -1)));
+    expect(approvalHistory(events)).toMatchObject([
+      { sessionId: 'b', tool: 'read_file', decidedBy: 'rule', note: '[redacted:TOKEN]' },
+      { sessionId: 'a', tool: 'write_file', decidedBy: 'user', reason: '[redacted:TOKEN]' },
+    ]);
+  });
+
   it('tells a rule from a person, and leaves out calls that never reached a decision', ({ expect }) => {
     const entries = approvalHistory([
       { ...base, seq: 1, kind: 'tool_call', callId: 'a', tool: 'write_file', input: {}, access: 'needs_approval' },
