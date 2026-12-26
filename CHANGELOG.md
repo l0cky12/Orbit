@@ -46,6 +46,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Voice-to-text on your own computer. The **Voice** page in the settings lists ten models and recommends the best one that fits your hardware. **Use** downloads what is missing and chooses the model ([#97])
 - Voice-to-text with Deepgram, ElevenLabs, OpenAI, or xAI, each with your own API key
 - A priority list for your microphones, and a ten-second microphone test in the **Voice** settings
+- Group rooms, where you and two or more Bots share one conversation. `@` a Bot to give it the message, and the first Bot answers when you name nobody
+- Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 
 #### iPhone app
@@ -59,6 +61,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Search and filter chips in the **Activity** sheet of an iPhone chat
 - **Library** in the settings of the iPhone app, to search, preview, share, and delete the files in the workspace
 - **Backup and import** in the settings of the iPhone app: back up your chats in one file that the desktop app can import, share a chat as a web page, and keep an imported file as read-only copies
+- Group rooms and the pills for background workers on the iPhone
 - A microphone button in the iPhone chat composer that types what you say in the message, for you to check before you send it
 
 #### Daemon and command line
@@ -72,6 +75,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Connector health in **Settings, Connectors**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
 - Stop for the active turn, which also ends the commands it started ([#10])
 - Routines on cron and interval schedules ([#17])
+- Bots that work together: a Bot can message another Bot, wake it, and read what it did lately, and Bots stop after they have woken each other six times
+- Background workers, which a Bot starts, checks, redirects, and stops while it stays free to answer you. It hears once when a worker ends, also after a restart
 - Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])

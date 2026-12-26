@@ -145,7 +145,7 @@ The checks use these options in the page address.
 | `bot=quill` | Opens a Bot |
 | `layout=wide` | Uses the wider right pane and messages of some captures |
 | `freeze` | Stops all motion, and neither reads nor writes saved data |
-| `agentd` | Connects the Connectors and BYO Cloud pages to an `agentd` behind the same address |
+| `agentd` | Connects the Connectors page, the BYO Cloud page, and the rooms to an `agentd` behind the same address |
 | `slow=1500` | Delays the first load and each conversation by 1500 ms, which shows the loading states |
 
 The page also has a global object, `Orbit`, that the checks use to set up a scene.
@@ -373,6 +373,22 @@ Without a known model, `agentd` sends the effort only if every listed model supp
 `agentd` starts the sign-in of the program and reports its state, its link and its device code.
 Only `https` links to the domains of the service are reported, and other output is dropped.
 One sign-in runs for each program at a time. It ends after 15 minutes, on cancel, and when `agentd` stops.
+
+## Teammates, rooms and background workers
+
+[Design](design.md#teammates-rooms-and-background-workers) explains the rules, and [Reference](reference.md#http-api) lists the routes.
+
+| Place | Contents |
+| --- | --- |
+| `src/multi-agent/` | The inbox, the list of Bots, rooms, workers, their tools and their routes |
+| `src-tauri/src/multi_agent.rs` | One command, `multi_agent`, with one fixed route for each action |
+| `app/src/native/roster.ts` | Sends the Bots to `agentd`, with the instructions and the model that a message from the composer would carry |
+| `app/src/components/multi-agent/` | The room pane, the list of rooms, and the worker pills |
+| `apps/mobile/src/rooms/` | The same for the iPhone |
+
+The sync gives each Bot a session, so a Bot can get a message before the user has written to it. These sessions also show in the chats of the iPhone.
+Both apps ask `agentd` again every one to five seconds while a room or a chat is on the screen.
+In a browser without the `agentd` option there are no rooms, because the simulated Bots cannot answer each other.
 
 ## MCP connectors
 

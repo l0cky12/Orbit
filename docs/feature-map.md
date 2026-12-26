@@ -201,6 +201,26 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Send a test | `POST /v1/notifications/devices/:id/test` | `npx vitest run test/notifications.test.ts -t "keeps a message for the phone when the webhook refuses it"` |
 | The newest chat of each Bot | `orbit://bot/<id>`, `GET /v1/notifications/bots`, `GET /v1/notifications/bots/:id` | `npx vitest run test/notifications.test.ts -t "still finds a Bot after many newer routine runs"` |
 
+### Teammates, rooms and background workers
+
+| Feature | Reached through | Check |
+|---|---|---|
+| A Bot messages another Bot and wakes it | `send_to_agent`, `list_teammates` | `npx vitest run test/teammates.test.ts -t "wakes the other Bot at once with priority"` |
+| A message without priority waits for the next turn | `send_to_agent` | `npx vitest run test/teammates.test.ts -t "holds a message without priority until the next turn"` |
+| A crash delivers nothing twice | `agentd` | `npx vitest run test/multi-agent-crash.test.ts` |
+| Two Bots cannot wake each other for ever | `send_to_agent` | `npx vitest run test/teammates.test.ts -t "ends an exchange that two Bots would never end"` |
+| A Bot reads what a teammate did, without credentials | `read_transcript` | `npx vitest run test/teammates.test.ts -t "shows what was said and which tools ran"` |
+| The list of Bots | `GET /v1/agents`, `PUT /v1/agents` | `npx vitest run test/teammates.test.ts -t "drops what waits for a Bot that is deleted"` |
+| Start a background worker and hear of its end once | `spawn_subagent`, `check_subagent` | `npx vitest run test/subagents.test.ts -t "leaves its parent free"` |
+| Give a running worker new instructions | `message_subagent` | `npx vitest run test/subagents.test.ts -t "gets new instructions before its next step"` |
+| Stop a worker | `stop_subagent`, `POST /v1/subagents/:id/stop` | `npx vitest run test/subagents.test.ts -t "can be stopped by"` |
+| List the workers of a conversation | `GET /v1/subagents` | `npx vitest run test/subagents.test.ts -t "shows the approval it waits for"` |
+| Create, read, change and delete a room | `GET /v1/rooms`, `POST /v1/rooms`, `GET /v1/rooms/:id`, `PATCH /v1/rooms/:id`, `DELETE /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "checks its members"` |
+| A room message goes to the Bots it names, or to the lead | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "sends a message to each Bot it names"` |
+| Bots in a room stop after six replies to each other | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "ends an endless exchange after the hop budget"` |
+| Stop every Bot in a room | `POST /v1/rooms/:id/stop` | `npx vitest run test/rooms.test.ts -t "shows an approval, stops on request"` |
+| Rooms and worker pills in the app | Sidebar, New room, and the pills above the composer | `npm run verify:live -- rooms` |
+
 ### Providers
 
 | Feature | Reached through | Check |
@@ -425,4 +445,5 @@ The features of the iPhone app have their checks in `apps/mobile`. Run them ther
 - `orbit://` links, and links that lead nowhere: `test/links.test.ts`, `e2e/links.yaml`
 - **Ask Orbit** and **Send to Bot** in Siri, Shortcuts and the share sheet: `test/inbox.test.ts`
 - Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
+- Group rooms from the **Chats** tab, and the pills for background workers in a chat and a room: `test/rooms.test.ts`
 - Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`
