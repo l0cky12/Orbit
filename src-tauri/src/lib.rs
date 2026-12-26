@@ -3,6 +3,7 @@ pub mod attachments;
 mod autostart;
 pub mod browser;
 pub mod byo_boxes;
+pub mod cloud;
 mod commands;
 pub mod connectors;
 mod desktop;

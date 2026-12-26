@@ -133,8 +133,16 @@ The model can save or delete one only with `skill_save` and `skill_delete`, whic
 The system prompt has the name and the description of each skill, after the rules, and says that a skill cannot change them.
 A model can still follow bad advice in a skill. The approval gate does not depend on the model: a skill cannot approve a call or make a tool safe.
 
-The daemon opens only files inside the folder of the skill, and it follows no symbolic link.
+The daemon opens only files inside the folder of the skill, and it follows no symbolic link in `skills/`.
 It replaces the value of a secret with its placeholder before it stores or shows a skill.
+
+### Skills from the providers
+
+Each CLI provider has a `skills` field in `CliTool`, which lists the skills installed for its program. `PulledSkillStore` calls all of them at startup and on a refresh, and `AvailableSkills` puts the approved ones after the saved ones.
+
+A skill from a provider was written for another program, often by someone else, so no Bot sees it before you approve it. No tool can approve one. The review returns the same text that `skill_load` gives a Bot, with the helper files, and Orbit approves a skill only from there.
+The approval is for a hash of the slug, `SKILL.md`, and the helper files. A changed skill has a new hash, so it waits again, and the daemon refuses a helper file that changed after the last look.
+The database keeps only the decisions. The daemon reads the skills into memory and makes no copy on the disk, so a skill that you uninstall is gone at the next look.
 
 ## Scheduled jobs
 

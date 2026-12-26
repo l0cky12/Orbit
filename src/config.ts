@@ -84,6 +84,7 @@ const ConfigFile = z.strictObject({
   googleKeepAliveDays: z.number().int().min(0).max(150).default(30),
   browser: z.strictObject({ path: z.string().refine(isAbsolute, 'must be an absolute path').optional(), idleMs: z.number().int().positive().max(LONGEST_TIMER_MS).default(600_000) }).prefault({}),
   mcpServers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), McpServerConfig).default({}),
+  cloudUrl: ApiBase.optional(),
 });
 
 export type Config = Omit<z.infer<typeof ConfigFile>, 'workspace'> & { home: string; workspace: string };

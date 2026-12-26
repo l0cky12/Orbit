@@ -9,6 +9,7 @@ import { SiteLogins } from './browser/logins.js';
 import { isBrowsable } from './browser/proxy.js';
 import { browserTools } from './browser/tools.js';
 import { CliRunner } from './cli-runner.js';
+import { OrbitCloud } from './cloud/cloud.js';
 import { chromiumProfile, loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
@@ -17,7 +18,7 @@ import { EventLog } from './events.js';
 import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
 import { createApi, listen } from './http.js';
-import { sharedKeychain, type Keychain } from './keychain.js';
+import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
 import { LinkPreviews } from './link-preview.js';
 import { createLogger, errorMessage } from './logger.js';
@@ -33,11 +34,13 @@ import { MemoryStore } from './memory.js';
 import { ToolPolicy } from './policy.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
-import { Providers } from './providers.js';
+import { Providers, skillProviders } from './providers.js';
 import { Routines } from './routines/routines.js';
 import { MessageSearch } from './search.js';
 import { Secrets } from './secrets.js';
 import { fold } from './session.js';
+import { AvailableSkills } from './skills/available-skills.js';
+import { PulledSkillStore } from './skills/pulled-skills.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
@@ -52,6 +55,7 @@ export type Override = {
   presets?: Preset[];
   cliFolders?: string[];
   speechFetch?: typeof fetch;
+  keychain?: KeychainKind;
   google?: { urls: GoogleUrls };
   isBrowsable?: (address: string) => boolean;
   openVault?: () => Promise<Keychain>;
@@ -92,6 +96,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const log = new EventLog(db, secrets);
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
+  const pulledSkills = new PulledSkillStore(db, skillProviders, secrets, config.outputLimitBytes);
+  void pulledSkills.pull();
+  const availableSkills = new AvailableSkills(skills, pulledSkills);
   const callsOf = (id: string) => fold(log.read(id)).turn?.calls ?? [];
   const mcp = new McpServers({
     config,
@@ -111,7 +118,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     cliAccounts: new CliAccounts(cliRunner),
     hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
   });
-  const openVault = override.openVault ?? sharedKeychain({ home: config.home });
+  const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const google = new GoogleApps({
     config,
     mcp,
@@ -133,10 +140,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const browser = program === null ? null : new Browser({ program, home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
   const attachments = new Attachments(workspace);
   const siteLogins = new SiteLogins(openVault, secrets);
-  const builtIn = [...builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), ...(browser ? browserTools({ browser, logins: siteLogins, attachments, config, secrets }) : [])];
+  const builtIn = [...builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null }), ...(browser ? browserTools({ browser, logins: siteLogins, attachments, config, secrets }) : [])];
   const tools = new ToolRegistry(builtIn, mcp, policy);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
-  const engine = new Engine({ log, tools, memory, skills, secrets, providers, attachments, limits: config, logger });
+  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -150,7 +157,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const routines = new Routines({ db, engine, secrets, logger });
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
-  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
+  const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());

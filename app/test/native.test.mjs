@@ -5,6 +5,7 @@ import { load } from "./vite.mjs";
 
 const { addEvents, emptyChat } = await load("/src/native/events.ts");
 const { createNative, roster, withoutMessage } = await load("/src/native/core.ts");
+const { newAnnouncements } = await load("/src/core/text.ts");
 const { parseWorld } = await load("/src/core/saved.ts");
 await testConnectors(load);
 
@@ -63,6 +64,19 @@ test("a finished turn becomes a question and an answer", () => {
   ]);
   assert.equal(chat.turnId, null);
   assert.equal(chat.status, null);
+});
+
+test("replaying or reordering a transcript does not announce old replies again", () => {
+  const events = [started(2, "Hello"), said(3, "**Hi**"), ended(4)];
+  const chat = addEvents(emptyChat, events);
+  const replay = addEvents(emptyChat, events);
+  assert.deepEqual(newAnnouncements(chat.items, chat.items.slice()), []);
+  assert.deepEqual(newAnnouncements(chat.items, replay.items.toReversed()), []);
+  const reply = chat.items.at(-1);
+  assert.deepEqual(newAnnouncements(chat.items, [{ ...reply, md: "Hi" }]), []);
+  assert.deepEqual(newAnnouncements(chat.items, [{ ...reply, md: "Edited" }]), ["Edited"]);
+  const next = addEvents(chat, [started(5, "Again"), said(6, "**Hi**"), ended(7)]);
+  assert.deepEqual(newAnnouncements(chat.items, next.items), ["Hi"]);
 });
 
 test("a new time heading needs a pause of more than 30 minutes", () => {
