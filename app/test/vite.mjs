@@ -4,7 +4,8 @@ import { createServer } from "vite";
 
 const vite = await createServer({
   root: fileURLToPath(new URL("..", import.meta.url)),
-  server: { middlewareMode: true, hmr: false, ws: false },
+  configFile: false,
+  server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   appType: "custom",
   optimizeDeps: { noDiscovery: true },
   logLevel: "error",

@@ -1,0 +1,480 @@
+import { describe, expect, it } from 'vitest';
+import { start } from './harness.ts';
+
+const statuses = ({ boxes }: { boxes: { status: string }[] }) => boxes.map(({ status }) => status);
+
+describe('box quota', () => {
+  it('needs a plan before the first box', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const refused = await ada.create();
+    expect([refused.status, refused.body.error]).toEqual([402, 'no_plan']);
+    expect(orbit.provider.calls).toEqual([]);
+  });
+
+  it.each([['starter', 1], ['pro', 3], ['team', 10]] as const)('lets %s run %i boxes and refuses the next one', async (plan, quota) => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe(plan);
+    for (let count = 0; count < quota; count++) expect((await ada.create()).status).toBe(202);
+    const refused = await ada.create();
+    expect([refused.status, refused.body.error]).toEqual([409, 'quota_reached']);
+    const account = await ada.settled();
+    expect(statuses(account)).toEqual(Array(quota).fill('running'));
+    expect(orbit.provider.running).toBe(quota);
+  });
+
+  it('takes the limits from the configuration', async () => {
+    const orbit = await start({ BOX_QUOTA_PRO: '2' });
+    const ada = await orbit.customer();
+    await ada.subscribe('pro');
+    expect(await ada.account()).toMatchObject({ quota: 2 });
+  });
+
+  it('holds when many requests arrive at once', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe('pro');
+    const answers = await Promise.all(Array.from({ length: 12 }, () => ada.create()));
+    expect(answers.filter(({ status }) => status === 202)).toHaveLength(3);
+    await ada.settled();
+    expect(orbit.provider.boxes.size).toBe(3);
+  });
+
+  it('counts a box until it is gone at the host, then frees its place', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe('starter');
+    await ada.create();
+    const [box] = (await ada.settled()).boxes;
+    orbit.provider.failing.add('destroy');
+    await ada.act('DELETE', `/v1/boxes/${box?.id}`);
+    expect(statuses(await ada.settled())).toEqual(['deleting']);
+    expect((await ada.create()).body.error).toBe('quota_reached');
+    orbit.provider.failing.clear();
+    orbit.service.boxes.sweep();
+    expect((await ada.settled()).boxes).toEqual([]);
+    expect((await ada.create()).status).toBe(202);
+  });
+});
+
+describe('a subscription that changes', () => {
+  it('suspends every box when it is canceled, keeps the files, and starts them again after a new payment', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    await ada.create('one');
+    await ada.create('two');
+    await ada.settled();
+    subscription.status = 'canceled';
+    await orbit.deliver('customer.subscription.deleted', subscription);
+    const ended = await ada.settled();
+    expect(ended).toMatchObject({ standing: 'ended', quota: 0 });
+    expect(statuses(ended)).toEqual(['suspended', 'suspended']);
+    expect([...orbit.provider.boxes.values()]).toEqual(['off', 'off']);
+    expect((await ada.create()).body.error).toBe('no_plan');
+    expect((await ada.act('POST', `/v1/boxes/${ended.boxes[0]?.id}/restart`)).body.error).toBe('box_suspended');
+
+    const seenWhileStarting: string[][] = [];
+    orbit.provider.before = async (call) => {
+      if (call === 'start') seenWhileStarting.push(statuses(await ada.account()));
+    };
+    await ada.subscribe('pro');
+    expect(seenWhileStarting[0]).toEqual(['restarting', 'restarting']);
+    expect(statuses(await ada.settled())).toEqual(['running', 'running']);
+    expect(orbit.provider.running).toBe(2);
+    expect(orbit.provider.calls).not.toContain('destroy');
+  });
+
+  it('keeps the oldest boxes when a smaller plan does not cover all of them', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    for (const name of ['one', 'two', 'three']) await ada.create(name);
+    await ada.settled();
+    subscription.price = 'price_starter';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    expect(statuses(await ada.settled())).toEqual(['running', 'suspended', 'suspended']);
+    subscription.price = 'price_team';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    expect(statuses(await ada.settled())).toEqual(['running', 'running', 'running']);
+  });
+
+  it('keeps boxes running while Stripe retries a failed payment, but starts no new one', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    await ada.create();
+    await ada.settled();
+    subscription.status = 'past_due';
+    await orbit.deliver('invoice.payment_failed', { customer: subscription.customer });
+    const account = await ada.settled();
+    expect(account).toMatchObject({ standing: 'past_due', quota: 3 });
+    expect(statuses(account)).toEqual(['running']);
+    expect((await ada.create()).body.error).toBe('payment_due');
+    subscription.status = 'unpaid';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    expect(statuses(await ada.settled())).toEqual(['suspended']);
+  });
+
+  it('says when it ends', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    subscription.cancelAt = 1_900_000_000;
+    await orbit.deliver('customer.subscription.updated', subscription);
+    expect(await ada.account()).toMatchObject({ standing: 'good', quota: 3, endsAt: new Date(1_900_000_000_000).toISOString() });
+  });
+
+  it('stops a box that was still being created when the subscription ended', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('starter');
+    const gate = Promise.withResolvers<void>();
+    orbit.provider.before = (call) => (call === 'create' ? gate.promise : undefined);
+    await ada.create();
+    subscription.status = 'canceled';
+    await orbit.deliver('customer.subscription.deleted', subscription);
+    gate.resolve();
+    expect(statuses(await ada.settled())).toEqual(['suspended']);
+    expect(orbit.provider.running).toBe(0);
+  });
+});
+
+describe('the box lifecycle', () => {
+  it('tries again after the host failed, without a second box', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe('starter');
+    orbit.provider.failing.add('create');
+    await ada.create();
+    expect(statuses(await ada.settled())).toEqual(['failed']);
+    orbit.provider.failing.clear();
+    orbit.service.boxes.sweep();
+    expect(statuses(await ada.settled())).toEqual(['running']);
+    expect(orbit.provider.boxes.size).toBe(1);
+  });
+
+  it('stops a suspended box later when the host refused at first', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('starter');
+    await ada.create();
+    await ada.settled();
+    orbit.provider.failing.add('stop');
+    subscription.status = 'canceled';
+    await orbit.deliver('customer.subscription.deleted', subscription);
+    const [box] = (await ada.settled()).boxes;
+    expect([box?.status, orbit.provider.running]).toEqual(['suspended', 1]);
+    expect((await ada.act('POST', `/v1/boxes/${box?.id}/connect`)).body.error).toBe('box_suspended');
+    orbit.provider.failing.clear();
+    orbit.service.boxes.sweep();
+    await ada.settled();
+    expect(orbit.provider.running).toBe(0);
+  });
+
+  it('restarts a running box', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe('starter');
+    await ada.create();
+    const [box] = (await ada.settled()).boxes;
+    expect((await ada.act('POST', `/v1/boxes/${box?.id}/restart`)).body.boxes[0]?.status).toBe('restarting');
+    expect(statuses(await ada.settled())).toEqual(['running']);
+    expect(orbit.provider.calls).toEqual(['create', 'stop', 'start']);
+  });
+
+  it('deletes a box that the user gave up on while it was being created', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe('starter');
+    const gate = Promise.withResolvers<void>();
+    orbit.provider.before = (call) => (call === 'create' ? gate.promise : undefined);
+    const { body } = await ada.create();
+    await ada.act('DELETE', `/v1/boxes/${body.boxes[0]?.id}`);
+    gate.resolve();
+    expect((await ada.settled()).boxes).toEqual([]);
+    expect(orbit.provider.boxes.size).toBe(0);
+  });
+
+  it('restarts a box for real when the host failed in the middle', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe('starter');
+    await ada.create();
+    const [box] = (await ada.settled()).boxes;
+    orbit.provider.failing.add('stop');
+    await ada.act('POST', `/v1/boxes/${box?.id}/restart`);
+    expect(statuses(await ada.settled())).toEqual(['restarting']);
+    orbit.provider.failing.clear();
+    orbit.service.boxes.sweep();
+    expect(statuses(await ada.settled())).toEqual(['running']);
+    expect(orbit.provider.calls).toEqual(['create', 'stop', 'stop', 'start']);
+  });
+
+  it('keeps the next box off until the host has deleted the one before it', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    for (const name of ['one', 'two']) await ada.create(name);
+    subscription.price = 'price_starter';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    const [oldest] = (await ada.settled()).boxes;
+    orbit.provider.failing.add('destroy');
+    await ada.act('DELETE', `/v1/boxes/${oldest?.id}`);
+    expect(statuses(await ada.settled())).toEqual(['deleting', 'suspended']);
+    expect(orbit.provider.running).toBe(1);
+    orbit.provider.failing.clear();
+    orbit.service.boxes.sweep();
+    expect(statuses(await ada.settled())).toEqual(['running']);
+    expect(orbit.provider.running).toBe(1);
+  });
+
+  it('starts no box while one that the plan does not cover refuses to stop', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    for (const name of ['a', 'b', 'c']) await ada.create(name);
+    const [a, b, c] = (await ada.settled()).boxes;
+    orbit.provider.before = (call, id) => {
+      if (call === 'stop' && id === c?.id) throw new Error('the host refuses');
+    };
+    subscription.price = 'price_starter';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    await ada.settled();
+    await ada.act('DELETE', `/v1/boxes/${a?.id}`);
+    await ada.settled();
+    expect([...orbit.provider.boxes]).toEqual([[b?.id, 'off'], [c?.id, 'on']]);
+    orbit.provider.before = () => {};
+    orbit.service.boxes.sweep();
+    await ada.settled();
+    expect([...orbit.provider.boxes]).toEqual([[b?.id, 'on'], [c?.id, 'off']]);
+  });
+
+  it('does not start a box again when the plan ends in the middle of a restart', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('starter');
+    await ada.create();
+    const [box] = (await ada.settled()).boxes;
+    orbit.provider.before = async (call) => {
+      if (call !== 'stop' || subscription.status === 'canceled') return;
+      subscription.status = 'canceled';
+      await orbit.deliver('customer.subscription.deleted', subscription);
+    };
+    await ada.act('POST', `/v1/boxes/${box?.id}/restart`);
+    expect(statuses(await ada.settled())).toEqual(['suspended']);
+    expect(orbit.provider.calls).not.toContain('start');
+  });
+
+  it('does not start a box again when the plan ends in the middle of a restart and the event is late', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('starter');
+    await ada.create();
+    const [box] = (await ada.settled()).boxes;
+    orbit.provider.before = (call) => {
+      if (call === 'stop') subscription.status = 'canceled';
+    };
+    await ada.act('POST', `/v1/boxes/${box?.id}/restart`);
+    expect(await ada.settled()).toMatchObject({ standing: 'ended', boxes: [{ status: 'suspended' }] });
+    expect(orbit.provider.calls).not.toContain('start');
+  });
+
+  it('stops the newer box before it starts the restarted one, when the plan gets smaller in between', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    for (const name of ['one', 'two']) await ada.create(name);
+    const [oldest, newest] = (await ada.settled()).boxes;
+    orbit.provider.before = async (call, id) => {
+      if (call !== 'stop') return;
+      if (id === newest?.id) throw new Error('the host refuses');
+      subscription.price = 'price_starter';
+      await orbit.deliver('customer.subscription.updated', subscription);
+    };
+    await ada.act('POST', `/v1/boxes/${oldest?.id}/restart`);
+    await ada.settled();
+    expect([...orbit.provider.boxes]).toEqual([[oldest?.id, 'off'], [newest?.id, 'on']]);
+    orbit.provider.before = () => {};
+    orbit.service.boxes.sweep();
+    await ada.settled();
+    expect([...orbit.provider.boxes]).toEqual([[oldest?.id, 'on'], [newest?.id, 'off']]);
+  });
+
+  it('keeps the covered box on when a restart is asked for while another box refuses to stop', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    for (const name of ['one', 'two']) await ada.create(name);
+    const [oldest] = (await ada.settled()).boxes;
+    orbit.provider.failing.add('stop');
+    subscription.price = 'price_starter';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    await ada.settled();
+    expect((await ada.act('POST', `/v1/boxes/${oldest?.id}/restart`)).body.error).toBe('box_busy');
+    expect(statuses(await ada.settled())).toEqual(['running', 'suspended']);
+    orbit.provider.failing.clear();
+    orbit.service.boxes.sweep();
+    await ada.settled();
+    expect([...orbit.provider.boxes.values()]).toEqual(['on', 'off']);
+    expect((await ada.act('POST', `/v1/boxes/${oldest?.id}/restart`)).status).toBe(202);
+  });
+
+  it('leaves the covered box on when the plan gets smaller before a waiting restart had its turn', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    for (const name of ['one', 'two']) await ada.create(name);
+    const [oldest, newer] = (await ada.settled()).boxes;
+    const gate = Promise.withResolvers<void>();
+    orbit.provider.before = (call) => (call === 'create' ? gate.promise : undefined);
+    orbit.provider.failing.add('stop');
+    await ada.create('three');
+    expect((await ada.act('POST', `/v1/boxes/${oldest?.id}/restart`)).status).toBe(202);
+    subscription.price = 'price_starter';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    orbit.provider.before = (call, id) => {
+      if (call === 'stop' && id === oldest?.id) throw new Error('the covered box must stay on');
+    };
+    orbit.provider.calls.length = 0;
+    gate.resolve();
+    await ada.settled();
+    expect([orbit.provider.boxes.get(oldest?.id ?? ''), orbit.provider.boxes.get(newer?.id ?? '')]).toEqual(['on', 'on']);
+    expect(orbit.provider.calls).toEqual(['stop', 'stop']);
+  });
+
+  it('keeps boxes running but starts none for a price that no plan has', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    await ada.create('one');
+    const [box] = (await ada.settled()).boxes;
+    orbit.provider.calls.length = 0;
+    subscription.price = 'price_that_nobody_configured';
+    expect((await ada.create('two')).status).toBe(500);
+    expect((await ada.act('POST', `/v1/boxes/${box?.id}/restart`)).status).toBe(500);
+    expect(statuses(await ada.settled())).toEqual(['running']);
+    expect(orbit.provider.calls).toEqual([]);
+  });
+
+  it('starts nothing from memory while Stripe does not answer, and stops nothing for a restart', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe('pro');
+    await ada.create('one');
+    const [running] = (await ada.settled()).boxes;
+    orbit.provider.failing.add('create');
+    await ada.create('two');
+    await ada.settled();
+    orbit.provider.failing.clear();
+    orbit.provider.calls.length = 0;
+    orbit.stripe.beforeAnswer = () => {
+      throw new Error('Stripe is down');
+    };
+    await orbit.service.refresh();
+    expect((await ada.act('POST', `/v1/boxes/${running?.id}/restart`)).status).toBe(500);
+    expect(statuses(await ada.settled())).toEqual(['running', 'failed']);
+    expect(orbit.provider.calls).toEqual([]);
+    orbit.stripe.beforeAnswer = () => {};
+    orbit.service.boxes.sweep();
+    expect(statuses(await ada.settled())).toEqual(['running', 'running']);
+  });
+
+  it('creates no box for a plan that ended without an event', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    (await ada.subscribe('pro')).status = 'canceled';
+    expect((await ada.create()).body.error).toBe('no_plan');
+    expect(orbit.provider.calls).toEqual([]);
+  });
+
+  it('creates no box while a payment is due, also not on a second try', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('starter');
+    orbit.provider.failing.add('create');
+    await ada.create();
+    await ada.settled();
+    orbit.provider.failing.clear();
+    subscription.status = 'past_due';
+    await orbit.deliver('invoice.payment_failed', { customer: subscription.customer });
+    await ada.settled();
+    expect([orbit.provider.calls, orbit.provider.running]).toEqual([['create'], 0]);
+    subscription.status = 'active';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    expect(statuses(await ada.settled())).toEqual(['running']);
+  });
+
+  it('starts a box again when the host stopped it and the answer got lost', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('starter');
+    await ada.create();
+    const [box] = (await ada.settled()).boxes;
+    orbit.provider.failing.add('stop');
+    subscription.status = 'canceled';
+    await orbit.deliver('customer.subscription.deleted', subscription);
+    await ada.settled();
+    orbit.provider.boxes.set(box?.id ?? '', 'off');
+    await ada.subscribe('starter');
+    expect(statuses(await ada.settled())).toEqual(['running']);
+    expect(orbit.provider.running).toBe(1);
+  });
+
+  it('asks the host once more, and not five times, when the sweep comes round during a slow call', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe('starter');
+    const gate = Promise.withResolvers<void>();
+    orbit.provider.before = () => gate.promise;
+    orbit.provider.failing.add('create');
+    await ada.create();
+    for (let round = 0; round < 5; round++) orbit.service.boxes.sweep();
+    gate.resolve();
+    await ada.settled();
+    expect(orbit.provider.calls).toEqual(['create', 'create']);
+  });
+});
+
+describe('the hourly check', () => {
+  it('finds a cancellation whose event never came', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    await ada.create();
+    await ada.settled();
+    subscription.status = 'canceled';
+    await orbit.service.refresh();
+    expect(await ada.settled()).toMatchObject({ standing: 'ended', boxes: [{ status: 'suspended' }] });
+    expect(orbit.provider.running).toBe(0);
+  });
+
+  it('corrects boxes that the host stopped or started on its own', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    const subscription = await ada.subscribe('pro');
+    for (const name of ['one', 'two']) await ada.create(name);
+    subscription.price = 'price_starter';
+    await orbit.deliver('customer.subscription.updated', subscription);
+    const [first, second] = (await ada.settled()).boxes;
+    orbit.provider.boxes.set(first?.id ?? '', 'off').set(second?.id ?? '', 'on');
+    await orbit.service.refresh();
+    await ada.settled();
+    expect([...orbit.provider.boxes.values()]).toEqual(['on', 'off']);
+  });
+});
+
+describe('limits', () => {
+  it('stop an account that creates and deletes boxes all day', async () => {
+    const orbit = await start();
+    const ada = await orbit.customer();
+    await ada.subscribe('starter');
+    for (let round = 0; round < 30; round++) {
+      const { body } = await ada.create();
+      await ada.act('DELETE', `/v1/boxes/${body.boxes[0]?.id}`);
+      await ada.settled();
+    }
+    expect((await ada.create()).body.error).toBe('too_many_requests');
+  });
+});
