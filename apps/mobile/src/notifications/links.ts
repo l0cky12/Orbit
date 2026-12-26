@@ -13,7 +13,8 @@ export function parseLink(url: unknown): OrbitLink | null {
   } catch {
     return null;
   }
-  if (!id || id.length > MAX_ID || /^\.+$/.test(id) || /[\p{C}\s/\\]/u.test(id)) return null;
+  /* iOS turns a broken escape such as %A into %25A, so a percent sign in an id means that the link was malformed. */
+  if (!id || id.length > MAX_ID || /^\.+$/.test(id) || /[\p{C}\s/\\%]/u.test(id)) return null;
   return { kind: kind.toLowerCase() as OrbitLink['kind'], id };
 }
 
