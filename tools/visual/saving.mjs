@@ -1928,6 +1928,7 @@ function standInSearch() {
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
     if (command === "search_messages") {
       finder.asked.push(args);
+      if (finder.pending) await finder.pending;
       if (finder.down) throw { message: "agentd did not answer" };
       const hits = finder.seqs.map((seq) => ({ botId: "juno", seq, snippet: ["The **", "harbor", "** opens at six"] }));
       return { hits, total: hits.length };
@@ -1985,6 +1986,34 @@ check("the desktop palette marks the best message when agentd answers", async (t
   equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "0", "the marked row");
   await t.key("ArrowDown");
   equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "1", "the marked row after an arrow key");
+});
+
+check("the desktop palette keeps an arrow selection when agentd reorders messages", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate(`finder.arrive(); finder.seqs = [2, 7];
+    void (finder.pending = new Promise((resolve) => { finder.release = resolve; }))`);
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 20`);
+  await t.key("ArrowDown");
+  await t.see(".palette-row[aria-selected=true]", "Message 2");
+  await t.until("finder.asked.length > 0");
+  await t.evaluate("finder.release()");
+  await t.until(`${messageRows}.length === 2`);
+  equal(await t.evaluate(`document.querySelector(".palette-field input").getAttribute("aria-activedescendant")`), "palette-0", "reordered selection");
+  await t.key("Enter");
+  await t.until(jumpedInView("t2"));
+});
+
+check("the desktop palette refreshes local results as messages arrive with the same query", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate("finder.arrive(); finder.down = true");
+  await openPalette(t, "quayside");
+  await t.until("finder.asked.length > 0");
+  await t.see(".palette-list", "No results");
+  await t.evaluate('finder.write(61, "Meet at the quayside")');
+  await t.see(".palette-row[aria-selected=true]", "Meet at the quayside");
+  await t.key("Enter");
+  await t.until(jumpedInView("t61"));
 });
 
 check("the conversation opened from a search result is open after a reload", async (t) => {
