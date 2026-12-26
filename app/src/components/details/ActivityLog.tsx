@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { activityOf, gapIn, matching, runsToRead, type ApprovalOutcome, type Entry, type Shown } from "../../core/activity";
-import { clock, timeLabel } from "../../core/text";
+import { clock, hasChatCard, timeLabel } from "../../core/text";
 import type { Bot } from "../../core/types";
 import { native, useWorld, view } from "../../ui/session";
+import { ToolSteps } from "../chat/cards";
 import { jumpToMessage } from "../dialogs/palette-jump";
 import { Icon } from "../Icon";
 import { openRoutines } from "../routines/Routines";
@@ -41,10 +42,16 @@ const GAPS = {
 };
 
 function Row({ bot, entry, onFocusLost }: { bot: Bot; entry: Entry; onFocusLost: () => void }) {
+  const [expanded, setExpanded] = useState(false);
   const { icon, title, outcome } = describe(entry);
   const { at, routine } = entry;
+  const inline = entry.kind !== "run" && !routine && !hasChatCard(entry.item);
   const when = at === undefined ? [] : [timeLabel({ label: clock(at), at })];
   const show = (row: HTMLElement) => {
+    if (inline) {
+      setExpanded(!expanded);
+      return;
+    }
     if (routine) {
       openRoutines(bot.id, routine.id, entry.source, () => {
         if (!row.isConnected) onFocusLost();
@@ -56,14 +63,16 @@ function Row({ bot, entry, onFocusLost }: { bot: Bot; entry: Entry; onFocusLost:
   };
   return (
     <li>
-      <button className="log-entry" data-action="open-activity" data-entry={entry.kind} onClick={({ currentTarget }) => show(currentTarget)}>
+      <button className="log-entry" data-action="open-activity" data-entry={entry.kind} aria-expanded={inline ? expanded : undefined} onClick={({ currentTarget }) => show(currentTarget)}>
         <Icon name={icon} size={16} />
         <span>
           <b title={title}>{title}</b>
           <small>{outcome}</small>
           <small>{[placeOf(entry), ...when].join(" · ")}</small>
         </span>
+        {inline && <Icon name={expanded ? "chevronUp" : "chevronDown"} size={14} />}
       </button>
+      {inline && expanded && (entry.kind === "tool" ? <ToolSteps steps={entry.item.steps} /> : <p className="log-rule">Allowed by a rule</p>)}
     </li>
   );
 }
@@ -106,6 +115,20 @@ function Chips({ shown, onShow }: { shown: Shown; onShow: (next: Shown) => void 
 }
 
 export function ActivityLog({ bot }: { bot: Bot }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Section
+      id="activity-log"
+      data-key="activity-log"
+      title="Activity log"
+      aside={<button data-action="toggle-activity" aria-label={open ? "Hide activity log" : "Show activity log"} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide" : "Show"}</button>}
+    >
+      {open && <LogEntries bot={bot} />}
+    </Section>
+  );
+}
+
+function LogEntries({ bot }: { bot: Bot }) {
   const world = useWorld((current) => current);
   const [{ shown, query, limit }, setLook] = useState(UNFILTERED);
   const search = useRef<HTMLInputElement>(null);
@@ -131,58 +154,53 @@ export function ActivityLog({ bot }: { bot: Bot }) {
     ? "Nothing matches these filters"
     : `Showing ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`;
 
+  if (!entries.length) {
+    return <p className="log-none">{gap ? GAPS[gap].empty : "No activity yet. Routine runs, tool calls and approvals will show here."}</p>;
+  }
   return (
-    <Section id="activity-log" data-key="activity-log" title="Activity log">
-      {entries.length > 0 ? (
-        <>
-          <label className="library-search">
-            <Icon name="search" size={16} />
-            <input
-              ref={search}
-              data-input="activity"
-              placeholder="Search"
-              aria-label="Search the activity log"
-              value={query}
-              onChange={({ target }) => change({ query: target.value })}
-            />
-            <button data-action="activity-clear-search" aria-label="Clear search" hidden={!query} onClick={() => clear({ query: "" })}>
-              <Icon name="close" size={16} />
+    <>
+      <label className="library-search">
+        <Icon name="search" size={16} />
+        <input
+          ref={search}
+          data-input="activity"
+          placeholder="Search"
+          aria-label="Search the activity log"
+          value={query}
+          onChange={({ target }) => change({ query: target.value })}
+        />
+        <button data-action="activity-clear-search" aria-label="Clear search" hidden={!query} onClick={() => clear({ query: "" })}>
+          <Icon name="close" size={16} />
+        </button>
+      </label>
+      <Chips shown={shown} onShow={(next) => change({ shown: next })} />
+      <div className="log-summary">
+        <p role="status">{isFiltered && (gap ? GAPS[gap].filtered : found)}</p>
+        {isFiltered && (
+          <button data-action="activity-clear" onClick={() => clear(UNFILTERED)}>
+            Clear filters
+          </button>
+        )}
+      </div>
+      {rows.length > 0 && (
+        <div className="panel-card log-card">
+          <ol className="log">
+            {rows.map((entry) => (
+              <Row
+                key={`${entry.kind} ${entry.source} ${entry.id}`}
+                bot={bot}
+                entry={entry}
+                onFocusLost={() => search.current?.focus()}
+              />
+            ))}
+          </ol>
+          {matches.length > limit && (
+            <button className="show-more" data-action="activity-more" onClick={() => change({ limit: limit + PAGE })}>
+              Show more
             </button>
-          </label>
-          <Chips shown={shown} onShow={(next) => change({ shown: next })} />
-          <div className="log-summary">
-            <p role="status">{isFiltered && (gap ? GAPS[gap].filtered : found)}</p>
-            {isFiltered && (
-              <button data-action="activity-clear" onClick={() => clear(UNFILTERED)}>
-                Clear filters
-              </button>
-            )}
-          </div>
-          {rows.length > 0 && (
-            <div className="panel-card log-card">
-              <ol className="log">
-                {rows.map((entry) => (
-                  <Row
-                    key={`${entry.kind} ${entry.source} ${entry.id}`}
-                    bot={bot}
-                    entry={entry}
-                    onFocusLost={() => search.current?.focus()}
-                  />
-                ))}
-              </ol>
-              {matches.length > limit && (
-                <button className="show-more" data-action="activity-more" onClick={() => change({ limit: limit + PAGE })}>
-                  Show more
-                </button>
-              )}
-            </div>
           )}
-        </>
-      ) : (
-        <p className="log-none">
-          {gap ? GAPS[gap].empty : "No activity yet. Routine runs, tool calls and approvals will show here."}
-        </p>
+        </div>
       )}
-    </Section>
+    </>
   );
 }

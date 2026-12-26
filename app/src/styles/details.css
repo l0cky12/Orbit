@@ -89,6 +89,8 @@ button.panel-card:active { transform: scale(0.985); }
 .log-entry > span { flex: 1; min-width: 0; }
 .log-entry small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .log { list-style: none; }
+.log-rule { margin: 0 14px 10px; color: var(--text-soft); }
+.log .steps li { height: auto; min-height: 29px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .log > li + li { border-top: 1px solid var(--card-border); }
 .filters.log-filters { flex-wrap: wrap; gap: 4px; margin: 8px 0 0; font-size: var(--small-size); }
 .log-filters .filter { padding: 0 7px; }

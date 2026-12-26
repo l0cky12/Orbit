@@ -11,7 +11,8 @@ import { holdProps, type Hold } from '../ui/hold';
 import { Label } from '../ui/Label';
 import { Markdown } from '../ui/Markdown';
 import { radius, space, useTheme } from '../ui/theme';
-import { ApprovalCard, CallPill, type Decide } from './CallCard';
+import { ApprovalCard, type Decide } from './CallCard';
+import { VaultFormDone } from '../cards/vault-form/VaultFormCard';
 import { DraftSendCard } from '../cards/draft-send/DraftSendCard';
 import { draftCardOf } from '../cards/draft-send/schema';
 
@@ -26,12 +27,12 @@ export function UserBubble({ text, isPending = false, onLongPress }: Hold & { te
   );
 }
 
-type Props = { sessionId: string | null; entry: Entry; deciding: readonly string[]; isRunning: boolean; onDecide: Decide; onSettle: Settle; onOpenActivity: () => void; onOpenMenu: (entryId: string) => void };
+type Props = { sessionId: string | null; entry: Entry; deciding: readonly string[]; isRunning: boolean; onDecide: Decide; onSettle: Settle; onOpenMenu: (entryId: string) => void };
 
-export const EntryRow = memo(function EntryRow({ sessionId, entry, deciding, isRunning, onDecide, onSettle, onOpenActivity, onOpenMenu }: Props) {
+export const EntryRow = memo(function EntryRow({ sessionId, entry, deciding, isRunning, onDecide, onSettle, onOpenMenu }: Props) {
   const openMenu = () => onOpenMenu(entry.id);
   const draftCard = entry.kind === 'call' && draftCardOf(entry);
-  if (draftCard) return <DraftSendCard id={draftCard} fallback={<CallPill call={entry} onPress={onOpenActivity} />} />;
+  if (draftCard) return <DraftSendCard id={draftCard} fallback={<Label color="textSoft">Message draft</Label>} />;
   switch (entry.kind) {
     case 'user':
       return <UserBubble text={entry.text} onLongPress={openMenu} />;
@@ -40,9 +41,12 @@ export const EntryRow = memo(function EntryRow({ sessionId, entry, deciding, isR
     case 'assistant':
       return <Markdown text={entry.text} onLongPress={openMenu} />;
     case 'call': {
+      if (entry.state === 'ok' && entry.teammateReceipt) return <Label variant="small" color="textSoft">{entry.teammateReceipt}</Label>;
       const written = writtenPage(entry);
       if (written) return <PageCard {...written} />;
-      return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={deciding.includes(entry.id)} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
+      if (entry.state === 'needs_approval') return <ApprovalCard call={entry} isDeciding={deciding.includes(entry.id)} onDecide={onDecide} />;
+      if (entry.vaultRequest && entry.approval && entry.approval !== 'waiting') return <VaultFormDone form={entry.vaultRequest.form} outcome={entry.approval} />;
+      return null;
     }
     case 'question':
       return <QuestionCardView sessionId={sessionId} card={entry.card} isBusy={isRunning || deciding.includes(entry.card.callId)} onSettle={onSettle} />;

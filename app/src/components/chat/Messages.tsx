@@ -3,8 +3,8 @@ import { splitMessage } from "../../core/attachments/files";
 import { isInterviewLine } from "../../core/interview";
 import { mayContainUrl, vouchedUrls } from "../../core/links";
 import { splitEvent } from "../../core/triggers/fence";
-import { timeLabel } from "../../core/text";
-import type { Item, NoteItem, TextItem } from "../../core/types";
+import { hasChatCard, messageReceipt, timeLabel } from "../../core/text";
+import type { Item, NoteItem, TextItem, ToolItem } from "../../core/types";
 import { cx } from "../../lib/cx";
 import { useCapture } from "../../ui/capture";
 import { build } from "../../ui/build";
@@ -63,7 +63,12 @@ function gapBefore(item: Item, prev: Item | undefined) {
 export const Messages = memo(function Messages({ botId, items }: { botId: string; items: readonly Item[] }) {
   const quiet = useCapture((capture) => capture.quiet);
   const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));
-  const list = build.simulated && !quiet ? [SIMULATED, ...items] : items;
+  // Filter before computing gaps, but keep the full evidence for link previews.
+  const shown = items.filter((item) => {
+    if (item.kind === "tool") return hasChatCard(item) || messageReceipt(item);
+    return item.kind !== "approval" || hasChatCard(item);
+  });
+  const list = build.simulated && !quiet ? [SIMULATED, ...shown] : shown;
   const vouched = useMemo(() => vouchedUrls(items), [items]);
   return (
     <VouchedUrls value={vouched}>
@@ -95,6 +100,15 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
           {item.lead} <Icon name={item.icon} size={13} /> <span>{item.detail}</span>
         </div>
       );
+  }
+
+  if (item.kind === "tool" && item.teammateMessage) {
+    return (
+      <div className="msg-handoff" {...frame}>
+        <Icon name="people" size={14} />
+        <Handoff item={item} />
+      </div>
+    );
   }
 
   const reaction = item.kind === "text" && item.reaction;
@@ -131,6 +145,11 @@ const Entry = memo(function Entry({ item, gap, isNew, botId }: EntryProps) {
   );
 });
 
+function Handoff({ item }: { item: ToolItem }) {
+  const name = useWorld((world) => world.bots.find(({ id }) => id === item.teammateMessage?.to)?.name);
+  return <span>{messageReceipt(item, name)}</span>;
+}
+
 type Said = Exclude<Item, { kind: "time" | "note" | "event" }>;
 
 function MessageActions({ item, botId }: { item: Said; botId: string }) {
@@ -163,7 +182,7 @@ export function Content({ item, botId }: { item: Said; botId: string }) {
       return item.card ? <QuestionCardView card={item.card} botId={botId} /> : <QuestionCard item={item} botId={botId} />;
     case "tool":
       if (item.pageCall?.page) return <PageCard call={item.pageCall} page={item.pageCall.page} botId={botId} />;
-      return item.draftCardId ? <DraftSendCard id={item.draftCardId} fallback={<ToolCard item={item} botId={botId} />} /> : <ToolCard item={item} botId={botId} />;
+      return item.draftCardId ? <DraftSendCard id={item.draftCardId} fallback={<span className="msg-note">Message draft</span>} /> : <ToolCard item={item} botId={botId} />;
     case "approval":
       if (item.vaultForm) return <VaultFormCard item={item} form={item.vaultForm} botId={botId} />;
       return <ApprovalCard item={item} botId={botId} />;

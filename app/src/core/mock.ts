@@ -202,7 +202,7 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
             ...item,
             steps: item.steps.map((step, i) => (i === at ? { ...step, ...state } : step)),
           }));
-        turn.status("working", title);
+        turn.status("working", "Working");
         for (const at of steps.keys()) {
           mark(at, { active: true, done: false });
           await turn.wait(1100);
@@ -232,14 +232,12 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
   }
 
   function stop(id: string) {
-    const run = runOf(id);
     if (!turns.has(id) && !isWaiting(itemsOf(id))) return;
-    const inTool = itemsOf(id).some((item) => item.kind === "tool" && item.state === "running");
     const isPending = ({ state }: Of<"approval">) => state === "processing" || state === "open";
     editItems(id, (items) =>
       items.map((item) => (item.kind === "approval" && isPending(item) ? { ...item, state: "stopped" } : item)));
     interrupt(id);
-    if (run || !inTool) push(id, { kind: "note", label: "Stopped" });
+    push(id, { kind: "note", label: "Stopped" });
     setOutcome(id, "stopped");
   }
 

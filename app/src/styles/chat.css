@@ -56,6 +56,7 @@
 .msg-note { color: var(--text-faint); }
 .msg-event { display: flex; align-items: center; gap: 5px; }
 .msg-event span { color: var(--text); }
+.msg-handoff { display: flex; align-items: center; gap: 6px; padding-inline: var(--bubble-pad-x); color: var(--text-soft); font-size: var(--small-size); line-height: var(--small-line); overflow-wrap: anywhere; }
 [data-gap="tight"] { margin-top: 4px; }
 [data-gap="stack"] { margin-top: var(--stack-gap); }
 [data-gap="turn"] { margin-top: var(--turn-gap); }

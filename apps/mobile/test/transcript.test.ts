@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { AgentEvent } from '../src/api/schema';
-import { addEvents, callsOf, emptyTranscript, statusOf } from '../src/state/transcript';
+import { addEvents, callsOf, chatEntries, emptyTranscript, statusOf } from '../src/state/transcript';
 
 const events = (...bodies: Record<string, unknown>[]) =>
   bodies.map((body, index) => AgentEvent.parse({ turnId: 't1', at: new Date(1_000 * (index + 1)).toISOString(), ...body, seq: index + 1 }));
@@ -30,7 +30,7 @@ test('follows one call from the question to the result', () => {
     ['needs_approval', 'Waiting for your approval'],
     ['needs_approval', 'Waiting for your approval'],
     ['queued', 'Thinking'],
-    ['running', 'Write a.md'],
+    ['running', 'Working'],
     ['ok', 'Thinking'],
     ['ok', 'Thinking'],
     ['ok', null],
@@ -88,4 +88,29 @@ test('updates the newest matching call across overlapping batches of concurrent 
     { id: 'a', state: 'ok', output: 'second' },
     { id: 'b', state: 'running', output: '' },
   ]);
+});
+
+test('chat keeps an approval while it needs an answer and Activity keeps the full call', () => {
+  const waiting = addEvents(emptyTranscript, approved.slice(0, 5));
+  expect(chatEntries(waiting).at(-1)).toMatchObject({ kind: 'call', state: 'needs_approval' });
+  const done = addEvents(waiting, approved.slice(5));
+  expect(chatEntries(done).map(({ kind }) => kind)).toEqual(['user', 'assistant', 'assistant']);
+  expect(callsOf(done)[0]).toMatchObject({ approval: 'allowed', output: 'written' });
+});
+
+test('only confirmed teammate messages get a receipt and calls stay available in Activity', () => {
+  const call = { kind: 'tool_call', input: { to: 'Fern', message: 'hi' }, access: 'safe' };
+  const result = { kind: 'tool_result', status: 'ok', output: 'internal details' };
+  const stream = events(
+    { ...call, callId: 'a', tool: 'mcp__tailscale__status' }, { ...result, callId: 'a' },
+    { ...call, callId: 'b', tool: 'list_teammates' }, { ...result, callId: 'b' },
+    { ...call, callId: 'c', tool: 'send_to_agent' }, { ...result, callId: 'c', status: 'error' },
+    { ...call, callId: 'd', tool: 'send_to_agent' }, { ...result, callId: 'd' },
+    { ...call, callId: 'e', tool: 'send_to_agent', input: { ...call.input, priority: true } }, { ...result, callId: 'e' },
+  );
+  const running = addEvents(emptyTranscript, stream.slice(0, 7));
+  expect(chatEntries(running)).toEqual([]);
+  const done = addEvents(running, stream.slice(7));
+  expect(chatEntries(done)).toMatchObject([{ teammateReceipt: 'Queued a message for Fern' }, { teammateReceipt: 'Sent a message to Fern' }]);
+  expect(callsOf(done)).toHaveLength(5);
 });

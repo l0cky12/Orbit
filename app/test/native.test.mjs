@@ -5,7 +5,7 @@ import { load } from "./vite.mjs";
 
 const { addEvents, emptyChat } = await load("/src/native/events.ts");
 const { createNative, roster, withoutMessage } = await load("/src/native/core.ts");
-const { newAnnouncements } = await load("/src/core/text.ts");
+const { hasChatCard, messageReceipt, newAnnouncements } = await load("/src/core/text.ts");
 const { parseWorld } = await load("/src/core/saved.ts");
 await testConnectors(load);
 
@@ -98,6 +98,38 @@ test("an approval waits, and then shows the run and its result", () => {
   assert.equal(done.waiting, false);
   assert.deepEqual(done.items.slice(2).map(({ kind, state }) => [kind, state]), [["approval", "allowed"], ["tool", "done"]]);
   assert.equal(done.items.at(-1).steps[0].label, "Saved");
+});
+
+test("a rule can allow a tool without putting its name in chat or announcing it", () => {
+  const [call, wait] = asks(2, "c");
+  const allow = { seq: 4, at: at(0), kind: "approval_decided", callId: "c", decision: "approve" };
+  const automatic = addEvents(emptyChat, [call, allow]);
+  assert.equal(hasChatCard(automatic.items[0]), false);
+  assert.deepEqual(newAnnouncements([], automatic.items), []);
+  const manual = addEvents(emptyChat, [call, wait, allow]);
+  assert.equal(hasChatCard(manual.items[0]), true);
+  assert.deepEqual(newAnnouncements([], manual.items), ["Allowed · Write notes.md"]);
+});
+
+test("only successful sends leave a teammate receipt, including after approval and replay", () => {
+  for (const priority of [true, false]) {
+    const call = { seq: 1, at: at(0), kind: "tool_call", callId: "c", tool: "send_to_agent", input: { to: "Fern", priority }, access: "needs_approval" };
+    const events = [
+      call, { seq: 2, at: at(0), kind: "waiting_approval", callId: "c", reason: "Sends a message" },
+      { seq: 3, at: at(0), kind: "approval_decided", callId: "c", decision: "approve" },
+      { seq: 4, at: at(0), kind: "tool_started", callId: "c" },
+    ];
+    const running = addEvents(emptyChat, events);
+    assert.equal(running.status.label, "Working");
+    assert.equal(messageReceipt(running.items.at(-1)), "");
+    for (const status of ["ok", "denied", "error", "cancelled", "interrupted"]) {
+      const result = { seq: 5, at: at(0), kind: "tool_result", callId: "c", status, output: "Sent. Internal details" };
+      const done = addEvents(running, [result]);
+      const receipt = priority ? "Sent a message to Fern" : "Queued a message for Fern";
+      assert.deepEqual(newAnnouncements(running.items, done.items), status === "ok" ? [receipt] : []);
+      assert.deepEqual(done, addEvents(emptyChat, [...events, result]));
+    }
+  }
 });
 
 test("a call that writes a Page leaves a card, with or without an approval", () => {

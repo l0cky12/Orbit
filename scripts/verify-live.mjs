@@ -1,7 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join, relative, resolve } from 'node:path';
+import { Readable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { appFlows } from './verify/app-flows.mjs';
 import { boxesFlow } from './verify/boxes-flow.mjs';
@@ -57,7 +59,11 @@ mkdirSync(artifacts, { recursive: true });
 
 await Promise.all([npm('run', 'build'), chosen.some((flow) => pageFlows.includes(flow)) ? buildApp() : null, chosen.includes(tailscaleFlow) ? buildTailnet() : null]);
 
-const results = await Promise.all(chosen.map((flow) => runFlow(flow, { entry, artifacts })));
+// Starting every browser and daemon at once can starve daemon restarts on small CI runners.
+const concurrency = Math.min(8, availableParallelism());
+const results = await Readable.from(chosen)
+  .map((flow) => runFlow(flow, { entry, artifacts }), { concurrency })
+  .toArray();
 for (const { name: flow, status: outcome, steps, error } of results) {
   console.log(`\n${outcome === 'passed' ? 'PASS' : 'FAIL'} ${flow}`);
   for (const { name, status, ms } of steps) console.log(`  ${status === 'passed' ? 'ok  ' : 'FAIL'} ${name} (${ms} ms)`);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import { VaultFormCard, VaultFormDone } from '../cards/vault-form/VaultFormCard';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { VaultFormCard } from '../cards/vault-form/VaultFormCard';
 import type { CallKind } from '../lib/calls';
 import { durationText } from '../lib/when';
 import type { Call } from '../state/transcript';
@@ -11,7 +11,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { Label } from '../ui/Label';
 import { CodeBox } from '../ui/Markdown';
 import { Chip } from '../ui/Row';
-import { radius, space, TOUCH, useTheme } from '../ui/theme';
+import { space, TOUCH, useTheme } from '../ui/theme';
 import { STATES } from './activity';
 
 const ICONS: Readonly<Record<CallKind, IconName>> = { read: 'doc.text', list: 'folder', write: 'square.and.pencil', command: 'terminal', memory: 'star', other: 'puzzlepiece.extension' };
@@ -40,32 +40,6 @@ export function ApprovalCard({ call, isDeciding, onDecide }: { call: Call; isDec
         <Button label="Allow" isBusy={isDeciding} onPress={() => onDecide(call.id, 'approve')} style={styles.grow} />
       </View>
     </Card>
-  );
-}
-
-export function CallPill({ call, onPress }: { call: Call; onPress: () => void }) {
-  const theme = useTheme();
-  const [state] = STATES[call.state];
-  if (call.vaultRequest && call.approval && call.approval !== 'waiting') return <VaultFormDone form={call.vaultRequest.form} outcome={call.approval} />;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${call.title}, ${state}`}
-      accessibilityHint="Opens the activity log"
-      onPress={() => {
-        haptics.tap();
-        onPress();
-      }}
-      style={({ pressed }) => [styles.pill, { backgroundColor: theme.wash, borderColor: theme.glassEdge, opacity: pressed ? 0.7 : 1 }]}
-    >
-      {call.state === 'running' ? <ActivityIndicator size="small" color={theme.accent} /> : <Icon name={ICONS[call.icon]} size={15} color={theme.textSoft} />}
-      <Label variant="small" color="textSoft" numberOfLines={1} style={styles.pillText}>
-        {call.title}
-      </Label>
-      <Label variant="small" color={call.state === 'error' || call.state === 'blocked' ? 'danger' : 'textFaint'}>
-        {state}
-      </Label>
-    </Pressable>
   );
 }
 
@@ -131,8 +105,6 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: space.s },
   grow: { flex: 1 },
   choices: { flexDirection: 'row', gap: space.m },
-  pill: { minHeight: 36, maxWidth: '100%', alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: space.s, paddingHorizontal: space.m, borderRadius: radius.round, borderWidth: StyleSheet.hairlineWidth },
-  pillText: { flexShrink: 1 },
   details: { minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', gap: space.m },
   when: { flexDirection: 'row', gap: space.m },
 });

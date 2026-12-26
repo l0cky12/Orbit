@@ -95,10 +95,12 @@ check("a sent message and its reply survive a reload", async (t) => {
 });
 check("a reload in the middle of a task ends it and the Bot still answers", async (t) => {
   await t.send("run the tests");
-  await t.until(`document.querySelector('.msg[data-kind="tool"]:last-of-type')?.innerText.includes(" of 3")`, 6000);
+  await t.until(`document.querySelector("#status")?.innerText.includes("Working")`, 6000);
   await reload(t);
   await t.gone(".status:not([hidden])");
-  await t.see('.msg[data-kind="tool"]', "Stopped");
+  await t.gone("#messages .tool");
+  await t.act("toggle-activity");
+  await t.see('.log-entry[data-entry="tool"]', "Stopped");
   await t.send("Hello there");
   await t.see(".status", "Thinking");
   await t.until(`Orbit.messages().at(-1).from === "bot"`, 6000);
@@ -329,6 +331,7 @@ check("Stop in the chat ends the turn first and the routine run after it, and th
   await untilOutcome(t, "waiting_approval");
   await t.select_bot("pip");
   await t.send("run the tests");
+  await t.act("toggle-activity");
   await t.see(".log-entry", "Running");
   const click = (detail) => `document.querySelector('[data-action="stop"]').dispatchEvent(new MouseEvent("click", { bubbles: true, detail: ${detail} }))`;
   await t.evaluate(click(1));
@@ -360,6 +363,7 @@ check("Stop in the chat still ends the turn while a message is read aloud", asyn
 check("an entry of the log in the drawer moves focus to its message", async (t) => {
   await t.select_bot("sprocket");
   await t.act("toggle-details");
+  await t.act("toggle-activity");
   await t.see(".log-entry", "Waiting for your approval");
   await t.evaluate(`document.querySelector('.log-entry[data-entry="approval"]').focus()`);
   await t.key("Enter");
@@ -370,6 +374,7 @@ check("Stop in the chat withdraws a request that waits, and the log opens the ru
   await t.select_bot("sprocket");
   await t.see("#status", "Waiting for your approval");
   await t.act("stop");
+  await t.act("toggle-activity");
   await t.see(".log-entry", "Stopped");
   await t.gone('[data-action="stop"]');
   await t.select_bot("pip");
@@ -382,6 +387,7 @@ check("Stop in the chat withdraws a request that waits, and the log opens the ru
   }
   await t.key("Escape");
   await dialogsGone(t);
+  await t.act("toggle-activity");
   await t.evaluate(`document.querySelectorAll('.log-entry[data-entry="run"]')[1].click()`);
   await t.see(".dialog-routines", "History");
   const open = await t.evaluate(`[...document.querySelectorAll('[data-action="toggle-run"]')].map((el) => el.ariaExpanded)`);
@@ -983,11 +989,11 @@ for (const [action, outcome] of Object.entries({ allow: "Allowed", deny: "Denied
     equal(await told(t), announcements, "announcements");
   });
 }
-check("the title of a task is announced once, by the status line", async (t) => {
+check("the status line announces work once without naming the tool", async (t) => {
   await record(t);
   await t.send("Fix the bug");
-  await t.until(`document.querySelector(".status-label")?.textContent === "Checking the project"`, 6000);
-  equal(await told(t), ["live region: Checking the project"], "announcements during the task");
+  await t.until(`document.querySelector(".status-label")?.textContent === "Working"`, 6000);
+  equal(await told(t), ["live region: Working"], "announcements during the task");
   await t.until(`Orbit.messages().at(-1).md?.startsWith("Fixed.")`, 9000);
   await t.gone(".status");
   equal((await told(t)).map((text) => text.slice(0, 14)), ["Marlow: Fixed."], "announcements after the task");
@@ -1339,20 +1345,20 @@ check("a character that Orbit uses to hold code in place is shown", async (t) =>
   await t.see(".chat", "Mark");
   equal(await t.evaluate(`[...document.querySelectorAll(".msg.from-user .bubble")].at(-1).innerText`), "Mark \uE0000\uE000 and x\uE0001\uE000 stay", "message");
 });
-check("a running task can be folded, and a finished one folds by itself", async (t) => {
-  const fold = `document.querySelector('.msg[data-kind="tool"]:last-of-type .tool-head')`;
+check("a running task stays out of chat and its steps open in the Activity log", async (t) => {
   await t.send("run the tests");
-  await t.until(`${fold}?.ariaExpanded === "true"`, 6000);
-  await t.until(`${fold}.closest(".tool").dataset.state !== "running"`, 9000);
-  equal(await t.evaluate(`${fold}.ariaExpanded`), "false", "a finished task");
-  await t.send("run the tests");
-  await t.until(`${fold}?.closest(".tool").dataset.state === "running"`, 6000);
-  await t.mark(fold);
-  equal(await t.evaluate(`${fold}.ariaExpanded`), "false", "a folded task");
-  await t.until(`${fold}.innerText.includes("2 of 3")`, 6000);
-  equal(await t.evaluate(`${fold}.ariaExpanded`), "false", "a folded task after a step");
-  await t.mark(fold);
-  equal(await t.evaluate(`${fold}.ariaExpanded`), "true", "an unfolded task");
+  await t.until(`document.querySelector("#status")?.innerText.includes("Working")`, 6000);
+  await t.gone("#messages .tool, .log-entry");
+  await t.act("toggle-activity");
+  const row = '.log-entry[data-entry="tool"]';
+  await t.see(row, "Running");
+  await t.click(row);
+  await t.see(".log .steps", "Run the suite");
+  await t.until(`document.querySelector(".log .steps li:nth-child(2)")?.dataset.state === "active"`, 6000);
+  await t.click(row);
+  await t.gone(".log .steps");
+  await t.until(`document.querySelector(".log-entry")?.innerText.includes("4s")`, 6000);
+  await t.gone("#messages .tool, .log .steps");
 });
 check("a disabled menu item opens no submenu", async (t) => {
   await botMenu(t, "marlow", "Move to new section");
@@ -1852,6 +1858,7 @@ const searchesLog = (t) => t.until(`document.activeElement.matches('[data-input=
 
 check("the Activity log filters by kind and by approval outcome", async (t) => {
   await t.select_bot("sprocket");
+  await t.act("toggle-activity");
   equal([await pressedChips(t), await logStatus(t), await has(t, outcomeChip("allowed"))], [["all"], "", false], "the log before a filter");
   for (const kind of ["tool", "run", "approval"]) {
     await t.click(kindChip(kind));
@@ -1870,8 +1877,9 @@ check("the Activity log filters by kind and by approval outcome", async (t) => {
   equal(await pressedChips(t), ["approval"], "the chips after a second press of an outcome");
 });
 
-check("the Activity log is searched and cleared, and a found entry opens its message", async (t) => {
+check("the Activity log is searched and cleared, and a found tool opens its steps", async (t) => {
   await t.select_bot("pip");
+  await t.act("toggle-activity");
   const all = await logRows(t);
   await t.click('[data-input="activity"]');
   await t.type("NOTES");
@@ -1897,11 +1905,13 @@ check("the Activity log is searched and cleared, and a found entry opens its mes
   equal([await pressedChips(t), await logStatus(t), await logRows(t)], [["all"], "", all], "the log after Clear filters");
 
   await t.select_bot("quill");
+  await t.act("toggle-activity");
   await t.click('[data-input="activity"]');
   await t.type("3 reports");
   await t.see('.log-summary [role="status"]', "Showing 1 entry");
   await t.click(".log-entry");
-  await t.until(`document.activeElement.matches(".msg") && document.activeElement.innerText.includes("Read 3 reports")`);
+  await t.see(".log .steps", "Opened Harbor Cell field study.pdf");
+  await t.until(`document.activeElement.matches(".log-entry") && document.activeElement.ariaExpanded === "true"`);
 });
 
 check("the Activity log keeps the keyboard when the opened entry leaves the list", async (t) => {
@@ -1909,6 +1919,7 @@ check("the Activity log keeps the keyboard when the opened entry leaves the list
   await t.act("run-routine");
   await untilOutcome(t, "waiting_approval");
   await t.key("Escape");
+  await t.act("toggle-activity");
   await t.click(kindChip("approval"));
   await t.click(outcomeChip("waiting"));
   await t.see('.log-summary [role="status"]', "Showing 1 entry");
@@ -1926,6 +1937,7 @@ check("the Activity log keeps the keyboard when the opened entry leaves the list
 
 check("the Activity log of a Bot that did nothing says so and has no filters", async (t) => {
   await t.select_bot("juno");
+  await t.act("toggle-activity");
   await t.see(".log-none", "No activity yet");
   equal([await has(t, '[data-input="activity"]'), await has(t, ".log-filters")], [false, false], "a search field and filters");
 });
@@ -2420,6 +2432,71 @@ function agentdSwitch() {
   };
 }
 
+function teammateChat() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command !== "follow" || args.botId !== "pip") return invoke(command, args);
+    const send = shellCallbacks.get(args.updates.id);
+    let seq = 0;
+    let index = 0;
+    const say = (text) => ({ kind: "assistant_message", content: [{ type: "text", text }] });
+    const call = (callId, tool, input = {}) => [
+      { kind: "tool_call", callId, tool, input, access: "safe" },
+      { kind: "tool_started", callId },
+    ];
+    const done = (callId, output) => ({ kind: "tool_result", callId, status: "ok", output });
+    const history = [
+      { kind: "turn_started", turnId: "one", text: "How many devices are online?" },
+      say("I'll check your network."),
+      ...call("network", "mcp__tailscale__status"),
+      done("network", "internal network details"),
+      say("All 12 devices are online."),
+      { kind: "turn_ended", status: "completed" },
+      { kind: "turn_started", turnId: "two", text: "Can you tell Fern hi?" },
+      say("I'll look for Fern among your other Bots."),
+      ...call("list", "list_teammates"),
+      done("list", "internal roster"),
+      say("Found Fern. I'll pass along your hello."),
+      ...call("send", "send_to_agent", { to: "fern", message: "hi", priority: true }),
+      done("send", "Sent. Fern starts on it now."),
+      say("I said hi to Fern for you. I haven't seen a reply yet."),
+      { kind: "turn_ended", status: "completed" },
+    ];
+    const push = (message) => send({ index: index++, message });
+    const append = (batch) => push({ kind: "events", events: batch.map((event) => ({ seq: ++seq, at: "2026-11-01T09:00:00.000Z", ...event })) });
+    const replay = sessionStorage.getItem("replay") === "yes";
+    push({ kind: "opening", lastSeq: replay ? history.length : 4 });
+    append(replay ? history : history.slice(0, 4));
+    globalThis.finishChat = () => append(history.slice(4));
+  };
+}
+
+check("MCP calls stay in Activity and a sent message leaves one receipt, live and after reload", async (t) => {
+  await openUsedDesktop(t, withoutHistory, teammateChat);
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.see("#status", "Working");
+  const hidden = () => t.evaluate(`/mcp__|List teammates|internal network|internal roster|Message fern/.test(document.body.innerText)`);
+  equal(await hidden(), false, "tool names while working");
+  await t.evaluate("finishChat()");
+  for (const mode of ["live", "replayed"]) {
+    if (mode === "replayed") {
+      await t.evaluate('sessionStorage.setItem("replay", "yes")');
+      await t.open(installed);
+      await t.click('#sidebar [data-bot="pip"]');
+    }
+    await t.see("#messages", "I said hi to Fern");
+    equal(await hidden(), false, mode);
+    equal(await t.evaluate(`[...document.querySelectorAll(".msg-handoff")].map((el) => el.innerText)`), ["Sent a message to Fern"], mode);
+    equal(await t.evaluate(`document.querySelectorAll("#messages .tool, .msg-handoff button").length`), 0, mode);
+    equal(await t.evaluate(`document.querySelector('[data-key="t6"]').dataset.gap`), "tight", mode);
+  }
+  await t.act("toggle-activity");
+  await t.see(".log-entry", "mcp__tailscale__status");
+  await t.mark(`[...document.querySelectorAll(".log-entry")].find((row) => row.innerText.includes("mcp__"))`);
+  await t.see(".log .steps", "internal network details");
+  await t.gone("#messages .tool");
+});
+
 function pipChat() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
@@ -2462,6 +2539,7 @@ function longHistory() {
 check("a filter on the desktop reads older runs before it says that nothing matches", async (t) => {
   await openUsedDesktop(t, longHistory);
   await t.click('#sidebar [data-bot="pip"]');
+  await t.act("toggle-activity");
   await t.until(`document.querySelectorAll(".log-entry").length === 6`);
   await t.until("runReads.length === 6");
   await t.evaluate("answerRuns()");
@@ -2589,10 +2667,12 @@ check("Run now says so when a run is still going, and a paused routine says it w
 check("the Activity log says when it cannot read activity", async (t) => {
   const away = { state: "unavailable", reason: "agentd stopped." };
   await openUsedDesktop(t, agentdSwitch, longHistory, pipChat);
+  await t.act("toggle-activity");
   await t.see(".log-none", "No activity yet");
   await t.evaluate(`setAgentd(${js(away)})`);
   await t.see(".log-none", "Orbit is not connected");
   await t.click('#sidebar [data-bot="pip"]');
+  await t.act("toggle-activity");
   await t.until(`document.querySelectorAll(".log-entry").length === 6`);
   await t.click(kindChip("approval"));
   await t.see('.log-summary [role="status"]', "Orbit is not connected, so some activity is missing");
