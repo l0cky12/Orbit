@@ -77,7 +77,7 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
   const current = login?.service === id ? login : null;
   const reconnecting = isGmail && accounts.some((account) => account.id === current?.account);
   return (
-    <div className={`setting-card google-service${isGmail ? " connector-accounts" : ""}`} data-google-service={id}>
+    <div className="setting-card google-service" data-google-service={id}>
       <Row label={label} note={description} lead={<i className="app-tile" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />}>
         {accounts.length === 0 && !(isGmail && current?.state === "pending") && (
           <button className="pill is-quiet" data-google-connect={id} aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => signIn(id)}>
