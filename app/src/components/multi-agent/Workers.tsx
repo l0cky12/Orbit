@@ -119,5 +119,4 @@ function BotWorkers({ botId }: { botId: string }) {
   return <WorkerPills workers={workers} onChange={() => void read()} />;
 }
 
-/** The workers that a Bot started in its own chat. */
 export const Workers = ({ botId }: { botId: string }) => (client ? <BotWorkers botId={botId} /> : null);

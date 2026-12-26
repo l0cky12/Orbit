@@ -47,7 +47,6 @@ function userMessage(seq: number, text: string): Item {
   return replyTo && md ? { ...message, md, replyTo } : { ...message, md: text };
 }
 
-/** A turn that the user did not write is not a message of the user. */
 function otherMessage(seq: number, from: Source, md: string): Item {
   if (from.kind === 'subagent') return { id: `t${seq}`, kind: 'note', label: workerLine(from) };
   return { id: `t${seq}`, kind: 'text', from: 'bot', md, author: from.kind === 'teammate' ? from.name : 'Another source' };

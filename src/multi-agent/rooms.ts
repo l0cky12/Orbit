@@ -65,7 +65,6 @@ export class Rooms {
     });
   }
 
-  /** Takes a Bot that no longer exists out of every room. */
   forgetAgent(agentId: string): void {
     const { db, dropSession } = this.#deps;
     for (const { sessionId } of db.prepare<[string], { sessionId: string }>('SELECT session_id AS sessionId FROM room_members WHERE agent_id = ?').all(agentId)) dropSession(sessionId);
