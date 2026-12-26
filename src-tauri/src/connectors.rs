@@ -124,6 +124,8 @@ enum Auth {
     Oauth {
         has_client: bool,
         signed_in: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        account: Option<String>,
     },
     Cli {
         program: String,
@@ -157,6 +159,8 @@ struct SignIn {
     error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     attempt: Option<String>,
+    #[serde(rename = "userCode", skip_serializing_if = "Option::is_none")]
+    user_code: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

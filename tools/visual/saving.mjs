@@ -550,28 +550,34 @@ check("text on every accent is readable in light and dark", async (t) => {
   equal(accents.length, 9, "accent swatches");
   equal(ratios.filter(([, , background, ratio]) => background === "rgba(0, 0, 0, 0)" || ratio < 4.5), [], "accents without a fill or under 4.5:1");
 });
+check("Permissions uses tool rules for connected apps", async (t) => {
+  await t.key(",", { ctrl: true });
+  await t.click('.settings-nav [data-page="permissions"]');
+  const calendar = '[data-tool="mcp__calendar__create_event"]';
+  await t.until(`document.querySelector('${calendar} [data-rule="ask"] input:checked')`);
+  equal(await has(t, '.permissions [data-toggle="reads"], .permissions [data-toggle="writes"]'), false, "unused switches");
+  await t.click(`${calendar} [data-rule="deny"]`);
+  await t.until(`document.querySelector('${calendar} [data-rule="deny"] input:checked')`);
+});
 check("every switch in Settings keeps its new position", async (t) => {
   const flipped = {};
-  const visit = async (id, each) => {
-    await t.click(`.settings-nav [data-page="${id}"]`);
-    for (const key of await t.evaluate(`[...document.querySelectorAll("dialog[open] [data-toggle]")].map((el) => el.dataset.toggle)`)) await each(key);
-  };
   const position = (key) => t.evaluate(`document.querySelector('dialog[open] [data-toggle="${key}"]').ariaChecked`);
-  const everyPage = async (each) => {
+  const general = async (each) => {
     await t.key(",", { ctrl: true });
     await t.see(OPEN_DIALOG, "Theme");
-    for (const id of ["general", "permissions"]) await visit(id, each);
+    await t.click('.settings-nav [data-page="general"]');
+    for (const key of await t.evaluate(`[...document.querySelectorAll("dialog[open] [data-toggle]")].map((el) => el.dataset.toggle)`)) await each(key);
   };
-  await everyPage(async (key) => {
+  await general(async (key) => {
     const before = await position(key);
     await t.click(`dialog[open] [data-toggle="${key}"]`);
     flipped[key] = await position(key);
     if (flipped[key] === before) throw new Error(`${key} did not switch`);
   });
-  if (Object.keys(flipped).length < 9) throw new Error(`Only ${Object.keys(flipped).length} switches were found`);
+  equal(Object.keys(flipped).sort(), ["autoUpdate", "chatShortcut", "login", "notify", "sound", "spelling", "tray", "voiceOnPoint"], "General switches");
   await reload(t);
   const after = {};
-  await everyPage(async (key) => (after[key] = await position(key)));
+  await general(async (key) => (after[key] = await position(key)));
   equal(after, flipped, "switches");
 });
 check("the order of the Library survives a reload", async (t) => {

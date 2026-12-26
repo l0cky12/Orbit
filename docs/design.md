@@ -241,6 +241,8 @@ An open session follows the rules in [Memory and summaries](#memory-and-summarie
 ### When a connector counts as connected
 
 A connector is connected only after its server has listed its tools with the current sign-in.
+Marketplace connectors that support browser authorization must offer it by default. Open the page on the computer running the interface, even when the daemon runs elsewhere. Keep provider credentials on the daemon. Test Connect on a clean profile without a CLI or a pasted token, including cancellation and retry. The GitHub browser test in `e2e/github.spec.ts` exercises this rule in CI.
+
 The servers of GitHub and Google check the token themselves. For Vercel, the daemon first asks the service, or the program on this computer, and lists the tools only if that works. Tailscale is connected when the device of one of its accounts is online.
 If the service refuses the sign-in later, the connector asks for a new one. **Reconnect** repeats the check at once.
 

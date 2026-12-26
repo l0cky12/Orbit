@@ -39,6 +39,7 @@ async fn the_overview_shows_every_kind_of_server() {
         json!({ "type": "stdio", "command": "npx", "args": ["server"], "env": ["LEVEL"], "secretEnv": ["KEY"] }),
         json!({ "type": "http", "url": "https://tickets.example/mcp", "auth": { "type": "none" } }),
         json!({ "type": "http", "url": "https://tickets.example/mcp", "auth": { "type": "oauth", "hasClient": true, "signedIn": false } }),
+        json!({ "type": "http", "url": "https://api.githubcopilot.com/mcp/", "auth": { "type": "oauth", "hasClient": false, "signedIn": true, "account": "octocat" } }),
         json!({ "type": "http", "url": "https://tickets.example/mcp", "auth": { "type": "cli", "program": "gh" } }),
         json!({ "type": "service", "url": "https://api.vercel.com", "auth": { "type": "token", "hasToken": true } }),
         json!({ "type": "tailnet", "accounts": accounts }),
@@ -153,4 +154,18 @@ async fn a_refusal_keeps_the_reason_and_a_second_disconnect_is_no_failure() {
     assert!(matches!(refused, Err(ApiError::Refused(why)) if why == "give a value for Token"));
     assert!(matches!(daemon.client.reconnect_connector("tickets").await, Err(ApiError::Missing(_))));
     daemon.client.remove_connector("tickets").await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn github_shows_only_the_public_code() {
+    let daemon = Daemon::answering(|_| {
+        let mut pending = signing_in_at("https://github.com/login/device");
+        pending["login"]["userCode"] = json!("ABCD-EFGH");
+        pending["login"]["deviceCode"] = json!(TOKEN);
+        (202, json!({ "connector": pending }))
+    })
+    .await;
+    let shown = serde_json::to_value(daemon.client.start_connector_login("github", None, None).await.unwrap()).unwrap();
+    assert_eq!(shown["login"]["userCode"], "ABCD-EFGH");
+    assert!(!shown.to_string().contains(TOKEN));
 }
