@@ -2,6 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
+import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
@@ -309,6 +310,9 @@ export const shell = {
   createSkill: (slug: string, text: SkillText) => invoke<Skill>("create_skill", { slug, text }),
   saveSkill: (slug: string, text: SkillText) => invoke<Skill>("save_skill", { slug, text }),
   deleteSkill: (slug: string) => invoke<void>("delete_skill", { slug }),
+
+  cloudView: () => invoke<CloudView>("cloud_view"),
+  actOnCloud: (action: CloudAction) => invoke<CloudView>("act_on_cloud", { action }),
 
   connectorOverview: () => invoke<ConnectorOverview>("connector_overview"),
   connectorCliLogin: (program: CliProgram) => invoke<CliLogin>("connector_cli_login", { program }),
