@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const ServiceId = z.enum(['gmail', 'calendar', 'sheets', 'docs', 'sites']);
+export const ServiceId = z.enum(['gmail', 'calendar', 'sheets', 'docs', 'sites', 'drive', 'tasks', 'slides', 'contacts']);
 export type ServiceId = z.infer<typeof ServiceId>;
 
 type Service = { label: string; description: string; scopes: string[] };
@@ -13,6 +13,10 @@ export const SERVICES: Record<ServiceId, Service> = {
   sheets: { label: 'Google Sheets', description: 'Find, read, create and edit spreadsheets', scopes: ['spreadsheets', FIND_FILES] },
   docs: { label: 'Google Docs', description: 'Find, read, create and add to documents', scopes: ['documents', FIND_FILES] },
   sites: { label: 'Google Sites', description: 'List your sites and see who changed them. Google has no way to edit them from here.', scopes: [FIND_FILES] },
+  drive: { label: 'Google Drive', description: 'Find files and see their details without reading their contents', scopes: [FIND_FILES] },
+  tasks: { label: 'Google Tasks', description: 'View task lists, add tasks and mark them complete', scopes: ['tasks'] },
+  slides: { label: 'Google Slides', description: 'Find, read and create presentations, and add text slides', scopes: ['presentations', FIND_FILES] },
+  contacts: { label: 'Google Contacts', description: 'List and search contacts by name, email or phone number', scopes: ['contacts.readonly'] },
 };
 
 export const labelOf = (service: ServiceId) => SERVICES[service].label;
