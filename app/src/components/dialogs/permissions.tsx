@@ -3,7 +3,7 @@ import { fileTime } from "../../core/export";
 import { isNative, shell, troubleOf, type HistoryFormat, type ToolRule, type ToolRuleChoice } from "../../native/bridge";
 import { saveFile } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
-import { Row, Section, ToggleRow } from "./setting-rows";
+import { Row, Section } from "./setting-rows";
 import { agentdRules, noteOf, RULE_CHOICES, ruleAfterPick, sampleRules, type RulesClient } from "./tool-rules";
 
 const isSimulated = !isNative && !new URLSearchParams(location.search).has("agentd");
@@ -93,10 +93,6 @@ export function Permissions() {
             JSON
           </button>
         </Row>
-      </Section>
-      <Section title="Without asking, Bots may">
-        <ToggleRow label="Read connected apps" name="reads" />
-        <ToggleRow label="Write to connected apps" name="writes" note="Off means every write shows an approval card" />
       </Section>
     </div>
   );
