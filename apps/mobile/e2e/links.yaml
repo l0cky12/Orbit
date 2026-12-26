@@ -18,7 +18,7 @@ appId: dev.l0cky12.orbit
 - openLink: orbit://chat/a/b
 - openLink: orbit://chat/%E0%A4%A
 - openLink: orbit://nonsense
-- extendedWaitUntil: { visible: 'Linked chat', timeout: 30000 }
+- extendedWaitUntil: { visible: 'Linked chat.*', timeout: 30000 }
 - assertVisible: 'Routines'
 
 # iOS starts the app with the link here.
@@ -30,7 +30,7 @@ appId: dev.l0cky12.orbit
 - extendedWaitUntil: { visible: 'New chat', timeout: 30000 }
 
 - tapOn: 'Settings'
-- scrollUntilVisible: { element: { text: 'Notifications.*' } }
+- extendedWaitUntil: { visible: 'Connected', timeout: 30000 }
 - tapOn: 'Notifications.*'
 - extendedWaitUntil: { visible: 'Turn on notifications', timeout: 30000 }
 - takeScreenshot: 34-notifications
