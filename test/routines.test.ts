@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import type { PendingApproval, SessionView } from '../src/engine.js';
 import { FakeProvider } from '../src/fake.js';
@@ -12,6 +12,33 @@ const at = (time: string, day = '01') => new Date(`2030-01-${day}T${time}Z`);
 const everyFiveMinutes = { kind: 'cron', expression: '*/5 * * * *', timezone: 'UTC' } as const;
 const everyTenMinutes = { kind: 'interval', everySeconds: 600 } as const;
 const WRITE = call('write_file', { path: 'report.txt', content: 'x' });
+
+it.for([
+  { prompt: 'hello', status: 'completed' },
+  { prompt: 'call read_file invalid-json', status: 'failed' },
+])('runs a follow-up from the $status listener without replaying closed turns', async ({ prompt, status }, { expect }) => {
+  const { engine, log } = makeClockRig();
+  const id = engine.createSession('follow-up');
+  const read = log.read.bind(log);
+  const reads = vi.spyOn(log, 'read');
+  const posts: string[] = [];
+  const unsubscribe = log.subscribe(() => {
+    const last = read(id).at(-1);
+    if (last?.kind === 'turn_ended' && last.turnId === 'first') {
+      posts.push(engine.post(id, 'again', 'second'));
+    }
+  });
+  expect(engine.post(id, prompt, 'first')).toBe('started');
+  await until('both turns to end', () => read(id).filter((event) => event.kind === 'turn_ended').length >= 2);
+  unsubscribe();
+  expect(posts).toEqual(['started']);
+  expect(read(id).filter((event) => event.kind === 'turn_ended').map((event) => [event.turnId, event.status])).toEqual([
+    ['first', status],
+    ['second', 'completed'],
+  ]);
+  // Only the follow-up post needs to read a log ending in turn_ended.
+  expect(reads.mock.results.filter((result) => result.type === 'return' && result.value.at(-1)?.kind === 'turn_ended')).toHaveLength(1);
+});
 
 const brief = { title: 'Morning brief', prompt: 'say hello', schedule: everyFiveMinutes };
 

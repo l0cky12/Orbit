@@ -43,5 +43,5 @@ export function makeClockRig() {
       return run?.outcome === outcome && run;
     });
   const slots = (routine: Routine) => routines.runs(routine.id).map((run) => run.scheduledFor);
-  return { db, secrets, provider, engine, routines, open, latest, slots, logged };
+  return { log, db, secrets, provider, engine, routines, open, latest, slots, logged };
 }
