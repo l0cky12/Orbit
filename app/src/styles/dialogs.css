@@ -122,15 +122,22 @@
 .setting-row .select, .memory-search .select { gap: 4.5px; height: 32px; margin: 0; padding: 0 9.5px; border: 1px solid var(--panel-border); border-radius: 9px; font-size: var(--ui-size); }
 .fact { color: var(--text-soft); }
 .fact[data-state="missing"] { color: var(--danger); }
-.setting-row:has([data-action="copy-command"]) code { display: block; max-height: 85px; margin-top: 6px; overflow: auto; }
+.setting-row b .provider-chip { margin-left: 8px; }
+.setting-row:has(.meter) { --fill: var(--accent-fill); flex-wrap: wrap; row-gap: 8px; }
+.setting-row .meter { flex: 0 0 100%; order: 1; margin: 0; }
+.setting-row .voice-trouble, p.voice-trouble { color: var(--danger); overflow-wrap: anywhere; }
+p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline); }
+.voice-adopt { display: flex; gap: 8px; margin: 0 14px; padding: 0 0 12px; }
+.voice-adopt input { flex: 1; min-width: 0; height: 32px; padding: 0 12px; border: 1px solid var(--field-border); border-radius: 9px; background: var(--field); color: var(--text); font-size: var(--ui-size); }
+.voice-adopt .pill { height: 32px; }
+.voice-adopt + .setting-row { border-top: 1px solid var(--hairline); }
 .voice-fields { display: grid; gap: 12px; padding: 14px; border-top: 1px solid var(--hairline); }
-.voice-heard { padding: 10px 14px 12px; border-top: 1px solid var(--hairline); color: var(--text-soft); overflow-wrap: anywhere; }
-.voice-heard.is-trouble { color: var(--danger); }
+.setting-card > .key-steps { margin: 0 14px; padding: 10px 0 12px; border-top: 1px solid var(--hairline); }
 .memories p { margin: 0; padding: 0 15px; color: var(--text-soft); font-size: var(--label-size); line-height: 17px; }
 .memories > * + * { margin-top: 23.6px; }
 .memories .memory-trouble { padding-block: 8px; color: var(--danger); }
 .memories .setting-row b { overflow-wrap: anywhere; }
-.memories .setting-row .round { flex: none; }
+.setting-row .round:disabled { opacity: 0.4; }
 .memory-fields { display: grid; gap: 12px; padding: 14px; border-bottom: 1px solid var(--hairline); }
 .memory-search { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .memory-search .library-search { flex: 1; }

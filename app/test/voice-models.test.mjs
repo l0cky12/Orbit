@@ -1,166 +1,174 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, test } from "node:test";
 import { load } from "./vite.mjs";
 
 globalThis.location = new URL("http://orbit.test/");
-const { ACCURACIES, MODELS, modelOf } = await load("/src/core/voice/catalog.ts");
-const { fit, guessPreset, PRESETS, recommend } = await load("/src/core/voice/recommend.ts");
-const { modelCommand, programCommand, SERVERS } = await load("/src/core/voice/setup.ts");
-const { firstVoice, localEngine } = await load("/src/core/voice/config.ts");
+globalThis.window = globalThis;
+globalThis.document = { getElementById: () => ({}), querySelectorAll: () => [] };
+globalThis.requestAnimationFrame = () => 0;
+globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+const { MODELS, modelOf } = await load("/src/core/voice/catalog.ts");
+const { fit, recommend } = await load("/src/core/voice/recommend.ts");
+const { moveMicrophone, rankMicrophones } = await load("/src/core/voice/microphones.ts");
+const { firstVoice, speechEngine } = await load("/src/core/voice/config.ts");
 const { firstView, parseView } = await load("/src/ui/state.ts");
+const { dictate } = await load("/src/native/dictation.ts");
+const { cancelDownload, changeVoice, downloadAndChoose, downloads, useExisting, voiceOf } = await load("/src/ui/voice.ts");
 
 const shell = JSON.parse(readFileSync(new URL("./voice-shell.json", import.meta.url), "utf8"));
-const reopened = (prefs) => parseView(JSON.parse(JSON.stringify({ ...firstView, prefs }))).prefs;
-const best = (hardware, locale = "en-US") => recommend(hardware, locale).map(({ model }) => model.id);
-const values = (key) => new Set(MODELS.flatMap((model) => model[key]));
+const reopened = (voice) => parseView(JSON.parse(JSON.stringify({ ...firstView, prefs: { ...firstView.prefs, voice } }))).prefs.voice;
 
-const FOLDER = "/home/o'neil/my models";
-const commandsOf = (model, hardware, folder = FOLDER) =>
-  model.run.runtime === "server"
-    ? SERVERS[model.run.server].commands(model.run, model, hardware, folder).map(([, command]) => command)
-    : [programCommand(model.run.runtime, hardware, folder).command, modelCommand(model.run, model.downloadMb, folder).command];
+test("voice settings survive a restart", () => {
+  const voice = { ...firstVoice, engine: "elevenlabs", model: "parakeet-v3", language: "de", microphones: [{ id: "usb", name: "Desk" }] };
+  assert.deepEqual(reopened(voice), voice);
+  assert.equal(reopened(undefined), undefined);
+});
 
-test("voice settings survive a restart, and settings from before they existed still load", () => {
-  const voice = {
-    engine: "local", model: "canary-180m", modelPath: "/models/mine.bin", whisperPath: "/opt/whisper-cli", sherpaPath: "/opt/sherpa",
-    serverUrl: "http://127.0.0.1:9/inference", serverModel: "large", language: "fr",
-  };
-  assert.deepEqual(reopened({ ...firstView.prefs, voice }).voice, voice);
-  assert.equal("voice" in reopened(firstView.prefs), false);
-  assert.deepEqual(reopened({ ...firstView.prefs, voice: { ...voice, model: "left-the-catalog" } }).voice, { ...voice, model: "base" });
+test("settings from before this page open as Local, and go on with the model that the user had set up", () => {
+  const { microphones: _, ...kept } = { ...firstVoice, language: "de", modelPath: "/models/mine.bin", whisperPath: "/opt/whisper-cli" };
+  const old = { ...kept, engine: "local", sherpaPath: "/opt/sherpa" };
+  const expected = { ...kept, engine: "local", microphones: [] };
+  const opens = (model, changes) => assert.deepEqual(reopened({ ...old, model }), { ...expected, ...changes }, model);
+  assert.deepEqual(reopened({ ...old, engine: "builtin", model: "base" }), { ...expected, model: "" }, "Local was never chosen");
+  opens("base", { model: "file", modelPath: "ggml-base.bin" });
+  opens("large-q5", { model: "file", modelPath: "ggml-large-v3-q5_0.bin" });
+  opens("voxtral-mini", { model: "server", serverUrl: "http://127.0.0.1:8000/v1/audio/transcriptions", serverModel: "mistralai/Voxtral-Mini-3B-2507" });
+  opens("parakeet-v3", { model: "parakeet-v3" });
+  opens("file", { model: "file" });
+  opens("turbo-coreml", { model: "" });
+});
+
+test("an engine or a model that Orbit no longer has does not lose the other settings", () => {
+  assert.deepEqual(reopened({ ...firstVoice, engine: "gone", model: "gone", serverModel: "mine" }), { ...firstVoice, serverModel: "mine" });
+  assert.equal(reopened({ ...firstVoice, model: "base" }).model, "base", "the new model with an old name");
 });
 
 test("the shell gets each kind of engine in the form that its own tests read", () => {
-  const typed = { ...firstVoice, language: "de", modelPath: " /models/mine.bin ", serverUrl: " http://127.0.0.1:9000/v1/audio/transcriptions ", serverModel: " mine " };
-  for (const [model, engine] of Object.entries(shell.engines)) {
-    assert.deepEqual(localEngine({ ...typed, model, whisperPath: engine.program ?? "" }), engine, model);
+  const own = { ...firstVoice, modelPath: " /models/mine.bin", whisperPath: "/opt/whisper-cli", serverUrl: "http://127.0.0.1:9000/v1/audio/transcriptions ", serverModel: "mine" };
+  assert.deepEqual({
+    base: speechEngine({ ...firstVoice, model: "base", language: "de" }),
+    "canary-180m": speechEngine({ ...firstVoice, model: "canary-180m", language: "de" }),
+    file: speechEngine({ ...own, model: "file" }),
+    server: speechEngine({ ...own, model: "server" }),
+    deepgram: speechEngine({ ...own, model: "base", engine: "deepgram" }),
+  }, shell.engines);
+});
+
+const computer = (cores, gigabytes) => ({ ...shell.hardware, cores, memory: gigabytes * 1000 });
+const best = (hardware, locale = "en-US") => recommend(hardware, locale)?.id;
+
+test("the recommendation follows the memory, the processor and the language", () => {
+  assert.equal(best(computer(16, 32)), "parakeet-v3");
+  assert.equal(best(computer(4, 2)), "canary-180m");
+  assert.equal(best(computer(4, 1)), "moonshine-base");
+  assert.equal(best(computer(16, 32), "ja-JP"), "small");
+  assert.equal(best(computer(2, 32), "ja-JP"), "base");
+  assert.equal(best(computer(4, 0)), "parakeet-v3", "a system that does not tell its memory still gets one");
+  for (const [cores, memory] of [[2, 1], [2, 4], [8, 8], [64, 256]]) {
+    const hardware = computer(cores, memory);
+    assert.ok("speed" in fit(modelOf(best(hardware)), hardware), `the pick for ${cores} cores and ${memory} GB runs there`);
   }
 });
 
-const checksumsOf = ({ sha256, files = {} }) => (sha256 ? [sha256] : Object.values(files));
-
-test("the catalog reaches from a phone to a server, and every entry is complete", () => {
-  assert.equal(new Set(MODELS.map(({ id }) => id)).size, MODELS.length);
-  assert.deepEqual(values("platforms"), new Set(["linux", "macos", "windows", "ios"]));
-  assert.deepEqual(values("backends"), new Set(["cpu", "cuda", "rocm", "vulkan", "metal", "coreml", "mlx", "onnx"]));
-  assert.deepEqual(values("accuracy"), new Set(ACCURACIES));
-  for (const { id, run, downloadMb, memoryGb, vramGb, cpu, gpu } of MODELS) {
-    for (const sha256 of checksumsOf(run)) assert.match(sha256, /^[0-9a-f]{64}$/, id);
-    assert.ok(downloadMb > 0 && memoryGb > 0, id);
-    assert.ok(cpu || gpu, `${id} runs somewhere`);
-    assert.equal(vramGb !== null, gpu !== null, `${id} names its GPU memory`);
-  }
+test("a model that needs more memory says how much", () => {
+  assert.match(fit(modelOf("turbo"), computer(8, 4)).reason, /5 GB of memory/);
+  assert.deepEqual(fit(modelOf("turbo"), computer(8, 8)), { speed: "Slow" });
 });
 
-test("each kind of computer gets the models that suit it", () => {
-  assert.deepEqual(best(PRESETS.phone.hardware), ["moonshine-base", "moonshine-tiny"]);
-  assert.deepEqual(best(PRESETS.laptop.hardware), ["parakeet-v3", "moonshine-tiny"]);
-  assert.deepEqual(best(PRESETS.mac.hardware), ["parakeet-mlx", "moonshine-tiny"]);
-  assert.deepEqual(best(PRESETS.desktop.hardware), ["qwen3-asr", "moonshine-tiny", "nemotron-30b"]);
-  assert.deepEqual(best(PRESETS.server.hardware), ["qwen3-asr", "moonshine-tiny", "nemotron-30b"]);
-  assert.deepEqual(best(shell.hardware), best(PRESETS.server.hardware));
-  assert.deepEqual(best(PRESETS.laptop.hardware, "fr-FR"), ["parakeet-v3", "tiny"]);
+test("the first connected microphone is used, and a missing one keeps its place", () => {
+  const [desk, headset, laptop] = ["desk", "headset", "laptop"].map((id) => ({ id, name: id }));
+  const states = (ranked) => ranked.map(({ id, state }) => `${id} ${state}`);
+  assert.deepEqual(states(rankMicrophones([], [laptop, desk])), ["laptop in-use", "desk connected"]);
+  const ranked = rankMicrophones([headset, desk], [laptop, desk]);
+  assert.deepEqual(states(ranked), ["headset missing", "desk in-use", "laptop connected"]);
+  assert.deepEqual(moveMicrophone(ranked, 2, -1), [headset, laptop, desk]);
+  assert.deepEqual(moveMicrophone(ranked, 0, 1), [desk, headset, laptop]);
 });
 
-test("a model that does not fit says why, and two cards can share the largest one", () => {
-  const { laptop, desktop, phone } = PRESETS;
-  assert.match(fit(modelOf("voxtral-small"), laptop.hardware).reason, /GPU/);
-  assert.match(fit(modelOf("large"), phone.hardware).reason, /^Runs on Linux/);
-  assert.ok("reason" in fit(modelOf("voxtral-small"), desktop.hardware));
-  assert.equal(fit(modelOf("voxtral-small"), shell.hardware).on, "GPU");
-  assert.ok("reason" in fit(modelOf("voxtral-small"), { ...shell.hardware, gpus: shell.hardware.gpus.slice(1, 2) }));
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+let asked;
+let progress;
+beforeEach(() => {
+  asked = [];
+  changeVoice(firstVoice);
+  downloads.set({ running: null, trouble: null });
+  globalThis.__TAURI_INTERNALS__ = {
+    transformCallback: (tell) => {
+      let index = 0;
+      progress = (message) => tell({ index: index++, message });
+      return 1;
+    },
+    invoke: (command, args) => new Promise((resolve, reject) => asked.push({ command, args, resolve, reject })),
+  };
+});
+afterEach(() => delete globalThis.__TAURI_INTERNALS__);
+
+test("Use downloads the model, shows how far it is, and then chooses it", async () => {
+  const done = downloadAndChoose("moonshine-tiny");
+  assert.deepEqual([asked[0].command, asked[0].args.id], ["download_model", "moonshine-tiny"]);
+  assert.equal(voiceOf().model, "", "a model is not in use before it is here");
+  progress({ done: 5, total: 10 });
+  assert.deepEqual(downloads.get().running, { id: "moonshine-tiny", done: 5, total: 10, isCancelled: false });
+  void downloadAndChoose("base");
+  assert.equal(asked.length, 1, "one download at a time");
+  asked[0].resolve();
+  await done;
+  assert.deepEqual([voiceOf().model, downloads.get()], ["moonshine-tiny", { running: null, trouble: null }]);
 });
 
-test("a computer whose memory and graphics are unknown still gets a recommendation", () => {
-  const unknown = { os: "linux", arch: "x86_64", cpu: "", cores: 0, memory: 0, gpus: [{ name: "Some card", vendor: "intel", memory: null, compute: null }], acceleration: "cpu" };
-  assert.notEqual(best(unknown).length, 0);
+test("a finished download does not replace a model that was chosen in the meantime", async () => {
+  const done = downloadAndChoose("moonshine-tiny");
+  changeVoice({ model: "base" });
+  asked[0].resolve();
+  await done;
+  assert.equal(voiceOf().model, "base");
 });
 
-test("a browser starts with the example that looks like its computer", () => {
-  assert.equal(guessPreset("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", "Apple GPU"), "phone");
-  assert.equal(guessPreset("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "ANGLE (Apple, Apple M3)"), "mac");
-  assert.equal(guessPreset("Mozilla/5.0 (X11; Linux x86_64)", ""), "laptop");
+test("a folder or a file from elsewhere is used, unless another model was chosen in the meantime", async () => {
+  const adopt = async (answer, meanwhile) => {
+    asked = [];
+    const done = useExisting("/models/elsewhere");
+    if (meanwhile) changeVoice({ model: meanwhile });
+    asked[0].resolve(answer);
+    await settled();
+    asked[1]?.resolve();
+    await done;
+    return [asked.map(({ command }) => command), voiceOf().model, voiceOf().modelPath];
+  };
+  assert.deepEqual(await adopt({ model: "moonshine-base" }), [["adopt_model", "download_model"], "moonshine-base", ""]);
+  assert.deepEqual(await adopt({ file: "/models/a.bin" }), [["adopt_model"], "file", "/models/a.bin"]);
+  assert.deepEqual(await adopt({ model: "moonshine-base" }, "server"), [["adopt_model", "download_model"], "server", "/models/a.bin"]);
+  assert.deepEqual(await adopt({ file: "/models/b.bin" }, "base"), [["adopt_model"], "base", "/models/b.bin"]);
 });
 
-test("no setup command asks for an administrator, skips a checksum or opens a server to the network", () => {
-  for (const { hardware } of Object.values(PRESETS)) {
-    for (const model of MODELS) {
-      const commands = commandsOf(model, hardware).filter(Boolean);
-      const script = commands.join("\n");
-      assert.doesNotMatch(script, /sudo|0\.0\.0\.0|undefined/, model.id);
-      if (model.run.runtime === "server") assert.match(script, /--host 127\.0\.0\.1/, model.id);
-      else {
-        assert.match(commands.at(-1), /\/resolve\/[0-9a-f]{40}\//, `${model.id} comes from a commit, which never changes`);
-        for (const sha256 of checksumsOf(model.run)) assert.match(commands.at(-1), new RegExp(`${sha256} [^&]*sha256sum -c`), model.id);
-      }
-      for (const command of commands) execFileSync("sh", ["-n", "-c", command]);
-    }
-  }
+test("a recording ends when the engine changes, because it would still go to the engine it started with", async () => {
+  const heard = [];
+  changeVoice({ engine: "deepgram" });
+  dictate(speechEngine(voiceOf()), [], { onPhase: (phase) => heard.push(phase), onText: (text) => heard.push(text), onTrouble: (why) => heard.push(why) });
+  asked[0].resolve();
+  await settled();
+  changeVoice({ language: "de" });
+  assert.deepEqual(heard, ["opening", "listening"], "another setting leaves it alone");
+  changeVoice({ engine: "local" });
+  await settled();
+  assert.deepEqual([heard, asked.map(({ command }) => command)], [["opening", "listening", null], ["start_dictation", "cancel_dictation"]]);
 });
 
-const card = (gb, compute = 12) => ({ name: `${gb} GB card`, vendor: "nvidia", memory: gb * 1024, compute });
-const withCards = (...sizes) => ({ ...shell.hardware, gpus: sizes.map((gb) => card(gb)) });
+test("a failed download says why, a cancelled one says nothing, and neither changes the model", async () => {
+  const failed = downloadAndChoose("moonshine-tiny");
+  asked[0].reject({ message: "The disk is full" });
+  await failed;
+  assert.deepEqual(downloads.get(), { running: null, trouble: { id: "moonshine-tiny", reason: "The disk is full" } });
 
-test("a model is split in equal parts, and only over cards that can each hold one", () => {
-  const voxtral = modelOf("voxtral-small");
-  const serve = (hardware) => commandsOf(voxtral, hardware).at(-1);
-  assert.match(serve(withCards(32, 32)), /CUDA_VISIBLE_DEVICES=0,1 vllm serve .*--tensor-parallel-size 2/);
-  assert.match(serve(withCards(8, 32, 32)), /CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1,2 .*--tensor-parallel-size 2/);
-  assert.match(serve(withCards(8, 141)), /CUDA_VISIBLE_DEVICES=1 /);
-  assert.doesNotMatch(serve(withCards(141)), /tensor-parallel/);
-  assert.match(fit(voxtral, withCards(48, 8)).reason, /equal parts on 2/);
+  asked = [];
+  const cancelled = downloadAndChoose("moonshine-tiny");
+  cancelDownload();
+  await settled();
+  assert.deepEqual(asked.map(({ command }) => command), ["download_model", "cancel_download"]);
+  asked[0].reject({ message: "The download was cancelled" });
+  await cancelled;
+  assert.deepEqual([voiceOf().model, downloads.get()], ["", { running: null, trouble: null }]);
 });
 
-test("a card that is too old for vLLM gets another model", () => {
-  const old = { ...shell.hardware, gpus: [card(11, 6.1)] };
-  assert.deepEqual(best(old), ["parakeet-v3", "moonshine-tiny"]);
-  assert.match(fit(modelOf("qwen3-asr"), old).reason, /RTX 20 series or newer/);
-  assert.equal(fit(modelOf("large"), old).on, "GPU");
-  assert.equal(fit(modelOf("qwen3-asr"), { ...old, gpus: [card(11, 7.5)] }).on, "GPU");
-  assert.match(commandsOf(modelOf("qwen3-asr"), { ...old, gpus: [...old.gpus, card(8)] }).at(-1), /CUDA_VISIBLE_DEVICES=1 /);
-});
-
-test("only the cards that the acceleration can use count", () => {
-  const radeon = { name: "AMD GPU", vendor: "amd", memory: 96 * 1024, compute: null };
-  const { gpus } = withCards(8);
-  assert.ok("reason" in fit(modelOf("voxtral-small"), { ...shell.hardware, gpus: [radeon, ...gpus] }));
-  assert.equal(fit(modelOf("large"), { ...shell.hardware, acceleration: "vulkan", gpus: [...gpus, radeon] }).on, "GPU");
-});
-
-test("vLLM never reports how it is used", () => {
-  const served = MODELS.filter(({ run }) => run.server === "vllm");
-  assert.notEqual(served.length, 0);
-  for (const model of served) assert.match(commandsOf(model, shell.hardware).at(-1), /VLLM_NO_USAGE_STATS=1/, model.id);
-});
-
-test("a download repairs a model folder that lost its files, and keeps what was in it", (t) => {
-  const folder = mkdtempSync(join(tmpdir(), "orbit voice "));
-  t.after(() => rmSync(folder, { recursive: true }));
-  const { run, downloadMb } = modelOf("moonshine-tiny");
-  const [programs, models] = ["programs", "models"].map((name) => join(folder, name));
-  for (const each of [programs, join(models, run.folder)]) mkdirSync(each, { recursive: true });
-  writeFileSync(join(models, run.folder, "mine.txt"), "");
-  writeFileSync(join(programs, "curl"), `#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\necho a file > "$2"\n`, { mode: 0o755 });
-  writeFileSync(join(programs, "sha256sum"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-
-  execFileSync("sh", ["-c", modelCommand(run, downloadMb, models).command], { env: { ...process.env, PATH: `${programs}:${process.env.PATH}` }, stdio: "pipe" });
-  assert.deepEqual(readdirSync(join(models, run.folder)).toSorted(), Object.keys(run.files).toSorted());
-  assert.deepEqual(readdirSync(join(models, `${run.folder}.~1~`)), ["mine.txt"]);
-});
-
-test("whisper.cpp is built for the card that was found", () => {
-  const build = (acceleration) => programCommand("whisper", { ...shell.hardware, acceleration }, FOLDER).command;
-  assert.match(build("cuda"), /GGML_CUDA=1/);
-  assert.match(build("rocm"), /GGML_VULKAN=1/);
-  assert.doesNotMatch(build("cpu"), /GGML_/);
-});
-
-test("a system without a ready sherpa-onnx program is sent to its page", () => {
-  const { command, page } = programCommand("sherpa", PRESETS.mac.hardware, FOLDER);
-  assert.equal(command, null);
-  assert.match(page, /^https:/);
-});
+test("every model in the list has a download", () => assert.ok(MODELS.length > 0 && MODELS.every(({ bytes }) => bytes > 10e6)));

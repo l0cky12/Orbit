@@ -66,12 +66,16 @@ function sourceOf({ configured, source, shadowedBy }: KeyStatus) {
 const keyTroubleOf = (error: unknown) => troubleOf(error).replace(/✖ (.+)\n\s*→ at value/g, "The key $1.");
 
 interface KeyFormProps {
-  brand: KeyBrand;
+  brand: { readonly id: string; readonly name: string };
   status: KeyStatus;
   problem: string | null;
+  /** What to expect while there is no key. */
+  hint: string;
+  onSave: (value: string) => Promise<void>;
+  onDelete: () => Promise<void>;
 }
 
-export function KeyForm({ brand: { id, name }, status, problem }: KeyFormProps) {
+export function KeyForm({ brand: { id, name }, status, problem, hint, onSave, onDelete }: KeyFormProps) {
   const [busy, setBusy] = useState(false);
   const [trouble, setTrouble] = useState<string | null>(null);
   const saved = status.source === "secrets.json" || status.shadowedBy !== null;
@@ -88,7 +92,7 @@ export function KeyForm({ brand: { id, name }, status, problem }: KeyFormProps) 
     event.preventDefault();
     const value = textIn(new FormData(event.currentTarget), "key").trim();
     event.currentTarget.reset();
-    if (value) void change(providers.saveKey(id, value), `Saved the ${name} key`);
+    if (value) void change(onSave(value), `Saved the ${name} key`);
   };
   return (
     <div className="key-steps" id={`setup-${id}`}>
@@ -98,13 +102,20 @@ export function KeyForm({ brand: { id, name }, status, problem }: KeyFormProps) 
         <input type="password" name="key" aria-label={`${name} API key`} placeholder={saved ? "Paste a new key" : "Paste the key"} autoComplete="off" spellCheck={false} required />
         <button className="pill is-solid" disabled={busy}>{saved ? "Replace key" : "Save key"}</button>
         {saved && (
-          <button type="button" className="pill is-quiet" disabled={busy} onClick={() => void change(providers.deleteKey(id), `Deleted the ${name} key`)}>
+          <button type="button" className="pill is-quiet" disabled={busy} onClick={() => void change(onDelete(), `Deleted the ${name} key`)}>
             Delete key
           </button>
         )}
       </form>
       {trouble && <p className="key-trouble" role="alert">{trouble}</p>}
-      {!status.configured && <p>The {name} models show up in the model menu once the key works.</p>}
+      {!status.configured && <p>{hint}</p>}
     </div>
   );
 }
+
+export const ModelKeyForm = ({ brand, status, problem }: { brand: KeyBrand; status: KeyStatus; problem: string | null }) => (
+  <KeyForm
+    brand={brand} status={status} problem={problem} hint={`The ${brand.name} models show up in the model menu once the key works.`}
+    onSave={(value) => providers.saveKey(brand.id, value)} onDelete={() => providers.deleteKey(brand.id)}
+  />
+);

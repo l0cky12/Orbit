@@ -1,6 +1,7 @@
 import { DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { DeviceHooks } from '../notifications/DeviceHooks';
 import { useConnection } from '../state/app';
 import { useTheme } from '../ui/theme';
 
@@ -37,6 +38,7 @@ export default function RootLayout() {
           <Stack.Screen name="connect" />
         </Stack.Protected>
       </Stack>
+      <DeviceHooks />
     </ThemeProvider>
   );
 }

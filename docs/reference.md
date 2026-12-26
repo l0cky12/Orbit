@@ -16,6 +16,8 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
+| `notifications.json` | The iPhones that get [notifications](#notifications), with their push tokens and ntfy topics. The daemon writes it. |
+| `apns.json` | The credentials for push over APNs. Optional. Must have mode `0600`. |
 | `skills/` | Your [skills](#skills), one folder each. The daemon creates it. |
 
 ## Configuration
@@ -308,6 +310,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/providers/:provider/install` | | The installation, or `null` if none has started |
 | `POST /v1/providers/:provider/install` | | 202 and the installation |
 | `POST /v1/providers/:provider/install/cancel` | | The installation |
+| `GET /v1/speech-providers` | | `{providers}`. Each entry has `id`, `name`, `model`, and `key`, which says where the key comes from and never contains it. |
+| `PUT /v1/speech-providers/:provider/key` | `{value}` | The entry of the provider. OpenAI and xAI share the key with their chat models. |
+| `DELETE /v1/speech-providers/:provider/key` | | The entry of the provider |
+| `POST /v1/transcriptions` | `{provider, sound}`. `sound` is a WAV file in Base64. | `{text}`, which is empty when the provider heard no words. The status is 502, with the reason, when the provider refuses, cannot be reached, or sends an answer without a text field. |
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
@@ -411,6 +417,29 @@ Deleting a routine stops its active run and deletes its history. The sessions of
 
 A run has an `outcome` of `running`, `waiting_approval`, `completed`, `stopped`, or `failed`.
 A run asks for approval like any other session. To stop a run, send its `id` as the `turnId` to `POST /v1/sessions/:id/stop`, with the run's `sessionId` in the path.
+
+### Notifications
+
+The daemon tells each registered iPhone about a reply, a turn that failed, a routine that started, and a card that needs approval. It drops the message for a Bot in `mutedBots`, and for an event inside `quietHours`. A message that waits for the phone is held back during quiet hours too. A Bot is the `persona` of a session, or the routine that started it, or the session itself if it has neither.
+
+The daemon tries these channels in order, and takes the next one when a channel fails:
+
+1. `apns`, if `apns.json` is valid and the phone sent a push token.
+2. `webhook`, if the phone has the address of an [ntfy](https://ntfy.sh) topic. The daemon publishes JSON to that server.
+3. `local`. The daemon keeps the newest 50 messages until the phone collects them.
+
+`apns.json` has `keyFile`, `keyId`, and `teamId`, and optionally `bundleId` and `environment`, which is `production` or `development`. If it cannot be used, the daemon logs why and goes on without APNs.
+
+| Request | Body | Reply |
+|---|---|---|
+| `GET /v1/notifications` | | `{devices}`. A device never shows its push token. |
+| `PUT /v1/notifications/devices/:id` | `{apnsToken?, webhook?, mutedBots?, quietHours?, showPreview?}`. `:id` is a UUID that the phone makes. `quietHours` is `{start, end, timezone}`. A missing field goes back to its default. | `{device}`, with the `channel` it uses |
+| `DELETE /v1/notifications/devices/:id` | | `{removed}` |
+| `POST /v1/notifications/devices/:id/test` | | `{channel}`. Ignores mutes and quiet hours. |
+| `POST /v1/notifications/devices/:id/collect` | `{shown?}`, the `entry` ids of the messages that the phone showed | `{waiting}`, without the cards that were decided |
+| `GET /v1/notifications/bots` | | `{bots}`, the 200 that were active last, each with its newest `sessionId` |
+| `GET /v1/notifications/bots/:id` | | One Bot |
+| `GET /v1/notifications/cards/:id` | | `{sessionId}`. `:id` is `<sessionId>.<callId>`, as in `orbit://card/<id>`. |
 
 ### Events
 
