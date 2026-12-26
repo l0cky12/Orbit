@@ -2,6 +2,8 @@ import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { Outgoing } from '../state/chat';
 import type { Entry } from '../state/transcript';
+import { writtenPage } from '../pages/calls';
+import { PageCard } from '../pages/PageCard';
 import { Button } from '../ui/Button';
 import { holdProps, type Hold } from '../ui/hold';
 import { Label } from '../ui/Label';
@@ -29,8 +31,11 @@ export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, on
       return <UserBubble text={entry.text} onLongPress={openMenu} />;
     case 'assistant':
       return <Markdown text={entry.text} onLongPress={openMenu} />;
-    case 'call':
+    case 'call': {
+      const written = writtenPage(entry);
+      if (written) return <PageCard {...written} />;
       return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={isDeciding} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
+    }
     case 'note':
       return (
         <Label variant="small" color={entry.tone === 'bad' ? 'danger' : 'textFaint'} selectable style={styles.note}>

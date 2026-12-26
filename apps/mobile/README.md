@@ -115,6 +115,7 @@ npx eas-cli@latest submit --platform ios --latest
 - If your Orbit is too old to save a memory from the app, the app offers to do it in a chat instead.
 - Skills need an Orbit that has them. If yours is too old, the **Skills** tab asks you to update Orbit on your computer.
 - If a skill changes on the computer while you edit it on the phone, the last save wins.
+- A Page that a Bot wrote opens from its card in the chat. Its menu has the earlier versions, the export, and a link for the other devices on your tailnet.
 - **Settings > Library** shows the files in the workspace of your Orbit. It needs an Orbit that has the Library. If yours is too old, the screen asks you to update Orbit on your computer.
 - Orbit lists only the 50 latest chats, so a backup has at most those. The backup does not include imported copies.
 - The microphone button in a chat uses the speech recognition of iOS, on the iPhone when it can. It needs the real app, because Expo Go does not include speech recognition, so Expo Go shows no microphone button.
@@ -200,7 +201,7 @@ The desktop app also has items that no chat on the phone makes, such as question
 
 ## Network security
 
-- The relay listens on the Tailscale address only, and refuses to use any other network. It passes on `/v1/` requests that carry a token, and nothing else.
+- The relay listens on the Tailscale address only, and refuses to use any other network. It passes on `/v1/` requests that carry a token, and nothing else, except the one Page behind a share link that you made.
 - Before each request over plain `http://`, the app asks the other side to prove that it knows the token, and sends nothing if it cannot. This protects the token on a Wi-Fi network that claims the address of your computer while Tailscale is off.
 - Tailscale encrypts the connection, so the app allows plain `http://` for Tailscale addresses, names without a dot, and the phone itself. Everything else must use `https://`. The rules are in `src/api/address.ts`, and in `NSAppTransportSecurity` in `app.json`. Since iOS 17, an IP address needs its own entry there, which is why the Tailscale range `100.64.0.0/10` is listed.
 - A program of another user on the same computer could pretend to be Orbit while Orbit is not running, and receive the token. `SECURITY.md` describes this open problem. The relay does not change it.

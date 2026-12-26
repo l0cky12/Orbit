@@ -26,6 +26,7 @@ use crate::{
     link_preview::PreviewAnswer,
     memories::{Memory, NewMemory},
     notify::Notice,
+    pages::{Format, Page, PageFile, Share, Theme},
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
@@ -95,6 +96,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         dismiss_point_and_chat,
         download_model,
         export_approvals,
+        export_page,
         finish_connector_login,
         finish_dictation,
         finish_microphone_test,
@@ -121,6 +123,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         looking_at,
         notify,
         open_main,
+        open_page,
         open_provider_settings,
         open_session,
         preview_library_file,
@@ -144,6 +147,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         send_message,
         set_open_at_login,
         set_tool_rule,
+        share_page,
         show_point_and_chat,
         show_quick_chat,
         speech_providers,
@@ -288,6 +292,21 @@ async fn preview_library_file(shell: State<'_, Shell>, path: String) -> Answer<F
 #[tauri::command]
 async fn preview_link(shell: State<'_, Shell>, url: String) -> Answer<PreviewAnswer> {
     shell.client.link_preview(&url).await
+}
+
+#[tauri::command]
+async fn open_page(shell: State<'_, Shell>, page_id: String, version: Option<u32>, theme: Theme) -> Answer<Page> {
+    shell.client.page(&page_id, version, theme).await
+}
+
+#[tauri::command]
+async fn export_page(shell: State<'_, Shell>, page_id: String, version: u32, format: Format) -> Answer<PageFile> {
+    shell.client.export_page(&page_id, version, format).await
+}
+
+#[tauri::command]
+async fn share_page(shell: State<'_, Shell>, page_id: String, is_shared: bool) -> Answer<Option<Share>> {
+    shell.client.share_page(&page_id, is_shared).await
 }
 
 #[tauri::command]

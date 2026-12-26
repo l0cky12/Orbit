@@ -31,7 +31,7 @@ Orbit runs on your computer as your user. The design assumes that the model can 
 
 `agentd` is a local program. It listens on `127.0.0.1` only, not on the network.
 
-- Every request needs a random token. The token is in `~/.agentd/token`, which only your user can read.
+- Every request needs a random token, except one that reads a Page you shared. The token is in `~/.agentd/token`, which only your user can read. A share link has a random part of its own, and [Pages](docs/pages.md#safety) says what it shows.
 - `agentd` refuses a request whose `Host` header is not its own address. This stops web pages that try to reach it through a DNS trick.
 - The page inside the Orbit window never gets the token. The native part of Orbit holds it, and gives each window only the commands that the window needs.
 
@@ -50,6 +50,7 @@ The SSH key that Orbit uses for a host can control Docker there, and so the whol
 | Write a file | Asks every time |
 | Run a command | Asks every time |
 | Save a fact to memory | Asks every time |
+| Write or edit a Page | Runs without a question, and keeps the earlier versions |
 | Call a tool of an MCP server | Asks every time, unless you list the tool in `safeTools` |
 | Any call that uses a stored secret | Asks every time |
 

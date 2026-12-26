@@ -19,6 +19,8 @@ import { backupFile } from '../../src/backup/export';
 import { htmlFile } from '../../src/backup/html';
 import { readImport } from '../../src/backup/import';
 import { countMessages, previewImport } from '../../src/backup/preview';
+import { writtenPage } from '../../src/pages/calls';
+import { shareLink } from '../../src/pages/schema';
 import { draftOf as memoryDraftOf, editMemory } from '../../src/memory/edit';
 
 const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url));
@@ -218,4 +220,36 @@ test('a Vault form saves through the relay, and the chat shows only its name', a
   expect(lines(chat)[1]).toBe('Example key: ok');
   expect(JSON.stringify(chat.store.get())).not.toContain(secret);
   expect(await keychain.get('vault:PHONE_KEY')).toContain(secret);
+});
+
+test('a Page is opened, edited in place, exported and shared through the relay', async () => {
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
+  chat.resume();
+  const calls = () => callsOf(chat.store.get().transcript);
+  const run = async (tool: string, input: unknown) => {
+    const before = calls().length;
+    await chat.send(call(tool, input));
+    return vi.waitFor(() => {
+      const last = calls()[before];
+      expect([last?.state, chat.store.get().transcript.turnId]).toEqual(['ok', null]);
+      return last && writtenPage(last)?.page;
+    }, wait);
+  };
+  const made = await run('write_page', { title: 'Plan', content: 'Buy **tea**' });
+  const id = made?.id ?? '';
+  expect(await run('edit_page', { id, content: 'Buy **milk**' })).toEqual({ ...made, version: 2 });
+  chat.pause();
+
+  const newest = await client.page(id, null, 'dark');
+  expect(newest).toMatchObject({ version: 2, latest: 2, share: null });
+  expect(newest.html).toContain('<strong>milk</strong>');
+  expect((await client.page(id, 1, 'light')).html).toContain('<strong>tea</strong>');
+  expect((await client.exportPage(id, 2, 'markdown')).text).toBe('Buy **milk**');
+
+  const link = shareLink(client.url, await client.sharePage(id, true)) ?? '';
+  const shared = await fetch(link);
+  expect(shared.headers.get('content-security-policy')).toContain("default-src 'none'");
+  expect(await shared.text()).toContain('<strong>milk</strong>');
+  expect(await client.sharePage(id, false)).toBeNull();
+  expect((await fetch(link)).status).toBe(404);
 });

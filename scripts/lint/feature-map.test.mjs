@@ -9,6 +9,7 @@ import { cloudFlow } from '../verify/cloud-flow.mjs';
 import { connectorsFlow } from '../verify/connectors-flow.mjs';
 import { daemonFlows } from '../verify/daemon-flows.mjs';
 import { root } from '../verify/harness.mjs';
+import { pagesFlow } from '../verify/pages-flow.mjs';
 
 const read = (path) => readFileSync(join(root, path), 'utf8');
 const matches = (text, pattern) => [...text.matchAll(pattern)].map(([, found]) => found);
@@ -16,7 +17,7 @@ const spans = (text) => matches(text, /`([^`]+)`/g);
 
 const rows = read('docs/feature-map.md').split('\n').filter((line) => /^\| (?!Feature )/.test(line)).map((line) => line.split('|').slice(1, -1));
 const listed = new Set(rows.flatMap(([, reachedThrough]) => spans(reachedThrough)));
-const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow].map(({ name }) => name);
+const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, pagesFlow].map(({ name }) => name);
 
 const testExists = (file, name) => matches(read(file), /\bit(?:\.for[^'\n]*\))?\('(.+?)',/g).some((title) => title.includes(name));
 const checksExist = (file, names) => {
@@ -35,7 +36,7 @@ const routesIn = (text) => matches(text, /'((?:GET|POST|PUT|PATCH|DELETE)',\s*'\
 
 const shipped = {
   'agentctl command': matches(/const USAGE = `([^`]+)`/.exec(read('src/cli.ts'))[1], /(?:^ {2}|\| )((?:cron |memory |skill )?[a-z]+)/gm).map((command) => `agentctl ${command}`),
-  'HTTP route': routesIn(read('src/http.ts')),
+  'HTTP route': routesIn(read('src/http.ts') + read('src/pages/routes.ts')),
   'HTTP route of a card': globSync('src/cards/*/routes.ts', { cwd: root }).flatMap((file) => routesIn(read(file))),
   'HTTP stream': matches(read('src/http.ts'), /'(\/v1\/[^']*stream)'/g).map((path) => `GET ${path}`),
   'notification route': matches(read('src/notifications/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),

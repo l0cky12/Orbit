@@ -198,10 +198,11 @@ export async function copyText(text: string, said: string) {
 
 const writeLater = async (text: Promise<string>) => navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
 
-/** WebKit accepts a copy only during the click, so the copy starts before the report is ready. */
-export async function copyDiagnostics() {
-  const report = shell.collectDiagnostics();
-  const [collected, copied] = await Promise.allSettled([report, writeLater(report)]);
-  if (collected.status === "rejected") toast(`Diagnostics could not be collected: ${troubleOf(collected.reason)}`);
-  else toast(copied.status === "fulfilled" ? "Copied redacted diagnostics" : NO_CLIPBOARD);
+/** For text that is still on its way. WebKit accepts a copy only during the click, so the copy starts before the text is ready. */
+export async function copyLater(text: Promise<string>, said: string, failed: string) {
+  const [made, copied] = await Promise.allSettled([text, writeLater(text)]);
+  if (made.status === "rejected") toast(`${failed}: ${troubleOf(made.reason)}`);
+  else toast(copied.status === "fulfilled" ? said : NO_CLIPBOARD);
 }
+
+export const copyDiagnostics = () => copyLater(shell.collectDiagnostics(), "Copied redacted diagnostics", "Diagnostics could not be collected");

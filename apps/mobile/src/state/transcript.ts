@@ -1,4 +1,5 @@
 import type { AgentEvent, Selection } from '../api/schema';
+import { describePageTool } from '../pages/calls';
 import { describeCall, visible, type CallKind } from '../lib/calls';
 import { vaultRequestIn, type VaultRequest } from '../cards/vault-form/form';
 
@@ -28,6 +29,11 @@ export type Entry =
   | Call;
 
 export type Transcript = { entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
+
+function callTitle(tool: string, input: unknown): Pick<Call, 'title' | 'icon'> {
+  const { title, icon } = describePageTool(tool, input) ?? describeCall(tool, input);
+  return { title, icon };
+}
 
 export const emptyTranscript: Transcript = { entries: [], turnId: null, title: '', lastSeq: 0, selection: null };
 
@@ -66,7 +72,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
           kind: 'call',
           id: event.callId,
           tool: event.tool,
-          ...describeCall(event.tool, event.input),
+          ...callTitle(event.tool, event.input),
           ...(vaultRequest && { title: vaultRequest.form.title }),
           vaultRequest,
           input: visible(JSON.stringify(event.input, null, 2) ?? ''),

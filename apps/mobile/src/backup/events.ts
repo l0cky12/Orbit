@@ -1,6 +1,7 @@
 import type { AgentEvent } from '../api/schema';
 import { vaultFormOf } from '../cards/vault-form/form';
 import { field, oneLine, visible } from '../lib/calls';
+import { describePageTool, endedPageCall, type PageCall } from '../pages/calls';
 import type { Item, ItemOf } from './items';
 
 const GAP_MS = 30 * 60_000;
@@ -9,7 +10,9 @@ const QUOTE = /^> (.+)\n\n([\s\S]+)$/;
 const RUNNING = [{ label: 'Running', active: true }];
 const OUTCOME = { ok: 'Done', error: 'Failed', denied: 'Denied', interrupted: 'Interrupted', cancelled: 'Stopped' } as const;
 
-function describe(tool: string, input: unknown): { title: string; app: string } {
+function describe(tool: string, input: unknown): { title: string; app: string; pageCall?: PageCall } {
+  const pageTool = describePageTool(tool, input);
+  if (pageTool) return pageTool;
   const path = field(input, 'path');
   const slug = field(input, 'slug');
   switch (tool) {
@@ -80,11 +83,11 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
       }
       case 'tool_call': {
         const vaultForm = vaultFormOf(event.tool, event.input);
-        const { title, app } = event.access === 'needs_approval' && vaultForm ? { title: vaultForm.title, app: 'shield' } : describe(event.tool, event.input);
-        const tool = { id: event.callId, kind: 'tool', at, title, app } as const;
+        const { title, app, pageCall } = event.access === 'needs_approval' && vaultForm ? { title: vaultForm.title, app: 'shield', pageCall: undefined } : describe(event.tool, event.input);
+        const tool = { id: event.callId, kind: 'tool', at, title, app, ...(pageCall && { pageCall }) } as const;
         if (event.access === 'needs_approval') {
           const detail = visible(JSON.stringify(event.input, null, 2) ?? '');
-          add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: vaultForm?.name ?? title, expanded: true, ...(vaultForm && { vaultForm }) });
+          add({ id: event.callId, kind: 'approval', at, app: 'This computer', icon: app, state: 'open', title, detail, rule: vaultForm?.name ?? title, expanded: true, ...(pageCall && { pageCall }), ...(vaultForm && { vaultForm }) });
         } else if (event.access === 'rejected') add({ ...tool, state: 'done', took: 'Blocked', steps: [] });
         else add({ ...tool, state: 'running', steps: [{ label: 'Waiting' }] });
         break;
@@ -97,7 +100,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         break;
       case 'tool_started': {
         const approval = find('approval', event.callId);
-        if (approval && !approval.vaultForm) add({ id: runOf(event.callId), kind: 'tool', at, title: approval.title, app: approval.icon, state: 'running', steps: RUNNING });
+        if (approval && !approval.vaultForm) add({ id: runOf(event.callId), kind: 'tool', at, title: approval.title, app: approval.icon, state: 'running', steps: RUNNING, ...(approval.pageCall && { pageCall: approval.pageCall }) });
         edit('tool', event.callId, () => ({ steps: RUNNING }));
         break;
       }
@@ -106,7 +109,10 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
         const output = event.output.trim();
         const label = (output.length > SHOWN_OUTPUT ? `${output.slice(0, SHOWN_OUTPUT)}…` : output) || OUTCOME[status];
         for (const id of [callId, runOf(callId)]) {
-          edit('tool', id, ({ took }) => ({ state: 'done', took: took ?? OUTCOME[status], steps: [{ label, done: status === 'ok' }] }));
+          edit('tool', id, ({ took, pageCall: before }) => {
+            const pageCall = endedPageCall(before, status === 'ok', output);
+            return { state: 'done', took: took ?? OUTCOME[status], steps: [{ label, done: status === 'ok' }], ...(pageCall && { pageCall }) };
+          });
         }
         edit('approval', callId, ({ state }) => (state === 'open' ? { state: status === 'cancelled' ? 'stopped' : 'denied' } : {}));
         break;

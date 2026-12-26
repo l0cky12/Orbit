@@ -1,3 +1,4 @@
+import { describePageTool, endedPageCall, type PageCall } from "../core/pages";
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
 import { vaultFormFields } from "../core/cards/vault-form";
 import { oneLine, visible } from "../core/text";
@@ -53,7 +54,9 @@ const fieldOf = (input: unknown, name: string): string => {
   return Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : "";
 };
 
-function describe(tool: string, input: unknown): { title: string; app: IconName } {
+function describe(tool: string, input: unknown): { title: string; app: IconName; pageCall?: PageCall } {
+  const pageTool = describePageTool(tool, oneLine(fieldOf(input, "title")));
+  if (pageTool) return pageTool;
   const path = oneLine(fieldOf(input, "path"));
   switch (tool) {
     case "read_file":
@@ -140,7 +143,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         if (event.access === "needs_approval") {
           items.push({
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
-            detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true,
+            detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(about.pageCall && { pageCall: about.pageCall }),
             ...vaultFormFields(event.tool, event.input),
           });
         } else if (event.access === "rejected") {
@@ -160,7 +163,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       case "tool_started": {
         const approval = approvalOf(event.callId);
         if (approval && !approval.vaultForm) {
-          items.push({ id: runOf(event.callId), kind: "tool", at, title: approval.title, app: approval.icon, state: "running", steps: RUNNING });
+          items.push({ id: runOf(event.callId), kind: "tool", at, title: approval.title, app: approval.icon, state: "running", steps: RUNNING, ...(approval.pageCall && { pageCall: approval.pageCall }) });
           status = { state: "working", label: approval.title };
         }
         edit(event.callId, "tool", (item) => {
@@ -175,6 +178,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           state: "done",
           took: item.took ?? OUTCOME[event.status],
           steps: [{ label: shortened(event.output.trim()) || OUTCOME[event.status], done: event.status === "ok" }],
+          ...endedPageCall(item.pageCall, event.status === "ok", event.output),
         });
         edit(event.callId, "tool", finish);
         edit(runOf(event.callId), "tool", finish);

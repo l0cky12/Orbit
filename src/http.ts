@@ -706,6 +706,7 @@ export function createApi(deps: ApiDeps): Server {
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishLogin(url.searchParams).then(() => null), response);
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response);
+    for (const answer of isLocal(incoming) ? (openHandlers.get(server) ?? []) : []) if (await answer(incoming, response)) return;
     if (!isLocal(incoming) || !hasToken(incoming, deps.token)) throw new HttpError(401, 'send the token from the daemon home as a Bearer token');
     const streamed = url.pathname === '/v1/stream' ? {} : matchPath('/v1/sessions/:id/stream', url.pathname);
     if (streamed && incoming.method === 'GET') {
@@ -744,6 +745,11 @@ const tables = new WeakMap<Server, Route[]>();
 /** For a feature that keeps its routes in its own folder. */
 export const addRoutes = (server: Server, more: Route[]) => void tables.get(server)?.push(...more);
 
+/** Answers a request that needs no token, or returns false to leave it to the routes that do. */
+export type OpenHandler = (incoming: IncomingMessage, response: ServerResponse) => Promise<boolean>;
+const openHandlers = new WeakMap<Server, OpenHandler[]>();
+export const addOpenHandler = (server: Server, answer: OpenHandler) => void openHandlers.set(server, [...(openHandlers.get(server) ?? []), answer]);
+
 async function sendFile(response: ServerResponse, { size, stream }: FileContent): Promise<void> {
   response.writeHead(200, { 'content-length': size, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
   await pipeline(
@@ -768,5 +774,7 @@ function send(response: ServerResponse, { status, body }: { status: number; body
 export async function listen(server: Server, port: number): Promise<string> {
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return urlOf(server);
 }
+
+export const urlOf = (server: Server) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

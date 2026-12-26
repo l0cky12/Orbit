@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type SkillText } from './schema';
+import { PageFile, PageShare, PageView, type PageFormat } from '../pages/schema';
 import { nonceFrom, proofOf } from './identity';
 import { sseReader } from './sse';
 
@@ -130,6 +131,9 @@ export class DaemonClient {
 
   answerVaultForm = (id: string, callId: string, values: Readonly<Record<string, string>> | null) =>
     this.#call(`/v1/sessions/${seg(id)}/vault-forms/${seg(callId)}${values ? '' : '/dismiss'}`, z.unknown(), { method: 'POST', body: values ? { values } : {}, timeoutMs: VAULT_MS });
+  page = (id: string, version: number | null, theme: 'light' | 'dark') => this.#call(`/v1/pages/${seg(id)}?theme=${theme}${version === null ? '' : `&version=${version}`}`, PageView, { timeoutMs: PREVIEW_MS });
+  exportPage = (id: string, version: number, format: PageFormat) => this.#call(`/v1/pages/${seg(id)}/export?format=${format}&version=${version}`, PageFile, { timeoutMs: PREVIEW_MS });
+  sharePage = async (id: string, isShared: boolean) => (await this.#call(`/v1/pages/${seg(id)}/share`, PageShare, { method: isShared ? 'PUT' : 'DELETE' })).share;
 
   /** One page of the saved events after `after`. An empty page is the end. */
   events = async (id: string, after: number) => (await this.#call(`/v1/sessions/${seg(id)}/events?after=${after}`, EventsPage)).events;
