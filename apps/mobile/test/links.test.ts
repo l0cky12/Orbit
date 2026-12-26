@@ -24,6 +24,7 @@ test.each([
   'orbit://bots/abc',
   'orbit://chat/a/b',
   'orbit://chat/%E0%A4%A',
+  'orbit://chat/%25E0%25A4%25A',
   'orbit://chat/..',
   'orbit://chat/%2e%2e%2fsettings',
   'orbit://chat/a%2Fb',
