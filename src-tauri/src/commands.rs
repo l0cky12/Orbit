@@ -1103,8 +1103,14 @@ async fn finish_microphone_test(shell: State<'_, Shell>, id: u32) -> Answer<Resp
 }
 
 #[tauri::command]
-async fn start_dictation(shell: State<'_, Shell>, id: u32, engine: Engine, microphones: Vec<String>) -> Answer {
-    shell.voice.start(id, engine, &microphones).await.map_err(ApiError::Refused)
+async fn start_dictation(shell: State<'_, Shell>, id: u32, engine: Engine, microphones: Vec<String>, levels: Channel<f32>) -> Answer {
+    shell
+        .voice
+        .start(id, engine, &microphones, move |level| {
+            let _ = levels.send(level);
+        })
+        .await
+        .map_err(ApiError::Refused)
 }
 
 #[tauri::command]

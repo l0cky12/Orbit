@@ -9,11 +9,17 @@ use std::{
 
 use serde::Serialize;
 use serde_json::Value;
-use tokio::{io::AsyncReadExt, process::Child, task::JoinHandle, time::timeout};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt},
+    process::Child,
+    task::JoinHandle,
+    time::timeout,
+};
 
 use super::{Answer, child, complaint, no_recorder, on_path, plain, programs::Group, sound::BYTES_PER_SECOND};
 
 const LONGEST_RECORDING: u64 = 6 * 60 * BYTES_PER_SECOND as u64;
+const LEVEL_BYTES: usize = BYTES_PER_SECOND as usize / 20;
 const FIRST_SOUND_WITHIN: Duration = Duration::from_secs(5);
 const RECORDER_CLOSES_WITHIN: Duration = Duration::from_secs(5);
 const LISTS_WITHIN: Duration = Duration::from_secs(3);
@@ -143,9 +149,11 @@ pub fn recorders(search: &[PathBuf]) -> impl Iterator<Item = (Recorder, PathBuf)
     RECORDERS.into_iter().filter_map(|recorder| Some((recorder, on_path(search, recorder.name)?)))
 }
 
+pub type Levels = Box<dyn FnMut(f32) + Send>;
+
 /// Tries the connected ones of the wanted microphones in their order, and then the other ones.
 /// The system's own choice can be what the computer plays, so it records only when the microphones cannot be listed.
-pub async fn open_microphone(search: &[PathBuf], wanted: &[String]) -> Answer<Recording> {
+pub async fn open_microphone(search: &[PathBuf], wanted: &[String], mut levels: Option<Levels>) -> Answer<Recording> {
     let mut trouble = None;
     for (recorder, program) in recorders(search) {
         let choices = match recorder.microphones(search).await {
@@ -160,7 +168,7 @@ pub async fn open_microphone(search: &[PathBuf], wanted: &[String]) -> Answer<Re
             Err(_) => vec![None],
         };
         for microphone in choices {
-            match Recording::open(&program, &recorder.arguments_for(microphone.as_deref())).await {
+            match Recording::open(&program, &recorder.arguments_for(microphone.as_deref()), &mut levels).await {
                 Ok(recording) => return Ok(recording),
                 Err(reason) => trouble.get_or_insert(format!("The microphone could not be opened. {}: {reason}", recorder.name)),
             };
@@ -176,7 +184,7 @@ pub struct Recording {
 }
 
 impl Recording {
-    async fn open(program: &Path, arguments: &[String]) -> Answer<Self> {
+    async fn open(program: &Path, arguments: &[String], levels: &mut Option<Levels>) -> Answer<Self> {
         let mut command = child(program);
         command.args(arguments).process_group(0).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut recorder = command.spawn().map_err(plain)?;
@@ -190,10 +198,7 @@ impl Recording {
             Err(complaint(&recorder.wait_with_output().await.map_err(plain)?))
         };
         let recorder = timeout(FIRST_SOUND_WITHIN, opening).await.map_err(|_| "no sound arrived")??;
-        let sound = tokio::spawn(async move {
-            stdout.take(LONGEST_RECORDING).read_to_end(&mut sound).await?;
-            Ok(sound)
-        });
+        let sound = tokio::spawn(collect_sound(stdout.take(LONGEST_RECORDING), sound, levels.take()));
         Ok(Self { recorder, group, sound })
     }
 
@@ -212,9 +217,45 @@ impl Recording {
     }
 }
 
+async fn collect_sound(mut stdout: impl AsyncRead + Unpin, mut sound: Vec<u8>, levels: Option<Levels>) -> io::Result<Vec<u8>> {
+    if let Some(mut levels) = levels {
+        let mut measured = 0;
+        loop {
+            for frame in sound[measured..].chunks_exact(LEVEL_BYTES) {
+                let samples = frame.as_chunks::<2>().0;
+                let squares: f64 = samples.iter().map(|sample| (f64::from(i16::from_le_bytes(*sample)) / 32768.0).powi(2)).sum();
+                levels((squares / samples.len() as f64).sqrt() as f32);
+                measured += LEVEL_BYTES;
+            }
+            if stdout.read_buf(&mut sound).await? == 0 {
+                break;
+            }
+        }
+    } else {
+        stdout.read_to_end(&mut sound).await?;
+    }
+    Ok(sound)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn levels_include_opening_bytes_and_keep_audio_intact() {
+        let mut pcm = i16::MIN.to_le_bytes().repeat(800);
+        pcm.extend([0, 0, 0, 64].repeat(400));
+        pcm.extend([0; 1600]);
+        pcm.push(7);
+        let (send, receive) = std::sync::mpsc::channel();
+        let levels: Levels = Box::new(move |level| send.send(level).unwrap());
+
+        let sound = collect_sound(&pcm[1599..], pcm[..1599].to_vec(), Some(levels)).await.unwrap();
+        let levels: Vec<_> = receive.into_iter().collect();
+
+        assert_eq!(sound, pcm);
+        assert_eq!(levels, [1.0, 0.5 / 2.0_f32.sqrt(), 0.0]);
+    }
 
     fn ids(found: &[Microphone]) -> Vec<(&str, &str)> {
         found.iter().map(|microphone| (microphone.id.as_str(), microphone.name.as_str())).collect()

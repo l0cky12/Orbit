@@ -2,6 +2,8 @@ import { useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot } from "../../core/types";
 import { cloudNameOf } from "../../core/voice/config";
 import { cx } from "../../lib/cx";
+import { useStore } from "../../lib/store";
+import { dictationLevels } from "../../native/dictation";
 import {
   cancelDictation, endVoiceChat, finishDictation, startDictation, startVoiceChat, toggleMute, writeMessage,
 } from "../../ui/actions";
@@ -25,6 +27,19 @@ const Wave = () => (
   </span>
 );
 
+function DictationWave() {
+  const history = useStore(dictationLevels, (levels) => levels.history);
+  return (
+    <span className="wave" aria-hidden="true">
+      {history.map((rms, i) => {
+        // Show speech between -54 and -12 dBFS. Quieter samples stay dots.
+        const level = Math.max(0, Math.min(1, (20 * Math.log10(rms) + 54) / 42));
+        return <i key={i} style={{ height: 2.5 + level * 19.5 }} />;
+      })}
+    </span>
+  );
+}
+
 export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const draft = useView((v) => v.drafts[bot.id] ?? "");
   const wordWrap = useView((v) => v.prefs.wordWrap);
@@ -40,6 +55,7 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   };
   return (
     <>
+      {mode === "dictate" && <DictationStatus />}
       <PendingFiles botId={bot.id} files={files} />
       <form
         className={cx("composer", mode === "idle" && (draft.trim() || files.length > 0) && "has-text", mode === "voice" && muted && "is-muted")}
@@ -48,16 +64,17 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
         onSubmit={onSubmit}
         onPaste={(event) => onPasteFiles(bot.id, event)}
       >
-        {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : mode === "dictate" ? <Dictating /> : <Writing bot={bot} draft={draft} wordWrap={wordWrap} />}
+        {mode === "voice" ? <VoiceChat bot={bot} muted={muted} /> : <Writing dictating={mode === "dictate"} bot={bot} draft={draft} wordWrap={wordWrap} />}
       </form>
     </>
   );
 }
 
-function Writing({ bot, draft, wordWrap }: { bot: Bot; draft: string; wordWrap: boolean }) {
+function Writing({ bot, draft, wordWrap, dictating }: { dictating: boolean; bot: Bot; draft: string; wordWrap: boolean }) {
   const asked = useItems(bot.id).some((item) => item.kind === "question" && item.state === "open");
   const slash = useSlashMenu(bot.id, draft);
   const onKeyDown = (event: KeyboardEvent) => {
+    if (dictating) return;
     slash.onKeyDown(event);
     if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     if (view.get().prefs.modifierSend && !event.ctrlKey) return;
@@ -78,6 +95,7 @@ function Writing({ bot, draft, wordWrap }: { bot: Bot; draft: string; wordWrap: 
       </button>
       <textarea
         id="composer-input"
+        readOnly={dictating}
         rows={1}
         wrap={wordWrap ? "soft" : "off"}
         aria-label="Message"
@@ -90,22 +108,28 @@ function Writing({ bot, draft, wordWrap }: { bot: Bot; draft: string; wordWrap: 
         onKeyDown={onKeyDown}
         {...slash.field}
       />
-      {slash.menu && <SlashMenu {...slash.menu} />}
+      {!dictating && slash.menu && <SlashMenu {...slash.menu} />}
       <PickerTrigger />
-      <button type="button" className="composer-button" data-action="dictate" aria-label="Dictate" data-tip="Dictate  Ctrl D" onClick={startDictation}>
-        <Icon name="mic" size={17} />
-      </button>
-      <span className="composer-swap">
-        <button type="button" className="composer-button is-fill voice-button" data-action="voice-chat" aria-label="Start voice chat" onClick={startVoiceChat}>
-          <Icon name="voice" size={17} />
-        </button>
-        <button type="submit" className="composer-button is-fill send-button" aria-label="Send">
-          <Icon name="arrowUp" size={16} />
-        </button>
-      </span>
+      {dictating ? <DictationControls /> : <MessageControls />}
     </>
   );
 }
+
+const MessageControls = () => (
+  <>
+    <button type="button" className="composer-button" data-action="dictate" aria-label="Dictate" data-tip="Dictate  Ctrl D" onClick={startDictation}>
+      <Icon name="mic" size={17} />
+    </button>
+    <span className="composer-swap">
+      <button type="button" className="composer-button is-fill voice-button" data-action="voice-chat" aria-label="Start voice chat" onClick={startVoiceChat}>
+        <Icon name="voice" size={17} />
+      </button>
+      <button type="submit" className="composer-button is-fill send-button" aria-label="Send">
+        <Icon name="arrowUp" size={16} />
+      </button>
+    </span>
+  </>
+);
 
 const DICTATION_NOTES = {
   simulated: "Simulated dictation",
@@ -115,22 +139,30 @@ const DICTATION_NOTES = {
   cleaning: "Cleaning up the text",
 };
 
-const Dictating = () => {
+const DictationStatus = () => {
   const recording = useView((v) => v.recording) ?? "simulated";
   const provider = useView((v) => cloudNameOf(v.prefs.voice));
   const place = recording === "listening" ? (provider ? ` for ${provider}` : " on this computer") : "";
+  const listening = recording === "listening" || recording === "simulated";
+  const note = DICTATION_NOTES[recording] + place;
+  return (
+    <div className="dictation-status" role="status" title={note}>
+      {listening && <DictationWave />}
+      <small className="composer-note">{note}</small>
+    </div>
+  );
+};
+
+const DictationControls = () => {
+  const processing = useView((v) => v.recording === "writing" || v.recording === "cleaning");
   return (
     <>
-      <button type="button" className="composer-button" data-action="dictate-cancel" aria-label="Cancel dictation" onClick={cancelDictation}>
-        <Icon name="close" size={15} />
-      </button>
-      <Wave />
-      <small className="composer-note" role="status">{DICTATION_NOTES[recording]}{place}</small>
       <button
-        type="button" className="composer-button is-fill" data-action="dictate-done" aria-label="Use dictated text"
-        disabled={recording === "writing" || recording === "cleaning"} onClick={finishDictation}
-      >
-        <Icon name="check" size={16} />
+        type="button" className="composer-button" data-action="dictate-done" aria-label="Stop and use dictated text"
+        data-tip="Stop and use dictated text  Ctrl D" disabled={processing} onClick={finishDictation}
+      />
+      <button type="button" className="composer-button" data-action="dictate-cancel" aria-label="Cancel dictation" data-tip="Cancel dictation  Esc" onClick={cancelDictation}>
+        <Icon name="close" size={15} />
       </button>
     </>
   );
