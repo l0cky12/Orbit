@@ -221,6 +221,22 @@ describe.concurrent('read_transcript', () => {
     for (const { output } of await Pip.results()) expect(output).not.toMatch(/sk-ant|wxyz/);
   });
 
+  it('drops older entries before cutting the newest at a UTF-8 byte boundary', async ({ expect }) => {
+    const provider = new Cast(({ who, results }) => {
+      if (who === 'Quill') return '😀'.repeat(200);
+      return results.length ? 'done' : { tool: 'read_transcript', input: { agent: 'Quill', limit: 2 } };
+    });
+    const { api } = await startInProcess(makeHome({ outputLimitBytes: 300 }), provider);
+    const { Pip, Quill } = await enlist(api, 'Pip', 'Quill');
+    await Quill!.send('older');
+    await Quill!.send('second prompt');
+    await Pip!.send('read');
+    const output = (await Pip!.results())[0]?.output ?? '';
+    expect(Buffer.byteLength(output)).toBeLessThanOrEqual(300);
+    expect(output).toMatch(/😀\n\[output cut\]$/);
+    expect(output).not.toMatch(/older|second prompt|�/);
+  });
+
   it('refuses an unknown Bot and returns only the newest entries', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const { Pip, Quill } = await enlist(api, 'Pip', 'Quill');
