@@ -46,6 +46,36 @@ jobs:
         env:
           ORBIT_CHROMIUM: /usr/bin/chromium
 
+  box:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      ORBIT_BOX_TEST_HOST: unix:///var/run/docker.sock
+      ORBIT_CHROMIUM: /usr/bin/chromium
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
+      - run: shellcheck scripts/proxmox-box-host.sh docker/orbit-box-debian13/entrypoint.sh
+      - run: npm ci
+      - run: docker build --tag orbit-box:debian13 --file docker/orbit-box-debian13/Dockerfile .
+      # Debian, which a box host runs, has no such limit.
+      - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npx vitest run test/boxes-live.test.ts
+      - run: npm run verify:live -- boxes
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: box
+          path: artifacts/verify-live/
+
   verify:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
