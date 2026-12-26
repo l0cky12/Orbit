@@ -7,11 +7,13 @@ import { describe, it, vi } from 'vitest';
 import { signatureOf } from '../src/connectors/slack/signature.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import type { ApiClient } from '../src/client.js';
-import { call, Session, until } from './helpers.js';
-import { ACME, ACME_BOT, APP_TOKEN, BETA, BETA_BOT, OTHER_APP_TOKEN, SECOND_APP_TOKEN, SIGNING_SECRET } from './mock-slack.js';
-import { addRoutine, addTrigger, boot, connect, connected, finished, message, overview, runsOf, SOCKET, start, withTrigger } from './slack-helpers.js';
+import { call, makeHome, Session, until } from './helpers.js';
+import { ACME, ACME_BOT, APP_TOKEN, BETA, BETA_BOT, MockSlack, OTHER_APP_TOKEN, SECOND_APP_TOKEN, SIGNING_SECRET } from './mock-slack.js';
+import { addRoutine, addTrigger, boot, connect, connected, finished, message, overview, runsOf, SOCKET, start, withTrigger, type Overview } from './slack-helpers.js';
 
 const EVENTS = { mode: 'events', botToken: ACME_BOT, signingSecret: SIGNING_SECRET };
+const setDelivery = (api: ApiClient, channels: string[]) => api.call<Overview>('PUT', `/v1/slack/workspaces/${ACME.team_id}/delivery`, { channels });
+const channelsOf = ({ workspaces }: Overview) => workspaces[0]?.deliverTo.map(({ name }) => name);
 
 describe('connecting Slack', () => {
   it('keeps tokens only in the keychain, and out of files, answers and logs', async ({ expect }) => {
@@ -70,6 +72,85 @@ describe('connecting Slack', () => {
     await api.call('DELETE', `/v1/slack/workspaces/${ACME.team_id}`);
     letGo();
     expect(await saved).toMatch(/no such Slack workspace/);
+    expect((await overview(api)).workspaces).toEqual([]);
+  });
+
+  it('keeps the newest delivery list when an older change is slower', async ({ expect }) => {
+    const { api, slack } = await start();
+    await connect(api);
+    const letGo = slack.hold('conversations.list');
+    const older = setDelivery(api, ['#daily']).then(() => 'saved', String);
+    await until('the lookup', () => slack.requests.some(({ method }) => method === 'conversations.list'));
+    expect(channelsOf(await setDelivery(api, []))).toEqual([]);
+    letGo();
+    expect(await older).toMatch(/newer change/);
+    expect(channelsOf(await overview(api))).toEqual([]);
+  });
+
+  describe('while the keychain is slow to take new tokens', () => {
+    async function replaceSlowly() {
+      const slack = await MockSlack.start();
+      const home = makeHome();
+      const vault = new EncryptedFileKeychain(home.path);
+      const store = vault.set.bind(vault);
+      let isAsked = false;
+      let letGo = () => {};
+      const taken = new Promise<void>((resolve) => (letGo = resolve));
+      vault.set = async (name, value) => {
+        if (value === SECOND_APP_TOKEN) {
+          isAsked = true;
+          await taken;
+        }
+        await store(name, value);
+      };
+      const { api, daemon } = await boot(home, slack, vault);
+      await connect(api);
+      await setDelivery(api, ['#daily']);
+      const replaced = connect(api, { ...SOCKET, appToken: SECOND_APP_TOKEN });
+      await until('the keychain to be asked', () => isAsked);
+      return { api, daemon, home, slack, vault, replaced, letGo };
+    }
+
+    it('keeps a channel off the delivery list that the user takes off, also after a restart', async ({ expect }) => {
+      const { api, daemon, home, slack, vault, replaced, letGo } = await replaceSlowly();
+      expect(channelsOf(await setDelivery(api, []))).toEqual([]);
+      letGo();
+      expect(channelsOf(await replaced)).toEqual([]);
+      await daemon.stop();
+      expect(channelsOf(await overview((await boot(home, slack, vault)).api))).toEqual([]);
+    });
+
+    it('removes the workspace once the tokens are saved, and leaves none in the keychain', async ({ expect }) => {
+      const { api, vault, replaced, letGo } = await replaceSlowly();
+      const removed = api.call('DELETE', `/v1/slack/workspaces/${ACME.team_id}`);
+      letGo();
+      await Promise.all([replaced, removed]);
+      expect((await overview(api)).workspaces).toEqual([]);
+      expect(await vault.list()).toEqual([]);
+    });
+
+    it('keeps the two tokens of one change together', async ({ expect }) => {
+      const { api, slack, vault, replaced, letGo } = await replaceSlowly();
+      const checks = slack.requests.length;
+      const newest = connect(api, EVENTS);
+      await until('the check of the newest token', () => slack.requests.slice(checks).some(({ method }) => method === 'auth.test'));
+      letGo();
+      await Promise.all([replaced, newest]);
+      expect((await overview(api)).workspaces).toMatchObject([{ mode: 'events' }]);
+      expect(await vault.get(`slack-event-secret:${ACME.team_id}`)).toBe(SIGNING_SECRET);
+    });
+  });
+
+  it('does not bring back a workspace that the user removes while its new tokens are checked', async ({ expect }) => {
+    const { api, slack } = await start();
+    await connect(api);
+    const checks = slack.requests.length;
+    const letGo = slack.hold('auth.test');
+    const replaced = connect(api).then(() => 'saved', String);
+    await until('the check', () => slack.requests.length > checks);
+    await api.call('DELETE', `/v1/slack/workspaces/${ACME.team_id}`);
+    letGo();
+    expect(await replaced).toMatch(/no such Slack workspace/);
     expect((await overview(api)).workspaces).toEqual([]);
   });
 });
@@ -153,6 +234,21 @@ describe('the Events API', () => {
     expect(sentTwice.map(({ status }) => status)).toEqual([200, 200]);
     expect(await finished(api, routine.id, 1)).toHaveLength(1);
     expect(slack.sockets).toHaveLength(0);
+  });
+
+  it('waits for the first event again after a change to the Events API or of the signing secret', async ({ expect }) => {
+    const { api, daemon, slack } = await start();
+    await connect(api);
+    await connected(api);
+    await slack.emit(message('over the socket'));
+    const waiting = [{ state: 'waiting', lastEventAt: null }];
+    expect((await connect(api, EVENTS)).workspaces).toMatchObject(waiting);
+    await send(daemon.url, { type: 'url_verification', challenge: 'c-1' });
+    await connected(api);
+    expect((await connect(api, EVENTS)).workspaces).toMatchObject([{ state: 'connected' }]);
+    expect((await connect(api, { ...EVENTS, signingSecret: 'mock0another0secret0123456789abc' })).workspaces).toMatchObject(waiting);
+    expect((await send(daemon.url, { type: 'url_verification', challenge: 'c-2' })).status).toBe(401);
+    expect((await overview(api)).workspaces).toMatchObject(waiting);
   });
 
   it('takes the events of every workspace at one address, which outlives each of them', async ({ expect }) => {
@@ -339,7 +435,22 @@ describe('posting to Slack', () => {
       await slack.emit(message('hello again'));
       await until('the next delivery', () => slack.posts.length === count);
     }
-    expect((await overview(again.api)).deliveryProblem).toMatch(/Orbit stopped while it posted/);
+    const problem = (await overview(again.api)).deliveryProblem;
+    expect(problem).toMatch(/Orbit stopped while it posted/);
+    expect(problem).not.toMatch(/did not reach/);
+  });
+
+  it.for([
+    ['is_archived', 'did not reach Slack: This channel is archived'],
+    ['internal_error', 'Look in Slack if it arrived'],
+  ] as const)('says that a post did not arrive only if Slack refused it (%s)', async ([refusal, said], { expect }) => {
+    const { api, slack } = await withTrigger('Say ok.\nDeliver to Slack: #daily');
+    await setDelivery(api, ['#daily']);
+    slack.refusals.set('chat.postMessage', refusal);
+    await slack.emit(message('hello'));
+    const problem = await until('the reason', async () => (await overview(api)).deliveryProblem);
+    expect(problem).toContain(said);
+    expect(problem.includes('did not reach')).toBe(refusal === 'is_archived');
   });
 
   it('keeps a reply in Orbit if the instructions change while the routine runs', async ({ expect }) => {

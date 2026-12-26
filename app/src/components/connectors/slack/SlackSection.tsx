@@ -55,7 +55,7 @@ function WorkspaceCard({ workspace }: { workspace: SlackWorkspace }) {
           {null}
         </Row>
       )}
-      <Row label="Last event" note={lastEventAt ? `Received at ${clockOf(lastEventAt)}` : "None since agentd started"}>
+      <Row label="Last event" note={lastEventAt ? `Received at ${clockOf(lastEventAt)}` : "None since agentd started or its tokens changed"}>
         {null}
       </Row>
       <Row label="Routine delivery" note={deliverTo.map((channel) => `#${channel.name}`).join(", ") || "No channel yet, so routines cannot post here by themselves"}>
@@ -107,7 +107,7 @@ export function SlackDetails({ overview }: { overview: SlackOverview }) {
   const isEmpty = workspaces.length === 0;
   return (
     <>
-      {deliveryProblem && <p className="connector-trouble" role="alert">The last routine delivery did not reach Slack: {deliveryProblem}</p>}
+      {deliveryProblem && <p className="connector-trouble" role="alert">{deliveryProblem}</p>}
       <section>
         <h3>Workspaces</h3>
         {isEmpty && <p className="connector-note">Connect a workspace, and Bots can read and search the channels you invite the app to. Each message they write waits for your approval.</p>}

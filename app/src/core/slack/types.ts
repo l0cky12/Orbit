@@ -61,6 +61,6 @@ export interface SlackOverview {
   readonly workspaces: readonly SlackWorkspace[];
   readonly triggers: readonly SlackTrigger[];
   readonly routines: readonly { readonly id: string; readonly title: string }[];
-  /** Why the last delivery of a routine did not reach Slack, or null after one that did. */
+  /** What the user has to know about deliveries that failed or were cut off, in whole sentences. */
   readonly deliveryProblem: string | null;
 }

@@ -63,8 +63,8 @@ test("a trigger says what it takes, what it runs and what happened last", () => 
   assert.doesNotMatch(details({ workspaces: [] }), /data-slack-new-trigger/);
 });
 
-test("a delivery that failed is an alert", () => {
-  assert.match(details({ deliveryProblem: "the channel is archived" }), /role="alert">The last routine delivery did not reach Slack: the channel is archived/);
+test("a problem with a delivery is an alert that says only what agentd said", () => {
+  assert.match(details({ deliveryProblem: "Orbit stopped while it posted." }), /role="alert">Orbit stopped while it posted\.<\/p>/);
 });
 
 test("the form hides what is typed and asks only for the secret of its mode", () => {

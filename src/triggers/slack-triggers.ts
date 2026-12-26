@@ -173,7 +173,9 @@ export class SlackTriggers {
     const waiting = this.#db.prepare<[string], { count: number }>(`SELECT COUNT(*) AS count FROM matches WHERE trigger_id = ? AND state = 'waiting'`);
     const body = JSON.stringify(this.#secrets.redactDeep(event));
     for (const trigger of listening.map(toTrigger)) {
-      if (!matchesSlackFilter(trigger.filter, event)) continue;
+      // The text came here without the values of secrets, so a keyword that has one in it must match without it too.
+      const keywords = trigger.filter.keywords.flatMap((keyword) => [keyword, this.#secrets.redact(keyword)]);
+      if (!matchesSlackFilter({ ...trigger.filter, keywords }, event)) continue;
       const isFull = (waiting.get(trigger.id)?.count ?? 0) >= MAX_WAITING;
       add.run(trigger.id, event.dedupeKey, body, isFull ? 'dropped' : 'waiting', randomUUID(), now.toISOString());
     }

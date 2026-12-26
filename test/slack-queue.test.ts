@@ -5,7 +5,7 @@ import { openSlackDatabase } from '../src/connectors/slack/database.js';
 import { cutOffDelivery } from '../src/connectors/slack/delivery.js';
 import type { Routines } from '../src/routines/routines.js';
 import { Secrets } from '../src/secrets.js';
-import type { SlackSignal, SlackTriggerEvent } from '../src/triggers/slack-source.js';
+import { SlackFilter, type SlackSignal, SlackTriggerEvent } from '../src/triggers/slack-source.js';
 import { MAX_INBOX, MAX_WAITING, SlackTriggers } from '../src/triggers/slack-triggers.js';
 import { closeLater, makeHome } from './helpers.js';
 
@@ -177,6 +177,14 @@ describe('the inbox of Slack events', () => {
     triggers.receive({ ...signal(1), dedupeKey: 'T0ACME-1-thumbsup' });
     await triggers.settle('T0ACME', describeSignal);
     expect(count('waiting')).toBe(1);
+  });
+
+  it.for(['reaction_added', 'message'] as const)('matches a keyword that has the value of a secret in a %s', async (type, { expect }) => {
+    const { triggers, count, id } = queueWith(() => 'active', new Secrets({ SAMPLE: 'thumbsup', OTHER: 'mock-other-value' }));
+    triggers.update(id, { filter: SlackFilter.parse({ events: [type], keywords: ['thumbsup', 'wave'] }) });
+    for (const [index, text] of ['thumbsup', 'Thumbsup', 'wave', 'mock-other-value'].entries()) triggers.receive({ ...signal(index + 1), type, text });
+    await triggers.settle('T0ACME', describeSignal);
+    expect(count('waiting')).toBe(3);
   });
 
   it('gives a trigger that only gets another name the event that is being looked up', async ({ expect }) => {

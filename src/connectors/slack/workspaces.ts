@@ -45,6 +45,7 @@ export class SlackWorkspaces {
   readonly #tokens = new Map<string, Tokens>();
   readonly #problems = new Map<string, string>();
   #workspaces: ReadonlyMap<string, Workspace>;
+  #lastChange: Promise<unknown> = Promise.resolve();
 
   constructor(deps: { home: string; openVault: () => Promise<Keychain>; secrets: Secrets }) {
     this.#path = join(deps.home, 'slack-workspaces.json');
@@ -74,27 +75,47 @@ export class SlackWorkspaces {
     }
   }
 
-  async save(workspace: Workspace, tokens: Tokens): Promise<void> {
-    const vault = await this.#openVault();
-    const names = vaultNames(workspace.id);
-    await vault.set(names.bot, tokens.bot);
-    await vault.set(names.event, tokens.event);
-    this.#hold(workspace.id, tokens);
-    this.update(workspace);
+  /** Leaves the delivery list as it is, because the user can change it while the keychain is slow. Answers false for a replacement of a workspace that is gone. */
+  save(workspace: Omit<Workspace, 'deliverTo'>, tokens: Tokens, isReplacement: boolean): Promise<boolean> {
+    const { id } = workspace;
+    return this.#inTurn(async () => {
+      if (isReplacement && !this.#workspaces.has(id)) return false;
+      const vault = await this.#openVault();
+      const names = vaultNames(id);
+      await vault.set(names.bot, tokens.bot);
+      await vault.set(names.event, tokens.event);
+      this.#hold(id, tokens);
+      this.#put({ ...workspace, deliverTo: this.get(id)?.deliverTo ?? [] });
+      return true;
+    });
   }
 
-  update(workspace: Workspace): void {
+  setDelivery(id: string, deliverTo: Channel[]): void {
+    const workspace = this.get(id);
+    if (workspace) this.#put({ ...workspace, deliverTo });
+  }
+
+  remove(id: string): Promise<void> {
+    return this.#inTurn(async () => {
+      const vault = await this.#openVault();
+      const names = vaultNames(id);
+      await vault.delete(names.bot);
+      await vault.delete(names.event);
+      this.#tokens.delete(id);
+      this.#problems.delete(id);
+      this.#write(this.all().filter((workspace) => workspace.id !== id));
+    });
+  }
+
+  /** Two changes at the same time could leave the bot token of one next to the event secret of the other. */
+  #inTurn<T>(change: () => Promise<T>): Promise<T> {
+    const done = this.#lastChange.then(change);
+    this.#lastChange = done.catch(() => {});
+    return done;
+  }
+
+  #put(workspace: Workspace): void {
     this.#write([...new Map(this.#workspaces).set(workspace.id, workspace).values()]);
-  }
-
-  async remove(id: string): Promise<void> {
-    const vault = await this.#openVault();
-    const names = vaultNames(id);
-    await vault.delete(names.bot);
-    await vault.delete(names.event);
-    this.#tokens.delete(id);
-    this.#problems.delete(id);
-    this.#write(this.all().filter((workspace) => workspace.id !== id));
   }
 
   #hold(id: string, tokens: Tokens): void {

@@ -190,7 +190,7 @@ A Tailscale token works for 90 days at most. When it ends, the connector says **
 
 ## When a connector stops working
 
-For Slack, select **Manage**, then **Replace tokens** if the page says that Slack refused one. **Waiting for Slack** means that no event has reached the Events API since `agentd` started.
+For Slack, select **Manage**, then **Replace tokens** if the page says that Slack refused one. **Waiting for Slack** means that no event has reached the Events API since `agentd` started or since you changed the signing secret.
 
 For the others, select **Manage** next to the connector. The page shows the reason.
 
