@@ -53,6 +53,8 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const [sheet, setSheet] = useState<'activity' | 'model' | null>(null);
   const [text, setText] = useState(draft);
   const list = useRef<FlatList>(null);
+  /** `FlatList.scrollToEnd` guesses from the rows it has measured. A chat that arrives at once has none, so the list would stay at the top. */
+  const scrollToEnd = (animated: boolean) => list.current?.getNativeScrollRef()?.scrollToEnd({ animated });
   const isNearEnd = useRef(true);
   const isDragged = useRef(false);
 
@@ -104,8 +106,8 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
             if (isDragged.current) isNearEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - NEAR_END;
           }}
           scrollEventThrottle={64}
-          onContentSizeChange={() => isNearEnd.current && list.current?.scrollToEnd({ animated: transcript.turnId !== null })}
-          onLayout={() => isNearEnd.current && list.current?.scrollToEnd({ animated: false })}
+          onContentSizeChange={() => isNearEnd.current && scrollToEnd(transcript.turnId !== null)}
+          onLayout={() => isNearEnd.current && scrollToEnd(false)}
           ListEmptyComponent={
             phase === 'loading' ? (
               <ActivityIndicator color={theme.textSoft} style={styles.loading} />
