@@ -64,6 +64,14 @@ export function serverEnv(workspace: string): Record<string, string> {
   return { ...inherited, PATH: folders.join(delimiter) || '/usr/bin:/bin' };
 }
 
+export function openStdio(command: string, args: string[], cwd: string, env: Record<string, string>) {
+  if (process.platform === 'win32' && isAbsolute(command) && !existsSync(command)) {
+    const extensions = (env.PATHEXT ?? process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(delimiter);
+    if (!extensions.some((ext) => existsSync(command + ext))) throw new Error(`ENOENT: cannot find MCP server ${command}`);
+  }
+  return new StdioClientTransport({ command, args, env, cwd, stderr: 'pipe' });
+}
+
 type Entry = { name: string; server: McpServer; closing: AbortController; connecting: Promise<Connection> | null; replaced: Set<Connection>; permits: Set<Permit> };
 
 const lastCheck = new AsyncLocalStorage<() => void>();
@@ -227,7 +235,7 @@ export class McpServers {
         const cwd = mcpFolder(home);
         mkdirSync(cwd, { recursive: true, mode: 0o700 });
         const env = { ...serverEnv(workspace), ...this.#secrets.inject(server.env), ...ownerEnv(home, `mcp:${name}`) };
-        return new StdioClientTransport({ command: server.command, args: server.args, env, cwd, stderr: 'pipe' });
+        return openStdio(server.command, server.args, cwd, env);
       },
     };
   }
