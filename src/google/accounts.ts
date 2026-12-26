@@ -19,12 +19,23 @@ const Account = z.strictObject({
   ended: EndedReason.nullable(),
 });
 export type GoogleAccount = z.infer<typeof Account>;
-const AccountsFile = z.strictObject({ accounts: z.array(Account), gmailDefault: AccountId.optional() });
+const Defaults = z.partialRecord(ServiceId, AccountId);
+type Defaults = z.infer<typeof Defaults>;
+const AccountsFile = z.strictObject({ accounts: z.array(Account), defaults: Defaults.optional(), gmailDefault: AccountId.optional() });
 
-function gmailDefaultOf(accounts: GoogleAccount[], preferred?: string): string | undefined {
-  const gmail = accounts.filter(({ services }) => services.includes('gmail'));
-  return gmail.find(({ id }) => id === preferred)?.id ?? gmail[0]?.id;
+function defaultsOf(accounts: GoogleAccount[], preferred: Defaults): Defaults {
+  const defaults: Defaults = {};
+  for (const { id, services } of accounts) {
+    for (const service of services) {
+      if (defaults[service] === undefined || preferred[service] === id) defaults[service] = id;
+    }
+  }
+  return defaults;
 }
+
+export const LoginService = z.enum([...ServiceId.options, 'all']);
+export type LoginService = z.infer<typeof LoginService>;
+export const requestedServices = (service: LoginService) => (service === 'all' ? ServiceId.options : [service]);
 
 type Held = { token: string; expiresAt: number };
 /** What a sign-in still lacks before Orbit can keep it. */
@@ -41,7 +52,7 @@ export class GoogleAccounts {
   readonly #held = new Map<string, Held>();
   readonly #queues = new Map<string, Promise<unknown>>();
   #accounts: ReadonlyMap<string, GoogleAccount>;
-  #gmailDefault: string | undefined;
+  #defaults: Defaults;
 
   constructor(deps: { home: string; oauth: GoogleOAuth; openVault: () => Promise<Keychain>; secrets: Secrets; log: Logger }) {
     const client = deps.oauth.packagedId;
@@ -51,9 +62,9 @@ export class GoogleAccounts {
     this.#openVault = deps.openVault;
     this.#secrets = deps.secrets;
     this.#log = deps.log;
-    const { accounts, gmailDefault } = existsSync(this.#path) ? this.#read() : { accounts: [], gmailDefault: undefined };
+    const { accounts, defaults, gmailDefault } = existsSync(this.#path) ? this.#read() : { accounts: [] };
     this.#accounts = new Map(accounts.map((account) => [account.id, account]));
-    this.#gmailDefault = gmailDefaultOf(accounts, gmailDefault);
+    this.#defaults = defaultsOf(accounts, { ...(gmailDefault && { gmail: gmailDefault }), ...defaults });
   }
 
   #vaultName(id: string): string {
@@ -68,14 +79,13 @@ export class GoogleAccounts {
 
   using(service: ServiceId): GoogleAccount[] {
     const accounts = [...this.#accounts.values()].filter(({ services }) => services.includes(service));
-    if (service !== 'gmail') return accounts;
-    const preferred = this.#gmailDefault;
+    const preferred = this.#defaults[service];
     return accounts.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred));
   }
 
-  setGmailDefault(id: string): boolean {
-    if (!this.get(id)?.services.includes('gmail')) return false;
-    this.#save([...this.#accounts.values()], id);
+  setDefault(service: ServiceId, id: string): boolean {
+    if (!this.get(id)?.services.includes(service)) return false;
+    this.#save([...this.#accounts.values()], { ...this.#defaults, [service]: id });
     return true;
   }
 
@@ -87,24 +97,33 @@ export class GoogleAccounts {
   }
 
   /** Keeps a sign-in only if it covers every service of the account, so a narrower token never replaces a wider one. */
-  accept(signIn: SignIn, service: ServiceId): Promise<Missing | null> {
+  accept(signIn: SignIn, service: LoginService): Promise<Missing | null> {
     return this.#alone(signIn.id, async () => {
       const { id, email } = signIn;
-      const services = [...new Set([...(this.get(id)?.services ?? []), service])];
-      const scopes = scopesOf(services);
-      if (!scopesOf([service]).every((scope) => signIn.scopes.includes(scope))) {
-        throw new Error(`Google did not allow everything that ${labelOf(service)} needs. Sign in again and leave every box ticked.`);
+      const requested = requestedServices(service);
+      if (!scopesOf(requested).every((scope) => signIn.scopes.includes(scope))) {
+        const label = service === 'all' ? 'Orbit' : labelOf(service);
+        throw new Error(`Google did not allow everything that ${label} needs. Sign in again and leave every box ticked.`);
       }
       if ([...this.#accounts.values()].some((other) => other.id !== id && other.email === email)) {
         throw new Error(`${email} now belongs to another Google account. Remove the old one from its Google services in Orbit, then sign in again.`);
       }
+      const existing = this.get(id)?.services ?? [];
+      const services = [...new Set([...existing, ...requested])];
+      const scopes = scopesOf(services);
       const vault = await this.#openVault();
       const refreshToken = signIn.refreshToken ?? (await vault.get(this.#vaultName(id)));
       if (refreshToken === null) return { scopes, consent: true };
       const tokens = signIn.refreshToken === undefined ? await this.#refreshOrNull(refreshToken) : signIn;
       if (tokens === null) return { scopes, consent: true };
-      if (signIn.refreshToken === undefined && tokens.refreshToken !== undefined) await vault.set(this.#vaultName(id), tokens.refreshToken);
-      if (!scopes.every((scope) => tokens.scopes.includes(scope))) return { scopes, consent: false };
+      const granted = (scope: string) => tokens.scopes.includes(scope);
+      if (!scopes.every(granted)) {
+        // A refresh can rotate the existing grant while we still need consent for the new service.
+        if (signIn.refreshToken === undefined && tokens.refreshToken !== undefined && scopesOf(existing).every(granted)) {
+          await vault.set(this.#vaultName(id), tokens.refreshToken);
+        }
+        return { scopes, consent: signIn.refreshToken === undefined };
+      }
       const newest = tokens.refreshToken ?? refreshToken;
       await vault.set(this.#vaultName(id), newest);
       this.#hold(id, tokens, newest);
@@ -220,13 +239,13 @@ export class GoogleAccounts {
     this.#save([...new Map(this.#accounts).set(account.id, account).values()]);
   }
 
-  #save(accounts: GoogleAccount[], preferred = this.#gmailDefault): void {
-    const gmailDefault = gmailDefaultOf(accounts, preferred);
+  #save(accounts: GoogleAccount[], preferred = this.#defaults): void {
+    const defaults = defaultsOf(accounts, preferred);
     const draft = `${this.#path}.new`;
     rmSync(draft, { force: true });
-    writeFileSync(draft, `${JSON.stringify({ accounts, gmailDefault }, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
+    writeFileSync(draft, `${JSON.stringify({ accounts, defaults }, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
     renameSync(draft, this.#path);
-    this.#gmailDefault = gmailDefault;
+    this.#defaults = defaults;
     this.#accounts = new Map(accounts.map((account) => [account.id, account]));
   }
 }
