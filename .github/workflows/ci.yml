@@ -71,13 +71,13 @@ jobs:
           ORBIT_VISUAL_SHARD: ${{ matrix.shard || '1/1' }}
       - if: matrix.suite == 'unit'
         run: npm run test:vault-form
-      - name: Check GitHub browser sign-in
+      - name: Check GitHub browser sign-in and Gmail account controls
         if: matrix.suite == 'unit'
         working-directory: e2e
         run: |
           npm ci
           npx playwright install chromium --only-shell
-          npm test -- github.spec.ts
+          npm test -- github.spec.ts gmail.spec.ts
 
   box:
     runs-on: ubuntu-26.04
