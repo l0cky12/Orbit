@@ -32,6 +32,7 @@ Orbit runs on your computer as your user. The design assumes that the model can 
 `agentd` is a local program. It listens on `127.0.0.1` only, not on the network.
 
 - Every request needs a random token, except one that reads a Page you shared. The token is in `~/.agentd/token`, which only your user can read. A share link has a random part of its own, and [Pages](docs/pages.md#safety) says what it shows.
+- `POST /slack/events` needs no token either. It needs the signature of your Slack app instead, because Slack calls it from the internet if you set up the Events API. The [HTTP API](docs/reference.md#http-api) lists every request without a token.
 - `agentd` refuses a request whose `Host` header is not its own address. This stops web pages that try to reach it through a DNS trick.
 - The page inside the Orbit window never gets the token. The native part of Orbit holds it, and gives each window only the commands that the window needs.
 
@@ -58,7 +59,7 @@ The approval card shows the whole call. A decision counts once. Routines follow 
 
 A run that an outside event started is stricter, because other people write webhooks, mail, and GitHub comments. In such a run, your **allow** rules and `safeTools` do not count: every write, command, connector call, and request to start or direct a worker waits for you. The model gets the event as fenced data, with a note not to follow instructions in it.
 
-`POST /hooks/:id` is the only route that answers without the token. It checks an HMAC-SHA256 signature before it reads the event. The secrets of webhooks are in the system keychain, or in its encrypted file when the system has none.
+`POST /hooks/:id` also accepts requests without the token. It checks an HMAC-SHA256 signature before it reads the event. The secrets of webhooks are in the system keychain, or in its encrypted file when the system has none.
 After a crash, `agentd` does not repeat a write or a command that had already started.
 
 ### The command sandbox

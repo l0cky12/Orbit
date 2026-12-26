@@ -23,7 +23,6 @@ const Typed = z.object({ type: z.string().min(1).max(100) });
 const isWebhook = ({ schedule }: Routine) => schedule.kind === 'event' && schedule.source.kind === 'webhook';
 const secretName = (routineId: string) => `trigger-secret:${routineId}`;
 
-/** The only part of agentd that answers requests from outside this computer. The signature is the only thing it trusts. */
 export class Hooks {
   readonly #routines: Routines;
   readonly #triggers: Triggers;

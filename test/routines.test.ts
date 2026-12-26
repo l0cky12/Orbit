@@ -152,6 +152,22 @@ describe('the routine clock', () => {
     expect(routines.runNow('missing')).toBeNull();
   });
 
+  it('starts one run for an event, however often it is asked', async ({ expect }) => {
+    const { routines, latest } = makeClockRig();
+    const routine = routines.create(brief, at('10:02:00'));
+    const event = { runId: '00000000-0000-4000-8000-000000000009', text: 'It rains', receivedAt: at('10:03:00').toISOString() };
+    expect(routines.runNow(routine.id, at('10:03:00'), event)).toMatchObject({ id: event.runId, trigger: 'event' });
+    expect(routines.runNow(routine.id, at('10:03:01'), event)).toMatchObject({ id: event.runId });
+    await latest(routine, 'completed');
+    expect(routines.runNow(routine.id, at('10:04:00'), event)).toMatchObject({ id: event.runId, outcome: 'completed' });
+    expect(routines.runs(routine.id)).toHaveLength(1);
+    for (let newer = 0; newer < 100; newer++) {
+      routines.runNow(routine.id, at('10:05:00'));
+      await latest(routine, 'completed');
+    }
+    expect(routines.runNow(routine.id, at('10:06:00'), event)).toMatchObject({ id: event.runId, outcome: 'completed' });
+  });
+
   it('refuses schedules that are wrong, never run or hold a secret, and hides secrets in the text', ({ expect }) => {
     const { routines } = makeClockRig();
     const create = (schedule: object) => () => routines.create({ ...brief, schedule: { ...everyFiveMinutes, ...schedule } });

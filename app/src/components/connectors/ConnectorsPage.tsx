@@ -10,6 +10,8 @@ import { openCustom, openPreset } from "./ConnectorForm";
 import { GoogleServices, GoogleTrouble } from "./google/GoogleSection";
 import { useGoogle } from "./google/state";
 import { HealthBadge, ReconnectButton } from "./Health";
+import { SlackSection } from "./slack/SlackSection";
+import { useSlack } from "./slack/state";
 import { useOverview, usePolling, useTrouble } from "./state";
 import { iconOf, noteOf, TAILNET, titleOf } from "./words";
 
@@ -50,6 +52,7 @@ export function ConnectorsPage() {
   const overview = useOverview();
   const trouble = useTrouble();
   const google = useGoogle();
+  const slack = useSlack();
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
@@ -66,8 +69,9 @@ export function ConnectorsPage() {
     ({ id, label, description, accounts }) => id === signingIn || hit("Google", label, description, ...accounts.map(({ email }) => email)),
   );
   const shownPresets = presets.filter(({ label, description }) => hit(label, description)).filter(({ id }) => id !== TAILNET || !connectors.some(({ preset }) => preset === id));
+  const showsSlack = hit("Slack", ...(slack.overview?.workspaces ?? []).flatMap(({ name, host }) => [name, host]));
   const showsOwnServer = hit(OWN_SERVER.label, OWN_SERVER.note);
-  const hasLoaded = overview !== null && google.overview !== null;
+  const hasLoaded = overview !== null && google.overview !== null && slack.overview !== null;
   const canAdd = shownPresets.length > 0 || showsOwnServer;
   return (
     <>
@@ -87,6 +91,7 @@ export function ConnectorsPage() {
         )}
         {google.trouble && <GoogleTrouble trouble={google.trouble} />}
         {google.overview && shownServices.length > 0 && <GoogleServices overview={{ ...google.overview, services: shownServices }} />}
+        <SlackSection overview={showsSlack ? slack.overview : null} trouble={slack.trouble} />
         {canAdd && (
           <Section title="Add a connector">
             {shownPresets.map((preset) => (
@@ -101,7 +106,7 @@ export function ConnectorsPage() {
             )}
           </Section>
         )}
-        {hasLoaded && shownConnectors.length + shownServices.length === 0 && !canAdd && <p className="apps-none">No apps match that search.</p>}
+        {hasLoaded && shownConnectors.length + shownServices.length === 0 && !showsSlack && !canAdd && <p className="apps-none">No apps match that search.</p>}
       </div>
     </>
   );
