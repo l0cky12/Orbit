@@ -42,7 +42,7 @@ export class DockerEngine {
   static async start(): Promise<DockerEngine> {
     const engine = new DockerEngine();
     const folder = mkdtempSync(join(tmpdir(), 'docker-engine-'));
-    engine.socket = join(folder, 'docker.sock');
+    engine.socket = process.platform === 'win32' ? `//./pipe/orbit-docker-${randomBytes(16).toString('hex')}` : join(folder, 'docker.sock');
     const server = createServer((request, response) => {
       const url = new URL(request.url ?? '', 'http://docker');
       void json(request)
@@ -56,7 +56,7 @@ export class DockerEngine {
     });
     await once(server.listen(engine.socket), 'listening');
     engine.close = async () => {
-      server.close();
+      if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
       await rm(folder, { recursive: true, force: true });
     };
     return engine;

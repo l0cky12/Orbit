@@ -41,9 +41,9 @@ function sshProblem(address: SshAddress, code: number | null, stderr: string): B
 class SshStream extends Duplex {
   readonly #child: ChildProcessWithoutNullStreams;
 
-  constructor(address: SshAddress, args: string[]) {
+  constructor(address: SshAddress, [program, ...prefix]: [string, ...string[]], args: string[]) {
     super();
-    this.#child = spawn('ssh', args);
+    this.#child = spawn(program, [...prefix, ...args], { windowsHide: true });
     let stderr = '';
     this.#child.stderr.on('data', (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-MAX_ERROR_CHARS)));
     this.#child.stdout.on('data', (chunk: Buffer) => {
@@ -78,10 +78,12 @@ class SshStream extends Duplex {
 /** Speaks to the Docker Engine API over its Unix socket, on this computer or through ssh, so the host opens no port for it. */
 export class DockerHost {
   readonly #address: HostAddress;
+  readonly #sshCommand: [string, ...string[]];
   readonly #sshOptions: string[];
   #api: number | null = null;
 
-  constructor(address: HostAddress, controlFolder: string) {
+  constructor(address: HostAddress, controlFolder: string, sshCommand: [string, ...string[]] = ['ssh']) {
+    this.#sshCommand = sshCommand;
     this.#address = address;
     const shared = ['ControlMaster=auto', 'ControlPersist=60', `ControlPath=${join(controlFolder, 'ssh-%C')}`];
     this.#sshOptions = ['BatchMode=yes', 'StrictHostKeyChecking=yes', 'ConnectTimeout=6', 'ServerAliveInterval=15', ...(CONTROL_FOLDER.test(controlFolder) ? shared : [])].flatMap((option) => ['-o', option]);
@@ -136,7 +138,7 @@ export class DockerHost {
 
   #ssh(address: SshAddress, flags: string[], command: string[]): Duplex {
     const { target, port } = address;
-    return new SshStream(address, [...this.#sshOptions, ...(port === null ? [] : ['-p', port]), ...flags, '--', target, ...command]);
+    return new SshStream(address, this.#sshCommand, [...this.#sshOptions, ...(port === null ? [] : ['-p', port]), ...flags, '--', target, ...command]);
   }
 
   #problem(error: unknown): BoxError {
