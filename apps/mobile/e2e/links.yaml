@@ -1,20 +1,25 @@
 appId: dev.l0cky12.orbit
 ---
 - openLink: orbit://card/${CARD}
+# iOS asks before it opens the first link. The simulator can drop a tap when the machine is busy.
 - runFlow:
-    when: { visible: 'Open in .*' }
+    when: { visible: 'Open in .Orbit.\?' }
     commands:
-      - tapOn: 'Open'
+      - retry:
+          maxRetries: 3
+          commands:
+            - tapOn: 'Open'
+            - extendedWaitUntil: { notVisible: 'Open in .Orbit.\?', timeout: 10000 }
 - extendedWaitUntil: { visible: 'Allow', timeout: 30000 }
 - takeScreenshot: 31-link-to-card
-- tapOn: 'Back'
+- tapOn: { text: 'Back', retryTapIfNoChange: true }
 - openLink: orbit://bot/${CHAT}
 - extendedWaitUntil: { visible: 'Allow', timeout: 30000 }
-- tapOn: 'Back'
+- tapOn: { text: 'Back', retryTapIfNoChange: true }
 - openLink: orbit://bot/nobody
 - extendedWaitUntil: { visible: 'Not found', timeout: 30000 }
 - takeScreenshot: 32-link-to-nothing
-- tapOn: 'Back'
+- tapOn: { text: 'Back', retryTapIfNoChange: true }
 - openLink: orbit://chat/a/b
 - openLink: orbit://chat/%E0%A4%A
 - openLink: orbit://nonsense
@@ -26,20 +31,20 @@ appId: dev.l0cky12.orbit
 - openLink: orbit://chat/${CHAT}
 - extendedWaitUntil: { visible: 'Allow', timeout: 30000 }
 - takeScreenshot: 33-link-at-launch
-- tapOn: 'Back'
+- tapOn: { text: 'Back', retryTapIfNoChange: true }
 - extendedWaitUntil: { visible: 'New chat', timeout: 30000 }
 
-- tapOn: 'Settings'
+- tapOn: { text: 'Settings', retryTapIfNoChange: true }
 - extendedWaitUntil: { visible: 'Connected', timeout: 30000 }
-- tapOn: 'Notifications.*'
+- tapOn: { text: 'Notifications.*', retryTapIfNoChange: true }
 - extendedWaitUntil: { visible: 'Turn on notifications', timeout: 30000 }
 - takeScreenshot: 34-notifications
-- tapOn: 'Turn on notifications'
+- tapOn: { text: 'Turn on notifications', retryTapIfNoChange: true }
 # Maestro can allow notifications before the app asks.
 - tapOn: { text: 'Allow', optional: true }
 - extendedWaitUntil: { visible: 'Notifications are on', timeout: 60000 }
 - takeScreenshot: 35-notifications-on
-- tapOn: 'Send a test'
+- tapOn: { text: 'Send a test', retryTapIfNoChange: true }
 # The banner belongs to iOS, so Maestro may not see it. The screenshot shows it. It covers the Back button, so the flow starts the app again.
 - extendedWaitUntil: { visible: '.*Notifications work on this iPhone.*', timeout: 2000, optional: true }
 - takeScreenshot: 36-notification
