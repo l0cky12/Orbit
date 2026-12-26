@@ -112,6 +112,7 @@ function fingerprint(entry: Item): string {
 
 function holdsInOrder(held: readonly number[], wanted: readonly number[]): boolean {
   if (wanted.length > held.length) return false;
+  if (wanted.length === held.length && held.at(-1) !== wanted.at(-1)) return false;
   let found = 0;
   for (const entry of held) if (entry === wanted[found]) found++;
   return found === wanted.length;
@@ -153,7 +154,7 @@ export function previewImport(
     const wanted = numbered(items);
     const holder = known.get(bot.id)?.find(({ held }) => holdsInOrder(held, wanted));
     const state = !items.length ? "empty" : holder?.state ?? (unloaded.has(bot.id) ? "unloaded" : "new");
-    if (state === "new") keep("repeated", bot.id, items);
+    if (state === "new") known.get(bot.id)?.push({ state: "repeated", held: wanted });
     return { conversation, messages: countMessages(items), state };
   });
 }

@@ -3,6 +3,7 @@ import { ApiKeys, savedKeyName } from './api-keys.js';
 import { Attachments } from './attachments.js';
 import { ByoBoxes } from './boxes/byo-boxes.js';
 import { CliRunner } from './cli-runner.js';
+import { OrbitCloud } from './cloud/cloud.js';
 import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
@@ -11,7 +12,7 @@ import { EventLog } from './events.js';
 import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
 import { createApi, listen } from './http.js';
-import { sharedKeychain, type Keychain } from './keychain.js';
+import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
 import { LinkPreviews } from './link-preview.js';
 import { createLogger, errorMessage } from './logger.js';
@@ -45,7 +46,16 @@ const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
 
-type Override = { provider?: Provider; presets?: Preset[]; cliFolders?: string[]; speechFetch?: typeof fetch; google?: { urls: GoogleUrls }; githubUrl?: string; openVault?: () => Promise<Keychain> };
+type Override = {
+  provider?: Provider;
+  presets?: Preset[];
+  cliFolders?: string[];
+  speechFetch?: typeof fetch;
+  keychain?: KeychainKind;
+  google?: { urls: GoogleUrls };
+  githubUrl?: string;
+  openVault?: () => Promise<Keychain>;
+};
 
 export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
   const config = loadConfig(home);
@@ -101,7 +111,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     cliAccounts: new CliAccounts(cliRunner),
     hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
   });
-  const openVault = override.openVault ?? sharedKeychain({ home: config.home });
+  const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const google = new GoogleApps({
     config,
     mcp,
@@ -138,7 +148,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger });
   const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
-  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger });
+  const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
