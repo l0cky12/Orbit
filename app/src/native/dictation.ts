@@ -1,4 +1,4 @@
-import type { LocalEngine } from "../core/voice/config";
+import type { SpeechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "./bridge";
 
 export type DictationPhase = "opening" | "listening" | "writing";
@@ -18,15 +18,24 @@ export interface Dictation {
 /** The shell stops recording a minute later, so a long dictation is written instead of cut. */
 const LONGEST_MS = 5 * 60_000;
 
-let active: Dictation | null = null;
+let active: { cancel(): void } | null = null;
 
-export const cancelActiveDictation = () => active?.cancel();
+/** Also ends a microphone test. */
+export const cancelActiveRecording = () => active?.cancel();
+
+/** The microphone serves one recording at a time, so a new one ends the one before it. */
+export function holdMicrophone(recording: { cancel(): void }) {
+  cancelActiveRecording();
+  active = recording;
+}
+
+/** A count would start again with each page, and the shell can still be ending a recording of the page before. */
+export const newRecordingId = () => crypto.getRandomValues(new Uint32Array(1))[0]!;
 
 /** The shell runs one dictation at a time. Gives at most one text or trouble, and none after a cancel. */
-export function dictate(engine: LocalEngine, { onPhase, onText, onTrouble }: Listener): Dictation {
-  active?.cancel();
-  // A count would start again with each page, and the shell can still be ending a dictation of the page before.
-  const id = crypto.getRandomValues(new Uint32Array(1))[0]!;
+export function dictate(engine: SpeechEngine, microphones: readonly string[], { onPhase, onText, onTrouble }: Listener): Dictation {
+  cancelActiveRecording();
+  const id = newRecordingId();
   let phase: DictationPhase | null = "opening";
   let isOpen = false;
   let limit: ReturnType<typeof setTimeout> | undefined;
@@ -38,7 +47,6 @@ export function dictate(engine: LocalEngine, { onPhase, onText, onTrouble }: Lis
   const end = (tell?: () => void) => {
     if (!phase) return;
     clearTimeout(limit);
-    active = null;
     enter(null);
     tell?.();
   };
@@ -57,7 +65,7 @@ export function dictate(engine: LocalEngine, { onPhase, onText, onTrouble }: Lis
   };
 
   enter("opening");
-  const opened = shell.startDictation(id, engine);
+  const opened = shell.startDictation(id, engine, microphones);
   opened.then(() => {
     isOpen = true;
     if (phase !== "opening") return;
@@ -65,7 +73,7 @@ export function dictate(engine: LocalEngine, { onPhase, onText, onTrouble }: Lis
     limit = setTimeout(finish, LONGEST_MS);
   }, fail);
 
-  active = {
+  const dictation: Dictation = {
     finish,
     cancel() {
       if (!phase) return;
@@ -76,5 +84,6 @@ export function dictate(engine: LocalEngine, { onPhase, onText, onTrouble }: Lis
       if (!isOpen) void opened.then(cancel, () => {});
     },
   };
-  return active;
+  holdMicrophone(dictation);
+  return dictation;
 }

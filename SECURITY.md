@@ -72,12 +72,14 @@ The model sees only the name of a secret. `agentd` fills in the value when an ap
 ### What is not protected
 
 - An MCP server is a program that you add. It runs as your user, outside the sandbox. Add only servers that you trust.
+- A notification to an iPhone passes through Apple or the ntfy server that you chose. It carries the text of a chat only if you turn that on, and whoever knows an ntfy topic can read what is sent there.
 - An approved command can use the network, which includes services on your own computer. A change that turns the network off by default is in progress.
 - An approved command has a time limit, but no limit on memory or processes. That change is in progress too.
 - MCP servers start in the workspace. A file that an approved command leaves there can change what a server does outside the sandbox.
 - On a computer that several people use, another user can pretend to be `agentd` while it is not running, and receive the token. This finding is still open.
 - A secret that a command changes, for example by printing half of it, can stay visible in its output.
 - The model service that you choose receives your conversations.
+- A cloud speech provider that you choose for voice-to-text receives your recordings.
 - A flaw in the Linux kernel can let a program out of the sandbox.
 
 Read a call before you allow it. [Design](docs/design.md) explains these limits in detail, and the [security audit before v1](docs/security-audit.md) lists each finding with its state.

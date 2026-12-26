@@ -255,3 +255,17 @@ export async function openKeychain({ home, backend, run }: KeychainOptions): Pro
   if (existsSync(marker)) throw new Error(`the saved secrets are in the Secret Service, which is not available: ${problem}`);
   return encryptedFile;
 }
+
+/** Every part of the daemon uses one keychain. If each one opened its own, they could choose different backends, and a restart finds the secrets of one backend only. */
+export function sharedKeychain(options: KeychainOptions): () => Promise<Keychain> {
+  let opened: Promise<Keychain> | null = null;
+  return async () => {
+    opened ??= openKeychain(options);
+    try {
+      return await opened;
+    } catch (error) {
+      opened = null;
+      throw error;
+    }
+  };
+}

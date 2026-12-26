@@ -1,16 +1,18 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { Memory, NewMemory } from "../core/memories/types";
-import type { ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
-import type { LocalEngine } from "../core/voice/config";
+import type { CloudProvider, SpeechEngine } from "../core/voice/config";
+import type { Microphone } from "../core/voice/microphones";
 import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
@@ -166,17 +168,24 @@ export interface UpdateProblem {
   readonly message: string;
 }
 
-export interface VoiceCheck {
-  readonly state: "ready" | "missing";
-  readonly detail: string;
+export interface VoiceStatus {
+  readonly engine: { readonly state: "ready" | "missing"; readonly detail: string };
+  /** The ids of the downloaded models. */
+  readonly installed: readonly string[];
 }
 
-export interface VoiceStatus {
-  readonly runtime: VoiceCheck;
-  readonly model: VoiceCheck | null;
-  readonly microphone: VoiceCheck;
-  readonly folder: string;
-  readonly installed: readonly string[];
+export interface DownloadProgress {
+  readonly done: number;
+  readonly total: number;
+}
+
+/** A model of the catalog, or a whisper.cpp file that stays where it is. */
+export type AdoptedModel = { readonly model: string } | { readonly file: string };
+
+export interface SpeechProvider {
+  readonly id: CloudProvider;
+  readonly model: string;
+  readonly key: KeyStatus | null;
 }
 
 export type ToolRuleChoice = "allow" | "ask" | "deny";
@@ -314,14 +323,34 @@ export const shell = {
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
   cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
 
+  byoClouds: () => invoke<readonly Cloud[]>("byo_clouds"),
+  saveCloudToken: (cloud: string, value: string) => invoke<void>("save_cloud_token", { cloud, value }),
+  deleteCloudToken: (cloud: string) => invoke<void>("delete_cloud_token", { cloud }),
+  createCloudBox: (cloud: string, spec: BoxSpec) => invoke<void>("create_cloud_box", { cloud, spec }),
+  startCloudBox: (cloud: string, name: string) => invoke<void>("start_cloud_box", { cloud, name }),
+  stopCloudBox: (cloud: string, name: string) => invoke<void>("stop_cloud_box", { cloud, name }),
+  destroyCloudBox: (cloud: string, name: string) => invoke<void>("destroy_cloud_box", { cloud, name }),
+  connectCloudBox: (cloud: string, name: string) => invoke<CloudBoxConnection>("connect_cloud_box", { cloud, name }),
+
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
   startGoogleLogin: (service: GoogleServiceId, account?: string) => invoke<GoogleOverview>("start_google_login", { service, account }),
   cancelGoogleLogin: () => invoke<GoogleOverview>("cancel_google_login"),
   removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),
 
   detectHardware: () => invoke<Hardware>("detect_hardware"),
-  voiceStatus: (engine: LocalEngine) => invoke<VoiceStatus>("voice_status", { engine }),
-  startDictation: (id: number, engine: LocalEngine) => invoke<void>("start_dictation", { id, engine }),
+  voiceStatus: (engine: SpeechEngine) => invoke<VoiceStatus>("voice_status", { engine }),
+  downloadModel: (id: string, onProgress: (progress: DownloadProgress) => void) =>
+    invoke<void>("download_model", { id, progress: channelTo(onProgress) }),
+  cancelDownload: () => invoke<void>("cancel_download"),
+  adoptModel: (path: string) => invoke<AdoptedModel>("adopt_model", { path }),
+  speechProviders: () => invoke<readonly SpeechProvider[]>("speech_providers"),
+  saveSpeechKey: (provider: CloudProvider, value: string) => invoke<SpeechProvider>("save_speech_key", { provider, value }),
+  deleteSpeechKey: (provider: CloudProvider) => invoke<SpeechProvider>("delete_speech_key", { provider }),
+  listMicrophones: () => invoke<readonly Microphone[]>("list_microphones"),
+  startMicrophoneTest: (id: number, microphones: readonly string[]) => invoke<void>("start_microphone_test", { id, microphones }),
+  finishMicrophoneTest: (id: number) => invoke<ArrayBuffer>("finish_microphone_test", { id }),
+  startDictation: (id: number, engine: SpeechEngine, microphones: readonly string[]) =>
+    invoke<void>("start_dictation", { id, engine, microphones }),
   finishDictation: (id: number) => invoke<string>("finish_dictation", { id }),
   cancelDictation: (id: number) => invoke<void>("cancel_dictation", { id }),
 

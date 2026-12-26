@@ -116,6 +116,16 @@ pub enum ApiError {
     Storage(String),
 }
 
+impl ApiError {
+    pub(crate) fn into_message(self) -> String {
+        match self {
+            Self::Unreachable(message) | Self::Busy(message) | Self::Missing(message) | Self::Refused(message) | Self::Storage(message) => {
+                message
+            }
+        }
+    }
+}
+
 impl From<reqwest::Error> for ApiError {
     fn from(error: reqwest::Error) -> Self {
         Self::Unreachable(format!("agentd did not answer: {}", error.without_url()))

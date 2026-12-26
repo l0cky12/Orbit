@@ -75,7 +75,6 @@ export class OrbitCloud {
   readonly #url: string | undefined;
   readonly #secrets: Secrets;
   readonly #openKeychain: () => Promise<Keychain>;
-  #keychain: Promise<Keychain> | undefined;
 
   constructor({ url, secrets, openKeychain }: CloudOptions) {
     this.#url = url;
@@ -170,28 +169,19 @@ export class OrbitCloud {
     return parsed.data;
   }
 
-  /** Opened on first use, because a locked keyring asks the user for a password. */
-  #open(): Promise<Keychain> {
-    this.#keychain ??= this.#openKeychain().catch((error: unknown) => {
-      this.#keychain = undefined;
-      throw error;
-    });
-    return this.#keychain;
-  }
-
   async #token(): Promise<string | null> {
-    const token = await (await this.#open()).get(TOKEN_NAME);
+    const token = await (await this.#openKeychain()).get(TOKEN_NAME);
     if (token !== null) this.#secrets.hide({ [TOKEN_NAME]: token });
     return token;
   }
 
   async #keep(token: string): Promise<void> {
     this.#secrets.hide({ [TOKEN_NAME]: token });
-    await (await this.#open()).set(TOKEN_NAME, token);
+    await (await this.#openKeychain()).set(TOKEN_NAME, token);
   }
 
   async #forget(token: string): Promise<void> {
-    const keychain = await this.#open();
+    const keychain = await this.#openKeychain();
     if ((await keychain.get(TOKEN_NAME)) === token) await keychain.delete(TOKEN_NAME);
   }
 }

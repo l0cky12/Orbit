@@ -243,3 +243,16 @@ async fn tells_why_a_memory_was_refused() {
     let error = daemon.client.add_memory(&new).await.unwrap_err();
     assert!(matches!(error, ApiError::Refused(why) if why.contains("a password")));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_speech_key_goes_to_agentd_and_does_not_come_back() {
+    let key = |configured| json!({ "name": "DEEPGRAM_API_KEY", "configured": configured, "source": null, "shadowedBy": null });
+    let provider = move |configured| json!({ "id": "deepgram", "name": "Deepgram", "model": "nova-3", "key": key(configured) });
+    let daemon = Daemon::answering(move |line| (200, provider(line.starts_with("PUT")))).await;
+    let saved = daemon.client.save_speech_key("deepgram", "the-key").await.unwrap();
+    assert_eq!(serde_json::to_value(saved).unwrap(), provider(true));
+    let deleted = daemon.client.delete_speech_key("deepgram").await.unwrap();
+    assert!(!deleted.key.unwrap().configured);
+    let path = "/v1/speech-providers/deepgram/key";
+    assert_eq!(daemon.asked(), [(format!("PUT {path}"), json!({ "value": "the-key" })), (format!("DELETE {path}"), Value::Null)]);
+}

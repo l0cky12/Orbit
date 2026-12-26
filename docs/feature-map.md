@@ -82,6 +82,20 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Tools of MCP servers | `mcpServers` | `npm run verify:live -- stop` |
 | MCP tools ask first unless marked safe | `safeTools` | `npx vitest run test/approval-gate.test.ts -t "asks before calling an MCP tool the user has not marked as safe"` |
 
+### Boxes in your own cloud
+
+| Feature | Reached through | Check |
+|---|---|---|
+| See every box, its state and why a cloud cannot be reached | `GET /v1/byo-boxes` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "shows why the cloud cannot be reached, without the token"` |
+| Save, replace and remove the API token of a cloud | `PUT /v1/byo-boxes/:cloud/token`, `DELETE /v1/byo-boxes/:cloud/token` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "keeps the last known token when a new one is refused"` |
+| Create a box on Fly.io that sleeps when idle | `POST /v1/byo-boxes/:cloud/boxes` | `npx vitest run test/byo-boxes.test.ts -t "is asked for a Machine that sleeps when idle, wakes on a request and keeps its data on a volume"` |
+| Create a box on Hetzner that only the tailnet reaches | `POST /v1/byo-boxes/:cloud/boxes` | `npx vitest run test/byo-boxes.test.ts -t "is asked for a Debian 13 server that nobody can reach from the internet, and that sets itself up"` |
+| Create nothing when a cloud cannot download the image | `byoBoxImage` | `npx vitest run test/byo-boxes.test.ts -t "is not created when a cloud server cannot download the image"` |
+| Start and stop a box | `POST /v1/byo-boxes/:cloud/boxes/:box/start`, `POST /v1/byo-boxes/:cloud/boxes/:box/stop` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "can be started, stopped and destroyed twice"` |
+| Open the desktop of a box, and connect a phone | `POST /v1/byo-boxes/:cloud/boxes/:box/connect` | `npx vitest run test/byo-boxes.test.ts -t "gives a link with a ticket that the bridge of the box accepts, and an address and token for the phone"` |
+| Destroy a box and its files | `DELETE /v1/byo-boxes/:cloud/boxes/:box` | `npm run verify:live -- byo-boxes`, `npx vitest run test/byo-boxes.test.ts -t "is created, stopped, started and destroyed"` |
+| Cloud tokens stay private | `agentd` | `npx vitest run test/byo-boxes.test.ts -t "keeps every token out of answers, logs and readable files, from the first save to the end"` |
+
 ### Connectors
 
 | Feature | Reached through | Check |
@@ -181,6 +195,18 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Stop a routine run, also across a crash | `POST /v1/sessions/:id/stop` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "when the stop of a run is committed"` |
 | Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
 
+### Notifications
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Register an iPhone, also without APNs | `GET /v1/notifications`, `PUT /v1/notifications/devices/:id`, `DELETE /v1/notifications/devices/:id` | `npx vitest run test/notifications.test.ts -t "survives a restart, and never gives the APNs token back"` |
+| Replies, routines and cards reach the phone | `orbit://chat/<id>`, `orbit://card/<id>`, `GET /v1/notifications/cards/:id` | `npx vitest run test/notifications.test.ts -t "sends a reply, a routine wake and an approval to the webhook"` |
+| Mute a Bot | `mutedBots` | `npx vitest run test/notifications.test.ts -t "is silent for a muted Bot"` |
+| Quiet hours | `quietHours` | `npx vitest run test/notifications.test.ts -t "delivers nothing inside them, and everything outside them"` |
+| APNs first, then ntfy, then the phone collects | `apns.json`, `POST /v1/notifications/devices/:id/collect` | `npx vitest run test/notifications.test.ts -t "falls back from APNs to the webhook"` |
+| Send a test | `POST /v1/notifications/devices/:id/test` | `npx vitest run test/notifications.test.ts -t "keeps a message for the phone when the webhook refuses it"` |
+| The newest chat of each Bot | `orbit://bot/<id>`, `GET /v1/notifications/bots`, `GET /v1/notifications/bots/:id` | `npx vitest run test/notifications.test.ts -t "still finds a Bot after many newer routine runs"` |
+
 ### Providers
 
 | Feature | Reached through | Check |
@@ -205,6 +231,14 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Scripted provider for tests | `provider.kind`: `fake` | `npm run verify:live -- sessions` |
 | Keys come from the environment or a file | `secrets.json`, `GET /v1/providers` | `npx vitest run test/api-keys.test.ts -t "uses the environment first and says that it shadows a saved key"` |
 | Save, replace or delete an API key without a restart | `PUT /v1/providers/:provider/key`, `DELETE /v1/providers/:provider/key` | `npx vitest run test/api-keys.test.ts -t "saves, updates and deletes the key of"` |
+
+### Speech providers
+
+| Feature | Reached through | Check |
+|---|---|---|
+| See the speech providers and the status of their keys | `GET /v1/speech-providers` | `npx vitest run test/speech.test.ts -t "keeps each key in secrets.json"` |
+| Save or delete the key of a speech provider | `PUT /v1/speech-providers/:provider/key`, `DELETE /v1/speech-providers/:provider/key` | `npx vitest run test/speech.test.ts -t "keeps each key in secrets.json"` |
+| Turn a recording into text | `POST /v1/transcriptions` | `npx vitest run test/speech.test.ts -t "sends the recording and the saved key to each provider"` |
 
 ### Link previews
 
@@ -241,7 +275,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 ## App
 
 In a browser the app shows simulated replies and does not talk to the daemon.
-Only the Connectors page does, and only when the address has the `agentd` option. The approved prototype is not listed, because the app replaced it.
+Only the Connectors and BYO Cloud pages do, and only when the address has the `agentd` option. The approved prototype is not listed, because the app replaced it.
 
 The Playwright suite in `e2e/` has one spec for each area of the app it checks in the browser.
 Run it with `npm run test:e2e:install && npm run test:e2e`.
@@ -288,7 +322,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | React to a message | Message menu | `node tools/visual/saving.mjs "a reaction survives a reload, and so does taking it back"` |
 | Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
-| Dictate with a speech model on the computer | Ctrl D, with Local AI chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back"` |
+| Dictate with the chosen engine | Ctrl D, with a model or a provider chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back" "Dictate asks for a model until one is chosen"` |
 | Voice chat | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
 | Read a message aloud | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"` |
 
@@ -353,9 +387,11 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See the state of the Claude Code, Codex, Grok and OpenCode CLIs | Settings, Providers | `node tools/visual/saving.mjs "the Providers page shows each state of a CLI"` |
 | Install a CLI, then sign in to it | Settings, Providers | `node tools/visual/saving.mjs "a failed install shows its output"` |
 | Sign in to a CLI | Settings, Providers | `node tools/visual/saving.mjs "signing in to Claude Code takes the pasted code" "signing in to Codex shows a device code" "a sign-in can be cancelled"` |
-| Choose the voice-to-text engine, model and paths | Settings, Voice | `node tools/visual/saving.mjs "the Voice page keeps the engine, the model and the paths after a reload" "the browser says that Local AI needs the desktop app and keeps its simulated dictation"` |
-| Find a speech model for this computer | Settings, Voice, with Local AI chosen | `node tools/visual/saving.mjs "the Voice page recommends models for this computer, and guides through the one that is chosen" "the model list opens whole, marks what is installed and says what does not fit" "the Voice page still guides when the hardware cannot be read"` |
-| See what voice-to-text is missing, and test the microphone | Settings, Voice | `node tools/visual/saving.mjs "the Voice page says what is missing, and checks again" "the microphone test shows the words or the reason"` |
+| Download a speech model with one click, and find the best one for this computer | Settings, Voice | `node tools/visual/saving.mjs "the Voice page opens on Local with the best model for this computer first" "Use downloads a model with its progress, then Dictate uses it, also after a reload" "a download can be cancelled, and one that fails says why" "the model list can be searched and filtered, and says what does not fit" "the Voice page still lists the models when the hardware cannot be read"` |
+| Use a model file, a model folder or a speech server of your own | Settings, Voice | `node tools/visual/saving.mjs "a model that was downloaded elsewhere is used from its path" "a speech server on this computer is checked while its address is typed"` |
+| Dictate with Deepgram, ElevenLabs, OpenAI Whisper or xAI Grok | Settings, Voice, Engine | `node tools/visual/saving.mjs "a cloud provider needs its key, and Dictate then sends the recording there"`, `npx vitest run test/speech.test.ts` |
+| Order the microphones, and test one | Settings, Voice, Microphones | `node tools/visual/saving.mjs "the microphones keep their order, also one that is not connected" "the microphone test plays the recording back, or says why it cannot record" "the microphone test ends the dictation of the composer, and closing or hiding the window ends the test"` |
+| See that voice-to-text needs the desktop app, in the browser | Settings, Voice | `node tools/visual/saving.mjs "the browser says that voice needs the desktop app and keeps its simulated dictation"` |
 | See which API keys are set and how to set up one | Settings, Providers | `node tools/visual/saving.mjs "the API key rows show what agentd uses"` |
 | Switch a model off, so the model picker hides it | Settings, Providers, the models of a provider | `node tools/visual/saving.mjs "a model that is switched off leaves the picker"` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
@@ -376,6 +412,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | See where a skill comes from, and why the list is empty | Settings, Skills | `node tools/visual/saving.mjs "Settings shows where a skill comes from" "Settings says when skills load, cannot be read or are missing"` |
 | Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |
 | Health badges, Check now, Reconnect and recent tool errors | Settings, Connectors | `npx vitest run test/connector-health.test.ts` |
+| Run Orbit in your own Fly.io or Hetzner account, with its state and cost | Settings, BYO Cloud | `npm run verify:live -- byo-boxes` |
+| See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |
 | Connect an app | Ctrl Shift M | `node tools/visual/saving.mjs "a connected app stays connected"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
 | Keyboard shortcuts | Ctrl /, ? | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |
@@ -390,5 +428,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 
 The features of the iPhone app have their checks in `apps/mobile`. Run them there with `npm test` and `npm run test:live`:
 
+- Notifications, mutes, quiet hours and ntfy, in **Settings > Notifications**: `test/notifications.test.ts`, `test/live/notifications.test.ts`
+- `orbit://` links, and links that lead nowhere: `test/links.test.ts`, `e2e/links.yaml`
+- **Ask Orbit** and **Send to Bot** in Siri, Shortcuts and the share sheet: `test/inbox.test.ts`
 - Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
 - Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`

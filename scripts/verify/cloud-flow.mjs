@@ -6,8 +6,7 @@ import { createWriteStream, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { launch } from '../../tools/visual/browser.mjs';
-import { servePage } from './connectors-flow.mjs';
-import { daemonFlow, root, until } from './harness.mjs';
+import { daemonFlow, root, servePage, until } from './harness.mjs';
 
 const email = 'verify@example.com';
 const password = 'verify-live cloud password';
