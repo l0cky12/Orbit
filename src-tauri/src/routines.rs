@@ -1,11 +1,14 @@
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::json;
 use tokio::time::sleep;
 
-use crate::agentd::{ApiError, Client, Decision, Link, path_of, understood};
+use crate::{
+    agentd::{ApiError, Client, Decision, Link, path_of, understood},
+    triggers::{Condition, Source},
+};
 
 /// agentd has no stream of routines, so a run that starts on its schedule is seen by asking.
 const REFRESH: Duration = Duration::from_secs(3);
@@ -22,6 +25,20 @@ pub enum Schedule {
     Interval {
         every_seconds: u64,
     },
+    /// An outside event starts the routine instead of the clock.
+    Event {
+        source: Source,
+        #[serde(default)]
+        filter: Vec<Condition>,
+        #[serde(default)]
+        cooldown_seconds: u32,
+        #[serde(default = "usual_runs_per_hour")]
+        max_runs_per_hour: u32,
+    },
+}
+
+fn usual_runs_per_hour() -> u32 {
+    10
 }
 
 #[derive(Deserialize, Serialize)]
@@ -63,6 +80,7 @@ pub enum Outcome {
 pub enum Trigger {
     Schedule,
     Manual,
+    Event,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -87,25 +105,54 @@ pub struct Listing {
     pub runs: Vec<Run>,
 }
 
+const MAX_HISTORIES_PER_REQUEST: usize = 16;
+
+fn histories_path(routines: &[Routine]) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    for routine in routines.iter().take(MAX_HISTORIES_PER_REQUEST) {
+        query.append_pair("routine", &routine.id);
+    }
+    format!("/v1/routine-runs?{}", query.finish())
+}
+
 impl Client {
     async fn list<T: DeserializeOwned>(&self, path: &str, field: &str) -> Result<Vec<T>, ApiError> {
         understood(self.call(Method::GET, path, None).await?[field].take())
     }
 
-    async fn owned_routines(&self) -> Result<Vec<Routine>, ApiError> {
+    async fn owned_routines(&self) -> Result<(Vec<Routine>, bool), ApiError> {
         let _not_while_one_is_made = self.opening.lock().await;
-        let mut routines: Vec<Routine> = self.list("/v1/routines", "routines").await?;
+        let mut answer = self.call(Method::GET, "/v1/routines?capabilities=1", None).await?;
+        let mut routines: Vec<Routine> = understood(answer["routines"].take())?;
         let forgotten = self.sessions.forgotten_routines();
         routines.retain(|routine| !forgotten.contains(&routine.id));
         for routine in &mut routines {
             routine.bot_id = self.sessions.bot_of(&routine.id);
         }
-        Ok(routines)
+        Ok((routines, answer["batchHistories"] == true))
     }
 
     pub async fn routines(&self) -> Result<Listing, ApiError> {
         let mut listing = Listing { routines: Vec::new(), runs: Vec::new() };
-        for routine in self.owned_routines().await? {
+        let (routines, batch) = self.owned_routines().await?;
+        let mut remaining = routines.into_iter();
+        while batch && remaining.len() > 1 {
+            let path = histories_path(remaining.as_slice());
+            let mut histories: HashMap<String, Vec<Run>> = match self.call(Method::GET, &path, None).await {
+                Ok(mut answer) => understood(answer["histories"].take())?,
+                // The daemon may have restarted on an older version since the list request.
+                Err(ApiError::Missing(_)) => break,
+                Err(error) => return Err(error),
+            };
+            for routine in remaining.by_ref().take(MAX_HISTORIES_PER_REQUEST) {
+                // A deletion between requests omits the key. An empty history still has one.
+                if let Some(runs) = histories.remove(&routine.id) {
+                    listing.runs.extend(runs);
+                    listing.routines.push(routine);
+                }
+            }
+        }
+        for routine in remaining {
             match self.list(&path_of(&["routines", &routine.id, "runs"]), "runs").await {
                 Ok(runs) => {
                     listing.runs.extend(runs);
@@ -207,5 +254,46 @@ mod tests {
         });
         let run: Run = serde_json::from_value(answer).unwrap();
         assert_eq!((run.trigger, run.reply.as_str()), (Trigger::Manual, ""));
+    }
+
+    #[test]
+    fn a_run_that_an_event_started_says_so() {
+        let answer = json!({
+            "id": "turn-1", "routineId": "r1", "trigger": "event", "scheduledFor": null,
+            "startedAt": "2030-01-01T10:05:00.000Z", "sessionId": "s1", "outcome": "running", "reason": "",
+        });
+        let run: Run = serde_json::from_value(answer).unwrap();
+        assert_eq!(run.trigger, Trigger::Event);
+        assert_eq!(serde_json::to_value(&run).unwrap()["trigger"], "event");
+    }
+
+    #[test]
+    fn an_event_schedule_goes_to_agentd_as_it_came_in_and_keeps_its_defaults() {
+        let schedule = json!({
+            "kind": "event",
+            "source": { "kind": "github", "repository": "owner/name", "topics": ["pull_request", "ci_failure"] },
+            "filter": [{ "path": "branch", "op": "is_not", "value": "main" }],
+            "cooldownSeconds": 60,
+            "maxRunsPerHour": 5,
+        });
+        let read: Schedule = serde_json::from_value(schedule.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&read).unwrap(), schedule);
+
+        let plain: Schedule = serde_json::from_value(json!({ "kind": "event", "source": { "kind": "webhook" } })).unwrap();
+        assert_eq!(
+            serde_json::to_value(&plain).unwrap(),
+            json!({ "kind": "event", "source": { "kind": "webhook", "signing": "standard" }, "filter": [], "cooldownSeconds": 0, "maxRunsPerHour": 10 }),
+        );
+    }
+
+    #[test]
+    fn a_schedule_that_agentd_does_not_know_is_refused_instead_of_guessed() {
+        assert!(serde_json::from_value::<Schedule>(json!({ "kind": "event", "source": { "kind": "slack" } })).is_err());
+        assert!(
+            serde_json::from_value::<Schedule>(
+                json!({ "kind": "event", "source": { "kind": "github", "repository": "a/b", "topics": ["star"] } })
+            )
+            .is_err()
+        );
     }
 }

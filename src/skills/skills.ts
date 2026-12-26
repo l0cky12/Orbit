@@ -29,6 +29,8 @@ export function renderSkills({ skills, broken }: SkillList): string {
   return [...skills.map(renderSkill), ...broken.map(({ folder, problem }) => `- ${JSON.stringify(folder)} cannot be used: ${problem}`)].join('\n');
 }
 
+export const NO_SKILLS = 'No skills are saved.';
+
 export async function renderCatalog(source: SkillSource): Promise<string> {
   let skills: SkillSummary[];
   try {
@@ -36,7 +38,7 @@ export async function renderCatalog(source: SkillSource): Promise<string> {
   } catch {
     return 'The skills cannot be read right now.';
   }
-  if (skills.length === 0) return 'No skills are saved.';
+  if (skills.length === 0) return NO_SKILLS;
   const lines: string[] = [];
   let size = 0;
   for (const skill of skills) {

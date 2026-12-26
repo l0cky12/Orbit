@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { suite } from "./checks.mjs";
+import { standInSpeech } from "./speech.mjs";
 
 const root = join(fileURLToPath(import.meta.url), "../../..");
 const page = pathToFileURL(process.env.ORBIT_PAGE || join(root, "prototype/index.html")).href;
@@ -363,12 +364,15 @@ check("voice chat starts, mutes and ends", async (t) => {
   await t.until(`!Orbit.state.voiceChat`);
 });
 check("read aloud moves through the words, pauses and stops", async (t) => {
+  await t.evaluate(`${standInSpeech}; voiceOf.ms = 60_000`);
   await t.click('.msg[data-kind="text"]', "right");
   await t.pick("Read aloud");
-  await t.until(`Boolean(Orbit.state.reading) && CSS.highlights.has("reading")`);
+  await t.see("#status", "Reading aloud");
+  await t.until(`CSS.highlights.has("reading")`);
   await t.act("read-pause");
+  await t.until("voiceOf.paused && Orbit.state.reading?.paused");
   await t.act("read-stop");
-  await t.until(`!Orbit.state.reading`);
+  await t.until(`!Orbit.state.reading && !CSS.highlights.has("reading")`);
 });
 check("find counts matches, steps through them and closes", async (t) => {
   await t.key("f", { ctrl: true });

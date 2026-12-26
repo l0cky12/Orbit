@@ -4,13 +4,18 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { appFlows } from './verify/app-flows.mjs';
+import { boxesFlow } from './verify/boxes-flow.mjs';
 import { byoBoxesFlow } from './verify/byo-boxes-flow.mjs';
 import { cloudFlow } from './verify/cloud-flow.mjs';
 import { connectorsFlow } from './verify/connectors-flow.mjs';
 import { daemonFlows } from './verify/daemon-flows.mjs';
+import { pagesFlow } from './verify/pages-flow.mjs';
 import { root, runFlow } from './verify/harness.mjs';
+import { questionCardsFlow } from './verify/question-cards-flow.mjs';
+import { slackFlow } from './verify/slack-flow.mjs';
+import { controlServer, tailscaleFlow } from './verify/tailscale-flow.mjs';
 
-const pageFlows = [...appFlows, connectorsFlow, byoBoxesFlow, cloudFlow];
+const pageFlows = [...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow];
 const flows = [...daemonFlows, ...pageFlows];
 const names = flows.map(({ name }) => name).join(', ');
 const artifacts = join(root, 'artifacts/verify-live');
@@ -38,13 +43,18 @@ async function buildApp() {
   await npm('--prefix', 'app', 'run', 'build');
 }
 
+async function buildTailnet() {
+  await npm('run', 'build:tailnet');
+  execFileSync('go', ['build', '-o', controlServer, './testnet/serve'], { cwd: join(root, 'sidecar/tailnet'), stdio: 'inherit' });
+}
+
 for (const [signal, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) process.once(signal, () => process.exit(code));
 
 const { entry, chosen } = readArguments();
 rmSync(artifacts, { recursive: true, force: true });
 mkdirSync(artifacts, { recursive: true });
 
-await Promise.all([npm('run', 'build'), chosen.some((flow) => pageFlows.includes(flow)) ? buildApp() : null]);
+await Promise.all([npm('run', 'build'), chosen.some((flow) => pageFlows.includes(flow)) ? buildApp() : null, chosen.includes(tailscaleFlow) ? buildTailnet() : null]);
 
 const results = await Promise.all(chosen.map((flow) => runFlow(flow, { entry, artifacts })));
 for (const { name: flow, status: outcome, steps, error } of results) {

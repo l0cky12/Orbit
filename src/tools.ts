@@ -5,7 +5,8 @@ import { Category, FactText, Subject } from './facts.js';
 import type { McpServers } from './mcp.js';
 import type { MemoryStore, Scope } from './memory.js';
 import { render, renderText } from './output.js';
-import { NO_RULES, type Rule, type ToolRules } from './policy.js';
+import type { SessionOrigin } from './events.js';
+import { gateFor, NO_RULES, type Gated, type Rule, type ToolRules } from './policy.js';
 import { runCommand, type Captured } from './process.js';
 import type { ToolSpec } from './provider.js';
 import type { Secrets } from './secrets.js';
@@ -81,12 +82,21 @@ export class ToolRegistry {
     this.#rules = rules;
   }
 
+  add(tools: BuiltInTool[]): void {
+    for (const tool of tools) this.#builtIn.set(tool.spec.name, tool);
+  }
+
   ruleFor(name: string): Rule | null {
     return this.#rules.ruleFor(SAME_RULE_AS[name] ?? name);
   }
 
   find(name: string): Tool | null {
     return this.#builtIn.get(name) ?? this.#mcp.find(name);
+  }
+
+  /** What a call in this session has to pass. */
+  gate(name: string, origin: SessionOrigin): Gated {
+    return gateFor(origin, { tool: this.find(name), rule: this.ruleFor(name) }, this.#builtIn.get(name)?.spec.name);
   }
 
   async specs(): Promise<ToolSpec[]> {

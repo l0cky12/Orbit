@@ -1,4 +1,4 @@
-.settings-page .setting-row .app-tile { width: 36px; height: 36px; }
+.app-tile { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 11px; background: var(--menu-hover); color: var(--text); }
 .settings-page .setting-row .pill { height: 30px; padding: 0 13px; font-size: var(--label-size); }
 .connector-note { margin-bottom: 20px; padding: 0 15px; color: var(--text-soft); }
 .connector-trouble, .dialog-small form > .connector-trouble { color: var(--danger); overflow-wrap: anywhere; }
@@ -34,9 +34,21 @@
 .connector-remove { height: 32px; margin-top: 20px; }
 .connector-cli { display: grid; justify-items: start; gap: 10px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--field-border); }
 .connector-cli p, .connector-cli code { overflow-wrap: anywhere; }
-.settings-page .setting-row > .connector-badge { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--text-soft); font-size: var(--label-size); white-space: nowrap; }
+.setting-row > span.connector-badge.connector-badge { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--text-soft); font-size: var(--label-size); white-space: nowrap; }
 .connector-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
 .connector-badge[data-health="connected"]::before { background: var(--accent); }
 .connector-badge[data-health="needs_sign_in"]::before { background: none; box-shadow: inset 0 0 0 2px var(--accent); }
 .connector-badge[data-health="error"] { color: var(--danger); }
 .connector-badge[data-health="error"]::before { background: var(--danger); }
+.connector-page > section + .connector-accounts { margin-top: 20px; }
+.connector-accounts + section { margin-top: 20px; }
+.connector-accounts .setting-row { flex-wrap: wrap; }
+.connector-accounts .setting-row > span:first-child { flex-basis: 100%; }
+.connector-accounts .setting-row > .connector-badge { margin-right: auto; }
+.connector-accounts [data-account] + [data-account] { border-top: 1px solid var(--hairline); }
+.connector-accounts .setting-row .pill { flex: none; height: 30px; padding: 0 13px; font-size: var(--label-size); text-decoration: none; }
+.connector-accounts .connector-trouble { margin-bottom: 12px; padding: 0 15px; }
+.connector-badge:is([data-account-state="off"], [data-account-state="needs_sign_in"], [data-account-state="needs_approval"])::before { background: var(--bot-amber); }
+.connector-badge[data-account-state="connected"]::before { background: var(--bot-green); }
+.connector-badge[data-account-state="error"] { color: var(--danger); }
+.connector-badge[data-account-state="error"]::before { background: var(--danger); }

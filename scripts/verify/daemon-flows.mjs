@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createHmac } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { findChromium } from '../../tools/visual/browser.mjs';
 import { call, daemonFlow, root, until } from './harness.mjs';
@@ -214,6 +217,55 @@ const skills = {
   },
 };
 
+const voice = {
+  name: 'voice',
+  async run({ agent, step }) {
+    await step('the shared dictionary takes words, and one spelling of each', async () => {
+      await agent.http('POST', '/v1/dictionary', { words: ['type script', 'Ada Lovelace', 'Orbit'] });
+      assert.deepEqual(await agent.http('POST', '/v1/dictionary', { words: ['TypeScript'] }), { words: ['Ada Lovelace', 'Orbit', 'TypeScript'] });
+      assert.deepEqual(await agent.http('DELETE', '/v1/dictionary/Orbit'), { removed: true });
+    });
+    await step('cleanup shows the model the transcript, the draft, the words and the cue', async () => {
+      const spoken = { transcript: 'meet monday scratch that tuesday', draft: 'Hi Ada,', words: ['Ada'], cue: 'scratch that' };
+      const { text } = await agent.http('POST', '/v1/voice/cleanup', spoken);
+      assert.deepEqual(JSON.parse(text), spoken);
+      assert.deepEqual(await agent.http('GET', '/v1/sessions'), { sessions: [] });
+    });
+    const samples = Buffer.from([1, 0, 2, 0]);
+    const asked = [];
+    const speechServer = createServer(async (request, response) => {
+      if (request.url !== '/v1/tts') return response.writeHead(404).end();
+      const chunks = await request.toArray();
+      asked.push({ key: request.headers.authorization, text: JSON.parse(Buffer.concat(chunks)).text });
+      response.end(samples);
+    }).listen(0, '127.0.0.1');
+    await once(speechServer, 'listening');
+    try {
+      await step('the words are still there after a restart, with a speech service configured', async () => {
+        await agent.shutDown();
+        const baseURL = `http://127.0.0.1:${speechServer.address().port}/v1`;
+        writeFileSync(join(agent.home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, providers: [{ kind: 'xai', baseURL }] }));
+        await agent.boot();
+        assert.deepEqual(await agent.http('GET', '/v1/dictionary'), { words: ['Ada Lovelace', 'TypeScript'] });
+      });
+      await step('speech needs the key of the service, then returns its samples', async () => {
+        const hello = { provider: 'xai', text: 'Hello.' };
+        await assert.rejects(agent.http('POST', '/v1/voice/speech', hello), /no API key/);
+        await agent.client.call('PUT', '/v1/providers/xai/key', { value: 'xai-test-key-123' });
+        const response = await fetch(`${agent.url}/v1/voice/speech`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${readFileSync(join(agent.home, 'token'), 'utf8').trim()}`, 'content-type': 'application/json' },
+          body: JSON.stringify(hello),
+        });
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()), samples);
+        assert.deepEqual(asked, [{ key: 'Bearer xai-test-key-123', text: 'Hello.' }]);
+      });
+    } finally {
+      speechServer.close();
+    }
+  },
+};
+
 const cron = {
   name: 'cron',
   async run({ agent, step }) {
@@ -357,6 +409,63 @@ const browser = {
   },
 };
 
+const triggers = {
+  name: 'triggers',
+  async run({ agent, step }) {
+    const file = join(agent.home, 'workspace/report.txt');
+    const sign = (secret, id, body) => {
+      const sentAt = Math.floor(Date.now() / 1000);
+      const signature = createHmac('sha256', Buffer.from(secret.replace('whsec_', ''), 'base64')).update(`${id}.${sentAt}.${body}`).digest('base64');
+      return { 'webhook-id': id, 'webhook-timestamp': String(sentAt), 'webhook-signature': `v1,${signature}` };
+    };
+    const schedule = { kind: 'event', source: { kind: 'webhook' }, filter: [{ path: 'branch', op: 'is', value: 'main' }], maxRunsPerHour: 1 };
+    const id = await step('a routine is created that a webhook starts', async () => {
+      const routine = await agent.http('POST', '/v1/routines', { title: 'Broken build', prompt: call('write_file', { path: 'report.txt', content: 'broken\n' }), schedule });
+      assert.deepEqual([routine.nextRunAt, routine.schedule.cooldownSeconds], [null, 0]);
+      return routine.id;
+    });
+    const events = async () => (await agent.http('GET', `/v1/routines/${id}/events`)).events;
+    const secret = await step('its secret is shown once, and is in no file', async () => {
+      const { secret: made } = await agent.client.call('POST', `/v1/routines/${id}/hook-secret`, {});
+      const { hook } = await agent.http('GET', `/v1/routines/${id}/events`);
+      assert.deepEqual(hook, { url: `${agent.url}/hooks/${id}`, isPublic: false, hasSecret: true });
+      for (const name of ['agentd.sqlite', 'agentd.sqlite-wal', 'secrets.json']) {
+        const path = join(agent.home, name);
+        assert.equal(existsSync(path) && readFileSync(path).includes(made.replace('whsec_', '')), false, name);
+      }
+      return made;
+    });
+    const deliver = async (messageId, payload, key = secret) => {
+      const body = JSON.stringify(payload);
+      const response = await fetch(`${agent.url}/hooks/${id}`, { method: 'POST', headers: { 'content-type': 'application/json', ...sign(key, messageId, body) }, body });
+      return response.status;
+    };
+    await step('a dry run tells which events match, and starts nothing', async () => {
+      const { results } = await agent.http('POST', '/v1/triggers/test', { schedule, routineId: id });
+      assert.deepEqual(results.map(({ matched }) => matched), [true]);
+      assert.deepEqual(await events(), []);
+    });
+    await step('a wrong signature is refused, and leaves no event', async () => {
+      assert.equal(await deliver('m0', { branch: 'main' }, 'whsec_d3Jvbmcgc2VjcmV0'), 401);
+      assert.deepEqual(await events(), []);
+    });
+    await step('the filter, the dedupe key and the hourly cap each hold back an event', async () => {
+      for (const [messageId, branch] of [['m1', 'other'], ['m2', 'main'], ['m2', 'main'], ['m3', 'main']]) assert.equal(await deliver(messageId, { branch }), 202);
+      assert.deepEqual((await events()).map(({ outcome }) => outcome), ['rate_limited', 'matched', 'filtered']);
+      assert.equal((await agent.http('GET', `/v1/routines/${id}/runs`)).runs.length, 1);
+    });
+    await step('the run waits for approval before it writes, although a rule allows writing', async () => {
+      await agent.http('PUT', '/v1/tools/write_file/rule', { rule: 'allow' });
+      const [{ sessionId }] = (await events()).filter(({ outcome }) => outcome === 'matched');
+      await until('the approval', async () => (await agent.session(sessionId)).status === 'waiting_approval');
+      assert.equal(existsSync(file), false);
+      await agent.cli('approve', ...(await agent.nextApproval()));
+      await until('the end of the run', async () => (await agent.session(sessionId)).lastTurn?.status === 'completed');
+      assert.equal(readFileSync(file, 'utf8'), 'broken\n');
+    });
+  },
+};
+
 async function readViews({ home, url }, bot, signal, emit) {
   const token = readFileSync(join(home, 'token'), 'utf8').trim();
   const { body } = await fetch(`${url}/v1/browser/bots/${bot}/stream`, { headers: { authorization: `Bearer ${token}` }, signal });
@@ -368,4 +477,4 @@ async function readViews({ home, url }, bot, signal, emit) {
   }
 }
 
-export const daemonFlows = [sessions, approvals, stop, memory, skills, cron, routines, browser].map(daemonFlow);
+export const daemonFlows = [sessions, approvals, stop, memory, skills, voice, cron, routines, triggers, browser].map(daemonFlow);

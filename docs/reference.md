@@ -9,10 +9,13 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `config.json` | Your configuration. Optional. |
 | `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
-| `keychain/` | The [logins for websites](#logins-for-websites) and the refresh tokens of Google accounts, encrypted, and the key that opens them. When the keyring of the desktop holds them, the folder has only a marker file. |
+| `vault-in-use` | An empty file that tells `agentd` to read the Vault when it starts. |
+| `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
+| `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, the keys of the events from the last two days, and the replies that still have to be posted. |
+| `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the entries of the Vault in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
-| `agentd.sqlite` | Events, memories, cron jobs, routines, the runs of both, and your decisions about [provider skills](#skills-from-your-providers). |
+| `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, the runs of both, trigger events, and your decisions about [provider skills](#skills-from-your-providers). |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
@@ -35,11 +38,13 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
 | `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
+| `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Orbit shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `browser.path` | The first Chromium or Google Chrome on `PATH` | The absolute path of the Chromium that Bots browse with. |
 | `browser.idleMs` | `600000` | A page that is not used for this long closes. Chromium stops with the last page. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 | `cloudUrl` | | The address of an [Orbit Cloud](../packages/cloud-control-plane/README.md). It turns on **Settings > Orbit Cloud**. |
+| `tailscaleControlUrl` | Tailscale | The address of another control server for Tailscale accounts, such as Headscale. |
 
 The `kind` of the provider decides which other keys it takes:
 
@@ -95,6 +100,15 @@ A login has a site, a user name, and a password with at least 8 characters. The 
 The daemon keeps logins in the keyring of the desktop, which it reaches with `secret-tool`. Without a keyring it encrypts them with AES-256-GCM in `keychain/secrets.enc`. The key is next to that file, so the encryption protects a copy of the file, and not the whole folder.
 No reply of the API contains a password as text. A site can still draw one in the [live view](#live-view), which only you see.
 
+### Vault
+
+A Bot can ask for a secret with the tool `request_secret_form`. Orbit shows a form in the chat, and your answer goes to the Vault: the Secret Service, or the encrypted file in `keychain/`.
+`agentctl` and the approval route can deny a form, but not approve it.
+The turn learns only the names. One field is `{{secret:NAME}}`, and several fields are `{{secret:NAME_FIELD}}`.
+A secret in a form has at least 8 characters too. The Vault does not take a secret that is a common word of Orbit itself, such as `password`.
+No tool deletes an entry. To change a value, ask the Bot to replace it. The keychain keeps the replaced values, so that they stay out of the chat too.
+While the keyring is locked, no Bot can answer, because `agentd` could not keep the saved values out of the chat.
+
 ## Connectors
 
 [Set up a connector](connectors.md) has the steps for each service.
@@ -132,10 +146,11 @@ A server with a token or a sign-in must use `https`, unless it runs on this comp
 | `github` | `token`, a personal access token | `gh` | The server that GitHub hosts |
 | `google-workspace` | `service`, `clientId`, `clientSecret` | | The server that Google hosts for `gmail`, `drive`, or `calendar` |
 | `vercel` | `token`, an access token | `vercel` | The daemon, which reads the web API of Vercel |
-| `tailscale` | `token`, an API access token | `tailscale` | The daemon, which reads the web API of Tailscale, or the Tailscale program on this computer |
+| `tailscale` | | | The daemon, with one device in each tailnet |
 
-For Vercel and Tailscale, the reply shows a `server` of the type `service`, which you cannot add in the `{name, server}` form. Its tools only read.
-`GET /v1/connectors/cli/:program` reports the sign-in of `gh`, `vercel`, or `tailscale` on this computer. A `state` is `missing`, `signed_out`, `failed`, or `ready`. With `ready` comes the `account`, and with `signed_out` and `failed` comes the `error`.
+For Vercel, the reply shows a `server` of the type `service`, which you cannot add in the `{name, server}` form. Its tools only read.
+For Tailscale, the `server` has the type `tailnet` and a list of `accounts`, each with an `id`, `login`, `tailnet`, `status`, and `error`. The first account is the default. The `status` is `off`, `signing_in`, `connecting`, `connected`, `needs_sign_in`, `needs_approval`, or `error`. You cannot add this server in the `{name, server}` form either.
+`GET /v1/connectors/cli/:program` reports the sign-in of `gh` or `vercel` on this computer. A `state` is `missing`, `signed_out`, `failed`, or `ready`. With `ready` comes the `account`, and with `signed_out` and `failed` comes the `error`.
 
 Google needs an OAuth client that you make in the Google Cloud console. Add the `redirectUrl` from `GET /v1/connectors` to that client.
 Each Google app is its own connector, with its own sign-in.
@@ -145,6 +160,34 @@ A connector has a `status` of `disabled`, `connecting`, `connected`, `needs_sign
 The daemon gives up on a remote server that does not connect and list its tools within 15 seconds. A local program has 30 seconds.
 It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a key or token of more than 8,000 characters.
 
+## Boxes
+
+[Run Bots on a computer that stays on](boxes.md) has the steps.
+
+The daemon keeps the attached hosts in `box-hosts.json`. The file holds names and addresses, and no key. A host has one of two addresses:
+
+| Address | Connection |
+|---|---|
+| `unix:///var/run/docker.sock` | A Docker socket on this computer |
+| `ssh://user@host:port` | `docker system dial-stdio` on that computer, with your SSH key. The user and the port are optional. |
+
+There is no `tcp://` address, because an open Docker port gives control of the host to everyone who can reach it.
+
+| Route | Effect |
+|---|---|
+| `GET /v1/boxes` | Lists each host with its status and its boxes |
+| `POST /v1/boxes/hosts` | Attaches a host from `{name, address}`, after it has answered |
+| `DELETE /v1/boxes/hosts/:host` | Forgets a host. Its boxes keep running. |
+| `POST /v1/boxes/hosts/:host/boxes` | Creates and starts a box from `{name}` |
+| `GET /v1/boxes/hosts/:host/boxes/:box` | Reads one box |
+| `POST /v1/boxes/hosts/:host/boxes/:box/start` | Starts a box |
+| `POST /v1/boxes/hosts/:host/boxes/:box/stop` | Stops a box and keeps its files |
+| `POST /v1/boxes/hosts/:host/boxes/:box/connect` | Returns `desktopUrl`, and the address and token for a phone |
+| `DELETE /v1/boxes/hosts/:host/boxes/:box` | Deletes a box and its files |
+
+The state of a box is `starting`, `running`, `unhealthy`, or `stopped`. Names have up to 32 lowercase letters, digits, and hyphens.
+A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 processes.
+
 ## Tools
 
 | Tool | Access | Input |
@@ -152,6 +195,7 @@ It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a ke
 | `read_file` | safe | `path` |
 | `list_files` | safe | `path` |
 | `write_file` | needs approval | `path`, `content` |
+| `ask_question` | safe | `questions`, 1 to 8, each with `id`, `prompt`, 1 to 9 `options` of `{id, label, style?}`, `select?`, `allowCustom?` |
 | `run_command` | needs approval | `program`, `args`, `cwd`, `env`, `timeoutMs` |
 | `browser_open` | needs approval | `url`, which starts with `http://` or `https://` |
 | `browser_read` | safe | `from`, the line to start at, optional |
@@ -162,10 +206,20 @@ It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a ke
 | `memory_write` | needs approval | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
 | `memory_forget` | needs approval | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
+| `list_teammates` | safe | |
+| `send_to_agent` | safe | `to`, `message`, `priority` |
+| `read_transcript` | safe | `agent`, `limit` |
+| `spawn_subagent` | safe | `title`, `task` |
+| `check_subagent` | safe | `id` |
+| `message_subagent` | safe | `id`, `message` |
+| `stop_subagent` | safe | `id` |
 | `skill_list` | safe | |
 | `skill_load` | safe | `slug`, `file` for a helper file |
 | `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
 | `skill_delete` | needs approval | `slug` |
+| `mcp__orbit-slack__list_channels`, `read_messages`, `search_messages`, `post_message` | needs approval | `workspace` and the fields of the tool. The daemon offers them when a workspace is connected. A rule cannot allow `post_message`. |
+| `write_page`, `edit_page`, `read_page`, `list_pages` | safe | See [Pages](pages.md#tools) |
+| `draft_external_message` | safe | `gmail` or `slack`. It makes a card and never sends. See [Draft & Send cards](#draft--send-cards). |
 | `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server or connector |
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.
@@ -183,6 +237,8 @@ At most six chats have a page open at once. A seventh closes the page that was u
 `browser_sign_in` fills in the login that you saved for the site, and presses Enter in the last field. The password goes only into a password field. The Bot does not see what was filled in, but a site can show the user name elsewhere after the sign-in.
 `browser_screenshot` saves a JPEG picture in the workspace, and the model sees it. It is refused while the text of the page shows a secret, or a field has the saved user name. The daemon cannot see a secret in a frame or inside an image.
 The browser does not read the text of frames, or transfer files. [Design](design.md#one-browser-for-every-bot) explains how it works.
+
+The tools from `list_teammates` to `stop_subagent` move work between Bots. [Design](design.md#teammates-rooms-and-background-workers) explains them. A Bot is named by its id or its name.
 
 ## Skills
 
@@ -287,7 +343,7 @@ An `unhealthy` box did not start, or is not complete. Its `region` and `size` ar
 | `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Orbit version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
 | `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the daemon log, with the same fields and the same hidden secrets as `agentd diagnostics`. Reads `--file`, else `agentd.log` in the daemon home, else the log of the Orbit app. With `--follow`, prints new entries until you press Ctrl+C. |
 | `agentctl completion <bash\|zsh\|fish>` | Prints a completion script for the commands and flags. For example, add `source <(agentctl completion bash)` to `~/.bashrc`, or run `agentctl completion fish > ~/.config/fish/completions/agentctl.fish`. |
-| `agentctl backup [file] [--json]` | Saves `agentd.sqlite` and the `skills` folder in one file that only you can read. The copy of the database is consistent while the daemon runs. The file starts with one line of JSON: the format version, the time, the `agentd` version, a SHA-256 checksum, and the skill files. The database follows that line. The file leaves out `token`, `secrets.json`, `keychain/`, and `config.json`. The default file is `agentd-backup-<date>-<time>.backup` in the current folder, with the time in UTC. Never writes over a file. |
+| `agentctl backup [file] [--json]` | Saves `agentd.sqlite` and the `skills` folder in one file that only you can read. The copy of the database is consistent while the daemon runs. The file starts with one line of JSON: the format version, the time, the `agentd` version, a SHA-256 checksum, and the skill files. The database follows that line. The file leaves out `token`, `secrets.json`, `keychain/`, `config.json`, and the Slack workspaces and triggers. The default file is `agentd-backup-<date>-<time>.backup` in the current folder, with the time in UTC. Never writes over a file. |
 | `agentctl restore <file> [--dry-run] [--json]` | Checks the backup: the format, the version, the checksum, the integrity of the database, its tables, and that every skill file stays in the `skills` folder. With `--dry-run`, prints how many memories, routines, and skills it would restore, and changes nothing. Without it, refuses while the daemon runs, moves the old database and skills to `before-restore/<time>/` in the daemon home, and puts the backup in their place. Exits with 1 when the check fails. |
 | `agentd diagnostics [log]` | Prints a redacted report for a bug report and starts no daemon. The default log is `agentd.log` in the daemon home. |
 
@@ -295,7 +351,7 @@ A schedule is a cron expression with five fields, or six fields when the first o
 
 ## HTTP API
 
-The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity` and `GET /oauth/callback`.
+The daemon listens on `127.0.0.1` only. Every request needs the header `Authorization: Bearer <token>`, except `GET /identity`, `GET /oauth/callback`, `GET /share/:token`, and `POST /slack/events`. [Pages](pages.md#http-api) lists the requests for Pages.
 Bodies and replies are JSON, except where the table says otherwise. An error reply is `{"error": "<message>"}`. A body can have up to 1 MiB, and one with a screenshot about 5 MB.
 
 | Request | Body | Reply |
@@ -304,24 +360,44 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/health` | | `{status}` |
 | `GET /v1/sessions` | | `{sessions}` |
 | `POST /v1/sessions` | `{title?}` | 201 and the session |
+| `POST /v1/sessions/:id/vault-forms/:callId` | `{values}`, with a text for each field | `{result}`, which is `saved` or `already_saved`. Never a value |
+| `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | | `{result}`, which is `dismissed` or `already_dismissed` |
 | `GET /v1/sessions/:id` | | The session |
 | `POST /v1/sessions/:id/messages` | `{text, turnId?}` | 202 and `{result}`, which is `started` or `duplicate` |
 | `GET /v1/sessions/:id/events?after=<seq>` | | `{events}`, up to 200 |
 | `GET /v1/sessions/:id/stream` | | The events of one session, as SSE |
 | `GET /v1/stream` | | The events of every session, as SSE |
 | `GET /v1/approvals` | | `{approvals}` |
+| `GET /v1/sessions/:id/question-cards` | | `{cards}` |
+| `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
 | `POST /v1/sessions/:id/approvals/:callId` | `{decision, note?}` | `{result}`, which is `decided` or `already_decided` |
+| `GET /v1/agents` | | `{agents}`, the Bots with their `id`, `name`, and `sessionId` |
+| `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
+| `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every running worker of one conversation, and then the 20 newest that ended |
+| `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
+| `GET /v1/rooms` | | `{rooms}`, each with its `members` and its `lastMessage` |
+| `POST /v1/rooms` | `{title, members}`, with at least two Bot ids. The first one is the lead. | 201 and `{room}` |
+| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, and the `subagents` of its Bots |
+| `PATCH /v1/rooms/:id` | `{title?, members?}` | `{room}` |
+| `DELETE /v1/rooms/:id` | | `{removed}` |
+| `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, which is `posted`, or `duplicate` for an `id` that the room has |
+| `POST /v1/rooms/:id/stop` | | `{stopped}`. Ends the turns of all Bots in the room, and stops their workers. |
 | `GET /v1/cron` | | `{jobs}` |
 | `POST /v1/cron` | `{expression, prompt, timezone?}` | 201 and the job |
 | `DELETE /v1/cron/:id` | | `{removed}` |
 | `GET /v1/cron/:id/runs` | | `{runs}` |
-| `GET /v1/routines` | | `{routines}` |
+| `GET /v1/routines` | Optional `?capabilities=1` | `{routines}`. With capabilities requested, `batchHistories: true` indicates support for `/v1/routine-runs`. |
 | `POST /v1/routines` | `{title, prompt, schedule}` | 201 and the routine |
 | `GET /v1/routines/:id` | | The routine |
 | `PATCH /v1/routines/:id` | `{title?, prompt?, schedule?, paused?}` | The routine |
 | `DELETE /v1/routines/:id` | | `{removed}` |
 | `POST /v1/routines/:id/run` | | 202 and the run |
+| `GET /v1/routine-runs?routine=:id&routine=:id` | 1–16 routine IDs | `{histories}` maps each existing ID to its 100 newest runs, newest first. Missing routines are omitted. |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
+| `GET /v1/routines/:id/events` | | `{events, hook, poll}`, for a routine that starts on events. `events` has the 100 newest. `hook.hasSecret` is null while the keychain does not open. |
+| `POST /v1/routines/:id/hook-secret` | | 201 and `{secret}`. Makes a new secret for a webhook, and the old one stops working at once. |
+| `POST /v1/triggers/test` | `{schedule, routineId?}` | `{results}`: which samples and recent events the filter matches. Starts and records nothing. |
+| `POST /hooks/:id` | An event, signed | 202 and `{accepted}`. Needs no token and accepts any `Host` header. It takes up to 256 KB, which must arrive within 5 seconds. |
 | `GET /v1/providers` | | `{configured, cli, api}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. |
 | `PUT /v1/providers/:provider/key` | `{value}` | The entry of the provider in `api`. The reply never contains the key. |
 | `DELETE /v1/providers/:provider/key` | | The entry of the provider in `api` |
@@ -337,9 +413,18 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/speech-providers/:provider/key` | | The entry of the provider |
 | `POST /v1/transcriptions` | `{provider, sound}`. `sound` is a WAV file in Base64. | `{text}`, which is empty when the provider heard no words. The status is 502, with the reason, when the provider refuses, cannot be reached, or sends an answer without a text field. |
 | `POST /v1/point-and-chat` | `{question, image, selection?}` | `{text, annotations, dropped}` |
+| `GET /v1/draft-cards/:id` | | `{card}` |
+| `PATCH /v1/draft-cards/:id` | `{changes}`, with only the fields that changed | `{card}` |
+| `POST /v1/draft-cards/:id/send` | `{draft, revision}` | `{card}`, after the service answered |
+| `POST /v1/draft-cards/:id/discard` | | `{card}` |
 | `GET /v1/memories?query=&category=&subject=` | | `{memories}`. Each filter is optional. |
 | `POST /v1/memories` | `{text, category?, subject?}` | The memory. The status is 201, or 200 if the fact was already saved. |
 | `DELETE /v1/memories/:id` | | `{removed}` |
+| `GET /v1/dictionary` | | `{words}` |
+| `POST /v1/dictionary` | `{words}`, up to 500 of 60 characters each | 201 and `{words}`, the whole list. A word that differs only in case, spaces, or punctuation replaces the saved spelling. |
+| `DELETE /v1/dictionary/:word` | | `{removed}` |
+| `POST /v1/voice/cleanup` | `{transcript, draft?, words?, cue?, instructions?, selection?}` | `{text}`. `selection` names the model. Without it, the default model answers. Nothing is stored. |
+| `POST /v1/voice/speech` | `{provider, text}`. `provider` is `xai` or `gemini`, and `text` has up to 2,000 characters. | The sound, as 24 kHz mono samples of 16 bits, little-endian |
 | `GET /v1/library` | | `{files, truncated}`, the newest first. Each file has `path`, `type`, `size`, and `modifiedAt`. `truncated` is true when the workspace has more than 5,000 entries or 20 levels of folders. |
 | `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
 | `GET /v1/library/content?path=` | | The bytes of the file |
@@ -362,15 +447,25 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/browser/logins` | | `{store, logins}`. `store` is `secret-service` or `encrypted-file`. Each login has a `site` and a `username`. |
 | `PUT /v1/browser/logins/:site` | `{username, password}` | `{site}` |
 | `DELETE /v1/browser/logins/:site` | | `{removed}` |
+| `GET /v1/slack` | | `{workspaces, triggers, routines, deliveryProblem}`. A workspace has a `state` of `connected`, `connecting`, `waiting`, or `problem`. A trigger has its last five events in `recent`. |
+| `POST /v1/slack/workspaces` | `{mode: "socket", botToken, appToken}` or `{mode: "events", botToken, signingSecret}` | 201 and the overview. Replaces the tokens of a workspace that is already connected. |
+| `DELETE /v1/slack/workspaces/:team` | | `{removed}`. Deletes its tokens and triggers. |
+| `PUT /v1/slack/workspaces/:team/delivery` | `{channels}`, up to 20 names or IDs | The overview |
+| `POST /v1/slack/triggers` | `{name, workspace, routine, filter}`. `filter` is `{events, where?, channels?, senders?, keywords?, bots?}`. | 201 and the overview |
+| `PATCH /v1/slack/triggers/:id` | Any of those fields, and `enabled` | The overview. Unless only the name changed, drops the events that `agentd` took before and that have not started a run. |
+| `DELETE /v1/slack/triggers/:id` | | `{removed}` |
+| `POST /slack/events` | An event from Slack, with `X-Slack-Signature` instead of the token | 200, or 401 if the signature is wrong or old. 500 if the event could not be kept, and 503 if the keychain has not returned a signing secret yet. Slack sends the event again after both. |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
-| `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh`, `vercel`, or `tailscale` on this computer |
-| `PATCH /v1/connectors/:name` | `{enabled?, safe?, token?}`. `token` replaces the token of a connector that uses one, and connects again, unless a chat has an open call to it. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. `enabled: true` changes nothing on a connector that is already on. | `{connector}` |
+| `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh` or `vercel` on this computer |
+| `PATCH /v1/connectors/:name` | `{enabled?, safe?, token?, defaultAccount?}`. `defaultAccount` is the `id` of a Tailscale account. `token` replaces the token of a connector that uses one, and connects again, unless a chat has an open call to it. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. `enabled: true` changes nothing on a connector that is already on. | `{connector}` |
 | `DELETE /v1/connectors/:name` | | `{removed}` |
 | `POST /v1/connectors/:name/reconnect` | | 202 and `{connector}`. Closes the connection and opens it again. |
-| `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
+| `POST /v1/connectors/:name/login` | `{attempt?}`. `attempt` is an ID that you choose for this sign-in. | 202 and `{connector}`. Open `login.url` in a browser. For Tailscale, this adds an account, and the daemon opens the page itself. |
+| `POST /v1/connectors/:name/accounts/:id/login` | `{attempt?}` | 202 and `{connector}`. Signs in to a Tailscale account again, unless a chat has an open call to the connector. |
+| `DELETE /v1/connectors/:name/accounts/:id` | | `{connector}`. Signs a Tailscale account out and deletes its keys. If the sign-out fails, the daemon keeps the keys and tries again at its next start. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |
-| `POST /v1/connectors/:name/login/cancel` | | `{connector}` |
+| `POST /v1/connectors/:name/login/cancel` | `{attempt?}`. For Tailscale, `attempt` cancels only that sign-in, and refuses it if its start arrives later. `login.attempt` in the connector has the ID of the sign-in that waits. | `{connector}` |
 | `GET /v1/cloud` | | `{state}`, which is `not_configured`, `signed_out`, or `signed_in`. With `signed_in` comes `account`, with the plan, the quota, and the boxes. |
 | `POST /v1/cloud` | `{kind, ...}`. `kind` is `sign_up`, `sign_in`, `sign_out`, `choose_plan`, `manage_billing`, `create_box`, `open_box`, `restart_box`, or `delete_box`. | `{view, open}`. `view` is the answer of `GET /v1/cloud`, and `open` is a page for the browser, or `null`. |
 | `GET /v1/byo-boxes` | | `{clouds}`, each with its regions, sizes, prices, and a `status` of `no_token`, `ready` with its `boxes`, `error` with a `message` when the cloud does not list the boxes, or `keychain_error` with a `message` |
@@ -410,14 +505,22 @@ An installation has a `state` of `pending`, `completed`, `failed`, `cancelled`, 
 
 A session has a `status` of `idle`, `running`, or `waiting_approval`. A `decision` is `approve` or `deny`.
 
+A question card has a `state` of `pending`, `answered`, or `dismissed`. An option has a `style` of `default`, `primary`, or `danger`, and `select` is `single` or `multiple`.
+An answer is `{questionId, optionIds?, custom?}`. Send one for each question. `custom` is text of up to 2,000 characters, for a question with `allowCustom`.
+An `id` is 1 to 64 letters, digits, `_`, or `-`.
+`ask_question` ends the turn. The answer starts the next turn, and its `turn_started` event has the settled card in `card`.
+The first answer counts. A later one changes nothing and gets the settled card back.
+While the session works on another message, the answer is refused with 409.
+A routine's run that asks a question is `completed`, so the routine keeps its schedule while the card waits.
+
 These errors have a specific meaning:
 
 | Status | Meaning |
 |---|---|
 | 400 | The body, the schedule, the skill, or the path is not valid, or the memory is full or looks like a secret. |
 | 401 | The token is wrong, the `Host` header is not `127.0.0.1` or `localhost` with the daemon's port, or the nonce of an identity check is not valid. |
-| 404 | There is no such endpoint, session, waiting call, job, routine, memory, skill, connector, or preset. |
-| 409 | The session is still busy, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, an installation of the CLI is already running, no installation is running to cancel, or a new skill has the slug of another one. |
+| 404 | There is no such endpoint, session, waiting call, job, routine, memory, skill, connector, preset, room, Bot, background worker, or draft card. |
+| 409 | The session is still busy, a draft card has changed since the user saw it, the last run of the routine is still active, the call was already decided the other way, `mcpServers` already uses the name, a chat has an open call to the connector, no sign-in is waiting, an installation of the CLI is already running, no installation is running to cancel, or a new skill has the slug of another one. |
 | 413 | The body is too large. |
 | 502 | The sign-in of a connector could not start, or the model gave no answer about the screenshot. |
 
@@ -433,6 +536,26 @@ Send the same `turnId` again when you retry a message. The daemon starts the tur
 4. Send the token on the same connection. The daemon keeps it open for 60 seconds after the reply.
 
 `agentctl` does this for each connection.
+
+### Draft & Send cards
+
+A Bot calls `draft_external_message` to write an email or a Slack message for the user. The call makes a card, and its result names the card in `draftCard`.
+The tool can only make a card. A message leaves the computer only through `POST /v1/draft-cards/:id/send`, which the Send button calls.
+
+A card has a `draft`, a `state`, a `revision` that grows with every change, an `error`, `unconfirmed`, and the time in `sentAt`.
+
+| State | Meaning | What can follow |
+|---|---|---|
+| `pending` | The user can edit it | `sending`, `discarded` |
+| `sending` | One send is under way | `sent`, `failed` |
+| `failed` | It was not sent. With `unconfirmed`, nobody knows whether this try or an earlier one was sent. `error` says why. | `sending`, `discarded` |
+| `sent` | The service accepted it | |
+| `discarded` | The user discarded it | |
+
+A send names the `draft` and the `revision` that the user saw. The daemon moves the card to `sending` only if that revision is still the newest. A second click or a repeated request therefore sends nothing, and the reply is the card as it is now, or the status 409 if the card is still open but has changed.
+A send without an answer, such as after a crash or a lost connection, becomes `failed` with `unconfirmed`. The daemon does not repeat it by itself. The user can check the Sent folder and then choose to send again.
+A draft with a missing or wrong recipient, or without a message, gets the status 400 and stays as it is.
+Gmail uses the accounts from **Connect apps**. Draft cards cannot use the connected Slack workspaces yet, so a Slack card fails with that reason. A Bot posts to Slack with `mcp__orbit-slack__post_message`, which waits for your approval.
 
 ### Point & Chat
 
@@ -457,18 +580,65 @@ A part of a model is a `box`, `sphere`, `cylinder`, `cone`, `pyramid`, or `torus
 
 ### Routines
 
-A routine sends its `prompt` to a new session each time it runs. Its `schedule` has one of two shapes:
+A routine sends its `prompt` to a new session each time it runs. Its `schedule` has one of three shapes:
 
 - `{"kind": "cron", "expression": "0 9 * * 1-5", "timezone": "Europe/Berlin"}`. The default time zone is the daemon's.
 - `{"kind": "interval", "everySeconds": 3600}`. The interval is from one minute to one year.
+- `{"kind": "event", "source", "filter", "cooldownSeconds", "maxRunsPerHour"}`. See [Triggers](#triggers).
 
 A paused routine has a `nextRunAt` of `null`. Pausing does not stop an active run.
-A routine has one active run at most. A slot that comes due during a run is skipped, and `POST /v1/routines/:id/run` answers 409.
+A routine on a schedule has one active run at most. A slot that comes due during a run is skipped, and `POST /v1/routines/:id/run` answers 409.
 When the daemon was down for several slots, the routine runs once, for the latest one.
 Deleting a routine stops its active run and deletes its history. The sessions of its runs stay.
 
 A run has an `outcome` of `running`, `waiting_approval`, `completed`, `stopped`, or `failed`.
 A run asks for approval like any other session. To stop a run, send its `id` as the `turnId` to `POST /v1/sessions/:id/stop`, with the run's `sessionId` in the path.
+
+### Triggers
+
+A trigger is a routine whose `schedule` has the kind `event`. Its `source` is one of these:
+
+| Source | What starts it |
+|---|---|
+| `{"kind": "webhook", "signing": "standard"}` | A request that is signed as [Standard Webhooks](https://www.standardwebhooks.com) describes |
+| `{"kind": "webhook", "signing": "github"}` | A request with GitHub's `X-Hub-Signature-256` header, from a GitHub webhook with the content type `application/json` |
+| `{"kind": "github", "repository": "owner/name", "topics": [...]}` | `pull_request` (opened, closed, merged), `ci_failure`, `issue` (opened), or `mention` (somebody else names you) |
+| `{"kind": "gmail", "account": "<id>"}` | New mail in the inbox of a connected Google account |
+
+The daemon reads GitHub and Gmail once a minute with the sign-ins from **Connect apps**, so those two need no public address. After an error it waits longer each time, up to 15 minutes. A new or resumed trigger starts from that moment, and does not fire for older items. An item whose time has no part of a second counts as new for that whole second, so one from just before that moment can still fire. A change of only the topics or the filter keeps its place.
+
+`ci_failure` finds the runs that have failed at the moment the daemon reads GitHub. It can miss two kinds of failure:
+
+- A failed run that somebody starts again before the daemon reads it. The daemon then sees only the result of the new attempt.
+- An older run that is started again and fails, in a repository with more than 1,000 failed runs in 65 days. GitHub lists only the newest 1,000.
+
+To get every failed attempt, use a GitHub webhook that sends `workflow_run` events, with these conditions in `filter`: `type` is `workflow_run`, `$.action` is `completed`, and `status` is `failure`. The webhook needs a public address, and GitHub does not send a delivery again by itself if the daemon is down.
+
+An event passes these checks in this order. No model sees an event that fails one.
+
+1. **Seen before.** Each event starts a trigger once. The daemon remembers events for 90 days.
+2. **Paused.** The event is logged and dropped.
+3. **Filter.** Every condition in `filter` must hold. A condition is `{path, op, value}`. The `path` is `type`, `sender`, `repository`, `branch`, `status`, or a JSON path such as `$.data.items[0].name`. The `op` is `is`, `is_not`, `contains`, or `matches`, which takes a regular expression. The first three ignore case.
+4. **Cooldown.** The event is dropped if a run started less than `cooldownSeconds` ago. The default is 0.
+5. **Hourly cap.** The event is dropped if `maxRunsPerHour` runs started within an hour. The default is 10, and the most is 60.
+
+The event log keeps the 200 newest events of a trigger with their `outcome`: `matched`, `filtered`, `cooldown`, `rate_limited`, or `paused`. It keeps payloads of up to 32 KB. Repeats are not logged.
+
+Two events can run at the same time, because each one starts its own session.
+
+A sender filter is not proof of who sent something. Anybody can write any name in the `From` line of a mail.
+
+GitHub's signature has no time in it. If somebody may have copied a signed request, rotate the secret, because the daemon takes that request again after 90 days.
+
+#### Receive webhooks
+
+`agentd` listens only on this computer. To receive webhooks, put it behind something that the internet can reach, and expose only `/hooks`. With [Tailscale Funnel](https://tailscale.com/kb/1311/tailscale-funnel):
+
+```sh
+tailscale funnel --bg --set-path /hooks http://127.0.0.1:7717/hooks
+```
+
+Then set `publicUrl` in `config.json` to the address that Funnel prints, without `/hooks`, and restart the daemon. For an Orbit Cloud Box, use the address of the box.
 
 ### Notifications
 
@@ -503,7 +673,8 @@ The daemon sends a comment every 15 seconds to keep the connection open.
 |---|---|
 | `session_created` | A session starts. |
 | `segment_started` | The daemon fixes the system prompt and the tool list for the following model calls. |
-| `turn_started` | A message arrives. |
+| `turn_started` | A message arrives. `from` names the teammate or the background worker that wrote it. Without `from`, the user did. |
+| `turn_steered` | A background worker gets new instructions while it works. |
 | `assistant_message` | The model replies. |
 | `tool_call` | The model asks for a tool. |
 | `waiting_approval` | The call needs your decision. |

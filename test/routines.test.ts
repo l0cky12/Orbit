@@ -1,58 +1,19 @@
 import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
-import { Attachments } from '../src/attachments.js';
 import type { ApiClient } from '../src/client.js';
-import { loadConfig } from '../src/config.js';
 import { openDatabase } from '../src/db.js';
-import { Engine, type PendingApproval, type SessionView } from '../src/engine.js';
-import { EventLog } from '../src/events.js';
+import type { PendingApproval, SessionView } from '../src/engine.js';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
-import { McpServers } from '../src/mcp.js';
-import { MemoryStore } from '../src/memory.js';
-import { Routines, type Routine, type RoutineRun, type RunOutcome } from '../src/routines/routines.js';
+import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import { Secrets } from '../src/secrets.js';
-import { SkillStore } from '../src/skills/skills.js';
-import { builtInTools, ToolRegistry } from '../src/tools.js';
-import { Workspace } from '../src/workspace.js';
-import { call, makeHome, onFileFinished, processesNaming, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
+import { makeClockRig } from './clock-rig.js';
+import { call, makeHome, processesNaming, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
 
 const at = (time: string, day = '01') => new Date(`2030-01-${day}T${time}Z`);
 const everyFiveMinutes = { kind: 'cron', expression: '*/5 * * * *', timezone: 'UTC' } as const;
 const everyTenMinutes = { kind: 'interval', everySeconds: 600 } as const;
 const WRITE = call('write_file', { path: 'report.txt', content: 'x' });
-
-function makeClockRig() {
-  const home = makeHome();
-  const config = loadConfig(home.path);
-  const db = openDatabase(join(home.path, 'agentd.sqlite'));
-  const secrets = new Secrets({ DEMO: 'Secret/Zone' });
-  const log = new EventLog(db, secrets);
-  const logged: string[] = [];
-  const logger = { info: (message: string) => void logged.push(message), error: (_message: string, fields?: Record<string, unknown>) => void logged.push(String(fields?.error)) };
-  const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
-  const skills = new SkillStore(config.home, secrets);
-  const provider = new FakeProvider();
-  const workspace = new Workspace(config.workspace);
-  const tools = new ToolRegistry(
-    builtInTools({ config, workspace, secrets, memory, skills, availableSkills: skills, canRunCommands: false }),
-    new McpServers({ config, secrets, log: logger, wasApproved: () => false }),
-  );
-  const engine = new Engine({ log, tools, memory, skills, secrets, providers: { resolve: () => provider }, attachments: new Attachments(workspace), limits: config, logger });
-  onFileFinished(async () => {
-    await engine.stop();
-    db.close();
-  });
-  const open = (known = secrets) => new Routines({ db, engine, secrets: known, logger });
-  const routines = open();
-  const latest = (routine: Routine, outcome: RunOutcome) =>
-    until(`a run that is ${outcome}`, () => {
-      const [run] = routines.runs(routine.id);
-      return run?.outcome === outcome && run;
-    });
-  const slots = (routine: Routine) => routines.runs(routine.id).map((run) => run.scheduledFor);
-  return { engine, routines, open, latest, slots, logged, log };
-}
 
 it.for([
   { prompt: 'hello', status: 'completed' },
@@ -191,6 +152,22 @@ describe('the routine clock', () => {
     expect(routines.runNow('missing')).toBeNull();
   });
 
+  it('starts one run for an event, however often it is asked', async ({ expect }) => {
+    const { routines, latest } = makeClockRig();
+    const routine = routines.create(brief, at('10:02:00'));
+    const event = { runId: '00000000-0000-4000-8000-000000000009', text: 'It rains', receivedAt: at('10:03:00').toISOString() };
+    expect(routines.runNow(routine.id, at('10:03:00'), event)).toMatchObject({ id: event.runId, trigger: 'event' });
+    expect(routines.runNow(routine.id, at('10:03:01'), event)).toMatchObject({ id: event.runId });
+    await latest(routine, 'completed');
+    expect(routines.runNow(routine.id, at('10:04:00'), event)).toMatchObject({ id: event.runId, outcome: 'completed' });
+    expect(routines.runs(routine.id)).toHaveLength(1);
+    for (let newer = 0; newer < 100; newer++) {
+      routines.runNow(routine.id, at('10:05:00'));
+      await latest(routine, 'completed');
+    }
+    expect(routines.runNow(routine.id, at('10:06:00'), event)).toMatchObject({ id: event.runId, outcome: 'completed' });
+  });
+
   it('refuses schedules that are wrong, never run or hold a secret, and hides secrets in the text', ({ expect }) => {
     const { routines } = makeClockRig();
     const create = (schedule: object) => () => routines.create({ ...brief, schedule: { ...everyFiveMinutes, ...schedule } });
@@ -274,11 +251,38 @@ async function startNap(api: ApiClient) {
 }
 
 describe.concurrent('the routines API', () => {
+  it('batches the newest 100 runs per routine and distinguishes empty from deleted', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    const first = await create(api, 'first');
+    const second = await create(api, 'second');
+    const empty = await create(api, 'empty');
+    const db = openDatabase(join(home.path, 'agentd.sqlite'));
+    try {
+      const insert = db.prepare("INSERT INTO routine_runs VALUES (?, ?, 'manual', NULL, ?, ?)");
+      db.transaction(() => {
+        for (let i = 0; i < 101; i++) {
+          for (const { id } of [first, second]) insert.run(id + i, id, first.createdAt, id + i);
+        }
+      })();
+    } finally {
+      db.close();
+    }
+    const path = `/v1/routine-runs?routine=${second.id}&routine=gone&routine=${empty.id}&routine=${first.id}`;
+    const runs = await history(api, first);
+    expect(runs).toHaveLength(100);
+    expect(runs[0]?.id).toBe(first.id + '100');
+    expect(await api.call('GET', path)).toEqual({ histories: { [second.id]: await history(api, second), [empty.id]: [], [first.id]: runs } });
+    await expect(api.call('GET', '/v1/routine-runs')).rejects.toThrow('400');
+    await expect(api.call('GET', '/v1/routine-runs?' + 'routine=x&'.repeat(17))).rejects.toThrow('400');
+  });
+
   it('creates, reads, changes, pauses, resumes and deletes a routine', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const routine = await create(api, 'say hello');
     const path = `/v1/routines/${routine.id}`;
     expect(await api.call('GET', '/v1/routines')).toEqual({ routines: [routine] });
+    expect(await api.call('GET', '/v1/routines?capabilities=1')).toEqual({ routines: [routine], batchHistories: true });
     expect(await api.call('PATCH', path, { title: 'Weekly report', schedule: everyFiveMinutes })).toMatchObject({ title: 'Weekly report', prompt: 'say hello', schedule: everyFiveMinutes });
     expect(await api.call('PATCH', path, { paused: true })).toMatchObject({ paused: true, nextRunAt: null });
     expect(await api.call('PATCH', path, { paused: false })).toMatchObject({ paused: false, nextRunAt: expect.any(String) as string });
@@ -319,6 +323,7 @@ describe.concurrent('the routines API', () => {
     await session.settled();
     expect(await approvals(api)).toMatchObject([{ sessionId: run.sessionId, tool: 'write_file' }]);
     expect(await history(api, routine)).toMatchObject([{ id: run.id, outcome: 'waiting_approval' }]);
+    expect(await api.call('GET', `/v1/routine-runs?routine=${routine.id}`)).toEqual({ histories: { [routine.id]: await history(api, routine) } });
     expect(home.read('report.txt')).toBeNull();
     await expect(runNow(api, routine)).rejects.toThrow('409');
 
@@ -327,6 +332,7 @@ describe.concurrent('the routines API', () => {
     expect(await session.results()).toMatchObject([{ status: result }]);
     expect(home.read('report.txt')).toBe(file);
     expect(await history(api, routine)).toMatchObject([{ id: run.id, outcome: 'completed' }]);
+    expect(await api.call('GET', `/v1/routine-runs?routine=${routine.id}`)).toEqual({ histories: { [routine.id]: await history(api, routine) } });
   });
 
   it('records why a run failed', async ({ expect }) => {

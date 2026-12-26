@@ -24,6 +24,7 @@ function fakeDaemon() {
     post: vi.fn(async (_: string, { text, turnId }: { text: string; turnId: string }) => (say({ kind: 'turn_started', text, turnId }), { result: 'started' as const })),
     stop: vi.fn(async (_: string, turnId: string) => (say({ kind: 'turn_ended', turnId, status: 'cancelled', reason: '' }), { result: 'stopped' as const })),
     decide: vi.fn(async (): Promise<unknown> => ({})),
+    settleQuestionCard: vi.fn(async (): Promise<unknown> => ({})),
     async *stream(_: string, after: number, signal: AbortSignal) {
       let cursor = after;
       signal.addEventListener('abort', () => wake());
@@ -107,9 +108,17 @@ test('a lost connection comes back without losing or repeating anything', async 
   const { chat, say, cutConnection, waits, state } = open(null);
   await chat.send('hi');
   await vi.waitFor(() => expect(state().transcript.turnId).toBe('t1'));
+  say({ kind: 'tool_call', tool: 'read_file', input: {}, access: 'safe', callId: 'a' });
+  say({ kind: 'tool_started', callId: 'a' });
+  await vi.waitFor(() => expect(state().transcript.entries.at(-1)).toMatchObject({ kind: 'call', state: 'running' }));
   cutConnection();
+  say({ kind: 'tool_result', callId: 'a', status: 'ok', output: 'recovered' });
   say({ kind: 'assistant_message', content: [{ type: 'text', text: 'Still here.' }], model: 'm' });
-  await vi.waitFor(() => expect(texts(state())).toEqual(['hi', 'Still here.']));
+  await vi.waitFor(() => expect(state().transcript.entries).toMatchObject([
+    { kind: 'user', text: 'hi' },
+    { kind: 'call', id: 'a', state: 'ok', output: 'recovered' },
+    { kind: 'assistant', text: 'Still here.' },
+  ]));
   expect(waits).toEqual([1_000]);
   expect(state().link).toBe('live');
 });

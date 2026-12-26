@@ -1,5 +1,5 @@
 import { Cron } from "croner";
-import type { Schedule } from "../../native/bridge";
+import type { TimedSchedule } from "../../native/bridge";
 import { localZone, parseWhen, whenText } from "../../native/schedule";
 
 const RUNS = 5;
@@ -8,10 +8,10 @@ const SHORTEST_SECONDS = 60;
 const LONGEST_SECONDS = 31_536_000;
 
 export type Preview =
-  | { readonly schedule: Schedule; readonly summary: string; readonly runs: readonly Date[] }
+  | { readonly schedule: TimedSchedule; readonly summary: string; readonly runs: readonly Date[] }
   | { readonly problem: string };
 
-function summaryOf(schedule: Schedule): string {
+function summaryOf(schedule: TimedSchedule): string {
   const text = whenText(schedule);
   if (text.startsWith("Every ")) return `Runs e${text.slice(1)}`;
   if (/^Week(day|end)s /.test(text)) return `Runs on w${text.slice(1)}`;

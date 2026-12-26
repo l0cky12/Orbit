@@ -1,5 +1,9 @@
 import type { AgentEvent, Selection } from '../api/schema';
+import { describePageTool } from '../pages/calls';
+import { placeQuestionCard, type QuestionEntry } from '../question-card/card';
 import { describeCall, visible, type CallKind } from '../lib/calls';
+import { vaultRequestIn, type VaultRequest } from '../cards/vault-form/form';
+import { entryFor } from '../rooms/source';
 
 export type CallState = 'queued' | 'needs_approval' | 'running' | 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled' | 'blocked';
 export type Approval = 'waiting' | 'allowed' | 'denied' | 'stopped';
@@ -10,6 +14,7 @@ export type Call = {
   title: string;
   icon: CallKind;
   input: string;
+  vaultRequest: VaultRequest | null;
   reason: string;
   output: string;
   state: CallState;
@@ -23,9 +28,16 @@ export type Entry =
   | { kind: 'user'; id: string; turnId: string; text: string; at: number }
   | { kind: 'assistant'; id: string; text: string; model: string; at: number }
   | { kind: 'note'; id: string; text: string; tone: 'quiet' | 'bad' }
-  | Call;
+  | { kind: 'teammate'; id: string; name: string; text: string; at: number }
+  | Call
+  | QuestionEntry;
 
 export type Transcript = { entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
+
+function callTitle(tool: string, input: unknown): Pick<Call, 'title' | 'icon'> {
+  const { title, icon } = describePageTool(tool, input) ?? describeCall(tool, input);
+  return { title, icon };
+}
 
 export const emptyTranscript: Transcript = { entries: [], turnId: null, title: '', lastSeq: 0, selection: null };
 
@@ -36,9 +48,12 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
   let { turnId, title, lastSeq, selection } = before;
 
   const edit = (callId: string, change: (call: Call) => Partial<Call>) => {
-    const index = entries.map((entry) => entry.kind === 'call' && entry.id === callId).lastIndexOf(true);
-    const call = entries[index];
-    if (call?.kind === 'call') entries[index] = { ...call, ...change(call) };
+    for (let index = entries.length - 1; index >= 0; index--) {
+      const call = entries[index];
+      if (call?.kind !== 'call' || call.id !== callId) continue;
+      entries[index] = { ...call, ...change(call) };
+      return;
+    }
   };
 
   for (const event of fresh) {
@@ -49,7 +64,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         title = event.title;
         break;
       case 'turn_started':
-        entries.push({ kind: 'user', id: `e${event.seq}`, turnId: event.turnId, text: event.text, at });
+        entries.push(event.from ? entryFor(event.from, `e${event.seq}`, event.text, at) : { kind: 'user', id: `e${event.seq}`, turnId: event.turnId, text: event.text, at });
         turnId = event.turnId;
         selection = event.selection ?? null;
         break;
@@ -58,12 +73,15 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         if (text) entries.push({ kind: 'assistant', id: `e${event.seq}`, text, model: event.model, at });
         break;
       }
-      case 'tool_call':
+      case 'tool_call': {
+        const vaultRequest = vaultRequestIn(event);
         entries.push({
           kind: 'call',
           id: event.callId,
           tool: event.tool,
-          ...describeCall(event.tool, event.input),
+          ...callTitle(event.tool, event.input),
+          ...(vaultRequest && { title: vaultRequest.form.title }),
+          vaultRequest,
           input: visible(JSON.stringify(event.input, null, 2) ?? ''),
           reason: '',
           output: '',
@@ -74,6 +92,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
           endedAt: null,
         });
         break;
+      }
       case 'waiting_approval':
         edit(event.callId, () => ({ reason: event.reason }));
         break;
@@ -101,6 +120,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
       default:
         event satisfies never;
     }
+    placeQuestionCard(entries, event);
   }
   return { entries, turnId, title, lastSeq, selection };
 }

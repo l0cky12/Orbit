@@ -7,6 +7,7 @@ use tokio::{
 
 use crate::{
     agentd::{ApiError, Client, Link},
+    question_card::PendingCards,
     sse::{RETRY, read_stream},
 };
 
@@ -43,8 +44,15 @@ pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
 pub async fn follow_run(client: &Client, session: &str, mut emit: impl FnMut(Update)) {
     let ended = Notify::new();
     let mut opened = false;
+    let mut cards = PendingCards::default();
     let mut watch_for_the_end = |update: Update| {
-        let last = matches!(&update, Update::Events { events } if events.iter().any(|event| event["kind"] == "turn_ended"));
+        let mut last = false;
+        if let Update::Events { events } = &update {
+            for event in events {
+                cards.note(event);
+                last = event["kind"] == "turn_ended" && cards.is_empty();
+            }
+        }
         emit(update);
         if last {
             ended.notify_one();

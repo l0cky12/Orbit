@@ -21,7 +21,7 @@ const GOOD = 'mock-good-token-71c3';
 const BAD = 'mock-bad-token-90fe';
 const LEAKED = 'gho_mock0leaked0token0from0a0tool';
 const GOOGLE_SECRET = 'mock-google-secret-5a1d';
-const PROGRAMS: CliProgram[] = ['gh', 'vercel', 'tailscale'];
+const PROGRAMS: CliProgram[] = ['gh', 'vercel'];
 
 const ANSWERS: Record<string, unknown> = {
   '/v2/user': { user: { username: 'mock-user', email: 'hidden@example.com' } },
@@ -33,15 +33,6 @@ const ANSWERS: Record<string, unknown> = {
     { type: 'stdout', created: 2, payload: { text: 'second' } },
     { type: 'stdout', created: 1, text: 'first' },
   ],
-  '/tailnet/-/devices': { devices: [{ id: '1', name: 'laptop.example.ts.net', nodeKey: 'left-out' }] },
-  '/device/1': { id: '1', name: 'laptop.example.ts.net', nodeKey: 'left-out' },
-};
-
-const TAILSCALE_STATUS = {
-  BackendState: 'Running',
-  CurrentTailnet: { Name: 'mock-tailnet' },
-  Self: { HostName: 'laptop', Online: true, PublicKey: 'left-out' },
-  Peer: { one: { HostName: 'server', Online: false } },
 };
 
 class MockService {
@@ -73,7 +64,7 @@ class MockService {
   #answer(path: string, authorization: string | undefined): [number, unknown] {
     if (this.status !== 200) return [this.status, { message: 'the mock is busy' }];
     if (authorization === `Bearer ${this.accepted}`) return path in ANSWERS ? [200, ANSWERS[path]] : [404, { message: 'not found' }];
-    return path.startsWith('/v') ? [403, { error: { code: 'forbidden', message: 'Not authorized', invalidToken: true } }] : [401, { message: 'API token invalid' }];
+    return [403, { error: { code: 'forbidden', message: 'Not authorized', invalidToken: true } }];
   }
 }
 
@@ -87,13 +78,11 @@ if (broken) fail(broken);
 if (${JSON.stringify(program)} === 'gh') {
   if (!signedIn) fail('no oauth token found for github.com');
   console.log(first === 'auth' ? token : 'mock-octocat');
-} else if (${JSON.stringify(program)} === 'vercel') {
+} else {
   if (!signedIn) fail('Error: No existing credentials found. Please run \`vercel login\`');
   const answer = ${JSON.stringify(ANSWERS)}[second.split('?')[0]];
   if (!answer) fail('Error: Not found (404)');
   console.log(JSON.stringify(answer));
-} else {
-  console.log(JSON.stringify(signedIn ? ${JSON.stringify(TAILSCALE_STATUS)} : { BackendState: 'NeedsLogin' }));
 }
 `;
 
@@ -111,7 +100,7 @@ function fakeClis(programs: CliProgram[] = PROGRAMS) {
 
 function pointedAt(service: MockService, mcp: MockHttpMcp): Preset[] {
   const moved = <Built extends ReturnType<Preset['build']>>(built: Built): Built => {
-    if (built.server.type === 'stdio') return built;
+    if (!('url' in built.server)) return built;
     return { ...built, server: { ...built.server, url: built.server.type === 'http' ? mcp.url : service.url } };
   };
   return presets.map(({ cli, ...preset }) => ({ ...preset, build: (values) => moved(preset.build(values)), ...(cli && { cli: moved(cli) }) }));
@@ -156,12 +145,10 @@ type Started = Awaited<ReturnType<typeof start>>;
 const byToken: { name: string; tools: number; refusal: string; accept(started: Started, token: string): void }[] = [
   { name: 'github', tools: 3, refusal: 'the server refused the token; replace it', accept: ({ mcp }, token) => void (mcp.wanted = { header: 'Authorization', value: `Bearer ${token}` }) },
   { name: 'vercel', tools: 5, refusal: 'Vercel refused the token; replace it', accept: ({ service }, token) => void (service.accepted = token) },
-  { name: 'tailscale', tools: 2, refusal: 'Tailscale refused the token; replace it', accept: ({ service }, token) => void (service.accepted = token) },
 ];
 const byCli: { name: string; program: CliProgram; tools: number }[] = [
   { name: 'github', program: 'gh', tools: 3 },
   { name: 'vercel', program: 'vercel', tools: 5 },
-  { name: 'tailscale', program: 'tailscale', tools: 1 },
 ];
 
 describe.concurrent('an account connected with a token', () => {
@@ -213,17 +200,21 @@ describe.concurrent('an account connected through a command-line tool', () => {
   });
 
   it('reports the sign-in of every tool, and never its token', async ({ expect }) => {
-    const { api, clis } = await start({ clis: fakeClis(['gh', 'vercel']) });
+    const { api, clis } = await start();
     clis.set('vercel', { signedIn: false });
     const inspect = (program: string) => api.call('GET', `/v1/connectors/cli/${program}`);
     expect(await inspect('gh')).toEqual({ login: { state: 'ready', account: 'mock-octocat' } });
     expect(await inspect('vercel')).toEqual({ login: { state: 'signed_out', error: expect.stringContaining('vercel login') } });
-    expect(await inspect('tailscale')).toEqual({ login: { state: 'missing' } });
     await expect(inspect('curl')).rejects.toThrow('connectors do not use this program');
     clis.set('gh', { signedIn: true, broken: 'the disk is full' });
     clis.set('vercel', { signedIn: true, broken: 'Error: Not authorized (403)' });
     expect(await inspect('gh')).toEqual({ login: { state: 'failed', error: 'gh failed: the disk is full' } });
     expect(await inspect('vercel')).toEqual({ login: { state: 'failed', error: 'vercel failed: Error: Not authorized (403)' } });
+  });
+
+  it('reports a tool that this computer does not have', async ({ expect }) => {
+    const { api } = await start({ clis: fakeClis(['gh']) });
+    expect(await api.call('GET', '/v1/connectors/cli/vercel')).toEqual({ login: { state: 'missing' } });
   });
 
   it('hides a token that a failing tool prints', async ({ expect }) => {
@@ -295,21 +286,13 @@ describe.concurrent('the tools of a service', () => {
     expect(service.asked.slice(asked).filter((path) => path !== '/v2/user?' && path !== '/v2/user')).toEqual([]);
   });
 
-  it('read this computer and its peers from the local Tailscale', async ({ expect }) => {
-    const { api } = await start();
-    await change(api, 'POST', '', { preset: 'tailscale', cli: true });
-    const answer = await answerOf(api, 'mcp__tailscale__list_devices', {});
-    expect(answer).toMatchObject({ status: 'ok', output: expect.stringMatching(/laptop.*server/s) });
-    expect(answer?.output).not.toContain('left-out');
-  });
-
   it('say what the service answered when it is not the token', async ({ expect }) => {
     const { api, service } = await start();
     service.status = 503;
-    expect(await change(api, 'POST', '', { preset: 'tailscale', values: { token: GOOD } })).toMatchObject({ status: 'error', error: 'Tailscale answered 503: the mock is busy' });
+    expect(await change(api, 'POST', '', { preset: 'vercel', values: { token: GOOD } })).toMatchObject({ status: 'error', error: 'Vercel answered 503: the mock is busy' });
     service.status = 200;
     service.body = '{"unknown":true}';
-    expect(await reconnect(api, 'tailscale')).toMatchObject({ status: 'error', error: 'Tailscale answered in a form that Orbit does not know' });
+    expect(await reconnect(api, 'vercel')).toMatchObject({ status: 'error', error: 'Vercel answered in a form that Orbit does not know' });
   });
 
   it('never follow a redirect with the token', async ({ expect }) => {
@@ -324,10 +307,10 @@ describe.concurrent('the tools of a service', () => {
 describe.concurrent('reconnect', () => {
   it('is refused for a connector that is off or unknown, and a token for one that uses none', async ({ expect }) => {
     const { api } = await start();
-    await change(api, 'POST', '', { preset: 'tailscale', cli: true });
-    await expect(change(api, 'PATCH', '/tailscale', { token: GOOD })).rejects.toThrow('this connector does not use a token');
-    await api.call('PATCH', '/v1/connectors/tailscale', { enabled: false });
-    await expect(reconnect(api, 'tailscale')).rejects.toThrow('turned off');
+    await change(api, 'POST', '', { preset: 'vercel', cli: true });
+    await expect(change(api, 'PATCH', '/vercel', { token: GOOD })).rejects.toThrow('this connector does not use a token');
+    await api.call('PATCH', '/v1/connectors/vercel', { enabled: false });
+    await expect(reconnect(api, 'vercel')).rejects.toThrow('turned off');
     await expect(reconnect(api, 'nothing')).rejects.toThrow('404');
   });
 });

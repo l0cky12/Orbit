@@ -10,13 +10,13 @@ import { SignInNeeded } from './oauth.js';
 import type { ServiceServer } from './store.js';
 
 type Read = (path: string, signal: AbortSignal) => Promise<unknown>;
-type ServiceTool = { name: string; description: string; input: z.ZodObject; run(input: unknown, signal: AbortSignal): Promise<unknown> };
-type Service = { check(signal: AbortSignal): Promise<unknown>; tools: ServiceTool[] };
+export type ServiceTool = { name: string; description: string; input: z.ZodObject; readOnly: boolean; run(input: unknown, signal: AbortSignal): Promise<unknown> };
+export type Service = { check(signal: AbortSignal): Promise<unknown>; tools: ServiceTool[] };
 
 const CHECK_TIMEOUT_MS = 25_000;
 const CALL_TIMEOUT_MS = 60_000;
 const MAX_REFUSAL_LENGTH = 300;
-const LABELS = { vercel: 'Vercel', tailscale: 'Tailscale' };
+const VERCEL = 'Vercel';
 
 const Id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,250}$/, 'must be an ID or a host name');
 const Limit = z.number().int().min(1).max(100).default(20);
@@ -37,48 +37,27 @@ const BuildEvents = z
   .array(z.object({ type: text, created: z.coerce.number(), text, payload: z.object({ text }).nullish() }))
   .transform((events) => events.toSorted((a, b) => a.created - b.created).map(({ type, text: line, payload }) => ({ type, text: line ?? payload?.text ?? '' })));
 
-const deviceFields = {
-  id: z.string(),
-  name: text,
-  hostname: text,
-  os: text,
-  addresses: z.array(z.string()).nullish(),
-  user: text,
-  lastSeen: text,
-  expires: text,
-  authorized: z.boolean().nullish(),
-  updateAvailable: z.boolean().nullish(),
-  clientVersion: text,
-  tags: z.array(z.string()).nullish(),
-};
-const Device = z.object(deviceFields);
-const Devices = z.object({ devices: z.array(Device) });
-
 function pathWith(path: string, query: Record<string, string | number | undefined>): string {
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries(query)) if (value !== undefined) params.set(name, String(value));
   return `${path}?${params}`;
 }
 
-function picked<T>(label: string, schema: z.ZodType<T>, answer: unknown): T {
+export function picked<T>(label: string, schema: z.ZodType<T>, answer: unknown): T {
   const result = schema.safeParse(answer);
   if (!result.success) throw new Error(`${label} answered in a form that Orbit does not know`);
   return result.data;
 }
 
-function tool<Input extends z.ZodObject>(name: string, description: string, input: Input, run: (input: z.infer<Input>, signal: AbortSignal) => Promise<unknown>): ServiceTool {
-  return { name, description, input, run: (values, signal) => run(input.parse(values), signal) };
-}
-
-function readTool<Input extends z.ZodObject>(label: string, read: Read, name: string, description: string, input: Input, path: (input: z.infer<Input>) => string, answer: z.ZodType): ServiceTool {
-  return tool(name, description, input, async (values, signal) => picked(label, answer, await read(path(values), signal)));
+export function tool<Input extends z.ZodObject>(name: string, description: string, input: Input, run: (input: z.infer<Input>, signal: AbortSignal) => Promise<unknown>, readOnly = true): ServiceTool {
+  return { name, description, input, readOnly, run: (values, signal) => run(input.parse(values), signal) };
 }
 
 function vercel(read: Read): Service {
   const reads = <Input extends z.ZodObject>(name: string, description: string, input: Input, path: (input: z.infer<Input>) => string, answer: z.ZodType) =>
-    readTool(LABELS.vercel, read, name, description, input, path, answer);
+    tool(name, description, input, async (values, signal) => picked(VERCEL, answer, await read(path(values), signal)));
   return {
-    check: async (signal) => picked(LABELS.vercel, VercelUser, await read('/v2/user', signal)),
+    check: async (signal) => picked(VERCEL, VercelUser, await read('/v2/user', signal)),
     tools: [
       reads('list_teams', 'Lists the Vercel teams of this account.', z.object({ limit: Limit }), (query) => pathWith('/v2/teams', query), Teams),
       reads('list_projects', 'Lists Vercel projects.', z.object({ teamId, search: z.string().max(200).optional(), limit: Limit }), (query) => pathWith('/v10/projects', query), Projects),
@@ -101,29 +80,7 @@ function vercel(read: Read): Service {
   };
 }
 
-function tailscale(read: Read): Service {
-  const devices = async (signal: AbortSignal) => picked(LABELS.tailscale, Devices, await read('/tailnet/-/devices', signal));
-  return {
-    check: devices,
-    tools: [
-      tool('list_devices', 'Lists the devices in the tailnet.', z.object({}), (_, signal) => devices(signal)),
-      readTool(LABELS.tailscale, read, 'get_device', 'Shows one device in the tailnet.', z.object({ id: Id }), ({ id }) => `/device/${id}`, Device),
-    ],
-  };
-}
-
-function localTailscale(accounts: CliAccounts): Service {
-  const status = (signal: AbortSignal) => {
-    checkBeforeSend();
-    return accounts.tailscale(signal);
-  };
-  return {
-    check: status,
-    tools: [tool('list_devices', 'Lists this computer and the devices that it can see in the tailnet.', z.object({}), (_, signal) => status(signal))],
-  };
-}
-
-function httpRead(label: string, base: string, token: string): Read {
+function httpRead(base: string, token: string): Read {
   const send = (url: string | URL, init?: RequestInit) => {
     checkBeforeSend();
     return fetch(url, init);
@@ -132,26 +89,24 @@ function httpRead(label: string, base: string, token: string): Read {
     const response = guarded(await sendWithoutRedirect(send, `${base}${path}`, withTimeLimit({ headers: { Authorization: `Bearer ${token}` }, signal }, CALL_TIMEOUT_MS)));
     if (response.ok) return response.json();
     const { error, message } = Refusal.catch({}).parse(await response.json().catch(() => ({})));
-    if (response.status === 401 || error?.invalidToken) throw new SignInNeeded(`${label} refused the token; replace it`);
-    throw new Error(`${label} answered ${response.status}: ${(error?.message ?? message ?? 'it gave no reason').slice(0, MAX_REFUSAL_LENGTH)}`);
+    if (response.status === 401 || error?.invalidToken) throw new SignInNeeded(`${VERCEL} refused the token; replace it`);
+    throw new Error(`${VERCEL} answered ${response.status}: ${(error?.message ?? message ?? 'it gave no reason').slice(0, MAX_REFUSAL_LENGTH)}`);
   };
 }
 
-function serviceOf({ service, url, auth }: ServiceServer, accounts: CliAccounts): Service {
-  if (auth.type === 'token') return (service === 'vercel' ? vercel : tailscale)(httpRead(LABELS[service], url, auth.token));
-  if (service === 'tailscale') return localTailscale(accounts);
+export function vercelService({ url, auth }: ServiceServer, accounts: CliAccounts): Service {
+  if (auth.type === 'token') return vercel(httpRead(url, auth.token));
   return vercel((path, signal) => {
     checkBeforeSend();
     return accounts.vercel(path, signal);
   });
 }
 
-/** Serves a web API as an MCP server inside the daemon. Each tool list first asks the service whether the sign-in still works. The check runs on our side, because a SignInNeeded does not survive the trip through JSON-RPC. */
-export function openService(server: ServiceServer, accounts: CliAccounts, failed: (error: unknown) => void): Transport {
-  const { check, tools } = serviceOf(server, accounts);
-  const mcp = new McpServer({ name: server.service, version: '0.1.0' });
-  for (const { name, description, input, run } of tools) {
-    mcp.registerTool(name, { description, inputSchema: input, annotations: { readOnlyHint: true } }, async (values, { signal }) => {
+/** Serves tools of Orbit as an MCP server inside the daemon. Each tool list first asks the service whether the sign-in still works. The check runs on our side, because a SignInNeeded does not survive the trip through JSON-RPC. */
+export function openService(name: string, { check, tools }: Service, failed: (error: unknown) => void): Transport {
+  const mcp = new McpServer({ name, version: '0.1.0' });
+  for (const { name: toolName, description, input, readOnly, run } of tools) {
+    mcp.registerTool(toolName, { description, inputSchema: input, annotations: { readOnlyHint: readOnly } }, async (values, { signal }) => {
       try {
         return { content: [{ type: 'text', text: JSON.stringify(await run(values, signal)) }] };
       } catch (error) {

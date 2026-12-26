@@ -8,7 +8,13 @@ import { findChromium } from './browser/chromium.js';
 import { SiteLogins } from './browser/logins.js';
 import { isBrowsable } from './browser/proxy.js';
 import { browserTools } from './browser/tools.js';
+import { BoxHosts } from './boxes/hosts.js';
+import { askQuestionTool } from './cards/question/tool.js';
 import { CliRunner } from './cli-runner.js';
+import { vaultFormRoutes } from './cards/vault-form/routes.js';
+import { vaultFormTool } from './cards/vault-form/tool.js';
+import { isUnfinished, VaultForms } from './cards/vault-form/vault-forms.js';
+import { Vault } from './cards/vault-form/vault.js';
 import { OrbitCloud } from './cloud/cloud.js';
 import { chromiumProfile, loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
@@ -17,6 +23,8 @@ import { Engine } from './engine.js';
 import { EventLog } from './events.js';
 import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
+import { SLACK_SETTINGS, SlackApps, type SlackSettings } from './connectors/slack/apps.js';
+import { addSlackRoutes } from './connectors/slack/routes.js';
 import { createApi, listen } from './http.js';
 import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
@@ -29,11 +37,19 @@ import { CliAccounts } from './mcp/cli-accounts.js';
 import { Connectors } from './mcp/connectors.js';
 import { presets, type Preset } from './mcp/presets.js';
 import { ConnectorStore } from './mcp/store.js';
+import type { TailnetsDeps } from './mcp/tailnets.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
+import { relayUrl } from './pages/relay.js';
+import { PageRenderer } from './pages/render.js';
+import { addPageRoutes } from './pages/routes.js';
+import { PageStore } from './pages/store.js';
+import { pageTools } from './pages/tools.js';
 import { ToolPolicy } from './policy.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
+import { Orchestrator } from './multi-agent/orchestrator.js';
+import { addMultiAgentRoutes } from './multi-agent/routes.js';
 import { Providers, skillProviders } from './providers.js';
 import { Routines } from './routines/routines.js';
 import { MessageSearch } from './search.js';
@@ -44,7 +60,16 @@ import { PulledSkillStore } from './skills/pulled-skills.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
+import { GITHUB_API, GitHubApi } from './triggers/github.js';
+import { Hooks } from './triggers/hooks.js';
+import { Pollers } from './triggers/pollers.js';
+import { Triggers } from './triggers/triggers.js';
 import { Workspace } from './workspace.js';
+import { Dictionary } from './voice/dictionary.js';
+import { DraftCards } from './cards/draft-send/cards.js';
+import { sendWithGmail, slackNotConnected } from './cards/draft-send/connectors.js';
+import { draftCardRoutes } from './cards/draft-send/routes.js';
+import { draftTool } from './cards/draft-send/tool.js';
 
 const CRON_TICK_MS = 1_000;
 
@@ -58,7 +83,10 @@ export type Override = {
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls };
   isBrowsable?: (address: string) => boolean;
+  githubUrl?: string;
   openVault?: () => Promise<Keychain>;
+  slack?: { settings: SlackSettings; openVault: () => Promise<Keychain> };
+  tailnet?: Pick<TailnetsDeps, 'program' | 'openPage'>;
 };
 
 export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
@@ -94,6 +122,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
   const log = new EventLog(db, secrets);
+  const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
+  const vault = new Vault({ home: config.home, openKeychain: openVault, secrets, isUnfinished: (savedBy) => isUnfinished(log, savedBy) });
+  vault.ready().catch((error: unknown) => logger.error('no turn can run until the Vault opens', { error: errorMessage(error) }));
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
   const pulledSkills = new PulledSkillStore(db, skillProviders, secrets, config.outputLimitBytes);
@@ -116,9 +147,11 @@ async function start(config: Config, override: Override, releases: (() => void)[
     log: logger,
     presets: override.presets ?? presets,
     cliAccounts: new CliAccounts(cliRunner),
-    hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
+    tailnet: override.tailnet,
+    hasOpenCall: (name, except) =>
+      log.sessionsWithOpenTurn().some((id) => callsOf(id).some(({ finished, tool }) => !finished && tool.startsWith(`mcp__${name}__`) && tool !== `mcp__${name}__${except}`)),
   });
-  const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
+  const isTaken = (server: string) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined;
   const google = new GoogleApps({
     config,
     mcp,
@@ -127,23 +160,30 @@ async function start(config: Config, override: Override, releases: (() => void)[
     client: googleClient,
     urls: GOOGLE_URLS,
     openVault,
-    isTaken: (server) => Object.hasOwn(config.mcpServers, server) || connectorStore.get(server) !== undefined,
+    isTaken,
     ...override.google,
   });
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
+  const pages = { pages: new PageStore(db, secrets), renderer: new PageRenderer(secrets), findRelay: () => relayUrl(token) };
+  const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null });
+  const tools = new ToolRegistry([...builtIn, askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
+  const dictionary = new Dictionary(db, secrets);
+  const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
+  const draftCards = new DraftCards({ db, secrets, connectors: { gmail: sendWithGmail(google), slack: slackNotConnected } });
+  tools.add([draftTool(draftCards.create.bind(draftCards), secrets)]);
   rmSync(chromiumProfile(config.home), { recursive: true, force: true });
   const program = findChromium(config.browser.path);
   if (program === null) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
   const browser = program === null ? null : new Browser({ program, home: config.home, idleMs: config.browser.idleMs, logger, secrets, isAllowed: override.isBrowsable ?? isBrowsable });
   const attachments = new Attachments(workspace);
   const siteLogins = new SiteLogins(openVault, secrets);
-  const builtIn = [...builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null }), ...(browser ? browserTools({ browser, logins: siteLogins, attachments, config, secrets }) : [])];
-  const tools = new ToolRegistry(builtIn, mcp, policy);
-  const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
-  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger });
+  if (browser) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
+  tools.add([vaultFormTool(vault)]);
+  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: vault.ready });
+  const team = new Orchestrator({ db, log, engine, tools, secrets, logger, outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -154,22 +194,37 @@ async function start(config: Config, override: Override, releases: (() => void)[
       return sessionId;
     },
   });
+  const vaultForms = new VaultForms({ engine, log, vault });
   const routines = new Routines({ db, engine, secrets, logger });
+  const triggers = new Triggers({ db, routines, secrets });
+  const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
+  const github = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, token: (signal) => connectors.githubToken(signal) });
+  const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready: vault.ready });
+  const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
+  const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
+  const boxHosts = new BoxHosts(config.home);
+  releases.push(() => boxHosts.close());
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready: vault.ready });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addNotificationRoutes(server, notifications);
+  addSlackRoutes(server, slack);
+  addPageRoutes(server, pages);
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
   connectors.start(url);
   google.start(url);
+  slack.start();
   engine.resume();
+  addMultiAgentRoutes(server, team, providers.selection);
+  team.start();
   const tick = () => {
-    for (const [name, scheduler] of Object.entries({ cron, routines })) {
+    team.reconcile();
+    for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers })) {
       try {
         scheduler.tick();
       } catch (error) {
@@ -187,10 +242,11 @@ async function start(config: Config, override: Override, releases: (() => void)[
     config,
     async stop() {
       clearInterval(timer);
+      team.stop();
       server.close();
       server.closeAllConnections();
-      await Promise.all([engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close()]);
-      await Promise.all([connectors.close(), google.close()]);
+      await Promise.all([draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close(), browser?.close()]);
+      await Promise.all([connectors.close(), google.close(), slack.close()]);
       killOwned(config.home);
       release(releases);
       logger.info('daemon stopped');

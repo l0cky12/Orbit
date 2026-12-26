@@ -142,7 +142,7 @@ describe.concurrent('forking a session', () => {
 
   it('keeps the summary of a long conversation in place of what it replaced', async ({ expect }) => {
     const provider = new FakeProvider();
-    const { api } = await startInProcess(makeHome({ compactAtTokens: 6_000 }), provider);
+    const { api } = await startInProcess(makeHome({ compactAtTokens: 10_000 }), provider);
     await Session.create(api);
     const source = await Session.create(api);
     await source.send(`the launch code word is heron ${'filler '.repeat(6_000)}END-OF-FIRST`);

@@ -1,5 +1,5 @@
 import { DaemonError, problemText, type DaemonClient } from '../api/client';
-import type { Selection } from '../api/schema';
+import type { Selection, Settlement } from '../api/schema';
 import { NEW_CHAT, retryDelay, type Unsent } from './connection';
 import { createStore, type Store } from './store';
 import { addEvents, emptyTranscript, type Transcript } from './transcript';
@@ -21,7 +21,7 @@ export type ChatState = {
   problem: string | null;
 };
 
-type ChatClient = Pick<DaemonClient, 'session' | 'createSession' | 'post' | 'stop' | 'decide' | 'stream'>;
+type ChatClient = Pick<DaemonClient, 'session' | 'createSession' | 'post' | 'stop' | 'decide' | 'settleQuestionCard' | 'stream'>;
 type UnsentMessages = Pick<Unsent, 'store' | 'keep'>;
 type Options = {
   client: ChatClient;
@@ -45,6 +45,7 @@ export type Chat = {
   discard(): string;
   stop(): Promise<void>;
   decide(callId: string, decision: 'approve' | 'deny'): Promise<void>;
+  settleQuestionCard(callId: string, settlement: Settlement): Promise<void>;
   choose(selection: Selection | null): void;
   dismissProblem(): void;
 };
@@ -168,6 +169,18 @@ export function createChat({ client, sessionId, unsent, selection, newId = rando
     }
   }
 
+  async function sendOnce(callId: string, send: (sessionId: string) => Promise<unknown>) {
+    const { sessionId: id, deciding } = store.get();
+    if (id === null || deciding.includes(callId)) return;
+    store.set({ deciding: [...deciding, callId], problem: null });
+    try {
+      await send(id);
+    } catch (error) {
+      store.set({ problem: problemText(error) });
+    }
+    store.set((state) => ({ deciding: state.deciding.filter((other) => other !== callId) }));
+  }
+
   return {
     store,
     resume,
@@ -203,17 +216,8 @@ export function createChat({ client, sessionId, unsent, selection, newId = rando
         store.set({ stopping: false, problem: `Could not stop it. ${problemText(error)}` });
       }
     },
-    async decide(callId, decision) {
-      const { sessionId: id, deciding } = store.get();
-      if (id === null || deciding.includes(callId)) return;
-      store.set({ deciding: [...deciding, callId], problem: null });
-      try {
-        await client.decide(id, callId, decision);
-      } catch (error) {
-        store.set({ problem: problemText(error) });
-      }
-      store.set((state) => ({ deciding: state.deciding.filter((other) => other !== callId) }));
-    },
+    decide: (callId, decision) => sendOnce(callId, (id) => client.decide(id, callId, decision)),
+    settleQuestionCard: (callId, settlement) => sendOnce(callId, (id) => client.settleQuestionCard(id, callId, settlement)),
     choose: (chosen) => store.set({ chosen }),
     dismissProblem: () => store.set({ problem: null }),
   };

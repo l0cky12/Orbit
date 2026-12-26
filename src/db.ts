@@ -5,6 +5,7 @@ import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js'
 import { factKey } from './facts.js';
 import { errorMessage } from './logger.js';
 import { indexMessages } from './search.js';
+import { recordTriggerEvents } from './triggers/tables.js';
 
 export type Db = Database.Database;
 
@@ -110,6 +111,10 @@ function decideOnSkills(db: Db): void {
   `);
 }
 
+function addDictionary(db: Db) {
+  db.exec('CREATE TABLE dictionary_words (word_key TEXT PRIMARY KEY, word TEXT NOT NULL) STRICT, WITHOUT ROWID');
+}
+
 // SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
 const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   (db) => {
@@ -119,6 +124,8 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   scopeMemories,
   indexMessages,
   decideOnSkills,
+  addDictionary,
+  recordTriggerEvents,
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));

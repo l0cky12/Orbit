@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sourceOf } from '../rooms/source';
 
 const EFFORTS = ['low', 'medium', 'high', 'extra_high', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
@@ -12,15 +13,23 @@ export const Selection = Choice;
 export type Selection = z.infer<typeof Choice>;
 const Block = z.object({ type: z.string(), text: z.string().optional() });
 
+const Answer = z.object({ questionId: z.string(), optionIds: z.array(z.string()), custom: z.string().optional() });
+export type Answer = z.infer<typeof Answer>;
+const Answered = z.object({ state: z.literal('answered'), answers: z.array(Answer) });
+const Dismissed = z.object({ state: z.literal('dismissed') });
+export type Settlement = z.infer<typeof Answered> | z.infer<typeof Dismissed>;
+const callOfCard = { callId: z.string() };
+const SettledCard = z.discriminatedUnion('state', [Answered.extend(callOfCard), Dismissed.extend(callOfCard)]);
+
 const stamp = { seq: z.number().int(), at: z.string() };
 const turn = { ...stamp, turnId: z.string() };
 const call = { ...turn, callId: z.string() };
 
 const KnownEvent = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('session_created'), ...stamp, title: z.string() }),
-  z.object({ kind: z.literal('turn_started'), ...turn, text: z.string(), selection: optional(Choice) }),
+  z.object({ kind: z.literal('turn_started'), ...turn, text: z.string(), selection: optional(Choice), card: SettledCard.optional().catch(undefined), from: z.unknown().transform(sourceOf).optional() }),
   z.object({ kind: z.literal('assistant_message'), ...turn, content: z.array(Block), model: z.string() }),
-  z.object({ kind: z.literal('tool_call'), ...call, tool: z.string(), input: z.unknown(), access: z.enum(['safe', 'needs_approval', 'rejected']) }),
+  z.object({ kind: z.literal('tool_call'), ...call, sessionId: z.string().optional(), tool: z.string(), input: z.unknown(), access: z.enum(['safe', 'needs_approval', 'rejected']) }),
   z.object({ kind: z.literal('waiting_approval'), ...call, reason: z.string() }),
   z.object({ kind: z.literal('approval_decided'), ...call, decision: z.enum(['approve', 'deny']) }),
   z.object({ kind: z.literal('tool_started'), ...call }),
@@ -57,12 +66,15 @@ const Schedule = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('interval'), everySeconds: z.number() }),
 ]);
 export type Schedule = z.infer<typeof Schedule>;
+/** The phone shows a routine that starts on events, but only the desktop app can change those events. */
+const SavedSchedule = z.union([Schedule, z.object({ kind: z.literal('event'), source: z.object({ kind: z.string() }) })]);
+export type SavedSchedule = z.infer<typeof SavedSchedule>;
 
 export const Routine = z.object({
   id: z.string(),
   title: z.string(),
   prompt: z.string(),
-  schedule: Schedule,
+  schedule: SavedSchedule,
   paused: z.boolean(),
   nextRunAt: z.string().nullable(),
 });
@@ -72,7 +84,7 @@ export const Routines = z.object({ routines: z.array(Routine) });
 export const Run = z.object({
   id: z.string(),
   sessionId: z.string(),
-  trigger: z.enum(['schedule', 'manual']),
+  trigger: z.enum(['schedule', 'manual', 'event']),
   startedAt: z.string(),
   outcome: z.enum(['running', 'waiting_approval', 'completed', 'stopped', 'failed']),
   reason: z.string(),
@@ -91,7 +103,7 @@ export type SkillList = z.infer<typeof SkillList>;
 export const Skill = SkillSummary.extend({ instructions: z.string(), files: z.array(z.string()).default([]) });
 export type Skill = z.infer<typeof Skill>;
 export type SkillText = Pick<Skill, 'name' | 'description' | 'instructions'>;
-export type RoutineDraft = Pick<Routine, 'title' | 'prompt' | 'schedule'>;
+export type RoutineDraft = Pick<Routine, 'title' | 'prompt'> & { schedule: Schedule };
 
 export const LibraryFile = z.object({ path: z.string(), type: z.string(), size: z.number(), modifiedAt: z.string() });
 export type LibraryFile = z.infer<typeof LibraryFile>;

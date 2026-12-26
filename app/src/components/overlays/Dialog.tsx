@@ -5,7 +5,7 @@ import { Icon } from "../Icon";
 
 const CLOSING_MS = 160;
 
-export function Dialog({ id, className, title, label, body, onClose }: OpenDialog) {
+export function Dialog({ id, className, title, icon, label, body, onClose }: OpenDialog) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressed = useRef<EventTarget | null>(null);
   const [closing, setClosing] = useState(false);
@@ -36,6 +36,7 @@ export function Dialog({ id, className, title, label, body, onClose }: OpenDialo
     >
       {title && (
         <header className="dialog-head">
+          {icon && <Icon name={icon} size={20} />}
           <h2>{title}</h2>
         </header>
       )}

@@ -1,0 +1,9 @@
+.words-add { display: flex; align-items: flex-end; gap: 8px; padding: 12px 14px 14px; }
+.words-add .field { flex: 1; min-width: 0; }
+.words-add .field > span { padding-left: 0; }
+.setting-row > .field { flex: none; width: 190px; }
+.words-add .pill { flex: none; gap: 5px; height: 36px; }
+.words { display: flex; flex-wrap: wrap; gap: 6px; max-height: 190px; margin: 0; padding: 12px 14px; overflow-y: auto; border-top: 1px solid var(--hairline); list-style: none; }
+.words li { display: flex; align-items: center; gap: 3px; max-width: 100%; padding: 2px 3px 2px 10px; border: 1px solid var(--panel-border); border-radius: 999px; background: var(--control); font-size: var(--label-size); overflow-wrap: anywhere; }
+.words button { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: var(--text-faint); }
+.words button:hover { background: var(--option-hover); color: var(--text); }

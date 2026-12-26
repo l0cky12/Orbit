@@ -56,6 +56,17 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Stop a model call | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "ends a turn during a model call, and the session answers the next message"` |
 | Stop kills the command and its children | `POST /v1/sessions/:id/stop` | `npx vitest run test/stop-control.test.ts -t "kills the running command and everything it started, and runs no later call"` |
 
+### Question cards
+
+| Feature | Reached through | Check |
+|---|---|---|
+| A Bot asks on a card with buttons | `ask_question` | `npm run verify:live -- question-cards` |
+| Read the cards of a session | `GET /v1/sessions/:id/question-cards` | `npm run verify:live -- question-cards` |
+| Answer or skip a card in the chat | `POST /v1/sessions/:id/question-cards/:callId` | `npm run verify:live -- question-cards` |
+| An answer that does not fit the card is refused | `POST /v1/sessions/:id/question-cards/:callId` | `npx vitest run test/question-cards.test.ts -t "refuses"` |
+| Two devices answer, the Bot goes on once | `POST /v1/sessions/:id/question-cards/:callId` | `npx vitest run test/question-cards.test.ts -t "records one answer and starts one turn when two devices send at the same time"` |
+| Cards survive a restart | `agentd` | `npx vitest run test/question-cards.test.ts -t "keeps pending, answered and dismissed cards after agentd restarts"` |
+
 ### Tool rules and approval history
 
 | Feature | Reached through | Check |
@@ -111,7 +122,12 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | Connect a local server or a remote one | `POST /v1/connectors` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "reaches a remote server, lists its tools and runs one from chat"` |
 | Presets for GitHub, Google Workspace, Vercel, and Tailscale | `GET /v1/connectors`, `POST /v1/connectors` | `npx vitest run test/connector-accounts.test.ts`, `npx vitest run test/connectors.test.ts -t "build the server of each provider"`, `npx vitest run test/connectors.test.ts -t "connect with the values that the user gives"` |
-| Use the sign-in of `gh`, `vercel`, or `tailscale` | `GET /v1/connectors/cli/:program`, `POST /v1/connectors` | `npm run verify:live -- connectors`, `npx vitest run test/connector-accounts.test.ts -t "reports the sign-in of every tool, and never its token"` |
+| Use the sign-in of `gh` or `vercel` | `GET /v1/connectors/cli/:program`, `POST /v1/connectors` | `npm run verify:live -- connectors`, `npx vitest run test/connector-accounts.test.ts -t "reports the sign-in of every tool, and never its token"` |
+| Connect Tailscale in the browser, as a device of its own | `POST /v1/connectors/:name/login` | `npm run verify:live -- tailscale`, `npx vitest run test/tailnet.test.ts -t "connects through one page in the browser, with no key"` |
+| Sign in to a Tailscale account again | `POST /v1/connectors/:name/accounts/:id/login` | `npx vitest run test/tailnet.test.ts -t "signs in again on a new page when Tailscale signed it out"` |
+| Use several tailnets, and choose the default | `PATCH /v1/connectors/:name` | `npm run verify:live -- tailscale`, `npx vitest run test/tailnet.test.ts -t "connect next to the first one, and any of them can be the default"` |
+| Remove a Tailscale account and its keys | `DELETE /v1/connectors/:name/accounts/:id` | `npm run verify:live -- tailscale`, `npx vitest run test/tailnet.test.ts -t "sign out of the tailnet and lose their state when they are removed"` |
+| Tools for the devices of a tailnet | `agentd` | `npm run verify:live -- tailscale`, `npx vitest run test/tailnet.test.ts -t "answer from the device of Orbit, and give only the fields that they name"` |
 | Connect again after a failure | `POST /v1/connectors/:name/reconnect` | `npm run verify:live -- connectors`, `npx vitest run test/connector-accounts.test.ts -t "is refused for a connector that is off or unknown, and a token for one that uses none"` |
 | Replace a token that a service refuses | `PATCH /v1/connectors/:name` | `npm run verify:live -- connectors` |
 | See the status and the number of tools | `GET /v1/connectors` | `npm run verify:live -- connectors`, `npx vitest run test/connectors.test.ts -t "reports a server that it cannot reach or start, and keeps running"` |
@@ -130,7 +146,29 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Cancel a Google sign-in | `POST /v1/google/login/cancel` | `npx vitest run test/google.test.ts -t "forgets a sign-in that the user cancels, and says so when Google refuses one"` |
 | Google tokens renew themselves, or ask for Reconnect | `agentd` | `npx vitest run test/google.test.ts -t "sends one renewal for calls that arrive together"`, `npx vitest run test/google.test.ts -t "asks for a new sign-in while the keychain does not return the token, and recovers when it does"` |
 | Gmail, Calendar, Sheets, Docs, and Sites tools | `mcp__orbit-<service>__<tool>` | `npx vitest run test/google-tools.test.ts` |
+| Connect several Slack workspaces, replace their tokens, and remove them | `GET /v1/slack`, `POST /v1/slack/workspaces`, `DELETE /v1/slack/workspaces/:team` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "connects several workspaces, shares the link of one app, and removes them one by one"` |
+| Slack events over Socket Mode, which reconnects by itself | `agentd` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "opens a new link when Slack asks for one, and loses no event in between"`, `npx vitest run test/slack.test.ts -t "comes back when the link breaks or goes silent, and stops when Slack refuses the token"` |
+| Slack events over the Events API, only with a valid signature | `POST /slack/events` | `npx vitest run test/slack.test.ts -t "answers the check of the address, and starts a routine from a signed event"`, `npx vitest run test/slack.test.ts -t "refuses a request with a wrong signature, an old one, and one for a workspace that uses Socket Mode"` |
+| A Slack event starts a routine, after a local filter | `POST /v1/slack/triggers`, `PATCH /v1/slack/triggers/:id`, `DELETE /v1/slack/triggers/:id` | `npm run verify:live -- slack`, `npx vitest run test/slack-triggers.test.ts`, `npx vitest run test/slack-queue.test.ts`, `npx vitest run test/slack-source.test.ts` |
+| Orbit never reacts to its own Slack messages | `agentd` | `npx vitest run test/slack-triggers.test.ts -t "wakes no model for an event that does not match, or that Orbit posted"`, `npx vitest run test/slack-source.test.ts -t "never passes on what Orbit itself posted, in any connected workspace"` |
+| Slack tools that ask before they read or post | `mcp__orbit-slack__<tool>` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "shows the draft and posts nothing until the user approves it"`, `npx vitest run test/slack.test.ts -t "reads and searches a channel once the user approves"` |
+| A routine posts its reply to a Slack channel that its instructions name | `PUT /v1/slack/workspaces/:team/delivery` | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "delivers the reply of a routine once, and only to a channel that its instructions and the list name"`, `npx vitest run test/slack.test.ts -t "takes no delivery line from the text of an event"` |
+| Slack tokens stay in the keychain | `keychain/`, Secret Service | `npm run verify:live -- slack`, `npx vitest run test/slack.test.ts -t "keeps tokens only in the keychain, and out of files, answers and logs"` |
 | Keys and tokens stay private | `secrets.json` | `npx vitest run test/connectors.test.ts -t "keeps every key and token out of responses, events and logs, and in a file that only the owner can read"` |
+
+### Boxes
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Attach a Docker host, and see why one does not answer | `POST /v1/boxes/hosts`, `GET /v1/boxes` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "refuses a host that does not answer, a second host with one name, and names that are paths"` |
+| Hosts survive a restart, and one that is off hides no other | `GET /v1/boxes` | `npx vitest run test/boxes.test.ts -t "remembers its hosts after a restart, and shows one that is off without hiding the others"` |
+| Create a box | `POST /v1/boxes/hosts/:host/boxes` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "gives a box no capability, its own volumes and a network where boxes cannot reach each other"` |
+| Read one box | `GET /v1/boxes/hosts/:host/boxes/:box` | `npx vitest run test/boxes.test.ts -t "attaches a host, runs a box through its life, and detaches the host"` |
+| Stop and start a box | `POST /v1/boxes/hosts/:host/boxes/:box/stop`, `POST /v1/boxes/hosts/:host/boxes/:box/start` | `npm run verify:live -- boxes` |
+| Open the desktop of a box, through `ssh` when the host is remote | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "leads the desktop address through ssh to the port of the box"` |
+| Give a phone the address of a box | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | `npx vitest run test/boxes.test.ts -t "publishes a box to the host alone unless the host names its Tailscale address"` |
+| Delete a box and its files | `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes` |
+| Detach a host | `DELETE /v1/boxes/hosts/:host` | `npm run verify:live -- boxes` |
 
 ### Orbit Cloud
 
@@ -163,6 +201,15 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Search memories | `agentctl memory search`, `GET /v1/memories` | `npm run verify:live -- memory` |
 | Remove a memory | `agentctl memory remove`, `DELETE /v1/memories/:id` | `npm run verify:live -- memory` |
 | A fact a Bot saves stays with that Bot | `memory_write`, `memory_recall`, `memory_forget` | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |
+
+### Voice
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Shared dictionary | `GET /v1/dictionary`, `POST /v1/dictionary`, `DELETE /v1/dictionary/:word` | `npm run verify:live -- voice` |
+| Refuse a secret as a dictionary word | `POST /v1/dictionary` | `npx vitest run test/voice.test.ts -t "refuses secrets, empty words and too many words"` |
+| Clean up a transcript | `POST /v1/voice/cleanup` | `npm run verify:live -- voice` |
+| Read text aloud with xAI or Gemini | `POST /v1/voice/speech` | `npm run verify:live -- voice`, `npx vitest run test/voice.test.ts -t "reads the samples out of a Gemini reply"` |
 
 ### Skills
 
@@ -205,9 +252,18 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |
 | Run a routine now | `POST /v1/routines/:id/run` | `npm run verify:live -- routines` |
 | List the runs of a routine with their outcomes | `GET /v1/routines/:id/runs` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "records why a run failed"` |
+| List the 100 newest runs per routine for up to 16 routines at once | `GET /v1/routine-runs` | `npx vitest run test/routines.test.ts -t "batches the newest 100 runs per routine and distinguishes empty from deleted"` |
 | Give the first line of the last reply of each run | `GET /v1/routines/:id/runs` | `npx vitest run test/routines.test.ts -t "gives the first line of the last reply of each run"` |
 | Routine runs ask before gated actions | `GET /v1/approvals` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "asks before a gated action in a run, and obeys"` |
 | Stop a routine run, also across a crash | `POST /v1/sessions/:id/stop` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "when the stop of a run is committed"` |
+| Start a routine on a signed webhook | `POST /v1/routines`, `POST /hooks/:id` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts` |
+| Make or replace the secret of a webhook | `POST /v1/routines/:id/hook-secret` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "stops taking the old secret after a rotation, and shows the new one only once"` |
+| Start a routine on GitHub activity or new mail, without a public address | `POST /v1/routines` | `npx vitest run test/trigger-pollers.test.ts` |
+| Filter events, drop repeats, and cap the runs | `POST /v1/routines` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts` |
+| See each event and why it did or did not start a run | `GET /v1/routines/:id/events` | `npm run verify:live -- triggers` |
+| Test a filter on samples and recent events | `POST /v1/triggers/test` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts -t "dry-runs a filter against recent events and samples, and records nothing"` |
+| A run that an event started asks before every write, command and connector call | `GET /v1/approvals` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "asks before a command, although a rule allows that command everywhere else"` |
+| Refuse to fork a run that an event started | `POST /v1/sessions/:id/fork` | `npx vitest run test/trigger-hooks.test.ts -t "cannot be forked into a chat"` |
 | Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
 
 ### Notifications
@@ -221,6 +277,26 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | APNs first, then ntfy, then the phone collects | `apns.json`, `POST /v1/notifications/devices/:id/collect` | `npx vitest run test/notifications.test.ts -t "falls back from APNs to the webhook"` |
 | Send a test | `POST /v1/notifications/devices/:id/test` | `npx vitest run test/notifications.test.ts -t "keeps a message for the phone when the webhook refuses it"` |
 | The newest chat of each Bot | `orbit://bot/<id>`, `GET /v1/notifications/bots`, `GET /v1/notifications/bots/:id` | `npx vitest run test/notifications.test.ts -t "still finds a Bot after many newer routine runs"` |
+
+### Teammates, rooms and background workers
+
+| Feature | Reached through | Check |
+|---|---|---|
+| A Bot messages another Bot and wakes it | `send_to_agent`, `list_teammates` | `npx vitest run test/teammates.test.ts -t "wakes the other Bot at once with priority"` |
+| A message without priority waits for the next turn | `send_to_agent` | `npx vitest run test/teammates.test.ts -t "holds a message without priority until the next turn"` |
+| A crash delivers nothing twice | `agentd` | `npx vitest run test/multi-agent-crash.test.ts` |
+| Two Bots cannot wake each other for ever | `send_to_agent` | `npx vitest run test/teammates.test.ts -t "ends an exchange that two Bots would never end"` |
+| A Bot reads what a teammate did, without credentials | `read_transcript` | `npx vitest run test/teammates.test.ts -t "shows what was said and which tools ran"` |
+| The list of Bots | `GET /v1/agents`, `PUT /v1/agents` | `npx vitest run test/teammates.test.ts -t "drops what waits for a Bot that is deleted"` |
+| Start a background worker and hear of its end once | `spawn_subagent`, `check_subagent` | `npx vitest run test/subagents.test.ts -t "leaves its parent free"` |
+| Give a running worker new instructions | `message_subagent` | `npx vitest run test/subagents.test.ts -t "gets new instructions before its next step"` |
+| Stop a worker | `stop_subagent`, `POST /v1/subagents/:id/stop` | `npx vitest run test/subagents.test.ts -t "can be stopped by"` |
+| List the workers of a conversation | `GET /v1/subagents` | `npx vitest run test/subagents.test.ts -t "shows the approval it waits for"` |
+| Create, read, change and delete a room | `GET /v1/rooms`, `POST /v1/rooms`, `GET /v1/rooms/:id`, `PATCH /v1/rooms/:id`, `DELETE /v1/rooms/:id` | `npx vitest run test/rooms.test.ts -t "checks its members"` |
+| A room message goes to the Bots it names, or to the lead | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "sends a message to each Bot it names"` |
+| Bots in a room stop after six replies to each other | `POST /v1/rooms/:id/messages` | `npx vitest run test/rooms.test.ts -t "ends an endless exchange after the hop budget"` |
+| Stop every Bot in a room | `POST /v1/rooms/:id/stop` | `npx vitest run test/rooms.test.ts -t "shows an approval, stops on request"` |
+| Rooms and worker pills in the app | Sidebar, New room, and the pills above the composer | `npm run verify:live -- rooms` |
 
 ### Providers
 
@@ -255,6 +331,18 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Save or delete the key of a speech provider | `PUT /v1/speech-providers/:provider/key`, `DELETE /v1/speech-providers/:provider/key` | `npx vitest run test/speech.test.ts -t "keeps each key in secrets.json"` |
 | Turn a recording into text | `POST /v1/transcriptions` | `npx vitest run test/speech.test.ts -t "sends the recording and the saved key to each provider"` |
 
+### Draft & Send cards
+
+| Feature | Reached through | Check |
+|---|---|---|
+| A tool drafts an email or a Slack message and never sends it | `draft_external_message`, `GET /v1/draft-cards/:id` | `npx vitest run test/draft-send.test.ts -t "makes a Gmail draft card and sends nothing"`, `npx vitest run test/draft-send.test.ts -t "makes a Slack draft card and sends nothing"` |
+| Send a draft with the edits of the user | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "sends what the user edited, from the connected account, and keeps it after a restart"` |
+| A draft is sent once, however often Send is asked for | `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "calls the connector once for a double click, a repeated request and a second client"` |
+| Two devices keep each other's edits, and an outdated Send sends nothing | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "keeps the edits of two devices, and sends nothing that the user did not see"` |
+| A send that fails says why, and one that a crash stopped is not repeated | `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "says that Gmail or Slack is not connected, and sends after the user connects it"`, `npx vitest run test/draft-send.test.ts -t "does not send again after a crash, and says that it does not know"` |
+| Discard a draft | `POST /v1/draft-cards/:id/discard` | `npx vitest run test/draft-send.test.ts -t "never sends it, also when a later click asks for that"` |
+| Edit, send and discard a draft in the chat | Draft card of the desktop app | `node tools/visual/saving.mjs "a draft card sends the edited email once, and stays sent after a reload" "a draft card that cannot be sent says why, keeps the edits, and can be discarded"` |
+
 ### Link previews
 
 | Feature | Reached through | Check |
@@ -262,6 +350,31 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Preview a link with its title, domain and description | `GET /v1/link-preview` | `npx vitest run test/link-preview.test.ts -t "reads the title, domain and description of a page"`, `npx vitest run test/link-preview.test.ts -t "answers on GET /v1/link-preview and refuses the daemon host itself"`, `npx vitest run test/link-preview.test.ts -t "keeps an answer for a while and asks again after that"` |
 | A link preview never reaches a private address | `GET /v1/link-preview` | `npx vitest run test/link-preview.test.ts -t "refuses private and loopback addresses without connecting"`, `npx vitest run test/link-preview.test.ts -t "refuses localhost and any name that resolves to a private address"`, `npx vitest run test/link-preview.test.ts -t "refuses a redirect to a private address"` |
 | A link preview has limits on scheme, size, time and content | `GET /v1/link-preview` | `npx vitest run test/link-preview.test.ts -t "refuses every scheme but http and https, and addresses with credentials"`, `npx vitest run test/link-preview.test.ts -t "refuses a body larger than the limit"`, `npx vitest run test/link-preview.test.ts -t "gives up on a server that does not answer in time"`, `npx vitest run test/link-preview.test.ts -t "parses only HTML that is not compressed and was found"`, `npx vitest run test/link-preview.test.ts -t "sends no cookies or credentials, also after a redirect that sets a cookie"` |
+
+### Vault forms
+
+| Feature | Reached through | Check |
+|---|---|---|
+| A Bot asks for a secret in a masked form | `request_secret_form`, `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves a sign-in in the keychain and tells the turn only the names"` |
+| The values stay out of the database, the model, the API and the logs | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "keeps the values out of the database, the model, the API and the logs, also after a restart"` |
+| Cancel a form, and nothing is saved | `POST /v1/sessions/:id/vault-forms/:callId/dismiss` | `npx vitest run test/vault-form.test.ts -t "writes nothing when it is dismissed, and stays closed"` |
+| A form that is submitted twice saves once | `POST /v1/sessions/:id/vault-forms/:callId` | `npx vitest run test/vault-form.test.ts -t "saves once when it is submitted twice, together or later, and never replaces the value"` |
+| A saved entry is replaced only when the form says so | `request_secret_form` | `npx vitest run test/vault-form.test.ts -t "replaces a saved entry only when the form says so"` |
+| A crash or a stop during a save takes the value back | `agentd` | `npx vitest run test/vault-form.test.ts -t "takes the value back when the turn stops during the save"`, `npx vitest run test/vault-form.test.ts -t "takes the value back after a restart when the keychain refused to do so before"` |
+| No turn runs while the keyring is locked | `agentd` | `npx vitest run test/vault-form.test.ts -t "runs no turn while the keyring is locked, and still starts at once"` |
+| Fill in the form in the desktop app | `app/src/components/cards/vault-form/` | `node tools/visual/vault-form.mjs "a sign-in form masks the password, sends it once and locks" "Cancel sends no values and closes the form" "a failed save says why and keeps the form open"` |
+
+### Pages
+
+| Feature | Reached through | Check |
+|---|---|---|
+| A Bot writes, edits, reads and lists Pages | `write_page`, `edit_page`, `read_page`, `list_pages` | `npx vitest run test/pages.test.ts -t "creates, edits, reads and lists one Page"`, `npx vitest run test/pages.test.ts -t "refuses what it cannot do, and saves nothing"` |
+| An edit makes the next version of the same Page | `edit_page` | `npx vitest run test/pages.test.ts -t "edits a Page in place, bumps its version and keeps every revision"` |
+| List Pages, and open any version of one | `GET /v1/pages`, `GET /v1/pages/:id` | `npm run verify:live -- pages` |
+| Tables, charts, KPI tiles and diagrams | `GET /v1/pages/:id` | `npx vitest run test/pages.test.ts -t "draws tables, charts, KPI tiles and diagrams"` |
+| Scripts and unsafe links in a Page do nothing | `GET /v1/pages/:id`, `GET /v1/pages/:id/export` | `npx vitest run test/pages.test.ts -t "neutralizes"`, `npx vitest run test/pages.test.ts -t "stays harmless in a viewer that runs HTML"` |
+| Export a Page as Markdown or HTML | `GET /v1/pages/:id/export` | `npx vitest run test/pages.test.ts -t "exports a version as Markdown and as HTML"` |
+| Share a Page through a read-only link | `PUT /v1/pages/:id/share`, `DELETE /v1/pages/:id/share`, `GET /share/:token` | `npx vitest run test/pages.test.ts -t "serves a shared Page without a token, read-only, until the link is turned off"` |
 
 ### Safety of the daemon
 
@@ -340,7 +453,16 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
 | Dictate with the chosen engine | Ctrl D, with a model or a provider chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back" "Dictate asks for a model until one is chosen"` |
 | Voice chat | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
-| Read a message aloud | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"` |
+| Read a reply aloud | Play beside Copy, or the message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"`, `node tools/visual/saving.mjs "Copy and Play sit on a reply, and Play turns into Stop until the reply is read"` |
+| Read a reply aloud with a hosted voice, in the desktop app | Play, with xAI or Gemini chosen in Settings, Voice | `node tools/visual/saving.mjs "a hosted voice gets the text of the reply only, and says why it fails"` |
+| Clean up a dictation, in the desktop app | Dictation, with **Clean up transcripts** on in Settings, Voice | `node tools/visual/saving.mjs "cleanup sends the text and the nearby draft, and writes the answer" "a cleanup that is cancelled leaves the draft alone"` |
+
+### Pages
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Open a Page beside the chat or in the whole window | Page card in the chat | `npm run verify:live -- pages` |
+| Earlier versions, copy, download and share link | Header of the Page | `npm run verify:live -- pages` |
 
 ### Point & Chat
 
@@ -384,6 +506,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | List, create, edit, pause and delete routines | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "deleting a routine during a run removes the run and what it saved"` |
 | Run a routine now, and allow or deny what it asks | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a routine run that waits for approval still waits after a reload, and can be allowed"` |
 | Stop a routine run | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a reload in the middle of a routine run stops it"` |
+| Start a routine on a webhook, GitHub or Gmail, test its filter, and copy or rotate the secret of its webhook | Routines window | `npm run verify:live -- triggers-app` |
+| See each event of a routine, and which ones the filter dropped | Routines window | `npm run verify:live -- triggers-app` |
 | Read the run history of a routine | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "data saved before routines had runs still opens"` |
 | See when and how each run started, how it ended and what it said, newest first, with older runs on request | Routines window | `node tools/visual/saving.mjs "the run history shows when and how each run started, how it ended and what it said, newest first"` |
 | See why Run now did not start a run, and that a paused routine waits | Routines window | `node tools/visual/saving.mjs "Run now says so when a run is still going, and a paused routine says it waits"` |
@@ -411,6 +535,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Dictate with Deepgram, ElevenLabs, OpenAI Whisper or xAI Grok | Settings, Voice, Engine | `node tools/visual/saving.mjs "a cloud provider needs its key, and Dictate then sends the recording there"`, `npx vitest run test/speech.test.ts` |
 | Order the microphones, and test one | Settings, Voice, Microphones | `node tools/visual/saving.mjs "the microphones keep their order, also one that is not connected" "the microphone test plays the recording back, or says why it cannot record" "the microphone test ends the dictation of the composer, and closing or hiding the window ends the test"` |
 | See that voice-to-text needs the desktop app, in the browser | Settings, Voice | `node tools/visual/saving.mjs "the browser says that voice needs the desktop app and keeps its simulated dictation"` |
+| Keep your own and shared words for dictation | Settings, Voice | `node tools/visual/saving.mjs "both dictionaries take words and drop them, and a dictation is written with their spelling"` |
 | See which API keys are set and how to set up one | Settings, Providers | `node tools/visual/saving.mjs "the API key rows show what agentd uses"` |
 | Switch a model off, so the model picker hides it | Settings, Providers, the models of a provider | `node tools/visual/saving.mjs "a model that is switched off leaves the picker"` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
@@ -431,11 +556,12 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Review, approve and reject a provider skill | Settings, Skills | `node tools/visual/saving.mjs "a provider skill waits for approval" "your own skill wins over a provider skill"` |
 | Look for new provider skills | Settings, Skills, Refresh | `node tools/visual/saving.mjs "Refresh finds the skills installed since the start"` |
 | See where a skill comes from, and why the list is empty | Settings, Skills | `node tools/visual/saving.mjs "Settings shows where a skill comes from" "Settings says when skills load, cannot be read or are missing"` |
-| Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |
-| Health badges, Check now, Reconnect and recent tool errors | Settings, Connectors | `npx vitest run test/connector-health.test.ts` |
+| Connect, manage and disconnect MCP servers | Connect apps | `npm run verify:live -- connectors` |
+| Connect Slack, set up its triggers and delivery channels, and see its health | Connect apps, Slack | `npm run verify:live -- slack` |
+| Health badges, Check now, Reconnect and recent tool errors | Connect apps | `npx vitest run test/connector-health.test.ts` |
 | Run Orbit in your own Fly.io or Hetzner account, with its state and cost | Settings, BYO Cloud | `npm run verify:live -- byo-boxes` |
 | See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |
-| Connect an app | Ctrl Shift M | `node tools/visual/saving.mjs "a connected app stays connected"` |
+| Find a connector or a Google service, and sign in to Google | Connect apps, Ctrl Shift M | `node tools/visual/saving.mjs "Connect apps lists Google and the connectors, and Settings does not" "the search in Connect apps filters Google and the connectors" "a Google account signs in and is removed in Connect apps"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
 | Keyboard shortcuts | Ctrl /, ? | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |
 | Layout for narrow windows | Window width | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "below 1100" "below 900" "below 620" "resizing across every width"` |
@@ -452,5 +578,9 @@ The features of the iPhone app have their checks in `apps/mobile`. Run them ther
 - Notifications, mutes, quiet hours and ntfy, in **Settings > Notifications**: `test/notifications.test.ts`, `test/live/notifications.test.ts`
 - `orbit://` links, and links that lead nowhere: `test/links.test.ts`, `e2e/links.yaml`
 - **Ask Orbit** and **Send to Bot** in Siri, Shortcuts and the share sheet: `test/inbox.test.ts`
+- Edit, send and discard the draft of an email or a Slack message, in a chat: `test/draft-send.test.ts`
 - Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
+- Group rooms from the **Chats** tab, and the pills for background workers in a chat and a room: `test/rooms.test.ts`
 - Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`
+- Fill in or dismiss a Vault form in the chat: `test/vault-form.test.ts`, `test/live/daemon.test.ts`
+- Open a Page from its card, below or beside the chat or in the whole screen: `test/pages.test.ts`, and `e2e/pages.yaml` in the iOS Simulator

@@ -1,22 +1,31 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { BoxConnection, BoxHost, NewHost } from "../core/boxes/types";
 import type { BrowserRequest, BrowserView, SiteLogin, SiteLogins } from "../core/browser/types";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
+import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
 import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
+import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { Memory, NewMemory } from "../core/memories/types";
+import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
+import type { Settlement } from "../core/question-card";
 import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
+import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineRun } from "../core/types";
+import type { SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
+import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
+import type { TeamAction } from "./roster";
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
@@ -58,9 +67,10 @@ export type FollowUpdate =
 /** A text message has an event number. A tool call has its id, and is shown again when it starts after an approval. */
 export type ForkPoint = { readonly seq: number } | { readonly callId: string; readonly started: boolean };
 
-export type Schedule =
+export type TimedSchedule =
   | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
   | { readonly kind: "interval"; readonly everySeconds: number };
+export type Schedule = TimedSchedule | EventSchedule;
 
 export interface RoutineChange {
   readonly title?: string;
@@ -210,6 +220,9 @@ export const troubleOf = (error: unknown): string =>
 export const isUnreachable = (error: unknown): boolean =>
   typeof error === "object" && error !== null && "kind" in error && error.kind === "unreachable";
 
+/** When the custom protocol of Tauri is blocked, bytes arrive as a JSON array. */
+const bytesOf = (raw: ArrayBuffer | number[]) => (raw instanceof ArrayBuffer ? raw : new Uint8Array(raw).buffer);
+
 function channelTo<T>(run: (message: T) => void) {
   const channel = new Channel<T>();
   channel.onmessage = run;
@@ -265,9 +278,13 @@ export const shell = {
   saveSiteLogin: (login: SiteLogin & { password: string }) => invoke<void>("save_site_login", { ...login }),
   deleteSiteLogin: (site: string) => invoke<void>("delete_site_login", { site }),
 
+  settleQuestionCard: (card: { id: string; isRun: boolean; callId: string; settlement: Settlement }) => invoke<void>("settle_question_card", card),
   forkBot: (fork: { botId: string; forkId: string; title: string; at: ForkPoint }) => invoke<void>("fork_bot", fork),
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
   resetConversations: () => invoke<void>("reset_conversations"),
+  /** `isRun` says that `conversation` is a routine run. Without it, that is a Bot. */
+  answerVaultForm: (answer: { conversation: string; isRun: boolean; callId: string; values: Readonly<Record<string, string>> | null }) =>
+    invoke<void>("answer_vault_form", answer),
 
   followRoutines: (onListing: (listing: Listing) => void) => invoke<void>("follow_routines", { updates: channelTo(onListing) }),
   followRun: (sessionId: string, onUpdate: (update: FollowUpdate) => void) =>
@@ -278,6 +295,9 @@ export const shell = {
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
   stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
   decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),
+  triggerEvents: (routineId: string) => invoke<EventLog>("trigger_events", { routineId }),
+  rotateHookSecret: (routineId: string) => invoke<string>("rotate_hook_secret", { routineId }),
+  testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
 
   providerOverview: () => invoke<Overview>("provider_overview"),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),
@@ -305,7 +325,18 @@ export const shell = {
   addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
 
+  listDictionary: () => invoke<string[]>("list_dictionary"),
+  addDictionaryWords: (words: readonly string[]) => invoke<string[]>("add_dictionary_words", { words }),
+  removeDictionaryWord: (word: string) => invoke<void>("remove_dictionary_word", { word }),
+  cleanTranscript: (spoken: SpokenText) => invoke<string>("clean_transcript", { spoken }),
+  synthesizeSpeech: (provider: HostedSpeech, text: string) => invoke<ArrayBuffer | number[]>("synthesize_speech", { provider, text }).then(bytesOf),
+
   searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
+
+  draftCard: (id: string) => invoke<DraftCard>("draft_card", { id }),
+  saveDraftCard: (id: string, changes: Changes) => invoke<DraftCard>("save_draft_card", { id, changes }),
+  sendDraftCard: (id: string, draft: Draft, revision: number) => invoke<DraftCard>("send_draft_card", { id, draft, revision }),
+  discardDraftCard: (id: string) => invoke<DraftCard>("discard_draft_card", { id }),
 
   listLibraryFiles: () => invoke<LibraryFiles>("list_library_files"),
   previewLibraryFile: (path: string) => invoke<FilePreview>("preview_library_file", { path }),
@@ -314,6 +345,10 @@ export const shell = {
   deleteLibraryFile: (path: string) => invoke<void>("delete_library_file", { path }),
 
   previewLink: (url: string) => invoke<PreviewAnswer>("preview_link", { url }),
+
+  openPage: (pageId: string, version: number | null, theme: "light" | "dark") => invoke<PageView>("open_page", { pageId, version, theme }),
+  exportPage: (pageId: string, version: number, format: PageFormat) => invoke<PageFile>("export_page", { pageId, version, format }),
+  sharePage: (pageId: string, isShared: boolean) => invoke<PageShare | null>("share_page", { pageId, isShared }),
 
   listSkills: () => invoke<SkillList>("list_skills"),
   loadSkill: (slug: string) => invoke<Skill>("load_skill", { slug }),
@@ -335,9 +370,10 @@ export const shell = {
   reconnectConnector: (name: string) => invoke<Connector>("reconnect_connector", { name }),
   checkConnector: (name: string) => invoke<Connector>("check_connector", { name }),
   removeConnector: (name: string) => invoke<void>("remove_connector", { name }),
-  startConnectorLogin: (name: string) => invoke<Connector>("start_connector_login", { name }),
+  startConnectorLogin: (name: string, attempt?: string, account?: string) => invoke<Connector>("start_connector_login", { name, attempt, account }),
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
-  cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
+  cancelConnectorLogin: (name: string, attempt?: string) => invoke<Connector>("cancel_connector_login", { name, attempt }),
+  removeConnectorAccount: (name: string, account: string) => invoke<Connector>("remove_connector_account", { name, account }),
 
   byoClouds: () => invoke<readonly Cloud[]>("byo_clouds"),
   saveCloudToken: (cloud: string, value: string) => invoke<void>("save_cloud_token", { cloud, value }),
@@ -348,10 +384,29 @@ export const shell = {
   destroyCloudBox: (cloud: string, name: string) => invoke<void>("destroy_cloud_box", { cloud, name }),
   connectCloudBox: (cloud: string, name: string) => invoke<CloudBoxConnection>("connect_cloud_box", { cloud, name }),
 
+  multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
+
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
   startGoogleLogin: (service: GoogleServiceId, account?: string) => invoke<GoogleOverview>("start_google_login", { service, account }),
   cancelGoogleLogin: () => invoke<GoogleOverview>("cancel_google_login"),
   removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),
+
+  slackOverview: () => invoke<SlackOverview>("slack_overview"),
+  connectSlack: (workspace: NewSlackWorkspace) => invoke<void>("connect_slack", { workspace }),
+  removeSlackWorkspace: (workspace: string) => invoke<void>("remove_slack_workspace", { workspace }),
+  setSlackDelivery: (workspace: string, channels: readonly string[]) => invoke<void>("set_slack_delivery", { workspace, channels }),
+  addSlackTrigger: (trigger: SlackTriggerDraft) => invoke<void>("add_slack_trigger", { trigger }),
+  updateSlackTrigger: (id: string, change: SlackTriggerChange) => invoke<void>("update_slack_trigger", { id, change }),
+  removeSlackTrigger: (id: string) => invoke<void>("remove_slack_trigger", { id }),
+
+  boxOverview: () => invoke<readonly BoxHost[]>("box_overview"),
+  attachBoxHost: (host: NewHost) => invoke<void>("attach_box_host", { host }),
+  detachBoxHost: (name: string) => invoke<void>("detach_box_host", { name }),
+  createBox: (host: string, name: string) => invoke<void>("create_box", { host, name }),
+  startBox: (host: string, name: string) => invoke<void>("start_box", { host, name }),
+  stopBox: (host: string, name: string) => invoke<void>("stop_box", { host, name }),
+  destroyBox: (host: string, name: string) => invoke<void>("destroy_box", { host, name }),
+  connectBox: (host: string, name: string) => invoke<BoxConnection>("connect_box", { host, name }),
 
   detectHardware: () => invoke<Hardware>("detect_hardware"),
   voiceStatus: (engine: SpeechEngine) => invoke<VoiceStatus>("voice_status", { engine }),

@@ -100,6 +100,21 @@ test("an approval waits, and then shows the run and its result", () => {
   assert.equal(done.items.at(-1).steps[0].label, "Saved");
 });
 
+test("a call that writes a Page leaves a card, with or without an approval", () => {
+  const receipt = JSON.stringify({ id: "page_1", title: "Plan", version: 2 });
+  const cards = (tool, { access = "safe", status = "ok", output = receipt } = {}) => addEvents(emptyChat, [
+    { seq: 1, at: at(0), kind: "tool_call", callId: "c", tool, input: { title: "Plan" }, access },
+    { seq: 2, at: at(0), kind: "tool_started", callId: "c" },
+    { seq: 3, at: at(0), kind: "tool_result", callId: "c", status, output },
+  ]).items.flatMap(({ pageCall }) => (pageCall?.page ? [pageCall] : []));
+  const page = { id: "page_1", title: "Plan", version: 2 };
+  assert.deepEqual(cards("write_page"), [{ change: "created", page }]);
+  assert.deepEqual(cards("edit_page", { access: "needs_approval" }), [{ change: "updated", page }]);
+  for (const other of ["read_page", "run_command", "mcp__x__write_page"]) assert.deepEqual(cards(other), []);
+  assert.deepEqual(cards("write_page", { status: "error" }), []);
+  for (const output of ["", "null", "[]", '{"id":1}']) assert.deepEqual(cards("write_page", { output }), []);
+});
+
 test("a failed turn says why, and a cancelled turn says that it stopped", () => {
   const note = (status, reason) => addEvents(emptyChat, [started(2, "Go"), ended(3, status, reason)]).items.at(-1).label;
   assert.equal(note("failed", "No API key."), "This turn failed. No API key.");
@@ -109,6 +124,38 @@ test("a failed turn says why, and a cancelled turn says that it stopped", () => 
 test("events give the same items in one batch or one by one", () => {
   const all = [started(2, "Save it"), ...asks(3, "call-1"), ended(5, "cancelled")];
   assert.deepEqual(all.reduce((chat, event) => addEvents(chat, [event]), emptyChat), addEvents(emptyChat, all));
+});
+
+test("tool replay matches the latest approval and tool independently across every reconnect boundary", () => {
+  const call = (seq, callId, path) => ({
+    seq, at: at(0), kind: "tool_call", callId, tool: "read_file", input: { path }, access: "safe",
+  });
+  const begin = (seq, callId) => ({ seq, at: at(0), kind: "tool_started", callId });
+  const result = (seq, callId, output) => ({ seq, at: at(0), kind: "tool_result", callId, status: "ok", output });
+  const events = [
+    started(1, "Review"),
+    begin(2, "missing"), result(3, "x", "early"),
+    call(4, "x", "old"), ...asks(5, "x"), ...asks(7, "x"),
+    call(9, "x", "new"), call(10, "x:run", "literal"),
+    begin(11, "x"), result(12, "x", "first"),
+    call(13, "x:run", "later"), result(14, "x", "second"),
+  ];
+  const expected = events.reduce((chat, event) => addEvents(chat, [event]), emptyChat);
+  assert.deepEqual(expected.items.slice(2).map((item) => [item.title, item.state, item.steps?.[0]?.label]), [
+    ["Read old", "running", "Waiting"],
+    ["Write notes.md", "open", undefined],
+    ["Write notes.md", "denied", undefined],
+    ["Read new", "done", "second"],
+    ["Read literal", "running", "Waiting"],
+    ["Write notes.md", "done", "first"],
+    ["Read later", "done", "second"],
+  ]);
+  for (let split = 0; split <= events.length; split++) {
+    const snapshot = addEvents(emptyChat, events.slice(0, split));
+    const original = structuredClone(snapshot);
+    assert.deepEqual(addEvents(snapshot, events.slice(split)), expected);
+    assert.deepEqual(snapshot, original);
+  }
 });
 
 test("the first start has Bots and no invented conversations", async () => {
@@ -170,6 +217,48 @@ test("the end of a turn is told however it ends, once for each update", async ()
   events(ended(3, "cancelled"), started(4, "Write it again"));
   assert.equal(turnsEnded(), 1);
   events(ended(5, "failed"), started(6, "Once more"), ended(7));
+  assert.equal(turnsEnded(), 2);
+});
+
+test("history reports the first finished turn and catches up once, even when the last batch starts a turn", async () => {
+  const { update, events, turnsEnded, other } = await openCore();
+  update({ kind: "opening", lastSeq: 9 });
+  events(started(1, "One"), ended(2));
+  assert.equal(turnsEnded(), 1);
+  events(started(3, "Two"), ended(4, "failed"));
+  events(started(5, "Three"), ended(6, "cancelled"));
+  assert.equal(turnsEnded(), 1);
+
+  update({ kind: "opening", lastSeq: 0 }, other);
+  update({ kind: "events", events: [started(1, "Live"), ended(2)] }, other);
+  assert.equal(turnsEnded(), 2);
+  events(started(9, "Still working"));
+  assert.equal(turnsEnded(), 3);
+  events(ended(10));
+  assert.equal(turnsEnded(), 4);
+});
+
+test("clearing history flushes pending turns once and a new history starts clean", async () => {
+  const { update, events, turnsEnded } = await openCore();
+  update({ kind: "opening", lastSeq: 8 });
+  events(started(1, "One"), ended(2));
+  events(started(3, "Two"), ended(4));
+  assert.equal(turnsEnded(), 1);
+  update({ kind: "cleared" });
+  assert.equal(turnsEnded(), 2);
+  update({ kind: "opening", lastSeq: 1 });
+  events(started(1, "New"));
+  assert.equal(turnsEnded(), 2);
+  events(ended(2));
+  assert.equal(turnsEnded(), 3);
+});
+
+test("a replay ending in a batch with live turns reports that batch once", async () => {
+  const { update, events, turnsEnded } = await openCore();
+  update({ kind: "opening", lastSeq: 6 });
+  events(started(1, "One"), ended(2));
+  events(started(3, "Two"), ended(4));
+  events(started(5, "Three"), ended(6), started(7, "Live"), ended(8));
   assert.equal(turnsEnded(), 2);
 });
 

@@ -1,4 +1,5 @@
 import { gapIn } from "./activity";
+import { plainQuestions } from "./question-card";
 import { approvalOutcome } from "./text";
 import type { ApprovalItem, DraftItem, Item, QuestionItem, Sender, Step, TimeItem, ToolItem, World } from "./types";
 
@@ -37,9 +38,16 @@ const blocks = (...parts: readonly (string | false | undefined)[]) => parts.filt
 
 const checkbox = (checked: boolean, text: string) => `- [${checked ? "x" : " "}] ${text}`;
 
-export function dateLabel({ label, at }: TimeItem): string {
-  if (at === undefined) return label;
-  return `${new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}, ${label}`;
+// Keep the local time zone current between exports and skip setup for undated chats.
+export function createDateLabel() {
+  let formatter: Intl.DateTimeFormat | undefined;
+  return ({ label, at }: TimeItem): string => {
+    if (at === undefined) return label;
+    const date = new Date(at);
+    if (Number.isNaN(date.getTime())) return `${date.toString()}, ${label}`;
+    formatter ??= new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+    return `${formatter.format(date)}, ${label}`;
+  };
 }
 
 export const QUESTION_OUTCOMES = { open: "Not answered yet", answered: "Answered", skipped: "Skipped" } satisfies Record<QuestionItem["state"], string>;
@@ -71,7 +79,12 @@ function draftBody({ lead, leadValue, body, state }: DraftItem): string {
   return blocks(leadValue && escaped(lead ? `${lead}: ${leadValue}` : leadValue), fenced(body), DRAFT_OUTCOMES[state]);
 }
 
-function itemMarkdown(item: Item, botName: string, nameOf: (botId: string) => string | undefined): string {
+function itemMarkdown(
+  item: Item,
+  botName: string,
+  nameOf: (botId: string) => string | undefined,
+  dateLabel: (item: TimeItem) => string,
+): string {
   const bot = escaped(botName);
   const by = (from: Sender) => (from === "user" ? "You" : bot);
   switch (item.kind) {
@@ -136,7 +149,7 @@ export interface ExportFile {
 export function loadedItems({ conversations }: World, botId: string): readonly Item[] | null {
   const conversation = conversations[botId];
   if (conversation?.phase !== "ready" || gapIn(conversation) !== null) return null;
-  return conversation.items;
+  return conversation.items.flatMap((item): readonly Item[] => (item.kind === "question" && item.card ? plainQuestions(item.card) : [item]));
 }
 
 export function exportConversation(world: World, botId: string, format: ExportFormat, now = new Date()): ExportFile | null {
@@ -150,7 +163,8 @@ export function exportConversation(world: World, botId: string, format: ExportFo
     return { name: fileName, type: "application/json", text: `${JSON.stringify(saved, null, 2)}\n` };
   }
   const nameOf = (author: string) => world.bots.find((other) => other.id === author)?.name;
-  const parts = [`# ${escaped(name)}`, ...items.map((item) => itemMarkdown(item, name, nameOf))];
+  const dateLabel = createDateLabel();
+  const parts = [`# ${escaped(name)}`, ...items.map((item) => itemMarkdown(item, name, nameOf, dateLabel))];
   return { name: fileName, type: "text/markdown", text: `${parts.join("\n\n")}\n` };
 }
 

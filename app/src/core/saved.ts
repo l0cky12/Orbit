@@ -1,9 +1,12 @@
 import { byKind, flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { paths, type IconName } from "../lib/icon-paths";
+import { vaultForm } from "./cards/vault-form";
+import { pageCall } from "./pages";
 import { EFFORTS, type Selection } from "./providers/types";
+import { eventSchedule } from "./triggers/parse";
 import {
   COLORS, OUTCOMES, SHAPES,
-  type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type Routine,
+  type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type QuestionItem, type Routine,
   type RoutineRun, type Step, type Suggestion, type Task, type Voice,
 } from "./types";
 
@@ -35,7 +38,7 @@ const computer: Parse<Computer> = (input, path) => {
 const savedBot = object<Bot>(
   {
     id: text, name: text, shape: oneOf(SHAPES), color, preview: text, about: text, language: text, computer,
-    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, {})),
+    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, { event: eventSchedule })),
     tasks: list(object<Task>({ title: text, step: text, progress: number }, {})),
     suggestions: list(object<Suggestion>({ icon, label: text }, {})),
     voice: object<Voice>({ name: text, speed: number }, {}),
@@ -56,7 +59,7 @@ export const item = byKind<Item>({
   note: object({ id, kind: oneOf(["note"]), label: text }, {}),
   event: object({ id, kind: oneOf(["event"]), icon, lead: text }, { detail: text }),
   text: object({ id, kind: oneOf(["text"]), from: sender, md: text }, { reaction: text, replyTo: text, author: text }),
-  question: object(
+  question: object<Omit<QuestionItem, "card">>(
     { id, kind: oneOf(["question"]), title: text, options: list(text), state: oneOf(["open", "answered", "skipped"]) },
     { subtitle: text, multi: flag, other: flag, answer: list(number), otherText: text },
   ),
@@ -65,14 +68,14 @@ export const item = byKind<Item>({
       id, kind: oneOf(["tool"]), title: text, app: icon, state: oneOf(["running", "done"]),
       steps: list(object<Step>({ label: text }, { detail: text, active: flag, done: flag })),
     },
-    { took: text, expanded: flag, at: number },
+    { took: text, expanded: flag, at: number, pageCall, draftCardId: text },
   ),
   approval: object(
     {
       id, kind: oneOf(["approval"]), app: text, icon, title: text, rule: text,
       state: oneOf(["open", "processing", "allowed", "denied", "stopped"]),
     },
-    { body: text, detail: text, always: flag, expanded: flag, at: number },
+    { body: text, detail: text, vaultForm, always: flag, expanded: flag, at: number, pageCall },
   ),
   draft: object(
     { id, kind: oneOf(["draft"]), app: text, icon, title: text, body: text, action: text, state: oneOf(["open", "editing", "sent", "discarded"]) },
@@ -103,7 +106,7 @@ const world = object<SavedWorld>(
   {
     runs: list(object<RoutineRun>(
       { id: text, routineId: text, startedAt: number, outcome: oneOf(OUTCOMES) },
-      { trigger: oneOf(["schedule", "manual"]), reason: text, reply: text },
+      { trigger: oneOf(["schedule", "manual", "event"]), reason: text, reply: text },
     )),
   },
 );

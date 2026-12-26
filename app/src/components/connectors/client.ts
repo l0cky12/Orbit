@@ -11,9 +11,14 @@ export interface ConnectorsClient {
   reconnect(name: string): Promise<Connector>;
   check(name: string): Promise<Connector>;
   remove(name: string): Promise<void>;
-  startLogin(name: string): Promise<Connector>;
+  /**
+   * Without an account, a Tailscale sign-in adds one. With an account, it signs that one in again.
+   * A cancel that names the same attempt also stops a start that reaches agentd after it.
+   */
+  startLogin(name: string, attempt?: string, account?: string): Promise<Connector>;
   finishLogin(name: string, callbackUrl: string): Promise<Connector>;
-  cancelLogin(name: string): Promise<Connector>;
+  cancelLogin(name: string, attempt?: string): Promise<Connector>;
+  removeAccount(name: string, account: string): Promise<Connector>;
 }
 
 export const isSimulated = !isNative && !new URLSearchParams(location.search).has("agentd");
@@ -29,6 +34,7 @@ const desktopClient: ConnectorsClient = {
   startLogin: shell.startConnectorLogin,
   finishLogin: shell.finishConnectorLogin,
   cancelLogin: shell.cancelConnectorLogin,
+  removeAccount: shell.removeConnectorAccount,
 };
 
 function chooseClient(): ConnectorsClient {

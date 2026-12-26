@@ -1,0 +1,26 @@
+rounded = 0
+background_color = #1c1d22 100
+
+panel_items = LTC
+panel_size = 100% 40
+panel_position = bottom center horizontal
+panel_padding = 8 4 8
+panel_background_id = 1
+strut_policy = follow_size
+
+launcher_padding = 4 2 8
+launcher_icon_size = 28
+launcher_icon_theme = Adwaita
+launcher_tooltip = 1
+launcher_item_app = /usr/share/applications/chromium.desktop
+launcher_item_app = /usr/share/applications/lxterminal.desktop
+launcher_item_app = /usr/share/applications/pcmanfm.desktop
+
+taskbar_mode = single_desktop
+task_text = 1
+task_icon = 1
+task_maximum_size = 200 32
+task_font_color = #f2f2f5 100
+
+time1_format = %H:%M
+clock_font_color = #f2f2f5 100

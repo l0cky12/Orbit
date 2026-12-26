@@ -81,14 +81,19 @@ const ConfigFile = z.strictObject({
   commandTimeoutMs: z.number().int().positive().default(60_000),
   outputLimitBytes: z.number().int().positive().default(32_768),
   byoBoxImage: BoxImage.default('ghcr.io/l0cky12/orbit-box:debian13'),
+  publicUrl: z.url({ protocol: /^https?$/ }).optional(),
   googleKeepAliveDays: z.number().int().min(0).max(150).default(30),
   browser: z.strictObject({ path: z.string().refine(isAbsolute, 'must be an absolute path').optional(), idleMs: z.number().int().positive().max(LONGEST_TIMER_MS).default(600_000) }).prefault({}),
+  tailscaleControlUrl: z.url({ protocol: /^https?$/ }).optional(),
   mcpServers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), McpServerConfig).default({}),
   cloudUrl: ApiBase.optional(),
 });
 
 export type Config = Omit<z.infer<typeof ConfigFile>, 'workspace'> & { home: string; workspace: string };
 export type ProviderConfig = z.infer<typeof SelectableProvider> | Config['provider'];
+
+/** Each Tailscale account keeps the keys of its device here. */
+export const tailnetFolder = (home: string) => join(home, 'tailscale');
 
 /** `mcpServers` start here. It is not the home itself, so a server that serves its start folder does not serve the token and the secrets. */
 export const mcpFolder = (home: string) => join(home, 'mcp');
@@ -130,6 +135,9 @@ export function readConfigFile(home: string): Config {
   const emptied = [join(config.home, 'cli'), chromiumProfile(config.home)].find((folder) => isInside(folder, config.workspace));
   if (emptied) throw new Error(`the workspace ${config.workspace} must not be in ${emptied}, which agentd empties when it starts`);
   if (isInside(mcpFolder(config.home), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${mcpFolder(config.home)}, where MCP servers start`);
+  const keys = realPath(tailnetFolder(config.home));
+  if (isInside(keys, config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${keys}, which holds the keys of Tailscale accounts`);
+  if (isInside(config.workspace, keys)) throw new Error(`the workspace ${config.workspace} must not contain ${keys}, which holds the keys of Tailscale accounts`);
   return config;
 }
 
@@ -159,13 +167,17 @@ export function readSecretsFile(home: string): Record<string, unknown> {
   return z.record(z.string(), z.unknown()).parse(readJson(path));
 }
 
-export function writeSecretsFile(home: string, content: Record<string, unknown>) {
-  const path = join(home, 'secrets.json');
-  const target = existsSync(path) ? realpathSync(path) : path;
-  const draft = `${target}.new`;
+/** Replaces the file in one step, so a crash leaves the old content or the new. */
+export function writePrivateJson(path: string, content: unknown): void {
+  const draft = `${path}.new`;
   rmSync(draft, { force: true });
   writeFileSync(draft, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
-  renameSync(draft, target);
+  renameSync(draft, path);
+}
+
+export function writeSecretsFile(home: string, content: Record<string, unknown>) {
+  const path = join(home, 'secrets.json');
+  writePrivateJson(existsSync(path) ? realpathSync(path) : path, content);
 }
 
 export function loadSecrets(home: string): Record<string, string> {

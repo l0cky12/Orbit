@@ -1,10 +1,18 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { SettledCard } from './cards/question/card.js';
 import type { Db } from './db.js';
 import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
 
-export type SessionOrigin = { kind: 'chat' } | { kind: 'cron'; jobId: string; scheduledFor: string };
+export type SessionOrigin =
+  | { kind: 'chat' }
+  | { kind: 'cron'; jobId: string; scheduledFor: string }
+  | { kind: 'trigger'; jobId: string; source: string; receivedAt: string }
+  | { kind: 'room'; roomId: string }
+  | { kind: 'subagent'; parentSessionId: string };
+/** Who wrote the text of a turn, when it was not the user. */
+export type TurnSource = { kind: 'teammate'; id: string; name: string } | { kind: 'subagent'; id: string; title: string; status: 'completed' | 'failed' | 'stopped' };
 export type Decision = 'approve' | 'deny';
 export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled';
 export type TurnStatus = 'completed' | 'failed' | 'cancelled';
@@ -13,7 +21,8 @@ export type Persona = { id: string; instructions: string };
 export type EventBody =
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
   | { kind: 'segment_started'; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; memory?: string }
-  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource }
+  | { kind: 'turn_steered'; turnId: string; text: string }
   | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; usage: Usage; model: string }
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }
@@ -77,6 +86,25 @@ export class EventLog {
     return this.read(sessionId);
   }
 
+  readForReply({ sessionId, seq, turnId, status }: Extract<AgentEvent, { kind: 'turn_ended' }>): AgentEvent[] {
+    // Only creation, the latest persona and the last answer affect a reply alert.
+    const rows = this.#db
+      .prepare<{ sessionId: string; seq: number; completed: number }, Row>(`
+        SELECT seq, session_id, body, created_at FROM events WHERE seq IN (
+          (SELECT MIN(seq) FROM events WHERE session_id = @sessionId AND seq BETWEEN 1 AND @seq),
+          (SELECT MAX(seq) FROM events WHERE session_id = @sessionId AND seq BETWEEN 1 AND @seq
+            AND kind = 'turn_started' AND json_extract(body, '$.persona') IS NOT NULL),
+          (SELECT MAX(seq) FROM events WHERE @completed AND session_id = @sessionId AND seq BETWEEN 1 AND @seq
+            AND kind = 'assistant_message')
+        ) ORDER BY seq`)
+      .all({ sessionId, seq, completed: Number(status === 'completed') });
+    const events = this.#load(rows);
+    // Compare turn IDs after live redaction, just as lastReply does. An earlier
+    // message may match if another turn intervened.
+    if (events[0]?.kind === 'session_created' && !events.some((event) => event.kind === 'assistant_message' && event.turnId !== turnId)) return events;
+    return this.read(sessionId).filter((event) => event.seq <= seq);
+  }
+
   read(sessionId: string, after = 0, limit = -1): AgentEvent[] {
     return this.#load(
       this.#db
@@ -116,7 +144,7 @@ export class EventLog {
 
   recentSessionIds(limit: number): string[] {
     return this.#db
-      .prepare<[number], { session_id: string }>(`SELECT session_id FROM events WHERE kind = 'session_created' ORDER BY seq DESC LIMIT ?`)
+      .prepare<[number], { session_id: string }>(`SELECT session_id FROM events WHERE kind = 'session_created' AND COALESCE(json_extract(body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent') ORDER BY seq DESC LIMIT ?`)
       .all(limit)
       .map((row) => row.session_id);
   }

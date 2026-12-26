@@ -149,6 +149,52 @@ The database keeps only the decisions. The daemon reads the skills into memory a
 Each job stores its next run time. The run, the new session, and the next time are written in one transaction, and a unique index allows one run for each time slot.
 If the daemon was off for several slots, it runs only the latest one.
 
+## Teammates, rooms and background workers
+
+The code is in `src/multi-agent/`. The engine knows it only through the hooks in `TurnHooks`.
+
+The desktop app owns the Bots, so it sends `agentd` the list of them whenever one changes. `agentd` keeps that list, and can start a Bot while the app is closed.
+
+### One inbox
+
+Four things can reach a session without the user: a message from a teammate, a message in a room, the end of a background worker, and new instructions for a worker.
+Each is a row in `agent_inbox`. A row that wakes a session becomes a turn, and the id of the row is the id of that turn. The event log takes a turn id once, so neither a retry nor a crash can start it twice.
+A row that does not wake joins the context of the next turn, in the transaction that starts that turn.
+Each row also has a key made from its cause, such as the id of the tool call. A tool call that runs again after a crash finds its key and adds nothing.
+
+`reconcile` compares the event log with the tables and does what is missing. It runs after each event, once a second, and at the start.
+
+### Who a turn is from
+
+The model reads in the context of the turn that a teammate or a worker wrote it, and that it cannot approve a call or change the rules. The approvals of a tool stay the same for every turn.
+
+### Rooms
+
+A room has one timeline, and each Bot in it has a session of its own for that room. Its private chat and the room do not mix. Its memory is the same in both.
+
+- A message that names Bots with `@Name` goes to each of them.
+- A message of the user that names nobody goes to the lead, which is the first Bot of the room.
+- A message of a Bot that names nobody goes to nobody, so the exchange ends.
+
+A Bot reads what was said since its last turn when its next one starts.
+
+### Limits
+
+Each message of the user starts a chain, and everything that follows from it belongs to that chain.
+In one chain, Bots can wake each other 6 times, in a room or with `send_to_agent`. After that, a room shows a note and `send_to_agent` fails with a reason. The next message of the user starts a new chain.
+A chain can start 20 background workers, and a conversation can have 5 at a time. A worker cannot start workers.
+
+### Background workers
+
+A worker is a session with one task and the memory, tools and model of its parent.
+New instructions reach it before its next model call. If its turn ends first, they start another turn, and the worker counts as running until that one ends.
+When a worker ends, its parent gets one message. The message wakes the parent, except when the parent itself stopped the worker. Then it waits for the next turn, because the parent already knows. Stop in a room also stops the workers of its Bots, and their messages wait in the same way.
+
+### Transcripts
+
+`read_transcript` gives the words of the user and the Bot, and the name and outcome of each tool call. It leaves out arguments and output, because they can hold anything.
+It also removes known secrets, text that has the shape of a credential, and masked values such as `sk-...abcd`. This finds common shapes, not every secret that somebody typed.
+
 ## MCP servers
 
 The daemon starts each server when it first needs it.
@@ -183,14 +229,22 @@ An open session follows the rules in [Memory and summaries](#memory-and-summarie
 ### When a connector counts as connected
 
 A connector is connected only after its server has listed its tools with the current sign-in.
-The servers of GitHub and Google check the token themselves. For Vercel and Tailscale, the daemon first asks the service, or the program on this computer, and lists the tools only if that works.
+The servers of GitHub and Google check the token themselves. For Vercel, the daemon first asks the service, or the program on this computer, and lists the tools only if that works. Tailscale is connected when the device of one of its accounts is online.
 If the service refuses the sign-in later, the connector asks for a new one. **Reconnect** repeats the check at once.
 
 ### Sign-ins of programs
 
-A connector can use the sign-in of `gh`, `vercel`, or `tailscale` on this computer. The daemon saves only that choice, never a token.
-It asks `gh` for its token before each request and never writes it down. It runs `vercel api` and `tailscale status` for each call, and never sees a token of either one.
+A connector can use the sign-in of `gh` or `vercel` on this computer. The daemon saves only that choice, never a token.
+It asks `gh` for its token before each request and never writes it down. It runs `vercel api` for each call, and never sees its token.
 It ignores variables such as `GH_TOKEN` and `VERCEL_TOKEN`, so only a sign-in that you made in the program itself counts.
+
+### Tailscale accounts
+
+Each Tailscale account is a separate process, `orbit-tailnet`, that joins the tailnet as its own device. It uses [`tsnet`](https://tailscale.com/kb/1244/tsnet), so it needs neither root nor an installed Tailscale, and it does not touch the network settings of this computer.
+The daemon talks to the process over its standard input and output, so the process opens no port on this computer for it.
+The keys of the device are in `tailscale/<id>` in the home of the daemon, in a folder with mode `0700`. Sandboxed commands cannot see that folder. `agentctl backup` does not copy it, so after a restore you sign in again. The keys are also the only way to sign the device out. If that fails when you remove an account, Orbit keeps the folder and tries again at its next start.
+A variable such as `TS_AUTHKEY` in the environment of the daemon does not reach the process. Only a sign-in that you finish in the browser adds an account.
+The tools give a bot the names, addresses, and state of devices. `add_tailnet` and `set_default` change something, so they ask first, unless your own rule for the tool allows it.
 
 ### Keys and sign-ins
 
@@ -210,6 +264,18 @@ When the daemon stops, it waits up to three seconds for a renewal that is runnin
 
 Google's address ends in `v1self`. Google offers it for clients that cannot show Google's own confirmation prompts, so the approvals of the daemon are the only check before a write.
 
+### Vault forms
+
+`src/cards/vault-form/` lets a Bot ask for a secret without seeing it. The form is a call that waits for approval, so it survives a restart and ends with **Stop** like any other. The event log holds the questions and never the answers.
+
+The answer has its own endpoint. The daemon hides the secret values, writes the entry to the keychain as one item, and only then approves the call. So an approved form is always a saved one: the approval route refuses a form, and no rule can allow the tool.
+Saves wait for each other. A second submit joins the first one while it runs, and gets `already_saved` after it.
+An entry also holds the values that it replaced and the call that saved it. When the daemon reads the Vault, it takes back each entry whose call was never approved. That covers a crash, a failed write, and a form that was closed during the write.
+
+No turn calls a model or runs a tool until the Vault is open, because the daemon cannot redact values that it has not read. With a locked keyring the daemon still starts, but it refuses new messages, chats and forks with the reason, because their text can repeat a saved value. The next message tries again. A Vault without entries never asks for the keyring.
+Replaced values stay in the keychain, so that the daemon can keep them out of the chat too.
+User names, addresses and other fields that are not secret stay in the keychain too, but the daemon does not redact them, so a tool can show one in its output. Otherwise your own email address would disappear from your chats. A field that sounds like a password, a key or a code must be secret.
+
 ### Google accounts
 
 `src/google/` signs in to Google with one Desktop client, PKCE, and a loopback address (`/callback` on the port of the daemon). The client ID and secret come from the environment or `secrets.json`. No answer contains the secret, and `{{secret:NAME}}` cannot name either value.
@@ -223,6 +289,20 @@ All changes to one account wait for each other. Calls that need a new access tok
 Only `invalid_grant` and `admin_policy_enforced` end a sign-in. The daemon then deletes the refresh token, sends nothing more for that account, and shows **Reconnect**. If the keychain does not return the token, **Reconnect** appears too, and goes away when the keychain returns it again. Every other failure keeps the sign-in.
 
 Each call names its account, so the approval shows whose data it reaches.
+
+### Slack
+
+`src/connectors/slack/` holds the workspaces, and `src/triggers/` turns their events into runs of routines. The tokens are in the same keychain as those of Google. No answer, file, or log line contains one.
+
+`POST /slack/events` is the one address that may face the internet, so it needs no token and no local `Host`. The daemon checks the HMAC signature over the raw body, and its age, before it reads the JSON. The signing secret that fits also tells which app sent the request.
+Several Slack apps can be in one workspace. An event counts only if it comes from the app that the user connected there. The signing secret shows that for the Events API, and the app ID that Slack sends when a socket opens shows it for Socket Mode.
+
+Anybody in a channel can write an event, so an event never adds rights. It reaches the routine between two random markers, as data. The delivery line counts only in the saved instructions of a routine, never in an event. When a run starts, the daemon records its instructions and the IDs of the workspace and channel in `deliveries`. Both must hold again when the daemon is ready to post, and that one check is final. A later edit can therefore stop a delivery, but cannot add one or send it elsewhere.
+The reply to an event can go to a channel without a question. The daemon therefore holds it back if the instructions of the run had memory, skills, or the names of secrets in them, or if it used a tool that did not ask the user. For the same reason, no rule can let `post_message` run without a question.
+The daemon stores an event before it answers Slack, and looks up the names of its channel and sender afterwards. Until the keychain has returned the signing secrets, it answers 503, so Slack sends the event again. A trigger remembers the last event that the daemon took before its settings changed, and takes only newer ones. The key of each event stays for two days without its content, so a copy that Slack sends again does not count as new. It repeats a lookup that fails for up to an hour, and keeps the events of the workspace in order meanwhile. When 1,000 events of a workspace wait, it does not acknowledge more, so Slack sends them again.
+Each match gets the ID of its run before the run starts. After a crash, the daemon asks for the same run again, and `Routines.runNow` answers with the one that exists. Slack has no such key for a post, so the daemon marks a delivery before it posts, and never repeats a marked one. If it stopped during the post, the Slack page says that the reply may be missing. A delivery without the mark was never sent. The daemon tries it when it starts and every 30 seconds, until the keychain has returned the tokens. It deletes the record once the reply is posted, refused, or held back.
+
+Triggers and matches are in `slack.sqlite`, not in the main database. `SlackTriggerEvent` has the fields that a general trigger engine needs (`source`, `type`, `dedupeKey`, `payload`, and `receivedAt`), so such an engine can take over the queue later.
 
 ## When the database is locked
 

@@ -34,23 +34,26 @@ export const withoutPrefix = (title: string) => title.replace(/^(?:Routine|Sched
 function botOf(events: readonly AgentEvent[]): Bot {
   let bot = { id: '', name: '' };
   for (const event of events) {
-    if (event.kind === 'session_created') bot = event.origin.kind === 'cron' ? { id: event.origin.jobId, name: withoutPrefix(event.title) } : { id: event.sessionId, name: event.title };
+    if (event.kind === 'session_created') bot = 'jobId' in event.origin ? { id: event.origin.jobId, name: withoutPrefix(event.title) } : { id: event.sessionId, name: event.title };
     if (event.kind === 'turn_started' && event.persona) bot = { ...bot, id: event.persona.id };
   }
   return bot;
 }
+
+/** A room and a background worker have no chat of their own on the phone, and a worker reports to its Bot, whose reply is announced. */
+const hasNoChat = (events: readonly AgentEvent[]) => events.some((event) => event.kind === 'session_created' && (event.origin.kind === 'room' || event.origin.kind === 'subagent'));
 
 function lastReply(events: readonly AgentEvent[], turnId: string): string {
   const said = events.findLast((event) => event.kind === 'assistant_message' && event.turnId === turnId);
   return said?.kind === 'assistant_message' ? said.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join(' ') : '';
 }
 
-/** `readSession` gives the events of the same session up to and including `event`. It runs only for an event that matters, because a session can be long. */
+/** `readSession` gives the relevant events of the same session as of `event`. It runs only for an event that matters, because a session can be long. */
 export function alertFor(event: AgentEvent, readSession: () => readonly AgentEvent[]): Alert | null {
   const { sessionId } = event;
   switch (event.kind) {
     case 'session_created':
-      return event.origin.kind === 'cron' ? { kind: 'routine', bot: botOf([event]), sessionId, callId: null, summary: 'A routine started', detail: 'Started' } : null;
+      return 'jobId' in event.origin ? { kind: 'routine', bot: botOf([event]), sessionId, callId: null, summary: 'A routine started', detail: 'Started' } : null;
     case 'waiting_approval': {
       const events = readSession();
       const call = events.find((other) => other.kind === 'tool_call' && other.callId === event.callId);
@@ -60,6 +63,7 @@ export function alertFor(event: AgentEvent, readSession: () => readonly AgentEve
     case 'turn_ended': {
       if (event.status === 'cancelled') return null;
       const events = readSession();
+      if (hasNoChat(events)) return null;
       const about = { kind: 'reply' as const, bot: botOf(events), sessionId, callId: null };
       if (event.status === 'failed') return { ...about, summary: 'A Bot could not finish', detail: shorten(`Could not finish: ${event.reason}`) };
       return { ...about, summary: 'A Bot replied', detail: shorten(lastReply(events, event.turnId)) || 'Replied' };

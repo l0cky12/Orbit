@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import type { Session } from '../../api/schema';
+import { RoomsCard } from '../../rooms/RoomsCard';
 import { connection, useClient } from '../../state/app';
 import { titleFrom } from '../../state/chat';
 import { NEW_CHAT } from '../../state/connection';
@@ -47,6 +48,7 @@ export default function Chats() {
           <Row icon="bubble.left" title={titleFrom(unsentNewChat.text) || 'New chat'} end={NOT_SENT} onPress={() => open('new')} />
         </Card>
       )}
+      <RoomsCard />
       {sessions?.length === 0 && !unsentNewChat && (
         <Notice icon="bubble.left.and.bubble.right" title="No chats yet" text="Ask Orbit something. It works on your computer, and you can follow along here.">
           <Button label="New chat" icon="square.and.pencil" onPress={() => open('new')} />
@@ -57,7 +59,7 @@ export default function Chats() {
           {sessions.map(({ id, title, origin, status }) => (
             <Row
               key={id}
-              icon={origin.kind === 'cron' ? 'clock' : 'bubble.left'}
+              icon={origin.kind === 'chat' ? 'bubble.left' : 'clock'}
               title={title || 'Untitled chat'}
               end={chipFor(status, id in byChat)}
               onPress={() => open(id)}

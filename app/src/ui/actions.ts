@@ -7,18 +7,21 @@ import { isWaiting } from "../core/routines";
 import { speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
 import { cancelActiveRecording, dictate, type Dictation } from "../native/dictation";
+import { closeRoom } from "../components/multi-agent/state";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
 import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
 import { params } from "./params";
 import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, startView, view } from "./session";
+import { dropSpoken, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
 import { voiceOf } from "./voice";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
 
 export function selectBot(botId: string) {
+  closeRoom();
   cancelDictation();
   view.set({ ...freshChat, selected: botId });
   core.updateBot({ botId, patch: { unread: false } });
@@ -130,7 +133,9 @@ const SPOKEN = "Could you put together a short plan for the launch week?";
 const NO_VOICE = "Voice is not available in the desktop app yet";
 let dictation: Dictation | null = null;
 
-function writeSpoken(botId: string, spoken: string) {
+async function writeSpoken(botId: string, transcript: string) {
+  const spoken = await tidySpoken(botId, transcript);
+  if (spoken === null) return;
   const draft = view.get().drafts[botId] ?? "";
   const gap = !draft || /\s$/.test(draft) ? "" : " ";
   flushSync(() => view.set({ recording: null, ...patchDrafts(botId, draft + gap + spoken) }));
@@ -145,24 +150,26 @@ function dictateFromMicrophone() {
   if (!bot) return;
   dictation = dictate(speechEngine(voice), voice.microphones.map(({ id }) => id), {
     onPhase: (recording) => view.set({ recording }),
-    onText: (spoken) => writeSpoken(bot.id, spoken),
+    onText: (transcript) => void writeSpoken(bot.id, transcript),
     onTrouble: toast,
   });
 }
 
 export function startDictation() {
+  prepareSpoken();
   if (!build.localVoice) view.set({ recording: "simulated" });
   else if (params.quick) toast("Dictate in the main Orbit window");
   else dictateFromMicrophone();
 }
 export function cancelDictation() {
   cancelActiveRecording();
+  dropSpoken();
   view.set({ recording: null });
 }
 export function finishDictation() {
   const bot = currentBot();
   if (view.get().recording !== "simulated") dictation?.finish();
-  else if (bot) writeSpoken(bot.id, SPOKEN);
+  else if (bot) void writeSpoken(bot.id, SPOKEN);
 }
 
 export function startVoiceChat() {
@@ -198,10 +205,11 @@ export async function copyText(text: string, said: string) {
 
 const writeLater = async (text: Promise<string>) => navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
 
-/** WebKit accepts a copy only during the click, so the copy starts before the report is ready. */
-export async function copyDiagnostics() {
-  const report = shell.collectDiagnostics();
-  const [collected, copied] = await Promise.allSettled([report, writeLater(report)]);
-  if (collected.status === "rejected") toast(`Diagnostics could not be collected: ${troubleOf(collected.reason)}`);
-  else toast(copied.status === "fulfilled" ? "Copied redacted diagnostics" : NO_CLIPBOARD);
+/** For text that is still on its way. WebKit accepts a copy only during the click, so the copy starts before the text is ready. */
+export async function copyLater(text: Promise<string>, said: string, failed: string) {
+  const [made, copied] = await Promise.allSettled([text, writeLater(text)]);
+  if (made.status === "rejected") toast(`${failed}: ${troubleOf(made.reason)}`);
+  else toast(copied.status === "fulfilled" ? said : NO_CLIPBOARD);
 }
+
+export const copyDiagnostics = () => copyLater(shell.collectDiagnostics(), "Copied redacted diagnostics", "Diagnostics could not be collected");

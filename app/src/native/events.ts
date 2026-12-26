@@ -1,5 +1,11 @@
+import { describePageTool, endedPageCall, type PageCall } from "../core/pages";
+import type { Settlement } from "../core/question-card";
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
+import { vaultFormFields } from "../core/cards/vault-form";
+import { oneLine, visible } from "../core/text";
+import { draftCardIn } from "../core/cards/draft-send";
 import type { IconName } from "../lib/icon-paths";
+import { placeQuestionCard } from "./question-card";
 
 interface EventBase {
   readonly seq: number;
@@ -9,8 +15,13 @@ interface CallEvent extends EventBase {
   readonly callId: string;
 }
 
+/** Who wrote the text of a turn, when it was not the user. */
+type TurnSource =
+  | { readonly kind: "teammate"; readonly id: string; readonly name: string }
+  | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" };
+
 type ShownEvent =
-  | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string })
+  | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string; readonly from?: TurnSource; readonly card?: Settlement & { readonly callId: string } })
   | (EventBase & { readonly kind: "assistant_message"; readonly content: readonly { readonly type: string; readonly text?: string }[] })
   | (CallEvent & {
       readonly kind: "tool_call";
@@ -46,18 +57,14 @@ const THINKING: Status = { state: "thinking", label: "Thinking" };
 const GAP_MS = 30 * 60_000;
 const SHOWN_OUTPUT = 600;
 
-const UNPRINTABLE = /(?!\n)[\p{Cc}\p{Cf}\u2028\u2029]/gu;
-
-const visible = (text: string) =>
-  text.replace(UNPRINTABLE, (character) => character.split("").map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
-const oneLine = (text: string) => visible(text).replaceAll("\n", "\\n");
-
 const fieldOf = (input: unknown, name: string): string => {
   const value = typeof input === "object" && input !== null ? Reflect.get(input, name) : undefined;
   return Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : "";
 };
 
-function describe(tool: string, input: unknown): { title: string; app: IconName } {
+function describe(tool: string, input: unknown): { title: string; app: IconName; pageCall?: PageCall } {
+  const pageTool = describePageTool(tool, oneLine(fieldOf(input, "title")));
+  if (pageTool) return pageTool;
   const path = oneLine(fieldOf(input, "path"));
   switch (tool) {
     case "read_file":
@@ -71,6 +78,8 @@ function describe(tool: string, input: unknown): { title: string; app: IconName 
     case "remember":
     case "memory_write":
       return { title: "Remember this", app: "star" };
+    case "draft_external_message":
+      return { title: "Draft a message", app: "mail" };
     case "memory_forget":
       return { title: "Forget a saved fact", app: "star" };
     case "memory_recall":
@@ -95,6 +104,20 @@ function describe(tool: string, input: unknown): { title: string; app: IconName 
       return { title: `Sign in to ${oneLine(fieldOf(input, "site"))} with your saved login`, app: "globe" };
     case "browser_screenshot":
       return { title: "Take a picture of the open web page", app: "globe" };
+    case "list_teammates":
+      return { title: "List teammates", app: "people" };
+    case "send_to_agent":
+      return { title: `Message ${oneLine(fieldOf(input, "to"))}`, app: "people" };
+    case "read_transcript":
+      return { title: `Read the chat of ${oneLine(fieldOf(input, "agent"))}`, app: "people" };
+    case "spawn_subagent":
+      return { title: `Start a worker: ${oneLine(fieldOf(input, "title"))}`, app: "bot" };
+    case "check_subagent":
+      return { title: "Check a worker", app: "bot" };
+    case "message_subagent":
+      return { title: "Message a worker", app: "bot" };
+    case "stop_subagent":
+      return { title: "Stop a worker", app: "bot" };
     default:
       return { title: `Use ${oneLine(tool)}`, app: "apps" };
   }
@@ -112,6 +135,14 @@ const OUTCOME = {
 
 const QUOTE = /^> (.+)\n\n([\s\S]+)$/;
 
+const ENDED = { completed: "Worker finished", failed: "Worker failed", stopped: "Worker stopped" } as const;
+
+function turnText({ seq, text, from }: Extract<AgentEvent, { kind: "turn_started" }>): Item {
+  if (from?.kind === "teammate") return { id: `t${seq}`, kind: "text", from: "bot", author: from.id, md: text };
+  if (from?.kind === "subagent") return { id: `ev${seq}`, kind: "event", icon: "bot", lead: `${ENDED[from.status]}:`, detail: from.title };
+  return userMessage(seq, text);
+}
+
 function userMessage(seq: number, text: string): TextItem {
   const [, replyTo, md] = QUOTE.exec(text) ?? [];
   const message = { id: `t${seq}`, kind: "text", from: "user" } as const;
@@ -122,17 +153,50 @@ const RUNNING = [{ label: "Running", active: true }];
 
 const runOf = (callId: string) => `${callId}:run`;
 
+type CallKind = "approval" | "tool";
+
+function callLookup(items: readonly Item[], events: readonly AgentEvent[]) {
+  // A live update usually touches just the tail. Avoid indexing for a single event.
+  if (events.length < 2 || !events.some(({ kind }) => kind === "tool_started" || kind === "tool_result")) {
+    return (id: string, kind: CallKind) => items.findLastIndex((item) => item.id === id && item.kind === kind);
+  }
+
+  // Only retain positions for IDs queried in this batch. A literal call ID can
+  // also be another call's run ID, and approvals and tools match independently.
+  const positions = new Map<string, Partial<Record<CallKind, number>>>();
+  for (const event of events) {
+    if (!("callId" in event) || event.kind === "tool_call") continue;
+    positions.set(event.callId, {});
+    if (event.kind === "tool_result") positions.set(runOf(event.callId), {});
+  }
+
+  // Edits preserve kind and ID. Catch up with appends before each lookup.
+  let scanned = 0;
+  return (id: string, kind: CallKind) => {
+    while (scanned < items.length) {
+      const item = items[scanned];
+      if (item?.kind === "tool" || item?.kind === "approval") {
+        const position = positions.get(item.id);
+        if (position) position[item.kind] = scanned;
+      }
+      scanned++;
+    }
+    return positions.get(id)?.[kind] ?? -1;
+  };
+}
+
 export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   const items = [...chat.items];
   let { turnId, status, lastAt } = chat;
 
-  const edit = <K extends Item["kind"]>(id: string, kind: K, change: (item: Extract<Item, { kind: K }>) => Item) => {
-    const at = items.findLastIndex((item) => item.id === id && item.kind === kind);
+  const lookup = callLookup(items, events);
+  const edit = <K extends CallKind>(id: string, kind: K, change: (item: Extract<Item, { kind: K }>) => Item) => {
+    const at = lookup(id, kind);
     const item = items[at];
     if (item) items[at] = change(item as Extract<Item, { kind: K }>);
   };
   const approvalOf = (callId: string) =>
-    items.findLast((item): item is ApprovalItem => item.id === callId && item.kind === "approval");
+    items[lookup(callId, "approval")] as ApprovalItem | undefined;
 
   for (const event of events) {
     const at = Date.parse(event.at);
@@ -142,7 +206,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           const label = new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
           items.push({ id: `time${event.seq}`, kind: "time", label, at });
         }
-        items.push(userMessage(event.seq, event.text));
+        items.push(turnText(event));
         turnId = event.turnId;
         status = THINKING;
         break;
@@ -156,7 +220,8 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         if (event.access === "needs_approval") {
           items.push({
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
-            detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true,
+            detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(about.pageCall && { pageCall: about.pageCall }),
+            ...vaultFormFields(event.tool, event.input),
           });
         } else if (event.access === "rejected") {
           items.push({ id: event.callId, kind: "tool", at, ...about, state: "done", took: "Blocked", steps: [] });
@@ -174,8 +239,8 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         break;
       case "tool_started": {
         const approval = approvalOf(event.callId);
-        if (approval) {
-          items.push({ id: runOf(event.callId), kind: "tool", at, title: approval.title, app: approval.icon, state: "running", steps: RUNNING });
+        if (approval && !approval.vaultForm) {
+          items.push({ id: runOf(event.callId), kind: "tool", at, title: approval.title, app: approval.icon, state: "running", steps: RUNNING, ...(approval.pageCall && { pageCall: approval.pageCall }) });
           status = { state: "working", label: approval.title };
         }
         edit(event.callId, "tool", (item) => {
@@ -187,9 +252,11 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       case "tool_result": {
         const finish = (item: ToolItem): ToolItem => ({
           ...item,
+          ...draftCardIn(event),
           state: "done",
           took: item.took ?? OUTCOME[event.status],
           steps: [{ label: shortened(event.output.trim()) || OUTCOME[event.status], done: event.status === "ok" }],
+          ...endedPageCall(item.pageCall, event.status === "ok", event.output),
         });
         edit(event.callId, "tool", finish);
         edit(runOf(event.callId), "tool", finish);
@@ -207,9 +274,12 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
         status = null;
         break;
     }
+    placeQuestionCard(items, event);
     lastAt = at;
   }
 
   const waiting = turnId !== null && items.some((item) => item.kind === "approval" && item.state === "open");
   return { items, turnId, status: waiting ? { state: "idle", label: "Waiting for your approval" } : status, waiting, lastAt };
 }
+
+export { describe as describeTool };
