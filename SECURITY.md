@@ -37,6 +37,11 @@ Orbit runs on your computer as your user. The design assumes that the model can 
 
 Every program that runs as your user can read the token. Orbit does not protect you from other programs in your own account.
 
+### Boxes
+
+A box has its own `agentd`, with its own token and keys. Its port is open on its host and, if you set up Tailscale, to the devices in your tailnet. [How a box is isolated](docs/architecture.md#how-a-box-is-isolated) lists the limits.
+The SSH key that Orbit uses for a host can control Docker there, and so the whole machine. Use a VM that does nothing else.
+
 ### Approvals
 
 | Action | Rule |

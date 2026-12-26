@@ -48,6 +48,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - A priority list for your microphones, and a ten-second microphone test in the **Voice** settings
 - **Orbit Cloud** in the settings: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Orbit runs for you. It needs the address of an Orbit Cloud in `cloudUrl`, and there is no public one yet
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
+- **Boxes** in the settings: run Bots in Debian 13 desktops on your own Docker host or Proxmox VM, which keep working while your computer is off. `scripts/proxmox-box-host.sh` prepares the VM
 
 #### iPhone app
 

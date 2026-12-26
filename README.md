@@ -181,6 +181,7 @@ When Node reports more than eight available CPUs, `npm test` runs up to four tes
 
 - [Install Orbit on Linux](docs/install.md) covers each package, updates, removal, and how to publish a release.
 - [Troubleshooting](docs/troubleshooting.md) covers Ubuntu, Wayland, and Hyprland.
+- [Run Bots on a computer that stays on](docs/boxes.md) covers boxes on a Proxmox VM or another Docker host.
 - [Set up a connector](docs/connectors.md) covers GitHub, Google, Vercel, and Tailscale.
 - [Security policy](SECURITY.md) explains how to report a vulnerability, and what the sandbox protects.
 - [Changelog](CHANGELOG.md) lists what is in v1.0.

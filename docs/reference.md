@@ -137,6 +137,34 @@ A connector has a `status` of `disabled`, `connecting`, `connected`, `needs_sign
 The daemon gives up on a remote server that does not connect and list its tools within 15 seconds. A local program has 30 seconds.
 It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a key or token of more than 8,000 characters.
 
+## Boxes
+
+[Run Bots on a computer that stays on](boxes.md) has the steps.
+
+The daemon keeps the attached hosts in `box-hosts.json`. The file holds names and addresses, and no key. A host has one of two addresses:
+
+| Address | Connection |
+|---|---|
+| `unix:///var/run/docker.sock` | A Docker socket on this computer |
+| `ssh://user@host:port` | `docker system dial-stdio` on that computer, with your SSH key. The user and the port are optional. |
+
+There is no `tcp://` address, because an open Docker port gives control of the host to everyone who can reach it.
+
+| Route | Effect |
+|---|---|
+| `GET /v1/boxes` | Lists each host with its status and its boxes |
+| `POST /v1/boxes/hosts` | Attaches a host from `{name, address}`, after it has answered |
+| `DELETE /v1/boxes/hosts/:host` | Forgets a host. Its boxes keep running. |
+| `POST /v1/boxes/hosts/:host/boxes` | Creates and starts a box from `{name}` |
+| `GET /v1/boxes/hosts/:host/boxes/:box` | Reads one box |
+| `POST /v1/boxes/hosts/:host/boxes/:box/start` | Starts a box |
+| `POST /v1/boxes/hosts/:host/boxes/:box/stop` | Stops a box and keeps its files |
+| `POST /v1/boxes/hosts/:host/boxes/:box/connect` | Returns `desktopUrl`, and the address and token for a phone |
+| `DELETE /v1/boxes/hosts/:host/boxes/:box` | Deletes a box and its files |
+
+The state of a box is `starting`, `running`, `unhealthy`, or `stopped`. Names have up to 32 lowercase letters, digits, and hyphens.
+A box gets a port from 7720 to 7819, up to 4 GB of memory, and up to 2,048 processes.
+
 ## Tools
 
 | Tool | Access | Input |

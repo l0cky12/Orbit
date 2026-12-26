@@ -152,13 +152,17 @@ export function readSecretsFile(home: string): Record<string, unknown> {
   return z.record(z.string(), z.unknown()).parse(readJson(path));
 }
 
-export function writeSecretsFile(home: string, content: Record<string, unknown>) {
-  const path = join(home, 'secrets.json');
-  const target = existsSync(path) ? realpathSync(path) : path;
-  const draft = `${target}.new`;
+/** Replaces the file in one step, so a crash leaves the old content or the new. */
+export function writePrivateJson(path: string, content: unknown): void {
+  const draft = `${path}.new`;
   rmSync(draft, { force: true });
   writeFileSync(draft, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
-  renameSync(draft, target);
+  renameSync(draft, path);
+}
+
+export function writeSecretsFile(home: string, content: Record<string, unknown>) {
+  const path = join(home, 'secrets.json');
+  writePrivateJson(existsSync(path) ? realpathSync(path) : path, content);
 }
 
 export function loadSecrets(home: string): Record<string, string> {

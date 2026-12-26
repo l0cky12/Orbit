@@ -13,6 +13,7 @@ use tauri::{
 use crate::{
     Followed, Shell,
     agentd::{self, ApiError, Decision, ForkPoint, Link, Message},
+    boxes::{BoxConnection, BoxHost},
     byo_boxes::{Cloud, CloudBoxConnection},
     cloud::CloudView,
     connectors::{CliSignIn, Connector, ConnectorOverview},
@@ -51,6 +52,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         add_memory,
         adopt_model,
         ask_about_screen,
+        attach_box_host,
+        box_overview,
         byo_clouds,
         cancel_connector_login,
         cancel_dictation,
@@ -65,9 +68,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         check_for_update,
         cloud_view,
         collect_diagnostics,
+        connect_box,
         connect_cloud_box,
         connector_cli_login,
         connector_overview,
+        create_box,
         create_cloud_box,
         create_routine,
         create_skill,
@@ -82,7 +87,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_skill,
         delete_speech_key,
         desktop_status,
+        destroy_box,
         destroy_cloud_box,
+        detach_box_host,
         detect_hardware,
         dismiss_point_and_chat,
         download_model,
@@ -139,6 +146,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         show_point_and_chat,
         show_quick_chat,
         speech_providers,
+        start_box,
         start_cloud_box,
         start_connector_login,
         start_dictation,
@@ -146,6 +154,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_install,
         start_login,
         start_microphone_test,
+        stop_box,
         stop_cloud_box,
         stop_run,
         stop_turn,
@@ -383,6 +392,46 @@ async fn load_pulled_skill(shell: State<'_, Shell>, id: String) -> Answer<SkillR
 #[tauri::command]
 async fn decide_pulled_skill(shell: State<'_, Shell>, id: String, decision: SkillDecision) -> Answer<PulledSkills> {
     shell.client.decide_pulled_skill(&id, decision).await
+}
+
+#[tauri::command]
+async fn box_overview(shell: State<'_, Shell>) -> Answer<Vec<BoxHost>> {
+    shell.client.box_hosts().await
+}
+
+#[tauri::command]
+async fn attach_box_host(shell: State<'_, Shell>, host: Value) -> Answer {
+    shell.client.attach_box_host(host).await
+}
+
+#[tauri::command]
+async fn detach_box_host(shell: State<'_, Shell>, name: String) -> Answer {
+    shell.client.detach_box_host(&name).await
+}
+
+#[tauri::command]
+async fn create_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
+    shell.client.create_box(&host, &name).await
+}
+
+#[tauri::command]
+async fn start_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
+    shell.client.start_box(&host, &name).await
+}
+
+#[tauri::command]
+async fn stop_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
+    shell.client.stop_box(&host, &name).await
+}
+
+#[tauri::command]
+async fn destroy_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
+    shell.client.destroy_box(&host, &name).await
+}
+
+#[tauri::command]
+async fn connect_box(shell: State<'_, Shell>, host: String, name: String) -> Answer<BoxConnection> {
+    shell.client.connect_box(&host, &name).await
 }
 
 #[tauri::command]

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { appFlows } from '../verify/app-flows.mjs';
+import { boxesFlow } from '../verify/boxes-flow.mjs';
 import { byoBoxesFlow } from '../verify/byo-boxes-flow.mjs';
 import { cloudFlow } from '../verify/cloud-flow.mjs';
 import { connectorsFlow } from '../verify/connectors-flow.mjs';
@@ -15,7 +16,7 @@ const spans = (text) => matches(text, /`([^`]+)`/g);
 
 const rows = read('docs/feature-map.md').split('\n').filter((line) => /^\| (?!Feature )/.test(line)).map((line) => line.split('|').slice(1, -1));
 const listed = new Set(rows.flatMap(([, reachedThrough]) => spans(reachedThrough)));
-const flows = [...daemonFlows, ...appFlows, connectorsFlow, byoBoxesFlow, cloudFlow].map(({ name }) => name);
+const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow].map(({ name }) => name);
 
 const testExists = (file, name) => matches(read(file), /\bit(?:\.for[^'\n]*\))?\('(.+?)',/g).some((title) => title.includes(name));
 const checksExist = (file, names) => {

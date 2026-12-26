@@ -1,0 +1,38 @@
+# Build it from the root of the repository:
+#   docker build -t orbit-box:debian13 -f docker/orbit-box-debian13/Dockerfile .
+FROM node:24.24.0-trixie-slim AS build
+WORKDIR /opt/orbit
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY docker/orbit-box-debian13/package.json docker/orbit-box-debian13/package-lock.json ./docker/orbit-box-debian13/
+RUN npm ci --omit=dev --prefix docker/orbit-box-debian13
+ADD --checksum=sha256:5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aaa https://github.com/novnc/noVNC/archive/refs/tags/v1.6.0.tar.gz /tmp/novnc.tar.gz
+RUN mkdir /opt/novnc && tar -xzf /tmp/novnc.tar.gz -C /opt/novnc --strip-components=1
+COPY tsconfig.json tsconfig.build.json ./
+COPY src ./src
+RUN npm run build && npm prune --omit=dev && chmod +x dist/cli.js
+COPY apps/mobile/relay ./apps/mobile/relay
+COPY docker/orbit-box-debian13 ./docker/orbit-box-debian13
+
+FROM node:24.24.0-trixie-slim
+RUN apt-get update \
+  && apt-get install --yes --no-install-recommends \
+    adwaita-icon-theme bubblewrap ca-certificates chromium curl fonts-noto-color-emoji fonts-noto-core git \
+    lxterminal openbox pcmanfm procps tini tint2 x11vnc xauth xdg-utils xvfb \
+  && rm -rf /var/lib/apt/lists/* \
+  && userdel --remove node \
+  && useradd --create-home --uid 1000 --shell /bin/bash orbit \
+  && install -d -m 1777 /tmp/.X11-unix \
+  && install -d -o orbit -g orbit /workspace \
+  && install -d -o orbit -g orbit -m 700 /run/orbit \
+  && sed -i 's/^Icon=.*/Icon=folder/' /usr/share/applications/pcmanfm.desktop \
+  && ln -s /opt/orbit/dist/cli.js /usr/local/bin/agentctl
+COPY --from=build /opt/novnc /opt/novnc
+COPY --from=build /opt/orbit /opt/orbit
+ENV AGENTD_HOME=/home/orbit/.agentd DISPLAY=:0 LANG=C.UTF-8 ORBIT_RUN=/run/orbit XAUTHORITY=/run/orbit/xauthority
+USER orbit
+WORKDIR /workspace
+VOLUME ["/workspace", "/home/orbit"]
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=60s --start-interval=250ms \
+  CMD curl --fail --silent --output /dev/null "http://127.0.0.1:$ORBIT_BOX_PORT/healthz"
+ENTRYPOINT ["tini", "--", "/opt/orbit/docker/orbit-box-debian13/entrypoint.sh"]

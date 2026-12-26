@@ -10,6 +10,8 @@ import { approvalHistory, toCsv } from './approvals-audit.js';
 import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
 import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
 import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
+import type { BoxHosts } from './boxes/hosts.js';
+import { BoxError, BoxHost, BoxName, BoxSpec, type BoxProblem } from './boxes/types.js';
 import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
 import { CloudAction, CloudProblem, type OrbitCloud } from './cloud/cloud.js';
@@ -109,6 +111,7 @@ export type ApiDeps = {
   linkPreviews: LinkPreviews;
   speech: SpeechProviders;
   byoBoxes: ByoBoxes;
+  boxHosts: BoxHosts;
   token: string;
   logger: Logger;
 };
@@ -162,7 +165,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes }: ApiDeps): Route[] {
+function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes, boxHosts }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -224,6 +227,8 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
     if (!found) throw new HttpError(404, `there is no such ${what}`);
     return ok({ removed: true });
   };
+  const boxProvider = (request: Request) => boxHosts.provider(param(request, 'host'));
+  const boxName = (request: Request) => BoxName.parse(param(request, 'box'));
   return [
     ['GET', '/v1/health', () => ok({ status: 'ok' })],
     ['GET', '/v1/cloud', async () => ok(await cloud.view())],
@@ -398,6 +403,22 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
         const service = ServiceId.safeParse(param(request, 'service'));
         if (!service.success) throw new HttpError(404, 'there is no such Google service');
         return removed(await google.remove(service.data, param(request, 'account')), 'account');
+      },
+    ],
+    ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],
+    ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(BoxHost)) }, 201)],
+    ['DELETE', '/v1/boxes/hosts/:host', (request) => removed(boxHosts.detach(param(request, 'host')), 'host')],
+    ['POST', '/v1/boxes/hosts/:host/boxes', async (request) => ok({ box: await boxProvider(request).createBox(await request.body(BoxSpec)) }, 201)],
+    ['GET', '/v1/boxes/hosts/:host/boxes/:box', async (request) => ok({ box: await boxProvider(request).status(boxName(request)) })],
+    ['POST', '/v1/boxes/hosts/:host/boxes/:box/start', async (request) => ok({ box: await boxProvider(request).startBox(boxName(request)) })],
+    ['POST', '/v1/boxes/hosts/:host/boxes/:box/stop', async (request) => ok({ box: await boxProvider(request).stopBox(boxName(request)) })],
+    ['POST', '/v1/boxes/hosts/:host/boxes/:box/connect', async (request) => ok({ connection: await boxProvider(request).connectUrl(boxName(request)) })],
+    [
+      'DELETE',
+      '/v1/boxes/hosts/:host/boxes/:box',
+      async (request) => {
+        await boxProvider(request).destroyBox(boxName(request));
+        return ok({ removed: true });
       },
     ],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
@@ -616,10 +637,22 @@ const BYO_STATUS: Record<ByoProblem, number> = {
 
 const LIBRARY_STATUS: Record<LibraryError['kind'], number> = { refused: 400, missing: 404 };
 
+const BOX_STATUS: Record<BoxProblem, number> = {
+  host_unreachable: 502,
+  host_denied: 502,
+  engine_failed: 502,
+  image_missing: 409,
+  missing: 404,
+  exists: 409,
+  not_running: 409,
+  no_free_port: 409,
+};
+
 function toHttpError(error: unknown): HttpError | null {
   if (error instanceof HttpError) return error;
   if (error instanceof CloudProblem) return new HttpError(error.kind === 'refused' ? 400 : 502, error.message);
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
+  if (error instanceof BoxError) return new HttpError(BOX_STATUS[error.kind], error.message);
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
   if (error instanceof InvalidSchedule || error instanceof MemoryRefused) return new HttpError(400, error.message);
   if (error instanceof SkillError) return new HttpError(SKILL_STATUS[error.kind], error.message);

@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { writePrivateJson } from './config.js';
 import type { Tool, ToolRegistry } from './tools.js';
 
 export const Rule = z.enum(['allow', 'ask', 'deny']);
@@ -52,10 +53,7 @@ export class ToolPolicy implements ToolRules {
     const had = next.delete(tool);
     if (rule !== null) next.set(tool, rule);
     const content = RulesFile.parse({ rules: Object.fromEntries(next) });
-    const draft = `${this.#path}.new`;
-    rmSync(draft, { force: true });
-    writeFileSync(draft, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
-    renameSync(draft, this.#path);
+    writePrivateJson(this.#path, content);
     this.#rules = next;
     return had;
   }

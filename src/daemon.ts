@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { ApiKeys, savedKeyName } from './api-keys.js';
 import { Attachments } from './attachments.js';
 import { ByoBoxes } from './boxes/byo-boxes.js';
+import { BoxHosts } from './boxes/hosts.js';
 import { CliRunner } from './cli-runner.js';
 import { OrbitCloud } from './cloud/cloud.js';
 import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
@@ -144,7 +145,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
+  const boxHosts = new BoxHosts(config.home);
+  releases.push(() => boxHosts.close());
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());

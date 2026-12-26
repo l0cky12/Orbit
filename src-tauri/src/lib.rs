@@ -1,6 +1,7 @@
 pub mod agentd;
 pub mod attachments;
 mod autostart;
+pub mod boxes;
 pub mod byo_boxes;
 pub mod cloud;
 mod commands;
