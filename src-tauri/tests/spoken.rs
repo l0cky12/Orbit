@@ -43,7 +43,7 @@ async fn sends_only_text_for_cleanup() {
 #[tokio::test]
 async fn gives_the_audio_or_the_reason_there_is_none() {
     let daemon = Daemon::answering(|_| (200, json!("samples"))).await;
-    assert_eq!(daemon.client.speech(PlaybackProvider::Xai, "Hello").await.unwrap(), b"\"samples\"");
+    assert_eq!(daemon.client.speech(PlaybackProvider::Xai, "Hello").await.unwrap(), b"samples");
     assert_eq!(daemon.asked(), [("POST /v1/voice/speech".into(), json!({ "provider": "xai", "text": "Hello" }))]);
 
     let daemon = Daemon::answering(|_| (502, json!({ "error": "Add a Gemini key first." }))).await;
