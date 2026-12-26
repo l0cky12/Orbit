@@ -2489,7 +2489,7 @@ function routineTimeline() {
   const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
   const run = (n, routineId, change) => ({ id: `turn-${n}`, routineId, sessionId: `run-${n}`, startedAt: ago(n * 20), outcome: "completed", trigger: "schedule", reason: "", reply: `Brief number ${n}`, ...change });
   const brief = [
-    run(0, "brief", { startedAt: ago(0.2), outcome: "waiting_approval", trigger: "manual", reply: "" }),
+    run(0, "brief", { outcome: "waiting_approval", trigger: "manual", reply: "" }),
     run(1, "brief", { outcome: "failed", reason: "model call failed: the model is away", reply: "" }),
     run(2, "brief", { outcome: "stopped", trigger: "manual", reason: "stopped by the user" }),
     run(3, "brief", { reply: "## Tide is high at 9:40 and the ferry runs on time." }),
@@ -2507,9 +2507,9 @@ function routineTimeline() {
     follow_run: ({ sessionId, updates }) => {
       const send = shellCallbacks.get(updates.id);
       const events = sessionId !== "run-0" ? [] : [
-        { seq: 1, at: ago(0.2), kind: "turn_started", turnId: "turn-0", text: "Morning brief" },
-        { seq: 2, at: ago(0.2), kind: "tool_call", callId: "call-1", tool: "write_file", input: { path: "brief.md" }, access: "needs_approval" },
-        { seq: 3, at: ago(0.2), kind: "waiting_approval", callId: "call-1", reason: "Changes a file" },
+        { seq: 1, at: brief[0].startedAt, kind: "turn_started", turnId: "turn-0", text: "Morning brief" },
+        { seq: 2, at: brief[0].startedAt, kind: "tool_call", callId: "call-1", tool: "write_file", input: { path: "brief.md" }, access: "needs_approval" },
+        { seq: 3, at: brief[0].startedAt, kind: "waiting_approval", callId: "call-1", reason: "Changes a file" },
       ];
       send({ index: 0, message: { kind: "opening", lastSeq: events.length } });
       if (events.length) send({ index: 1, message: { kind: "events", events } });
