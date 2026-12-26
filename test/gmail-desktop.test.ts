@@ -5,7 +5,7 @@ import { it } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import type { GoogleApps } from '../src/google/apps.js';
-import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient } from '../src/google/oauth.js';
+import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GoogleOAuth } from '../src/google/oauth.js';
 import { scopesOf } from '../src/google/services.js';
 import { call, makeHome, onFileFinished, Session } from './helpers.js';
 import { ANA, CLIENT, MockGoogle } from './mock-google.js';
@@ -15,11 +15,24 @@ type Overview = ReturnType<GoogleApps['overview']>;
 
 it('keeps a local client together and never combines a partial override with the package', ({ expect }) => {
   const file = pathToFileURL(join(makeHome().path, 'desktop-client.json'));
+  expect(findClient({ [CLIENT_ID_NAME]: CLIENT.id }, file)).toBeNull();
   writeFileSync(file, JSON.stringify(desktop));
   expect(findClient({}, file)).toEqual({ ...desktop, packaged: true });
-  expect(findClient({ [CLIENT_ID_NAME]: CLIENT.id }, file)).toBeNull();
-  expect(findClient({ [CLIENT_SECRET_NAME]: CLIENT.secret }, file)).toBeNull();
+  expect(findClient({ [CLIENT_ID_NAME]: CLIENT.id }, file)).toEqual({ ...desktop, packaged: true });
+  expect(findClient({ [CLIENT_SECRET_NAME]: CLIENT.secret }, file)).toEqual({ ...desktop, packaged: true });
   expect(findClient({ [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret }, file)).toEqual(CLIENT);
+});
+
+it('recommends an update only for a rejected packaged client', async ({ expect }) => {
+  const google = await MockGoogle.start();
+  google.client = desktop;
+  const oauth = new GoogleOAuth({ ...desktop, packaged: true }, google.urls, new AbortController().signal);
+  google.refusal = { status: 400, error: 'invalid_request' };
+  await expect(oauth.refresh('test')).rejects.toThrow('Google answered 400 invalid_request');
+  google.refusal = { status: 400, error: 'invalid_request', error_description: 'client_secret is missing' };
+  await expect(oauth.refresh('test')).rejects.toThrow('Check for an update');
+  google.refusal = { status: 401, error: 'invalid_client' };
+  await expect(oauth.refresh('test')).rejects.toThrow('Check for an update');
 });
 
 it('connects only Gmail with the packaged client, refreshes after restart, and keeps manual accounts separate', async ({ expect }) => {

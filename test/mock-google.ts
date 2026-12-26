@@ -25,7 +25,7 @@ export class MockGoogle {
   mergesScopes = false;
   refreshTokens: 'always' | 'with consent' = 'always';
   unticked: string[] = [];
-  refusal: { status: number; error: string } | null = null;
+  refusal: { status: number; error: string; error_description?: string } | null = null;
   tokenLifetime = 3_600;
   tokenGate: Promise<void> = Promise.resolve();
   acceptsAccessTokens = true;
@@ -106,7 +106,10 @@ export class MockGoogle {
     const refreshToken = form.get('refresh_token') ?? '';
     this.refreshes.push(refreshToken);
     await this.tokenGate;
-    if (this.refusal) return [this.refusal.status, { error: this.refusal.error }];
+    if (this.refusal) {
+      const { status, ...answer } = this.refusal;
+      return [status, answer];
+    }
     const grant = this.live.get(refreshToken);
     return grant ? [200, this.#issue(grant)] : [400, { error: 'invalid_grant' }];
   }

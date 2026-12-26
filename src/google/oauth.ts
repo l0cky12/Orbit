@@ -26,7 +26,7 @@ export function findClient(stored: Record<string, string>, file = packagedClient
   const find = (name: string) => (process.env[name] ?? stored[name])?.trim();
   const id = find(CLIENT_ID_NAME);
   const secret = find(CLIENT_SECRET_NAME);
-  if (id || secret) return id && secret ? { id, secret } : null;
+  if (id && secret) return { id, secret };
   if (!existsSync(file)) return null;
   const client = DesktopClient.parse(JSON.parse(readFileSync(file, 'utf8')));
   return { ...client, packaged: true };
@@ -68,7 +68,7 @@ export const AccountId = z.string().regex(/^\w{1,255}$/);
 const Identity = z.object({ sub: AccountId, email: z.email(), aud: z.string() });
 export type SignIn = Tokens & { id: string; email: string };
 
-const Refusal = z.object({ error: z.string().regex(/^[a-z_]{1,60}$/) });
+const Refusal = z.object({ error: z.string().regex(/^[a-z_]{1,60}$/), error_description: z.string().optional() });
 
 export type AuthorizeRequest = { redirectUrl: string; scopes: string[]; state: string; verifier: string; consent: boolean; loginHint: string | null };
 
@@ -147,10 +147,12 @@ export class GoogleOAuth {
       if (!reply.success) throw new Error('Google answered in a form that Orbit does not know');
       return reply.data;
     }
-    const code = Refusal.safeParse(answer).data?.error;
+    const refusal = Refusal.safeParse(answer).data;
+    const code = refusal?.error;
     const ended = GoogleRefusal.safeParse(code);
     if (ended.success) throw new GrantEnded(ended.data);
-    if (this.packagedId && (code === 'invalid_client' || code === 'invalid_request')) throw new Error('Google rejected Gmail sign-in for this build of Orbit. Check for an update.');
+    const rejectedClient = code === 'invalid_client' || (code === 'invalid_request' && refusal?.error_description?.includes('client_secret'));
+    if (this.packagedId && rejectedClient) throw new Error('Google rejected Gmail sign-in for this build of Orbit. Check for an update.');
     if (code === 'invalid_client') throw new Error(`Google does not accept the OAuth client; check ${CLIENT_ID_NAME} and ${CLIENT_SECRET_NAME}`);
     throw new Error(`Google answered ${response.status}${code ? ` ${code}` : ''}`);
   }

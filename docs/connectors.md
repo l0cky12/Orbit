@@ -51,7 +51,7 @@ If **Connect** is unavailable, check whether your build includes Gmail sign-in.
 ### Use your own Google client
 
 For a private build or other Google services, the person who runs `agentd` can supply a client.
-Orbit uses that client for all Google services, including Gmail. It keeps the packaged client's sign-ins separate.
+Orbit uses your client for all Google services when you supply both values. If either is missing, Orbit uses the packaged client for Gmail when available. It keeps the packaged client's sign-ins separate.
 If you change clients, sign in with the new one. Switching back restores the original list of accounts.
 
 1. In the [Google Cloud console](https://console.cloud.google.com), create or select a project.
