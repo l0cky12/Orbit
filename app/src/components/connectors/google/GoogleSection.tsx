@@ -63,7 +63,7 @@ function AccountRow({ service, account, login }: { service: GoogleService; accou
           Make default
         </button>
       )}
-      <button className={isGmail ? "pill is-danger" : "pill is-quiet"} data-google-remove={id} aria-label={`Remove ${email} from ${service.label}`} onClick={() => confirmRemove(service, account)}>
+      <button className="pill is-quiet" data-google-remove={id} aria-label={`Remove ${email} from ${service.label}`} onClick={() => confirmRemove(service, account)}>
         Remove
       </button>
     </Row>
@@ -80,7 +80,7 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
     <div className={`setting-card google-service${isGmail ? " connector-accounts" : ""}`} data-google-service={id}>
       <Row label={label} note={description} lead={<i className="app-tile" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOGOS[id] }} />}>
         {accounts.length === 0 && !(isGmail && current?.state === "pending") && (
-          <button className={isGmail ? "pill is-solid" : "pill is-quiet"} data-google-connect={id} aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => signIn(id)}>
+          <button className="pill is-quiet" data-google-connect={id} aria-label={`Connect ${label}`} disabled={!configured || pending} onClick={() => signIn(id)}>
             Connect
           </button>
         )}

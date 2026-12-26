@@ -6,6 +6,8 @@ test("Gmail lets people cancel, connect two accounts, change the default and rem
   await page.keyboard.press("Control+Shift+M");
   const gmail = page.locator('[data-google-service="gmail"]');
   const connect = gmail.getByRole("button", { name: "Connect Gmail" });
+  await expect(connect).toBeEnabled();
+  await gmail.screenshot({ path: info.outputPath("gmail-connect.png") });
   await connect.click();
   await expect(gmail.getByText("Connecting...")).toBeVisible();
   await gmail.getByRole("button", { name: "Cancel" }).click();
