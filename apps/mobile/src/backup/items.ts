@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { VaultForm } from '../cards/vault-form/form';
 
 /** The items of a desktop conversation, which is what an Orbit export holds. Keep them the same as `item` in app/src/core/saved.ts. */
 const id = z.string();
@@ -33,6 +34,7 @@ const ApprovalItem = z.object({
   state: z.enum(['open', 'processing', 'allowed', 'denied', 'stopped']),
   body: text.optional(),
   detail: text.optional(),
+  vaultForm: VaultForm.optional(),
   always: flag,
   expanded: flag,
   at,

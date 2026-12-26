@@ -1,5 +1,6 @@
 import type { AgentEvent, Selection } from '../api/schema';
 import { describeCall, visible, type CallKind } from '../lib/calls';
+import { vaultRequestIn, type VaultRequest } from '../cards/vault-form/form';
 
 export type CallState = 'queued' | 'needs_approval' | 'running' | 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled' | 'blocked';
 export type Approval = 'waiting' | 'allowed' | 'denied' | 'stopped';
@@ -10,6 +11,7 @@ export type Call = {
   title: string;
   icon: CallKind;
   input: string;
+  vaultRequest: VaultRequest | null;
   reason: string;
   output: string;
   state: CallState;
@@ -58,12 +60,15 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         if (text) entries.push({ kind: 'assistant', id: `e${event.seq}`, text, model: event.model, at });
         break;
       }
-      case 'tool_call':
+      case 'tool_call': {
+        const vaultRequest = vaultRequestIn(event);
         entries.push({
           kind: 'call',
           id: event.callId,
           tool: event.tool,
           ...describeCall(event.tool, event.input),
+          ...(vaultRequest && { title: vaultRequest.form.title }),
+          vaultRequest,
           input: visible(JSON.stringify(event.input, null, 2) ?? ''),
           reason: '',
           output: '',
@@ -74,6 +79,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
           endedAt: null,
         });
         break;
+      }
       case 'waiting_approval':
         edit(event.callId, () => ({ reason: event.reason }));
         break;
