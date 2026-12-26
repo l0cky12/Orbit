@@ -74,6 +74,7 @@ export default function Settings() {
         <Button label="Disconnect" kind="danger" feel="tap" onPress={confirmForget} />
       </Card>
       <Card>
+        <Row icon="lock.shield" title="Vault" detail="Keys, logins, addresses and cards your Bots can use" onPress={() => router.push('/vault')} />
         <Row icon="folder" title="Library" detail="The files in the workspace on your computer" onPress={() => router.push('/library')} />
         <Row icon="bell" title="Notifications" detail="Replies, routines and approvals, and Siri" onPress={() => router.push('/notifications')} />
         <Row icon="externaldrive" title="Backup and import" detail="Save your chats, or open saved ones" onPress={() => router.push('/backup')} />

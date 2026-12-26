@@ -20,9 +20,13 @@ import { htmlFile } from '../../src/backup/html';
 import { readImport } from '../../src/backup/import';
 import { countMessages, previewImport } from '../../src/backup/preview';
 import { draftOf as memoryDraftOf, editMemory } from '../../src/memory/edit';
+import { vaultCalls } from '../../src/vault/api';
+import { bodyOf, draftOf as vaultDraftOf, newDraft } from '../../src/vault/entries';
 
 const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url));
 const home = mkdtempSync(join(tmpdir(), 'orbit-mobile-live-'));
+/** The daemon must not open the keyring of the person who runs the test. */
+const NO_KEYRING = 'unix:path=/nonexistent/orbit-tests';
 const relay = createRelay({ home });
 let daemon: ReturnType<typeof spawn>;
 let client: DaemonClient;
@@ -35,7 +39,7 @@ beforeAll(async () => {
   if (!existsSync(entry)) throw new Error('Build the daemon first: run `npm ci && npm run build` in the root of the repository.');
   writeFileSync(join(home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' } }));
   writeFileSync(join(home, 'secrets.json'), '{}', { mode: 0o600 });
-  daemon = spawn(process.execPath, [entry], { env: { ...process.env, AGENTD_HOME: home }, stdio: 'ignore' });
+  daemon = spawn(process.execPath, [entry], { env: { ...process.env, AGENTD_HOME: home, DBUS_SESSION_BUS_ADDRESS: NO_KEYRING }, stdio: 'ignore' });
   relay.listen(0, '127.0.0.1');
   await once(relay, 'listening');
   await vi.waitFor(() => expect(existsSync(join(home, 'endpoint.json'))).toBe(true), wait);
@@ -196,4 +200,31 @@ test('a routine is created, edited and deleted', async () => {
   expect(await client.updateRoutine(made.id, { schedule: { kind: 'interval', everySeconds: 7_200 } })).toMatchObject({ title: 'Weekly report', schedule: { kind: 'interval', everySeconds: 7_200 } });
   await client.removeRoutine(made.id);
   expect((await client.routines()).map(({ id }) => id)).not.toContain(made.id);
+});
+
+test('the Vault saves, edits, imports, backs up and restores without showing a secret', async () => {
+  const vault = vaultCalls(client);
+  const login = { ...newDraft('login'), values: { title: 'GitHub', url: 'https://github.com', username: 'ana', password: 'Dummy-Pa55!word', totp: 'GEZDGNBVGY3TQOJQ' } };
+  const card = { ...newDraft('card'), values: { cardholder: 'Ana Example', number: '4242 4242 4242 4242', expiry: '08/29' } };
+  await vault.add(bodyOf(login, true));
+  await vault.add(bodyOf(card, true));
+  await vault.add(bodyOf({ ...newDraft('contact'), values: { fullName: 'Ana Example', 'shipping.city': 'Springfield' } }, true));
+  const saved = (await vault.list()).entries.find(({ category }) => category === 'login')!;
+  await vault.change(saved.id, bodyOf({ ...vaultDraftOf(saved), values: { ...vaultDraftOf(saved).values, title: 'Work' } }, false));
+  expect(await vault.code(saved.id)).toMatchObject({ code: expect.stringMatching(/^\d{6}$/), period: 30 });
+
+  const text = 'OPENAI_API_KEY=sk-dummy-1234567890\nEMPTY=\n';
+  const { source, rows } = await vault.preview(text);
+  expect([source, rows.map(({ status }) => status)]).toEqual(['env', ['new', 'skipped']]);
+  expect(await vault.import(text, [0])).toEqual({ added: 1, updated: 0, unchanged: 0 });
+
+  const { entries, presets } = await vault.list();
+  expect(entries.map(({ title }) => title).sort()).toEqual(['Ana Example', 'OPENAI_API_KEY', 'Visa ending in 4242', 'Work']);
+  expect(presets.map(({ id }) => id)).toContain('github');
+  const bundle = await vault.backup('a long passphrase');
+  await expect(vault.restore(bundle, 'the wrong one')).rejects.toMatchObject({ problem: 'rejected', message: expect.stringContaining('passphrase does not open') });
+  expect(await vault.restore(bundle, 'a long passphrase')).toEqual({ added: 0, updated: 0, unchanged: 4 });
+  expect(JSON.stringify([entries, rows, bundle])).not.toMatch(/Dummy-Pa55|GEZDGNBV|42424242|sk-dummy/);
+  for (const { id } of entries) await vault.remove(id);
+  expect((await vault.list()).entries).toEqual([]);
 });

@@ -116,6 +116,7 @@ npx eas-cli@latest submit --platform ios --latest
 - Skills need an Orbit that has them. If yours is too old, the **Skills** tab asks you to update Orbit on your computer.
 - If a skill changes on the computer while you edit it on the phone, the last save wins.
 - **Settings > Library** shows the files in the workspace of your Orbit. It needs an Orbit that has the Library. If yours is too old, the screen asks you to update Orbit on your computer.
+- **Settings > Vault** manages the keys, logins, addresses and cards on your computer. The phone keeps none of them, and a saved secret never comes back to it.
 - Orbit lists only the 50 latest chats, so a backup has at most those. The backup does not include imported copies.
 - The microphone button in a chat uses the speech recognition of iOS, on the iPhone when it can. It needs the real app, because Expo Go does not include speech recognition, so Expo Go shows no microphone button.
 - The address and token are in the iPhone keychain, on this device only. **Settings > Disconnect** deletes them.
