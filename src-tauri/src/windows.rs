@@ -62,11 +62,7 @@ pub fn builder<'a, R: Runtime>(
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()))
         .on_navigation(|url| route(Request::Navigation, url) == Route::Page)
         .on_new_window(|url, _| {
-            if route(Request::NewWindow, &url) == Route::Browser {
-                open_in_browser(&url);
-            } else {
-                eprintln!("orbit: did not open a link that is not a plain web address");
-            }
+            open_web_page(&url);
             NewWindowResponse::Deny
         })
 }
@@ -103,10 +99,16 @@ pub fn show_minimized<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
 /// Starts a sign-in after agentd made its address. By then WebKit has forgotten the click, so the page cannot open it.
 pub fn open_sign_in(address: &str) {
-    if let Ok(url) = Url::parse(address)
-        && route(Request::NewWindow, &url) == Route::Browser
-    {
-        open_in_browser(&url);
+    if let Ok(url) = Url::parse(address) {
+        open_web_page(&url);
+    }
+}
+
+pub fn open_web_page(url: &Url) {
+    if route(Request::NewWindow, url) == Route::Browser {
+        open_in_browser(url);
+    } else {
+        eprintln!("orbit: did not open a link that is not a plain web address");
     }
 }
 

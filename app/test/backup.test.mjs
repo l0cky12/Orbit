@@ -209,6 +209,23 @@ test("only a conversation that is held whole and in order is a duplicate", () =>
   assert.deepEqual(states(entry(note), world), ["new"], "only a note");
 });
 
+test("a conversation as long as the held one is a duplicate only if every item matches", () => {
+  const [one, two, three] = ready(said("One"), said("Two"), said("Three")).items;
+  const world = worldOf({ pip: ready(said("One"), said("Two"), said("Three")), quill: ready() });
+  const entry = (id, ...items) => ({ bot: { id, name: id.toUpperCase() }, exportedAt: now.toISOString(), items });
+  assert.deepEqual(states([entry("pip", one, two, three)], world), ["current"], "the same items");
+  assert.deepEqual(states([entry("pip", one, two, two)], world), ["new"], "another last item");
+  assert.deepEqual(states([entry("pip", one, three, three)], world), ["new"], "another middle item");
+  assert.deepEqual(states([entry("pip", one, three)], world), ["current"], "a shorter part with a gap");
+  assert.deepEqual(states([entry("pip", one, two)], world), ["current"], "a shorter part before the last item");
+  assert.deepEqual(states([entry("quill", one)], world), ["new"], "an empty held conversation");
+  assert.deepEqual(states([entry("quill")], worldOf({ quill: { phase: "loading" } })), ["empty"], "empty before unloaded");
+  assert.deepEqual(
+    states([entry("gone", one, two), entry("gone", one, two), entry("gone", two), entry("gone", two, one)], world),
+    ["new", "repeated", "repeated", "new"], "a conversation earlier in the file",
+  );
+});
+
 test("a backup from another time zone is the same conversation", () => {
   const at = now.getTime();
   const held = (label, when = at) => ready({ kind: "time", label, at: when }, said("One"));

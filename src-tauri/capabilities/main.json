@@ -9,6 +9,7 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-act-on-cloud",
     "allow-add-connector",
     "allow-add-memory",
     "allow-add-slack-trigger",
@@ -22,6 +23,7 @@
     "allow-cancel-login",
     "allow-check-connector",
     "allow-check-for-update",
+    "allow-cloud-view",
     "allow-collect-diagnostics",
     "allow-connect-cloud-box",
     "allow-connect-slack",
