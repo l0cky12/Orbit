@@ -44,6 +44,19 @@ export function announcement(item: Item): string {
   }
 }
 
+/** Compare by ID even across replays and reorders, but only strip markdown for changed rows. */
+export function newAnnouncements(before: readonly Item[], items: readonly Item[]): string[] {
+  const byId = new Map(before.map((item) => [item.id, item]));
+  const messages: string[] = [];
+  for (const item of items) {
+    const previous = byId.get(item.id);
+    if (previous === item) continue;
+    const text = announcement(item);
+    if (text && (!previous || announcement(previous) !== text)) messages.push(text);
+  }
+  return messages;
+}
+
 export const firstLine = (item: Item): string => plainText(item).split("\n")[0] ?? "";
 
 export const withQuote = (md: string, quoted: string) => `> ${quoted}\n\n${md}`;

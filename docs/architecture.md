@@ -423,6 +423,16 @@ A cloud is the only record of its boxes. `agentd` finds them by the app name on 
 The page in `app/src/components/byo-boxes/` has the same three kinds of client as the Connectors page. `src-tauri/src/byo_boxes.rs` has the commands for the desktop app.
 The tests and `npm run verify:live -- byo-boxes` use the stand-ins in `test/fake-clouds.ts`. They never reach a real cloud.
 
+## Orbit Cloud
+
+The Orbit Cloud page asks `agentd`, and `agentd` asks the control plane in [`packages/cloud-control-plane`](../packages/cloud-control-plane/README.md).
+
+| File | Contents |
+| --- | --- |
+| `src/cloud/cloud.ts` | The client for the control plane. It keeps the session token in the keychain, so the window never sees one. |
+| `src-tauri/src/cloud.rs` | Passes requests to `agentd`, and opens payment pages and boxes in the browser |
+| `app/src/components/cloud-subscription/` | The page, and a simulation for the browser |
+
 ## Planned application
 
 These parts are designs for later milestones and have not been built or tested.

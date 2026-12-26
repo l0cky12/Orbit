@@ -5,9 +5,11 @@ import type { IconName } from "../../lib/icon-paths";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
 import { useView, useWorld, view } from "../../ui/session";
+import { pulledSkills } from "../../ui/skills";
 import { ACCENTS, LANGUAGES, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
 import { ByoCloudPage, StoredCloudTokens } from "../byo-boxes/ByoCloudPage";
+import { CloudPage } from "../cloud-subscription/CloudPage";
 import { ConnectorsPage } from "../connectors/ConnectorsPage";
 import { Icon } from "../Icon";
 import { openBackup } from "./backup";
@@ -17,13 +19,14 @@ import { DesktopSections } from "./desktop-settings";
 import { Memory } from "./memory";
 import { Permissions } from "./permissions";
 import { Providers } from "./providers";
+import { PendingCount } from "./pulled-skills";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
 import { Skills } from "./skills";
 import { Updates } from "./updates";
 import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "voice" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "byo-cloud" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "account" | "cloud" | "usage" | "bots" | "memory" | "skills" | "connectors" | "byo-cloud" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -184,6 +187,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
   { id: "voice", label: "Voice", title: "Voice-to-Text", icon: "mic", Content: Voice },
   { id: "account", label: "Account", icon: "person", Content: Account },
+  { id: "cloud", label: "Orbit Cloud", icon: "window", Content: CloudPage },
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },
@@ -199,6 +203,7 @@ function Settings({ first }: { first: Shown }) {
   const nav = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
   useEffect(() => nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ focusVisible: false }), []);
+  useEffect(() => void pulledSkills.load(), []);
   return (
     <>
       <nav className="settings-nav" aria-label="Settings" ref={nav}>
@@ -214,6 +219,7 @@ function Settings({ first }: { first: Shown }) {
           >
             <Icon name={icon} size={17} />
             {label}
+            {id === "skills" && <PendingCount />}
           </button>
         ))}
         <button className="pill is-quiet settings-invite" data-action="share" onClick={openShare}>

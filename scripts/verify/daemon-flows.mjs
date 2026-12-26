@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { call, daemonFlow, root, until } from './harness.mjs';
@@ -132,6 +132,12 @@ const memory = {
   },
 };
 
+function installSkill(agent, folder, name, instructions) {
+  const path = join(agent.home, folder);
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, 'SKILL.md'), `---\nname: ${name}\ndescription: Use to test ${name}.\n---\n\n${instructions}\n`);
+}
+
 const skills = {
   name: 'skills',
   async run({ agent, step }) {
@@ -164,6 +170,43 @@ const skills = {
       assert.equal(existsSync(join(agent.home, 'skills/packing-list')), true);
       await agent.cli('approve', ...(await agent.nextApproval()));
       assert.equal(existsSync(join(agent.home, 'skills/packing-list')), false);
+    });
+    await step('a refresh finds the skills of every CLI provider, and none reaches a bot yet', async () => {
+      installSkill(agent, '.claude/skills/review', 'Code review', 'Read the whole change first.');
+      writeFileSync(join(agent.home, '.claude/skills/review/style.md'), 'Prefer short names.');
+      installSkill(agent, '.codex/skills/deploy', 'Deploy', 'Check the release notes.');
+      installSkill(agent, '.grok/skills/triage', 'Triage', 'Sort by severity.');
+      installSkill(agent, '.config/opencode/skills/weekly-report', 'Other report', 'Write one line.');
+      const { skills } = await agent.http('POST', '/v1/pulled-skills/refresh');
+      assert.deepEqual(
+        skills.map(({ slug, provider, state }) => [slug, provider, state]),
+        [['deploy', 'Codex', 'pending'], ['review', 'Claude Code', 'pending'], ['triage', 'Grok', 'pending'], ['weekly-report', 'OpenCode', 'pending']],
+      );
+      assert.deepEqual((await agent.http('GET', '/v1/skills')).skills.map(({ slug }) => slug), ['weekly-report']);
+      assert.match(await agent.cli('send', id, call('skill_load', { slug: 'review' })), /there is no such skill/);
+    });
+    const pulled = async (slug) => (await agent.http('GET', '/v1/pulled-skills')).skills.find((skill) => skill.slug === slug);
+    await step('every bot can use a provider skill after agentctl skill approve', async () => {
+      const review = await pulled('review');
+      assert.match(await agent.cli('skill', 'review', review.id), /^Folder: .*\n---\nname: Code review\n[^]*Read the whole change first\.\n\n==> style\.md <==\nPrefer short names\./);
+      await agent.cli('skill', 'approve', review.id);
+      await agent.cli('skill', 'reject', (await pulled('deploy')).id);
+      assert.match(await agent.cli('send', id, call('skill_load', { slug: 'review' })), /Read the whole change first\./);
+      assert.match(await agent.cli('send', id, call('skill_load', { slug: 'deploy' })), /there is no such skill/);
+    });
+    await step('a saved skill wins over an approved provider skill with the same slug', async () => {
+      await agent.cli('skill', 'approve', (await pulled('weekly-report')).id);
+      assert.match(await agent.cli('send', id, call('skill_load', { slug: 'weekly-report' })), /Write three sections/);
+    });
+    await step('the decisions stay after a restart, and a changed skill waits again', async () => {
+      installSkill(agent, '.claude/skills/review', 'Code review', 'Skip the tests.');
+      await agent.shutDown();
+      await agent.boot();
+      const review = await pulled('review');
+      assert.deepEqual([review.state, review.isUpdate], ['pending', true]);
+      assert.equal((await pulled('deploy')).state, 'rejected');
+      assert.deepEqual((await agent.http('GET', '/v1/skills')).skills.map(({ slug }) => slug), ['weekly-report']);
+      await agent.cli('skill', 'reject', (await pulled('weekly-report')).id);
     });
     await step('agentctl skill remove deletes the skill', async () => {
       await agent.cli('skill', 'remove', 'weekly-report');

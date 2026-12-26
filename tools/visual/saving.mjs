@@ -142,6 +142,33 @@ check("a reaction survives a reload, and so does taking it back", async (t) => {
   await reload(t);
   equal(await has(t, ".reaction"), false, "reaction");
 });
+const forkFrom = async (t, selector) => {
+  await t.click(selector, "right");
+  await t.pick("Fork from here");
+};
+check("a fork ends at the chosen message, goes on alone and survives a reload", async (t) => {
+  await t.select_bot("juno");
+  const original = await transcript(t);
+  const end = await t.evaluate(`[...document.querySelectorAll(".msg")].findIndex((el) => el.dataset.kind === "text") + 1`);
+  await forkFrom(t, '.msg[data-kind="text"]');
+  await t.see('#sidebar [aria-current="true"]', "Juno (fork)");
+  equal(await transcript(t), original.slice(0, end), "fork");
+  await t.send("Hello there");
+  await t.until(`Orbit.messages().at(-1).from === "bot" && !Orbit.statusOf(Orbit.state.selected)`, 6000);
+  const fork = await transcript(t);
+  await reload(t);
+  equal(await transcript(t), fork, "fork after a reload");
+  await t.select_bot("juno");
+  equal(await transcript(t), original, "original");
+});
+check("a fork waits for the turn to end", async (t) => {
+  const bots = await t.evaluate("Orbit.data.bots.length");
+  await t.send("Hello there");
+  await t.see(".status", "Thinking");
+  await forkFrom(t, '.msg[data-kind="text"]');
+  await seesToast(t, "Wait for this turn to end, then fork");
+  equal(await t.evaluate("Orbit.data.bots.length"), bots, "number of Bots");
+});
 check("pinned, archived and unread Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Pin");
   await botMenu(t, "fern", "Archive");
@@ -1459,6 +1486,79 @@ check("Settings shows where a skill comes from, and Escape goes back to it", asy
   await t.gone("dialog[open]");
 });
 
+const inSection = (t, title) => t.evaluate(`[...document.querySelectorAll(".skills section")]
+  .filter((section) => section.querySelector("h2, h3")?.innerText === ${js(title)})
+  .flatMap((section) => [...section.querySelectorAll("[data-pulled]")].map((el) => el.dataset.pulled))`);
+const decideOn = (id, decision) => `[data-pulled="${id}"] ~ [data-decision="${decision}"]`;
+
+check("a provider skill waits for approval, and the Bots get it only after that", async (t) => {
+  await openSkills(t);
+  await t.see('.settings-nav [data-page="skills"]', "2");
+  equal(await inSection(t, "Waiting for your approval"), ["codex-meeting-notes", "claude-release-notes"], "skills that wait");
+  equal(await skillNames(t), ["meeting-notes", "weekly-report"], "skills of the Bots before the approval");
+
+  await press(t, '[data-pulled="claude-release-notes"]');
+  await t.until(`document.activeElement.matches(".skill-editor textarea[readonly]")`);
+  const shown = await t.evaluate(`[...document.querySelectorAll(".skill-editor .field")].map((field) => [field.innerText.trim(), field.querySelector("textarea").value.split("\\n").at(-1)])`);
+  equal(shown, [["SKILL.md", "Leave out changes that no user can see."], ["template.md", "## Fixed"]], "what the review shows");
+  await t.key("Escape");
+  await t.until(`document.activeElement.dataset.pulled === "claude-release-notes"`);
+  await press(t, '[data-pulled="claude-release-notes"]');
+  await press(t, '.skill-editor [data-decision="approve"]');
+  await t.until(`document.activeElement.dataset.pulled === "claude-release-notes"`);
+  equal(await inSection(t, "Approved from your providers"), ["claude-release-notes"], "approved skills");
+  equal(await skillNames(t), ["meeting-notes", "weekly-report", "release-notes"], "skills of the Bots after the approval");
+
+  await press(t, decideOn("claude-release-notes", "reject"));
+  await t.until(`document.querySelectorAll('[data-skill="release-notes"]').length === 0`);
+  equal(await inSection(t, "Rejected"), ["claude-release-notes"], "rejected skills");
+  equal(await has(t, '.skill-actions [data-decision="approve"]'), false, "a way to approve without the review");
+  await press(t, '[data-pulled="claude-release-notes"]');
+  await t.until(`document.querySelector('.skill-editor [data-decision="approve"]')`);
+});
+
+check("a skill that loads late does not replace the new skill the user started", async (t) => {
+  await openSkills(t);
+  for (const row of ['[data-pulled="claude-release-notes"]', '[data-skill="weekly-report"]']) {
+    await t.evaluate(`document.querySelector('${row}').click(); document.querySelector('[data-action="new-skill"]').click()`);
+    await t.until(`document.activeElement.matches('.skill-editor [name="name"]')`);
+    await t.evaluate(`new Promise((resolve) => setTimeout(resolve, 300))`);
+    equal(await t.evaluate(`document.querySelector('.skill-editor [name="name"]')?.value`), "", "the name in the new skill");
+    await t.key("Escape");
+    await t.until(`document.activeElement.dataset.action === "new-skill"`);
+  }
+});
+
+check("your own skill wins over a provider skill with the same folder", async (t) => {
+  await openSkills(t);
+  await t.see(".skills", "Your own meeting-notes skill is used instead.");
+  await press(t, '[data-pulled="codex-meeting-notes"]');
+  await press(t, '.skill-editor [data-decision="approve"]');
+  await t.until(`document.activeElement.dataset.pulled === "codex-meeting-notes"`);
+  equal(await inSection(t, "Approved from your providers"), ["codex-meeting-notes"], "approved skills");
+  equal(await skillNames(t), ["meeting-notes", "weekly-report"], "skills of the Bots");
+  await press(t, '[data-skill="meeting-notes"]');
+  await t.until(`document.querySelector('.skill-editor [name="instructions"]:not([readonly])')`);
+});
+
+check("Refresh finds the skills installed since the start", async (t) => {
+  await openSkills(t);
+  await t.act("refresh-skills");
+  await t.see(".toast", "1 new skill to review");
+  equal(await inSection(t, "Waiting for your approval"), ["grok-bug-report", "codex-meeting-notes", "claude-release-notes"], "skills that wait");
+  await t.see('.settings-nav [data-page="skills"]', "3");
+  await t.act("refresh-skills");
+  await t.see(".toast", "No new skills");
+});
+
+check("the approval buttons fit a narrow window", async (t) => {
+  await openSkills(t);
+  equal(await t.evaluate(`[...document.querySelectorAll(".skill-actions button")].every((button) => {
+    const box = button.getBoundingClientRect();
+    return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
+  })`), true, "every button inside the window");
+}, { width: 380, height: 640 });
+
 async function openPalette(t, text) {
   await t.key("k", { ctrl: true });
   await t.until(`document.activeElement.matches(".palette-field input")`);
@@ -1932,6 +2032,7 @@ function standInSearch() {
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
     if (command === "search_messages") {
       finder.asked.push(args);
+      if (finder.pending) await finder.pending;
       if (finder.down) throw { message: "agentd did not answer" };
       const hits = finder.seqs.map((seq) => ({ botId: "juno", seq, snippet: ["The **", "harbor", "** opens at six"] }));
       return { hits, total: hits.length };
@@ -1989,6 +2090,34 @@ check("the desktop palette marks the best message when agentd answers", async (t
   equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "0", "the marked row");
   await t.key("ArrowDown");
   equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "1", "the marked row after an arrow key");
+});
+
+check("the desktop palette keeps an arrow selection when agentd reorders messages", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate(`finder.arrive(); finder.seqs = [2, 7];
+    void (finder.pending = new Promise((resolve) => { finder.release = resolve; }))`);
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 20`);
+  await t.key("ArrowDown");
+  await t.see(".palette-row[aria-selected=true]", "Message 2");
+  await t.until("finder.asked.length > 0");
+  await t.evaluate("finder.release()");
+  await t.until(`${messageRows}.length === 2`);
+  equal(await t.evaluate(`document.querySelector(".palette-field input").getAttribute("aria-activedescendant")`), "palette-0", "reordered selection");
+  await t.key("Enter");
+  await t.until(jumpedInView("t2"));
+});
+
+check("the desktop palette refreshes local results as messages arrive with the same query", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate("finder.arrive(); finder.down = true");
+  await openPalette(t, "quayside");
+  await t.until("finder.asked.length > 0");
+  await t.see(".palette-list", "No results");
+  await t.evaluate('finder.write(61, "Meet at the quayside")');
+  await t.see(".palette-row[aria-selected=true]", "Meet at the quayside");
+  await t.key("Enter");
+  await t.until(jumpedInView("t61"));
 });
 
 check("the conversation opened from a search result is open after a reload", async (t) => {

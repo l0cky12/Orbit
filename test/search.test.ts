@@ -79,6 +79,28 @@ describe('message search', () => {
     log.append('a', [asked('tide one'), asked('tide two'), asked('tide three')]);
     expect(find('tide', undefined, 2).hits).toHaveLength(2);
     expect(find('tide', undefined, 2).total).toBe(3);
+    expect(find('tide', undefined, 0)).toEqual({ hits: [], total: 3 });
+  });
+
+  it('counts only safe matches and breaks rank ties by newest sequence before taking snippets', ({ expect }) => {
+    const secrets = new Secrets({});
+    const { log, find } = open(databasePath(), secrets);
+    log.append('a', [created('Project hidden-title'), asked('low tide')]);
+    log.append('b', [created('Other'), asked('low tide')]);
+    log.append('a', [answered('low tide'), asked('tide hidden-value'), asked('low tide'), asked('tide hidden-value')]);
+    const before = find('tid', ['a']);
+    secrets.hide({ TITLE: 'hidden-title', VALUE: 'hidden-value' });
+    const safe = before.hits.filter((hit) => hit.snippet.join('') === 'low tide');
+    expect(safe).toHaveLength(3);
+    expect(safe.map(({ seq }) => seq)).toEqual([7, 5, 2]);
+    expect(safe[0]?.rank).toBe(safe[2]?.rank);
+    const limited = find('tid', ['a'], 2);
+    expect(limited).toEqual({
+      total: 3,
+      hits: safe.slice(0, 2).map((hit) => ({ ...hit, title: 'Project [redacted:TITLE]', snippet: ['low ', 'tide', ''] })),
+    });
+    expect(find('tid', ['missing', 'a', 'a'], 2)).toEqual(limited);
+    expect(find('tid', ['missing'])).toEqual({ hits: [], total: 0 });
   });
 
   it('drops a deleted conversation and keeps the index whole', ({ expect }) => {
@@ -136,7 +158,7 @@ describe('the search migration', () => {
   it('indexes the messages of an existing database', ({ expect }) => {
     const path = databasePath();
     const old = openDatabase(path);
-    old.exec('DROP TRIGGER index_new_message; DROP TRIGGER forget_deleted_message; DROP TABLE message_index; DROP VIEW messages; DROP TABLE dictionary_words; PRAGMA user_version = 2');
+    old.exec('DROP TRIGGER index_new_message; DROP TRIGGER forget_deleted_message; DROP TABLE message_index; DROP VIEW messages; DROP TABLE skill_decisions; DROP TABLE dictionary_words; PRAGMA user_version = 2');
     new EventLog(old, new Secrets({})).append('a', [created('Old'), asked('an old tide'), answered('an old answer')]);
     old.close();
     const { log, find } = open(path);

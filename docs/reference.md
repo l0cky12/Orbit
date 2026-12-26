@@ -12,7 +12,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `keychain/` | The refresh tokens of Google accounts in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
-| `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, and the runs of both. |
+| `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, the runs of both, and your decisions about [provider skills](#skills-from-your-providers). |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
@@ -37,6 +37,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
+| `cloudUrl` | | The address of an [Orbit Cloud](../packages/cloud-control-plane/README.md). It turns on **Settings > Orbit Cloud**. |
 
 The `kind` of the provider decides which other keys it takes:
 
@@ -188,6 +189,30 @@ The model sees the slug, the name, and the description of each skill at the star
 This catalog has up to 8,000 bytes, with up to 300 bytes for each description. After that, the model calls `skill_list` to see the others.
 A session that has already started gets a new catalog only after its next summary.
 
+### Skills from your providers
+
+The daemon also finds the skills that you installed for the CLI providers, whichever provider answers your Bots. It looks in the folders that each program reads for every project:
+
+| Provider | Folders |
+| --- | --- |
+| Claude Code | `~/.claude/skills` |
+| Codex | `~/.codex/skills`, `~/.agents/skills` |
+| Grok | `~/.grok/skills`, `~/.agents/skills`, `~/.claude/skills` |
+| OpenCode | `~/.config/opencode/skills`, `~/.agents/skills`, `~/.claude/skills` |
+
+If the environment of the daemon sets `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `OPENCODE_CONFIG_DIR`, or `XDG_CONFIG_HOME`, the daemon uses that folder.
+
+A skill that the daemon finds waits for you. To read it, choose **Review** in **Settings, Skills** in Orbit, or run `agentctl skill review`. The review shows everything that a Bot can read: the whole `SKILL.md` and each helper file. Then approve or reject the skill there, or with `agentctl skill approve` and `agentctl skill reject`. After you approve it, every Bot on every provider can use it.
+
+- The daemon looks once when it starts, and again when you choose **Refresh** in Orbit or run `agentctl skill refresh`.
+- You approve one version. If `SKILL.md` or a helper file changes, the Bots lose the skill at the next look, and the new version waits for you.
+- A chat keeps the text of a skill that it has already read, also after you reject the skill or it changes. Start a new chat to leave that text out.
+- If two providers have different skills with the same slug, you can approve one of them. A new approval replaces the old one.
+- If a saved skill has the same slug, the Bots get the saved skill.
+- The daemon never changes the files of a provider. It leaves out a skill with `disable-model-invocation: true`, because only you may start it. It also leaves out the skills of plugins and projects, and the ones that come with a program.
+- `SKILL.md` can have up to 131,072 bytes here, and a helper file up to 1 MiB. `skill_load` cuts a text that is longer than `outputLimitBytes`.
+- A skill can be a symbolic link to a folder elsewhere. The daemon then opens only files inside that folder.
+
 ## Boxes in your own cloud
 
 A box is a Debian 13 computer with `agentd` and a desktop, which runs in your own account at a cloud. The cloud bills you directly.
@@ -228,10 +253,15 @@ An `unhealthy` box did not start, or is not complete. Its `region` and `size` ar
 | `agentctl memory search <text> [--category <name>] [--subject <name>]` | Lists the facts that match, best match first. |
 | `agentctl memory add <fact> [--category <name>] [--subject <name>]` | Saves a fact. |
 | `agentctl memory remove <id>` | Deletes a fact. |
-| `agentctl skill list` | Lists the skills, and the folders that cannot be used. |
+| `agentctl skill list` | Lists the skills that your Bots can use, and the folders that cannot be used. |
 | `agentctl skill show <slug>` | Prints the name, the description, and the instructions of a skill. |
 | `agentctl skill save <slug> <file>` | Saves a `SKILL.md` file as a skill, or replaces the skill. Takes only the name, the description, and the instructions from the file. |
 | `agentctl skill remove <slug>` | Deletes a skill and its helper files. |
+| `agentctl skill pulled` | Lists the [skills of your providers](#skills-from-your-providers), with the state and the id of each. |
+| `agentctl skill refresh` | Looks for the skills of your providers again, then lists them. |
+| `agentctl skill review <id>` | Prints the `SKILL.md`, the helper files, and the folder of a provider skill. The start of the id is enough, if no other skill has the same start. |
+| `agentctl skill approve <id>` | Lets every Bot use a provider skill. |
+| `agentctl skill reject <id>` | Keeps a provider skill from the Bots. |
 | `agentctl doctor [--json]` | Checks Node, the daemon home, `config.json`, the daemon, the token file, bubblewrap, and the provider. Prints `PASS`, `WARN`, or `FAIL` for each check, with a fix. Exits with 1 when a check fails. Prints no secret. |
 | `agentctl status [--json]` | Prints whether the daemon runs, its address, and the installed Orbit version. While the daemon runs, also prints the number of sessions (up to 50), calls that wait for you, and routines. Exits with 1 when the daemon does not run or does not answer. |
 | `agentctl logs [--follow] [--lines <n>] [--file <path>]` | Prints the newest 100 entries of the daemon log, with the same fields and the same hidden secrets as `agentd diagnostics`. Reads `--file`, else `agentd.log` in the daemon home, else the log of the Orbit app. With `--follow`, prints new entries until you press Ctrl+C. |
@@ -298,11 +328,15 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/library/preview?path=` | | `{file, preview}`. Text stops at 256 KiB, and an image at 8 MiB. |
 | `GET /v1/library/content?path=` | | The bytes of the file |
 | `DELETE /v1/library?path=` | | `{removed}` |
-| `GET /v1/skills` | | `{skills, broken}`, without the instructions |
+| `GET /v1/skills` | | `{skills, broken}`, without the instructions. An approved provider skill has the name of its `provider`. |
 | `POST /v1/skills` | `{slug, name, description, instructions}` | 201 and the skill |
 | `GET /v1/skills/:slug` | | The skill, with its `instructions` and the names of its `files` |
 | `PUT /v1/skills/:slug` | `{name, description, instructions}` | The skill, which is created if it is missing |
 | `DELETE /v1/skills/:slug` | | `{removed}` |
+| `GET /v1/pulled-skills` | | `{skills, broken}`. Each skill has an `id`, its `provider` and `folder`, and a `state`: `pending`, `approved` or `rejected`. `isUpdate` is true if it changed after you approved it. |
+| `POST /v1/pulled-skills/refresh` | | The same list, after the daemon has looked again |
+| `GET /v1/pulled-skills/:id` | | `{source, files}`: the whole `SKILL.md`, and the `name` and `text` of each helper file. Each text is cut at `outputLimitBytes`, as it is for a Bot. |
+| `POST /v1/pulled-skills/:id/decision` | `{decision: "approve"}` or `{decision: "reject"}` | The same list, after the decision |
 | `GET /v1/google` | | `{configured, services, login}`. Each service has its `accounts`, and an account has a `problem` if it needs a new sign-in. |
 | `POST /v1/google/login` | `{service, account?}`. `account` is the ID of an account to reconnect. | 202 and the overview. Open `login.url` in a browser. |
 | `POST /v1/google/login/cancel` | | The overview |
@@ -316,6 +350,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |
 | `POST /v1/connectors/:name/login/cancel` | | `{connector}` |
+| `GET /v1/cloud` | | `{state}`, which is `not_configured`, `signed_out`, or `signed_in`. With `signed_in` comes `account`, with the plan, the quota, and the boxes. |
+| `POST /v1/cloud` | `{kind, ...}`. `kind` is `sign_up`, `sign_in`, `sign_out`, `choose_plan`, `manage_billing`, `create_box`, `open_box`, `restart_box`, or `delete_box`. | `{view, open}`. `view` is the answer of `GET /v1/cloud`, and `open` is a page for the browser, or `null`. |
 | `GET /v1/byo-boxes` | | `{clouds}`, each with its regions, sizes, prices, and a `status` of `no_token`, `ready` with its `boxes`, `error` with a `message` when the cloud does not list the boxes, or `keychain_error` with a `message` |
 | `PUT /v1/byo-boxes/:cloud/token` | `{value}` | `{cloud}`. The daemon saves the token only if the cloud accepts it. |
 | `DELETE /v1/byo-boxes/:cloud/token` | | `{cloud}`. The boxes keep running, and keep costing money. |

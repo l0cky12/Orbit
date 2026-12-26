@@ -7,6 +7,7 @@ import { core, itemsOf, useItems, view } from "../../ui/session";
 import { Icon } from "../Icon";
 import { openSkillPicker } from "../skills/SkillPicker";
 import { pickFiles } from "./attachments";
+import { canFork, forkFrom } from "./fork";
 import { canReadAloud, readAloud } from "./reading";
 import { markdownOf, resendOf } from "./resend";
 
@@ -107,6 +108,7 @@ export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
     { label: "Copy", icon: "copy", run: () => void copyText(plainText(item), "Copied message") },
     { label: "Copy as Markdown", icon: "page", disabled: markdown === null, run: () => void copyText(markdown ?? "", "Copied as Markdown") },
     ...(again ? [{ label: again.label, icon: "again" as const, disabled: !canSendAgain(botId), run: () => repeat(botId, item.id) }] : []),
+    ...(canFork ? [{ label: "Fork from here", icon: "columns" as const, run: () => void forkFrom(botId, item.id) }] : []),
     { label: "Copy request ID", icon: "hash", run: () => void copyText(build.requestId(item.id), "Copied request ID") },
     ...(canReadAloud() ? [{ label: "Read aloud", icon: "speaker" as const, disabled: item.kind !== "text", run: () => readAloud(item.id) }] : []),
   ], { width: 212 });

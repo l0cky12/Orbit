@@ -2,13 +2,14 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
+import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
 import type { PreviewAnswer } from "../core/links";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
-import type { Skill, SkillList, SkillText } from "../core/skills/types";
+import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
 import type { SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
@@ -54,6 +55,9 @@ export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
   | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
   | { readonly kind: "cleared" };
+
+/** A text message has an event number. A tool call has its id, and is shown again when it starts after an approval. */
+export type ForkPoint = { readonly seq: number } | { readonly callId: string; readonly started: boolean };
 
 export type Schedule =
   | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
@@ -258,6 +262,7 @@ export const shell = {
     invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
+  forkBot: (fork: { botId: string; forkId: string; title: string; at: ForkPoint }) => invoke<void>("fork_bot", fork),
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
   resetConversations: () => invoke<void>("reset_conversations"),
 
@@ -318,6 +323,13 @@ export const shell = {
   createSkill: (slug: string, text: SkillText) => invoke<Skill>("create_skill", { slug, text }),
   saveSkill: (slug: string, text: SkillText) => invoke<Skill>("save_skill", { slug, text }),
   deleteSkill: (slug: string) => invoke<void>("delete_skill", { slug }),
+  listPulledSkills: () => invoke<PulledSkills>("list_pulled_skills"),
+  refreshPulledSkills: () => invoke<PulledSkills>("refresh_pulled_skills"),
+  loadPulledSkill: (id: string) => invoke<SkillReview>("load_pulled_skill", { id }),
+  decidePulledSkill: (id: string, decision: SkillDecision) => invoke<PulledSkills>("decide_pulled_skill", { id, decision }),
+
+  cloudView: () => invoke<CloudView>("cloud_view"),
+  actOnCloud: (action: CloudAction) => invoke<CloudView>("act_on_cloud", { action }),
 
   connectorOverview: () => invoke<ConnectorOverview>("connector_overview"),
   connectorCliLogin: (program: CliProgram) => invoke<CliLogin>("connector_cli_login", { program }),

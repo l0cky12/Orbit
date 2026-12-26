@@ -24,6 +24,9 @@ type Overview = { configured: Selection; api: ApiProviderView[]; cli: CliView[] 
 
 const CLI_TOOLS: Record<CliKind, CliTool> = { 'claude-cli': claudeCli, 'codex-cli': codexCli, 'grok-cli': grokCli, 'opencode-cli': openCodeCli };
 
+/** Every provider that can supply skills, whichever of them is configured. */
+export const skillProviders = Object.values(CLI_TOOLS).map(({ skills }) => skills);
+
 export const findCliTool = (kind: string): CliTool | undefined => Object.values(CLI_TOOLS).find((tool) => tool.kind === kind);
 
 const isApiProvider = (config: ProviderConfig): config is ApiProviderConfig => config.kind !== 'fake' && !findCliTool(config.kind);

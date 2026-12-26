@@ -206,6 +206,23 @@ check("the palette filters, moves with arrows and opens a Bot", async (t) => {
   await t.key("Enter");
   await t.until(`Orbit.state.selected === "tally"`);
 });
+check("moving the palette selection does not reread messages", async (t) => {
+  await t.evaluate(`{
+    window.reads = 0;
+    Orbit.data.conversations = { juno: [1, 2].map((i) => ({
+      kind: "text", id: "m" + i, from: "bot",
+      get md() { window.reads++; return "quayside " + i; }
+    })) };
+  }`);
+  await t.key("k", { ctrl: true });
+  await t.type("quayside");
+  await t.see(".palette-row[aria-selected=true]", "quayside 1");
+  const reads = await t.evaluate("window.reads");
+  await t.key("ArrowDown");
+  await t.see(".palette-row[aria-selected=true]", "quayside 2");
+  if (!reads || (await t.evaluate("window.reads")) !== reads) throw new Error("Expected message reads only during search");
+}, { query: "demo&freeze" });
+
 check("the palette opens a settings page", async (t) => {
   await t.key("k", { ctrl: true });
   await t.type("permissions");

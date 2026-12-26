@@ -97,6 +97,19 @@ function scopeMemories(db: Db): void {
   `);
 }
 
+function decideOnSkills(db: Db): void {
+  db.exec(`
+    CREATE TABLE skill_decisions (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      decision TEXT NOT NULL CHECK (decision IN ('approved', 'rejected')),
+      decided_at TEXT NOT NULL
+    ) STRICT;
+    CREATE UNIQUE INDEX one_approved_version_per_skill ON skill_decisions (slug) WHERE decision = 'approved';
+  `);
+}
+
 function addDictionary(db: Db) {
   db.exec('CREATE TABLE dictionary_words (word_key TEXT PRIMARY KEY, word TEXT NOT NULL) STRICT, WITHOUT ROWID');
 }
@@ -109,6 +122,7 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   },
   scopeMemories,
   indexMessages,
+  decideOnSkills,
   addDictionary,
 ];
 
