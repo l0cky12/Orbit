@@ -13,9 +13,9 @@
 .is-compact .rooms-head { justify-content: center; margin-inline: 0; padding: 0; }
 .is-compact .rooms-head h3, .is-compact .rooms-new span { display: none; }
 .is-compact .rooms-new { width: 36px; height: 30px; justify-content: center; padding: 0; }
-.app:has(.room-pane) .row[aria-current]:not(.room-row, :hover) { background: none; }
+.app:has(> .room-pane) .row[aria-current]:not(.room-row, :hover) { background: none; }
 
-.app:has(.room-pane) .details { display: none; }
+.app:has(> .room-pane) .details { display: none; }
 .room-identity { margin: 0; font-weight: inherit; cursor: default; }
 .room-identity:hover { background: var(--control); }
 .room-identity:active { transform: translateX(-50%); }
