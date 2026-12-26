@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { writePrivateJson } from './config.js';
 import { VAULT_FORM_TOOL } from './cards/vault-form/form.js';
+import type { SessionOrigin } from './events.js';
 import type { Tool, ToolRegistry } from './tools.js';
 
 export const Rule = z.enum(['allow', 'ask', 'deny']);
@@ -36,6 +37,23 @@ export const deniedByRule = (tool: string) =>
 export function approvalReasons(rule: Rule | null, tool: Pick<Tool, 'access' | 'approvalReason'>, secretNames: string[]): string[] {
   const own = rule === 'allow' ? [] : tool.access === 'needs_approval' ? [tool.approvalReason] : rule === 'ask' ? [ASKED_BY_RULE] : [];
   return [...own, ...(secretNames.length > 0 ? [`uses the secret ${secretNames.join(', ')}`] : [])];
+}
+
+export type Gated = { tool: Tool | null; rule: Rule | null };
+
+const STARTED_BY_EVENT = 'an outside event started this run';
+
+/**
+ * Other people write the events, and their text can steer the model. So in a run that an event started, only the user approves a call:
+ * neither an allow rule nor a connector's list of safe tools does. Built-in tools that only read this computer still run.
+ */
+export function gateFor(origin: SessionOrigin, { tool, rule }: Gated, isBuiltIn: boolean): Gated {
+  if (origin.kind !== 'trigger') return { tool, rule };
+  const asks = tool && !isBuiltIn ? { ...tool, access: 'needs_approval' as const } : tool;
+  return {
+    tool: asks?.access === 'needs_approval' ? { ...asks, approvalReason: [asks.approvalReason, STARTED_BY_EVENT].filter(Boolean).join('; ') } : asks,
+    rule: rule === 'allow' ? null : rule,
+  };
 }
 
 export class ToolPolicy implements ToolRules {

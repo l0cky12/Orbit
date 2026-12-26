@@ -1,4 +1,4 @@
-import type { Schedule } from '../api/schema';
+import type { Routine, SavedSchedule } from '../api/schema';
 
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const UNITS = [['day', 86_400], ['hour', 3_600], ['minute', 60], ['second', 1]] as const;
@@ -23,7 +23,10 @@ function cronText(expression: string): string {
   return `${days} at ${clockText(Number(hour), Number(minute))}`;
 }
 
-export function scheduleText(schedule: Schedule, zone = localZone()): string {
+const EVENT_TEXT: Partial<Record<string, string>> = { webhook: 'On a webhook', github: 'On GitHub events', gmail: 'On new mail' };
+
+export function scheduleText(schedule: SavedSchedule, zone = localZone()): string {
+  if (schedule.kind === 'event') return EVENT_TEXT[schedule.source.kind] ?? 'On an event';
   if (schedule.kind === 'interval') {
     const [unit, size] = UNITS.find(([, seconds]) => schedule.everySeconds % seconds === 0) ?? UNITS[3];
     const count = schedule.everySeconds / size;
@@ -46,4 +49,10 @@ export function durationText(ms: number): string {
   if (ms < 1_000) return `${Math.max(0, Math.round(ms))} ms`;
   if (ms < 60_000) return `${(ms / 1_000).toFixed(1)} s`;
   return `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1_000)} s`;
+}
+
+export function nextRunText({ schedule, paused, nextRunAt }: Pick<Routine, 'schedule' | 'paused' | 'nextRunAt'>): string {
+  if (paused) return 'Paused';
+  if (schedule.kind === 'event') return 'Waiting for the next event';
+  return nextRunAt ? `Next run ${relativeTime(Date.parse(nextRunAt))}` : 'No next run';
 }

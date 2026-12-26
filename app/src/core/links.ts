@@ -1,3 +1,4 @@
+import { splitEvent } from "./triggers/fence";
 import type { Item } from "./types";
 
 export interface LinkPreview {
@@ -61,7 +62,7 @@ export function vouchedUrls(items: readonly Item[]): ReadonlySet<string> {
   const urls = new Set<string>();
   for (const item of items) {
     if (item.kind === "text" && item.from === "user") {
-      for (const url of urlsIn(item.md)) urls.add(url);
+      for (const url of urlsIn(splitEvent(item.md).text)) urls.add(url);
     } else if (item.kind === "tool") {
       const asked = new Set(urlsIn(item.title));
       for (const { label, detail, done } of item.steps) {

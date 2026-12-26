@@ -5,7 +5,7 @@ import { fold } from './session.js';
 
 /* A call that needed approval is shown twice: when it was asked for, and when it started. */
 export type ForkPoint = { seq: number } | { callId: string; started: boolean };
-export type ForkResult = { sessionId: string } | 'unknown_session' | 'unknown_message' | 'busy';
+export type ForkResult = { sessionId: string } | 'unknown_session' | 'unknown_message' | 'busy' | 'started_by_event';
 
 const NOT_STARTED = 'This conversation was forked before the call ran, so its result is not known here.';
 
@@ -52,7 +52,9 @@ export function forkSession(log: EventLog, source: string, point: ForkPoint, tit
   return log.transaction((): ForkResult => {
     const events = log.read(source);
     if (events.length === 0) return 'unknown_session';
-    const { turn, selection } = fold(events);
+    const { turn, selection, origin } = fold(events);
+    /* A fork is a chat, where allow rules approve calls. The text of an event must not get there. */
+    if (origin.kind === 'trigger') return 'started_by_event';
     if (turn) return 'busy';
     const history = historyUpTo(events, point);
     if (!history) return 'unknown_message';

@@ -9,6 +9,7 @@ import { core, native, useWorld } from "../../ui/session";
 import { askRoutine } from "../dialogs/bot-dialogs";
 import { ask } from "../dialogs/form";
 import { Icon } from "../Icon";
+import { EventPanel } from "./events/EventPanel";
 import { outcomeLabels } from "./outcome-labels";
 import { RunHistory } from "./RunHistory";
 import { runNow, type RunNow } from "./run-now";
@@ -30,7 +31,14 @@ const confirmDeleteRoutine = (botId: string, { id, title }: Routine) =>
 function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routine; runId: string | undefined }) {
   const runs = useWorld((world) => world.runs);
   const [notice, setNotice] = useState<RunNow>();
+  const [opened, setOpened] = useState({ runId, times: 0 });
   const attempts = useRef(0);
+  const history = useRef<HTMLHeadingElement>(null);
+  const openRun = (id: string) => {
+    setOpened(({ times }) => ({ runId: id, times: times + 1 }));
+    history.current?.focus({ preventScroll: true });
+    history.current?.scrollIntoView({ block: "start" });
+  };
   const start = () => {
     const attempt = ++attempts.current;
     setNotice(undefined);
@@ -43,7 +51,11 @@ function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routin
     <>
       <h2>{routine.title}</h2>
       <p className="routine-when">{routine.on ? routine.when : `Paused · ${routine.when}`}</p>
-      {!routine.on && <p className="routine-paused">It does not run on its schedule until you resume it. Run now still works.</p>}
+      {!routine.on && (
+        <p className="routine-paused">
+          {routine.event ? "It does not start on events until you resume it. Run now still works." : "It does not run on its schedule until you resume it. Run now still works."}
+        </p>
+      )}
       <div className="routine-actions">
         <button className="pill is-solid" data-action="run-routine" onClick={start}>
           Run now
@@ -66,8 +78,9 @@ function RoutinePage({ botId, routine, runId }: { botId: string; routine: Routin
         {notice && NOTICES[notice]}
       </p>
       <p className="fine">{build.routines.note}</p>
-      <h3>History</h3>
-      <RunHistory history={historyOf(runs, routine.id)} runId={runId} />
+      {routine.event && <EventPanel routine={{ id: native ? native.routineId(routine.id) : routine.id, event: routine.event }} history={historyOf(runs, routine.id)} onOpenRun={openRun} />}
+      <h3 ref={history} tabIndex={-1}>History</h3>
+      <RunHistory history={historyOf(runs, routine.id)} runId={opened.runId} times={opened.times} />
     </>
   );
 }

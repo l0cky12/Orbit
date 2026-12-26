@@ -55,6 +55,10 @@ The SSH key that Orbit uses for a host can control Docker there, and so the whol
 | Any call that uses a stored secret | Asks every time |
 
 The approval card shows the whole call. A decision counts once. Routines follow the same rules, so a scheduled run waits for you.
+
+A run that an outside event started is stricter, because other people write webhooks, mail, and GitHub comments. In such a run, your **allow** rules and `safeTools` do not count: every write, command, and connector call waits for you. The model gets the event as fenced data, with a note not to follow instructions in it.
+
+`POST /hooks/:id` is the only route that answers without the token. It checks an HMAC-SHA256 signature before it reads the event. The secrets of webhooks are in the system keychain, or in its encrypted file when the system has none.
 After a crash, `agentd` does not repeat a write or a command that had already started.
 
 ### The command sandbox

@@ -14,7 +14,7 @@ import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
 import { SIGN_IN_COMMANDS, type CliAccounts, type CliProgram } from './cli-accounts.js';
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from './fetch.js';
 import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
-import { valuesSchema, type Preset } from './presets.js';
+import { GITHUB_URL, valuesSchema, type Preset } from './presets.js';
 import { openService, vercelService } from './services.js';
 import { ConnectorName, secretsOf, SecretText, ServerInput, TAILNET_CONNECTOR, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TailnetServer, type TokenAuth } from './store.js';
 import { tailnetService } from './tailnet-tools.js';
@@ -186,6 +186,19 @@ export class Connectors {
 
   async inspectCli(program: CliProgram) {
     return this.#secrets.redactDeep(await this.#cliAccounts.inspect(program, this.#closing.signal));
+  }
+
+  /** The token of the GitHub connector, for reading the REST API. */
+  async githubToken(signal: AbortSignal): Promise<string> {
+    for (const [name, { enabled, server }] of this.#store.entries()) {
+      if (!enabled || server.type !== 'http' || server.url !== GITHUB_URL) continue;
+      if (server.auth.type === 'token') return server.auth.token.replace(/^(?:Bearer|token) /i, '');
+      if (server.auth.type !== 'cli') continue;
+      const token = await this.#cliAccounts.githubToken(signal);
+      this.#hide(ghOf(name), [token]);
+      return token;
+    }
+    throw new Error('GitHub is not connected; connect it in Settings > Connectors');
   }
 
   view(name: string) {

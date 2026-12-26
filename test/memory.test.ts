@@ -56,7 +56,7 @@ describe('the memory migration', () => {
     new MemoryStore(first, new Secrets({}), 8_000).save({ text: 'likes tea', category: 'user_profile' }, nextSource());
     first.close();
     const second = closeLater(openDatabase(path));
-    expect(versionOf(second)).toBe(5);
+    expect(versionOf(second)).toBe(6);
     expect(new MemoryStore(second, new Secrets({}), 8_000).list()).toMatchObject([{ text: 'likes tea', category: 'user_profile' }]);
   });
 
@@ -76,7 +76,7 @@ describe('the memory migration', () => {
     old.close();
     const db = closeLater(openDatabase(path));
     const store = new MemoryStore(db, new Secrets({}), 8_000);
-    expect(versionOf(db)).toBe(5);
+    expect(versionOf(db)).toBe(6);
     expect(store.list()).toEqual([
       { id: 7, text: 'ships in May', category: 'workstream', subject: 'Orbit', scope: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-02-01T00:00:00.000Z' },
     ]);

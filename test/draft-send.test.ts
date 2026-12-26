@@ -29,7 +29,7 @@ function open(connectors: Partial<DraftConnectors> = {}, path = join(makeHome().
 }
 
 async function boot(home: Home, google: MockGoogle) {
-  const daemon = await startDaemon(home.path, { provider: new FakeProvider(), google: { urls: google.urls, openVault: async () => new EncryptedFileKeychain(home.path) } });
+  const daemon = await startDaemon(home.path, { provider: new FakeProvider(), google: { urls: google.urls }, openVault: async () => new EncryptedFileKeychain(home.path) });
   onFileFinished(() => daemon.stop().catch(() => {}));
   return { daemon, api: new ApiClient(daemon.url, daemon.token) };
 }

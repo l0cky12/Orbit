@@ -236,9 +236,18 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |
 | Run a routine now | `POST /v1/routines/:id/run` | `npm run verify:live -- routines` |
 | List the runs of a routine with their outcomes | `GET /v1/routines/:id/runs` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "records why a run failed"` |
+| Read recent runs for up to 16 routines | `GET /v1/routine-runs` | `npx vitest run test/routines.test.ts -t "batches the newest 100 runs per routine and distinguishes empty from deleted"` |
 | Give the first line of the last reply of each run | `GET /v1/routines/:id/runs` | `npx vitest run test/routines.test.ts -t "gives the first line of the last reply of each run"` |
 | Routine runs ask before gated actions | `GET /v1/approvals` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "asks before a gated action in a run, and obeys"` |
 | Stop a routine run, also across a crash | `POST /v1/sessions/:id/stop` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "when the stop of a run is committed"` |
+| Start a routine on a signed webhook | `POST /v1/routines`, `POST /hooks/:id` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts` |
+| Make or replace the secret of a webhook | `POST /v1/routines/:id/hook-secret` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "stops taking the old secret after a rotation, and shows the new one only once"` |
+| Start a routine on GitHub activity or new mail, without a public address | `POST /v1/routines` | `npx vitest run test/trigger-pollers.test.ts` |
+| Filter events, drop repeats, and cap the runs | `POST /v1/routines` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts` |
+| See each event and why it did or did not start a run | `GET /v1/routines/:id/events` | `npm run verify:live -- triggers` |
+| Test a filter on samples and recent events | `POST /v1/triggers/test` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts -t "dry-runs a filter against recent events and samples, and records nothing"` |
+| A run that an event started asks before every write, command and connector call | `GET /v1/approvals` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "asks before a command, although a rule allows that command everywhere else"` |
+| Refuse to fork a run that an event started | `POST /v1/sessions/:id/fork` | `npx vitest run test/trigger-hooks.test.ts -t "cannot be forked into a chat"` |
 | Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
 
 ### Notifications
@@ -481,6 +490,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | List, create, edit, pause and delete routines | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "deleting a routine during a run removes the run and what it saved"` |
 | Run a routine now, and allow or deny what it asks | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a routine run that waits for approval still waits after a reload, and can be allowed"` |
 | Stop a routine run | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "a reload in the middle of a routine run stops it"` |
+| Start a routine on a webhook, GitHub or Gmail, test its filter, and copy or rotate the secret of its webhook | Routines window | `npm run verify:live -- triggers-app` |
+| See each event of a routine, and which ones the filter dropped | Routines window | `npm run verify:live -- triggers-app` |
 | Read the run history of a routine | Routines window | `npm run verify:live -- routines-app`, `node tools/visual/saving.mjs "data saved before routines had runs still opens"` |
 | See when and how each run started, how it ended and what it said, newest first, with older runs on request | Routines window | `node tools/visual/saving.mjs "the run history shows when and how each run started, how it ended and what it said, newest first"` |
 | See why Run now did not start a run, and that a paused routine waits | Routines window | `node tools/visual/saving.mjs "Run now says so when a run is still going, and a paused routine says it waits"` |

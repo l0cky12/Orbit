@@ -32,6 +32,7 @@ pub mod spoken;
 mod sse;
 pub mod store;
 mod tray;
+pub mod triggers;
 pub mod updater;
 pub mod vault_form;
 pub mod voice;

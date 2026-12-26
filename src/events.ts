@@ -8,6 +8,7 @@ import type { Selection } from './selection.js';
 export type SessionOrigin =
   | { kind: 'chat' }
   | { kind: 'cron'; jobId: string; scheduledFor: string }
+  | { kind: 'trigger'; jobId: string; source: string; receivedAt: string }
   | { kind: 'room'; roomId: string }
   | { kind: 'subagent'; parentSessionId: string };
 /** Who wrote the text of a turn, when it was not the user. */

@@ -4,7 +4,10 @@ import { newSchedule, scheduleDraftOf, writeSchedule, type ScheduleDraft } from 
 
 export type Draft = { title: string; prompt: string; when: ScheduleDraft };
 
-export const draftOf = (routine: Routine | null): Draft => ({ title: routine?.title ?? '', prompt: routine?.prompt ?? '', when: scheduleDraftOf(routine?.schedule ?? newSchedule()) });
+export function draftOf(routine: Routine | null): Draft {
+  const timed = routine && routine.schedule.kind !== 'event' ? routine.schedule : newSchedule();
+  return { title: routine?.title ?? '', prompt: routine?.prompt ?? '', when: scheduleDraftOf(timed) };
+}
 
 export function isScheduleChanged(when: ScheduleDraft, routine: Routine | null): boolean {
   return JSON.stringify(writeSchedule(when)) !== JSON.stringify(writeSchedule(draftOf(routine).when));

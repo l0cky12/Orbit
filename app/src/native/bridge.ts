@@ -14,6 +14,7 @@ import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Settlement } from "../core/question-card";
 import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
+import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineRun } from "../core/types";
 import type { SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
@@ -64,9 +65,10 @@ export type FollowUpdate =
 /** A text message has an event number. A tool call has its id, and is shown again when it starts after an approval. */
 export type ForkPoint = { readonly seq: number } | { readonly callId: string; readonly started: boolean };
 
-export type Schedule =
+export type TimedSchedule =
   | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
   | { readonly kind: "interval"; readonly everySeconds: number };
+export type Schedule = TimedSchedule | EventSchedule;
 
 export interface RoutineChange {
   readonly title?: string;
@@ -284,6 +286,9 @@ export const shell = {
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
   stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
   decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),
+  triggerEvents: (routineId: string) => invoke<EventLog>("trigger_events", { routineId }),
+  rotateHookSecret: (routineId: string) => invoke<string>("rotate_hook_secret", { routineId }),
+  testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
 
   providerOverview: () => invoke<Overview>("provider_overview"),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),

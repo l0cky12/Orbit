@@ -45,6 +45,11 @@ import type { ToolRegistry } from './tools.js';
 import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
 import { speak, SpeechRequest } from './voice/speech.js';
+import { EventSchedule } from './triggers/event.js';
+import { MAX_HOOK_BYTES, type HookAnswer, type Hooks } from './triggers/hooks.js';
+import type { Pollers } from './triggers/pollers.js';
+import { TestFilter, type Triggers } from './triggers/triggers.js';
+import { hasSignature } from './triggers/webhook.js';
 
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
@@ -77,6 +82,7 @@ const CreateRoutine = z.strictObject({
   schedule: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('cron'), ...cronPattern }),
     z.strictObject({ kind: z.literal('interval'), everySeconds: z.number().int().min(60).max(31_536_000) }),
+    EventSchedule,
   ]),
 });
 const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
@@ -127,12 +133,16 @@ export type ApiDeps = {
   speech: SpeechProviders;
   byoBoxes: ByoBoxes;
   boxHosts: BoxHosts;
+  triggers: Triggers;
+  hooks: Hooks;
+  pollers: Pollers;
+  publicUrl: string | null;
   token: string;
   logger: Logger;
   cardRoutes?: Route[];
 };
 type Reply = { status: number; body: unknown } | { content: FileContent };
-type Request = { canStoreText: () => Promise<void>; params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
+type Request = { canStoreText: () => Promise<void>; params: Record<string, string>; url: URL; origin: string; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
 export type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
 export const ok = (body: unknown, status = 200): Reply => ({ status, body });
@@ -154,6 +164,35 @@ async function readBody(incoming: IncomingMessage, maxBytes: number): Promise<un
     throw new HttpError(400, 'the request body is not valid JSON');
   }
 }
+
+const MAX_HOOKS_AT_ONCE = 64;
+const HOOK_BODY_MS = 5_000;
+
+/** Stops reading at the limit and at the deadline, because anybody on the internet may be sending. */
+async function readHook(incoming: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  if (Number(incoming.headers['content-length'] ?? 0) > MAX_HOOK_BYTES) throw new HttpError(413, 'the request body is too large');
+  const deadline = setTimeout(() => incoming.destroy(), HOOK_BODY_MS);
+  try {
+    for await (const chunk of incoming as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > MAX_HOOK_BYTES) throw new HttpError(413, 'the request body is too large');
+      chunks.push(chunk);
+    }
+  } catch (error) {
+    throw error instanceof HttpError ? error : new HttpError(408, 'the request body did not arrive');
+  } finally {
+    clearTimeout(deadline);
+  }
+  return Buffer.concat(chunks);
+}
+
+const HOOK_REPLIES: Record<HookAnswer, { status: number; body: unknown }> = {
+  accepted: { status: 202, body: { accepted: true } },
+  refused: { status: 401, body: { error: 'there is no webhook here with this signature' } },
+  not_json: { status: 400, body: { error: 'the request body is not valid JSON' } },
+};
 
 function matchPath(pattern: string, path: string): Record<string, string> | null {
   const wanted = pattern.split('/');
@@ -181,7 +220,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ cloud, engine, providers, log, cron, routines, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, approvalRefusal }: ApiDeps): Route[] {
+function routes({ cloud, engine, providers, log, cron, routines, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -234,6 +273,11 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
     if (found === null) throw new HttpError(404, 'there is no such routine');
     return found;
   };
+  const onEvents = (request: Request) => {
+    const routine = known(routines.get(param(request, 'id')));
+    if (routine.schedule.kind !== 'event') throw new HttpError(409, 'this routine runs on a schedule, not on events');
+    return { id: routine.id, source: routine.schedule.source };
+  };
   const offeredTool = async (request: Request) => {
     const name = ToolName.parse(param(request, 'name'));
     if (!(await tools.specs()).some((spec) => spec.name === name)) throw new HttpError(404, `there is no tool named ${name}`);
@@ -284,6 +328,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'unknown_message') throw new HttpError(404, 'there is no such message in this session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
+        if (result === 'started_by_event') throw new HttpError(409, 'a run that an event started cannot be forked');
         return ok(engine.view(result.sessionId), 201);
       },
     ],
@@ -486,8 +531,46 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
     ],
     ['POST', '/v1/routines', async (request) => ok(routines.create(await request.body(CreateRoutine)), 201)],
     ['GET', '/v1/routines/:id', (request) => ok(known(routines.get(param(request, 'id'))))],
-    ['PATCH', '/v1/routines/:id', async (request) => ok(known(routines.update(param(request, 'id'), await request.body(UpdateRoutine))))],
-    ['DELETE', '/v1/routines/:id', async (request) => removed(await routines.remove(param(request, 'id')), 'routine')],
+    [
+      'PATCH',
+      '/v1/routines/:id',
+      async (request) => {
+        const change = await request.body(UpdateRoutine);
+        const before = known(routines.get(param(request, 'id')));
+        const after = known(routines.update(before.id, change));
+        await hooks.settle(before, after);
+        return ok(after);
+      },
+    ],
+    [
+      'DELETE',
+      '/v1/routines/:id',
+      async (request) => {
+        const before = known(routines.get(param(request, 'id')));
+        const found = await routines.remove(before.id);
+        await hooks.settle(before, null);
+        return removed(found, 'routine');
+      },
+    ],
+    [
+      'GET',
+      '/v1/routines/:id/events',
+      async (request) => {
+        const { id, source } = onEvents(request);
+        const hook = source.kind === 'webhook' ? { url: `${publicUrl ?? request.origin}/hooks/${id}`, isPublic: publicUrl !== null, hasSecret: await hooks.hasSecret(id) } : null;
+        return ok({ events: triggers.events(id), hook, poll: source.kind === 'webhook' ? null : pollers.state(id) });
+      },
+    ],
+    [
+      'POST',
+      '/v1/routines/:id/hook-secret',
+      async (request) => {
+        const secret = await hooks.rotate(onEvents(request).id);
+        if (secret === null) throw new HttpError(409, 'this routine has no webhook');
+        return ok({ secret }, 201);
+      },
+    ],
+    ['POST', '/v1/triggers/test', async (request) => ok({ results: triggers.test(await request.body(TestFilter)) })],
     [
       'POST',
       '/v1/routines/:id/run',
@@ -776,6 +859,15 @@ export function createApi(deps: ApiDeps): Server {
     });
   };
   const table = [...routes(deps), ...(deps.cardRoutes ?? [])];
+  let hooksBeingRead = 0;
+
+  async function receiveHook(id: string, incoming: IncomingMessage): Promise<{ status: number; body: unknown }> {
+    if (!hasSignature(incoming.headers)) return HOOK_REPLIES.refused;
+    if (hooksBeingRead >= MAX_HOOKS_AT_ONCE) throw new HttpError(503, 'too many webhooks at once; send it again later');
+    hooksBeingRead++;
+    const body = await readHook(incoming).finally(() => hooksBeingRead--);
+    return HOOK_REPLIES[await deps.hooks.receive(id, incoming.headers, body)];
+  }
 
   async function handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
     const proof = identityProof(incoming, deps.token);
@@ -785,6 +877,13 @@ export function createApi(deps: ApiDeps): Server {
       return;
     }
     const url = new URL(incoming.url ?? '/', 'http://127.0.0.1');
+    const hook = incoming.method === 'POST' ? matchPath('/hooks/:id', url.pathname) : null;
+    if (hook) {
+      // A refused sender must not hold its connection open with a body that nobody reads.
+      response.setHeader('connection', 'close');
+      const reply = await receiveHook(hook.id ?? '', incoming);
+      return send(response, reply);
+    }
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishLogin(url.searchParams).then(() => null), response);
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response);
     for (const answer of isLocal(incoming) ? (openHandlers.get(server) ?? []) : []) if (await answer(incoming, response)) return;
@@ -802,7 +901,7 @@ export function createApi(deps: ApiDeps): Server {
       const gone = new AbortController();
       response.on('close', () => gone.abort());
       const body: Request['body'] = async (schema, maxBytes = MAX_BODY_BYTES) => schema.parse(await readBody(incoming, maxBytes));
-      const reply = await run({ canStoreText, params, url, signal: gone.signal, body });
+      const reply = await run({ canStoreText, params, url, origin: `http://127.0.0.1:${incoming.socket.localPort}`, signal: gone.signal, body });
       return 'content' in reply ? sendFile(response, reply.content) : send(response, reply);
     }
     throw new HttpError(404, 'there is no such endpoint');

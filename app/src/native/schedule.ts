@@ -1,4 +1,5 @@
-import type { Schedule } from "./bridge";
+import { eventText } from "../core/triggers/words";
+import type { Schedule, TimedSchedule } from "./bridge";
 
 export const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const SETS: Readonly<Record<string, string>> = {
@@ -27,13 +28,13 @@ export function timeOf(text: string): { readonly hour: number; readonly minute: 
   return { hour: half ? (typed % 12) + (half === "pm" ? 12 : 0) : typed, minute };
 }
 
-function intervalOf(text: string): Schedule | null {
+function intervalOf(text: string): TimedSchedule | null {
   const [, count, unit] = /^every (?:(0*[1-9]\d*) )?(day|hour|minute|second)s?$/.exec(text) ?? [];
   const seconds = UNITS.find(([name]) => name === unit)?.[1];
   return seconds ? { kind: "interval", everySeconds: Number(count ?? 1) * seconds } : null;
 }
 
-export function parseWhen(when: string): Schedule | null {
+export function parseWhen(when: string): TimedSchedule | null {
   const [, typed = "", zone] = /^(.*?)(?:\s*\(([\w+\-/]+)\))?$/.exec(when.trim().replace(/\s+/g, " ")) ?? [];
   const text = typed.toLowerCase();
   const timezone = zone ?? localZone();
@@ -63,6 +64,7 @@ function cronText(expression: string): string {
 }
 
 export function whenText(schedule: Schedule): string {
+  if (schedule.kind === "event") return eventText(schedule);
   if (schedule.kind === "interval") {
     const { everySeconds } = schedule;
     const [unit, seconds] = UNITS.find(([, size]) => everySeconds % size === 0) ?? UNITS[3];

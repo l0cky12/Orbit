@@ -62,8 +62,8 @@ function Run({ run, wanted }: { run: RoutineRun; wanted: boolean }) {
   );
 }
 
-/** The runs of one routine, newest first. A run that was asked for opens. */
-export function RunHistory({ history, runId }: { history: readonly RoutineRun[]; runId: string | undefined }) {
+/** The runs of one routine, newest first. A run that was asked for opens, and opens again when `times` grows. */
+export function RunHistory({ history, runId, times }: { history: readonly RoutineRun[]; runId: string | undefined; times: number }) {
   const [shown, setShown] = useState(PAGE);
   if (history.length === 0) return <p className="routines-none">No runs yet</p>;
   const wanted = history.find(({ id }) => id === runId) ?? history[0];
@@ -73,7 +73,7 @@ export function RunHistory({ history, runId }: { history: readonly RoutineRun[];
     <>
       <ol className="runs">
         {visible.map((run) => (
-          <Run key={run.id} run={run} wanted={run === wanted} />
+          <Run key={run.id === runId ? `${run.id}:${times}` : run.id} run={run} wanted={run === wanted} />
         ))}
       </ol>
       {older > 0 && (

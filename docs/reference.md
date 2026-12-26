@@ -10,10 +10,10 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
 | `vault-in-use` | An empty file that tells `agentd` to read the Vault when it starts. |
-| `keychain/` | The refresh tokens of Google accounts and the entries of the Vault in an encrypted file, if the system has no Secret Service. |
+| `keychain/` | The refresh tokens of Google accounts, webhook secrets and the entries of the Vault in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
-| `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, the runs of both, and your decisions about [provider skills](#skills-from-your-providers). |
+| `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, the runs of both, trigger events, and your decisions about [provider skills](#skills-from-your-providers). |
 | `agentd.sqlite.v<version>-<time>.bak` | A copy of the database from before an upgrade. The daemon keeps the three newest. See [how to restore one](troubleshooting.md#restore-the-database-from-a-backup). |
 | `lock.sqlite` | A lock that stops a second daemon from using the same home. |
 | `workspace/` | The default workspace. |
@@ -36,6 +36,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `commandTimeoutMs` | `60000` | The default and the longest time for one command. |
 | `outputLimitBytes` | `32768` | The most output one tool returns, in bytes, with the `[output cut]` mark included. For a command, the limit applies to stdout and stderr separately. Short status messages from the daemon and your notes on denied calls do not count. |
 | `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
+| `publicUrl` | none | The address at which the internet reaches this daemon, such as `https://box.example.ts.net`. Orbit shows it in webhook addresses. See [Receive webhooks](#receive-webhooks). |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 | `cloudUrl` | | The address of an [Orbit Cloud](../packages/cloud-control-plane/README.md). It turns on **Settings > Orbit Cloud**. |
@@ -369,6 +370,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/routines/:id/run` | | 202 and the run |
 | `GET /v1/routine-runs?routine=:id&routine=:id` | 1–16 routine IDs | `{histories}` maps each existing ID to its 100 newest runs, newest first. Missing routines are omitted. |
 | `GET /v1/routines/:id/runs` | | `{runs}`, the 100 newest |
+| `GET /v1/routines/:id/events` | | `{events, hook, poll}`, for a routine that starts on events. `events` has the 100 newest. `hook.hasSecret` is null while the keychain does not open. |
+| `POST /v1/routines/:id/hook-secret` | | 201 and `{secret}`. Makes a new secret for a webhook, and the old one stops working at once. |
+| `POST /v1/triggers/test` | `{schedule, routineId?}` | `{results}`: which samples and recent events the filter matches. Starts and records nothing. |
+| `POST /hooks/:id` | An event, signed | 202 and `{accepted}`. The only route that needs no token and accepts any `Host` header. It takes up to 256 KB, which must arrive within 5 seconds. |
 | `GET /v1/providers` | | `{configured, cli, api}`. Each entry in `cli` and `api` lists its `models`. `worksSignedOut` says that some models of a program need no account. |
 | `PUT /v1/providers/:provider/key` | `{value}` | The entry of the provider in `api`. The reply never contains the key. |
 | `DELETE /v1/providers/:provider/key` | | The entry of the provider in `api` |
@@ -515,18 +520,65 @@ A part of a model is a `box`, `sphere`, `cylinder`, `cone`, `pyramid`, or `torus
 
 ### Routines
 
-A routine sends its `prompt` to a new session each time it runs. Its `schedule` has one of two shapes:
+A routine sends its `prompt` to a new session each time it runs. Its `schedule` has one of three shapes:
 
 - `{"kind": "cron", "expression": "0 9 * * 1-5", "timezone": "Europe/Berlin"}`. The default time zone is the daemon's.
 - `{"kind": "interval", "everySeconds": 3600}`. The interval is from one minute to one year.
+- `{"kind": "event", "source", "filter", "cooldownSeconds", "maxRunsPerHour"}`. See [Triggers](#triggers).
 
 A paused routine has a `nextRunAt` of `null`. Pausing does not stop an active run.
-A routine has one active run at most. A slot that comes due during a run is skipped, and `POST /v1/routines/:id/run` answers 409.
+A routine on a schedule has one active run at most. A slot that comes due during a run is skipped, and `POST /v1/routines/:id/run` answers 409.
 When the daemon was down for several slots, the routine runs once, for the latest one.
 Deleting a routine stops its active run and deletes its history. The sessions of its runs stay.
 
 A run has an `outcome` of `running`, `waiting_approval`, `completed`, `stopped`, or `failed`.
 A run asks for approval like any other session. To stop a run, send its `id` as the `turnId` to `POST /v1/sessions/:id/stop`, with the run's `sessionId` in the path.
+
+### Triggers
+
+A trigger is a routine whose `schedule` has the kind `event`. Its `source` is one of these:
+
+| Source | What starts it |
+|---|---|
+| `{"kind": "webhook", "signing": "standard"}` | A request that is signed as [Standard Webhooks](https://www.standardwebhooks.com) describes |
+| `{"kind": "webhook", "signing": "github"}` | A request with GitHub's `X-Hub-Signature-256` header, from a GitHub webhook with the content type `application/json` |
+| `{"kind": "github", "repository": "owner/name", "topics": [...]}` | `pull_request` (opened, closed, merged), `ci_failure`, `issue` (opened), or `mention` (somebody else names you) |
+| `{"kind": "gmail", "account": "<id>"}` | New mail in the inbox of a connected Google account |
+
+The daemon reads GitHub and Gmail once a minute with the sign-ins from **Settings, Connectors**, so those two need no public address. After an error it waits longer each time, up to 15 minutes. A new or resumed trigger starts from that moment, and does not fire for older items. An item whose time has no part of a second counts as new for that whole second, so one from just before that moment can still fire. A change of only the topics or the filter keeps its place.
+
+`ci_failure` finds the runs that have failed at the moment the daemon reads GitHub. It can miss two kinds of failure:
+
+- A failed run that somebody starts again before the daemon reads it. The daemon then sees only the result of the new attempt.
+- An older run that is started again and fails, in a repository with more than 1,000 failed runs in 65 days. GitHub lists only the newest 1,000.
+
+To get every failed attempt, use a GitHub webhook that sends `workflow_run` events, with these conditions in `filter`: `type` is `workflow_run`, `$.action` is `completed`, and `status` is `failure`. The webhook needs a public address, and GitHub does not send a delivery again by itself if the daemon is down.
+
+An event passes these checks in this order. No model sees an event that fails one.
+
+1. **Seen before.** Each event starts a trigger once. The daemon remembers events for 90 days.
+2. **Paused.** The event is logged and dropped.
+3. **Filter.** Every condition in `filter` must hold. A condition is `{path, op, value}`. The `path` is `type`, `sender`, `repository`, `branch`, `status`, or a JSON path such as `$.data.items[0].name`. The `op` is `is`, `is_not`, `contains`, or `matches`, which takes a regular expression. The first three ignore case.
+4. **Cooldown.** The event is dropped if a run started less than `cooldownSeconds` ago. The default is 0.
+5. **Hourly cap.** The event is dropped if `maxRunsPerHour` runs started within an hour. The default is 10, and the most is 60.
+
+The event log keeps the 200 newest events of a trigger with their `outcome`: `matched`, `filtered`, `cooldown`, `rate_limited`, or `paused`. It keeps payloads of up to 32 KB. Repeats are not logged.
+
+Two events can run at the same time, because each one starts its own session.
+
+A sender filter is not proof of who sent something. Anybody can write any name in the `From` line of a mail.
+
+GitHub's signature has no time in it. If somebody may have copied a signed request, rotate the secret, because the daemon takes that request again after 90 days.
+
+#### Receive webhooks
+
+`agentd` listens only on this computer. To receive webhooks, put it behind something that the internet can reach, and expose only `/hooks`. With [Tailscale Funnel](https://tailscale.com/kb/1311/tailscale-funnel):
+
+```sh
+tailscale funnel --bg --set-path /hooks http://127.0.0.1:7717/hooks
+```
+
+Then set `publicUrl` in `config.json` to the address that Funnel prints, without `/hooks`, and restart the daemon. For an Orbit Cloud Box, use the address of the box.
 
 ### Notifications
 
