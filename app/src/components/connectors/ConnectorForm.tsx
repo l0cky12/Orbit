@@ -255,8 +255,10 @@ export function openPreset(preset: Preset) {
   if (preset.id === "github") {
     const current = connectorNow(preset.id);
     if (current) return openConnector(current.name);
-    openGitHubPage();
-    return void addAndOpen({ preset: preset.id, values: {} }, false).catch((error: unknown) => toast(troubleOf(error)));
+    if (!preset.cli) {
+      openGitHubPage();
+      return void addAndOpen({ preset: preset.id, values: {} }, false).catch((error: unknown) => toast(troubleOf(error)));
+    }
   }
   if (preset.id !== TAILNET) return openDialog({ className: CLASS_NAME, title: `Connect ${preset.label}`, body: <PresetForm preset={preset} /> });
   const current = connectorNow(TAILNET);
