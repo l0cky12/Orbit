@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { describe } from "../../native/events";
+import { describeTool } from "../../native/events";
 import { openMenu } from "../../ui/overlay-state";
 import { Icon } from "../Icon";
 import { fitComposer } from "../chat/fit-composer";
@@ -30,7 +30,7 @@ function Approvals({ approvals, onChange }: { approvals: readonly Approval[]; on
   };
   return approvals.map((approval) => (
     <div className="worker-approval" key={approval.callId}>
-      <p>{describe(approval.tool, approval.input).title}</p>
+      <p>{describeTool(approval.tool, approval.input).title}</p>
       {approval.reason && <small>{approval.reason}</small>}
       <div className="worker-actions">
         <button type="button" className="pill is-quiet" data-action="worker-deny" aria-disabled={deciding !== null} onClick={() => decide(approval, false)}>

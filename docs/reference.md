@@ -147,10 +147,6 @@ It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a ke
 | `memory_write` | needs approval | `fact`, up to 500 characters, `category`, `subject`, up to 80 characters |
 | `memory_forget` | needs approval | `fact`, the exact text, and its `subject` if it has one |
 | `memory_recall` | safe | `query`, `category`, `subject`, `limit`, all optional |
-| `skill_list` | safe | |
-| `skill_load` | safe | `slug`, `file` for a helper file |
-| `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
-| `skill_delete` | needs approval | `slug` |
 | `list_teammates` | safe | |
 | `send_to_agent` | safe | `to`, `message`, `priority` |
 | `read_transcript` | safe | `agent`, `limit` |
@@ -158,6 +154,10 @@ It refuses an answer of more than 16 MB, a tool list of more than 4 MB, and a ke
 | `check_subagent` | safe | `id` |
 | `message_subagent` | safe | `id`, `message` |
 | `stop_subagent` | safe | `id` |
+| `skill_list` | safe | |
+| `skill_load` | safe | `slug`, `file` for a helper file |
+| `skill_save` | needs approval | `slug`, `name`, `description`, `instructions` |
+| `skill_delete` | needs approval | `slug` |
 | `mcp__<server>__<tool>` | needs approval unless listed in `safeTools` | Set by the server or connector |
 
 A memory category is `user_profile`, `world`, `behavior`, or `workstream`. A new fact without a category gets `world`.

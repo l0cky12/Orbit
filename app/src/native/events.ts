@@ -62,7 +62,7 @@ const fieldOf = (input: unknown, name: string): string => {
   return Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : "";
 };
 
-export function describe(tool: string, input: unknown): { title: string; app: IconName } {
+function describe(tool: string, input: unknown): { title: string; app: IconName } {
   const path = oneLine(fieldOf(input, "path"));
   switch (tool) {
     case "read_file":
@@ -228,3 +228,5 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   const waiting = turnId !== null && items.some((item) => item.kind === "approval" && item.state === "open");
   return { items, turnId, status: waiting ? { state: "idle", label: "Waiting for your approval" } : status, waiting, lastAt };
 }
+
+export { describe as describeTool };

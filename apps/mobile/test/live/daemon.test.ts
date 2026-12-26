@@ -13,8 +13,7 @@ import { draftOf, findSkills, readInstructions, saveDraft } from '../../src/lib/
 import { memoryVault, randomBytes } from '../helpers';
 import { createChat, type Chat } from '../../src/state/chat';
 import { createUnsent } from '../../src/state/connection';
-import { createRoomSend } from '../../src/rooms/send';
-import { addEvents, callsOf, emptyTranscript } from '../../src/state/transcript';
+import { callsOf } from '../../src/state/transcript';
 import { readConversations } from '../../src/backup/conversations';
 import { backupFile } from '../../src/backup/export';
 import { htmlFile } from '../../src/backup/html';
@@ -197,50 +196,4 @@ test('a routine is created, edited and deleted', async () => {
   expect(await client.updateRoutine(made.id, { schedule: { kind: 'interval', everySeconds: 7_200 } })).toMatchObject({ title: 'Weekly report', schedule: { kind: 'interval', everySeconds: 7_200 } });
   await client.removeRoutine(made.id);
   expect((await client.routines()).map(({ id }) => id)).not.toContain(made.id);
-});
-
-test('a room of two Bots answers, and a worker of a Bot waits for approval and ends', async () => {
-  const token = readFileSync(join(home, 'token'), 'utf8').trim();
-  const [marlow, pip] = await Promise.all([client.createSession('Marlow'), client.createSession('Pip')]);
-  const roster = [marlow, pip].map(({ id }, index) => ({ id: ['marlow', 'pip'][index], name: ['Marlow', 'Pip'][index], instructions: '', sessionId: id }));
-  const synced = await fetch(`${client.url}/v1/agents`, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agents: roster }) });
-  expect(synced.status).toBe(200);
-  expect((await client.agents()).map(({ name }) => name)).toEqual(['Marlow', 'Pip']);
-
-  const room = await client.createRoom('Trip', ['marlow', 'pip']);
-  expect(await client.rooms()).toMatchObject([{ id: room.id, title: 'Trip', members: [{ name: 'Marlow' }, { name: 'Pip' }], lastMessage: null }]);
-  const send = createRoomSend({ client, roomId: room.id });
-  send.type('hello there');
-  expect(await send.send()).toBe(true);
-  await vi.waitFor(async () => expect((await client.room(room.id)).messages.map(({ kind, authorName, text }) => [kind, authorName, text])).toEqual([['user', 'You', 'hello there'], ['agent', 'Marlow', 'ok']]), wait);
-  await client.postToRoom(room.id, '@Pip are you there', 'same-id');
-  await client.postToRoom(room.id, '@Pip are you there', 'same-id');
-  await vi.waitFor(async () => expect((await client.room(room.id)).messages.filter(({ kind }) => kind === 'user')).toHaveLength(2), wait);
-  await vi.waitFor(async () => expect((await client.room(room.id)).messages.at(-1)).toMatchObject({ kind: 'agent', authorName: 'Pip' }), wait);
-  await vi.waitFor(async () => expect((await client.room(room.id)).members.map(({ status }) => status)).toEqual(['idle', 'idle']), wait);
-
-  const startWorker = (title: string, turnId: string) =>
-    client.post(marlow.id, { text: call('spawn_subagent', { title, task: call('write_file', { path: `${title}.md`, content: 'done' }) }), turnId });
-  await startWorker('Research', 'spawn-1');
-  await vi.waitFor(async () => expect(await client.subagents(marlow.id)).toMatchObject([{ title: 'Research', status: 'running', approvals: [{ tool: 'write_file' }] }]), wait);
-  const [research] = await client.subagents(marlow.id);
-  const [approval] = research!.approvals;
-  await client.decide(approval!.sessionId, approval!.callId, 'approve');
-  await vi.waitFor(async () => expect(await client.subagents(marlow.id)).toMatchObject([{ status: 'completed', approvals: [] }]), wait);
-  await vi.waitFor(async () => {
-    const transcript = addEvents(emptyTranscript, await client.events(marlow.id, 0));
-    expect(transcript.turnId).toBeNull();
-    expect(transcript.entries.flatMap((entry) => (entry.kind === 'note' ? [entry.text] : []))).toEqual(['Worker finished: Research']);
-    expect(transcript.entries.filter(({ kind }) => kind === 'user')).toHaveLength(1);
-  }, wait);
-
-  await startWorker('Second', 'spawn-2');
-  await vi.waitFor(async () => expect((await client.subagents(marlow.id)).find(({ title }) => title === 'Second')?.approvals).toHaveLength(1), wait);
-  const second = (await client.subagents(marlow.id)).find(({ title }) => title === 'Second')!;
-  expect(await client.stopSubagent(second.id)).toMatchObject({ status: 'stopped' });
-  expect(existsSync(join(home, 'workspace', 'Second.md'))).toBe(false);
-
-  await client.stopRoom(room.id);
-  await client.removeRoom(room.id);
-  expect(await client.rooms()).toEqual([]);
 });

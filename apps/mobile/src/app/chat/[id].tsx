@@ -11,7 +11,6 @@ import { ModelSheet } from '../../chat/ModelSheet';
 import { useChat } from '../../chat/use-chat';
 import { useMessageMenu } from '../../chat/use-message-menu';
 import { providerGroups, selectionText } from '../../lib/models';
-import { SessionSubagents } from '../../rooms/SubagentPills';
 import { connection, rememberChoice, useClient } from '../../state/app';
 import { selectionOf } from '../../state/chat';
 import { callsOf, statusOf } from '../../state/transcript';
@@ -24,6 +23,7 @@ import { Notice } from '../../ui/Screen';
 import { Sky } from '../../ui/Sky';
 import { space, TOUCH, useTheme } from '../../ui/theme';
 import { Toast } from '../../ui/Toast';
+import { SessionSubagents } from '../../rooms/SubagentPills';
 
 const NEAR_END = 120;
 

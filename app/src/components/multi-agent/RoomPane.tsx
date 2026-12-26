@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot, Item, NoteItem, TextItem } from "../../core/types";
 import { cx } from "../../lib/cx";
-import { describe } from "../../native/events";
+import { describeTool } from "../../native/events";
 import { toggleSidebar } from "../../ui/actions";
 import { announce } from "../../ui/overlay-state";
 import { useLayout, useWorld, view } from "../../ui/session";
@@ -72,7 +72,7 @@ const Entry = memo(function Entry({ item, gap, botId }: { item: TextItem | NoteI
 
 function RoomApproval({ approval, name }: { approval: Approval; name: string }) {
   const [busy, setBusy] = useState(false);
-  const { title } = describe(approval.tool, approval.input);
+  const { title } = describeTool(approval.tool, approval.input);
   const decide = (allow: boolean) => {
     if (busy) return;
     setBusy(true);

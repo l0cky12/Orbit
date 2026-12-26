@@ -8,9 +8,8 @@ import { byoBoxesFlow } from './verify/byo-boxes-flow.mjs';
 import { connectorsFlow } from './verify/connectors-flow.mjs';
 import { daemonFlows } from './verify/daemon-flows.mjs';
 import { root, runFlow } from './verify/harness.mjs';
-import { roomsFlow } from './verify/rooms-flow.mjs';
 
-const pageFlows = [...appFlows, connectorsFlow, byoBoxesFlow, roomsFlow];
+const pageFlows = [...appFlows, connectorsFlow, byoBoxesFlow];
 const flows = [...daemonFlows, ...pageFlows];
 const names = flows.map(({ name }) => name).join(', ');
 const artifacts = join(root, 'artifacts/verify-live');

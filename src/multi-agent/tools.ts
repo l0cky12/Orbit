@@ -8,8 +8,7 @@ const Text = z.string().trim().min(1).max(20_000);
 const Bot = z.string().min(1).max(200).describe('The id or the name of a Bot. list_teammates shows them.');
 const Worker = z.string().min(1).max(100).describe('The id that spawn_subagent returned');
 
-/** `team` is a function, because the engine needs the tools and the orchestrator needs the engine. */
-export function orchestrationTools(team: () => Orchestrator, { outputLimitBytes, secrets }: { outputLimitBytes: number; secrets: Secrets }): BuiltInTool[] {
+export function orchestrationTools(team: Orchestrator, { outputLimitBytes, secrets }: { outputLimitBytes: number; secrets: Secrets }): BuiltInTool[] {
   const ok = (output: string): ToolOutput => ({ status: 'ok', output: renderText(output, outputLimitBytes, secrets) });
   return [
     defineTool({
@@ -17,7 +16,7 @@ export function orchestrationTools(team: () => Orchestrator, { outputLimitBytes,
       description: "List the user's other Bots with their ids.",
       schema: z.strictObject({}),
       access: 'safe',
-      run: async (_, { sessionId }) => ok(team().teammatesOf(sessionId).map(({ id, name }) => JSON.stringify({ id, name })).join('\n') || 'you have no teammates'),
+      run: async (_, { sessionId }) => ok(team.teammatesOf(sessionId).map(({ id, name }) => JSON.stringify({ id, name })).join('\n') || 'you have no teammates'),
     }),
     defineTool({
       name: 'send_to_agent',
@@ -29,14 +28,14 @@ export function orchestrationTools(team: () => Orchestrator, { outputLimitBytes,
         priority: z.boolean().default(false).describe('true wakes the Bot, so it starts on the message now. false leaves the message for its next turn.'),
       }),
       access: 'safe',
-      run: async ({ to, message, priority }, { sessionId, callId }) => ok(team().sendToAgent({ fromSession: sessionId, callId, to, text: message, priority })),
+      run: async ({ to, message, priority }, { sessionId, callId }) => ok(team.sendToAgent({ fromSession: sessionId, callId, to, text: message, priority })),
     }),
     defineTool({
       name: 'read_transcript',
       description: 'Read what another Bot and the user said lately, without telling that Bot. Tool arguments, tool output and credentials are left out.',
       schema: z.strictObject({ agent: Bot, limit: z.number().int().min(1).max(100).default(30).describe('How many entries, counted from the newest') }),
       access: 'safe',
-      run: async ({ agent, limit }, { sessionId }) => ok(team().readTranscript(sessionId, agent, limit)),
+      run: async ({ agent, limit }, { sessionId }) => ok(team.readTranscript(sessionId, agent, limit)),
     }),
     defineTool({
       name: 'spawn_subagent',
@@ -45,7 +44,7 @@ export function orchestrationTools(team: () => Orchestrator, { outputLimitBytes,
       schema: z.strictObject({ title: z.string().trim().min(1).max(80).describe('A few words that the user sees'), task: Text }),
       access: 'safe',
       run: async ({ title, task }, { sessionId, callId }) => {
-        const id = team().subagents.spawn({ parentSession: sessionId, callId, title, task });
+        const id = team.subagents.spawn({ parentSession: sessionId, callId, title, task });
         return ok(`started worker ${id}`);
       },
     }),
@@ -55,7 +54,7 @@ export function orchestrationTools(team: () => Orchestrator, { outputLimitBytes,
       schema: z.strictObject({ id: Worker }),
       access: 'safe',
       run: async ({ id }, { sessionId }) => {
-        const { title, status, activity, approvals, result } = team().subagents.view(id, sessionId);
+        const { title, status, activity, approvals, result } = team.subagents.view(id, sessionId);
         const now = approvals.length > 0 ? `It waits for the user to approve ${approvals.map(({ tool }) => tool).join(', ')}.` : activity;
         return ok([`${title}: ${status}`, status === 'running' ? now : result].filter(Boolean).join('\n\n'));
       },
@@ -66,7 +65,7 @@ export function orchestrationTools(team: () => Orchestrator, { outputLimitBytes,
       schema: z.strictObject({ id: Worker, message: Text }),
       access: 'safe',
       run: async ({ id, message }, { sessionId, callId }) => {
-        team().subagents.steer({ id, parentSession: sessionId, callId, text: message });
+        team.subagents.steer({ id, parentSession: sessionId, callId, text: message });
         return ok('sent');
       },
     }),
@@ -76,8 +75,8 @@ export function orchestrationTools(team: () => Orchestrator, { outputLimitBytes,
       schema: z.strictObject({ id: Worker }),
       access: 'safe',
       run: async ({ id }, { sessionId }) => {
-        const before = team().subagents.view(id, sessionId);
-        const { status } = await team().subagents.stop(id, 'parent', sessionId);
+        const before = team.subagents.view(id, sessionId);
+        const { status } = await team.subagents.stop(id, 'parent', sessionId);
         return ok(before.status === 'running' ? `the worker is ${status}` : `the worker had already ended: ${status}`);
       },
     }),

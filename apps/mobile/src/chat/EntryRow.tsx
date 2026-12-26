@@ -28,12 +28,12 @@ export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, on
   switch (entry.kind) {
     case 'user':
       return <UserBubble text={entry.text} onLongPress={openMenu} />;
+    case 'teammate':
+      return <TeammateMessage name={entry.name} text={entry.text} />;
     case 'assistant':
       return <Markdown text={entry.text} onLongPress={openMenu} />;
     case 'call':
       return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={isDeciding} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
-    case 'teammate':
-      return <TeammateMessage name={entry.name} text={entry.text} />;
     case 'note':
       return (
         <Label variant="small" color={entry.tone === 'bad' ? 'danger' : 'textFaint'} selectable style={styles.note}>

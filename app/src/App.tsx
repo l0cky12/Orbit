@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import { ArtifactPanel } from "./components/chat/ArtifactPanel";
 import { AvatarSheen } from "./components/Avatar";
-import { Stage } from "./components/multi-agent/Stage";
+import { Chat } from "./components/chat/Chat";
 import { Details } from "./components/details/Details";
 import { Loading } from "./components/Loading";
 import { Onboarding } from "./components/onboarding/Onboarding";
@@ -83,7 +83,7 @@ function Panes({ bot }: { bot: Bot }) {
       <aside className="sidebar" id="sidebar" aria-label="Bots" inert={single && !sidebarOpen}>
         <Sidebar />
       </aside>
-      <Stage bot={bot} />
+      <Chat bot={bot} />
       <ArtifactPanel botId={bot.id} />
       <aside className="details" id="details" aria-label="Bot details" inert={!detailsOpen}>
         <Details bot={bot} />
