@@ -39,9 +39,9 @@ export const presets: Preset[] = [
     setup: 'Create a personal access token on GitHub. The token decides what Orbit can reach.',
     setupUrl: 'https://github.com/settings/personal-access-tokens/new',
     fields: [{ name: 'token', label: 'Personal access token', secret: true }],
-    build: ({ token = '' }) => ({
+    build: ({ token }) => ({
       name: 'github',
-      server: { type: 'http', url: GITHUB_URL, auth: { type: 'token', header: 'Authorization', token } },
+      server: { type: 'http', url: GITHUB_URL, auth: token === undefined ? oauth({}) : { type: 'token', header: 'Authorization', token } },
     }),
     cli: { program: 'gh', name: 'github', server: { type: 'http', url: GITHUB_URL, auth: { type: 'cli', program: 'gh' } } },
   },
@@ -95,7 +95,8 @@ export const presets: Preset[] = [
   },
 ];
 
-export function valuesSchema({ fields }: Preset): z.ZodType<Record<string, string>> {
+export function valuesSchema({ id, fields }: Preset): z.ZodType<Record<string, string>> {
+  if (id === 'github') return z.union([z.strictObject({}), z.strictObject({ token: SecretText })]);
   const text = z.string().regex(/^[\x21-\x7e]{1,500}$/, 'must be one line without spaces');
   return z.strictObject(
     Object.fromEntries(fields.map(({ name, secret, options }) => [name, options ? z.enum(options.map(({ value }) => value)) : secret ? SecretText : text])),

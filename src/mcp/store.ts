@@ -38,11 +38,12 @@ const OAuth = z.strictObject({
   ownClient: z.boolean(),
   client: Client.optional(),
   tokens: Tokens.optional(),
+  account: z.string().optional(),
   expiresAt: z.number().optional(),
   discovery: Discovery.optional(),
 });
 export type OAuth = z.infer<typeof OAuth>;
-export type Grant = Pick<OAuth, 'client' | 'tokens' | 'expiresAt' | 'discovery'>;
+export type Grant = Pick<OAuth, 'account' | 'client' | 'tokens' | 'expiresAt' | 'discovery'>;
 export type TokenAuth = z.infer<typeof TokenAuth>;
 
 const ServerUrl = z.url({ protocol: /^https?$/ }).refine((text) => {

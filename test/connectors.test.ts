@@ -1321,7 +1321,8 @@ describe.concurrent('presets', () => {
     }));
     const { api } = await startInProcess(makeHome(), undefined, { presets: pointedAtMock });
     expect(await add(api, { preset: 'github', values: { token: TOKEN } })).toMatchObject({ name: 'github', preset: 'github', status: 'connected', toolCount: 3 });
-    await expect(add(api, { preset: 'github', values: {} })).rejects.toThrow('400');
+    expect(await add(api, { preset: 'github', values: {} })).toMatchObject({ status: 'needs_sign_in' });
+    await expect(add(api, { preset: 'github', values: { token: '' } })).rejects.toThrow('400');
     await expect(add(api, { preset: 'google-workspace', values: { service: 'maps', clientId: 'mine', clientSecret: TOKEN } })).rejects.toThrow('400');
     await expect(add(api, { preset: 'nothing', values: {} })).rejects.toThrow('404');
   });
