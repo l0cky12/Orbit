@@ -237,6 +237,43 @@ describe('memory in the system prompt', () => {
     expect(smaller).toMatch(/\d+ older facts did not fit here/);
   });
 
+  it('fits only a newest prefix after redaction, including headings and separators in the budget', ({ expect }) => {
+    const { store, db } = makeStore();
+    store.save({ text: 'old' }, nextSource());
+    store.save({ text: 'grey-heron', subject: '🪶' }, { ...nextSource(), scope: 'pip' });
+    store.save({ text: 'tea' }, nextSource());
+    store.save({ text: 'ships in May', category: 'workstream' }, nextSource());
+    store.save({ text: 'hidden' }, { ...nextSource(), scope: 'other' });
+    db.exec("UPDATE memories SET updated_at = CASE WHEN text = 'grey-heron' THEN 'later' ELSE 'earlier' END");
+
+    const secrets = new Secrets({ PET: 'grey-heron' });
+    const world = 'About the world:\n- 🪶: [redacted:PET]';
+    const work = 'Ongoing work:\n- ships in May';
+    const all = 'About the world:\n- old\n- 🪶: [redacted:PET]\n- tea\n\n' + work;
+    const prefixes = ['', world, world + '\n\n' + work, world + '\n- tea\n\n' + work, all];
+    for (let budget = 1; budget <= estimateTokens(all); budget++) {
+      const kept = prefixes.findLastIndex((facts) => estimateTokens(facts) <= budget);
+      const missing = 4 - kept;
+      const section = new MemoryStore(db, secrets, budget).section('pip');
+      const expected = [prefixes[kept], missing && `${missing} older facts did not fit here. Use memory_recall to find them.`];
+      expect(section.split('\n\n').slice(1).join('\n\n')).toBe(expected.filter(Boolean).join('\n\n'));
+    }
+  });
+
+  it('fits private and later shared facts together at the default budget', ({ expect }) => {
+    const { store, db } = makeStore();
+    for (let i = 0; i < 80; i++) {
+      store.save({ text: `fact ${i} ${'x'.repeat(490)}` }, { ...nextSource(), scope: i < 40 ? 'pip' : null });
+    }
+    db.exec("UPDATE memories SET updated_at = 'same'");
+    const section = store.section('pip');
+    expect(section).toContain('17 older facts did not fit');
+    expect(section).not.toContain('fact 16 ');
+    expect(section).toContain('fact 17 ');
+    expect(section).toContain('fact 79 ');
+    expect(store.section(null)).not.toContain('older facts');
+  });
+
   it('follows changes in a conversation that is already open', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const session = await Session.create(api);

@@ -108,11 +108,22 @@ export class MemoryStore {
 
   section(reader: Scope): string {
     const newest = this.list(reader).sort(newestFirst);
+    if (newest.length === 0) return '';
+    // Adding a fact can only increase the rendered length. On overflow, find
+    // the longest fitting prefix using the same headings and rounding as save.
     let kept = newest;
-    while (kept.length > 0 && estimateTokens(renderFacts(kept)) > this.#tokenBudget) kept = kept.slice(0, -1);
+    if (estimateTokens(renderFacts(newest)) > this.#tokenBudget) {
+      let fits = 0;
+      let over = newest.length;
+      while (over - fits > 1) {
+        const mid = Math.floor((fits + over) / 2);
+        if (estimateTokens(renderFacts(newest.slice(0, mid))) > this.#tokenBudget) over = mid;
+        else fits = mid;
+      }
+      kept = newest.slice(0, fits);
+    }
     const facts = renderFacts(kept.sort((one, other) => one.id - other.id));
     const missing = newest.length - kept.length;
-    if (newest.length === 0) return '';
     return [FRAMING, ...(facts ? [facts] : []), ...(missing > 0 ? [`${missing} older facts did not fit here. Use memory_recall to find them.`] : [])].join('\n\n');
   }
 
