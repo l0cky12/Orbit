@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
 };
 
@@ -48,6 +48,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         add_connector,
         add_memory,
         adopt_model,
+        answer_vault_form,
         ask_about_screen,
         byo_clouds,
         cancel_connector_login,
@@ -530,6 +531,18 @@ async fn forget_bot(shell: State<'_, Shell>, bot_id: String) -> Answer {
 #[tauri::command]
 async fn reset_conversations(shell: State<'_, Shell>) -> Answer {
     shell.client.forget_all().await
+}
+
+#[tauri::command]
+async fn answer_vault_form(
+    shell: State<'_, Shell>,
+    conversation: String,
+    is_run: bool,
+    call_id: String,
+    values: Option<HashMap<String, String>>,
+) -> Answer {
+    let session = if is_run { conversation } else { shell.client.session_of(&conversation)? };
+    shell.client.answer_vault_form(&session, &call_id, values).await
 }
 
 #[tauri::command]

@@ -13,6 +13,7 @@
     "allow-add-memory",
     "allow-adopt-model",
     "allow-byo-clouds",
+    "allow-answer-vault-form",
     "allow-cancel-connector-login",
     "allow-cancel-dictation",
     "allow-cancel-download",

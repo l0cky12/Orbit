@@ -2,6 +2,7 @@ const COMMANDS: &[&str] = &[
     "add_connector",
     "add_memory",
     "adopt_model",
+    "answer_vault_form",
     "ask_about_screen",
     "byo_clouds",
     "cancel_connector_login",

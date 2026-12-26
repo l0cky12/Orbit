@@ -575,7 +575,7 @@ impl Client {
         }
     }
 
-    fn session_of(&self, bot: &str) -> Result<String, ApiError> {
+    pub(crate) fn session_of(&self, bot: &str) -> Result<String, ApiError> {
         self.sessions.get(bot).ok_or_else(|| ApiError::Missing("this Bot has no conversation yet".to_owned()))
     }
 
