@@ -17,7 +17,7 @@
     "test:tailnet": "cd sidecar/tailnet && go vet ./... && go test ./...",
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile artifacts/typecheck.tsbuildinfo",
     "test": "vitest run",
-    "lint": "eslint . --max-warnings 0 --suppressions-location scripts/lint/suppressions.json && knip --treat-config-hints-as-errors",
+    "lint": "eslint . --cache --cache-strategy content --cache-location artifacts/eslint.cache --max-warnings 0 --suppressions-location scripts/lint/suppressions.json && knip --treat-config-hints-as-errors",
     "lint:rules": "node --test scripts/lint/*.test.mjs",
     "verify:live": "node scripts/verify-live.mjs",
     "test:e2e": "npm --prefix e2e test",
