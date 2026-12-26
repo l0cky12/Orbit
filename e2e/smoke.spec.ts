@@ -40,6 +40,16 @@ test.describe("Orbit smoke", () => {
     await expect(page.locator("#composer-input")).toHaveValue("");
   });
 
+  test("sends a chat message with the Send button", async ({ page }) => {
+    await openApp(page);
+    const message = "Hello from Playwright";
+    const input = page.locator("#composer-input");
+    await input.fill(message);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await waitForBotReply(page, message);
+    await expect(input).toHaveValue("");
+  });
+
   test("switches models from the chat bar picker", async ({ page }) => {
     await openApp(page);
     const trigger = page.locator('[data-action="model-picker"]');
