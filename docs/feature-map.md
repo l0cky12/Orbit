@@ -137,6 +137,12 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Delete a box and its files | `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes` |
 | Detach a host | `DELETE /v1/boxes/hosts/:host` | `npm run verify:live -- boxes` |
 
+### Orbit Cloud
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Sign in, see the plan and the boxes, choose a plan, manage billing, and create, open, restart or delete a box | `GET /v1/cloud`, `POST /v1/cloud` | `npm run verify:live -- cloud`, `npx vitest run test/cloud.test.ts` |
+
 ### Workspace files
 
 | Feature | Reached through | Check |
@@ -404,6 +410,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Switch a model off, so the model picker hides it | Settings, Providers, the models of a provider | `node tools/visual/saving.mjs "a model that is switched off leaves the picker"` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Orbit is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
+| See your Orbit Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Orbit Cloud | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
 | Chat in a small window in one of four layouts | Super Space, tray menu, `orbit --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |

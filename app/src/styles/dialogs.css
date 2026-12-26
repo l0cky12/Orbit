@@ -262,6 +262,7 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 @media (max-width: 720px) {
   .dialog-settings[open] { flex-direction: column; }
   .settings-nav { flex-direction: row; width: auto; margin-right: 50px; padding: 13px 0 9px 13px; overflow-x: auto; scrollbar-width: none; border-right: 0; }
+  .settings-nav button[data-page] { flex: none; }
   .settings-invite { display: none; }
   .settings-page { padding: 0 14px 24px; border-top: 1px solid var(--dialog-border); }
   .settings-page h2 { padding-top: 20px; }

@@ -9,6 +9,7 @@ import { ACCENTS, LANGUAGES, type Accent, type Density, type Theme } from "../..
 import { Avatar } from "../Avatar";
 import { BoxesPage } from "../boxes/BoxesPage";
 import { ByoCloudPage, StoredCloudTokens } from "../byo-boxes/ByoCloudPage";
+import { CloudPage } from "../cloud-subscription/CloudPage";
 import { ConnectorsPage } from "../connectors/ConnectorsPage";
 import { Icon } from "../Icon";
 import { openBackup } from "./backup";
@@ -24,7 +25,7 @@ import { Skills } from "./skills";
 import { Updates } from "./updates";
 import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "voice" | "account" | "usage" | "bots" | "memory" | "skills" | "connectors" | "boxes" | "byo-cloud" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "account" | "cloud" | "usage" | "bots" | "memory" | "skills" | "connectors" | "boxes" | "byo-cloud" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -185,6 +186,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
   { id: "voice", label: "Voice", title: "Voice-to-Text", icon: "mic", Content: Voice },
   { id: "account", label: "Account", icon: "person", Content: Account },
+  { id: "cloud", label: "Orbit Cloud", icon: "window", Content: CloudPage },
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },

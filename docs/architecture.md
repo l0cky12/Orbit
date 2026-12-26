@@ -453,6 +453,16 @@ For the same reason AppArmor does not confine a box, and Docker does not cover t
 A bug in the namespace code of the kernel is the main risk that this adds. So the setup guide asks for a VM of its own, with nothing else on it.
 **This computer** has no such VM around it when Docker runs directly on Linux. Then both the facts and the risk are those of the computer you work on.
 
+## Orbit Cloud
+
+The Orbit Cloud page asks `agentd`, and `agentd` asks the control plane in [`packages/cloud-control-plane`](../packages/cloud-control-plane/README.md).
+
+| File | Contents |
+| --- | --- |
+| `src/cloud/cloud.ts` | The client for the control plane. It keeps the session token in the keychain, so the window never sees one. |
+| `src-tauri/src/cloud.rs` | Passes requests to `agentd`, and opens payment pages and boxes in the browser |
+| `app/src/components/cloud-subscription/` | The page, and a simulation for the browser |
+
 ## Planned application
 
 These parts are designs for later milestones and have not been built or tested.

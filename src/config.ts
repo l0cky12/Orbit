@@ -80,6 +80,7 @@ const ConfigFile = z.strictObject({
   byoBoxImage: BoxImage.default('ghcr.io/l0cky12/orbit-box:debian13'),
   googleKeepAliveDays: z.number().int().min(0).max(150).default(30),
   mcpServers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), McpServerConfig).default({}),
+  cloudUrl: ApiBase.optional(),
 });
 
 export type Config = Omit<z.infer<typeof ConfigFile>, 'workspace'> & { home: string; workspace: string };

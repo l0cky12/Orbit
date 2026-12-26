@@ -15,6 +15,7 @@ use crate::{
     agentd::{self, ApiError, Decision, Link, Message},
     boxes::{BoxConnection, BoxHost},
     byo_boxes::{Cloud, CloudBoxConnection},
+    cloud::CloudView,
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
@@ -46,6 +47,7 @@ type Answer<T = ()> = Result<T, ApiError>;
 
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        act_on_cloud,
         add_connector,
         add_memory,
         adopt_model,
@@ -64,6 +66,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         captured_region,
         check_connector,
         check_for_update,
+        cloud_view,
         collect_diagnostics,
         connect_box,
         connect_cloud_box,
@@ -404,6 +407,20 @@ async fn destroy_box(shell: State<'_, Shell>, host: String, name: String) -> Ans
 #[tauri::command]
 async fn connect_box(shell: State<'_, Shell>, host: String, name: String) -> Answer<BoxConnection> {
     shell.client.connect_box(&host, &name).await
+}
+
+#[tauri::command]
+async fn cloud_view(shell: State<'_, Shell>) -> Answer<CloudView> {
+    shell.client.cloud().await
+}
+
+#[tauri::command]
+async fn act_on_cloud(shell: State<'_, Shell>, action: Value) -> Answer<CloudView> {
+    let answer = shell.client.act_on_cloud(action).await?;
+    if let Some(page) = answer.open {
+        windows::open_web_page(&page);
+    }
+    Ok(answer.view)
 }
 
 #[tauri::command]
