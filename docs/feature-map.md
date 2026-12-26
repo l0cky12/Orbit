@@ -191,6 +191,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |
 | Run a routine now | `POST /v1/routines/:id/run` | `npm run verify:live -- routines` |
 | List the runs of a routine with their outcomes | `GET /v1/routines/:id/runs` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "records why a run failed"` |
+| List the 100 newest runs per routine for up to 16 routines at once | `GET /v1/routine-runs` | `npx vitest run test/routines.test.ts -t "batches the newest 100 runs per routine and distinguishes empty from deleted"` |
 | Give the first line of the last reply of each run | `GET /v1/routines/:id/runs` | `npx vitest run test/routines.test.ts -t "gives the first line of the last reply of each run"` |
 | Routine runs ask before gated actions | `GET /v1/approvals` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "asks before a gated action in a run, and obeys"` |
 | Stop a routine run, also across a crash | `POST /v1/sessions/:id/stop` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "when the stop of a run is committed"` |
