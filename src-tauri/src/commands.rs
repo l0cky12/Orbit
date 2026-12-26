@@ -178,7 +178,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         search_messages,
         send_draft_card,
         send_message,
-        set_gmail_default,
+        set_google_default,
         set_open_at_login,
         set_slack_delivery,
         set_tool_rule,
@@ -779,8 +779,8 @@ async fn cancel_google_login(shell: State<'_, Shell>, attempt: Option<String>) -
 }
 
 #[tauri::command]
-async fn set_gmail_default(shell: State<'_, Shell>, account: String) -> Answer<GoogleOverview> {
-    shell.client.set_gmail_default(&account).await
+async fn set_google_default(shell: State<'_, Shell>, service: String, account: String) -> Answer<GoogleOverview> {
+    shell.client.set_google_default(&service, &account).await
 }
 
 #[tauri::command]

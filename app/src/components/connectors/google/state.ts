@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { GoogleLogin, GoogleOverview, GoogleServiceId } from "../../../core/google/types";
+import type { GoogleLogin, GoogleLoginTarget, GoogleOverview } from "../../../core/google/types";
 import { createStore, useStore } from "../../../lib/store";
 import { troubleOf } from "../../../native/bridge";
 import { toast } from "../../../ui/overlay-state";
@@ -27,7 +27,7 @@ function show(asked: Promise<GoogleOverview>): Promise<void> {
 let starting: Promise<void> | null = null;
 const refresh = () => starting ?? show(google.overview());
 
-export function signIn(service: GoogleServiceId, account?: string) {
+export function signIn(service: GoogleLoginTarget, account?: string) {
   const { overview } = shown.get();
   if (!overview || starting || overview.login?.state === "pending") return;
   const attempt = crypto.getRandomValues(new Uint32Array(4)).join("-");

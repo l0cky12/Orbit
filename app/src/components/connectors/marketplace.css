@@ -81,10 +81,12 @@
 .apps-results:hover { scrollbar-width: none; }
 .apps-group + .apps-group { margin-top: 3.3em; }
 .apps-group h3 { font-weight: 500; font-size: 1.05em; }
-.apps-group header { margin-bottom: 2em; }
+.apps-group header { margin-bottom: 2em; flex-wrap: wrap; }
+.apps-group header [data-google-connect="all"] { margin-left: auto; color: var(--text); text-decoration: underline; text-underline-offset: .2em; }
+.apps-group header [data-google-connect="all"]:disabled { opacity: .5; }
 .apps-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.95em var(--pad); align-items: start; }
 .apps-market .apps-grid .google-service { border: 0; margin: 0; background: none; min-width: 0; }
-.apps-grid .connector-note, .apps-grid > .setting-row:has([data-connector]) { grid-column: 1 / -1; }
+.apps-grid .connector-note, .apps-grid > .connector-trouble, .apps-grid > .setting-row:has([data-connector], [data-google-cancel]) { grid-column: 1 / -1; }
 .apps-market .apps-grid > .setting-row { border-top: 0; }
 .apps-market .apps-grid .setting-row { min-width: 0; min-height: var(--tile); padding: 0; margin: 0; gap: .75em; }
 .apps-grid .setting-row b { font-weight: 500; }
@@ -112,6 +114,7 @@
   .apps-results { padding-top: 1.2em; }
 }
 @media (max-width: 540px) {
+  .apps-group header [data-google-connect="all"] { order: 1; width: 100%; text-align: left; }
   .apps-tools { flex-direction: column; align-items: stretch; gap: 8px; }
   .apps-tools label { flex: none; }
   .apps-tools .apps-templates { align-self: flex-start; }
