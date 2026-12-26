@@ -88,7 +88,7 @@ export type Override = {
   speechFetch?: typeof fetch;
   vaultFetch?: typeof fetch;
   keychain?: KeychainKind;
-  google?: { urls: GoogleUrls };
+  google?: { urls: GoogleUrls; desktopClientFile?: URL };
   isBrowsable?: (address: string) => boolean;
   githubUrl?: string;
   openVault?: () => Promise<Keychain>;
@@ -118,7 +118,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const configs = providerConfigs(config);
   const keyOwners = [...configs, ...SPEECH_KEY_OWNERS];
   const keyNames = [...keyOwners.map(savedKeyName), CLIENT_ID_NAME, CLIENT_SECRET_NAME];
-  const googleClient = findClient(stored);
+  const googleClient = findClient(stored, override.google?.desktopClientFile);
   const injectable = Object.fromEntries(Object.entries(stored).filter(([name]) => !keyNames.includes(name)));
   const secrets = new Secrets(injectable, { DAEMON_TOKEN: token, ...(googleClient && { [CLIENT_SECRET_NAME]: googleClient.secret }) });
   const keys = new ApiKeys(config.home, stored, secrets, keyOwners);
@@ -163,10 +163,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
     secrets,
     log: logger,
     client: googleClient,
-    urls: GOOGLE_URLS,
+    urls: override.google?.urls ?? GOOGLE_URLS,
     openVault,
     isTaken,
-    ...override.google,
   });
   const vaultStore = new VaultStore({ home: config.home, openKeychain: openVault, secrets, logger, fetch: override.vaultFetch, isUnfinished: (savedBy) => isUnfinished(log, savedBy) });
   secrets.attach(vaultStore);

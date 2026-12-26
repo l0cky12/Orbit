@@ -12,7 +12,7 @@
     "agentctl": "dist/cli.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/package-gmail.mjs",
     "build:tailnet": "cd sidecar/tailnet && CGO_ENABLED=0 go build -trimpath -ldflags=\"-s -w\" -o ../../dist/orbit-tailnet .",
     "test:tailnet": "cd sidecar/tailnet && go vet ./... && go test ./...",
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile artifacts/typecheck.tsbuildinfo",

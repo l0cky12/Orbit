@@ -7,10 +7,10 @@ fn overview(page: &str) -> Value {
     json!({
         "configured": true,
         "services": [{
-            "id": "gmail", "label": "Gmail", "description": "Mail",
+            "id": "gmail", "label": "Gmail", "description": "Mail", "configured": true,
             "accounts": [{ "id": "1001", "email": "ana@example.com", "problem": null }, { "id": "1002", "email": "bo@example.com", "problem": "Google ended this sign-in." }],
         }],
-        "login": { "service": "gmail", "account": "1002", "state": "pending", "url": page, "error": null },
+        "login": { "attempt": "second", "service": "gmail", "account": "1002", "state": "pending", "url": page, "error": null },
     })
 }
 
@@ -25,16 +25,18 @@ async fn each_action_asks_its_own_route() {
     .await;
     let client = &daemon.client;
     assert_eq!(serde_json::to_value(client.google().await.unwrap()).unwrap(), overview(PAGE));
-    client.start_google_login("gmail", None).await.unwrap();
-    let waiting = client.start_google_login("gmail", Some("1002")).await.unwrap();
+    client.start_google_login("gmail", None, "first").await.unwrap();
+    let waiting = client.start_google_login("gmail", Some("1002"), "second").await.unwrap();
     assert_eq!(waiting.sign_in_url(), Some(PAGE));
-    client.cancel_google_login().await.unwrap();
+    client.cancel_google_login(Some("second")).await.unwrap();
+    client.set_gmail_default("1002").await.unwrap();
     client.remove_google_account("gmail", "1002").await.unwrap();
     let expected = [
         ("GET /v1/google", Value::Null),
-        ("POST /v1/google/login", json!({ "service": "gmail" })),
-        ("POST /v1/google/login", json!({ "service": "gmail", "account": "1002" })),
-        ("POST /v1/google/login/cancel", json!({})),
+        ("POST /v1/google/login", json!({ "service": "gmail", "attempt": "first" })),
+        ("POST /v1/google/login", json!({ "service": "gmail", "account": "1002", "attempt": "second" })),
+        ("POST /v1/google/login/cancel", json!({ "attempt": "second" })),
+        ("PUT /v1/google/gmail/default", json!({ "account": "1002" })),
         ("DELETE /v1/google/gmail/accounts/1002", Value::Null),
     ];
     assert_eq!(daemon.asked(), expected.map(|(line, body)| (line.to_owned(), body)));

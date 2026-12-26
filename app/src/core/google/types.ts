@@ -11,10 +11,12 @@ export interface GoogleService {
   readonly id: GoogleServiceId;
   readonly label: string;
   readonly description: string;
+  readonly configured?: boolean;
   readonly accounts: readonly GoogleAccount[];
 }
 
 export interface GoogleLogin {
+  readonly attempt?: string | null;
   readonly service: GoogleServiceId;
   readonly account: string | null;
   readonly state: "pending" | "failed";

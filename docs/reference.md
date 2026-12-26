@@ -9,7 +9,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `config.json` | Your configuration. Optional. |
 | `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
 | `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
-| `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
+| `google-accounts.json`, `google-accounts-<client hash>.json` | Google accounts and their services. The packaged Gmail client has a separate file and keychain entries. Tokens stay in the keychain. |
 | `vault-in-use` | A marker for older forms. Orbit removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
 | `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, the keys of the events from the last two days, and the replies that still have to be posted. |
@@ -455,9 +455,10 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/pulled-skills/refresh` | | The same list, after the daemon has looked again |
 | `GET /v1/pulled-skills/:id` | | `{source, files}`: the whole `SKILL.md`, and the `name` and `text` of each helper file. Each text is cut at `outputLimitBytes`, as it is for a Bot. |
 | `POST /v1/pulled-skills/:id/decision` | `{decision: "approve"}` or `{decision: "reject"}` | The same list, after the decision |
-| `GET /v1/google` | | `{configured, services, login}`. Each service has its `accounts`, and an account has a `problem` if it needs a new sign-in. |
-| `POST /v1/google/login` | `{service, account?}`. `account` is the ID of an account to reconnect. | 202 and the overview. Open `login.url` in a browser. |
-| `POST /v1/google/login/cancel` | | The overview |
+| `GET /v1/google` | | `{configured, services, login}`. Each service has its own `configured` flag and `accounts`. Gmail lists the default first. An account has a `problem` if it needs a new sign-in. |
+| `POST /v1/google/login` | `{service, account?, attempt?}`. `account` is the ID of an account to reconnect. Give each attempt a unique ID. | 202 and the overview. Open `login.url` in a browser. |
+| `POST /v1/google/login/cancel` | `{attempt?}`. Use the ID of the pending attempt. | The overview |
+| `PUT /v1/google/gmail/default` | `{account}`. The ID of a connected Gmail account. | The overview |
 | `DELETE /v1/google/:service/accounts/:account` | | `{removed}`. Revokes the sign-in if this was the last service of the account. |
 | `GET /v1/browser/bots/:bot/stream` | | What the browser of a Bot shows, as SSE. See [Live view](#live-view). |
 | `POST /v1/browser/bots/:bot/actions` | `{page, action}` | `{done}`. `page` is the one from the live view, or `null` when no page is open. The daemon refuses the action when the browser shows another page by then. It refuses a click, scrolling, text, or a key also when the page has another document. |

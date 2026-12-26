@@ -20,11 +20,12 @@ const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString(
 
 export class MockGoogle {
   user = ANA;
+  client = CLIENT;
   /** Google documents that a desktop client does not get earlier scopes back, whatever include_granted_scopes says. */
   mergesScopes = false;
   refreshTokens: 'always' | 'with consent' = 'always';
   unticked: string[] = [];
-  refusal: { status: number; error: string } | null = null;
+  refusal: { status: number; error: string; error_description?: string } | null = null;
   tokenLifetime = 3_600;
   tokenGate: Promise<void> = Promise.resolve();
   acceptsAccessTokens = true;
@@ -100,12 +101,15 @@ export class MockGoogle {
   }
 
   async #token(form: URLSearchParams): Promise<[number, unknown]> {
-    if (form.get('client_id') !== CLIENT.id || form.get('client_secret') !== CLIENT.secret) return [401, { error: 'invalid_client' }];
+    if (form.get('client_id') !== this.client.id || form.get('client_secret') !== this.client.secret) return [401, { error: 'invalid_client' }];
     if (form.get('grant_type') === 'authorization_code') return this.#redeem(form);
     const refreshToken = form.get('refresh_token') ?? '';
     this.refreshes.push(refreshToken);
     await this.tokenGate;
-    if (this.refusal) return [this.refusal.status, { error: this.refusal.error }];
+    if (this.refusal) {
+      const { status, ...answer } = this.refusal;
+      return [status, answer];
+    }
     const grant = this.live.get(refreshToken);
     return grant ? [200, this.#issue(grant)] : [400, { error: 'invalid_grant' }];
   }
@@ -115,7 +119,7 @@ export class MockGoogle {
     this.#codes.delete(form.get('code') ?? '');
     const challenge = createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url');
     if (!code || code.challenge !== challenge || code.redirectUrl !== form.get('redirect_uri')) return [400, { error: 'invalid_grant' }];
-    const idToken = ['', encoded({ ...code.user, aud: CLIENT.id }), ''].join('.');
+    const idToken = ['', encoded({ ...code.user, aud: this.client.id }), ''].join('.');
     if (this.refreshTokens === 'with consent' && !code.consent) return [200, { ...this.#issue(code), id_token: idToken }];
     const refreshToken = randomName('refresh');
     this.live.set(refreshToken, code);
