@@ -37,6 +37,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `byoBoxImage` | `ghcr.io/l0cky12/orbit-box:debian13` | The public container image for boxes in your own cloud. |
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
+| `cloudUrl` | | The address of an [Orbit Cloud](../packages/cloud-control-plane/README.md). It turns on **Settings > Orbit Cloud**. |
 
 The `kind` of the provider decides which other keys it takes:
 
@@ -311,6 +312,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |
 | `POST /v1/connectors/:name/login/cancel` | | `{connector}` |
+| `GET /v1/cloud` | | `{state}`, which is `not_configured`, `signed_out`, or `signed_in`. With `signed_in` comes `account`, with the plan, the quota, and the boxes. |
+| `POST /v1/cloud` | `{kind, ...}`. `kind` is `sign_up`, `sign_in`, `sign_out`, `choose_plan`, `manage_billing`, `create_box`, `open_box`, `restart_box`, or `delete_box`. | `{view, open}`. `view` is the answer of `GET /v1/cloud`, and `open` is a page for the browser, or `null`. |
 | `GET /v1/byo-boxes` | | `{clouds}`, each with its regions, sizes, prices, and a `status` of `no_token`, `ready` with its `boxes`, `error` with a `message` when the cloud does not list the boxes, or `keychain_error` with a `message` |
 | `PUT /v1/byo-boxes/:cloud/token` | `{value}` | `{cloud}`. The daemon saves the token only if the cloud accepts it. |
 | `DELETE /v1/byo-boxes/:cloud/token` | | `{cloud}`. The boxes keep running, and keep costing money. |
