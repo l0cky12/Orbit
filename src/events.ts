@@ -58,10 +58,6 @@ export class EventLog {
     return this.#db.transaction(work).immediate();
   }
 
-  hasSession(sessionId: string): boolean {
-    return this.#db.prepare('SELECT 1 FROM events WHERE session_id = ? AND seq > 0 LIMIT 1').get(sessionId) !== undefined;
-  }
-
   read(sessionId: string, after = 0, limit = -1): AgentEvent[] {
     return this.#load(
       this.#db
@@ -97,6 +93,10 @@ export class EventLog {
       )
       .all()
       .map((row) => row.session_id);
+  }
+
+  hasSession(sessionId: string): boolean {
+    return this.#db.prepare('SELECT 1 FROM events WHERE session_id = ? AND seq > 0 LIMIT 1').get(sessionId) !== undefined;
   }
 
   subscribe(listener: (sessionId: string) => void): () => void {
