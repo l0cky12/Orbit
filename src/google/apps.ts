@@ -23,12 +23,13 @@ const MAX_REFUSAL_LENGTH = 300;
 export const CALLBACK_PATH = '/callback';
 
 
-export const StartGoogleLogin = z.strictObject({ service: ServiceId, account: AccountId.optional() });
+export const StartGoogleLogin = z.strictObject({ service: ServiceId, account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
+export const GmailDefault = z.strictObject({ account: AccountId });
 
 const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
 
 type Step = { state: string; verifier: string; url: string; isLast: boolean };
-type Login = { service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
+type Login = { attempt: string | undefined; service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
 
 const NOT_SET_UP = 'Google is not set up on this computer; see docs/connectors.md';
 const LOGIN_EXPIRED = 'The sign-in took too long. Start it again.';
@@ -119,12 +120,13 @@ export class GoogleApps {
     return this.#google !== null && (service === 'gmail' || this.#google.oauth.packagedId === null);
   }
 
-  startLogin({ service, account }: z.infer<typeof StartGoogleLogin>) {
+  startLogin({ service, account, attempt }: z.infer<typeof StartGoogleLogin>) {
     const { accounts } = this.#ready();
     if (!this.#configured(service)) throw new ConnectorProblem('conflict', NOT_SET_UP);
+    if (this.#login?.isSaving || this.#loginView()?.state === 'pending') throw new ConnectorProblem('conflict', 'Finish or cancel the current Google sign-in first.');
     const known = account === undefined ? undefined : accounts.get(account);
     if (account !== undefined && !known) throw new ConnectorProblem('missing', 'there is no such Google account');
-    this.#login = { service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null, isSaving: false };
+    this.#login = { attempt, service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null, isSaving: false };
     this.#login.step = this.#step({
       scopes: scopesOf([...(known?.services ?? []), service]),
       consent: known ? known.ended !== null : accounts.isEmpty,
@@ -134,8 +136,8 @@ export class GoogleApps {
     return this.overview();
   }
 
-  cancelLogin() {
-    if (this.#login === null) throw new ConnectorProblem('conflict', 'no Google sign-in is waiting');
+  cancelLogin(attempt?: string) {
+    if (this.#login === null || this.#login.attempt !== attempt) throw new ConnectorProblem('conflict', 'no Google sign-in is waiting');
     if (this.#login.isSaving) throw new ConnectorProblem('conflict', 'Google accepted this sign-in, and Orbit is saving it');
     this.#login = null;
     return this.overview();
@@ -179,6 +181,12 @@ export class GoogleApps {
     return this.#requests(account, signal);
   }
 
+  setGmailDefault(account: string) {
+    if (!this.#ready().accounts.setGmailDefault(account)) throw new ConnectorProblem('missing', 'there is no such Gmail account');
+    this.#offerTools();
+    return this.overview();
+  }
+
   async remove(service: ServiceId, account: string): Promise<boolean> {
     const removed = await this.#ready().accounts.drop(account, service);
     this.#offerTools();
@@ -219,9 +227,9 @@ export class GoogleApps {
   #loginView() {
     const login = this.#login;
     if (login === null) return null;
-    const { service, account } = login;
+    const { service, account, attempt } = login;
     const error = login.error ?? (Date.now() > login.expiresAt ? LOGIN_EXPIRED : null);
-    return { service, account, state: error === null ? 'pending' : 'failed', url: error === null ? (login.step?.url ?? null) : null, error };
+    return { service, account, attempt, state: error === null ? 'pending' : 'failed', url: error === null ? (login.step?.url ?? null) : null, error };
   }
 
   #offerTools(): void {
@@ -243,7 +251,9 @@ export class GoogleApps {
   /** Each call names its account, so an approval always shows whose data the call reaches. */
   #serve(service: ServiceId, offered: GoogleAccount[]): Transport {
     const mcp = new McpServer({ name: serverNameOf(service), version: '0.1.0' });
-    const account = z.enum(offered.map(({ email }) => email)).describe('The Google account to use');
+    const emails = offered.map(({ email }) => email);
+    const hint = service === 'gmail' ? `Use ${emails[0]} by default unless the user specifies another Gmail account.` : 'The Google account to use';
+    const account = z.enum(emails).describe(hint);
     for (const { name, description, readOnly, input, run } of TOOLS[service]) {
       mcp.registerTool(name, { description, inputSchema: input.extend({ account }), annotations: { readOnlyHint: readOnly } }, async ({ account: email, ...values }, { signal }) => {
         const used = this.#ready().accounts.using(service).find((each) => each.email === email);

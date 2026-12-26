@@ -388,8 +388,9 @@ export const shell = {
   multiAgent: <T>(action: TeamAction) => invoke<T>("multi_agent", { action }),
 
   googleOverview: () => invoke<GoogleOverview>("google_overview"),
-  startGoogleLogin: (service: GoogleServiceId, account?: string) => invoke<GoogleOverview>("start_google_login", { service, account }),
-  cancelGoogleLogin: () => invoke<GoogleOverview>("cancel_google_login"),
+  startGoogleLogin: (service: GoogleServiceId, attempt: string, account?: string) => invoke<GoogleOverview>("start_google_login", { service, attempt, account }),
+  cancelGoogleLogin: (attempt?: string) => invoke<GoogleOverview>("cancel_google_login", { attempt }),
+  setGmailDefault: (account: string) => invoke<GoogleOverview>("set_gmail_default", { account }),
   removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),
 
   slackOverview: () => invoke<SlackOverview>("slack_overview"),

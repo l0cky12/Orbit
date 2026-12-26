@@ -178,6 +178,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         search_messages,
         send_draft_card,
         send_message,
+        set_gmail_default,
         set_open_at_login,
         set_slack_delivery,
         set_tool_rule,
@@ -764,8 +765,8 @@ async fn google_overview(shell: State<'_, Shell>) -> Answer<GoogleOverview> {
 }
 
 #[tauri::command]
-async fn start_google_login(shell: State<'_, Shell>, service: String, account: Option<String>) -> Answer<GoogleOverview> {
-    let started = shell.client.start_google_login(&service, account.as_deref()).await?;
+async fn start_google_login(shell: State<'_, Shell>, service: String, account: Option<String>, attempt: String) -> Answer<GoogleOverview> {
+    let started = shell.client.start_google_login(&service, account.as_deref(), &attempt).await?;
     if let Some(page) = started.sign_in_url() {
         windows::open_sign_in(page);
     }
@@ -773,8 +774,13 @@ async fn start_google_login(shell: State<'_, Shell>, service: String, account: O
 }
 
 #[tauri::command]
-async fn cancel_google_login(shell: State<'_, Shell>) -> Answer<GoogleOverview> {
-    shell.client.cancel_google_login().await
+async fn cancel_google_login(shell: State<'_, Shell>, attempt: Option<String>) -> Answer<GoogleOverview> {
+    shell.client.cancel_google_login(attempt.as_deref()).await
+}
+
+#[tauri::command]
+async fn set_gmail_default(shell: State<'_, Shell>, account: String) -> Answer<GoogleOverview> {
+    shell.client.set_gmail_default(&account).await
 }
 
 #[tauri::command]

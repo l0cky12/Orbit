@@ -19,7 +19,12 @@ const Account = z.strictObject({
   ended: EndedReason.nullable(),
 });
 export type GoogleAccount = z.infer<typeof Account>;
-const AccountsFile = z.strictObject({ accounts: z.array(Account) });
+const AccountsFile = z.strictObject({ accounts: z.array(Account), gmailDefault: AccountId.optional() });
+
+function gmailDefaultOf(accounts: GoogleAccount[], preferred?: string): string | undefined {
+  const gmail = accounts.filter(({ services }) => services.includes('gmail'));
+  return gmail.find(({ id }) => id === preferred)?.id ?? gmail[0]?.id;
+}
 
 type Held = { token: string; expiresAt: number };
 /** What a sign-in still lacks before Orbit can keep it. */
@@ -36,6 +41,7 @@ export class GoogleAccounts {
   readonly #held = new Map<string, Held>();
   readonly #queues = new Map<string, Promise<unknown>>();
   #accounts: ReadonlyMap<string, GoogleAccount>;
+  #gmailDefault: string | undefined;
 
   constructor(deps: { home: string; oauth: GoogleOAuth; openVault: () => Promise<Keychain>; secrets: Secrets; log: Logger }) {
     const client = deps.oauth.packagedId;
@@ -45,7 +51,9 @@ export class GoogleAccounts {
     this.#openVault = deps.openVault;
     this.#secrets = deps.secrets;
     this.#log = deps.log;
-    this.#accounts = new Map((existsSync(this.#path) ? this.#read() : []).map((account) => [account.id, account]));
+    const { accounts, gmailDefault } = existsSync(this.#path) ? this.#read() : { accounts: [], gmailDefault: undefined };
+    this.#accounts = new Map(accounts.map((account) => [account.id, account]));
+    this.#gmailDefault = gmailDefaultOf(accounts, gmailDefault);
   }
 
   #vaultName(id: string): string {
@@ -57,7 +65,19 @@ export class GoogleAccounts {
   }
 
   get = (id: string): GoogleAccount | undefined => this.#accounts.get(id);
-  using = (service: ServiceId): GoogleAccount[] => [...this.#accounts.values()].filter(({ services }) => services.includes(service));
+
+  using(service: ServiceId): GoogleAccount[] {
+    const accounts = [...this.#accounts.values()].filter(({ services }) => services.includes(service));
+    if (service !== 'gmail') return accounts;
+    const preferred = this.#gmailDefault;
+    return accounts.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred));
+  }
+
+  setGmailDefault(id: string): boolean {
+    if (!this.get(id)?.services.includes('gmail')) return false;
+    this.#save([...this.#accounts.values()], id);
+    return true;
+  }
 
   /** A token that lives for at least five more minutes. Calls for one account wait for each other, so they share one renewal. */
   async accessToken(id: string, rejected?: string): Promise<string> {
@@ -188,9 +208,9 @@ export class GoogleAccounts {
     return done;
   }
 
-  #read(): GoogleAccount[] {
+  #read(): z.infer<typeof AccountsFile> {
     try {
-      return AccountsFile.parse(JSON.parse(readFileSync(this.#path, 'utf8'))).accounts;
+      return AccountsFile.parse(JSON.parse(readFileSync(this.#path, 'utf8')));
     } catch (error) {
       throw new Error(`${this.#path} is not valid. Fix or delete it, then start agentd again:\n${errorMessage(error)}`);
     }
@@ -200,11 +220,13 @@ export class GoogleAccounts {
     this.#save([...new Map(this.#accounts).set(account.id, account).values()]);
   }
 
-  #save(accounts: GoogleAccount[]): void {
+  #save(accounts: GoogleAccount[], preferred = this.#gmailDefault): void {
+    const gmailDefault = gmailDefaultOf(accounts, preferred);
     const draft = `${this.#path}.new`;
     rmSync(draft, { force: true });
-    writeFileSync(draft, `${JSON.stringify({ accounts }, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
+    writeFileSync(draft, `${JSON.stringify({ accounts, gmailDefault }, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
     renameSync(draft, this.#path);
+    this.#gmailDefault = gmailDefault;
     this.#accounts = new Map(accounts.map((account) => [account.id, account]));
   }
 }

@@ -124,6 +124,7 @@
     "allow-search-messages",
     "allow-send-draft-card",
     "allow-send-message",
+    "allow-set-gmail-default",
     "allow-set-open-at-login",
     "allow-set-slack-delivery",
     "allow-set-tool-rule",

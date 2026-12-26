@@ -27,7 +27,7 @@ import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
 import { forkSession } from './fork.js';
-import { CALLBACK_PATH, StartGoogleLogin, type GoogleApps } from './google/apps.js';
+import { CALLBACK_PATH, GmailDefault, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
 import type { LinkPreviews } from './link-preview.js';
@@ -525,7 +525,8 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
     ['POST', '/v1/connectors/:name/login/cancel', async (request) => ok({ connector: connectors.cancelLogin(param(request, 'name'), (await request.body(Attempt)).attempt) })],
     ['GET', '/v1/google', () => ok(google.overview())],
     ['POST', '/v1/google/login', async (request) => ok(google.startLogin(await request.body(StartGoogleLogin)), 202)],
-    ['POST', '/v1/google/login/cancel', () => ok(google.cancelLogin())],
+    ['POST', '/v1/google/login/cancel', async (request) => ok(google.cancelLogin((await request.body(Attempt)).attempt))],
+    ['PUT', '/v1/google/gmail/default', async (request) => ok(google.setGmailDefault((await request.body(GmailDefault)).account))],
     [
       'DELETE',
       '/v1/google/:service/accounts/:account',

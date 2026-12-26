@@ -39,6 +39,7 @@ struct Account {
 
 #[derive(Debug, Deserialize, Serialize)]
 struct SignIn {
+    attempt: Option<String>,
     service: String,
     account: Option<String>,
     state: SignInState,
@@ -65,16 +66,21 @@ impl Client {
         understood(self.call(Method::GET, "/v1/google", None).await?)
     }
 
-    pub async fn start_google_login(&self, service: &str, account: Option<&str>) -> Result<GoogleOverview, ApiError> {
-        let mut body = json!({ "service": service });
+    pub async fn start_google_login(&self, service: &str, account: Option<&str>, attempt: &str) -> Result<GoogleOverview, ApiError> {
+        let mut body = json!({ "service": service, "attempt": attempt });
         if let Some(account) = account {
             body["account"] = json!(account);
         }
         understood(self.call(Method::POST, "/v1/google/login", Some(body)).await?)
     }
 
-    pub async fn cancel_google_login(&self) -> Result<GoogleOverview, ApiError> {
-        understood(self.call(Method::POST, "/v1/google/login/cancel", Some(json!({}))).await?)
+    pub async fn cancel_google_login(&self, attempt: Option<&str>) -> Result<GoogleOverview, ApiError> {
+        let body = attempt.map_or_else(|| json!({}), |id| json!({ "attempt": id }));
+        understood(self.call(Method::POST, "/v1/google/login/cancel", Some(body)).await?)
+    }
+
+    pub async fn set_gmail_default(&self, account: &str) -> Result<GoogleOverview, ApiError> {
+        understood(self.call(Method::PUT, "/v1/google/gmail/default", Some(json!({ "account": account }))).await?)
     }
 
     pub async fn remove_google_account(&self, service: &str, account: &str) -> Result<(), ApiError> {

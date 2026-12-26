@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { GoogleOverview } from "../../../core/google/types";
+import type { GoogleLogin, GoogleOverview, GoogleServiceId } from "../../../core/google/types";
 import { createStore, useStore } from "../../../lib/store";
 import { troubleOf } from "../../../native/bridge";
 import { toast } from "../../../ui/overlay-state";
@@ -24,7 +24,30 @@ function show(asked: Promise<GoogleOverview>): Promise<void> {
   );
 }
 
-const refresh = () => show(google.overview());
+let starting: Promise<void> | null = null;
+const refresh = () => starting ?? show(google.overview());
+
+export function signIn(service: GoogleServiceId, account?: string) {
+  const { overview } = shown.get();
+  if (!overview || starting || overview.login?.state === "pending") return;
+  const attempt = crypto.getRandomValues(new Uint32Array(4)).join("-");
+  const login: GoogleLogin = { service, attempt, account: account ?? null, state: "pending", url: null, error: null };
+  shown.set({ overview: { ...overview, login } });
+  const request = google.startLogin(service, attempt, account).catch((error: unknown) => {
+    toast(troubleOf(error));
+    return google.overview().catch(() => overview);
+  });
+  starting = show(request).finally(() => {
+    starting = null;
+  });
+}
+
+export function cancelSignIn(login: GoogleLogin) {
+  return changeGoogle(async (client) => {
+    await starting;
+    if (shown.get().overview?.login?.attempt === login.attempt) await client.cancelLogin(login.attempt ?? undefined);
+  });
+}
 
 export async function changeGoogle(run: (client: GoogleClient) => Promise<unknown>): Promise<void> {
   await run(google).catch((error: unknown) => toast(troubleOf(error)));
