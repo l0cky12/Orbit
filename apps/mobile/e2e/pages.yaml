@@ -29,3 +29,5 @@ appId: dev.l0cky12.orbit
 - extendedWaitUntil: { notVisible: 'This is version 1 of 2.*', timeout: 10000 }
 - tapOn: 'Close Page'
 - extendedWaitUntil: { notVisible: 'Close Page', timeout: 10000 }
+- tapOn: 'Back'
+- extendedWaitUntil: { visible: 'New chat', timeout: 10000 }
