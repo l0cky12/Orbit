@@ -60,6 +60,17 @@ maestro test --test-output-dir ../e2e-output -e "ADDRESS=$address" -e "TOKEN=$to
 ask() {
 	curl -fsS -H "authorization: Bearer $token" "http://$address/v1/$1" "${@:2}"
 }
+
+password=dummy-p4ssword-1
+chat=$(ask sessions -d '{"title":"Invoices"}' | jq -r .id)
+add "sessions/$chat/messages" '{"text":"call request_secret_form {\"name\":\"EXAMPLE_LOGIN\",\"title\":\"Sign in to example.com\",\"reason\":\"I need it to read this month.\",\"fields\":[{\"name\":\"username\",\"label\":\"Username\",\"kind\":\"username\"},{\"name\":\"password\",\"label\":\"Password\"}]}"}'
+maestro test --test-output-dir ../e2e-output -e "PASSWORD=$password" vault-form.yaml
+node --input-type=module -e "import { EncryptedFileKeychain } from '$root/dist/keychain.js'; console.log(await new EncryptedFileKeychain('$AGENTD_HOME').get('vault:EXAMPLE_LOGIN'))" | grep -q "$password"
+if grep -rlF "$password" "$AGENTD_HOME"; then
+	echo 'The password is in a file that is not encrypted.'
+	exit 1
+fi
+
 chat=$(ask sessions -d '{"title":"Linked chat"}' | jq -r .id)
 add "sessions/$chat/messages" '{"text":"call write_file {\"path\":\"linked.md\",\"content\":\"a\"}"}'
 for _ in $(seq 50); do

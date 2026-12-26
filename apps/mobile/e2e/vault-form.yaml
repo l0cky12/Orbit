@@ -1,0 +1,35 @@
+appId: dev.l0cky12.orbit
+---
+# run.sh makes this chat, in which a Bot asks for one sign-in. Afterwards it looks for the password in the keychain and in the database.
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: 'Invoices', timeout: 60000 }
+- tapOn: 'Invoices'
+- extendedWaitUntil: { visible: 'Sign in to example.com', timeout: 30000 }
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: { id: vault-username }
+      - eraseText
+      - inputText: ada
+      - assertVisible: { id: vault-username, text: 'ada' }
+- tapOn: { id: vault-password }
+- inputText: ${PASSWORD}
+- assertNotVisible: '.*${PASSWORD}.*'
+- takeScreenshot: 40-vault-form-masked
+- tapOn: 'Show Password'
+- extendedWaitUntil: { visible: '.*${PASSWORD}.*', timeout: 10000 }
+- tapOn: 'Hide Password'
+- extendedWaitUntil: { notVisible: '.*${PASSWORD}.*', timeout: 10000 }
+- tapOn: 'Sign in to example.com'
+- scrollUntilVisible: { element: 'Save to Vault' }
+- tapOn: 'Save to Vault'
+- extendedWaitUntil: { visible: 'Saved to Vault', timeout: 30000 }
+- takeScreenshot: 41-vault-form-saved
+- assertVisible: 'EXAMPLE_LOGIN'
+# iOS can offer to save a password that leaves the screen. Orbit must not cause this prompt.
+- assertNotVisible: 'Save Password.*'
+- assertNotVisible: { id: vault-password }
+- tapOn: 'Back'
+- extendedWaitUntil: { visible: 'New chat', timeout: 30000 }
+- assertNotVisible: 'Save Password.*'
