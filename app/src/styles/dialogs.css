@@ -103,6 +103,7 @@
 .settings-nav button[data-page] { display: flex; align-items: center; gap: 10.6px; height: 36px; padding: 0 10px; border-radius: 9px; transition: background var(--time-hover); }
 .settings-nav button[data-page]:hover { background: var(--row-hover); }
 .settings-nav button[aria-current="page"], .settings-nav button[aria-current="page"]:hover { background: var(--nav-selected); }
+.pending-count { min-width: 18px; margin-left: auto; padding: 0 5px; border-radius: 9px; background: var(--accent-fill); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
 .settings-invite { gap: 7px; height: 32px; margin-top: auto; }
 .settings-page { flex: 1; min-width: 0; padding: 0 30px 32px 32.6px; outline: none; }
 .settings-page h2 { padding: 31px 15px 28px; font-size: 23px; font-weight: var(--weight-medium); line-height: 28px; letter-spacing: -0.02em; }
@@ -171,9 +172,10 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .skills .setting-row .pill[aria-disabled="true"] { opacity: 0.4; }
 .setting-row code, .skill-editor > p code { color: var(--text-faint); font: 12px/17px var(--font-mono); overflow-wrap: anywhere; }
 .skills .setting-row small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
-.skill-editor .field + .field { margin-top: 12px; }
+.skill-actions { display: flex; flex: none; gap: 6px; }
+.skill-editor .field + .field, .skill-editor > p + .field { margin-top: 12px; }
 .skill-editor > p { margin-top: 12px; padding: 0 14.5px; color: var(--text-soft); overflow-wrap: anywhere; }
-.skill-editor [name="instructions"] { font-family: var(--font-mono); resize: vertical; }
+.skill-editor :is([name="instructions"], [readonly]) { font-family: var(--font-mono); resize: vertical; }
 .skill-editor footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .skill-editor footer .pill { height: 32px; }
 .skill-editor .is-danger { margin-right: auto; }
@@ -262,11 +264,13 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 @media (max-width: 720px) {
   .dialog-settings[open] { flex-direction: column; }
   .settings-nav { flex-direction: row; width: auto; margin-right: 50px; padding: 13px 0 9px 13px; overflow-x: auto; scrollbar-width: none; border-right: 0; }
+  .settings-nav button[data-page] { flex: none; }
   .settings-invite { display: none; }
   .settings-page { padding: 0 14px 24px; border-top: 1px solid var(--dialog-border); }
   .settings-page h2 { padding-top: 20px; }
   .apps-grid { grid-template-columns: 1fr; }
   .keys-grid { grid-template-columns: 1fr; gap: 19.5px; }
   .dialog-apps { overflow-y: auto; }
-  .permissions .setting-row:has(.rule-choice) { flex-wrap: wrap; }
+  .permissions .setting-row:has(.rule-choice), .setting-row:has(.skill-actions) { flex-wrap: wrap; }
+  .setting-row:has(.skill-actions) > span { flex-basis: 100%; }
 }

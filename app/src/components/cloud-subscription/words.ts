@@ -1,0 +1,54 @@
+import type { CloudAccount, CloudBox, CloudPlan } from "../../core/cloud/types";
+
+const STATUS: Readonly<Record<string, string>> = {
+  provisioning: "Creating",
+  restarting: "Restarting",
+  running: "Running",
+  suspended: "Paused",
+  failed: "Trying again",
+  deleting: "Deleting",
+};
+
+const boxes = (count: number) => `${count} ${count === 1 ? "box" : "boxes"}`;
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+
+export const statusOf = ({ status }: CloudBox) => STATUS[status] ?? "Changing";
+
+export function noteOfBox({ status }: CloudBox): string | undefined {
+  if (status === "suspended") return "Your plan does not cover this box now. Its files are kept.";
+  if (status === "failed") return "The box did not start. Orbit Cloud tries again on its own.";
+  if (status === "provisioning") return "This can take a few minutes.";
+  return undefined;
+}
+
+export const isChanging = ({ status }: CloudBox) => status !== "running" && status !== "suspended";
+
+export const quotaOf = ({ boxes: { length }, quota }: CloudAccount) => `${length} / ${boxes(quota)}`;
+
+export const planOf = ({ plan, plans }: CloudAccount): CloudPlan | undefined => plans.find(({ id }) => id === plan);
+
+export const isSubscribed = ({ standing }: CloudAccount) => standing === "good" || standing === "past_due";
+
+export function noteOfPlan({ standing, endsAt }: CloudAccount): string {
+  if (standing === "on_hold") return "Your plan is on hold until you pay its open invoice. Your boxes are paused, and their files are kept.";
+  if (standing === "past_due") return "Your last payment failed. Update your card to keep your boxes running.";
+  return endsAt ? `Ends on ${dayOf(endsAt)}. Your boxes pause then, and their files are kept.` : "Your boxes stay on while this computer is off.";
+}
+
+export const nextPlan = ({ plans, quota }: CloudAccount): CloudPlan | undefined => plans.filter((plan) => plan.boxes > quota).sort((a, b) => a.boxes - b.boxes)[0];
+
+export function whyNoBox(account: CloudAccount): string | null {
+  if (account.standing === "past_due") return "Update your card first.";
+  if (account.boxes.length < account.quota) return null;
+  const next = nextPlan(account);
+  return next ? `Your plan is full. ${next.name} has room for ${boxes(next.boxes)}.` : "Your plan is full. Delete a box to make room.";
+}
+
+export const describePlan = ({ boxes: count }: CloudPlan) => `${boxes(count)} that ${count === 1 ? "stays" : "stay"} on day and night`;
+
+export function newBoxName(taken: readonly CloudBox[]): string {
+  const names = new Set(taken.map(({ name }) => name));
+  let number = 1;
+  while (names.has(`Box ${number}`)) number++;
+  return `Box ${number}`;
+}

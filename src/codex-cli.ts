@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { CliTool } from './cli-provider.js';
 import { parseJson } from './provider.js';
 import { publicEffort } from './selection.js';
+import { agentsFolder, codexFolder, installedSkills } from './skills/installed-skills.js';
 
 /** Another version can have a tool that FEATURES_OFF does not name. Before you add one, compare the tools it offers the model with these settings. */
 const TESTED_VERSIONS = ['0.179.0', '0.180.0'];
@@ -52,6 +53,7 @@ export const codexCli: CliTool = {
   name: 'Codex',
   program: 'codex',
   package: `@openai/codex@${TESTED_VERSIONS.at(-1)}`,
+  skills: installedSkills('Codex', codexFolder, agentsFolder),
   versionProblem({ outcome, stdout }) {
     const version = /^codex-cli (\d+\.\d+\.\d+\S*)$/.exec(stdout.bytes.toString().trim())?.[1];
     const tested = `agentd works only with the versions it was tested with (${TESTED_VERSIONS.join(', ')})`;
