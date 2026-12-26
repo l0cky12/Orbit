@@ -25,7 +25,7 @@ export const SORT = {
   group: ["Time", "Type", "None"],
 } as const;
 
-export const TABS = ["activity", "library"] as const;
+export const TABS = ["activity", "library", "browser"] as const;
 export type Tab = (typeof TABS)[number];
 
 export type Filter = "all" | "files" | "pages" | "media";

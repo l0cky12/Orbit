@@ -371,6 +371,11 @@ check("the details pane closes and opens from the header", async (t) => {
   await t.act("toggle-details");
   await t.until(`Orbit.detailsOpen()`);
 });
+check("the Browser tab says that it needs the desktop app", async (t) => {
+  await t.select_bot("quill");
+  await t.click('[data-tab="browser"]');
+  await t.see("#details", "The browser needs the desktop app");
+});
 check("the library filters by type, searches and clears", async (t) => {
   await t.select_bot("quill");
   await t.click('[data-tab="library"]');

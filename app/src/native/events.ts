@@ -83,6 +83,18 @@ function describe(tool: string, input: unknown): { title: string; app: IconName 
       return { title: `Save the skill ${oneLine(fieldOf(input, "slug"))}`, app: "edit" };
     case "skill_delete":
       return { title: `Delete the skill ${oneLine(fieldOf(input, "slug"))}`, app: "page" };
+    case "browser_open":
+      return { title: `Open ${oneLine(fieldOf(input, "url"))}`, app: "globe" };
+    case "browser_read":
+      return { title: "Read the open web page", app: "globe" };
+    case "browser_click":
+      return { title: `Click “${oneLine(fieldOf(input, "label"))}” on ${oneLine(fieldOf(input, "site"))}`, app: "globe" };
+    case "browser_type":
+      return { title: `Type in “${oneLine(fieldOf(input, "label"))}” on ${oneLine(fieldOf(input, "site"))}`, app: "globe" };
+    case "browser_sign_in":
+      return { title: `Sign in to ${oneLine(fieldOf(input, "site"))} with your saved login`, app: "globe" };
+    case "browser_screenshot":
+      return { title: "Take a picture of the open web page", app: "globe" };
     default:
       return { title: `Use ${oneLine(tool)}`, app: "apps" };
   }

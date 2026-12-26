@@ -1,6 +1,7 @@
 pub mod agentd;
 pub mod attachments;
 mod autostart;
+pub mod browser;
 pub mod byo_boxes;
 mod commands;
 pub mod connectors;
@@ -70,6 +71,7 @@ enum Followed {
     Bot(String),
     Run(String),
     Routines,
+    Browser,
 }
 
 type Follows = HashMap<(String, Followed), async_runtime::JoinHandle<()>>;

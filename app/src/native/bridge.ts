@@ -1,6 +1,7 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { BrowserRequest, BrowserView, SiteLogin, SiteLogins } from "../core/browser/types";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
@@ -253,6 +254,13 @@ export const shell = {
     invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
+  followBrowser: (botId: string | null, onView: (view: BrowserView) => void) =>
+    invoke<void>("follow_browser", { botId, views: channelTo(onView) }),
+  actInBrowser: (request: BrowserRequest) => invoke<void>("act_in_browser", { ...request }),
+  listSiteLogins: () => invoke<SiteLogins>("list_site_logins"),
+  saveSiteLogin: (login: SiteLogin & { password: string }) => invoke<void>("save_site_login", { ...login }),
+  deleteSiteLogin: (site: string) => invoke<void>("delete_site_login", { site }),
+
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
   resetConversations: () => invoke<void>("reset_conversations"),
 

@@ -1,11 +1,27 @@
+use std::time::Duration;
+
+use reqwest::Response;
+use tokio::time::timeout;
+
+pub const RETRY: Duration = Duration::from_millis(500);
+const SILENT_FOR: Duration = Duration::from_secs(45);
+
+/// Gives the events of each network chunk, until the stream ends or is silent for too long.
+pub async fn read_stream(mut answer: Response, mut receive: impl FnMut(Vec<String>)) {
+    let mut parser = Parser::default();
+    while let Ok(Some(chunk)) = timeout(SILENT_FOR, answer.chunk()).await.unwrap_or(Ok(None)) {
+        receive(parser.feed(&chunk));
+    }
+}
+
 /// Bytes are kept until an event is complete, because a network chunk can end anywhere.
 #[derive(Default)]
-pub struct Parser {
+struct Parser {
     pending: Vec<u8>,
 }
 
 impl Parser {
-    pub fn feed(&mut self, chunk: &[u8]) -> Vec<String> {
+    fn feed(&mut self, chunk: &[u8]) -> Vec<String> {
         let mut resume = self.pending.len().saturating_sub(1);
         self.pending.extend_from_slice(chunk);
         let mut events = Vec::new();

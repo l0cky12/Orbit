@@ -393,3 +393,16 @@ test("a Bot keeps a model that runs with an API key after a restart", async () =
   const saved = parseWorld(JSON.parse(JSON.stringify(written.at(-1))));
   assert.deepEqual(saved.bots.find(({ id }) => id === bot).selection, selection);
 });
+
+test("a call to the browser names the page, or the control and its site", () => {
+  const card = (tool, input) => addEvents(emptyChat, [started(1, "hi"), { seq: 2, at: at(0), kind: "tool_call", callId: "a", tool, input, access: "needs_approval" }]);
+  const control = { site: "shop.example", element: 7, label: "Pay now" };
+  for (const [tool, input, title] of [
+    ["browser_open", { url: "https://shop.example/cart" }, "Open https://shop.example/cart"],
+    ["browser_read", {}, "Read the open web page"],
+    ["browser_click", control, "Click “Pay now” on shop.example"],
+    ["browser_type", { ...control, text: "x" }, "Type in “Pay now” on shop.example"],
+    ["browser_sign_in", { site: "shop.example" }, "Sign in to shop.example with your saved login"],
+    ["browser_screenshot", {}, "Take a picture of the open web page"],
+  ]) assert.match(JSON.stringify(card(tool, input)), new RegExp(`"title":${JSON.stringify(title)}`));
+});

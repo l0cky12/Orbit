@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import type { Bot } from "../../core/types";
 import { toggleDetails } from "../../ui/actions";
 import { useView, view } from "../../ui/session";
@@ -5,13 +6,16 @@ import { TABS, type Tab } from "../../ui/state";
 import { openManage } from "../dialogs/bot-dialogs";
 import { Icon } from "../Icon";
 import { Activity } from "./Activity";
+import { Browser } from "./Browser";
 import { Hero } from "./Hero";
 import { Library } from "./Library";
 
-const TAB_LABELS = { activity: "Activity", library: "Library" } satisfies Record<Tab, string>;
+const PANELS = { activity: Activity, library: Library, browser: Browser } satisfies Record<Tab, ComponentType<{ bot: Bot }>>;
+const TAB_LABELS = { activity: "Activity", library: "Library", browser: "Browser" } satisfies Record<Tab, string>;
 
 export function Details({ bot }: { bot: Bot }) {
   const tab = useView((v) => v.tab);
+  const Panel = PANELS[tab];
   return (
     <div className="details-inner">
       <header className="details-head">
@@ -44,7 +48,7 @@ export function Details({ bot }: { bot: Bot }) {
           ))}
         </div>
         <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} data-tab={tab}>
-          {tab === "library" ? <Library bot={bot} /> : <Activity bot={bot} />}
+          <Panel bot={bot} />
         </div>
       </div>
     </div>
