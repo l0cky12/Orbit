@@ -1,10 +1,9 @@
-import { describePageTool, endedPageCall, type PageCall } from "../core/pages";
+import { describePageTool, endedPageCall } from "../core/pages";
 import type { Settlement } from "../core/question-card";
 import type { ApprovalItem, Item, Status, TextItem, ToolItem } from "../core/types";
 import { vaultFormFields } from "../core/cards/vault-form";
 import { oneLine, visible } from "../core/text";
 import { draftCardIn } from "../core/cards/draft-send";
-import type { IconName } from "../lib/icon-paths";
 import { placeQuestionCard } from "./question-card";
 
 interface EventBase {
@@ -54,6 +53,7 @@ export interface Chat {
 export const emptyChat: Chat = { items: [], turnId: null, status: null, waiting: false, lastAt: 0 };
 
 const THINKING: Status = { state: "thinking", label: "Thinking" };
+const WORKING: Status = { state: "working", label: "Working" };
 const GAP_MS = 30 * 60_000;
 const SHOWN_OUTPUT = 600;
 
@@ -62,7 +62,7 @@ const fieldOf = (input: unknown, name: string): string => {
   return Array.isArray(value) ? value.join(" ") : typeof value === "string" ? value : "";
 };
 
-function describe(tool: string, input: unknown): { title: string; app: IconName; pageCall?: PageCall } {
+function describe(tool: string, input: unknown): Pick<ToolItem, "title" | "app" | "pageCall" | "teammateMessage"> {
   const pageTool = describePageTool(tool, oneLine(fieldOf(input, "title")));
   if (pageTool) return pageTool;
   const path = oneLine(fieldOf(input, "path"));
@@ -106,8 +106,11 @@ function describe(tool: string, input: unknown): { title: string; app: IconName;
       return { title: "Take a picture of the open web page", app: "globe" };
     case "list_teammates":
       return { title: "List teammates", app: "people" };
-    case "send_to_agent":
-      return { title: `Message ${oneLine(fieldOf(input, "to"))}`, app: "people" };
+    case "send_to_agent": {
+      const to = oneLine(fieldOf(input, "to"));
+      const priority = typeof input === "object" && input !== null && Reflect.get(input, "priority") === true;
+      return { title: `Message ${to}`, app: "people", teammateMessage: { to, priority } };
+    }
     case "read_transcript":
       return { title: `Read the chat of ${oneLine(fieldOf(input, "agent"))}`, app: "people" };
     case "spawn_subagent":
@@ -221,6 +224,7 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
           items.push({
             id: event.callId, kind: "approval", at, app: "This computer", icon: about.app, state: "open", title: about.title,
             detail: visible(JSON.stringify(event.input, null, 2)), rule: about.title, expanded: true, ...(about.pageCall && { pageCall: about.pageCall }),
+            ...(about.teammateMessage && { teammateMessage: about.teammateMessage }),
             ...vaultFormFields(event.tool, event.input),
           });
         } else if (event.access === "rejected") {
@@ -240,11 +244,15 @@ export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
       case "tool_started": {
         const approval = approvalOf(event.callId);
         if (approval && !approval.vaultForm) {
-          items.push({ id: runOf(event.callId), kind: "tool", at, title: approval.title, app: approval.icon, state: "running", steps: RUNNING, ...(approval.pageCall && { pageCall: approval.pageCall }) });
-          status = { state: "working", label: approval.title };
+          items.push({
+            id: runOf(event.callId), kind: "tool", at, title: approval.title, app: approval.icon, state: "running", steps: RUNNING,
+            ...(approval.pageCall && { pageCall: approval.pageCall }),
+            ...(approval.teammateMessage && { teammateMessage: approval.teammateMessage }),
+          });
+          status = WORKING;
         }
         edit(event.callId, "tool", (item) => {
-          status = { state: "working", label: item.title };
+          status = WORKING;
           return { ...item, steps: RUNNING };
         });
         break;

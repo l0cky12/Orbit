@@ -1,8 +1,8 @@
 import { activeRun } from "../../core/routines";
-import type { Bot, Item, Routine, Suggestion, Task } from "../../core/types";
+import type { Bot, Routine, Suggestion } from "../../core/types";
 import { sendMessage } from "../../ui/actions";
 import { useCapture } from "../../ui/capture";
-import { core, useItems, useView, useWorld, view } from "../../ui/session";
+import { core, useView, useWorld, view } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { askRoutine, openManage } from "../dialogs/bot-dialogs";
 import { openComputer } from "../dialogs/computer";
@@ -14,19 +14,8 @@ import { openLanguageMenu, openVoiceMenu } from "./menus";
 import { ActivityLog } from "./ActivityLog";
 import { Section } from "./Section";
 
-function runningTask(items: readonly Item[]): Task | undefined {
-  const tool = items.findLast((item) => item.kind === "tool" && item.state === "running");
-  if (tool?.kind !== "tool") return undefined;
-  return {
-    title: tool.title,
-    step: tool.steps.find((step) => step.active)?.label ?? "Finishing",
-    progress: tool.steps.filter((step) => step.done).length / Math.max(1, tool.steps.length),
-  };
-}
-
 function Tasks({ bot }: { bot: Bot }) {
-  const running = runningTask(useItems(bot.id));
-  const tasks = running ? [running, ...bot.tasks] : bot.tasks;
+  const { tasks } = bot;
   if (!tasks.length) return null;
   return (
     <Section id="tasks" data-key="tasks" title="Working on">

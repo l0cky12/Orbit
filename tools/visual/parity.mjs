@@ -62,7 +62,6 @@ add("chat reply", "#chat", [run(`Orbit.messageMenu({ x: 620, y: 400 }, Orbit.mes
 add("chat dictation", "#chat", [act("dictate")]);
 add("chat voice", "#chat", [act("voice-chat")]);
 add("chat voice muted", "#chat", [act("voice-chat"), act("voice-mute")]);
-add("chat tool open", "#chat", [set({ selected: "quill" }), act("toggle-tool")]);
 add("chat approval menu", ".menu", [set({ selected: "sprocket" }), act("approval-menu")]);
 add("chat draft edit", "#chat", [set({ selected: "pip" }), act("draft-edit")]);
 for (const look of wide) add("chat composer menu", ".menu", [act("composer-menu")], look);

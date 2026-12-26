@@ -257,9 +257,9 @@ test("allow, deny and Stop in a browser run each show in the log", async (t) => 
 
 test("Stop in a browser chat ends the turn and says so, whether or not a tool is running", async (t) => {
   const until = mockClock(t);
-  for (const [moment, reached, shown] of [
-    ["thinking", (core, id) => core.snapshot().status[id]?.state === "thinking", ({ kind, label }) => kind === "note" && label === "Stopped"],
-    ["running a tool", (core, id) => linesOf(core, id)[0] === "tool running", ({ kind, took }) => kind === "tool" && took === "Stopped"],
+  for (const [moment, reached] of [
+    ["thinking", (core, id) => core.snapshot().status[id]?.state === "thinking"],
+    ["running a tool", (core, id) => linesOf(core, id)[0] === "tool running"],
   ]) {
     const opening = openBrowser(20);
     t.mock.timers.tick(20);
@@ -270,7 +270,8 @@ test("Stop in a browser chat ends the turn and says so, whether or not a tool is
     core.send({ botId: id, text: "run the tests" });
     await until(`the Bot to be ${moment}`, () => reached(core, id));
     core.stop(id);
-    assert.ok(shown(core.snapshot().conversations[id].items.at(-1)), moment);
+    assert.equal(core.snapshot().conversations[id].items.at(-1).label, "Stopped", moment);
+    if (moment === "running a tool") assert.equal(linesOf(core, id)[0], "tool Stopped");
     assert.equal(core.snapshot().status[id], undefined);
   }
 });

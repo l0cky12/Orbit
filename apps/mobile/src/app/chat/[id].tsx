@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Overview, Settlement } from '../../api/schema';
@@ -14,7 +14,7 @@ import { providerGroups, selectionText } from '../../lib/models';
 import { PageSplit } from '../../pages/PageSplit';
 import { connection, rememberChoice, useClient } from '../../state/app';
 import { selectionOf } from '../../state/chat';
-import { callsOf, statusOf } from '../../state/transcript';
+import { callsOf, chatEntries, statusOf } from '../../state/transcript';
 import { useStore } from '../../state/use-store';
 import { Button, IconButton } from '../../ui/Button';
 import { Glass } from '../../ui/Glass';
@@ -70,6 +70,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const showsProblem = problem !== null && !(isOffline && phase === 'loading');
   const selection = selectionOf(state);
   const status = statusOf(transcript);
+  const entries = useMemo(() => chatEntries(transcript), [transcript]);
   const stop = useCallback(() => void chat.stop(), [chat]);
   const decide = useCallback((callId: string, decision: 'approve' | 'deny') => void chat.decide(callId, decision), [chat]);
   const settle = useCallback((callId: string, settlement: Settlement) => void chat.settleQuestionCard(callId, settlement), [chat]);
@@ -92,9 +93,9 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={space.s - insets.bottom} style={styles.fill}>
         <FlatList
           ref={list}
-          data={transcript.entries}
+          data={entries}
           keyExtractor={({ id }) => id}
-          renderItem={({ item }) => <EntryRow sessionId={state.sessionId} entry={item} deciding={deciding} isRunning={status !== null} onDecide={decide} onSettle={settle} onOpenActivity={openActivity} onOpenMenu={openMenu} />}
+          renderItem={({ item }) => <EntryRow sessionId={state.sessionId} entry={item} deciding={deciding} isRunning={status !== null} onDecide={decide} onSettle={settle} onOpenMenu={openMenu} />}
           contentContainerStyle={[styles.list, { paddingTop: listTop + space.s }]}
           scrollIndicatorInsets={{ top: listTop }}
           keyboardDismissMode="interactive"

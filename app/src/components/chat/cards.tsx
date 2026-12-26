@@ -132,6 +132,20 @@ export function QuestionCard({ botId, item }: CardProps<QuestionItem>) {
   );
 }
 
+export function ToolSteps({ steps }: Pick<ToolItem, "steps">) {
+  return (
+    <ol className="steps">
+      {steps.map((step, i) => (
+        <li data-state={step.done ? "done" : step.active ? "active" : "waiting"} key={i}>
+          <span className="step-mark">{step.done ? <Icon name="check" size={12} /> : step.active && <Spinner />}</span>
+          <span>{step.label}</span>
+          {step.detail && <small>{step.detail}</small>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function ToolCard({ botId, item }: CardProps<ToolItem>) {
   const { title, app, state, took, steps, expanded } = item;
   const running = state === "running";
@@ -157,15 +171,7 @@ export function ToolCard({ botId, item }: CardProps<ToolItem>) {
         </div>
       )}
       <Fold open={open}>
-        <ol className="steps">
-          {steps.map((step, i) => (
-            <li data-state={step.done ? "done" : step.active ? "active" : "waiting"} key={i}>
-              <span className="step-mark">{step.done ? <Icon name="check" size={12} /> : step.active && <Spinner />}</span>
-              <span>{step.label}</span>
-              {step.detail && <small>{step.detail}</small>}
-            </li>
-          ))}
-        </ol>
+        <ToolSteps steps={steps} />
       </Fold>
     </section>
   );

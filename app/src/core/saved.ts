@@ -7,7 +7,7 @@ import { eventSchedule } from "./triggers/parse";
 import {
   COLORS, OUTCOMES, SHAPES,
   type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type QuestionItem, type Routine,
-  type RoutineRun, type Step, type Suggestion, type Task, type Voice,
+  type RoutineRun, type Step, type Suggestion, type Task, type TeammateMessage, type Voice,
 } from "./types";
 
 export interface SavedWorld {
@@ -54,6 +54,8 @@ const bot: Parse<Bot> = (input, path) => {
 };
 
 const id = text;
+const teammateMessage = object<TeammateMessage>({ to: text, priority: flag }, {});
+
 export const item = byKind<Item>({
   time: object({ id, kind: oneOf(["time"]), label: text }, { at: number }),
   note: object({ id, kind: oneOf(["note"]), label: text }, {}),
@@ -68,14 +70,14 @@ export const item = byKind<Item>({
       id, kind: oneOf(["tool"]), title: text, app: icon, state: oneOf(["running", "done"]),
       steps: list(object<Step>({ label: text }, { detail: text, active: flag, done: flag })),
     },
-    { took: text, expanded: flag, at: number, pageCall, draftCardId: text },
+    { took: text, expanded: flag, at: number, teammateMessage, pageCall, draftCardId: text },
   ),
   approval: object(
     {
       id, kind: oneOf(["approval"]), app: text, icon, title: text, rule: text,
       state: oneOf(["open", "processing", "allowed", "denied", "stopped"]),
     },
-    { body: text, detail: text, vaultForm, always: flag, expanded: flag, at: number, pageCall },
+    { body: text, detail: text, vaultForm, always: flag, expanded: flag, at: number, teammateMessage, pageCall },
   ),
   draft: object(
     { id, kind: oneOf(["draft"]), app: text, icon, title: text, body: text, action: text, state: oneOf(["open", "editing", "sent", "discarded"]) },

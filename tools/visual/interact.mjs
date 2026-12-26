@@ -304,12 +304,13 @@ check("stop ends a running task", async (t) => {
   await t.send("run the tests");
   await t.until(`Orbit.messages().at(-1).kind === "tool"`, 6000);
   await t.act("stop");
-  await t.until(`Orbit.messages().at(-1).took === "Stopped"`);
+  await t.see(".msg-note", "Stopped");
   await t.gone(".status:not([hidden])");
 });
 check("a task runs its steps and ends in a code block that copies", async (t) => {
   await t.send("fix the bug");
-  await t.until(`Boolean(document.querySelector('[data-kind="tool"][data-state="running"], .tool[data-state="running"]'))`, 6000);
+  await t.until(`document.querySelector("#status")?.innerText.includes("Working")`, 6000);
+  await t.gone("#messages .tool");
   await t.until(`document.querySelector(".msg:last-of-type pre, .msg pre") !== null && !Orbit.statusOf("pip")`, 12000);
   await t.click('[data-action="copy-code"]');
 });

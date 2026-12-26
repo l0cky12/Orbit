@@ -163,6 +163,11 @@ export interface QuestionItem extends ItemBase<"question"> {
   readonly card?: QuestionCard;
 }
 
+export interface TeammateMessage {
+  readonly to: string;
+  readonly priority: boolean;
+}
+
 export interface ToolItem extends ItemBase<"tool"> {
   readonly title: string;
   readonly app: IconName;
@@ -174,6 +179,7 @@ export interface ToolItem extends ItemBase<"tool"> {
   /** When the call was made, or when it started if it needed approval, in milliseconds since 1970. Data saved by an older version has none. */
   readonly at?: number;
   readonly pageCall?: PageCall;
+  readonly teammateMessage?: TeammateMessage;
 }
 
 export interface ApprovalItem extends ItemBase<"approval"> {
@@ -190,6 +196,7 @@ export interface ApprovalItem extends ItemBase<"approval"> {
   /** When the Bot asked, in milliseconds since 1970. Data saved by an older version has none. */
   readonly at?: number;
   readonly pageCall?: PageCall;
+  readonly teammateMessage?: TeammateMessage;
 }
 
 export interface DraftItem extends ItemBase<"draft"> {

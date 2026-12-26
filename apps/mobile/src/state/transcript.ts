@@ -1,7 +1,8 @@
 import type { AgentEvent, Selection } from '../api/schema';
-import { describePageTool } from '../pages/calls';
+import { draftCardOf } from '../cards/draft-send/schema';
+import { describePageTool, writtenPage } from '../pages/calls';
 import { placeQuestionCard, type QuestionEntry } from '../question-card/card';
-import { describeCall, visible, type CallKind } from '../lib/calls';
+import { describeCall, field, visible, type CallKind } from '../lib/calls';
 import { vaultRequestIn, type VaultRequest } from '../cards/vault-form/form';
 import { entryFor } from '../rooms/source';
 
@@ -14,6 +15,7 @@ export type Call = {
   title: string;
   icon: CallKind;
   input: string;
+  teammateReceipt?: string;
   vaultRequest: VaultRequest | null;
   reason: string;
   output: string;
@@ -34,8 +36,12 @@ export type Entry =
 
 export type Transcript = { entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
 
-function callTitle(tool: string, input: unknown): Pick<Call, 'title' | 'icon'> {
+function callTitle(tool: string, input: unknown): Pick<Call, 'title' | 'icon' | 'teammateReceipt'> {
   const { title, icon } = describePageTool(tool, input) ?? describeCall(tool, input);
+  if (tool === 'send_to_agent' && typeof input === 'object' && input !== null) {
+    const to = field(input, 'to');
+    if (to) return { title, icon, teammateReceipt: Reflect.get(input, 'priority') === true ? `Sent a message to ${to}` : `Queued a message for ${to}` };
+  }
   return { title, icon };
 }
 
@@ -127,9 +133,17 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
 
 export const callsOf = ({ entries }: Transcript): readonly Call[] => entries.filter((entry): entry is Call => entry.kind === 'call');
 
+/** Keep all calls in Activity, but only put actionable cards and confirmed messages in the chat list. */
+export function chatEntries({ entries }: Transcript): Entry[] {
+  return entries.filter((entry) => {
+    if (entry.kind !== 'call' || entry.state === 'needs_approval' || entry.vaultRequest) return true;
+    return entry.state === 'ok' && (entry.teammateReceipt || writtenPage(entry) || draftCardOf(entry));
+  });
+}
+
 export function statusOf(transcript: Transcript): string | null {
   if (transcript.turnId === null) return null;
   const calls = callsOf(transcript);
   if (calls.some(({ state }) => state === 'needs_approval')) return 'Waiting for your approval';
-  return calls.filter(({ state }) => state === 'running').at(-1)?.title ?? 'Thinking';
+  return calls.some(({ state }) => state === 'running') ? 'Working' : 'Thinking';
 }
