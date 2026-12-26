@@ -47,17 +47,32 @@ export function citedUrls(md: string): string[] {
   return [...found.values()];
 }
 
-const urlsIn = (text: string): string[] => [...text.matchAll(BARE_URL)].flatMap(([url]) => urlKey(trimUrl(url)) ?? []);
+// Both link patterns require this literal prefix.
+export const mayContainUrl = (text: string) => text.includes("http");
+
+function urlsIn(text: string): string[] {
+  if (!mayContainUrl(text)) return [];
+  return [...text.matchAll(BARE_URL)].flatMap(([url]) => urlKey(trimUrl(url)) ?? []);
+}
+
+const NO_URLS: ReadonlySet<string> = new Set();
 
 export function vouchedUrls(items: readonly Item[]): ReadonlySet<string> {
-  return new Set(
-    items.flatMap((item) => {
-      if (item.kind === "text") return item.from === "user" ? urlsIn(item.md) : [];
-      if (item.kind !== "tool") return [];
+  const urls = new Set<string>();
+  for (const item of items) {
+    if (item.kind === "text" && item.from === "user") {
+      for (const url of urlsIn(item.md)) urls.add(url);
+    } else if (item.kind === "tool") {
       const asked = new Set(urlsIn(item.title));
-      return item.steps.flatMap(({ label, detail, done }) => (done ? urlsIn(`${label}\n${detail ?? ""}`) : [])).filter((url) => !asked.has(url));
-    }),
-  );
+      for (const { label, detail, done } of item.steps) {
+        if (!done) continue;
+        for (const url of urlsIn(`${label}\n${detail ?? ""}`)) {
+          if (!asked.has(url)) urls.add(url);
+        }
+      }
+    }
+  }
+  return urls.size ? urls : NO_URLS;
 }
 
 export const previewable = (md: string, vouched: ReadonlySet<string>): string[] =>

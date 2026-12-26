@@ -12,7 +12,7 @@ use tauri::{
 
 use crate::{
     Followed, Shell,
-    agentd::{self, ApiError, Decision, Link, Message},
+    agentd::{self, ApiError, Decision, ForkPoint, Link, Message},
     byo_boxes::{Cloud, CloudBoxConnection},
     cloud::CloudView,
     connectors::{CliSignIn, Connector, ConnectorOverview},
@@ -93,6 +93,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_routines,
         follow_run,
         forget_bot,
+        fork_bot,
         google_overview,
         hide_quick_chat,
         install_status,
@@ -543,6 +544,11 @@ async fn decide(shell: State<'_, Shell>, bot_id: String, call_id: String, allow:
 #[tauri::command]
 async fn settle_question_card(shell: State<'_, Shell>, id: String, is_run: bool, call_id: String, settlement: Value) -> Answer {
     shell.client.settle_question_card(&id, is_run, &call_id, settlement).await
+}
+
+#[tauri::command]
+async fn fork_bot(shell: State<'_, Shell>, bot_id: String, fork_id: String, title: String, at: ForkPoint) -> Answer {
+    shell.client.fork(&bot_id, &fork_id, &title, &at).await
 }
 
 #[tauri::command]

@@ -38,11 +38,19 @@ function withoutThinking(event: AgentEvent): AgentEvent {
 export class EventLog {
   readonly #db: Db;
   readonly #secrets: Secrets;
+  readonly #viewRows;
   readonly #listeners = new Set<(sessionId: string) => void>();
 
   constructor(db: Db, secrets: Secrets) {
     this.#db = db;
     this.#secrets = secrets;
+    this.#viewRows = db.prepare<[string, string], Row>(`
+      SELECT seq, session_id, body, created_at FROM events
+      WHERE seq IN (
+        (SELECT MIN(seq) FROM events WHERE session_id = ? AND seq > 0),
+        (SELECT MAX(seq) FROM events WHERE session_id = ? AND seq > 0)
+      ) AND kind IN ('session_created', 'turn_ended')
+      ORDER BY seq`);
   }
 
   append(sessionId: string, bodies: EventBody[]): void {
@@ -59,6 +67,17 @@ export class EventLog {
     return this.#db.transaction(work).immediate();
   }
 
+  readForView(sessionId: string): AgentEvent[] {
+    // Only creation sets session metadata. A terminal turn clears all active work,
+    // so these two events suffice for the view, never for resuming a conversation.
+    const rows = this.#viewRows.all(sessionId, sessionId);
+    if (rows.length === 2) {
+      const events = this.#load(rows);
+      if (events[0]?.kind === 'session_created' && events[1]?.kind === 'turn_ended') return events;
+    }
+    return this.read(sessionId);
+  }
+
   read(sessionId: string, after = 0, limit = -1): AgentEvent[] {
     return this.#load(
       this.#db
@@ -71,6 +90,23 @@ export class EventLog {
     return this.#load(
       this.#db.prepare<[number, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE seq > ? ORDER BY seq LIMIT ?').all(after, limit),
     );
+  }
+
+  *approvalEvents(): Generator<AgentEvent> {
+    // Rule denials appear only as tool results. Keep global order across sessions.
+    const query = this.#db.prepare<[number], Row>(
+      `SELECT seq, session_id, body, created_at FROM events
+       WHERE seq > ? AND kind IN ('tool_call', 'waiting_approval', 'approval_decided', 'tool_result')
+       ORDER BY seq LIMIT 1000`,
+    );
+    let after = 0;
+    for (;;) {
+      const rows = query.all(after);
+      const last = rows.at(-1);
+      if (!last) return;
+      yield* this.#load(rows);
+      after = last.seq;
+    }
   }
 
   #load(rows: Row[]): AgentEvent[] {
@@ -94,6 +130,10 @@ export class EventLog {
       )
       .all()
       .map((row) => row.session_id);
+  }
+
+  hasSession(sessionId: string): boolean {
+    return this.#db.prepare('SELECT 1 FROM events WHERE session_id = ? AND seq > 0 LIMIT 1').get(sessionId) !== undefined;
   }
 
   subscribe(listener: (sessionId: string) => void): () => void {

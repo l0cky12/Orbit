@@ -97,3 +97,19 @@ test("a question is news, and its answer goes to agentd", async () => {
   await core.settleQuestionCard({ botId, callId: "call-1", settlement });
   assert.deepEqual(calls, [{ id: botId, isRun: false, callId: "call-1", settlement }]);
 });
+
+test("a fork from a card names the call that asked", async () => {
+  const forks = [];
+  let update;
+  const core = createNative({
+    shell: { follow: async (_, onUpdate) => void (update ??= onUpdate), forkBot: async ({ at }) => void forks.push(at) },
+    saved: { read: () => undefined, write() {} },
+    onTrouble: assert.fail, onNews() {}, onTurnEnded() {},
+  });
+  await core.load();
+  const botId = core.snapshot().bots[0].id;
+  update({ kind: "opening", lastSeq: 5 });
+  update({ kind: "events", events: asked });
+  await core.forkBot({ botId, itemId: core.snapshot().conversations[botId].items.at(-1).id });
+  assert.deepEqual(forks, [{ callId: "call-1", started: false }]);
+});

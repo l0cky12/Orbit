@@ -162,6 +162,23 @@ describe('settling', () => {
   });
 });
 
+it('opens the card again in a fork from it, and keeps the answer in a fork from a later message', async () => {
+  const { session, card, answer } = await ask([database]);
+  await answer({ questionId: 'database', optionIds: ['postgres'] });
+  await session.settled();
+  const reply = (await session.events()).findLast((event) => event.kind === 'assistant_message');
+  const fork = async (at: unknown) => new Session(api, (await api.call<{ id: string }>('POST', `/v1/sessions/${session.id}/fork`, { title: 'Fork', at })).id);
+  const again = await fork({ callId: card.callId, started: false });
+  const later = await fork({ seq: reply?.seq });
+  expect(await cardsOf(again)).toMatchObject([{ state: 'pending' }]);
+  expect(await cardsOf(later)).toMatchObject([{ state: 'answered', answers: [{ optionIds: ['postgres'] }] }]);
+
+  await api.call('POST', `/v1/sessions/${again.id}/question-cards/${card.callId}`, { state: 'answered', answers: [{ questionId: 'database', optionIds: ['sqlite'] }] });
+  await again.settled();
+  expect(heard()).toContain('I picked: "SQLite"');
+  expect(await cardsOf(session)).toMatchObject([{ answers: [{ optionIds: ['postgres'] }] }]);
+});
+
 it('keeps pending, answered and dismissed cards after agentd restarts', async () => {
   const kept = makeHome();
   const first = await startInProcess(kept);
