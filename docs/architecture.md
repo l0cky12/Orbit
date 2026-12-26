@@ -450,7 +450,8 @@ For the same reason AppArmor does not confine a box, and Docker does not cover t
 - A box can read some facts about its host that Docker hides by default, such as the interrupt counters and the list of SCSI disks.
 - A box cannot change the kernel settings of its host, because its user is not root there. In a network namespace of its own, a process can change the network settings of that namespace.
 
-A bug in the namespace code of the kernel is the main risk that this adds. So the host is a VM of its own, with nothing else on it.
+A bug in the namespace code of the kernel is the main risk that this adds. So the setup guide asks for a VM of its own, with nothing else on it.
+**This computer** has no such VM around it when Docker runs directly on Linux. Then both the facts and the risk are those of the computer you work on.
 
 ## Planned application
 

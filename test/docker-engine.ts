@@ -10,9 +10,13 @@ import { json } from 'node:stream/consumers';
 export type ContainerSpec = {
   Labels: Record<string, string>;
   Env: string[];
-  HostConfig: { PortBindings: Record<string, { HostIp: string; HostPort: string }[]>; Mounts: { Source: string; VolumeOptions: { Labels: Record<string, string> } }[]; CapDrop: string[]; SecurityOpt: string[]; MaskedPaths: string[]; ReadonlyPaths: string[]; NetworkMode: string };
+  HostConfig: { PortBindings: Record<string, { HostIp: string; HostPort: string }[]>; Tmpfs?: Record<string, string>; Mounts: { Source: string; Target: string; VolumeOptions: { Labels: Record<string, string> } }[]; CapDrop: string[]; SecurityOpt: string[]; MaskedPaths: string[]; ReadonlyPaths: string[]; NetworkMode: string };
 };
-type Container = { id: string; name: string; spec: ContainerSpec; state: 'created' | 'running' | 'exited'; health: 'healthy' | 'unhealthy' | 'health: starting' };
+type Container = { id: string; anonymous: string[]; name: string; spec: ContainerSpec; state: 'created' | 'running' | 'exited'; health: 'healthy' | 'unhealthy' | 'health: starting' };
+
+const VOLUME_PATHS = ['/workspace', '/home/orbit'];
+const isListed = (starts: Set<string>, method: string | undefined, { pathname, search }: URL) =>
+  [...starts].some((start) => `${method} ${pathname.replace(/^\/v1\.\d+/, '')}${search}`.startsWith(start));
 
 /** A stand-in for the Docker Engine API that keeps containers, volumes and networks the way the engine does. */
 export class DockerEngine {
@@ -29,7 +33,9 @@ export class DockerEngine {
   broken: string | null = null;
   /** Requests that fail, for example "DELETE /volumes/". */
   readonly failing = new Set<string>();
-  beforeStart = async (): Promise<void> => {};
+  /** Requests that the engine carries out, but whose answer never arrives. */
+  readonly losing = new Set<string>();
+  before: (request: string) => Promise<void> = async () => {};
   socket = '';
   close = async (): Promise<void> => {};
 
@@ -42,8 +48,9 @@ export class DockerEngine {
       void json(request)
         .catch(() => null)
         .then(async (body) => {
-          if (url.pathname.endsWith('/start')) await engine.beforeStart();
+          await engine.before(`${request.method} ${url.pathname}`);
           const [status, answer] = engine.#answer(request.method ?? '', url, body);
+          if (isListed(engine.losing, request.method, url)) return response.destroy();
           response.writeHead(status, { 'content-type': 'application/json' }).end(status === 204 || status === 304 ? undefined : JSON.stringify(answer));
         });
     });
@@ -60,7 +67,7 @@ export class DockerEngine {
   }
 
   add(name: string, spec: Partial<ContainerSpec>): void {
-    this.containers.set(randomBytes(8).toString('hex'), { id: name, name, spec: spec as ContainerSpec, state: 'running', health: 'healthy' });
+    this.containers.set(randomBytes(8).toString('hex'), { id: name, anonymous: [], name, spec: spec as ContainerSpec, state: 'running', health: 'healthy' });
   }
 
   only(): Container {
@@ -75,7 +82,7 @@ export class DockerEngine {
     if (this.broken !== null) return refuse(500, this.broken);
     if (url.pathname === '/version') return [200, { MinAPIVersion: `1.${this.oldestApi}` }];
     const [, api = '0', path = ''] = /^\/v1\.(\d+)(\/.*)$/.exec(url.pathname) ?? [];
-    if ([...this.failing].some((start) => `${method} ${path}${url.search}`.startsWith(start))) return refuse(500, 'it failed on purpose');
+    if (isListed(this.failing, method, url)) return refuse(500, 'it failed on purpose');
     if (Number(api) < this.oldestApi) return refuse(400, `client version 1.${api} is too old`);
     const [, kind = '', id = '', action = ''] = path.split('/');
 
@@ -105,13 +112,20 @@ export class DockerEngine {
       const sent = body as Partial<ContainerSpec>;
       const spec = { ...sent, HostConfig: { MaskedPaths: this.defaultMasks, ReadonlyPaths: ['/proc/sys'], Mounts: [], ...sent.HostConfig } } as unknown as ContainerSpec;
       const created = randomBytes(8).toString('hex');
-      this.containers.set(created, { id: created, name, spec, state: 'created', health: this.nextHealth });
-      for (const { Source, VolumeOptions } of spec.HostConfig.Mounts) this.volumes.set(Source, VolumeOptions.Labels);
+      const { Mounts, Tmpfs = {} } = spec.HostConfig;
+      const anonymous = VOLUME_PATHS.filter((path) => !(path in Tmpfs) && !Mounts.some(({ Target }) => Target === path)).map(() => randomBytes(32).toString('hex'));
+      this.containers.set(created, { id: created, anonymous, name, spec, state: 'created', health: this.nextHealth });
+      for (const { Source, VolumeOptions } of Mounts) this.volumes.set(Source, VolumeOptions.Labels);
+      for (const volume of anonymous) this.volumes.set(volume, {});
       return [201, { Id: created }];
     }
-    const container = this.containers.get(id);
+    const container = this.containers.get(id) ?? [...this.containers.values()].find(({ name }) => name === id);
     if (!container) return refuse(404, 'No such container');
-    if (method === 'DELETE') return [this.containers.delete(id) ? 204 : 404, null];
+    if (method === 'DELETE') {
+      this.containers.delete(container.id);
+      if (url.searchParams.get('v') === 'true') for (const volume of container.anonymous) this.volumes.delete(volume);
+      return [204, null];
+    }
     if (action === 'json') return [200, { Config: { Env: container.spec.Env }, HostConfig: container.spec.HostConfig }];
     if (action === 'stop') {
       if (container.state !== 'running') return [304, null];

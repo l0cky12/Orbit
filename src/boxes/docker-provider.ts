@@ -49,7 +49,8 @@ function stateOf({ State, Status }: Row): BoxState {
 }
 
 const boxOf = (row: Row): Box => ({ name: row.Labels['orbit.box'], state: stateOf(row) });
-const ownedBy = (name?: string) => encodeURIComponent(JSON.stringify({ label: [name === undefined ? 'orbit.box' : `orbit.box=${name}`] }));
+const labelled = (label: string) => encodeURIComponent(JSON.stringify({ label: [label] }));
+const ownedBy = (name?: string) => labelled(name === undefined ? 'orbit.box' : `orbit.box=${name}`);
 const containerName = (name: string) => `orbit-box-${name}`;
 /* A volume that has the name already is mounted as it is, so the name is new each time and only the label says whose it is. */
 const newVolume = (name: string, target: string) => ({ Type: 'volume', Source: `${containerName(name)}-${randomBytes(6).toString('hex')}`, Target: target, VolumeOptions: { Labels: { 'orbit.box': name } } });
@@ -103,10 +104,9 @@ export class DockerHostProvider implements BoxProvider {
     const [rows, { hasImage, publishAddress }] = await Promise.all([this.#rows(), this.#inspectHost(), this.#ensureNetwork()]);
     if (rows.some((row) => row.Labels['orbit.box'] === name)) throw new BoxError('exists', `there is already a box named ${name}`);
     if (!hasImage) throw imageMissing();
-    /* A delete that lost its connection halfway leaves these behind. */
-    await this.#deleteVolumes(name);
+    await this.#deleteLeftovers(name);
     const publishOn = ['127.0.0.1', ...(publishAddress === null ? [] : [publishAddress])];
-    const defaultMasks = await this.#defaultMasks();
+    const defaultMasks = await this.#defaultMasks(name);
     const token = randomBytes(32).toString('hex');
     const used = new Set(rows.map((row) => row.Labels['orbit.port']));
     for (let port = FIRST_PORT; port <= LAST_PORT; port++) {
@@ -136,7 +136,7 @@ export class DockerHostProvider implements BoxProvider {
       this.#closeTunnel(Labels['orbit.port']);
       await this.#call('DELETE', `/containers/${Id}?force=true`, undefined, [404]);
     }
-    await this.#deleteVolumes(name);
+    await this.#deleteLeftovers(name);
   }
 
   async status(name: string): Promise<Box> {
@@ -165,13 +165,18 @@ export class DockerHostProvider implements BoxProvider {
   }
 
   /** Newer engines cover more, and some covers depend on the processor of the host. Only a container shows the list, so this makes one that never starts. */
-  async #defaultMasks(): Promise<string[]> {
-    const { Id } = parsed(Created, await this.#call('POST', '/containers/create', { Image: IMAGE }));
+  async #defaultMasks(name: string): Promise<string[]> {
+    /* Orbit picks the name, so it can delete the container even when the answer of the engine is lost. */
+    const probe = `orbit-probe-${randomBytes(6).toString('hex')}`;
+    /* Without the tmpfs mounts, the engine makes a volume for each volume path of the image. */
+    const container = { Image: IMAGE, Labels: { 'orbit.probe': name }, HostConfig: { Tmpfs: { '/workspace': '', '/home/orbit': '' } } };
     try {
-      const { HostConfig } = parsed(Masks, await this.#call('GET', `/containers/${Id}/json`));
+      const created = await this.#call('POST', `/containers/create?name=${probe}`, container, [404]);
+      if (created.status === 404) throw imageMissing();
+      const { HostConfig } = parsed(Masks, await this.#call('GET', `/containers/${probe}/json`));
       return HostConfig.MaskedPaths ?? ['/sys/firmware', '/sys/devices/virtual/powercap'];
     } finally {
-      await this.#takeBack([`/containers/${Id}?v=true`]);
+      await this.#takeBack([`/containers/${probe}`]);
     }
   }
 
@@ -197,7 +202,10 @@ export class DockerHostProvider implements BoxProvider {
     for (const path of paths) await this.#host.request('DELETE', path, undefined, CHANGE_WITHIN_MS).catch(() => {});
   }
 
-  async #deleteVolumes(name: string): Promise<void> {
+  /** A create or a delete that lost its connection halfway leaves these behind. */
+  async #deleteLeftovers(name: string): Promise<void> {
+    const probes = parsed(z.array(Created), await this.#call('GET', `/containers/json?all=true&filters=${labelled(`orbit.probe=${name}`)}`));
+    for (const { Id } of probes) await this.#call('DELETE', `/containers/${Id}`, undefined, [404, 409]);
     const { Volumes: volumes } = parsed(Volumes, await this.#call('GET', `/volumes?filters=${ownedBy(name)}`));
     for (const { Name } of volumes ?? []) await this.#call('DELETE', `/volumes/${Name}`, undefined, [404]);
   }

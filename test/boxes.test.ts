@@ -74,6 +74,26 @@ describe('the Docker driver', () => {
     expect(engine.only().spec.HostConfig).toMatchObject({ MaskedPaths: ['/sys/firmware', '/sys/devices/system/cpu/cpu0/thermal_throttle'], ReadonlyPaths: [] });
   });
 
+  it('deletes the container that showed the covers later, when it could not do so at once', async () => {
+    engine.failing.add('DELETE /containers/');
+    expect(await provider.createBox({ name: 'research' })).toMatchObject({ state: 'running' });
+    expect(engine.containers.size).toBe(2);
+    expect(engine.volumes.size).toBe(2);
+    expect(await provider.listBoxes()).toHaveLength(1);
+    engine.failing.clear();
+    await provider.destroyBox('research');
+    expect(engine.containers.size).toBe(0);
+    expect(engine.volumes.size).toBe(0);
+  });
+
+  it('leaves nothing behind when the answer about that container is lost', async () => {
+    engine.losing.add('POST /containers/create');
+    await expect(provider.createBox({ name: 'research' })).rejects.toMatchObject({ kind: 'host_unreachable' });
+    expect(engine.asked).toContainEqual(expect.stringMatching(/^POST .*\/containers\/create$/));
+    expect(engine.containers.size).toBe(0);
+    expect(engine.volumes.size).toBe(0);
+  });
+
   it('publishes a box to the host alone unless the host names its Tailscale address', async () => {
     engine.labels = ['orbit.publish=0.0.0.0', 'orbit.publish=192.168.1.20'];
     await provider.createBox({ name: 'private' });
@@ -97,8 +117,9 @@ describe('the Docker driver', () => {
 
   it('leaves the box alone that another computer made again while the first one failed to start', async () => {
     const other = providerAt(engine.address);
-    engine.beforeStart = async () => {
-      engine.beforeStart = async () => {};
+    engine.before = async (request) => {
+      if (!request.endsWith('/start')) return;
+      engine.before = async () => {};
       await other.destroyBox('shared');
       await other.createBox({ name: 'shared' });
     };
@@ -108,7 +129,7 @@ describe('the Docker driver', () => {
   });
 
   it('names the reason that a box did not start, even when it cannot clean up', async () => {
-    engine.failing.add('POST /containers/create?name=').add('DELETE /volumes/');
+    engine.failing.add('POST /containers/create?name=orbit-box-').add('DELETE /volumes/');
     await expect(provider.createBox({ name: 'stuck' })).rejects.toMatchObject({ message: expect.stringContaining('it failed on purpose') });
     expect(engine.asked.filter((line) => line.startsWith('DELETE /v1.41/volumes/'))).toHaveLength(2);
   });
@@ -150,6 +171,13 @@ describe('the Docker driver', () => {
   it('says so when the host has no image', async () => {
     engine.hasImage = false;
     expect(await provider.health()).toMatchObject({ hasImage: false });
+    await expect(provider.createBox({ name: 'early' })).rejects.toMatchObject({ kind: 'image_missing' });
+  });
+
+  it('says so when the image goes away while it makes a box', async () => {
+    engine.before = async (request) => {
+      if (request.endsWith('/containers/create')) engine.hasImage = false;
+    };
     await expect(provider.createBox({ name: 'early' })).rejects.toMatchObject({ kind: 'image_missing' });
   });
 
