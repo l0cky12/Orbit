@@ -29,11 +29,13 @@ import { MemoryStore } from './memory.js';
 import { ToolPolicy } from './policy.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
-import { Providers } from './providers.js';
+import { Providers, skillProviders } from './providers.js';
 import { Routines } from './routines/routines.js';
 import { MessageSearch } from './search.js';
 import { Secrets } from './secrets.js';
 import { fold } from './session.js';
+import { AvailableSkills } from './skills/available-skills.js';
+import { PulledSkillStore } from './skills/pulled-skills.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
@@ -87,6 +89,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const log = new EventLog(db, secrets);
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
+  const pulledSkills = new PulledSkillStore(db, skillProviders, secrets, config.outputLimitBytes);
+  void pulledSkills.pull();
+  const availableSkills = new AvailableSkills(skills, pulledSkills);
   const callsOf = (id: string) => fold(log.read(id)).turn?.calls ?? [];
   const mcp = new McpServers({
     config,
@@ -122,10 +127,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
-  const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), mcp, policy);
+  const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null }), mcp, policy);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const attachments = new Attachments(workspace);
-  const engine = new Engine({ log, tools, memory, skills, secrets, providers, attachments, limits: config, logger });
+  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -142,7 +147,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());

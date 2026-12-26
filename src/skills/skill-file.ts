@@ -34,10 +34,11 @@ export class SkillError extends Error {
 }
 
 const invalid = (message: string) => new SkillError('invalid', message);
+export const noSuchSkill = () => new SkillError('missing', 'there is no such skill');
 
 function readFields(frontmatter: string): Field[] {
   const fields: Field[] = [];
-  for (const line of frontmatter.split('\n').slice(0, -1)) {
+  for (const [index, line] of frontmatter.split('\n').slice(0, -1).entries()) {
     const start = FIELD.exec(line);
     const current = fields.at(-1);
     if (start) {
@@ -47,7 +48,7 @@ function readFields(frontmatter: string): Field[] {
       current.more.push(line.trim());
       current.source += `${line}\n`;
     } else {
-      throw invalid(`the frontmatter of SKILL.md has a line that is not "key: value": ${line.slice(0, 80)}`);
+      throw invalid(`line ${index + 2} of SKILL.md is in the frontmatter, but it is not "key: value"`);
     }
   }
   return fields;
@@ -72,27 +73,56 @@ function valueOf({ key, first, more }: Field): string {
   throw invalid(`the ${key} in the frontmatter of SKILL.md has a quote that does not close`);
 }
 
-export function parseSkill(source: string): SkillFile {
+export function checkFolderName(folder: string): void {
+  if (!SkillSlug.safeParse(folder).success) throw invalid('the folder name must be lowercase letters and digits, with single hyphens between them');
+}
+
+type OpenFile = { fields: Field[] | null; read(key: string): string; instructions: string };
+
+function openSkill(source: string): OpenFile {
   const text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
   const match = FRONTMATTER.exec(text);
-  if (!match) throw invalid('SKILL.md must start with frontmatter between two --- lines');
-  const fields = readFields(match[1] ?? '');
-  const read = (key: 'name' | 'description') => {
-    const field = fields.find((candidate) => candidate.key === key);
-    const value = skillText[key].safeParse(field ? oneLine(valueOf(field)) : '');
+  const fields = match && readFields(match[1] ?? '');
+  const read = (key: string) => {
+    const field = fields?.find((candidate) => candidate.key === key);
+    return field ? oneLine(valueOf(field)) : '';
+  };
+  return { fields, read, instructions: text.slice(match?.[0].length ?? 0).trim() };
+}
+
+export function parseSkill(source: string): SkillFile {
+  const { fields, read, instructions } = openSkill(source);
+  if (!fields) throw invalid('SKILL.md must start with frontmatter between two --- lines');
+  const need = (key: 'name' | 'description') => {
+    const value = skillText[key].safeParse(read(key));
     if (value.success) return value.data;
     throw invalid(value.error.issues[0]?.code === 'too_big' ? `the ${key} in the frontmatter of SKILL.md is too long` : `the frontmatter of SKILL.md needs a ${key}`);
   };
   return {
-    name: read('name'),
-    description: read('description'),
-    instructions: text.slice(match[0].length).trim(),
+    name: need('name'),
+    description: need('description'),
+    instructions,
     otherFields: fields.flatMap(({ key, source: lines }) => (key === 'name' || key === 'description' ? [] : [lines])).join(''),
   };
 }
 
-export function composeSkill({ name, description, instructions }: SkillText, otherFields = ''): string {
-  const content = `---\nname: ${JSON.stringify(oneLine(name))}\ndescription: ${JSON.stringify(oneLine(description))}\n${otherFields}---\n\n${instructions.trim()}\n`;
+/** Claude Code needs no frontmatter, so what is missing is made up: the folder gives the name, and the first line of the text gives the description. */
+export function parseInstalledSkill(source: string, slug: string): SkillText & { isForUserOnly: boolean } {
+  const { read, instructions } = openSkill(source);
+  const firstLine = oneLine(instructions.split('\n', 1)[0] ?? '').replace(/^#+ /, '');
+  return {
+    name: read('name') || slug,
+    description: read('description') || firstLine,
+    instructions,
+    isForUserOnly: read('disable-model-invocation') === 'true',
+  };
+}
+
+export const formatSkill = ({ name, description, instructions }: SkillText, otherFields = '') =>
+  `---\nname: ${JSON.stringify(oneLine(name))}\ndescription: ${JSON.stringify(oneLine(description))}\n${otherFields}---\n\n${instructions.trim()}\n`;
+
+export function composeSkill(text: SkillText, otherFields = ''): string {
+  const content = formatSkill(text, otherFields);
   if (Buffer.byteLength(content) > MAX_SKILL_BYTES) throw invalid(`the skill is too large: SKILL.md can have at most ${MAX_SKILL_BYTES} bytes`);
   return content;
 }

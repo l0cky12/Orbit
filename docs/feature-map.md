@@ -180,6 +180,12 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Remove a skill | `agentctl skill remove`, `DELETE /v1/skills/:slug` | `npm run verify:live -- skills` |
 | Create a skill without replacing one | `POST /v1/skills` | `npx vitest run test/skills.test.ts -t "creates, reads, replaces and deletes a skill"` |
 | A new session knows each skill, and reads one when it needs it | `skill_load` | `npm run verify:live -- skills` |
+| Find the skills of every CLI provider at startup, and enable none | `GET /v1/pulled-skills`, `agentctl skill pulled` | `npx vitest run test/provider-skills.test.ts -t "pulls the skills of every CLI provider at startup"` |
+| Find new provider skills while the daemon runs | `agentctl skill refresh`, `POST /v1/pulled-skills/refresh` | `npm run verify:live -- skills` |
+| Read a provider skill before you decide | `agentctl skill review`, `GET /v1/pulled-skills/:id` | `npx vitest run test/provider-skills.test.ts -t "shows everything a bot can read"` |
+| Approve or reject a provider skill for every Bot | `agentctl skill approve`, `agentctl skill reject`, `POST /v1/pulled-skills/:id/decision` | `npm run verify:live -- skills` |
+| A provider skill that changed waits for approval again | `GET /v1/pulled-skills` | `npm run verify:live -- skills` |
+| A saved skill wins over a provider skill with the same slug | `skill_load`, `GET /v1/skills` | `npm run verify:live -- skills` |
 | The assistant saves and deletes a skill after approval | `skill_save`, `skill_delete` | `npm run verify:live -- skills` |
 | A skill cannot reach files outside its folder | `skill_load`, `skill_save` | `npx vitest run test/skills.test.ts -t "never follows a link or a path out of a skill"`, `npx vitest run test/skills.test.ts -t "does not write through a linked SKILL.md"` |
 | The list of skills in the prompt stays small | `agentctl send` | `npx vitest run test/skills.test.ts -t "keeps the catalog small"` |
@@ -425,6 +431,8 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Find near-duplicate facts and keep one of each group | Settings, Memory, Find duplicates | `node tools/visual/saving.mjs "the duplicate finder keeps the chosen fact"` |
 | Export memory as JSON, and import the new facts of such a file after a preview | Settings, Memory, Export all and Import | `node tools/visual/saving.mjs "memory exports as JSON"` |
 | Create, edit and delete skills | Settings, Skills | `node tools/visual/saving.mjs "Settings creates, edits and deletes a skill" "a new skill never replaces one with the same folder"` |
+| Review, approve and reject a provider skill | Settings, Skills | `node tools/visual/saving.mjs "a provider skill waits for approval" "your own skill wins over a provider skill"` |
+| Look for new provider skills | Settings, Skills, Refresh | `node tools/visual/saving.mjs "Refresh finds the skills installed since the start"` |
 | See where a skill comes from, and why the list is empty | Settings, Skills | `node tools/visual/saving.mjs "Settings shows where a skill comes from" "Settings says when skills load, cannot be read or are missing"` |
 | Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |
 | Health badges, Check now, Reconnect and recent tool errors | Settings, Connectors | `npx vitest run test/connector-health.test.ts` |
