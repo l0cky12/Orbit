@@ -181,7 +181,7 @@ export class Connectors {
   overview() {
     return this.#secrets.redactDeep({
       redirectUrl: this.#redirectUrl,
-      presets: this.#presets.map(({ build: _, cli, ...preset }) => ({ ...preset, cli: cli ? { program: cli.program, command: SIGN_IN_COMMANDS[cli.program] } : null })),
+      presets: this.#presets.map(({ build: _, cli, ...preset }) => ({ ...preset, cli: cli && preset.id !== 'github' ? { program: cli.program, command: SIGN_IN_COMMANDS[cli.program] } : null })),
       connectors: this.#store.entries().map(([name, connector]) => this.#view(name, connector)),
     });
   }
@@ -304,6 +304,7 @@ export class Connectors {
     const { url, auth } = this.#oauthServer(name);
     const login: Login = { expiresAt: Date.now() + LOGIN_TIMEOUT_MS, error: null, pending: null };
     const github = this.#find(name).preset === 'github' && url === GITHUB_URL;
+    if (github) this.#refuseOpenCall(name);
     if (github && !this.#find(name).enabled) throw new ConnectorProblem('conflict', 'turn on GitHub before signing in');
     this.#cancelLogin(name);
     this.#logins.set(name, login);
@@ -332,6 +333,7 @@ export class Connectors {
       .then((grant) => {
         if (this.#logins.get(name) !== login) return;
         if (signal.aborted || Date.now() >= login.expiresAt) throw new Error(LOGIN_EXPIRED);
+        this.#refuseOpenCall(name);
         this.#completeLogin(name, grant);
         this.#connect(name, true);
       })

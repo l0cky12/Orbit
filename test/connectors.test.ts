@@ -1291,8 +1291,9 @@ describe.concurrent('presets', () => {
   it('offer the four services, and say which fields are secret', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const listed = (await overview(api)).presets;
+    expect(listed.find(({ id }) => id === 'github')).toMatchObject({ cli: null, fields: [], setupUrl: 'https://github.com/login/device' });
     expect(listed.map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([
-      ['github', ['token']],
+      ['github', []],
       ['google-workspace', ['clientSecret']],
       ['vercel', ['token']],
       ['tailscale', []],

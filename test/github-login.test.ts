@@ -18,7 +18,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup() {
+function setup(hasOpenCall = () => false) {
   const home = makeHome();
   const config = loadConfig(home.path);
   const log = { info() {}, error() {} };
@@ -28,7 +28,7 @@ function setup() {
     config, log, mcp, secrets, presets,
     store: new ConnectorStore(home.path),
     cliAccounts: new CliAccounts(new CliRunner(home.path)),
-    hasOpenCall: () => false,
+    hasOpenCall,
   });
   onTestFinished(async () => {
     await connectors.close();
@@ -108,4 +108,18 @@ it('explains missing daemon configuration before contacting GitHub', async ({ ex
   const { connectors } = setup();
   vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', undefined);
   await expect(connectors.startLogin('github')).rejects.toThrow('ORBIT_GITHUB_CLIENT_ID');
+});
+
+it('refuses a new account if a tool call opens while GitHub waits for approval', async ({ expect }) => {
+  let pending = false;
+  const { connectors } = setup(() => pending);
+  vi.stubGlobal('fetch', (url: string) => {
+    if (url.endsWith('/user')) return Response.json({ login: 'another-account' });
+    return Response.json(url.endsWith('/code') ? device : { access_token: token });
+  });
+  await connectors.startLogin('github');
+  pending = true;
+  await until('refused account change', () => connectors.view('github').login?.state === 'failed');
+  expect(connectors.view('github').login?.error).toContain('open call');
+  await expect(connectors.githubToken(new AbortController().signal)).rejects.toThrow('not connected');
 });

@@ -36,9 +36,9 @@ export const presets: Preset[] = [
     id: 'github',
     label: 'GitHub',
     description: 'Repositories, issues and pull requests, through the server that GitHub hosts.',
-    setup: 'Create a personal access token on GitHub. The token decides what Orbit can reach.',
-    setupUrl: 'https://github.com/settings/personal-access-tokens/new',
-    fields: [{ name: 'token', label: 'Personal access token', secret: true }],
+    setup: 'Sign in with GitHub in your browser.',
+    setupUrl: 'https://github.com/login/device',
+    fields: [],
     build: ({ token }) => ({
       name: 'github',
       server: { type: 'http', url: GITHUB_URL, auth: token === undefined ? oauth({}) : { type: 'token', header: 'Authorization', token } },
