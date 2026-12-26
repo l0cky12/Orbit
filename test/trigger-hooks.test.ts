@@ -1,12 +1,12 @@
 import { createHmac } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import type { SessionView } from '../src/engine.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
-import type { Keychain } from '../src/keychain.js';
+import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import { EventSchedule } from '../src/triggers/event.js';
 import { Hooks } from '../src/triggers/hooks.js';
 import { Triggers, type LoggedEvent } from '../src/triggers/triggers.js';
@@ -51,6 +51,20 @@ const REFUSED = { status: 401, body: { error: 'there is no webhook here with thi
 const ACCEPTED = { status: 202, body: { accepted: true } };
 
 describe('a signed webhook', () => {
+  it('refuses delivery while Vault redaction is unavailable and accepts the retry', async ({ expect }) => {
+    const { home, url, secret, overview } = await start();
+    writeFileSync(join(home.path, 'vault-in-use'), '');
+    const locked = vi.spyOn(EncryptedFileKeychain.prototype, 'list').mockRejectedValueOnce(new Error('locked'));
+    try {
+      const headers = standard(secret, '{}');
+      expect((await deliver(url, '{}', headers)).status).toBe(503);
+      expect((await overview()).events).toEqual([]);
+      expect(await deliver(url, '{}', headers)).toEqual(ACCEPTED);
+    } finally {
+      locked.mockRestore();
+    }
+  });
+
   it('starts a run for a Standard Webhooks signature, once for each message', async ({ expect }) => {
     const { url, secret, overview, runs } = await start();
     const body = JSON.stringify({ type: 'deploy.failed', status: 'failure' });

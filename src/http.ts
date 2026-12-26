@@ -866,6 +866,9 @@ export function createApi(deps: ApiDeps): Server {
     if (hooksBeingRead >= MAX_HOOKS_AT_ONCE) throw new HttpError(503, 'too many webhooks at once; send it again later');
     hooksBeingRead++;
     const body = await readHook(incoming).finally(() => hooksBeingRead--);
+    await deps.ready?.().catch(() => {
+      throw new HttpError(503, 'cannot accept events right now; send it again later');
+    });
     return HOOK_REPLIES[await deps.hooks.receive(id, incoming.headers, body)];
   }
 

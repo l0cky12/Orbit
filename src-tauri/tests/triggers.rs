@@ -76,7 +76,7 @@ async fn a_routine_that_events_start_keeps_its_schedule_through_the_listing() {
         json!({ "id": "r1", "title": "Review", "prompt": "Review it", "schedule": schedule(), "paused": false, "nextRunAt": null });
     let run = json!({ "id": "turn-1", "routineId": "r1", "trigger": "event", "scheduledFor": null, "startedAt": "2030-01-01T10:05:00.000Z", "sessionId": "s1", "outcome": "running", "reason": "" });
     let daemon = Daemon::answering(move |line| match line {
-        "GET /v1/routines" => (200, json!({ "routines": [routine] })),
+        "GET /v1/routines?capabilities=1" => (200, json!({ "routines": [routine] })),
         _ => (200, json!({ "runs": [run] })),
     })
     .await;

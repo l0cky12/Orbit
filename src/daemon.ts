@@ -182,7 +182,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const triggers = new Triggers({ db, routines, secrets });
   const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
   const github = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, token: (signal) => connectors.githubToken(signal) });
-  const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger });
+  const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready: vault.ready });
   const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });

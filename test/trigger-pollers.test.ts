@@ -12,7 +12,7 @@ const at = (minutes: number) => new Date(Date.UTC(2030, 0, 1, 10, minutes));
 const time = (minutes: number) => at(minutes).toISOString();
 const NO_GOOGLE = { requestsFor: (): Google => { throw new Error('this account is not connected to Gmail; add it in Settings > Connectors'); } };
 
-async function makeRig(source: Source, { google = NO_GOOGLE, token = GITHUB_TOKEN, cooldownSeconds = 0 } = {}) {
+async function makeRig(source: Source, { google = NO_GOOGLE, token = GITHUB_TOKEN, cooldownSeconds = 0, ready = async (): Promise<void> => {} } = {}) {
   const rig = makeClockRig();
   const { db, routines, secrets } = rig;
   const github = await MockGitHub.start();
@@ -20,7 +20,7 @@ async function makeRig(source: Source, { google = NO_GOOGLE, token = GITHUB_TOKE
   const logger = { info: () => {}, error: () => {} };
   let clock = at(0);
   const wait = (minutes: number) => void (clock = new Date(clock.getTime() + minutes * 60_000));
-  const open = () => new Pollers({ db, routines, triggers, google, github: new GitHubApi({ url: github.url, token: async () => token }), secrets, logger, clock: () => clock });
+  const open = () => new Pollers({ db, routines, triggers, google, github: new GitHubApi({ url: github.url, token: async () => token }), secrets, logger, ready, clock: () => clock });
   const pollers = open();
   const { id } = routines.create({ title: 'Watch', prompt: 'say it', schedule: { kind: 'event', source, filter: [], cooldownSeconds, maxRunsPerHour: 60 } }, at(0));
   const poll = async (minutes: number, by = pollers) => {
@@ -38,6 +38,21 @@ const issue = (number: number, change: Record<string, unknown> = {}) => ({ numbe
 const watch = (...topics: Extract<Source, { kind: 'github' }>['topics']): Source => ({ kind: 'github', repository: 'ana/site', topics });
 
 describe('the GitHub poller', () => {
+  it('leaves the cursor and events untouched until Vault redaction is ready', async ({ expect }) => {
+    let locked = true;
+    const ready = async () => {
+      if (locked) throw new Error('locked');
+    };
+    const { github, poll, events, db } = await makeRig(watch('pull_request'), { ready });
+    github.set('/pulls', [pull(2)]);
+    await poll(2);
+    expect(events()).toEqual([]);
+    expect(db.prepare('SELECT * FROM trigger_polls').all()).toEqual([]);
+    locked = false;
+    await poll(5);
+    expect(typesOf(events())).toEqual(['pull_request.opened']);
+  });
+
   it('starts from now, and reports a pull request once when it opens and once when it is merged', async ({ expect }) => {
     const { github, poll, events } = await makeRig(watch('pull_request'));
     github.set('/pulls', [pull(1, { created_at: time(-60), updated_at: time(-60) })]);
