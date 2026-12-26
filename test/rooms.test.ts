@@ -116,6 +116,24 @@ describe.concurrent('a group room', () => {
     await expect(say(api, other, 'hello', 'm1')).rejects.toThrow('409: this id belongs to another message');
   });
 
+  it('delivers concurrent posts once in room order to both busy Bots', async ({ expect }) => {
+    const release = gate();
+    const provider = new Cast(async ({ heard }) => {
+      if (heard.endsWith('hold')) await release.opened;
+      return 'ok';
+    });
+    const { api, room } = await openRoom(provider);
+    await say(api, room, '@Quill @Pip hold');
+    await until('both busy', () => provider.scenes.length === 2);
+    await Promise.all(['one', 'two'].map((text) => say(api, room, '@Quill @Pip ' + text)));
+    const posted = (await readRoom(api, room.id)).messages.map(({ text }) => text);
+    release.open();
+    await quietRoom(api, room.id);
+    for (const name of ['Quill', 'Pip']) {
+      expect(provider.heardBy(name).map((heard) => heard.split('\n').at(-1))).toEqual(posted);
+    }
+  });
+
   it('gives a Bot each message once when the end of a worker comes first', async ({ expect }) => {
     const [answering, researching] = [gate(), gate()];
     const provider = new Cast(async ({ heard, results, request }) => {

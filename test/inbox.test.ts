@@ -1,0 +1,50 @@
+import Database from 'better-sqlite3';
+import { it } from 'vitest';
+import { Inbox } from '../src/multi-agent/inbox.js';
+import { createTables } from '../src/multi-agent/schema.js';
+import { Secrets } from '../src/secrets.js';
+
+it('wakes sessions by first pending wake and settles running items in global insertion order', ({ expect, onTestFinished }) => {
+  const db = new Database(':memory:');
+  onTestFinished(() => { db.close(); });
+  createTables(db);
+  const inbox = new Inbox(db, new Secrets({}));
+  const put = (sessionId: string, text: string, wakes = true) =>
+    inbox.put({ sessionId, text, wakes, kind: 'teammate', dedupeKey: text, chainId: 'chain' });
+
+  put('a', 'finished');
+  inbox.finish(inbox.nextWake('a')!.id);
+  put('a', 'quiet', false);
+  put('z', 'first');
+  put('a', 'second');
+  put('z', 'third');
+  expect(inbox.sessionsToWake()).toEqual(['z', 'a']);
+  const first = inbox.nextWake('z')!;
+  expect(first.text).toBe('first');
+  inbox.start(first.id);
+  expect(inbox.sessionsToWake()).toEqual(['a', 'z']);
+  inbox.start(inbox.nextWake('a')!.id);
+  expect(inbox.running().map(({ text }) => text)).toEqual(['first', 'second']);
+  expect(inbox.nextWake('z')?.text).toBe('third');
+  expect(inbox.isWaiting('a')).toBe(false);
+  expect(inbox.takeQueued('a', 'turn').map(({ text }) => text)).toEqual(['quiet']);
+  expect(inbox.takeQueued('a', 'turn')).toEqual([]);
+  expect(inbox.sessionsToWake()).toEqual(['z']);
+});
+
+it('uses the open inbox index for polling and reconciliation', ({ expect, onTestFinished }) => {
+  const queries: string[] = [];
+  const db = new Database(':memory:', { verbose: (sql) => queries.push(String(sql)) });
+  onTestFinished(() => { db.close(); });
+  createTables(db);
+  const inbox = new Inbox(db, new Secrets({}));
+  queries.length = 0;
+  inbox.isWaiting('seat');
+  inbox.sessionsToWake();
+  inbox.running();
+  expect(queries).toHaveLength(3);
+  for (const sql of [...queries]) {
+    const plan = db.prepare<[], { detail: string }>('EXPLAIN QUERY PLAN ' + sql).all();
+    expect(plan.some(({ detail }) => detail.includes('open_agent_inbox')), sql).toBe(true);
+  }
+});
