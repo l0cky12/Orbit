@@ -4,7 +4,10 @@ appId: dev.l0cky12.orbit
 - launchApp
 - extendedWaitUntil: { visible: 'Q4 review', timeout: 60000 }
 - tapOn: 'Q4 review'
-- extendedWaitUntil: { visible: { id: page-card, text: '.*Page updated · Version 2' }, timeout: 30000 }
+- extendedWaitUntil: { visible: { id: message }, timeout: 30000 }
+# The message that wrote the Page is taller than the screen.
+- scrollUntilVisible: { element: { id: page-card, text: '.*Page updated · Version 2' }, timeout: 60000 }
+- scroll
 - takeScreenshot: pages-${THEME}-1-card
 - tapOn: { id: page-card, text: '.*Page updated · Version 2' }
 - extendedWaitUntil: { visible: 'Revenue by quarter.*', timeout: 30000 }
@@ -20,7 +23,7 @@ appId: dev.l0cky12.orbit
 - takeScreenshot: pages-${THEME}-4-link
 - tapOn: 'Turn off link'
 - extendedWaitUntil: { visible: 'Create link', timeout: 10000 }
-- scrollUntilVisible: { element: { text: 'Version 1.*' } }
+- scrollUntilVisible: { element: { text: 'Version 1.*' }, timeout: 60000 }
 - takeScreenshot: pages-${THEME}-5-history
 - tapOn: 'Version 1.*'
 - extendedWaitUntil: { visible: 'This is version 1 of 2.*', timeout: 10000 }
