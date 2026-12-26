@@ -104,7 +104,7 @@ test("in a browser, the preview panel sanitizes SVG and isolates HTML from Orbit
     <script>parent.postMessage("script", "*"); document.title = localStorage.length;</script>
     <img src="${checks.origin}/beacon" onerror="parent.postMessage('handler', '*')">
     <link rel="stylesheet" href="${checks.origin}/beacon"><form action="${checks.origin}/beacon"></form>`;
-  checks.cases = { svgs: DANGEROUS, md: [fence("svg", DANGEROUS[0]), fence("html", html), fence("svg", DANGEROUS[1])].join("\n\n") };
+  checks.cases = { svgs: DANGEROUS, md: [fence("svg", DANGEROUS[0]), fence("html", html), fence("svg", DANGEROUS[1]), fence("html", DANGEROUS[1])].join("\n\n") };
   try {
     const report = await dumpReport(`${checks.origin}/check`);
     const [drawing, notDrawing] = report.sanitized;
@@ -118,12 +118,22 @@ test("in a browser, the preview panel sanitizes SVG and isolates HTML from Orbit
 
     assert.equal(report.svg.frame.sandbox, "");
     assert.ok(report.svg.frame.srcdoc.includes(drawing), "the SVG preview shows the sanitized drawing");
+    assert.equal(report.svgSource.frame, null);
+    assert.equal(report.svgSource.source, DANGEROUS[0]);
+    assert.deepEqual(report.svgAgain, report.svg);
+    assert.equal(report.drawingsAfterToggle, 1);
+    assert.equal(report.drawingsAfterReopen, 2);
+    assert.equal(report.notDrawing.frame, null);
+    assert.deepEqual(report.rejectedAgain, report.notDrawing);
+    assert.ok(report.sameCodeAsHtml.frame.srcdoc.endsWith(DANGEROUS[1]));
     assert.equal(report.notDrawing.empty, "This SVG has no drawing Orbit can show.");
 
     assert.equal(report.html.frame.sandbox, "", "no scripts, same origin, forms, popups or top navigation");
     assert.match(report.html.frame.srcdoc, /^<meta http-equiv="Content-Security-Policy" content="default-src 'none';[^"]*">/);
     assert.ok(report.html.frame.srcdoc.endsWith(html));
+    assert.equal(report.source.frame, null);
     assert.equal(report.source.source, html);
+    assert.deepEqual(report.htmlAgain, report.html);
     assert.deepEqual(report.copied, [html]);
     assert.match(report.saved[0], /^orbit-plan-\d{4}-\d\d-\d\d-\d{6}\.html$/);
     assert.equal(report.closed.open, false);
