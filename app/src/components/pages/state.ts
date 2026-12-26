@@ -9,21 +9,20 @@ interface Viewer {
   readonly id: string | null;
   /** Null follows the newest version. */
   readonly version: number | null;
-  readonly isFull: boolean;
   /** Grows when something other than an edit in this chat changed the Page. */
   readonly changes: number;
 }
 
-const CLOSED: Viewer = { id: null, version: null, isFull: false, changes: 0 };
+const CLOSED: Viewer = { id: null, version: null, changes: 0 };
 const viewer = createStore<Viewer>(CLOSED);
 
 export function openPage(id: string) {
   closeArtifact();
   viewer.set({ id, version: null });
 }
+export const pageIsOpen = () => viewer.get().id !== null;
 export const closePage = () => viewer.set(CLOSED);
 export const showVersion = (version: number | null) => viewer.set({ version });
-export const toggleFull = () => viewer.set({ isFull: !viewer.get().isFull });
 export const reloadPage = () => viewer.set({ changes: viewer.get().changes + 1 });
 export const useViewer = () => useStore(viewer, (state) => state);
 
@@ -39,7 +38,7 @@ interface Loaded {
 }
 
 /** The page on show stays until the next one is ready, so a new version does not flash. */
-export function usePage(botId: string, id: string, { version, changes }: Viewer): Loaded {
+export function usePage(botId: string, id: string, { version, changes }: Pick<Viewer, "version" | "changes">): Loaded {
   const theme = useTheme();
   const newest = useNewestVersion(botId, id);
   const [loaded, setLoaded] = useState<Loaded>({ page: null, trouble: null });

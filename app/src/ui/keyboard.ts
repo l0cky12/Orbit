@@ -1,3 +1,4 @@
+import { closePage, pageIsOpen } from "../components/pages/state";
 import { openApps } from "../components/dialogs/apps";
 import { openCreateBot } from "../components/dialogs/bot-dialogs";
 import { openPalette } from "../components/dialogs/palette";
@@ -55,6 +56,7 @@ function dismiss() {
   if (find) closeFind();
   else if (recording) cancelDictation();
   else if (replyTo) view.set({ replyTo: null });
+  else if (pageIsOpen()) closePage();
   else if (drawer) closePanes();
 }
 
