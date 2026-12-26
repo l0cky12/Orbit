@@ -5452,6 +5452,7 @@ check("nothing follows the browser of a Bot that nobody looks at", async (t) => 
   await openPage(t);
   await t.act("toggle-details");
   await t.until("followedBots.at(-1) === null");
+  await t.until(`document.getElementById("details").getBoundingClientRect().width === 0`);
   await t.act("toggle-details");
   await t.until(`followedBots.at(-1) === "pip"`);
   await t.click('#sidebar [data-bot="juno"]');
