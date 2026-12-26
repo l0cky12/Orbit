@@ -42,7 +42,7 @@ export class Orchestrator {
     this.#turns = new Turns(db, log);
     this.roster = new Roster(db, secrets);
     this.subagents = new Subagents({ db, log, engine, secrets, logger, inbox: this.#inbox, turns: this.#turns });
-    this.rooms = new Rooms({ db, log, engine, secrets, inbox: this.#inbox, roster: this.roster, subagents: this.subagents, dropSession: (id) => this.#dropSession(id), settleTurns: () => this.#settleTurns() });
+    this.rooms = new Rooms({ turns: this.#turns, db, log, engine, secrets, inbox: this.#inbox, roster: this.roster, subagents: this.subagents, dropSession: (id) => this.#dropSession(id), settleTurns: () => this.#settleTurns() });
     const own = orchestrationTools(this, deps);
     this.#toolNames = own.map(({ spec }) => spec.name);
     tools.add(own);

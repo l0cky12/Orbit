@@ -13,6 +13,7 @@ export interface Approval {
 
 export interface RoomMessage {
   readonly seq: number;
+  readonly requestId?: string;
   readonly id: string;
   readonly kind: "user" | "agent" | "note";
   readonly authorId: string | null;
@@ -26,6 +27,7 @@ export interface RoomMember {
   readonly name: string;
   readonly sessionId: string;
   readonly status: Activity;
+  readonly turnId?: string;
 }
 
 export interface RoomSummary {
@@ -66,6 +68,7 @@ export interface TeamClient {
   updateRoom(id: string, change: RoomChange): Promise<RoomView>;
   deleteRoom(id: string): Promise<void>;
   post(id: string, text: string, messageId: string): Promise<void>;
+  stopTurn(sessionId: string, turnId: string): Promise<void>;
   stopRoom(id: string): Promise<void>;
   subagents(agentId: string): Promise<Subagent[]>;
   stopSubagent(id: string): Promise<void>;
@@ -85,6 +88,7 @@ function desktopClient(): TeamClient {
     updateRoom: (id, change) => room({ kind: "updateRoom", room: id, ...change }),
     deleteRoom: async (id) => void (await call({ kind: "deleteRoom", room: id })),
     post: async (id, text, messageId) => void (await call({ kind: "postToRoom", room: id, text, id: messageId })),
+    stopTurn: (sessionId, turnId) => shell.stopRun({ sessionId, turnId }),
     stopRoom: async (id) => void (await call({ kind: "stopRoom", room: id })),
     subagents: async (agent) => (await call<{ subagents: Subagent[] }>({ kind: "listSubagents", agent })).subagents,
     stopSubagent: async (id) => void (await call({ kind: "stopSubagent", id })),
@@ -115,6 +119,7 @@ export function httpClient(send: typeof fetch = (...request) => fetch(...request
     updateRoom: (id, change) => room("PATCH", `/v1/rooms/${at(id)}`, change),
     deleteRoom: async (id) => void (await call("DELETE", `/v1/rooms/${at(id)}`)),
     post: async (id, text, messageId) => void (await call("POST", `/v1/rooms/${at(id)}/messages`, { text, id: messageId })),
+    stopTurn: async (sessionId, turnId) => void (await call("POST", `/v1/sessions/${at(sessionId)}/stop`, { turnId })),
     stopRoom: async (id) => void (await call("POST", `/v1/rooms/${at(id)}/stop`, {})),
     subagents: async (agent) => (await call<{ subagents: Subagent[] }>("GET", `/v1/subagents?agent=${at(agent)}`)).subagents,
     stopSubagent: async (id) => void (await call("POST", `/v1/subagents/${at(id)}/stop`, {})),

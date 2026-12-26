@@ -394,7 +394,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
 | `GET /v1/rooms` | | `{rooms}`, each with its `members` and its `lastMessage` |
 | `POST /v1/rooms` | `{title, members}`, with at least two Bot ids. The first one is the lead. | 201 and `{room}` |
-| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, and the `subagents` of its Bots |
+| `GET /v1/rooms/:id` | | `{room}`, with the 200 newest `messages`, the open `approvals`, and the `subagents` of its Bots. A reply or note carries the original user message’s `requestId`. An active member’s `sessionId` and `turnId` identify the turn to stop. |
 | `PATCH /v1/rooms/:id` | `{title?, members?}` | `{room}` |
 | `DELETE /v1/rooms/:id` | | `{removed}` |
 | `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, which is `posted`, or `duplicate` for an `id` that the room has |

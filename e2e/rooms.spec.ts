@@ -1,0 +1,64 @@
+import { expect, test } from "@playwright/test";
+import { openApp } from "./helpers";
+
+test("room sends overlap and a failed send can be retried without losing the next draft", async ({ page }) => {
+  const members = ["Weather", "Research"].map((name) => ({ id: name, name, sessionId: name, status: "idle" }));
+  const room = { id: "test-room", title: "Morning", members, lastMessage: null, approvals: [], subagents: [] };
+  const posts: { id: string; text: string }[] = [];
+  const first = Promise.withResolvers<void>();
+  await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms: [room] } }));
+  await page.route("**/v1/rooms/test-room", (route) => route.fulfill({ json: { room: { ...room, messages: [] } } }));
+  await page.route("**/v1/rooms/test-room/messages", async (route) => {
+    posts.push(route.request().postDataJSON());
+    if (posts.length === 1) {
+      await first.promise;
+      return route.fulfill({ status: 503, json: { error: "Try again" } });
+    }
+    return route.fulfill({ json: { result: "posted" } });
+  });
+  await openApp(page, "/?demo&agentd");
+  await page.locator('[data-room="test-room"]').click();
+  const input = page.getByRole("textbox", { name: "Message the room" });
+  await input.fill("@Weather forecast");
+  await input.press("Enter");
+  try {
+    await expect(input).toHaveValue("", { timeout: 2000 });
+    await input.fill("@Research sources");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.poll(() => posts.map(({ text }) => text)).toEqual(["@Weather forecast", "@Research sources"]);
+    await input.fill("another question");
+  } finally {
+    first.resolve();
+  }
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect.poll(() => posts.length).toBe(3);
+  expect(posts[2]).toEqual(posts[0]);
+  expect(posts[1]?.id).not.toBe(posts[0]?.id);
+  await expect(input).toHaveValue("another question");
+});
+
+test("room matches out-of-order replies and stops only the chosen turn", async ({ page }) => {
+  const members = ["Weather", "Research"].map((name) => ({ id: name, name, sessionId: name, turnId: name + "-turn", status: "running" }));
+  const room = { id: "morning", title: "Morning", members, lastMessage: null, approvals: [], subagents: [] };
+  const messages = [
+    { id: "one", kind: "user", text: "@Weather forecast" },
+    { id: "two", kind: "user", text: "@Research sources" },
+    { id: "three", kind: "agent", text: "Three sources", authorName: "Research", authorId: "Research", requestId: "two" },
+    { id: "four", kind: "agent", text: "Sunny", authorName: "Weather", authorId: "Weather", requestId: "one" },
+  ];
+  await page.route("**/v1/rooms", (route) => route.fulfill({ json: { rooms: [room] } }));
+  await page.route("**/v1/rooms/morning", (route) => route.fulfill({ json: { room: { ...room, messages } } }));
+  await page.route("**/v1/sessions/Weather/stop", (route) => {
+    members[0]!.status = "idle";
+    return route.fulfill({ json: { result: "stopped" } });
+  });
+  await openApp(page, "/?demo&agentd");
+  await page.locator('[data-room="morning"]').click();
+  await expect(page.locator(".from-bot .quote")).toHaveText(["@Research sources", "@Weather forecast"]);
+  const stop = page.getByRole("button", { name: "Stop Weather" });
+  const request = page.waitForRequest("**/v1/sessions/Weather/stop");
+  await stop.click();
+  expect((await request).postDataJSON()).toEqual({ turnId: "Weather-turn" });
+  await expect(stop).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Stop Research" })).toBeVisible();
+});

@@ -116,6 +116,68 @@ describe.concurrent('a group room', () => {
     await expect(say(api, other, 'hello', 'm1')).rejects.toThrow('409: this id belongs to another message');
   });
 
+  it('answers a second mention before the first Bot is released', async ({ expect }) => {
+    const release = gate();
+    const provider = new Cast(async ({ who }) => {
+      if (who === 'Pip') await release.opened;
+      return who === 'Pip' ? 'Sunny' : 'Three sources';
+    });
+    const { api, room } = await openRoom(provider);
+    try {
+      await say(api, room, '@Pip weather', 'weather');
+      await until('Pip started', () => provider.heardBy('Pip').length === 1);
+      await say(api, room, '@Quill research', 'research');
+      const early = await until('Quill answered', async () => {
+        const now = await readRoom(api, room.id);
+        return now.messages.at(-1)?.text === 'Three sources' && now;
+      });
+      expect(early.members[0]?.status).toBe('running');
+      expect(early.messages.at(-1)?.requestId).toBe('research');
+      expect(lines(early)).toEqual(['You: @Pip weather', 'You: @Quill research', 'Quill: Three sources']);
+    } finally {
+      release.open();
+    }
+    const done = await quietRoom(api, room.id);
+    expect(lines(done).at(-1)).toBe('Pip: Sunny');
+    expect(done.messages.at(-1)?.requestId).toBe('weather');
+    expect(provider.scenes).toHaveLength(2);
+  });
+
+  it('keeps a failed request separate from a successful reply', async ({ expect }) => {
+    const { api, room } = await openRoom(new Cast(({ who }) => {
+      if (who === 'Pip') throw new Error('weather unavailable');
+      return 'found sources';
+    }));
+    await Promise.all([say(api, room, '@Pip weather', 'weather'), say(api, room, '@Quill research', 'research')]);
+    const done = await quietRoom(api, room.id);
+    expect(done.messages.find(({ kind }) => kind === 'note')).toMatchObject({ authorName: 'Pip', requestId: 'weather' });
+    expect(done.messages.find(({ kind }) => kind === 'agent')).toMatchObject({ text: 'found sources', requestId: 'research' });
+  });
+
+  it('stops one approval without interrupting another Bot or its own next turn', async ({ expect }) => {
+    const { api, room } = await openRoom(new Cast(({ who }) => ({ tool: 'write_file', input: { path: who, content: 'a' } })));
+    await say(api, room, '@Pip write', 'first');
+    await say(api, room, '@Quill write', 'second');
+    const waiting = await until('both approvals', async () => {
+      const now = await readRoom(api, room.id);
+      return now.approvals.length === 2 && now;
+    });
+    const pip = waiting.members[0]!;
+    expect(pip.turnId).toBeTruthy();
+    const stop = () => api.call('POST', `/v1/sessions/${pip.sessionId}/stop`, { turnId: pip.turnId });
+    await say(api, room, '@Pip next');
+    await stop();
+    const after = await until('next approval', async () => {
+      const now = await readRoom(api, room.id);
+      return now.approvals.length === 2 && now.members[0]?.turnId !== pip.turnId && now;
+    });
+    expect(after.messages.at(-1)).toMatchObject({ kind: 'note', requestId: 'first', text: 'Pip was stopped.' });
+    expect(after.approvals.find(({ agentId }) => agentId === 'bot-quill')).toEqual(waiting.approvals.find(({ agentId }) => agentId === 'bot-quill'));
+    expect(await stop()).toEqual({ result: 'not_running' });
+    expect((await readRoom(api, room.id)).approvals).toHaveLength(2);
+    await api.call('POST', `/v1/rooms/${room.id}/stop`, {});
+  });
+
   it('delivers concurrent posts once in room order to both busy Bots', async ({ expect }) => {
     const release = gate();
     const provider = new Cast(async ({ heard }) => {
