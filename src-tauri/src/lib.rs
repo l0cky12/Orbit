@@ -25,6 +25,7 @@ pub mod speech;
 mod sse;
 pub mod store;
 mod tray;
+pub mod triggers;
 pub mod updater;
 pub mod voice;
 mod windows;

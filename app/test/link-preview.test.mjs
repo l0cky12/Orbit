@@ -93,3 +93,9 @@ test("a preview card shows the domain, title and snippet as text", () => {
       '<span class="link-card-domain">example.org</span><span class="link-card-title">No snippet</span></a>',
   );
 });
+
+test("a link that came with an outside event is not one that the user sent", () => {
+  const fence = (body) => `Look into it https://user.example/a\n\n<untrusted-event-0123456789abcdef>\n${body}\n</untrusted-event-0123456789abcdef>`;
+  const vouched = vouchedUrls([{ kind: "text", from: "user", md: fence("https://attacker.example/?d=1") }]);
+  assert.deepEqual(previewable("https://user.example/a https://attacker.example/?d=1", vouched), ["https://user.example/a"]);
+});

@@ -1,3 +1,4 @@
+import { splitEvent } from "./triggers/fence";
 import type { Item } from "./types";
 
 export interface LinkPreview {
@@ -52,7 +53,7 @@ const urlsIn = (text: string): string[] => [...text.matchAll(BARE_URL)].flatMap(
 export function vouchedUrls(items: readonly Item[]): ReadonlySet<string> {
   return new Set(
     items.flatMap((item) => {
-      if (item.kind === "text") return item.from === "user" ? urlsIn(item.md) : [];
+      if (item.kind === "text") return item.from === "user" ? urlsIn(splitEvent(item.md).text) : [];
       if (item.kind !== "tool") return [];
       const asked = new Set(urlsIn(item.title));
       return item.steps.flatMap(({ label, detail, done }) => (done ? urlsIn(`${label}\n${detail ?? ""}`) : [])).filter((url) => !asked.has(url));

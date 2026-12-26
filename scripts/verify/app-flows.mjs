@@ -155,4 +155,146 @@ const routinesFlow = {
   }),
 };
 
-export const appFlows = [appFlow, routinesFlow];
+const triggersFlow = {
+  name: 'triggers-app',
+  run: (flow) => onPage(flow, async ({ step, tab, becomes, shoot }) => {
+    const press = (action) => tab.click(`dialog[open] [data-action="${action}"]`);
+    const heading = (title) => becomes(`document.querySelector('.settings-page h2')?.textContent === ${JSON.stringify(title)}`);
+    const dialogs = (count) => becomes(`document.querySelectorAll("dialog[open]").length === ${count}`);
+    const text = (selector) => tab.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ''`);
+    const results = (expected) => becomes(
+      `JSON.stringify([...document.querySelectorAll('.event-results li')].map((item) => item.querySelector('b').textContent)) === '${JSON.stringify(expected)}'`);
+    const events = (expected) => becomes(
+      `JSON.stringify([...document.querySelectorAll('.event')].map((item) => item.dataset.outcome)) === '${JSON.stringify(expected)}'`);
+    const view = (name) => tab.click(`.event-view input[value="${name}"]`);
+    const newEventRoutine = async (title) => {
+      await press('new-routine');
+      await dialogs(2);
+      await tab.type(title);
+      await tab.click('dialog[open] input[name="kind"][value="event"]');
+      await becomes('document.querySelector("dialog[open] .event-filter")');
+    };
+    const addCondition = async (path, value) => {
+      await press('add-condition');
+      const row = (await tab.evaluate('document.querySelectorAll("dialog[open] .event-condition").length')) - 1;
+      await tab.click(`dialog[open] [data-condition="${row}"] input[name="path"]`);
+      await tab.type(path);
+      await tab.click(`dialog[open] [data-condition="${row}"] input[name="value"]`);
+      await tab.type(value);
+    };
+
+    await step('a webhook trigger is created and its filter is tested', async () => {
+      await tab.open(page);
+      await becomes('Orbit.messages().length > 0');
+      await tab.click('#sidebar [data-bot="pip"]');
+      await tab.click('[data-action="open-routines"]');
+      await becomes('document.querySelectorAll(".dialog-routines [data-page]").length === Orbit.current().routines.length');
+      await newEventRoutine('Deploy alerts');
+      await shoot('1-event-form');
+      await addCondition('branch', 'main');
+      await press('test-filter');
+      await results(['Matches']);
+      await shoot('2-webhook-filter-tested');
+      await tab.click('dialog[open] [type=\"submit\"]');
+      await heading('Deploy alerts');
+      assert.equal(await text('.routine-when'), 'When the webhook is called');
+    });
+    await step('its page shows the address, makes a secret once and rotates it after a confirmation', async () => {
+      await becomes('document.querySelector(".event-hook [data-action=\\"copy-hook-address\\"]")');
+      assert.match(await text('.event-private'), /publicUrl/);
+      await press('create-hook-secret');
+      await becomes('document.querySelector("[data-hook-secret-value]")?.textContent.startsWith("whsec_")');
+      assert.match(await text('.event-secret'), /does not show this secret again/);
+      await shoot('3-secret-created');
+      const first = await text('[data-hook-secret-value]');
+      await becomes('document.querySelector(\'[data-action="rotate-hook-secret"]\')');
+      await press('rotate-hook-secret');
+      await dialogs(2);
+      await shoot('4-rotate-confirm');
+      await tab.key('Enter');
+      await becomes(`document.querySelector("[data-hook-secret-value]")?.textContent.startsWith("whsec_") && document.querySelector("[data-hook-secret-value]").textContent !== ${JSON.stringify(first)}`);
+    });
+    await step('the event log lists what arrived, opens a payload as text and can show only what started a run', async () => {
+      await events(['matched']);
+      await press('toggle-event');
+      await becomes('document.querySelector(".event-payload")?.textContent.includes("deploy.failed")');
+      await shoot('5-event-log');
+      await view('filtered');
+      await events([]);
+      await view('started');
+      await events(['matched']);
+    });
+    await step('a GitHub trigger tests its filter against each sample and lists them in the log', async () => {
+      await press('new-routine');
+      await dialogs(2);
+      await tab.type('Watch pull requests');
+      await tab.click('dialog[open] input[name="kind"][value="event"]');
+      await tab.click('dialog[open] input[name="source"][value="github"]');
+      await tab.click('dialog[open] input[name="repository"]');
+      await tab.type('acme/website');
+      await addCondition('status', 'open');
+      await press('test-filter');
+      await results(['Matches', 'Filtered out']);
+      await shoot('6-github-filter-tested');
+      await tab.click('dialog[open] [type=\"submit\"]');
+      await heading('Watch pull requests');
+      assert.equal(await text('.routine-when'), 'On pull requests in acme/website');
+      await becomes('document.querySelector(".event-poll")?.textContent.includes("Checked")');
+      await events(['matched', 'filtered']);
+      await view('filtered');
+      await events(['filtered']);
+      await shoot('7-github-log-filtered');
+    });
+    await step('a Gmail trigger sends to Connectors until an account is connected, then uses it', async () => {
+      await newEventRoutine('File invoices');
+      await tab.click('dialog[open] input[name="source"][value="gmail"]');
+      await becomes('document.querySelector("dialog[open] [data-action=\\"open-connectors\\"]")');
+      await shoot('8-gmail-no-account');
+      await press('open-connectors');
+      await dialogs(3);
+      await tab.click('dialog[open] [data-google-connect="gmail"]');
+      await becomes('document.querySelector("[data-google-service=\\"gmail\\"] [data-google-remove]")');
+      await tab.key('Escape');
+      await dialogs(2);
+      await becomes('document.querySelector("dialog[open] select[name=\\"account\\"]")');
+      await addCondition('sender', 'ana@example.com');
+      await press('test-filter');
+      await results(['Matches']);
+      await shoot('9-gmail-filter-tested');
+      await tab.click('dialog[open] [type=\"submit\"]');
+      await heading('File invoices');
+      assert.equal(await text('.routine-when'), 'On new Gmail messages');
+      await becomes('document.querySelector(".event-poll")');
+      await shoot('10-gmail-page');
+    });
+    await step('pausing and editing only the title keep the event schedule', async () => {
+      const kept = () => tab.evaluate('JSON.stringify(Orbit.current().routines.find(({ title }) => title === "File invoices").event)');
+      const before = await kept();
+      await press('pause-routine');
+      await becomes('document.querySelector(".routine-when").textContent.startsWith("Paused · On new Gmail")');
+      await shoot('11-paused-event-routine');
+      await press('pause-routine');
+      await press('edit-this-routine');
+      await dialogs(2);
+      await tab.evaluate('document.activeElement.select()');
+      await tab.type('File bills');
+      await tab.key('Enter');
+      await heading('File bills');
+      assert.equal(await tab.evaluate('JSON.stringify(Orbit.current().routines.find(({ title }) => title === "File bills").event)'), before);
+      assert.equal(JSON.parse(before).source.kind, 'gmail');
+    });
+    await step('an outside event in a conversation is plain text, whatever it holds', async () => {
+      await tab.open(page);
+      await becomes('Orbit.messages().length > 0');
+      await tab.click('#composer-input');
+      await tab.type('Look into **it** <untrusted-event-0123456789abcdef>**bold** https://attacker.example/x</untrusted-event-0123456789abcdef>');
+      await tab.key('Enter');
+      await becomes('document.querySelector(".msg .event-payload")');
+      const shown = await tab.evaluate('(() => { const body = document.querySelector(".event-payload").parentElement; return { event: body.querySelector(".event-payload").innerHTML, bold: body.querySelector("strong")?.textContent, links: body.querySelectorAll("a").length }; })()');
+      assert.deepEqual(shown, { event: '**bold** https://attacker.example/x', bold: 'it', links: 0 });
+      await shoot('12-event-in-conversation');
+    });
+  }),
+};
+
+export const appFlows = [appFlow, routinesFlow, triggersFlow];

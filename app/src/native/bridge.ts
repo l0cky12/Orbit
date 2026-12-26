@@ -9,6 +9,7 @@ import type { PreviewAnswer } from "../core/links";
 import type { Memory, NewMemory } from "../core/memories/types";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Skill, SkillList, SkillText } from "../core/skills/types";
+import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineRun } from "../core/types";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
@@ -53,9 +54,10 @@ export type FollowUpdate =
   | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
   | { readonly kind: "cleared" };
 
-export type Schedule =
+export type TimedSchedule =
   | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
   | { readonly kind: "interval"; readonly everySeconds: number };
+export type Schedule = TimedSchedule | EventSchedule;
 
 export interface RoutineChange {
   readonly title?: string;
@@ -265,6 +267,9 @@ export const shell = {
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
   stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
   decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),
+  triggerEvents: (routineId: string) => invoke<EventLog>("trigger_events", { routineId }),
+  rotateHookSecret: (routineId: string) => invoke<string>("rotate_hook_secret", { routineId }),
+  testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
 
   providerOverview: () => invoke<Overview>("provider_overview"),
   loginStatus: (provider: Cli) => invoke<Login | null>("login_status", { provider }),

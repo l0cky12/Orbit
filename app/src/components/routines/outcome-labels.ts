@@ -11,4 +11,5 @@ export const outcomeLabels: Readonly<Record<RoutineRun["outcome"], string>> = {
 export const triggerLabels: Readonly<Record<NonNullable<RoutineRun["trigger"]>, string>> = {
   schedule: "Scheduled",
   manual: "Started by hand",
+  event: "Started by an event",
 };

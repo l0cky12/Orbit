@@ -2,6 +2,7 @@ import { memo, useMemo, useState, type MouseEvent } from "react";
 import { splitMessage } from "../../core/attachments/files";
 import { isInterviewLine } from "../../core/interview";
 import { vouchedUrls } from "../../core/links";
+import { splitEvent } from "../../core/triggers/fence";
 import { timeLabel } from "../../core/text";
 import type { Item, NoteItem, TextItem } from "../../core/types";
 import { cx } from "../../lib/cx";
@@ -176,7 +177,8 @@ function previewCode({ target }: MouseEvent) {
 
 function Bubble({ item }: { item: TextItem }) {
   const author = useWorld((world) => world.bots.find(({ id }) => id === item.author));
-  const { text, files } = item.from === "user" ? splitMessage(item.md) : { text: item.md, files: [] };
+  const { text: said, files } = item.from === "user" ? splitMessage(item.md) : { text: item.md, files: [] };
+  const { text, event } = item.from === "user" ? splitEvent(said) : { text: said, event: null };
   return (
     <>
       {author && (
@@ -187,6 +189,7 @@ function Bubble({ item }: { item: TextItem }) {
       )}
       {item.replyTo && <span className="quote">{item.replyTo}</span>}
       {text && <div className="bubble" onClick={previewCode} dangerouslySetInnerHTML={{ __html: markdown(text) }} />}
+      {event !== null && <pre className="event-payload" tabIndex={0} aria-label="The event, as it arrived">{event}</pre>}
       {files.length > 0 && <SentFiles files={files} />}
       {item.from === "bot" && <LinkCards md={item.md} />}
     </>

@@ -1,6 +1,7 @@
 import { byKind, flag, list, number, object, oneOf, record, text, type Parse } from "../lib/parse";
 import { paths, type IconName } from "../lib/icon-paths";
 import { EFFORTS, type Selection } from "./providers/types";
+import { eventSchedule } from "./triggers/parse";
 import {
   COLORS, OUTCOMES, SHAPES,
   type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type Routine,
@@ -35,7 +36,7 @@ const computer: Parse<Computer> = (input, path) => {
 const savedBot = object<Bot>(
   {
     id: text, name: text, shape: oneOf(SHAPES), color, preview: text, about: text, language: text, computer,
-    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, {})),
+    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, { event: eventSchedule })),
     tasks: list(object<Task>({ title: text, step: text, progress: number }, {})),
     suggestions: list(object<Suggestion>({ icon, label: text }, {})),
     voice: object<Voice>({ name: text, speed: number }, {}),
@@ -103,7 +104,7 @@ const world = object<SavedWorld>(
   {
     runs: list(object<RoutineRun>(
       { id: text, routineId: text, startedAt: number, outcome: oneOf(OUTCOMES) },
-      { trigger: oneOf(["schedule", "manual"]), reason: text, reply: text },
+      { trigger: oneOf(["schedule", "manual", "event"]), reason: text, reply: text },
     )),
   },
 );

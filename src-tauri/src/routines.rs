@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::json;
 use tokio::time::sleep;
 
-use crate::agentd::{ApiError, Client, Decision, Link, path_of, understood};
+use crate::{
+    agentd::{ApiError, Client, Decision, Link, path_of, understood},
+    triggers::{Condition, Source},
+};
 
 /// agentd has no stream of routines, so a run that starts on its schedule is seen by asking.
 const REFRESH: Duration = Duration::from_secs(3);
@@ -22,6 +25,20 @@ pub enum Schedule {
     Interval {
         every_seconds: u64,
     },
+    /// An outside event starts the routine instead of the clock.
+    Event {
+        source: Source,
+        #[serde(default)]
+        filter: Vec<Condition>,
+        #[serde(default)]
+        cooldown_seconds: u32,
+        #[serde(default = "usual_runs_per_hour")]
+        max_runs_per_hour: u32,
+    },
+}
+
+fn usual_runs_per_hour() -> u32 {
+    10
 }
 
 #[derive(Deserialize, Serialize)]
@@ -63,6 +80,7 @@ pub enum Outcome {
 pub enum Trigger {
     Schedule,
     Manual,
+    Event,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -207,5 +225,46 @@ mod tests {
         });
         let run: Run = serde_json::from_value(answer).unwrap();
         assert_eq!((run.trigger, run.reply.as_str()), (Trigger::Manual, ""));
+    }
+
+    #[test]
+    fn a_run_that_an_event_started_says_so() {
+        let answer = json!({
+            "id": "turn-1", "routineId": "r1", "trigger": "event", "scheduledFor": null,
+            "startedAt": "2030-01-01T10:05:00.000Z", "sessionId": "s1", "outcome": "running", "reason": "",
+        });
+        let run: Run = serde_json::from_value(answer).unwrap();
+        assert_eq!(run.trigger, Trigger::Event);
+        assert_eq!(serde_json::to_value(&run).unwrap()["trigger"], "event");
+    }
+
+    #[test]
+    fn an_event_schedule_goes_to_agentd_as_it_came_in_and_keeps_its_defaults() {
+        let schedule = json!({
+            "kind": "event",
+            "source": { "kind": "github", "repository": "owner/name", "topics": ["pull_request", "ci_failure"] },
+            "filter": [{ "path": "branch", "op": "is_not", "value": "main" }],
+            "cooldownSeconds": 60,
+            "maxRunsPerHour": 5,
+        });
+        let read: Schedule = serde_json::from_value(schedule.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&read).unwrap(), schedule);
+
+        let plain: Schedule = serde_json::from_value(json!({ "kind": "event", "source": { "kind": "webhook" } })).unwrap();
+        assert_eq!(
+            serde_json::to_value(&plain).unwrap(),
+            json!({ "kind": "event", "source": { "kind": "webhook", "signing": "standard" }, "filter": [], "cooldownSeconds": 0, "maxRunsPerHour": 10 }),
+        );
+    }
+
+    #[test]
+    fn a_schedule_that_agentd_does_not_know_is_refused_instead_of_guessed() {
+        assert!(serde_json::from_value::<Schedule>(json!({ "kind": "event", "source": { "kind": "slack" } })).is_err());
+        assert!(
+            serde_json::from_value::<Schedule>(
+                json!({ "kind": "event", "source": { "kind": "github", "repository": "a/b", "topics": ["star"] } })
+            )
+            .is_err()
+        );
     }
 }

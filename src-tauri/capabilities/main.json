@@ -71,6 +71,7 @@
     "allow-remove-document",
     "allow-remove-google-account",
     "allow-reset-conversations",
+    "allow-rotate-hook-secret",
     "allow-run-routine",
     "allow-save-attachment",
     "allow-save-cloud-token",
@@ -97,6 +98,8 @@
     "allow-stop-turn",
     "allow-submit-login-code",
     "allow-sync-desktop",
+    "allow-test-trigger",
+    "allow-trigger-events",
     "allow-update-connector",
     "allow-update-routine",
     "allow-voice-status"
