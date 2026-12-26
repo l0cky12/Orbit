@@ -27,6 +27,7 @@ mod sse;
 pub mod store;
 mod tray;
 pub mod updater;
+pub mod vault;
 pub mod voice;
 mod windows;
 
