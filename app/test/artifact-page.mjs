@@ -35,17 +35,44 @@ function panel() {
   };
 }
 
+// Count serializations of the sanitized drawing without replacing the sanitizer.
+const outerHTML = Object.getOwnPropertyDescriptor(Element.prototype, "outerHTML");
+let drawings = 0;
+Object.defineProperty(SVGSVGElement.prototype, "outerHTML", {
+  configurable: true,
+  get() {
+    if (this.querySelector("#dot")) drawings++;
+    return outerHTML.get.call(this);
+  },
+});
+const backToPreview = () => click("#artifact button.pill");
 await show("pip");
 await preview(0);
 report.svg = panel();
+await click('[data-action="artifact-source"]');
+report.svgSource = panel();
+await backToPreview();
+report.svgAgain = panel();
+report.drawingsAfterToggle = drawings;
+await click('[data-action="close-artifact"]');
+await preview(0);
+report.drawingsAfterReopen = drawings;
+delete SVGSVGElement.prototype.outerHTML;
 await preview(2);
 report.notDrawing = panel();
+await click('[data-action="artifact-source"]');
+await backToPreview();
+report.rejectedAgain = panel();
+await preview(3);
+report.sameCodeAsHtml = panel();
 await preview(1);
 report.html = panel();
 await click('[data-action="artifact-source"]');
 report.source = panel();
 await click('[data-action="copy-artifact"]');
 await click('[data-action="download-artifact"]');
+await backToPreview();
+report.htmlAgain = panel();
 await click('[data-action="close-artifact"]');
 report.closed = panel();
 await preview(0);

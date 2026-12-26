@@ -12,28 +12,27 @@ export const closeArtifact = () => panel.set({ shown: null });
 
 const TITLES = { html: "HTML preview", svg: "SVG preview" } as const;
 
-function Rendered({ shown: { kind, code } }: { shown: Artifact }) {
-  const page = useMemo(() => {
-    const body = kind === "svg" ? sanitizeSvg(code) : code;
-    return body === null ? null : frameDocument(kind, body);
-  }, [kind, code]);
-  if (page === null) return <p className="artifact-empty">This SVG has no drawing Orbit can show.</p>;
-  return <iframe className="artifact-frame" title={TITLES[kind]} sandbox={FRAME_SANDBOX} srcDoc={page} />;
-}
-
 export function ArtifactPanel({ botId }: { botId: string }) {
   const shown = useStore(panel, (state) => state.shown);
   const source = useStore(panel, (state) => state.source);
   useEffect(() => closeArtifact, [botId]);
-  if (!shown) return null;
+  return shown && <OpenArtifact shown={shown} source={source} />;
+}
+
+function OpenArtifact({ shown, source }: { shown: Artifact; source: boolean }) {
+  const { kind, code } = shown;
+  const page = useMemo(() => {
+    const body = kind === "svg" ? sanitizeSvg(code) : code;
+    return body === null ? null : frameDocument(kind, body);
+  }, [kind, code]);
   return (
-    <aside className="artifact" id="artifact" aria-label={TITLES[shown.kind]}>
+    <aside className="artifact" id="artifact" aria-label={TITLES[kind]}>
       <header className="artifact-head">
         <div className="artifact-views" role="group" aria-label="View">
           <button className="pill" aria-pressed={!source} onClick={() => panel.set({ source: false })}>Preview</button>
           <button className="pill" aria-pressed={source} data-action="artifact-source" onClick={() => panel.set({ source: true })}>Source</button>
         </div>
-        <button className="round" data-action="copy-artifact" aria-label="Copy" onClick={() => void copyText(shown.code, "Copied code")}>
+        <button className="round" data-action="copy-artifact" aria-label="Copy" onClick={() => void copyText(code, "Copied code")}>
           <Icon name="copy" size={16} />
         </button>
         <button className="round" data-action="download-artifact" aria-label="Download" onClick={() => saveFile(artifactFile(shown))}>
@@ -43,7 +42,13 @@ export function ArtifactPanel({ botId }: { botId: string }) {
           <Icon name="close" size={16} />
         </button>
       </header>
-      {source ? <pre className="artifact-source"><code>{shown.code}</code></pre> : <Rendered shown={shown} />}
+      {source ? (
+        <pre className="artifact-source"><code>{code}</code></pre>
+      ) : page === null ? (
+        <p className="artifact-empty">This SVG has no drawing Orbit can show.</p>
+      ) : (
+        <iframe className="artifact-frame" title={TITLES[kind]} sandbox={FRAME_SANDBOX} srcDoc={page} />
+      )}
     </aside>
   );
 }
