@@ -64,6 +64,7 @@ describe('the Docker driver', () => {
     const [first, second] = [...engine.containers.values()].map(({ spec }) => spec);
     expect(first?.HostConfig).toMatchObject({ CapDrop: ['ALL'], NetworkMode: 'orbit-boxes' });
     expect(first?.HostConfig.SecurityOpt).toContain('no-new-privileges');
+    expect([first?.HostConfig.MaskedPaths, first?.HostConfig.ReadonlyPaths].flat().filter((path) => path?.startsWith('/proc'))).toEqual([]);
     expect(engine.networks.get('orbit-boxes')).toMatchObject({ Options: { 'com.docker.network.bridge.enable_icc': 'false' } });
     expect(engine.volumes.size).toBe(4);
     expect(first?.Env[0]).not.toBe(second?.Env[0]);

@@ -10,7 +10,7 @@ import { json } from 'node:stream/consumers';
 export type ContainerSpec = {
   Labels: Record<string, string>;
   Env: string[];
-  HostConfig: { PortBindings: Record<string, { HostIp: string; HostPort: string }[]>; Mounts: { Source: string; VolumeOptions: { Labels: Record<string, string> } }[]; CapDrop: string[]; SecurityOpt: string[]; NetworkMode: string };
+  HostConfig: { PortBindings: Record<string, { HostIp: string; HostPort: string }[]>; Mounts: { Source: string; VolumeOptions: { Labels: Record<string, string> } }[]; CapDrop: string[]; SecurityOpt: string[]; MaskedPaths: string[]; ReadonlyPaths: string[]; NetworkMode: string };
 };
 type Container = { id: string; name: string; spec: ContainerSpec; state: 'created' | 'running' | 'exited'; health: 'healthy' | 'unhealthy' | 'health: starting' };
 

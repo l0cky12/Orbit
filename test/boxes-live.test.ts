@@ -69,12 +69,20 @@ describe.skipIf(host === null)('a real Docker host', () => {
       expect((await fetch(new URL('/v1/tools', desktopUrl))).status).toBe(401);
     });
 
-    describe.skipIf(host?.kind !== 'unix')('inside', () => {
-      const inBox = (...command: string[]) => execFileSync('docker', ['exec', `orbit-box-${name}`, ...command], { encoding: 'utf8' }).trim();
+    describe('inside', () => {
+      const inBox = (...command: string[]) => execFileSync('docker', ['--host', process.env.ORBIT_BOX_TEST_HOST ?? '', 'exec', `orbit-box-${name}`, ...command], { encoding: 'utf8' }).trim();
 
-      it('lets a client with the token use agentd, whose sandbox can run commands', async () => {
+      /* agentd proves the address that a client reached, and an ssh tunnel has a port of its own. */
+      it.skipIf(host?.kind !== 'unix')('lets a client with the token use agentd', async () => {
         const api = new ApiClient(desktopUrl.origin, inBox('cat', '/home/orbit/.agentd/token'));
-        const { tools } = await api.call<{ tools: { name: string; available: boolean }[] }>('GET', '/v1/tools');
+        expect(await api.call('GET', '/v1/tools')).toHaveProperty('tools');
+      });
+
+      it('has a sandbox that can run the commands of a Bot', () => {
+        const listTools = `
+          const authorization = 'Bearer ' + require('node:fs').readFileSync('/home/orbit/.agentd/token', 'utf8');
+          fetch('http://127.0.0.1:7717/v1/tools', { headers: { authorization } }).then(async (answer) => console.log(await answer.text()));`;
+        const { tools } = JSON.parse(inBox('node', '--eval', listTools)) as { tools: { name: string }[] };
         expect(tools).toContainEqual(expect.objectContaining({ name: 'run_command', available: true }));
       });
 
@@ -88,12 +96,16 @@ describe.skipIf(host === null)('a real Docker host', () => {
           .map((line) => line.trim().split(/\s+/))
           .filter(([, local, , state]) => state === '0A' && !local?.startsWith('0B00007F'))
           .map(([, local]) => Number.parseInt(local?.split(':')[1] ?? '', 16));
-        expect(ports.sort()).toEqual([7717, Number(desktopUrl.port)]);
+        expect(ports.sort()).toEqual([7717, Number(inBox('printenv', 'ORBIT_BOX_PORT'))]);
         expect(inBox('cat', '/proc/net/unix')).not.toContain('@');
       });
 
       it('has no capability on the host', () => {
         expect(inBox('grep', '-E', 'CapBnd|NoNewPrivs', '/proc/self/status')).toBe('CapBnd:\t0000000000000000\nNoNewPrivs:\t1');
+      });
+
+      it('cannot change a kernel setting of the host', () => {
+        expect(inBox('sh', '-c', 'for file in /proc/sys/kernel/core_pattern /proc/sysrq-trigger; do test -w "$file" && echo "$file"; done; id -u')).toBe('1000');
       });
     });
   });

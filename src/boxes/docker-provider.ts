@@ -69,6 +69,9 @@ function containerFor(name: string, port: number, token: string, publishOn: stri
       CapDrop: ['ALL'],
       /* AppArmor's profile for containers denies every mount, and bubblewrap inside the box needs mounts in its own namespace. */
       SecurityOpt: ['no-new-privileges', 'apparmor=unconfined', `seccomp=${SECCOMP_PROFILE}`],
+      /* Docker covers parts of /proc, and the kernel then refuses bubblewrap a /proc of its own. The user of the box is not root, so the files under the covers stay closed to it. */
+      MaskedPaths: ['/sys/firmware', '/sys/devices/virtual/powercap'],
+      ReadonlyPaths: [],
       Memory: 4 * GIB,
       PidsLimit: 2_048,
       ShmSize: GIB / 2,
