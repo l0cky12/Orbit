@@ -171,6 +171,19 @@ describe.concurrent('Bots and the vault', () => {
     expect(await session.results()).toEqual([{ status: 'ok', output: 'Echo: ana [redacted:GITHUB_PASSWORD] [redacted:GITHUB_TOTP]' }]);
   });
 
+  it.for(['Hunter2.Dummy99', 'tangerine-walrus-copper-lantern', 'ana@dummy.example', '0123456789'])('hides a key that looks like a setting, typed or moved: %s', async (value, { expect }) => {
+    const home = makeHome(everything, { MOVED_KEY: value });
+    const provider = new FakeProvider();
+    const { api } = await startInProcess(home, provider);
+    await until('the move', async () => (await list(api)).length === 1);
+    await add(api, { category: 'api_key', name: 'TYPED_KEY', value: `${value}-2` });
+    const session = await Session.create(api);
+    await session.send(echo('{{secret:MOVED_KEY}} {{secret:TYPED_KEY}}'));
+    await session.send(`I typed ${value}`);
+    expect(await list(api)).toMatchObject([{ isWeak: false }, { isWeak: false }]);
+    for (const text of [JSON.stringify(await session.events()), JSON.stringify(provider.requests), ...filesIn(home.path)]) expect(text).not.toContain(value);
+  });
+
   it('lists entries for a Bot with names to use and no secret, and finds one by its words', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     for (const entry of ALL) await add(api, entry);

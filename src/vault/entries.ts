@@ -92,7 +92,7 @@ const given = (values: (NamedValue & { has?: boolean })[]): NamedValue[] => valu
 export function valuesOf({ handle, fields }: Entry, codeOf: (totp: Totp) => string): NamedValue[] {
   switch (fields.category) {
     case 'api_key':
-      return [{ name: handle, value: () => fields.value, isSecret: !looksLikeSetting(fields.value) }];
+      return [{ name: handle, value: () => fields.value, isSecret: true }];
     case 'login': {
       const { totp } = fields;
       return given([
@@ -159,24 +159,21 @@ export function identityOf(fields: Fields): string {
 }
 
 /* Redaction replaces a secret wherever it appears, also in the names and values that make up a saved event. */
-const WORDS_IN_EVENTS = [
+const COMMON_WORDS = [
   'session_created segment_started turn_started assistant_message tool_call waiting_approval approval_decided tool_started tool_result request_rejected turn_ended',
   'sessionId turnId callId created_at stopReason stopDetail contextTokens outputTokens selection provider instructions decision inputSchema scheduledFor jobId',
   'completed cancelled interrupted needs_approval rejected max_tokens end_turn tool_use unsupported tool_use_id is_error redacted_thinking signature thinking',
   'description properties additionalProperties required minLength maxLength maximum exclusiveMinimum propertyNames anyOf',
   'read_file list_files write_file run_command run_command_with_network memory_write memory_forget memory_recall remember skill_list skill_load skill_save skill_delete vault_list',
-  'password username passphrase optional redacted unknown approve persona anthropic openrouter openai-compatible',
+  'production development localhost password username passphrase optional redacted unknown approve persona anthropic openrouter openai-compatible',
 ].join(' ');
 
 const IS_SETTING = [/^[a-z]+([ _-][a-z]+)*$/i, /^[\d.,:-]+$/, /^(https?:\/\/)?(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(\/[^@?#]*)?$/i, /^\.{0,2}\/[\w./-]*$/, /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/];
 
-/** A value such as `production` or `localhost:3000`. A long run of letters can be a key, so it does not count. */
+/** A value such as `production` or `localhost:3000`, which an import leaves out at first. A real secret can look like this too, so nothing else may depend on it. */
 export const looksLikeSetting = (value: string) => value.length < 40 && IS_SETTING.some((pattern) => pattern.test(value));
 
-function canHide(value: string, category: Fields['category']): boolean {
-  if (value.length < MIN_SECRET_LENGTH || WORDS_IN_EVENTS.includes(value)) return false;
-  return category !== 'api_key' || !looksLikeSetting(value);
-}
+const canHide = (value: string) => value.length >= MIN_SECRET_LENGTH && !COMMON_WORDS.includes(value);
 
 type Hidden = [name: string, value: string];
 
@@ -194,8 +191,8 @@ function secretsIn({ handle, fields }: Entry): Hidden[] {
 }
 
 /** Values that Orbit takes out of every chat, log and answer. */
-export const hiddenValues = (entry: Entry): Hidden[] => secretsIn(entry).filter(([, value]) => canHide(value, entry.fields.category));
-const isWeak = (entry: Entry) => secretsIn(entry).some(([, value]) => !canHide(value, entry.fields.category));
+export const hiddenValues = (entry: Entry): Hidden[] => secretsIn(entry).filter(([, value]) => canHide(value));
+const isWeak = (entry: Entry) => secretsIn(entry).some(([, value]) => !canHide(value));
 
 function brandOf(number: string): string {
   if (number.startsWith('4')) return 'Visa';
