@@ -30,6 +30,9 @@ export const EventSchedule = z.strictObject({
 });
 export type EventSchedule = z.infer<typeof EventSchedule>;
 
+/** GitHub, and Gmail for most mail, give a time in whole seconds. Such a time stands for any moment in its second. */
+export const canFollow = (time: number, start: number) => (time % 1_000 === 0 ? time + 999 : time) >= start;
+
 const MAX_PROMPT_EVENT_BYTES = 24_000;
 
 /** The tag is random and the data has no `<`, so a payload cannot close the fence and pose as the user. */

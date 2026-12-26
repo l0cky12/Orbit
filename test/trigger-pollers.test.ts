@@ -54,6 +54,17 @@ describe('the GitHub poller', () => {
     expect(typesOf(events()).sort()).toEqual(['pull_request.closed', 'pull_request.merged', 'pull_request.opened', 'pull_request.opened']);
   });
 
+  it('takes what GitHub dates to the second in which the trigger was resumed', async ({ expect }) => {
+    const { github, poll, events, routines, id } = await makeRig(watch('issue'));
+    const second = (value: number) => new Date(at(10).getTime() + value * 1_000).toISOString().replace('.000Z', 'Z');
+    routines.update(id, { paused: true }, at(5));
+    routines.update(id, { paused: false }, new Date(at(10).getTime() + 100));
+    github.set('/issues', [issue(2, { created_at: second(0), updated_at: second(0) }), issue(1, { created_at: second(-1), updated_at: second(-1) })]);
+    await poll(11);
+    await poll(12);
+    expect(events()).toMatchObject([{ type: 'issue.opened', payload: { number: 2 } }]);
+  });
+
   it('reports each failed attempt of a CI run', async ({ expect }) => {
     const { github, poll, events } = await makeRig(watch('ci_failure'));
     await poll(0);
@@ -207,8 +218,8 @@ function makeMailbox() {
     if (answer === undefined) throw new GoogleApiError(404, 'Requested entity was not found.');
     return answer;
   };
-  const receive = (id: string, from: string) => {
-    answers[`/users/me/messages/${id}`] = { id, threadId: `t-${id}`, snippet: 'Please pay', labelIds: ['INBOX'], payload: { headers: [{ name: 'From', value: from }, { name: 'Subject', value: 'Invoice' }] } };
+  const receive = (id: string, from: string, arrivedAt = at(1)) => {
+    answers[`/users/me/messages/${id}`] = { id, internalDate: String(arrivedAt.getTime()), threadId: `t-${id}`, snippet: 'Please pay', labelIds: ['INBOX'], payload: { headers: [{ name: 'From', value: from }, { name: 'Subject', value: 'Invoice' }] } };
   };
   return { answers, asked, receive, google: { requestsFor: () => google } };
 }
@@ -239,7 +250,23 @@ describe('the Gmail poller', () => {
     mailbox.answers['/users/me/messages'] = { messages: [{ id: '01' }] };
     await poll(5);
     expect(events()).toHaveLength(1);
-    expect(mailbox.asked.find(({ path }) => path === '/users/me/messages')?.query.q).toBe(`in:inbox after:${at(0).getTime() / 1000}`);
+    expect(mailbox.asked.find(({ path }) => path === '/users/me/messages')?.query.q).toBe(`in:inbox after:${at(0).getTime() / 1000 - 1}`);
+  });
+
+  it('skips the mail from the same second before a resume, and takes the mail after it', async ({ expect }) => {
+    const mailbox = makeMailbox();
+    const { poll, events, routines, id } = await makeRig(GMAIL, mailbox);
+    const ms = (value: number) => new Date(at(10).getTime() + value);
+    routines.update(id, { paused: true }, at(5));
+    routines.update(id, { paused: false }, ms(900));
+    mailbox.receive('early', 'early@example.com', ms(100));
+    mailbox.receive('late', 'late@example.com', ms(950));
+    mailbox.receive('whole', 'whole@example.com', ms(0));
+    mailbox.answers['/users/me/messages'] = { messages: [{ id: 'late' }, { id: 'early' }, { id: 'whole' }] };
+    await poll(11);
+    delete mailbox.answers['/users/me/history'];
+    await poll(20);
+    expect(events().map(({ payload }) => (payload as { sender: string }).sender)).toEqual(['whole@example.com', 'late@example.com']);
   });
 
   it('looks back to the last whole read when Google drops the history between two parts', async ({ expect }) => {
@@ -250,7 +277,7 @@ describe('the Gmail poller', () => {
     await poll(10);
     delete mailbox.answers['/users/me/history'];
     await poll(20);
-    expect(mailbox.asked.findLast(({ path }) => path === '/users/me/messages')?.query.q).toBe(`in:inbox after:${at(0).getTime() / 1000}`);
+    expect(mailbox.asked.findLast(({ path }) => path === '/users/me/messages')?.query.q).toBe(`in:inbox after:${at(0).getTime() / 1000 - 1}`);
   });
 
   it('reads past a page of history that has nothing in it', async ({ expect }) => {
@@ -286,7 +313,7 @@ describe('the Gmail poller', () => {
     mailbox.answers['/users/me/messages older'] = { messages: [{ id: '01' }] };
     await poll(20);
     expect(events()).toMatchObject([{ payload: { sender: 'bo@example.com' } }, { payload: { sender: 'cy@example.com' } }]);
-    expect(mailbox.asked.findLast(({ path }) => path === '/users/me/messages')?.query.q).toBe(`in:inbox after:${at(0).getTime() / 1000}`);
+    expect(mailbox.asked.findLast(({ path }) => path === '/users/me/messages')?.query.q).toBe(`in:inbox after:${at(0).getTime() / 1000 - 1}`);
   });
 
   it('says what to do when the account is not connected', async ({ expect }) => {

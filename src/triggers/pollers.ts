@@ -108,7 +108,7 @@ export class Pollers {
     const now = this.#clock();
     if (source.kind === 'gmail') {
       const google = this.#google.requestsFor('gmail', source.account, this.#closing.signal);
-      return pollGmail(google, savedCursor(this.#db, id, GmailCursor) ?? { historyId: null, readAt: updatedAt }, now);
+      return pollGmail(google, savedCursor(this.#db, id, GmailCursor) ?? { floor: updatedAt, historyId: null, readAt: updatedAt }, now);
     }
     const cursor = savedCursor(this.#db, id, GitHubCursor) ?? { floor: updatedAt, readAt: updatedAt };
     return { found: await pollGitHub(source, cursor, this.#github, this.#closing.signal), cursor: { floor: cursor.floor, readAt: now.toISOString() } };

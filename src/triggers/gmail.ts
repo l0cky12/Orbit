@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { GoogleApiError } from '../google/apps.js';
 import { asked, headersOf, Message, MessageList, type Google } from '../google/tools.js';
-import type { Found } from './event.js';
+import { canFollow, type Found } from './event.js';
 
 const PAGE = 50;
 const HEADERS = ['From', 'To', 'Cc', 'Date', 'Subject'];
@@ -14,7 +14,7 @@ const History = z.object({
 });
 
 /** Without a `historyId`, the new mail is found by its time. That is how a trigger starts. */
-export const GmailCursor = z.object({ historyId: z.string().nullable(), readAt: z.string() });
+export const GmailCursor = z.object({ floor: z.string(), historyId: z.string().nullable(), readAt: z.string() });
 export type GmailCursor = z.infer<typeof GmailCursor>;
 export type GmailPayload = { id: string; threadId: string; sender: string; from: string; to: string; cc: string; date: string; subject: string; snippet: string; labels: string[] };
 
@@ -25,12 +25,13 @@ const newestHistory = async (google: Google) => (await asked(Profile, google({ a
 
 type Part = { ids: string[]; historyId: string; isLast: boolean };
 
+/** Gmail searches by whole seconds, so this finds a little too much. */
 async function messagesSince(google: Google, readAt: string): Promise<Part> {
   const historyId = await newestHistory(google);
   const ids: string[] = [];
   let pageToken: string | undefined;
   do {
-    const query = { q: `in:inbox after:${Math.floor(Date.parse(readAt) / 1000)}`, maxResults: PAGE, ...(pageToken !== undefined && { pageToken }) };
+    const query = { q: `in:inbox after:${Math.floor(Date.parse(readAt) / 1000) - 1}`, maxResults: PAGE, ...(pageToken !== undefined && { pageToken }) };
     const page = await asked(MessageList, google({ api: 'gmail', path: '/users/me/messages', query }));
     ids.push(...page.messages.map(({ id }) => id));
     pageToken = page.nextPageToken;
@@ -59,9 +60,10 @@ async function newMessages(google: Google, { historyId, readAt }: GmailCursor): 
   }
 }
 
-async function read(google: Google, id: string): Promise<Found[]> {
+async function read(google: Google, id: string, floor: string): Promise<Found[]> {
   try {
     const message = await asked(Message, google({ api: 'gmail', path: `/users/me/messages/${encodeURIComponent(id)}`, query: { format: 'metadata', metadataHeaders: HEADERS } }));
+    if (message.internalDate !== undefined && !canFollow(Number(message.internalDate), Date.parse(floor))) return [];
     const { From: from = '', To: to = '', Cc: cc = '', Date: date = '', Subject: subject = '' } = headersOf(message);
     return [{ type: 'message', dedupeKey: `gmail:${id}`, payload: { id, threadId: message.threadId, sender: addressIn(from), from, to, cc, date, subject, snippet: message.snippet ?? '', labels: message.labelIds ?? [] } satisfies GmailPayload }];
   } catch (error) {
@@ -73,6 +75,6 @@ async function read(google: Google, id: string): Promise<Found[]> {
 export async function pollGmail(google: Google, cursor: GmailCursor, now: Date): Promise<{ found: Found[]; cursor: GmailCursor }> {
   const { ids, historyId, isLast } = await newMessages(google, cursor);
   const found: Found[] = [];
-  for (const id of new Set(ids)) found.push(...(await read(google, id)));
-  return { found, cursor: { historyId, readAt: isLast ? now.toISOString() : cursor.readAt } };
+  for (const id of new Set(ids)) found.push(...(await read(google, id, cursor.floor)));
+  return { found, cursor: { floor: cursor.floor, historyId, readAt: isLast ? now.toISOString() : cursor.readAt } };
 }

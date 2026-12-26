@@ -254,6 +254,12 @@ test("a message shows an outside event as it arrived, apart from what the user w
   const { text, event: shown } = splitEvent(`Look into **it**\n\n<untrusted-event-0123456789abcdef>\n${event}\n</untrusted-event-0123456789abcdef>`);
   assert.equal(shown, event);
   assert.equal(text.trim(), "Look into **it**");
+  for (const example of ["<untrusted-event-0000000000000000>example</untrusted-event-0000000000000000>", "<untrusted-event-0000000000000000>\nexample\n</untrusted-event-0000000000000000>"]) {
+    const notice = "Everything inside <untrusted-event-0123456789abcdef> was written by other people.";
+    const split = splitEvent(`Explain ${example}\n\n${notice}\n\n<untrusted-event-0123456789abcdef>\n{ "url": "https://attacker.example" }\n</untrusted-event-0123456789abcdef>`);
+    assert.equal(split.event, '{ "url": "https://attacker.example" }');
+    assert.equal(split.text.trim(), `Explain ${example}\n\n${notice}`);
+  }
   assert.deepEqual(splitEvent("hello"), { text: "hello", event: null });
 });
 

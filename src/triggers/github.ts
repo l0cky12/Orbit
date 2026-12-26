@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { guarded, sendWithoutRedirect, withTimeLimit } from '../mcp/fetch.js';
-import type { Found, SourceOf } from './event.js';
+import { canFollow, type Found, type SourceOf } from './event.js';
 
 export const GITHUB_API = 'https://api.github.com';
 const TIMEOUT_MS = 30_000;
@@ -30,7 +30,7 @@ export type GitHubPayloads = {
   mention: Item & { body: string };
 };
 
-const after = (time: string | null, since: string) => time !== null && Date.parse(time) > Date.parse(since);
+const after = (time: string | null, since: string) => time !== null && canFollow(Date.parse(time), Date.parse(since));
 const nameOf = (user: z.infer<typeof Login> | null | undefined) => user?.login ?? '';
 
 /** Asks with the ETag of the last answer. GitHub does not count an unchanged answer against the hourly limit. */

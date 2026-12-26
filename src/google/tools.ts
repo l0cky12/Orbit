@@ -42,6 +42,7 @@ export const Message = z.object({
   id: z.string(),
   threadId: z.string(),
   snippet: text,
+  internalDate: text,
   labelIds: z.array(z.string()).optional(),
   payload: z.intersection(Part, z.object({ headers: z.array(Header).default([]) })).optional(),
 });
