@@ -265,7 +265,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/cron` | `{expression, prompt, timezone?}` | 201 and the job |
 | `DELETE /v1/cron/:id` | | `{removed}` |
 | `GET /v1/cron/:id/runs` | | `{runs}` |
-| `GET /v1/routines` | | `{routines}` |
+| `GET /v1/routines` | Optional `?capabilities=1` | `{routines}`. With capabilities requested, `batchHistories: true` indicates support for `/v1/routine-runs`. |
 | `POST /v1/routines` | `{title, prompt, schedule}` | 201 and the routine |
 | `GET /v1/routines/:id` | | The routine |
 | `PATCH /v1/routines/:id` | `{title?, prompt?, schedule?, paused?}` | The routine |

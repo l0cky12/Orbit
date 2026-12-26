@@ -305,6 +305,7 @@ describe.concurrent('the routines API', () => {
     const routine = await create(api, 'say hello');
     const path = `/v1/routines/${routine.id}`;
     expect(await api.call('GET', '/v1/routines')).toEqual({ routines: [routine] });
+    expect(await api.call('GET', '/v1/routines?capabilities=1')).toEqual({ routines: [routine], batchHistories: true });
     expect(await api.call('PATCH', path, { title: 'Weekly report', schedule: everyFiveMinutes })).toMatchObject({ title: 'Weekly report', prompt: 'say hello', schedule: everyFiveMinutes });
     expect(await api.call('PATCH', path, { paused: true })).toMatchObject({ paused: true, nextRunAt: null });
     expect(await api.call('PATCH', path, { paused: false })).toMatchObject({ paused: false, nextRunAt: expect.any(String) as string });

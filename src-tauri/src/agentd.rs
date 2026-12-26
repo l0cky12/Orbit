@@ -723,7 +723,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn routine_batches_skip_forgotten_ids_and_fall_back_only_on_a_missing_route() {
+    async fn routine_batches_follow_current_capabilities_and_recover_after_a_disconnect() {
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = server.local_addr().unwrap();
         let endpoint = Endpoint { url: format!("http://{addr}"), port: addr.port(), token: "test".into() };
@@ -743,22 +743,38 @@ mod tests {
             })
         };
         let batch = "/v1/routine-runs?routine=z&routine=deleted&routine=a";
+        let list = "/v1/routines?capabilities=1";
+        let mut capable = all.clone();
+        capable["batchHistories"] = json!(true);
+        let histories = json!({"histories":{"a":[run("a")],"z":[run("z")]}});
         let serve = async {
             for (path, status, body) in [
-                ("/v1/routines", 200, all.clone()),
-                (batch, 200, json!({"histories":{"a":[run("a")],"z":[run("z")]}})),
-                ("/v1/routines", 200, all.clone()),
+                (list, 200, capable.clone()),
+                (batch, 200, histories.clone()),
+                // A daemon without the capability must never receive a probe.
+                (list, 200, all),
+                ("/v1/routines/z/runs", 200, json!({"runs":[run("z")]})),
+                ("/v1/routines/deleted/runs", 404, json!({})),
+                ("/v1/routines/a/runs", 200, json!({"runs":[run("a")]})),
+                (list, 200, capable.clone()),
                 (batch, 404, json!({})),
                 ("/v1/routines/z/runs", 200, json!({"runs":[run("z")]})),
                 ("/v1/routines/deleted/runs", 404, json!({})),
                 ("/v1/routines/a/runs", 200, json!({"runs":[run("a")]})),
-                ("/v1/routines", 200, all),
+                (list, 200, capable.clone()),
                 (batch, 500, json!({})),
+                (list, 200, capable.clone()),
+                (batch, 0, json!(null)),
+                (list, 200, capable),
+                (batch, 200, histories),
             ] {
                 let (mut socket, _) = server.accept().await.unwrap();
                 let mut lines = BufReader::new(&mut socket).lines();
                 assert_eq!(lines.next_line().await.unwrap().unwrap(), format!("GET {path} HTTP/1.1"));
                 while !lines.next_line().await.unwrap().unwrap().is_empty() {}
+                if status == 0 {
+                    continue; // Close without a response.
+                }
                 let body = body.to_string();
                 let reply = format!("HTTP/1.1 {status} Test\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len());
                 socket.write_all(reply.as_bytes()).await.unwrap();
@@ -770,7 +786,10 @@ mod tests {
             assert_eq!(listing.runs.iter().map(|r| r.routine_id.as_str()).collect::<Vec<_>>(), ["z", "a"]);
             assert_eq!(listing.routines[0].bot_id.as_deref(), Some("pip"));
             assert_eq!(client.routines().await.unwrap(), listing);
+            assert_eq!(client.routines().await.unwrap(), listing);
             assert!(matches!(client.routines().await, Err(ApiError::Refused(_))));
+            assert!(matches!(client.routines().await, Err(ApiError::Unreachable(_))));
+            assert_eq!(client.routines().await.unwrap(), listing);
         };
         timeout(ANSWER_WITHIN, async { tokio::join!(serve, poll) }).await.unwrap();
     }

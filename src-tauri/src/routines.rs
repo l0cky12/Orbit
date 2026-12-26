@@ -103,25 +103,27 @@ impl Client {
         understood(self.call(Method::GET, path, None).await?[field].take())
     }
 
-    async fn owned_routines(&self) -> Result<Vec<Routine>, ApiError> {
+    async fn owned_routines(&self) -> Result<(Vec<Routine>, bool), ApiError> {
         let _not_while_one_is_made = self.opening.lock().await;
-        let mut routines: Vec<Routine> = self.list("/v1/routines", "routines").await?;
+        let mut answer = self.call(Method::GET, "/v1/routines?capabilities=1", None).await?;
+        let mut routines: Vec<Routine> = understood(answer["routines"].take())?;
         let forgotten = self.sessions.forgotten_routines();
         routines.retain(|routine| !forgotten.contains(&routine.id));
         for routine in &mut routines {
             routine.bot_id = self.sessions.bot_of(&routine.id);
         }
-        Ok(routines)
+        Ok((routines, answer["batchHistories"] == true))
     }
 
     pub async fn routines(&self) -> Result<Listing, ApiError> {
         let mut listing = Listing { routines: Vec::new(), runs: Vec::new() };
-        let mut remaining = self.owned_routines().await?.into_iter();
-        while remaining.len() > 1 {
+        let (routines, batch) = self.owned_routines().await?;
+        let mut remaining = routines.into_iter();
+        while batch && remaining.len() > 1 {
             let path = histories_path(remaining.as_slice());
             let mut histories: HashMap<String, Vec<Run>> = match self.call(Method::GET, &path, None).await {
                 Ok(mut answer) => understood(answer["histories"].take())?,
-                // Older daemons have only the individual history route.
+                // The daemon may have restarted on an older version since the list request.
                 Err(ApiError::Missing(_)) => break,
                 Err(error) => return Err(error),
             };
