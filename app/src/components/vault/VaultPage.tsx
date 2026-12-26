@@ -1,27 +1,37 @@
-import { useState, type KeyboardEvent } from "react";
-import { matches, type KeyPreset, type VaultCategory, type VaultEntry } from "../../core/vault";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { matches, type KeyPreset, type VaultEntry } from "../../core/vault";
+import { openMenu } from "../../ui/overlay-state";
 import { StoredCloudTokens } from "../byo-boxes/ByoCloudPage";
+import { WebsiteLogins } from "../dialogs/site-logins";
 import { Icon } from "../Icon";
 import { isSimulated } from "./client";
 import { openEdit, openNew, openNewKey } from "./entry-dialogs";
-import { EntryRow } from "./EntryRow";
+import { EntryRow, entryIcons } from "./EntryRow";
 import { useVault } from "./state";
 import { openBackup, openImport, openRestore } from "./transfer-dialogs";
 import "./vault.css";
 
-interface Tab {
-  readonly id: VaultCategory;
-  readonly label: string;
-  readonly add: string;
-  readonly empty: string;
+const TABS = [
+  { id: "all", label: "All", empty: "No items yet. Choose Add item to get started." },
+  { id: "login", label: "Logins", empty: "No logins yet." },
+  { id: "card", label: "Payments", empty: "No cards yet." },
+] as const;
+
+const TYPES = [
+  ["login", "Login"],
+  ["card", "Card"],
+  ["contact", "Contact info"],
+  ["api_key", "Environment secret"],
+] as const;
+
+function addItem(anchor: HTMLElement, presets: readonly KeyPreset[]) {
+  openMenu(anchor, [
+    ...TYPES.map(([category, label]) => ({ label, icon: entryIcons[category], run: () => openNew(category, presets) })),
+    "-",
+    { label: "Import", icon: "page", run: openImport },
+  ], { className: "vault-menu", width: 200, side: "end" });
 }
-const TABS: readonly Tab[] = [
-  { id: "api_key", label: "API keys", add: "Add key", empty: "No keys yet. Pick a service above, or import a .env file." },
-  { id: "login", label: "Logins", add: "Add login", empty: "No logins yet. Add one, or import the CSV export of your password manager." },
-  { id: "contact", label: "Contacts", add: "Add contact", empty: "No contacts yet. Add yourself to start." },
-  { id: "card", label: "Cards", add: "Add card", empty: "No cards yet. Add one, so your Bots can pay where you ask them to." },
-];
-const SEARCH_FROM = 8;
+
 const STEPS: Readonly<Record<string, number>> = { ArrowRight: 1, ArrowLeft: -1 };
 
 function moveTab(event: KeyboardEvent<HTMLElement>) {
@@ -49,66 +59,69 @@ const Presets = ({ presets, entries }: { presets: readonly KeyPreset[]; entries:
   </div>
 );
 
-function EntryList({ tab, entries, presets }: { tab: Tab; entries: readonly VaultEntry[]; presets: readonly KeyPreset[] }) {
-  const [query, setQuery] = useState("");
-  const found = entries.filter((entry) => matches(entry, query));
-  return (
-    <>
-      {entries.length > SEARCH_FROM && (
-        <label className="library-search">
-          <Icon name="search" size={16} />
-          <input type="search" placeholder={`Search ${tab.label.toLowerCase()}`} aria-label={`Search ${tab.label.toLowerCase()}`} value={query} onChange={({ target }) => setQuery(target.value)} />
-        </label>
-      )}
-      {found.length > 0 ? (
-        <div className="setting-card">{found.map((entry) => <EntryRow key={entry.id} entry={entry} presets={presets} />)}</div>
-      ) : (
-        <p className="vault-empty" role="status">{entries.length > 0 ? "Nothing matches." : tab.empty}</p>
-      )}
-    </>
-  );
-}
-
 export function VaultPage() {
   const { overview, trouble } = useVault();
-  const [chosen, setChosen] = useState<VaultCategory>("api_key");
-  const tab = TABS.find(({ id }) => id === chosen) ?? TABS[0]!;
-  const inTab = (category: VaultCategory) => overview?.entries.filter((entry) => entry.category === category) ?? [];
+  const [tab, setTab] = useState<(typeof TABS)[number]>(TABS[0]);
+  const [query, setQuery] = useState<string | null>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const inTab = (id: typeof tab.id) => overview?.entries.filter((entry) => id === "all" || entry.category === id) ?? [];
+  const entries = inTab(tab.id);
+  const found = query ? entries.filter((entry) => matches(entry, query)) : entries;
+  const closeSearch = () => {
+    setQuery(null);
+    searchButton.current?.focus();
+  };
   return (
     <div className="vault">
-      <p>
-        {isSimulated && "Simulated. Orbit drops the secrets you type here. "}
-        Save something once, and your Bots can use it right away. They never see the secret itself.
-      </p>
-      <div className="vault-tools">
-        <button className="pill is-solid" data-action="add-entry" disabled={!overview} onClick={() => openNew(chosen, overview?.presets ?? [])}>
-          <Icon name="plus" size={15} />
-          {tab.add}
+      <div className="vault-toolbar">
+        <div className="vault-tabs" role="tablist" aria-label="Vault" onKeyDown={moveTab}>
+          {TABS.map((item) => (
+            <button key={item.id} role="tab" id={`vault-tab-${item.id}`} data-vault-tab={item.id} aria-controls="vault-panel" aria-selected={item === tab} tabIndex={item === tab ? 0 : -1} onClick={() => setTab(item)}>
+              {item.label}{overview && <span> {inTab(item.id).length}</span>}
+            </button>
+          ))}
+        </div>
+        <button ref={searchButton} className="vault-search-toggle" aria-label="Search Vault" aria-expanded={query !== null} onClick={() => query === null ? setQuery("") : closeSearch()}>
+          <Icon name="search" size={16} />
         </button>
-        <button className="pill is-quiet" data-action="import-vault" disabled={!overview} onClick={openImport}>Import</button>
-        <button className="pill is-quiet" data-action="back-up-vault" disabled={!overview?.entries.length} onClick={openBackup}>Back up</button>
-        <button className="pill is-quiet" data-action="restore-vault" disabled={!overview} onClick={openRestore}>Restore</button>
+        <button className="pill is-solid" data-action="add-entry" aria-haspopup="menu" disabled={!overview} onClick={({ currentTarget }) => overview && addItem(currentTarget, overview.presets)}>
+          Add item <Icon name="chevronDown" size={14} />
+        </button>
       </div>
-      <div className="vault-tabs" role="tablist" aria-label="Vault" onKeyDown={moveTab}>
-        {TABS.map(({ id, label }) => (
-          <button key={id} role="tab" id={`vault-tab-${id}`} data-vault-tab={id} aria-controls="vault-panel" aria-selected={id === chosen} tabIndex={id === chosen ? 0 : -1} onClick={() => setChosen(id)}>
-            {label}
-            {overview && <span>{inTab(id).length}</span>}
-          </button>
-        ))}
-      </div>
+      {query !== null && (
+        <div className="vault-search">
+          <Icon name="search" size={16} />
+          <input autoFocus type="search" placeholder="Search Vault" aria-label="Search Vault" value={query} onChange={({ target }) => setQuery(target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.stopPropagation();
+              closeSearch();
+            }} />
+          <button aria-label="Close search" onClick={closeSearch}><Icon name="close" size={16} /></button>
+        </div>
+      )}
       {trouble && <p className="vault-trouble" role="alert">{trouble}</p>}
-      <div id="vault-panel" role="tabpanel" aria-labelledby={`vault-tab-${chosen}`}>
-        {overview && chosen === "api_key" && <Presets presets={overview.presets} entries={overview.entries} />}
-        {overview && <EntryList key={chosen} tab={tab} entries={inTab(chosen)} presets={overview.presets} />}
-        {chosen === "contact" && <p className="vault-aside">Your Bots can read contacts, so they can fill in forms and bookings.</p>}
-        {chosen === "api_key" && (
-          <>
-            <p className="vault-aside">These keys are for the tools your Bots run. The keys for the models that Orbit chats with are in Providers.</p>
-            <StoredCloudTokens />
-          </>
-        )}
+      <div id="vault-panel" role="tabpanel" aria-labelledby={`vault-tab-${tab.id}`}>
+        {overview && (found.length ? (
+          <div className="vault-list">
+            {found.map((entry) => <EntryRow key={entry.id} entry={entry} presets={overview.presets} />)}
+          </div>
+        ) : <p className="vault-empty" role="status">{entries.length ? "Nothing matches." : tab.empty}</p>)}
       </div>
+      <details className="vault-tools">
+        <summary>Vault tools</summary>
+        <div className="vault-transfers">
+          <button className="pill is-quiet" data-action="back-up-vault" disabled={!overview?.entries.length} onClick={openBackup}>Back up</button>
+          <button className="pill is-quiet" data-action="restore-vault" disabled={!overview} onClick={openRestore}>Restore</button>
+        </div>
+        <h3>Service keys</h3>
+        {overview && <Presets presets={overview.presets} entries={overview.entries} />}
+        <p className="vault-aside">Your Bots use these keys for tools. Manage model keys in Providers.</p>
+        <StoredCloudTokens />
+        <WebsiteLogins />
+      </details>
+      {isSimulated && <p>Simulated. Orbit discards any secrets you enter here.</p>}
     </div>
   );
 }

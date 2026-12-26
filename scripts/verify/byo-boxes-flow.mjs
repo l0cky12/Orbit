@@ -96,6 +96,7 @@ async function useTab(tab, { agent, step, folder }) {
   });
   await step('the Vault page lists the stored tokens, and Remove forgets one', async () => {
     await click('[data-page="vault"]');
+    await tab.click('.vault-tools summary');
     await says('.settings-page', 'Hetzner Cloud API token');
     await shoot('10-vault');
     await click('[data-page="byo-cloud"]');
