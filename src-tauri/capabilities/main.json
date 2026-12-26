@@ -9,6 +9,7 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-act-on-cloud",
     "allow-add-connector",
     "allow-add-memory",
     "allow-adopt-model",
@@ -21,6 +22,7 @@
     "allow-cancel-login",
     "allow-check-connector",
     "allow-check-for-update",
+    "allow-cloud-view",
     "allow-collect-diagnostics",
     "allow-connect-cloud-box",
     "allow-connector-cli-login",
@@ -49,6 +51,7 @@
     "allow-follow-routines",
     "allow-follow-run",
     "allow-forget-bot",
+    "allow-fork-bot",
     "allow-google-overview",
     "allow-install-status",
     "allow-install-update",

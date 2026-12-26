@@ -23,6 +23,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | List sessions and read one | `agentctl sessions`, `GET /v1/sessions`, `GET /v1/sessions/:id` | `npm run verify:live -- sessions` |
 | Send a message and follow the turn | `agentctl send`, `POST /v1/sessions/:id/messages` | `npm run verify:live -- sessions` |
 | A repeated request starts one turn | `POST /v1/sessions/:id/messages` | `npx vitest run test/daemon.test.ts -t "starts a turn once when a client repeats its request"` |
+| Fork a session at a message | `POST /v1/sessions/:id/fork` | `npx vitest run test/fork.test.ts` |
 | A Bot's own instructions in its system prompt | `persona` in `POST /v1/sessions/:id/messages` | `npx vitest run test/personas.test.ts -t "give two Bots different system prompts"` |
 | A Bot knows the name that the user gave it | `instructionsOf` in `app/src/native/core.ts` | `node tools/visual/saving.mjs "a new Orbit has one Bot"` |
 | Read the event history | `GET /v1/sessions/:id/events` | `npm run verify:live -- sessions` |
@@ -122,6 +123,12 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Google tokens renew themselves, or ask for Reconnect | `agentd` | `npx vitest run test/google.test.ts -t "sends one renewal for calls that arrive together"`, `npx vitest run test/google.test.ts -t "asks for a new sign-in while the keychain does not return the token, and recovers when it does"` |
 | Gmail, Calendar, Sheets, Docs, and Sites tools | `mcp__orbit-<service>__<tool>` | `npx vitest run test/google-tools.test.ts` |
 | Keys and tokens stay private | `secrets.json` | `npx vitest run test/connectors.test.ts -t "keeps every key and token out of responses, events and logs, and in a file that only the owner can read"` |
+
+### Orbit Cloud
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Sign in, see the plan and the boxes, choose a plan, manage billing, and create, open, restart or delete a box | `GET /v1/cloud`, `POST /v1/cloud` | `npm run verify:live -- cloud`, `npx vitest run test/cloud.test.ts` |
 
 ### Workspace files
 
@@ -333,6 +340,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Reply to or copy a message | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "right-click on a message opens reply, copy and read aloud"` |
 | Copy a message as Markdown | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Copy as Markdown copies the source of a message"` |
 | Send a message again, or ask for a new reply | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Send again" "Ask again"` |
+| Fork a conversation from a message | Message menu | `node tools/visual/saving.mjs "a fork ends at the chosen message, goes on alone and survives a reload" "a fork waits for the turn to end"` |
 | React to a message | Message menu | `node tools/visual/saving.mjs "a reaction survives a reload, and so does taking it back"` |
 | Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
@@ -410,6 +418,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Switch a model off, so the model picker hides it | Settings, Providers, the models of a provider | `node tools/visual/saving.mjs "a model that is switched off leaves the picker"` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |
 | Save every conversation in one file, and import a file as read-only copies | Settings, Backup and import | `node tools/visual/saving.mjs "a backup of this Orbit is all duplicates" "an imported copy cannot run" "a file that is not a good export" "an import that cannot be saved" "only when it is on the disk" "wait for conversations" "imported copies cannot fill" "copy that another tab saves" "the disk may hold a copy" "the import preview follows"` |
+| See your Orbit Cloud plan and how many boxes it has left, upgrade, and create, open or delete a box | Settings, Orbit Cloud | `npm run verify:live -- cloud` for the page, and app/test/cloud.test.mjs for its states |
 | Save a conversation as a web page | Settings, Backup and import | `node tools/visual/saving.mjs "a conversation is saved as a web page"` |
 | See the state of this computer and agentd | Details, Computer | `node tools/visual/saving.mjs "the computer view shows this computer and a running agentd" "the computer view says when agentd is stopped"`, `npx vitest run test/diagnostics.test.ts -t "names the workspace that config.json chooses"` |
 | Chat in a small window in one of four layouts | Super Space, tray menu, `orbit --quick-chat`; the layout is in Settings, Quick Chat | `node tools/visual/saving.mjs "the picker fits every Quick Chat window"` |

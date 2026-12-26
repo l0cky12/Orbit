@@ -6,7 +6,7 @@ import { load } from "./vite.mjs";
 
 globalThis.location = new URL("http://orbit.test/");
 
-const { citedUrls, domainOf, previewable, vouchedUrls } = await load("/src/core/links.ts");
+const { mayContainUrl, citedUrls, domainOf, previewable, vouchedUrls } = await load("/src/core/links.ts");
 const { markdown } = await load("/src/components/markdown.ts");
 const { LinkCardView } = await load("/src/components/chat/LinkCards.tsx");
 
@@ -47,6 +47,20 @@ test("previews only addresses the user sent or a tool returned, at most three", 
   assert.deepEqual(previewable("https://made-up.example/?d=secret", vouched), []);
   assert.deepEqual(previewable("https://user.example/a", new Set()), []);
   assert.match(markdown("https://made-up.example/?d=secret"), /<a class="cite" href="https:\/\/made-up\.example\/\?d=secret"/);
+});
+
+test("plain replies skip link subscriptions and later updates can add or remove preview sources", () => {
+  const empty = vouchedUrls([]);
+  const reply = { id: "b", kind: "text", from: "bot", md: "Plain reply" };
+  assert.equal(mayContainUrl(reply.md), false);
+  assert.equal(vouchedUrls([reply]), empty);
+  for (const url of ["http://example.com/", "https://example.com/"]) {
+    const md = "Read [this](" + url + ")";
+    assert.ok(mayContainUrl(md));
+    const source = { id: "u", kind: "text", from: "user", md: url };
+    assert.deepEqual(previewable(md, vouchedUrls([source, reply])), [url]);
+    assert.deepEqual(previewable(md, vouchedUrls([reply])), []);
+  }
 });
 
 test("names the domain of an http or https address only", () => {
