@@ -1,0 +1,21 @@
+{
+  "build": {
+    "beforeBuildCommand": {
+      "script": "node scripts/build-windows.mjs",
+      "cwd": "../app"
+    },
+    "beforeDevCommand": {
+      "script": "npm run build && npm --prefix app run build",
+      "cwd": "..",
+      "wait": true
+    }
+  },
+  "bundle": {
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": false,
+    "icon": ["icons/icon.ico"],
+    "windows": {
+      "nsis": { "installMode": "currentUser" }
+    }
+  }
+}

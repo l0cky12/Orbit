@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { constants, lstatSync, realpathSync, type Stats } from 'node:fs';
 import { lstat, mkdir, open, opendir, readdir, rename, rm, unlink, type FileHandle } from 'node:fs/promises';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isInside } from './config.js';
 import { errorMessage } from './logger.js';
 
@@ -54,7 +54,11 @@ export class Workspace {
   resolve(path: string, from = this.root): string {
     const wanted = resolve(from, path);
     let existing = wanted;
-    while (!exists(existing)) existing = dirname(existing);
+    while (!exists(existing)) {
+      const parent = dirname(existing);
+      if (parent === existing) throw new Error(`${path} is outside the workspace`);
+      existing = parent;
+    }
     let canonical: string;
     try {
       canonical = join(realpathSync(existing), relative(existing, wanted));
@@ -117,11 +121,11 @@ export class Workspace {
               if (isHidden(entry.name)) continue;
               const path = join(folder, entry.name);
               if (entry.isDirectory()) {
-                if (path.split('/').length < limits.depth) folders.push(path);
+                if (path.split(sep).length < limits.depth) folders.push(path);
                 else truncated = true;
               }
               if (!entry.isFile()) continue;
-              pending.push(fileMetadata(at(entry.name), path));
+              pending.push(fileMetadata(at(entry.name), path.split(sep).join('/')));
               if (pending.length === METADATA_BATCH) await flush();
             }
           } finally {
@@ -156,7 +160,7 @@ export class Workspace {
         await rm(temporary, { force: true });
         throw error;
       }
-      await directory.sync();
+      await directory?.sync();
     });
   }
 
@@ -164,7 +168,7 @@ export class Workspace {
     await this.#inParent(path, false, async (target, at, directory) => {
       const doomed = at(`.agentd-${randomUUID()}.tmp`);
       await rename(target, doomed);
-      await directory.sync();
+      await directory?.sync();
       await rm(doomed, { recursive: true, force: true });
     });
   }
@@ -173,23 +177,37 @@ export class Workspace {
     await this.#inParent(path, false, async (target, _at, directory) => {
       if (!(await lstat(target)).isFile()) throw new Error(`${path} is not a regular file`);
       await unlink(target);
-      await directory.sync();
+      await directory?.sync();
     });
   }
 
-  async #inParent<T>(path: string, create: boolean, work: (target: string, at: (name: string) => string, directory: FileHandle) => Promise<T>): Promise<T> {
+  async #inParent<T>(path: string, create: boolean, work: (target: string, at: (name: string) => string, directory: FileHandle | null) => Promise<T>): Promise<T> {
     const target = this.resolve(path);
     if (target === this.root) throw new Error(`${path} is not a regular file`);
     return this.#inDirectory(dirname(target), create, (at, directory) => work(at(basename(target)), at, directory));
   }
 
-  async #inDirectory<T>(target: string, create: boolean, work: (at: (name: string) => string, directory: FileHandle) => Promise<T>): Promise<T> {
+  async #inDirectory<T>(target: string, create: boolean, work: (at: (name: string) => string, directory: FileHandle | null) => Promise<T>): Promise<T> {
     let path = this.root;
+    if (process.platform === 'win32') {
+      for (const name of relative(path, target).split(sep).filter(Boolean)) {
+        path = join(path, name);
+        if (create) {
+          await mkdir(path).catch((error: unknown) => {
+            if (!hasCode(error, 'EEXIST')) throw error;
+          });
+        }
+        if (!(await lstat(path)).isDirectory() || !isInside(this.root, realpathSync(path))) {
+          throw new Error(`${path} is not a workspace directory`);
+        }
+      }
+      return work((name) => join(path, name), null);
+    }
     let directory = await open(path, DIRECTORY);
     const opened = () => (process.platform === 'linux' ? `/proc/self/fd/${directory.fd}` : path);
     const at = (name: string) => `${opened()}/${name}`;
     try {
-      for (const name of relative(path, target).split('/').filter(Boolean)) {
+      for (const name of relative(path, target).split(sep).filter(Boolean)) {
         if (create) {
           await mkdir(at(name)).catch((error: unknown) => {
             if (!hasCode(error, 'EEXIST')) throw error;

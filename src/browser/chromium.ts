@@ -18,7 +18,7 @@ const REASON_LENGTH = 2_000;
 export function findChromium(configured: string | undefined): string | null {
   if (configured !== undefined) return isProgram(configured) ? configured : null;
   const folders = (process.env.PATH ?? '').split(delimiter).filter((folder) => folder !== '');
-  return PROGRAMS.flatMap((name) => folders.map((folder) => join(folder, name))).find(isProgram) ?? null;
+  return PROGRAMS.flatMap((name) => folders.map((folder) => join(folder, process.platform === 'win32' ? name + '.exe' : name))).find(isProgram) ?? null;
 }
 
 const flags = (profile: string, proxy: string) => [
@@ -42,20 +42,21 @@ const flags = (profile: string, proxy: string) => [
   '--mute-audio',
 ];
 
-export type ChromiumOptions = { program: string; home: string; isAllowed: (address: string) => boolean };
+export type ChromiumOptions = { program: string; args: string[]; home: string; isAllowed: (address: string) => boolean };
 export type Chromium = Pick<Cdp, 'send' | 'onEvent'> & { exited: Promise<void>; close(): Promise<void> };
 
-export async function launchChromium({ program, home, isAllowed }: ChromiumOptions): Promise<Chromium> {
+export async function launchChromium({ program, args, home, isAllowed }: ChromiumOptions): Promise<Chromium> {
   const profile = chromiumProfile(home);
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(profile, { mode: 0o700 });
   const proxy = await startPublicProxy(isAllowed);
-  const child = spawn(program, flags(profile, proxy.url), {
+  const child = spawn(program, [...args, ...flags(profile, proxy.url)], {
     cwd: profile,
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: profile, LANG: 'C.UTF-8', ...ownerEnv(home, 'browser') },
     // Chromium stops by itself when the pipe closes, so none is left behind if agentd is killed.
     stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
-    detached: true,
+    detached: process.platform !== 'win32',
+    windowsHide: true,
   });
   const [, , complaints, input, output] = child.stdio as [null, null, Readable, Writable, Readable];
   const cdp = connectCdp(input, output);
@@ -63,7 +64,8 @@ export async function launchChromium({ program, home, isAllowed }: ChromiumOptio
   complaints.setEncoding('utf8').on('data', (text: string) => (stderr = (stderr + text).slice(-STDERR_KEPT)));
 
   const killAll = () => {
-    if (child.pid !== undefined) kill(-child.pid);
+    if (process.platform === 'win32') child.kill('SIGKILL');
+    else if (child.pid !== undefined) kill(-child.pid);
   };
   const exited = new Promise<void>((resolve) => {
     const finish = (reason: string) => {
@@ -73,7 +75,7 @@ export async function launchChromium({ program, home, isAllowed }: ChromiumOptio
       resolve();
     };
     child.once('error', (error) => finish(`Chromium could not start: ${error.message}`));
-    child.once('exit', killAll);
+    if (process.platform !== 'win32') child.once('exit', killAll);
     child.once('close', () => finish(`Chromium stopped. ${reasonIn(stderr)}`));
   });
 

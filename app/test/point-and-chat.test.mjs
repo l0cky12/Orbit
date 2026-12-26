@@ -11,7 +11,7 @@ const { arrowPaths, boxPath, sketchPath } = await at("paths.ts");
 const { look, solidOf } = await at("solid.ts");
 const { createOverlay } = await at("overlay.ts");
 const { listen } = await at("speech.ts");
-const { Annotations } = await at("Annotations.tsx");
+const { Annotations } = await at("AnnotationLayer.tsx");
 const { Pill } = await at("Pill.tsx");
 
 const viewport = { width: 1280, height: 800 };

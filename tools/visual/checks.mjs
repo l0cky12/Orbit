@@ -69,7 +69,7 @@ export function suite(page) {
       }
       await browser.close();
     }
-    const browserCount = Math.min(8, availableParallelism());
+    const browserCount = Math.min(process.platform === "win32" ? 2 : 8, availableParallelism());
     await Promise.all(Array.from({ length: browserCount }, worker));
     for (const failure of failures) console.log(`FAIL ${failure}`);
     console.log(`${total - failures.length} of ${total} checks passed`);

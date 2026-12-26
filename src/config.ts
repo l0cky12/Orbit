@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { BoxImage } from './boxes/byo-image.js';
 import { ModelName } from './selection.js';
+import { windowsPrivateStorage } from './windows-storage.js';
 
 const McpServerConfig = z.strictObject({
   command: z.string().min(1),
@@ -113,7 +114,7 @@ function readJson(path: string): unknown {
 
 export function isInside(root: string, path: string): boolean {
   const rel = relative(root, path);
-  return rel === '' || (rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /** The path that `path` has, or will have once it is created, with every symbolic link that exists followed. */
@@ -143,7 +144,8 @@ export function readConfigFile(home: string): Config {
 
 export function loadConfig(home: string): Config {
   mkdirSync(home, { recursive: true, mode: 0o700 });
-  chmodSync(home, 0o700);
+  if (process.platform === 'win32') windowsPrivateStorage([home], { action: 'secure' });
+  else chmodSync(home, 0o700);
   const config = readConfigFile(home);
   mkdirSync(config.workspace, { recursive: true });
   return config;
@@ -155,6 +157,7 @@ export function providerConfigs({ provider, providers }: Config): ProviderConfig
 }
 
 function assertPrivate(path: string) {
+  if (process.platform === 'win32') return windowsPrivateStorage([path], { action: 'check' });
   if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${path} is readable by other users; run: chmod 600 ${path}`);
 }
 
@@ -169,6 +172,7 @@ export function readSecretsFile(home: string): Record<string, unknown> {
 
 /** Replaces the file in one step, so a crash leaves the old content or the new. */
 export function writePrivateJson(path: string, content: unknown): void {
+  if (process.platform === 'win32') windowsPrivateStorage([dirname(path)], { action: 'check' });
   const draft = `${path}.new`;
   rmSync(draft, { force: true });
   writeFileSync(draft, `${JSON.stringify(content, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
@@ -177,7 +181,7 @@ export function writePrivateJson(path: string, content: unknown): void {
 
 export function writeSecretsFile(home: string, content: Record<string, unknown>) {
   const path = join(home, 'secrets.json');
-  writePrivateJson(existsSync(path) ? realpathSync(path) : path, content);
+  writePrivateJson(process.platform !== 'win32' && existsSync(path) ? realpathSync(path) : path, content);
 }
 
 export function loadSecrets(home: string): Record<string, string> {
@@ -192,7 +196,10 @@ export function saveSecrets(home: string, secrets: Record<string, string>) {
 
 export function loadOrCreateToken(home: string): string {
   const path = join(home, 'token');
-  if (!existsSync(path)) writeFileSync(path, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' });
+  if (!existsSync(path)) {
+    if (process.platform === 'win32') windowsPrivateStorage([home], { action: 'check' });
+    writeFileSync(path, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' });
+  }
   assertPrivate(path);
   return readFileSync(path, 'utf8').trim();
 }
@@ -201,6 +208,7 @@ const Endpoint = z.object({ url: z.url() });
 
 export function writeEndpoint(home: string, url: string) {
   const path = join(home, 'endpoint.json');
+  if (process.platform === 'win32') return writePrivateJson(path, { url });
   writeFileSync(path, JSON.stringify({ url }), { mode: 0o600 });
   chmodSync(path, 0o600);
 }

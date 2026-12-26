@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,7 +12,7 @@ import type { ApiClient } from '../src/client.js';
 import type { Memory } from '../src/memory.js';
 import type { Routine } from '../src/routines/routines.js';
 import type { Skill, SkillList } from '../src/skills/skills.js';
-import { finished, makeHome, onFileFinished, root, runCli, spawnDaemon, type Home } from './helpers.js';
+import { expectPrivateFile, finished, makeHome, onFileFinished, root, runCli, spawnDaemon, type Home } from './helpers.js';
 
 const SECRET = 'backup-test-secret-value-5678';
 const KEYCHAIN_MARK = 'backup-test-keychain-entry';
@@ -97,7 +98,7 @@ describe('agentctl backup', () => {
     const token = readFileSync(join(home.path, 'token'), 'utf8').trim();
     for (const hidden of [SECRET, token, KEYCHAIN_MARK]) expect(decoded(backup)).not.toContain(hidden);
     expect(decoded(backup)).toContain('The user drinks green tea');
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectPrivateFile(file);
   });
 
   it('names the file after the date by default, and never writes over a file', async ({ expect }) => {
@@ -132,7 +133,8 @@ describe('agentctl restore --dry-run', () => {
     const target = { ...absent, path: join(absent.path, 'not-created') };
     const { code, stdout } = await runCli(target, 'restore', file, '--dry-run');
     expect(code).toBe(0);
-    expect(stdout).toMatch(new RegExp(`^${file} is a valid backup from agentd \\S+, made \\S+\\.\\n`));
+    expect(stdout.startsWith(file)).toBe(true);
+    expect(stdout.slice(file.length)).toMatch(/^ is a valid backup from agentd \S+, made \S+\.\n/);
     expect(stdout).toContain(`agentctl restore would replace the database and the skills in ${target.path} with:\nmemories  2\nroutines  1\nskills    1\nNothing changed, because of --dry-run.\n`);
     expect(existsSync(target.path)).toBe(false);
     expect((await dryRun(home, file)).outcome).toMatchObject({ state: 'checked', counts: { memories: 2, routines: 1, skills: 1 } });
@@ -248,11 +250,22 @@ describe('agentctl restore', () => {
     const target = makeHome();
     await (await spawnDaemon(target)).kill('SIGTERM');
     const unchanged = fingerprint(target);
-    chmodSync(join(target.path, 'skills'), 0o500);
-    onFileFinished(async () => chmodSync(join(target.path, 'skills'), 0o700));
+    const skills = join(target.path, 'skills');
+    if (process.platform === 'win32') {
+      const holder = spawn(process.execPath, ['-e', "process.stdout.write('ready'); process.stdin.resume()"], { cwd: skills, windowsHide: true });
+      onFileFinished(async () => {
+        const closed = once(holder, 'close');
+        holder.stdin.end();
+        await closed;
+      });
+      await once(holder.stdout, 'data');
+    } else {
+      chmodSync(skills, 0o500);
+      onFileFinished(async () => chmodSync(skills, 0o700));
+    }
     const { code, stderr } = await runCli(target, 'restore', file);
     expect(code).toBe(1);
-    expect(stderr).toContain('agentctl: agentctl could not put the backup in place, and left the data as it was: EACCES');
+    expect(stderr).toContain(`agentctl: agentctl could not put the backup in place, and left the data as it was: ${process.platform === 'win32' ? 'EBUSY' : 'EACCES'}`);
     expect(fingerprint(target)).toBe(unchanged);
     expect(existsSync(join(target.path, 'skills'))).toBe(true);
   });

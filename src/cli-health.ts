@@ -5,9 +5,10 @@ import { readConfigFile } from './config.js';
 import { collectDiagnostics, createHomeRedactor, type DiagnosticsReport } from './diagnostics.js';
 import type { PendingApproval, SessionView } from './engine.js';
 import { errorMessage } from './logger.js';
+import { windowsPrivateStorage } from './windows-storage.js';
 
 const SUPPORTED_NODE_MAJOR = 24;
-const START_AGENTD = 'run agentd, run systemctl --user start agentd, or open Orbit';
+const START_AGENTD = process.platform === 'win32' ? 'open Orbit' : 'run agentd, run systemctl --user start agentd, or open Orbit';
 
 type Outcome = 'pass' | 'warn' | 'fail';
 type Check = { name: string; outcome: Outcome; detail: string; fix: string | null };
@@ -43,9 +44,11 @@ function checkPrivate(name: string, path: string, kind: 'folder' | 'file'): Chec
     const stats = statSync(path, { throwIfNoEntry: false });
     if (stats === undefined) return fail(name, `${path} does not exist`, `start agentd once, which creates it: ${START_AGENTD}`);
     if (stats.isDirectory() !== (kind === 'folder')) return fail(name, `${path} is not a ${kind}`, 'move it away, and start agentd again');
-    if ((stats.mode & 0o077) !== 0) return fail(name, `other users can open ${path} (mode ${(stats.mode & 0o777).toString(8)})`, `chmod ${mode} ${path}`);
+    if (process.platform === 'win32') windowsPrivateStorage([path], { action: 'check' });
+    else if ((stats.mode & 0o077) !== 0) return fail(name, `other users can open ${path} (mode ${(stats.mode & 0o777).toString(8)})`, `chmod ${mode} ${path}`);
     return pass(name, `${path} is private`);
   } catch (error) {
+    if (process.platform === 'win32') return fail(name, errorMessage(error), `check the owner and permissions of ${path} in Properties > Security`);
     return fail(name, `cannot read ${path}: ${errorMessage(error)}`, `check the owner and the mode of ${path}`);
   }
 }
@@ -74,6 +77,7 @@ function checkDaemon({ daemon: { state, url } }: DiagnosticsReport, reached: Rea
 }
 
 function checkBwrap({ bwrap }: DiagnosticsReport): Check {
+  if (process.platform === 'win32') return warn('bwrap', 'run_command is unavailable on Windows', 'use Orbit on Linux for sandboxed commands');
   if (bwrap.available) return pass('bwrap', `bubblewrap ${bwrap.version ?? ''}`.trim());
   return warn('bwrap', 'bubblewrap (bwrap) is not installed, so agentd turns run_command off', 'install the bubblewrap package, then restart agentd');
 }

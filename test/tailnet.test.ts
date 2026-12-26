@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'vitest';
+import { windowsPrivateStorage } from '../src/windows-storage.js';
 import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import type { Connectors } from '../src/mcp/connectors.js';
@@ -11,7 +12,7 @@ import { call, makeHome, onFileFinished, Session, until, type Home } from './hel
 type View = ReturnType<Connectors['view']>;
 type Person = { login: string; tailnet: string };
 
-const PROGRAM = fileURLToPath(new URL('./fake-tailnet.mjs', import.meta.url));
+const PROGRAM = { file: process.execPath, args: [fileURLToPath(new URL('./fake-tailnet.mjs', import.meta.url))] };
 const ANN: Person = { login: 'ann@example.com', tailnet: 'ann.ts.net' };
 const BO: Person = { login: 'bo@example.com', tailnet: 'bo.ts.net' };
 
@@ -85,7 +86,9 @@ describe.concurrent('the first Tailscale account', () => {
   it('keeps its state where only the owner can read it, and gets no key from the environment', async ({ expect }) => {
     const { home, ids } = await connected(ANN);
     expect(stateFolders(home)).toEqual(ids);
-    expect(statSync(join(home.path, 'tailscale', ids[0] ?? '')).mode & 0o777).toBe(0o700);
+    const state = join(home.path, 'tailscale', ids[0] ?? '');
+    if (process.platform === 'win32') expect(() => windowsPrivateStorage([state], { action: 'check' })).not.toThrow();
+    else expect(statSync(state).mode & 0o777).toBe(0o700);
     const [{ args, env } = {}] = notes(home);
     expect(args).toEqual(['--dir', join(home.path, 'tailscale', ids[0] ?? ''), '--hostname', expect.stringMatching(/^orbit-[a-z0-9-]*[a-z0-9]$/)]);
     expect((env as string[]).filter((name) => name.startsWith('TS_'))).toEqual([]);
@@ -118,7 +121,7 @@ describe.concurrent('the first Tailscale account', () => {
   });
 
   it('says what to do when the sidecar is not built', async ({ expect }) => {
-    const started = await start(makeHome(), '/nowhere/orbit-tailnet');
+    const started = await start(makeHome(), { file: '/nowhere/orbit-tailnet', args: [] });
     await add(started);
     await expect(started.request('POST', '/tailscale/login')).rejects.toThrow('npm run build:tailnet');
     expect(await started.view()).toMatchObject({ login: { state: 'failed', url: null, error: expect.stringContaining('npm run build:tailnet') } });

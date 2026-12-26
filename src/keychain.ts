@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { errorMessage } from './logger.js';
 import { ownerEnv, runProcess } from './process.js';
+import { windowsPrivateStorage } from './windows-storage.js';
 
 export type KeychainKind = 'secret-service' | 'encrypted-file';
 
@@ -151,65 +152,79 @@ export class EncryptedFileKeychain implements Keychain {
 
   async get(name: string): Promise<string | null> {
     assertName(name);
-    return this.#read().get(name) ?? null;
+    return this.#read().entries.get(name) ?? null;
   }
 
   async set(name: string, value: string): Promise<void> {
     assertName(name);
-    this.#write(this.#read().set(name, value));
+    const { entries, key } = this.#read();
+    this.#write(entries.set(name, value), key);
   }
 
   async delete(name: string): Promise<void> {
     assertName(name);
-    const entries = this.#read();
-    if (entries.delete(name)) this.#write(entries);
+    const { entries, key } = this.#read();
+    if (entries.delete(name)) this.#write(entries, key);
   }
 
   async list(): Promise<string[]> {
-    return [...this.#read().keys()].sort();
+    return [...this.#read().entries.keys()].sort();
   }
 
-  #read(): Map<string, string> {
-    if (!existsSync(this.#storePath)) return new Map();
-    assertPrivate(this.#directory, '700');
-    assertPrivate(this.#storePath, '600');
+  #read(): { entries: Map<string, string>; key?: Buffer } {
+    if (!existsSync(this.#storePath)) return { entries: new Map() };
+    if (process.platform !== 'win32') {
+      assertPrivate(this.#directory, '700');
+      assertPrivate(this.#storePath, '600');
+    }
     if (!existsSync(this.#keyPath)) throw new Error(`cannot read ${this.#storePath}: its key ${this.#keyPath} is missing`);
-    const key = this.#key();
+    const key = this.#key(true);
     try {
       const { iv, tag, data } = Envelope.parse(JSON.parse(readFileSync(this.#storePath, 'utf8')));
       const decipher = createDecipheriv(CIPHER, key, Buffer.from(iv, 'base64'), { authTagLength: TAG_BYTES });
       decipher.setAAD(CONTEXT).setAuthTag(Buffer.from(tag, 'base64'));
       const plain = Buffer.concat([decipher.update(data, 'base64'), decipher.final()]);
-      return new Map(Entries.parse(JSON.parse(plain.toString())));
+      return { entries: new Map(Entries.parse(JSON.parse(plain.toString()))), key };
     } catch {
       throw new Error(`cannot decrypt ${this.#storePath}: the file was changed or ${this.#keyPath} is not its key`);
     }
   }
 
-  #write(entries: Map<string, string>) {
-    mkdirSync(this.#directory, { recursive: true, mode: 0o700 });
-    assertPrivate(this.#directory, '700');
-    if (!existsSync(this.#keyPath)) this.#createKey();
+  #write(entries: Map<string, string>, openedKey?: Buffer) {
+    const created = mkdirSync(this.#directory, { recursive: true, mode: 0o700 });
+    if (process.platform !== 'win32') assertPrivate(this.#directory, '700');
+    const key = process.platform === 'win32' && openedKey ? openedKey : existsSync(this.#keyPath) ? this.#key() : this.#createKey(created !== undefined);
     const iv = randomBytes(IV_BYTES);
-    const cipher = createCipheriv(CIPHER, this.#key(), iv, { authTagLength: TAG_BYTES }).setAAD(CONTEXT);
+    const cipher = createCipheriv(CIPHER, key, iv, { authTagLength: TAG_BYTES }).setAAD(CONTEXT);
     const data = Buffer.concat([cipher.update(JSON.stringify([...entries])), cipher.final()]);
     const envelope = { version: 1, iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') };
     this.#publish(`${JSON.stringify(envelope)}\n`, (draft) => renameSync(draft, this.#storePath));
   }
 
-  #createKey() {
-    this.#publish(randomBytes(KEY_BYTES), (draft) => {
+  #createKey(createdDirectory: boolean): Buffer {
+    const key = randomBytes(KEY_BYTES);
+    let published = false;
+    this.#publish(process.platform === 'win32' ? windowsPrivateStorage([this.#directory], { action: 'protect', key, secure: createdDirectory }) : key, (draft) => {
       try {
         linkSync(draft, this.#keyPath);
+        published = true;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }
     });
+    return published && process.platform === 'win32' ? key : this.#key();
   }
 
-  #key(): Buffer {
-    assertPrivate(this.#keyPath, '600');
-    const key = readFileSync(this.#keyPath);
+  #key(readingStore = false): Buffer {
+    let key: Buffer;
+    if (process.platform === 'win32') {
+      const paths = [this.#directory];
+      if (readingStore) paths.push(this.#storePath);
+      key = windowsPrivateStorage(paths, { action: 'unprotect', keyPath: this.#keyPath });
+    } else {
+      assertPrivate(this.#keyPath, '600');
+      key = readFileSync(this.#keyPath);
+    }
     if (key.length !== KEY_BYTES) throw new Error(`${this.#keyPath} is not a ${KEY_BYTES}-byte key`);
     return key;
   }
@@ -222,6 +237,8 @@ export class EncryptedFileKeychain implements Keychain {
     } finally {
       rmSync(draft, { force: true });
     }
+    // Windows cannot open directories for fsync.
+    if (process.platform === 'win32') return;
     const directory = openSync(this.#directory, 'r');
     try {
       fsyncSync(directory);
@@ -245,6 +262,10 @@ export async function openKeychain({ home, backend, run }: KeychainOptions): Pro
   if (backend === 'encrypted-file' || (backend === undefined && encryptedFile.inUse)) return encryptedFile;
   const directory = join(home, 'keychain');
   const marker = join(directory, 'uses-secret-service');
+  if (process.platform === 'win32' && !run) {
+    if (backend === 'secret-service' || existsSync(marker)) throw new Error('Secret Service is unavailable on Windows');
+    return encryptedFile;
+  }
   const secretService = new SecretServiceKeychain(home, run, () => {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     writeFileSync(marker, '', { mode: 0o600, flush: true });

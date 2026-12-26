@@ -1,8 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
+import { chromiumProfile } from '../src/config.js';
 import { findChromium } from '../src/browser/chromium.js';
 import type { ApiClient } from '../src/client.js';
 import type { Provider } from '../src/provider.js';
@@ -96,8 +98,18 @@ export async function startBrowsing(browser: Record<string, unknown> = {}, more:
   return { home, api, daemon, ...(await startSite()) };
 }
 
-export const mainChromiumsOf = (home: Home) => chromiumsOf(home).filter((pid) => !readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type='));
-export const chromiumsOf = (home: Home) => processesNaming(`--user-data-dir=${home.path}/chromium-profile`);
+export const mainChromiumsOf = (home: Home) => chromiumsOf(home, true);
+export function chromiumsOf(home: Home, mainOnly = false) {
+  const marker = `--user-data-dir=${chromiumProfile(home.path)}`;
+  if (process.platform === 'win32') {
+    const query = `Get-CimInstance Win32_Process -Filter "Name = 'chrome-headless-shell.exe' OR Name = 'chrome.exe' OR Name = 'chromium.exe'" |
+      Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:PROFILE_FLAG) ${mainOnly ? "-and $_.CommandLine -notmatch '--type='" : ''} } |
+      Select-Object -ExpandProperty ProcessId`;
+    const output = execFileSync('powershell.exe', ['-NoProfile', '-Command', query], { env: { ...process.env, PROFILE_FLAG: marker }, encoding: 'utf8' });
+    return output.split(/\s+/).filter(Boolean).map(Number);
+  }
+  return processesNaming(marker).filter((pid) => !mainOnly || !readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('--type='));
+}
 
 export async function run(api: ApiClient, session: Session, tool: string, input: unknown, persona?: typeof PIP) {
   await api.call('POST', `/v1/sessions/${session.id}/messages`, { text: call(tool, input), ...(persona && { persona }) });

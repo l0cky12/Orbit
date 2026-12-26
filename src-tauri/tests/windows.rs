@@ -85,3 +85,13 @@ fn a_link_opens_only_up_to_the_longest_length() {
     assert_eq!(routed(Request::NewWindow, &link(4096)), Route::Browser);
     assert_eq!(routed(Request::NewWindow, &link(4097)), Route::Nowhere);
 }
+
+#[cfg(windows)]
+#[test]
+fn only_the_local_webview_origin_can_navigate_to_the_app() {
+    assert_eq!(routed(Request::Navigation, "http://tauri.localhost/index.html"), Route::Page);
+    assert_eq!(routed(Request::Navigation, "http://tauri.localhost/index.html?point=screen"), Route::Page);
+    for address in ["http://tauri.localhost:8080/", "http://tauri.localhost.example.com/", "http://user@tauri.localhost/"] {
+        assert_eq!(routed(Request::Navigation, address), Route::Nowhere, "{address}");
+    }
+}

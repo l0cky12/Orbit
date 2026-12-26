@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import { createServer as createSocketServer, type AddressInfo, type Server } from 'node:net';
 import { basename, delimiter, join } from 'node:path';
@@ -16,8 +16,9 @@ import { CliAccounts } from '../src/mcp/cli-accounts.js';
 import { Connectors } from '../src/mcp/connectors.js';
 import { ConnectorStore } from '../src/mcp/store.js';
 import { Secrets } from '../src/secrets.js';
+import { windowsPrivateStorage } from '../src/windows-storage.js';
 import { commandProcesses } from './command-processes.js';
-import { call, makeHome, onFileFinished, processesNaming, Session, shell, startInProcess, until } from './helpers.js';
+import { allowOtherReaders, call, makeHome, onFileFinished, processesNaming, Session, shell, startInProcess, until } from './helpers.js';
 
 const FAKE_SECRET = 'fake-secret-value-0123456789';
 /* Node 20 pads a shorter abstract socket name with null characters. */
@@ -130,7 +131,7 @@ describe('closed findings', () => {
     const script = `require('node:fs').writeFileSync(${JSON.stringify(report)}, JSON.stringify({ cwd: process.cwd(), env: process.env }))`;
     const server = { command: process.execPath, args: ['-e', script], env: { INTENDED: 'yes' } };
     const home = makeHome(from === 'config file' ? { mcpServers: { reporter: server } } : {});
-    symlinkSync(home.workspace, join(elsewhere, 'link'));
+    symlinkSync(home.workspace, join(elsewhere, 'link'), 'junction');
     vi.stubEnv('PATH', [home.workspace, home.file('not-yet/bin'), join(elsewhere, 'link/bin'), 'relative', '.', '', '/usr/bin', '/bin'].join(delimiter));
     vi.stubEnv('UNRELATED_KEY', FAKE_SECRET);
     onTestFinished(() => void vi.unstubAllEnvs());
@@ -139,7 +140,7 @@ describe('closed findings', () => {
     else await (await Session.create(api)).send('hello');
     const { cwd, env } = await until('the server to report', () => existsSync(report) && (JSON.parse(readFileSync(report, 'utf8') || 'null') as { cwd: string; env: Record<string, string> } | null));
     expect(cwd).toBe(from === 'config file' ? join(home.path, 'mcp') : home.path);
-    expect(env).toMatchObject({ PATH: '/usr/bin:/bin', INTENDED: 'yes' });
+    expect(env).toMatchObject({ PATH: ['/usr/bin', '/bin'].join(delimiter), INTENDED: 'yes' });
     expect(env).not.toHaveProperty('UNRELATED_KEY');
   });
 
@@ -149,9 +150,10 @@ describe('closed findings', () => {
 
   it('L2: a home folder that other users can read becomes private', async ({ expect }) => {
     const home = makeHome();
-    chmodSync(home.path, 0o755);
+    allowOtherReaders(home.path, 0o755);
     await startInProcess(home);
-    expect(statSync(home.path).mode & 0o777).toBe(0o700);
+    if (process.platform === 'win32') expect(() => windowsPrivateStorage([home.path], { action: 'check' })).not.toThrow();
+    else expect(statSync(home.path).mode & 0o777).toBe(0o700);
   });
 
   const remote = ['http://models.example.com/v1', 'http://192.168.1.20:11434/v1', 'http://localhost.example.com', 'http://127.0.0.1.example.com', 'http://0.0.0.0:8080'];

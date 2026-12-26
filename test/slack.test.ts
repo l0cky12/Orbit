@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -8,7 +8,7 @@ import { signatureOf } from '../src/connectors/slack/signature.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import type { ApiClient } from '../src/client.js';
 import type { PulledSkills } from '../src/skills/pulled-skills.js';
-import { call, makeHome, Session, until } from './helpers.js';
+import { call, expectPrivateFile, makeHome, Session, until } from './helpers.js';
 import { ACME, ACME_BOT, APP_TOKEN, BETA, BETA_BOT, MockSlack, OTHER_APP_TOKEN, SECOND_APP_TOKEN, SIGNING_SECRET } from './mock-slack.js';
 import { addRoutine, addTrigger, boot, connect, connected, finished, message, overview, runsOf, SOCKET, start, withTrigger, type Overview } from './slack-helpers.js';
 
@@ -33,7 +33,7 @@ describe('connecting Slack', () => {
     logged.mockRestore();
     expect(seen).toContain(ACME.team_id);
     for (const token of [ACME_BOT, APP_TOKEN, 'xoxb-wrong-token-000000']) expect(seen).not.toContain(token);
-    for (const file of ['slack-workspaces.json', 'slack.sqlite']) expect(statSync(join(home.path, file)).mode & 0o777).toBe(0o600);
+    for (const file of ['slack-workspaces.json', 'slack.sqlite']) expectPrivateFile(join(home.path, file));
   });
 
   it('connects several workspaces, shares the link of one app, and removes them one by one', async ({ expect }) => {
@@ -444,6 +444,7 @@ describe('posting to Slack', () => {
   it('holds back the reply to an event once the user approves a skill of a provider', async ({ expect }) => {
     const folder = makeHome().path;
     vi.stubEnv('HOME', folder);
+    if (process.platform === 'win32') vi.stubEnv('USERPROFILE', folder);
     vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
     onTestFinished(() => void vi.unstubAllEnvs());
     mkdirSync(join(folder, '.claude/skills/tax-return'), { recursive: true });

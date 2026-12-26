@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, it } from 'vitest';
@@ -6,7 +6,7 @@ import type { BrowserView } from '../src/browser/browser.js';
 import type { Daemon } from '../src/daemon.js';
 import { FakeProvider } from '../src/fake.js';
 import { chromiumsOf, control, isTestSite, MARLOW, PIP, program, run, startBrowsing } from './browsing.js';
-import { call, makeHome, onFileFinished, Session, startInProcess, until } from './helpers.js';
+import { call, expectPrivateFile, makeHome, onFileFinished, Session, startInProcess, until } from './helpers.js';
 
 const PASSWORD = 'correct "horse" battery';
 
@@ -229,7 +229,7 @@ describe('the logins for websites', { concurrent: true }, () => {
     const listed = await api.call('GET', '/v1/browser/logins');
     expect(listed).toEqual({ store: 'encrypted-file', logins: [{ site: 'shop.example', username: 'ada@example.com' }] });
     for (const file of filesUnder(home.path)) for (const hidden of ['horse', 'ada@example.com']) expect(readFileSync(file).includes(hidden), file).toBe(false);
-    expect(statSync(join(home.path, 'keychain', 'secrets.enc')).mode & 0o077).toBe(0);
+    expectPrivateFile(join(home.path, 'keychain', 'secrets.enc'));
     await api.call('DELETE', '/v1/browser/logins/shop.example');
     expect(await api.call('GET', '/v1/browser/logins')).toMatchObject({ logins: [] });
     await expect(api.call('DELETE', '/v1/browser/logins/shop.example')).rejects.toThrow('404');

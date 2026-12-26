@@ -1,10 +1,12 @@
 use std::{
-    fs::{self, Permissions},
+    fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     time::Duration,
 };
+
+#[cfg(unix)]
+use std::{fs::Permissions, os::unix::fs::PermissionsExt};
 
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -73,7 +75,10 @@ impl Client {
         let name = Path::new(path).file_name().ok_or_else(|| ApiError::Refused(format!("{path} is not a file")))?;
         let mut content = timeout(STALLED_AFTER, self.open(&route("/content", path))).await.map_err(|_| stalled())??;
         fs::create_dir_all(folder)?;
-        let mut file = Builder::new().prefix(".orbit-").permissions(Permissions::from_mode(0o666)).tempfile_in(folder)?;
+        let mut builder = Builder::new();
+        #[cfg(unix)]
+        builder.permissions(Permissions::from_mode(0o666));
+        let mut file = builder.prefix(".orbit-").tempfile_in(folder)?;
         while let Some(chunk) = timeout(STALLED_AFTER, content.chunk()).await.map_err(|_| stalled())?? {
             file.write_all(&chunk)?;
         }

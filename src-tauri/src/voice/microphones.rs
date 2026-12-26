@@ -16,7 +16,10 @@ use tokio::{
     time::timeout,
 };
 
-use super::{Answer, child, complaint, no_recorder, on_path, plain, programs::Group, sound::BYTES_PER_SECOND};
+use super::{Answer, child, complaint, no_recorder, on_path, plain, sound::BYTES_PER_SECOND};
+
+#[cfg(unix)]
+use super::programs::Group;
 
 const LONGEST_RECORDING: u64 = 6 * 60 * BYTES_PER_SECOND as u64;
 const LEVEL_BYTES: usize = BYTES_PER_SECOND as usize / 20;
@@ -179,6 +182,7 @@ pub async fn open_microphone(search: &[PathBuf], wanted: &[String], mut levels: 
 
 pub struct Recording {
     recorder: Child,
+    #[cfg(unix)]
     group: Group,
     sound: JoinHandle<io::Result<Vec<u8>>>,
 }
@@ -186,8 +190,11 @@ pub struct Recording {
 impl Recording {
     async fn open(program: &Path, arguments: &[String], levels: &mut Option<Levels>) -> Answer<Self> {
         let mut command = child(program);
-        command.args(arguments).process_group(0).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(unix)]
+        command.process_group(0);
+        command.args(arguments).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut recorder = command.spawn().map_err(plain)?;
+        #[cfg(unix)]
         let group = Group::of(&recorder);
         let mut stdout = recorder.stdout.take().expect("stdout is piped");
         let mut sound = Vec::new();
@@ -199,12 +206,23 @@ impl Recording {
         };
         let recorder = timeout(FIRST_SOUND_WITHIN, opening).await.map_err(|_| "no sound arrived")??;
         let sound = tokio::spawn(collect_sound(stdout.take(LONGEST_RECORDING), sound, levels.take()));
-        Ok(Self { recorder, group, sound })
+        Ok(Self {
+            recorder,
+            #[cfg(unix)]
+            group,
+            sound,
+        })
     }
 
     pub async fn stop(self) -> Answer<Vec<u8>> {
-        let Self { recorder, group, sound } = self;
+        let Self {
+            recorder,
+            #[cfg(unix)]
+            group,
+            sound,
+        } = self;
         let ended_early = sound.is_finished();
+        #[cfg(unix)]
         drop(group);
         let closing = async { Ok((recorder.wait_with_output().await.map_err(plain)?, sound.await.map_err(plain)?.map_err(plain)?)) };
         let closed: Answer<_> = timeout(RECORDER_CLOSES_WITHIN, closing).await.map_err(|_| "The microphone did not close")?;

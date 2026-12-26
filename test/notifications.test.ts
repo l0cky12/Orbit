@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomUUID, verify } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { once } from 'node:events';
-import { chmodSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type RequestListener } from 'node:http';
 import { createServer as createHttp2Server, type IncomingHttpHeaders } from 'node:http2';
 import type { AddressInfo } from 'node:net';
@@ -15,7 +15,7 @@ import { Apns } from '../src/notifications/apns.js';
 import { Notifications, type BotView, type DeviceView } from '../src/notifications/notifications.js';
 import { isQuiet, Registration } from '../src/notifications/registration.js';
 import { Secrets } from '../src/secrets.js';
-import { call, closeLater, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until } from './helpers.js';
+import { call, closeLater, expectPrivateFile, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until } from './helpers.js';
 
 type Published = { topic: string; title: string; message: string; click: string; priority: number };
 type Collected = { waiting: { entry: string; message: { kind: string; body: string; link: string } }[] };
@@ -107,7 +107,7 @@ describe.concurrent('device registration', () => {
     const overview = await second.api.call('GET', '/v1/notifications');
     expect(overview).toEqual({ devices: [device] });
     expect(JSON.stringify(overview)).not.toContain(APNS_TOKEN);
-    expect(statSync(join(home.path, 'notifications.json')).mode & 0o777).toBe(0o600);
+    expectPrivateFile(join(home.path, 'notifications.json'));
   });
 
   it('changes the same device when it registers again, and replaces another one with the same target', async ({ expect }) => {

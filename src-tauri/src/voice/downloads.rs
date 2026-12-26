@@ -6,7 +6,6 @@ use std::{
     ffi::OsString,
     fs,
     io::{self, BufRead, BufReader},
-    os::unix::fs::symlink,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -185,7 +184,10 @@ impl Downloads {
         for name in model.files.keys() {
             let link = part_of(&folder.join(name));
             let _ = fs::remove_file(&link);
-            symlink(from.join(name), &link)?;
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(from.join(name), &link)?;
+            #[cfg(windows)]
+            fs::hard_link(from.join(name), &link)?;
             fs::rename(link, folder.join(name))?;
         }
         Ok(())
@@ -327,7 +329,8 @@ fn unpack(archive: PathBuf, models: &Path) -> io::Result<()> {
             entry.unpack(libraries.join(name))?;
         }
     }
-    if !is_program(&part.0) {
+    let unpacked = if cfg!(windows) { part.0.is_file() } else { is_program(&part.0) };
+    if !unpacked {
         return Err(io::Error::other("The sherpa-onnx download holds no program"));
     }
     fs::rename(&part.0, place)

@@ -1,5 +1,4 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { OAUTH_ERRORS } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type { FetchLike, Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -9,7 +8,7 @@ import type { Config } from '../config.js';
 import { SLACK_SERVER } from '../connectors/slack/tools.js';
 import { isGoogleServer } from '../google/services.js';
 import { errorMessage, type Logger } from '../logger.js';
-import { checkBeforeSend, serverEnv, type ListedTool, type McpServers } from '../mcp.js';
+import { checkBeforeSend, openStdio, serverEnv, type ListedTool, type McpServers } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
 import { SIGN_IN_COMMANDS, type CliAccounts, type CliProgram } from './cli-accounts.js';
@@ -536,7 +535,7 @@ export class Connectors {
 
   #openStdio(name: string, { command, args, env, secretEnv }: StdioServer): Transport {
     const { home, workspace } = this.#config;
-    return new StdioClientTransport({ command, args, env: { ...serverEnv(workspace), ...env, ...secretEnv, ...ownerEnv(home, `mcp:${name}`) }, cwd: home, stderr: 'pipe' });
+    return openStdio(command, args, home, { ...serverEnv(workspace), ...env, ...secretEnv, ...ownerEnv(home, `mcp:${name}`) });
   }
 
   #openHttp(name: string, { url, auth }: HttpServer, live: Live): Transport {

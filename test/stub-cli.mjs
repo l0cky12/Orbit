@@ -9,6 +9,8 @@ const record = (call) => appendFileSync(join(directory, `${program}.jsonl`), `${
 const setting = (name) => args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
 const stay = () => setInterval(() => {}, 1_000);
 
+if (process.platform === 'win32') appendFileSync(join(directory, 'pids'), `${process.pid}\n`);
+
 function finishTurn(reply, prompt, instructionsFile) {
   const earlier = prompt.split('\n').filter((line) => line.startsWith('{"role":"tool"')).length;
   const picture = args.includes('--file') ? flag('--file') : args.find((arg) => arg.startsWith('--image='))?.slice('--image='.length);
@@ -21,7 +23,7 @@ function finishTurn(reply, prompt, instructionsFile) {
   }
   const next = reply[Math.min(earlier, reply.length - 1)];
   if (next.hang) return stay();
-  if (next.crash) return process.kill(process.pid, 'SIGSEGV');
+  if (next.crash) return process.kill(process.pid, process.platform === 'win32' ? 'SIGKILL' : 'SIGSEGV');
   if (next.stderr) process.stderr.write(next.stderr);
   if (program === 'claude') print({ type: 'result', is_error: Boolean(next.error), result: next.error ?? '', structured_output: next.answer, stop_reason: next.refused ? 'refusal' : 'end_turn', usage: { output_tokens: 7 }, modelUsage: { [flag('--model') === 'sonnet' ? 'claude-sonnet-5-5' : 'claude-stub-1']: {} } });
   else if (program === 'grok') {
@@ -88,6 +90,13 @@ function installPackage() {
   if (install.hang) return stay();
   process.exitCode = install.code ?? 0;
   if (process.exitCode !== 0 || !args.at(-1).startsWith('@opencode/')) return;
+  if (process.platform === 'win32') {
+    const target = join(flag('--prefix'), 'node_modules', '@opencode', 'cli');
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, 'package.json'), JSON.stringify({ bin: { opencode: './cli.mjs' } }));
+    writeFileSync(join(target, 'cli.mjs'), `process.argv.splice(2, 0, ${JSON.stringify(directory)}, 'opencode');\nawait import(${JSON.stringify(import.meta.url)});`);
+    return;
+  }
   const folder = join(flag('--prefix'), 'bin');
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'opencode'), `#!/bin/sh\nexec '${process.execPath}' '${process.argv[1]}' '${directory}' opencode "$@"\n`);

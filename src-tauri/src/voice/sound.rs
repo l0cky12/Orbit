@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::{
     fs::File,
     io::{self, Seek, Write},
@@ -6,12 +7,17 @@ use std::{
 pub const SAMPLES_PER_SECOND: u32 = 16_000;
 pub const BYTES_PER_SECOND: u32 = SAMPLES_PER_SECOND * 2;
 
+#[cfg(any(unix, test))]
 const SECOND: usize = BYTES_PER_SECOND as usize;
+#[cfg(any(unix, test))]
 const LONGEST_PIECE: usize = 28 * SECOND;
+#[cfg(any(unix, test))]
 const SHORTEST_PIECE: usize = 18 * SECOND;
+#[cfg(any(unix, test))]
 const PAUSE: usize = SECOND / 5;
 
 /// Small models lose their way after about 30 seconds, so a long recording is cut at its quietest pauses.
+#[cfg(any(unix, test))]
 pub fn pieces(mut sound: &[u8]) -> Vec<&[u8]> {
     let mut pieces = vec![];
     while sound.len() > LONGEST_PIECE {
@@ -25,11 +31,13 @@ pub fn pieces(mut sound: &[u8]) -> Vec<&[u8]> {
     pieces
 }
 
+#[cfg(any(unix, test))]
 fn loudness(sound: &[u8]) -> u64 {
     sound.as_chunks().0.iter().map(|sample| u64::from(i16::from_le_bytes(*sample).unsigned_abs())).sum()
 }
 
 /// A file without a name, so nothing stays on the disk after a crash.
+#[cfg(unix)]
 pub fn wav_file(sound: &[u8]) -> io::Result<File> {
     let mut file = tempfile::tempfile()?;
     file.write_all(&wav_header(sound.len()))?;

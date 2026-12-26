@@ -10,9 +10,9 @@ import { checkBeforeSend, serverEnv } from '../mcp.js';
 import { ownerEnv } from '../process.js';
 import { SignInNeeded } from './oauth.js';
 import { isPrivateUrl, TailnetId, type TailnetAccount } from './store.js';
-import { TailnetNode, type NodeState, type Self } from './tailnet-node.js';
+import { TailnetNode, type NodeCommand, type NodeState, type Self } from './tailnet-node.js';
 
-const PROGRAM = fileURLToPath(new URL('../../dist/orbit-tailnet', import.meta.url));
+const PROGRAM = { file: fileURLToPath(new URL(process.platform === 'win32' ? '../../dist/orbit-tailnet.exe' : '../../dist/orbit-tailnet', import.meta.url)), args: [] };
 const PAGE_TIMEOUT_MS = 30_000;
 const SIGN_IN_TIMEOUT_MS = 15 * 60_000;
 const SIGN_OUT_TIMEOUT_MS = 10_000;
@@ -23,7 +23,7 @@ type SignIn = { id: string; attempt: string; ending: AbortController; error: str
 export type TailnetsDeps = {
   config: Config;
   log: Logger;
-  program?: string | undefined;
+  program?: Pick<NodeCommand, 'file' | 'args'> | undefined;
   openPage?: ((url: string) => void) | undefined;
   accounts(): TailnetAccount[];
   save(accounts: TailnetAccount[]): void;
@@ -60,7 +60,7 @@ function openInBrowser(workspace: string, log: Logger) {
 export class Tailnets {
   readonly #config: Config;
   readonly #log: Logger;
-  readonly #program: string;
+  readonly #program: Pick<NodeCommand, 'file' | 'args'>;
   readonly #openPage: (url: string) => void;
   readonly #deps: Pick<TailnetsDeps, 'accounts' | 'save' | 'changed'>;
   readonly #folder: string;
@@ -220,8 +220,8 @@ export class Tailnets {
     const { home, workspace, tailscaleControlUrl } = this.#config;
     const folder = this.#stateFolder(id);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
-    const args = ['--dir', folder, '--hostname', deviceName(), ...(tailscaleControlUrl === undefined ? [] : ['--control-url', tailscaleControlUrl])];
-    return new TailnetNode({ file: this.#program, args, cwd: folder, env: { ...serverEnv(workspace), ...ownerEnv(home, `tailnet:${id}`) } }, changed);
+    const args = [...this.#program.args, '--dir', folder, '--hostname', deviceName(), ...(tailscaleControlUrl === undefined ? [] : ['--control-url', tailscaleControlUrl])];
+    return new TailnetNode({ file: this.#program.file, args, cwd: folder, env: { ...serverEnv(workspace), ...ownerEnv(home, `tailnet:${id}`) } }, changed);
   }
 
   async #online(account: TailnetAccount, signal: AbortSignal): Promise<TailnetNode> {

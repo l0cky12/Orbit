@@ -23,7 +23,6 @@ use crate::{
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     google::GoogleOverview,
     hardware::{self, Hardware},
-    hyprland::Report,
     library::{FilePreview, LibraryFiles, downloads_folder},
     link_preview::PreviewAnswer,
     memories::{Memory, NewMemory},
@@ -1001,7 +1000,10 @@ struct Status {
     shortcut: Shortcut,
     tray_shown: bool,
     notifications: Option<String>,
-    hyprland: Option<Report>,
+    #[cfg(not(windows))]
+    hyprland: Option<crate::hyprland::Report>,
+    #[cfg(windows)]
+    hyprland: Option<()>,
     open_at_login: Option<bool>,
 }
 
@@ -1012,14 +1014,19 @@ async fn desktop_status(shell: State<'_, Shell>) -> Answer<Status> {
         Link::Connected(endpoint) => Agentd::Connected { url: endpoint.url.clone() },
         Link::Unavailable(reason) => Agentd::Unavailable { reason: reason.clone() },
     };
-    let layout = shell.desktop.borrow().layout;
-    let hyprland = async {
-        match &shell.hyprland {
-            Some(hyprland) => Some(hyprland.report(layout).await),
-            None => None,
-        }
+    #[cfg(windows)]
+    let (notifications, hyprland) = (shell.notifier.server().await, None);
+    #[cfg(not(windows))]
+    let (notifications, hyprland) = {
+        let layout = shell.desktop.borrow().layout;
+        let hyprland = async {
+            match &shell.hyprland {
+                Some(hyprland) => Some(hyprland.report(layout).await),
+                None => None,
+            }
+        };
+        tokio::join!(shell.notifier.server(), hyprland)
     };
-    let (notifications, hyprland) = tokio::join!(shell.notifier.server(), hyprland);
     let shortcut = shell.shortcut.borrow().clone();
     let tray_shown = *shell.tray.borrow();
     let open_at_login = shell.autostart.is_on().inspect_err(|error| eprintln!("orbit: {error}")).ok();
