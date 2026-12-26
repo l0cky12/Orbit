@@ -12,7 +12,7 @@ export type ContainerSpec = {
   Env: string[];
   HostConfig: { PortBindings: Record<string, { HostIp: string; HostPort: string }[]>; Tmpfs?: Record<string, string>; Mounts: { Source: string; Target: string; VolumeOptions: { Labels: Record<string, string> } }[]; CapDrop: string[]; SecurityOpt: string[]; MaskedPaths: string[]; ReadonlyPaths: string[]; NetworkMode: string };
 };
-type Container = { id: string; createdAt: number; anonymous: string[]; name: string; spec: ContainerSpec; state: 'created' | 'running' | 'exited' | 'dead'; health: 'healthy' | 'unhealthy' | 'health: starting' };
+type Container = { id: string; anonymous: string[]; name: string; spec: ContainerSpec; state: 'created' | 'running' | 'exited'; health: 'healthy' | 'unhealthy' | 'health: starting' };
 
 const VOLUME_PATHS = ['/workspace', '/home/orbit'];
 const isListed = (starts: Set<string>, method: string | undefined, { pathname, search }: URL) =>
@@ -26,8 +26,6 @@ export class DockerEngine {
   readonly busyPorts = new Set<string>();
   readonly asked: string[] = [];
   oldestApi = 41;
-  /** In seconds. It is years behind on purpose, because the clock of a host can be wrong. */
-  clock = 1_600_000_000;
   labels: string[] = [];
   hasImage = true;
   defaultMasks = ['/proc/kcore', '/proc/scsi', '/sys/firmware', '/sys/devices/system/cpu/cpu0/thermal_throttle'];
@@ -37,7 +35,7 @@ export class DockerEngine {
   readonly failing = new Set<string>();
   /** Requests that the engine carries out, but whose answer never arrives. */
   readonly losing = new Set<string>();
-  before: (request: string, query: URLSearchParams) => Promise<void> = async () => {};
+  before: (request: string) => Promise<void> = async () => {};
   socket = '';
   close = async (): Promise<void> => {};
 
@@ -50,7 +48,7 @@ export class DockerEngine {
       void json(request)
         .catch(() => null)
         .then(async (body) => {
-          await engine.before(`${request.method} ${url.pathname}`, url.searchParams);
+          await engine.before(`${request.method} ${url.pathname}`);
           const [status, answer] = engine.#answer(request.method ?? '', url, body);
           if (isListed(engine.losing, request.method, url)) return response.destroy();
           response.writeHead(status, { 'content-type': 'application/json' }).end(status === 204 || status === 304 ? undefined : JSON.stringify(answer));
@@ -68,8 +66,8 @@ export class DockerEngine {
     return `unix://${this.socket}`;
   }
 
-  add(name: string, spec: Partial<ContainerSpec>, state: Container['state'] = 'running'): void {
-    this.containers.set(name, { id: name, createdAt: this.clock, anonymous: [], name, spec: spec as ContainerSpec, state, health: 'healthy' });
+  add(name: string, spec: Partial<ContainerSpec>): void {
+    this.containers.set(name, { id: name, anonymous: [], name, spec: spec as ContainerSpec, state: 'running', health: 'healthy' });
   }
 
   only(): Container {
@@ -86,11 +84,7 @@ export class DockerEngine {
     const [, api = '0', path = ''] = /^\/v1\.(\d+)(\/.*)$/.exec(url.pathname) ?? [];
     const [, kind = '', id = '', action = ''] = path.split('/');
     const container = this.containers.get(id) ?? [...this.containers.values()].find(({ name }) => name === id);
-    if (isListed(this.failing, method, url)) {
-      /* The engine marks a container as dead before it removes the files, and the mark stays when that fails. */
-      if (method === 'DELETE' && kind === 'containers' && container) container.state = 'dead';
-      return refuse(500, 'it failed on purpose');
-    }
+    if (isListed(this.failing, method, url)) return refuse(500, 'it failed on purpose');
     if (Number(api) < this.oldestApi) return refuse(400, `client version 1.${api} is too old`);
 
     if (path === '/info') return [200, { ServerVersion: '29.0.0', Labels: this.labels }];
@@ -110,7 +104,7 @@ export class DockerEngine {
     if (kind === 'volumes') return this.volumes.delete(id) ? [204, null] : refuse(404, 'no such volume');
     if (path === '/containers/json') {
       const shown = [...this.containers.values()].filter(({ spec }) => isWanted(spec.Labels));
-      return [200, shown.map(({ id: Id, createdAt: Created, name, state, health, spec }) => ({ Id, Created, Names: [`/${name}`], State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
+      return [200, shown.map(({ id: Id, state, health, spec }) => ({ Id, State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
     }
     if (path === '/containers/create') {
       const name = url.searchParams.get('name') ?? '';
@@ -121,7 +115,7 @@ export class DockerEngine {
       const created = randomBytes(8).toString('hex');
       const { Mounts, Tmpfs = {} } = spec.HostConfig;
       const anonymous = VOLUME_PATHS.filter((path) => !(path in Tmpfs) && !Mounts.some(({ Target }) => Target === path)).map(() => randomBytes(32).toString('hex'));
-      this.containers.set(created, { id: created, createdAt: this.clock, anonymous, name, spec, state: 'created', health: this.nextHealth });
+      this.containers.set(created, { id: created, anonymous, name, spec, state: 'created', health: this.nextHealth });
       for (const { Source, VolumeOptions } of Mounts) this.volumes.set(Source, VolumeOptions.Labels);
       for (const volume of anonymous) this.volumes.set(volume, {});
       return [201, { Id: created }];
@@ -132,7 +126,7 @@ export class DockerEngine {
       if (url.searchParams.get('v') === 'true') for (const volume of container.anonymous) this.volumes.delete(volume);
       return [204, null];
     }
-    if (action === 'json') return [200, { Created: new Date(container.createdAt * 1000).toISOString(), Config: { Env: container.spec.Env }, HostConfig: container.spec.HostConfig }];
+    if (action === 'json') return [200, { Config: { Env: container.spec.Env }, HostConfig: container.spec.HostConfig }];
     if (action === 'stop') {
       if (container.state !== 'running') return [304, null];
       container.state = 'exited';

@@ -15,8 +15,6 @@ const LAST_PORT = 7819;
 const STOP_GRACE_S = 10;
 const CHANGE_WITHIN_MS = 45_000;
 const GIB = 1024 ** 3;
-/* Far longer than a create can take, so no computer still reads a probe this old. */
-const PROBE_IS_OLD_S = 3_600;
 
 /** `scripts/proxmox-box-host.sh` sets this label on the Docker daemon to the Tailscale address of the host. */
 const PUBLISH_LABEL = /^orbit\.publish=(100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})$/;
@@ -25,12 +23,11 @@ const Info = z.object({ ServerVersion: z.string(), Labels: z.array(z.string()).n
 const Row = z.object({ Id: z.string(), State: z.string(), Status: z.string(), Labels: z.object({ 'orbit.box': z.string(), 'orbit.port': z.coerce.number().int() }) });
 type Row = z.infer<typeof Row>;
 const Created = z.object({ Id: z.string() });
-const Probe = z.object({ Id: z.string(), Created: z.number(), Names: z.array(z.string()), State: z.string() });
 const Details = z.object({
   Config: z.object({ Env: z.array(z.string()) }),
   HostConfig: z.object({ PortBindings: z.record(z.string(), z.array(z.object({ HostIp: z.string() }))) }),
 });
-const ProbeDetails = z.object({ Created: z.string(), HostConfig: z.object({ MaskedPaths: z.array(z.string()).nullish() }) });
+const ProbeDetails = z.object({ HostConfig: z.object({ MaskedPaths: z.array(z.string()).nullish() }) });
 const Volumes = z.object({ Volumes: z.array(z.object({ Name: z.string() })).nullish() });
 const Network = z.object({ Driver: z.string(), Options: z.record(z.string(), z.string()).nullish() });
 
@@ -52,12 +49,8 @@ function stateOf({ State, Status }: Row): BoxState {
 }
 
 const boxOf = (row: Row): Box => ({ name: row.Labels['orbit.box'], state: stateOf(row) });
-const labelled = (label: string) => encodeURIComponent(JSON.stringify({ label: [label] }));
-const ownedBy = (name?: string) => labelled(name === undefined ? 'orbit.box' : `orbit.box=${name}`);
+const ownedBy = (name?: string) => encodeURIComponent(JSON.stringify({ label: [name === undefined ? 'orbit.box' : `orbit.box=${name}`] }));
 const containerName = (name: string) => `orbit-box-${name}`;
-const newProbeName = () => `orbit-probe-${randomBytes(6).toString('hex')}`;
-/* Someone can copy a probe, label and all, so the label alone does not make a container one of Orbit's. A probe is dead when the engine began to delete it and failed. */
-const isOwnProbe = ({ Names, State }: z.infer<typeof Probe>) => ['created', 'dead'].includes(State) && Names.some((name) => /^\/orbit-probe-[0-9a-f]{12}$/.test(name));
 /* A volume that has the name already is mounted as it is, so the name is new each time and only the label says whose it is. */
 const newVolume = (name: string, target: string) => ({ Type: 'volume', Source: `${containerName(name)}-${randomBytes(6).toString('hex')}`, Target: target, VolumeOptions: { Labels: { 'orbit.box': name } } });
 
@@ -170,16 +163,16 @@ export class DockerHostProvider implements BoxProvider {
     for (const port of [...this.#tunnels.keys()]) this.#closeTunnel(port);
   }
 
-  /** Newer engines cover more, and some covers depend on the processor of the host. Only a container shows the list, so this makes one that never starts. */
+  /** Newer engines cover more, and some covers depend on the processor of the host. Only a container shows the list, so this makes one that never starts.
+   * If its delete fails, it stays: nothing shows that an old one is Orbit's and that no other computer reads it, and it holds no files. */
   async #defaultMasks(name: string): Promise<string[]> {
     /* Without the tmpfs mounts, the engine makes a volume for each volume path of the image. */
     const container = { Image: IMAGE, Labels: { 'orbit.probe': name }, HostConfig: { Tmpfs: { '/workspace': '', '/home/orbit': '' } } };
-    const created = await this.#call('POST', `/containers/create?name=${newProbeName()}`, container, [404]);
+    const created = await this.#call('POST', '/containers/create', container, [404]);
     if (created.status === 404) throw imageMissing();
     const { Id } = parsed(Created, created);
     try {
-      const { Created: now, HostConfig } = parsed(ProbeDetails, await this.#call('GET', `/containers/${Id}/json`));
-      await this.#deleteOldProbes(Date.parse(now) / 1_000 - PROBE_IS_OLD_S);
+      const { HostConfig } = parsed(ProbeDetails, await this.#call('GET', `/containers/${Id}/json`));
       return HostConfig.MaskedPaths ?? ['/sys/firmware', '/sys/devices/virtual/powercap'];
     } finally {
       await this.#takeBack([`/containers/${Id}`]);
@@ -203,7 +196,7 @@ export class DockerHostProvider implements BoxProvider {
     return started;
   }
 
-  /** The reason that the box did not start matters more than a failure here. The label lets a later delete or create remove what stays. */
+  /** The reason that the box did not start matters more than a failure here. A box or a volume that stays has the label of its box, so a later delete removes it. */
   async #takeBack(paths: string[]): Promise<void> {
     for (const path of paths) await this.#host.request('DELETE', path, undefined, CHANGE_WITHIN_MS).catch(() => {});
   }
@@ -212,16 +205,6 @@ export class DockerHostProvider implements BoxProvider {
   async #deleteVolumes(name: string): Promise<void> {
     const { Volumes: volumes } = parsed(Volumes, await this.#call('GET', `/volumes?filters=${ownedBy(name)}`));
     for (const { Name } of volumes ?? []) await this.#call('DELETE', `/volumes/${Name}`, undefined, [404]);
-  }
-
-  /** A lost answer or a failed delete leaves a probe behind. Another computer can be reading a newer one, so only its age, by the clock of the host, shows that nobody needs it. */
-  async #deleteOldProbes(madeBefore: number): Promise<void> {
-    try {
-      const probes = parsed(z.array(Probe), await this.#call('GET', `/containers/json?all=true&filters=${labelled('orbit.probe')}`));
-      await this.#takeBack(probes.filter((probe) => isOwnProbe(probe) && probe.Created < madeBefore).map(({ Id }) => `/containers/${Id}`));
-    } catch {
-      /* A probe holds no files of a box, so this must not stop the user. The next create looks again. */
-    }
   }
 
   async #tunnelTo(port: number): Promise<number> {

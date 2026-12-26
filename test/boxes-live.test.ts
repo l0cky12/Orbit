@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,12 +26,11 @@ describe.skipIf(host === null)('a real Docker host', () => {
   it('deletes the container that it made to read the covers, but not the one that another computer uses', async () => {
     const name = newBoxName();
     const label = `orbit.probe=${name}`;
-    const theirs = `orbit-probe-${randomBytes(6).toString('hex')}`;
+    const theirs = docker('create', '--label', label, '--tmpfs', '/workspace', '--tmpfs', '/home/orbit', IMAGE);
     const provider = connect();
     try {
-      docker('create', '--name', theirs, '--label', label, '--tmpfs', '/workspace', '--tmpfs', '/home/orbit', IMAGE);
       await provider.createBox({ name });
-      expect(docker('ps', '--all', '--filter', `label=${label}`, '--format', '{{.Names}}')).toBe(theirs);
+      expect(docker('ps', '--all', '--no-trunc', '--quiet', '--filter', `label=${label}`)).toBe(theirs);
     } finally {
       docker('rm', theirs);
       await provider.destroyBox(name);
