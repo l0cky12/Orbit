@@ -60,11 +60,20 @@ export class Diagrams {
   readonly #cache = new Map<string, Drawing>();
   #last: Promise<unknown> = Promise.resolve();
 
-  /** One call draws at a time, so that many requests for a shared Page start no more than one thread. */
+  /** Only misses need the worker queue. Empty and fully cached Pages can return immediately. */
   draw(sources: readonly string[], timeLimitMs: number): Promise<ReadonlyMap<string, Drawing>> {
-    const drawing = this.#last.then(() => this.#draw(sources, timeLimitMs));
-    this.#last = drawing.catch(() => {});
-    return drawing;
+    const drawings = new Map<string, Drawing>();
+    for (const source of sources) {
+      const known = this.#cache.get(source);
+      if (!known) {
+        // Recheck all sources when our turn arrives. Earlier calls may have added or evicted drawings.
+        const drawing = this.#last.then(() => this.#draw(sources, timeLimitMs));
+        this.#last = drawing.catch(() => {});
+        return drawing;
+      }
+      drawings.set(source, known);
+    }
+    return Promise.resolve(drawings);
   }
 
   async #draw(sources: readonly string[], timeLimitMs: number): Promise<ReadonlyMap<string, Drawing>> {
