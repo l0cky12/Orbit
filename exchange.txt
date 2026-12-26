@@ -1,0 +1,34 @@
+agentd was killed with SIGKILL while the worker waited for an approval, and started again.
+
+  3 Marlow            turn_started      from the user | call send_to_agent {"to":"Pip","message":"The notes are ready. Tell me when you have read them.","priority":true}
+  6 Marlow            tool_call         send_to_agent {"to":"Pip","message":"The notes are ready. Tell me when you have read them.","priority":true}
+  8 Pip               turn_started      from {"kind":"teammate","id":"marlow","name":"Marlow"} | The notes are ready. Tell me when you have read them.
+  9 Marlow            tool_result       ok | Sent. Pip starts on it now, or as soon as its current turn ends.
+ 10 Marlow            assistant_message Sent. Pip starts on it now, or as soon as its current turn ends.
+ 11 Marlow            turn_ended        completed
+ 13 Pip               assistant_message ok
+ 14 Pip               turn_ended        completed
+ 15 Pip               turn_started      from the user | call send_to_agent {"to":"Marlow","message":"Read them, all good.","priority":true}
+ 17 Pip               tool_call         send_to_agent {"to":"Marlow","message":"Read them, all good.","priority":true}
+ 19 Marlow            turn_started      from {"kind":"teammate","id":"pip","name":"Pip"} | Read them, all good.
+ 20 Pip               tool_result       ok | Sent. Marlow starts on it now, or as soon as its current turn ends.
+ 21 Marlow            assistant_message ok
+ 22 Marlow            turn_ended        completed
+ 23 Pip               assistant_message Sent. Marlow starts on it now, or as soon as its current turn ends.
+ 24 Pip               turn_ended        completed
+ 25 Marlow            turn_started      from the user | call spawn_subagent {"title":"Research","task":"call write_file {\"path\":\"notes.md\",\"content\":\"done\"}"}
+ 27 Marlow            tool_call         spawn_subagent {"title":"Research","task":"call write_file {\"path\":\"notes.md\",\"content\":\"done\"}"}
+ 30 Worker "Research" turn_started      from the user | call write_file {"path":"notes.md","content":"done"}
+ 31 Marlow            tool_result       ok | started worker 06ac457c-cfd6-49a0-8f3a-404565b7f29a
+ 32 Marlow            assistant_message started worker 06ac457c-cfd6-49a0-8f3a-404565b7f29a
+ 33 Marlow            turn_ended        completed
+ 36 Worker "Research" tool_call         write_file {"path":"notes.md","content":"done"}
+ 38 Worker "Research" approval_decided  approve
+ 40 Worker "Research" tool_result       ok | wrote 4 bytes to notes.md
+ 41 Worker "Research" assistant_message wrote 4 bytes to notes.md
+ 42 Worker "Research" turn_ended        completed
+ 43 Marlow            turn_started      from {"kind":"subagent","id":"06ac457c-cfd6-49a0-8f3a-404565b7f29a","title":"Research","status":"completed"} | The background worker "Research" (06ac457c-cfd6-49a0-8f3a-4
+ 44 Marlow            assistant_message ok
+ 45 Marlow            turn_ended        completed
+
+Turns of Marlow that the worker started: 1
