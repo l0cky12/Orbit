@@ -69,6 +69,23 @@ describe('a signed webhook', () => {
     expect((await overview()).events.map(({ type }) => type)).toEqual(['push']);
   });
 
+  it('starts a run for each failed attempt of a GitHub workflow with the conditions from the reference', async ({ expect }) => {
+    const { api, id, url, secret, overview, runs } = await start({ signing: 'github' });
+    const filter = [{ path: 'type', op: 'is', value: 'workflow_run' }, { path: '$.action', op: 'is', value: 'completed' }, { path: 'status', op: 'is', value: 'failure' }];
+    await api.call('PATCH', `/v1/routines/${id}`, { schedule: { kind: 'event', source: { kind: 'webhook', signing: 'github' }, filter } });
+    const send = async (action: string, attempt: number, conclusion: string | null, event = 'workflow_run') => {
+      const body = JSON.stringify({ action, [event]: { id: 9, run_attempt: attempt, conclusion } });
+      expect(await deliver(url, body, github(secret, body, event))).toEqual(ACCEPTED);
+    };
+    await send('requested', 1, null);
+    await send('completed', 1, 'failure', 'check_suite');
+    await send('completed', 1, 'failure');
+    await send('completed', 2, 'failure');
+    await send('completed', 3, 'success');
+    expect((await overview()).events.reverse().map(({ outcome }) => outcome)).toEqual(['filtered', 'filtered', 'matched', 'matched', 'filtered']);
+    expect(await runs()).toHaveLength(2);
+  });
+
   it('answers a wrong signature, an old one, the wrong kind and an unknown address the same way', async ({ expect }) => {
     const { url, secret, overview, daemon, create } = await start();
     const { id: withoutSecret } = await create();

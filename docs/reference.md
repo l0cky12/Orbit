@@ -402,9 +402,14 @@ A trigger is a routine whose `schedule` has the kind `event`. Its `source` is on
 | `{"kind": "github", "repository": "owner/name", "topics": [...]}` | `pull_request` (opened, closed, merged), `ci_failure`, `issue` (opened), or `mention` (somebody else names you) |
 | `{"kind": "gmail", "account": "<id>"}` | New mail in the inbox of a connected Google account |
 
-The daemon reads GitHub and Gmail once a minute with the sign-ins from **Settings, Connectors**, so those two need no public address. After an error it waits longer each time, up to 15 minutes. A new or resumed trigger starts from that moment, and does not fire for older items. A change of only the topics or the filter keeps its place.
+The daemon reads GitHub and Gmail once a minute with the sign-ins from **Settings, Connectors**, so those two need no public address. After an error it waits longer each time, up to 15 minutes. A new or resumed trigger starts from that moment, and does not fire for older items. An item whose time has no part of a second counts as new for that whole second, so one from just before that moment can still fire. A change of only the topics or the filter keeps its place.
 
-GitHub lists only the 1,000 newest failed runs of a repository. If a repository has more than that in 65 days, `ci_failure` can miss an older run that is started again and fails. For such a repository, use a GitHub webhook that sends `workflow_run` events.
+`ci_failure` finds the runs that have failed at the moment the daemon reads GitHub. It can miss two kinds of failure:
+
+- A failed run that somebody starts again before the daemon reads it. The daemon then sees only the result of the new attempt.
+- An older run that is started again and fails, in a repository with more than 1,000 failed runs in 65 days. GitHub lists only the newest 1,000.
+
+To get every failed attempt, use a GitHub webhook that sends `workflow_run` events, with these conditions in `filter`: `type` is `workflow_run`, `$.action` is `completed`, and `status` is `failure`. The webhook needs a public address, and GitHub does not send a delivery again by itself if the daemon is down.
 
 An event passes these checks in this order. No model sees an event that fails one.
 
