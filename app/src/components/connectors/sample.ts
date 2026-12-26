@@ -5,10 +5,10 @@ import { oauthOf, TAILNET, tailnetsOf } from "./words";
 const presets: readonly Preset[] = [
   {
     id: "github", label: "GitHub", description: "Repositories, issues and pull requests, through the server that GitHub hosts.",
-    setup: "Create a personal access token on GitHub. The token decides what Orbit can reach.",
-    setupUrl: "https://github.com/settings/personal-access-tokens/new",
-    fields: [{ name: "token", label: "Personal access token", secret: true }],
-    cli: { program: "gh", command: "gh auth login" },
+    setup: "Sign in with GitHub in your browser.",
+    setupUrl: "https://github.com/login/device",
+    fields: [],
+    cli: null,
   },
   {
     id: "google-workspace", label: "Google Workspace", description: "Gmail, Drive or Calendar, through the servers that Google hosts. Each app signs in on its own.",
@@ -80,6 +80,8 @@ const viewOf = (server: ServerInput): ServerView => {
 const placeOf = (input: NewConnector): Pick<Connector, "name" | "preset" | "server"> => {
   if ("name" in input) return { name: input.name, preset: null, server: viewOf(input.server) };
   const { preset } = input;
+  if (preset === "github" && "values" in input && !input.values.token)
+    return { name: preset, preset, server: { type: "http", url: "https://api.githubcopilot.com/mcp/", auth: { type: "oauth", hasClient: true, signedIn: false } } };
   if (preset === TAILNET) return { name: preset, preset, server: { type: "tailnet", accounts: [] } };
   if (preset === "google-workspace" && "values" in input)
     return { name: `google-${input.values.service}`, preset, server: { type: "http", url: "https://google.example/mcp", auth: { type: "oauth", hasClient: true, signedIn: false } } };
@@ -122,7 +124,7 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
       return withAccounts(connector, [...server.accounts, { ...person, id: crypto.randomUUID(), status: "connected", error: null }]);
     }
     if (server.type !== "http" || server.auth.type !== "oauth") throw new Error("this connector has no sign-in");
-    return connect({ ...connector, login: null, server: { ...server, auth: { ...server.auth, signedIn: true } } });
+    return connect({ ...connector, login: null, server: { ...server, auth: { ...server.auth, signedIn: true, ...(connector.preset === "github" && { account: "sample-user" }) } } });
   };
 
   return {
@@ -144,7 +146,7 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
     reconnect: async (name) => connect(find(name)),
     remove: async (name) => void connectors.delete(name),
     async startLogin(name) {
-      const waiting = save({ ...find(name), login: { state: "pending", url: "about:blank", error: null } });
+      const waiting = save({ ...find(name), login: { state: "pending", url: "about:blank", error: null, ...(name === "github" && { userCode: "DEMO-CODE" }) } });
       setTimeout(() => connectors.get(name) === waiting && signIn(waiting), signInMs);
       return waiting;
     },

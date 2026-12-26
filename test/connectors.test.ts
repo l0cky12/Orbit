@@ -1291,8 +1291,9 @@ describe.concurrent('presets', () => {
   it('offer the four services, and say which fields are secret', async ({ expect }) => {
     const { api } = await startInProcess(makeHome());
     const listed = (await overview(api)).presets;
+    expect(listed.find(({ id }) => id === 'github')).toMatchObject({ cli: null, fields: [], setupUrl: 'https://github.com/login/device' });
     expect(listed.map(({ id, fields }) => [id, fields.filter((field) => field.secret).map((field) => field.name)])).toEqual([
-      ['github', ['token']],
+      ['github', []],
       ['google-workspace', ['clientSecret']],
       ['vercel', ['token']],
       ['tailscale', []],
@@ -1321,7 +1322,8 @@ describe.concurrent('presets', () => {
     }));
     const { api } = await startInProcess(makeHome(), undefined, { presets: pointedAtMock });
     expect(await add(api, { preset: 'github', values: { token: TOKEN } })).toMatchObject({ name: 'github', preset: 'github', status: 'connected', toolCount: 3 });
-    await expect(add(api, { preset: 'github', values: {} })).rejects.toThrow('400');
+    expect(await add(api, { preset: 'github', values: {} })).toMatchObject({ status: 'needs_sign_in' });
+    await expect(add(api, { preset: 'github', values: { token: '' } })).rejects.toThrow('400');
     await expect(add(api, { preset: 'google-workspace', values: { service: 'maps', clientId: 'mine', clientSecret: TOKEN } })).rejects.toThrow('400');
     await expect(add(api, { preset: 'nothing', values: {} })).rejects.toThrow('404');
   });

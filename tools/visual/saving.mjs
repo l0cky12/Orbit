@@ -574,7 +574,7 @@ check("every switch in Settings keeps its new position", async (t) => {
     flipped[key] = await position(key);
     if (flipped[key] === before) throw new Error(`${key} did not switch`);
   });
-  equal(Object.keys(flipped).sort(), ["autoUpdate", "chatShortcut", "login", "notify", "sound", "spelling", "tray", "voiceOnPoint"], "General switches");
+  equal(Object.keys(flipped).sort(), ["autoUpdate", "chatShortcut", "login", "notify", "sound", "spelling", "tray", "voiceOnPoint", "wordWrap"], "General switches");
   await reload(t);
   const after = {};
   await general(async (key) => (after[key] = await position(key)));

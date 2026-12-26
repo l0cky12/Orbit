@@ -67,3 +67,12 @@
 .room-picks .avatar { flex: none; }
 .room-pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-pick-order { flex: none; min-width: 28px; color: var(--text-soft); font-size: var(--small-size); text-align: right; }
+
+.room-activity, .room-outbox { display: flex; gap: 6px; margin: 0 8px 8px; overflow: auto; scrollbar-width: thin; }
+.room-activity { align-items: center; }
+.room-task, .room-outbox > div { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: var(--label-size); background: var(--control); border-radius: 12px; }
+.room-task, .room-activity > button { flex: none; max-width: 100%; white-space: nowrap; }
+.room-task small, .room-outbox small { color: var(--text-soft); font-size: var(--small-size); white-space: nowrap; }
+.room-outbox { flex-direction: column; max-height: 110px; }
+.room-outbox > div { flex: none; }
+.room-outbox span { flex: 1; }

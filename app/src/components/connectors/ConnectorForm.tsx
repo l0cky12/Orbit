@@ -4,14 +4,14 @@ import { troubleOf } from "../../native/bridge";
 import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
 import { Field, FormButtons, textIn } from "../dialogs/form";
 import { client } from "./client";
-import { openConnector } from "./ConnectorDialog";
+import { openConnector, openGitHubPage } from "./ConnectorDialog";
 import { Secret } from "./Secret";
 import { change, changeOrTell, connectorNow, useConnector, useOverview } from "./state";
 import { oauthOf, readLines, readPairs, TAILNET } from "./words";
 
-async function addAndOpen(connector: NewConnector) {
+async function addAndOpen(connector: NewConnector, closeForm = true) {
   const added = await change((client) => client.add(connector));
-  closeDialog();
+  if (closeForm) closeDialog();
   openConnector(added.name);
   if (oauthOf(added.server)) changeOrTell((client) => client.startLogin(added.name));
 }
@@ -252,6 +252,12 @@ function CustomForm() {
 const CLASS_NAME = "dialog-small dialog-connector";
 
 export function openPreset(preset: Preset) {
+  if (preset.id === "github") {
+    const current = connectorNow(preset.id);
+    if (current) return openConnector(current.name);
+    openGitHubPage();
+    return void addAndOpen({ preset: preset.id, values: {} }, false).catch((error: unknown) => toast(troubleOf(error)));
+  }
   if (preset.id !== TAILNET) return openDialog({ className: CLASS_NAME, title: `Connect ${preset.label}`, body: <PresetForm preset={preset} /> });
   const current = connectorNow(TAILNET);
   if (current && current.server.type !== "tailnet") return toast(`You already have your own connector named ${TAILNET}. Disconnect it first.`);

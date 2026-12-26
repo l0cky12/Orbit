@@ -39,7 +39,7 @@ export type ServerView =
       readonly auth:
         | { readonly type: "none" }
         | { readonly type: "token"; readonly header: string; readonly hasToken: boolean }
-        | { readonly type: "oauth"; readonly hasClient: boolean; readonly signedIn: boolean }
+        | { readonly type: "oauth"; readonly hasClient: boolean; readonly signedIn: boolean; readonly account?: string }
         | { readonly type: "cli"; readonly program: CliProgram };
     }
   | {
@@ -64,7 +64,7 @@ export interface Connector {
   readonly error: string | null;
   readonly toolCount: number | null;
   readonly tools: readonly ConnectorTool[];
-  readonly login: { readonly state: "pending" | "failed"; readonly url: string | null; readonly error: string | null; readonly attempt?: string } | null;
+  readonly login: { readonly state: "pending" | "failed"; readonly url: string | null; readonly error: string | null; readonly attempt?: string; readonly userCode?: string } | null;
   readonly health: ConnectorHealth;
 }
 
