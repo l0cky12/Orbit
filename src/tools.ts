@@ -96,7 +96,7 @@ export class ToolRegistry {
 
   /** What a call in this session has to pass. */
   gate(name: string, origin: SessionOrigin): Gated {
-    return gateFor(origin, { tool: this.find(name), rule: this.ruleFor(name) }, this.#builtIn.has(name));
+    return gateFor(origin, { tool: this.find(name), rule: this.ruleFor(name) }, this.#builtIn.get(name)?.spec.name);
   }
 
   async specs(): Promise<ToolSpec[]> {

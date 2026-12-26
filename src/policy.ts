@@ -41,17 +41,14 @@ export function approvalReasons(rule: Rule | null, tool: Pick<Tool, 'access' | '
 
 export type Gated = { tool: Tool | null; rule: Rule | null };
 
+const EVENT_READS = new Set(['read_file', 'list_files', 'memory_recall', 'skill_list', 'skill_load', 'list_teammates', 'read_transcript', 'check_subagent', 'read_page', 'list_pages']);
 const STARTED_BY_EVENT = 'an outside event started this run';
 
-/**
- * Other people write the events, and their text can steer the model. So in a run that an event started, only the user approves a call:
- * neither an allow rule nor a connector's list of safe tools does. Built-in tools that only read this computer still run.
- */
-export function gateFor(origin: SessionOrigin, { tool, rule }: Gated, isBuiltIn: boolean): Gated {
+export function gateFor(origin: SessionOrigin, { tool, rule }: Gated, builtInName: string | undefined): Gated {
   if (origin.kind !== 'trigger') return { tool, rule };
-  const asks = tool && !isBuiltIn ? { ...tool, access: 'needs_approval' as const } : tool;
+  const canRead = tool?.access === 'safe' && builtInName !== undefined && EVENT_READS.has(builtInName);
   return {
-    tool: asks?.access === 'needs_approval' ? { ...asks, approvalReason: [asks.approvalReason, STARTED_BY_EVENT].filter(Boolean).join('; ') } : asks,
+    tool: !tool || canRead ? tool : { ...tool, access: 'needs_approval', approvalReason: [tool.approvalReason, STARTED_BY_EVENT].filter(Boolean).join('; ') },
     rule: rule === 'allow' ? null : rule,
   };
 }

@@ -218,6 +218,20 @@ describe('a webhook when the keychain is slow or locked', () => {
 describe('a run that an event started', () => {
   const COMMAND = call('run_command', { program: 'touch', args: ['made.txt'] });
 
+  it('asks before passing an outside event to a worker with ordinary tool rules', async ({ expect }) => {
+    const { api, url, secret, runs } = await start({ prompt: call('spawn_subagent', { title: 'Check report', task: 'Read the report' }) });
+    await deliver(url, '{}', standard(secret, '{}'));
+    const view = await waiting(api, (await runs())[0]?.sessionId ?? '');
+    expect(view.approvals).toMatchObject([{ tool: 'spawn_subagent', reason: 'an outside event started this run' }]);
+  });
+
+  it('asks before an outside event writes a Page', async ({ expect }) => {
+    const { api, url, secret, runs } = await start({ prompt: call('write_page', { title: 'Report', content: 'Details' }) });
+    await deliver(url, '{}', standard(secret, '{}'));
+    const view = await waiting(api, (await runs())[0]?.sessionId ?? '');
+    expect(view.approvals).toMatchObject([{ tool: 'write_page' }]);
+  });
+
   it('asks before a command, although a rule allows that command everywhere else', async ({ expect }) => {
     const { api, url, secret, runs, home } = await start({ prompt: COMMAND });
     await api.call('PUT', '/v1/tools/run_command/rule', { rule: 'allow' });

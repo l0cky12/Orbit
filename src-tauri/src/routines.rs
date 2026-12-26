@@ -105,12 +105,11 @@ pub struct Listing {
     pub runs: Vec<Run>,
 }
 
-// Bound synchronous work in agentd and keep at most 16 histories in a response.
-const BATCH: usize = 16;
+const MAX_HISTORIES_PER_REQUEST: usize = 16;
 
 fn histories_path(routines: &[Routine]) -> String {
     let mut query = url::form_urlencoded::Serializer::new(String::new());
-    for routine in routines.iter().take(BATCH) {
+    for routine in routines.iter().take(MAX_HISTORIES_PER_REQUEST) {
         query.append_pair("routine", &routine.id);
     }
     format!("/v1/routine-runs?{}", query.finish())
@@ -145,7 +144,7 @@ impl Client {
                 Err(ApiError::Missing(_)) => break,
                 Err(error) => return Err(error),
             };
-            for routine in remaining.by_ref().take(BATCH) {
+            for routine in remaining.by_ref().take(MAX_HISTORIES_PER_REQUEST) {
                 // A deletion between requests omits the key. An empty history still has one.
                 if let Some(runs) = histories.remove(&routine.id) {
                     listing.runs.extend(runs);

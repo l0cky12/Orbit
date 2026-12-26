@@ -545,7 +545,7 @@ A trigger is a routine whose `schedule` has the kind `event`. Its `source` is on
 | `{"kind": "github", "repository": "owner/name", "topics": [...]}` | `pull_request` (opened, closed, merged), `ci_failure`, `issue` (opened), or `mention` (somebody else names you) |
 | `{"kind": "gmail", "account": "<id>"}` | New mail in the inbox of a connected Google account |
 
-The daemon reads GitHub and Gmail once a minute with the sign-ins from **Settings, Connectors**, so those two need no public address. After an error it waits longer each time, up to 15 minutes. A new or resumed trigger starts from that moment, and does not fire for older items. An item whose time has no part of a second counts as new for that whole second, so one from just before that moment can still fire. A change of only the topics or the filter keeps its place.
+The daemon reads GitHub and Gmail once a minute with the sign-ins from **Connect apps**, so those two need no public address. After an error it waits longer each time, up to 15 minutes. A new or resumed trigger starts from that moment, and does not fire for older items. An item whose time has no part of a second counts as new for that whole second, so one from just before that moment can still fire. A change of only the topics or the filter keeps its place.
 
 `ci_failure` finds the runs that have failed at the moment the daemon reads GitHub. It can miss two kinds of failure:
 

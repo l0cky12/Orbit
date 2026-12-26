@@ -53,7 +53,6 @@ export function forkSession(log: EventLog, source: string, point: ForkPoint, tit
     const events = log.read(source);
     if (events.length === 0) return 'unknown_session';
     const { turn, selection, origin } = fold(events);
-    /* A fork is a chat, where allow rules approve calls. The text of an event must not get there. */
     if (origin.kind === 'trigger') return 'started_by_event';
     if (turn) return 'busy';
     const history = historyUpTo(events, point);
