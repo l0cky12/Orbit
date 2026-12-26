@@ -30,7 +30,7 @@ export type PulledSkills = { skills: PulledSkill[]; broken: (BrokenSkill & { pro
 /**
  * The skills of every provider, as they were at the last pull. Bots get the approved ones only, which are what
  * this class lists as a `SkillSource`. An approval is for one version of a skill: a changed skill waits again.
- * A pull can take seconds, so agentd starts without waiting for the first one. Everything that reads the skills waits.
+ * A pull can take seconds, so agentd starts without waiting for the first one. What needs its result waits.
  */
 export class PulledSkillStore implements SkillSource {
   readonly #db: Db;
@@ -128,9 +128,14 @@ export class PulledSkillStore implements SkillSource {
     return this.#db.prepare<[], Decided>('SELECT id, slug, provider, decision FROM skill_decisions').all();
   }
 
+  #approvedIds(): Set<string> {
+    return new Set(this.#decisions().flatMap(({ id, decision }) => (decision === 'approved' ? [id] : [])));
+  }
+
   async #approved(): Promise<Pulled[]> {
+    if (this.#approvedIds().size === 0) return [];
     await this.#lastPull;
-    const approved = new Set(this.#decisions().flatMap(({ id, decision }) => (decision === 'approved' ? [id] : [])));
+    const approved = this.#approvedIds();
     return [...this.#skills.values()].filter(({ id }) => approved.has(id));
   }
 

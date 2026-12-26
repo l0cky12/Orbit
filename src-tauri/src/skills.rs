@@ -132,7 +132,7 @@ impl Client {
     }
 
     pub async fn pulled_skills(&self) -> Result<PulledSkills, ApiError> {
-        understood(self.call(Method::GET, "/v1/pulled-skills", None).await?)
+        understood(self.call_within(PULL_WITHIN, Method::GET, "/v1/pulled-skills", None).await?)
     }
 
     pub async fn refresh_pulled_skills(&self) -> Result<PulledSkills, ApiError> {

@@ -312,6 +312,28 @@ describe('provider skills in agentd', () => {
     expect(Buffer.byteLength(find(pulled, 'plan').description)).toBe(1_024);
   });
 
+  it('makes bots wait for the first pull only if a skill is approved', async () => {
+    write('skills/review/SKILL.md', skillText('review'));
+    const installed = installedSkills('Some Provider', () => join(folder, 'skills'));
+    const db = openDatabase(join(folder, 'agentd.sqlite'));
+    const startSlowly = () => {
+      let finishPull = () => {};
+      const disk = new Promise<void>((resolve) => (finishPull = resolve));
+      const store = new PulledSkillStore(db, [{ name: installed.name, list: () => disk.then(() => installed.list()) }], new Secrets({}, {}), 1_000);
+      void store.pull();
+      return { store, finishPull };
+    };
+    const { store, finishPull } = startSlowly();
+    expect(await store.list()).toEqual({ skills: [], broken: [] });
+    finishPull();
+    await store.decide(find(await store.overview(), 'review').id, 'approved');
+
+    const restarted = startSlowly();
+    const listed = restarted.store.list();
+    restarted.finishPull();
+    expect((await listed).skills).toMatchObject([{ slug: 'review' }]);
+  });
+
   it('keeps the skills of a provider when the folder it shares with others cannot be read', async () => {
     for (const home of ['.codex', '.grok', '.config/opencode']) write(`${home}/skills/${home.split('/').at(-1)?.replace('.', '')}/SKILL.md`, skillText('plan'));
     write('.agents/skills', 'not a folder');
