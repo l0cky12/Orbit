@@ -123,6 +123,20 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Gmail, Calendar, Sheets, Docs, and Sites tools | `mcp__orbit-<service>__<tool>` | `npx vitest run test/google-tools.test.ts` |
 | Keys and tokens stay private | `secrets.json` | `npx vitest run test/connectors.test.ts -t "keeps every key and token out of responses, events and logs, and in a file that only the owner can read"` |
 
+### Boxes
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Attach a Docker host, and see why one does not answer | `POST /v1/boxes/hosts`, `GET /v1/boxes` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "refuses a host that does not answer, a second host with one name, and names that are paths"` |
+| Hosts survive a restart, and one that is off hides no other | `GET /v1/boxes` | `npx vitest run test/boxes.test.ts -t "remembers its hosts after a restart, and shows one that is off without hiding the others"` |
+| Create a box | `POST /v1/boxes/hosts/:host/boxes` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "gives a box no capability, its own volumes and a network where boxes cannot reach each other"` |
+| Read one box | `GET /v1/boxes/hosts/:host/boxes/:box` | `npx vitest run test/boxes.test.ts -t "attaches a host, runs a box through its life, and detaches the host"` |
+| Stop and start a box | `POST /v1/boxes/hosts/:host/boxes/:box/stop`, `POST /v1/boxes/hosts/:host/boxes/:box/start` | `npm run verify:live -- boxes` |
+| Open the desktop of a box, through `ssh` when the host is remote | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | `npm run verify:live -- boxes`, `npx vitest run test/boxes.test.ts -t "leads the desktop address through ssh to the port of the box"` |
+| Give a phone the address of a box | `POST /v1/boxes/hosts/:host/boxes/:box/connect` | `npx vitest run test/boxes.test.ts -t "publishes a box to the host alone unless the host names its Tailscale address"` |
+| Delete a box and its files | `DELETE /v1/boxes/hosts/:host/boxes/:box` | `npm run verify:live -- boxes` |
+| Detach a host | `DELETE /v1/boxes/hosts/:host` | `npm run verify:live -- boxes` |
+
 ### Workspace files
 
 | Feature | Reached through | Check |

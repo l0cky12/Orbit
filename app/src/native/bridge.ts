@@ -1,6 +1,7 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { BoxConnection, BoxHost, NewHost } from "../core/boxes/types";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { GoogleOverview, GoogleServiceId } from "../core/google/types";
@@ -332,6 +333,15 @@ export const shell = {
   startGoogleLogin: (service: GoogleServiceId, account?: string) => invoke<GoogleOverview>("start_google_login", { service, account }),
   cancelGoogleLogin: () => invoke<GoogleOverview>("cancel_google_login"),
   removeGoogleAccount: (service: GoogleServiceId, account: string) => invoke<void>("remove_google_account", { service, account }),
+
+  boxOverview: () => invoke<readonly BoxHost[]>("box_overview"),
+  attachBoxHost: (host: NewHost) => invoke<void>("attach_box_host", { host }),
+  detachBoxHost: (name: string) => invoke<void>("detach_box_host", { name }),
+  createBox: (host: string, name: string) => invoke<void>("create_box", { host, name }),
+  startBox: (host: string, name: string) => invoke<void>("start_box", { host, name }),
+  stopBox: (host: string, name: string) => invoke<void>("stop_box", { host, name }),
+  destroyBox: (host: string, name: string) => invoke<void>("destroy_box", { host, name }),
+  connectBox: (host: string, name: string) => invoke<BoxConnection>("connect_box", { host, name }),
 
   detectHardware: () => invoke<Hardware>("detect_hardware"),
   voiceStatus: (engine: SpeechEngine) => invoke<VoiceStatus>("voice_status", { engine }),
