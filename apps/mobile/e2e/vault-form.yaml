@@ -3,8 +3,8 @@ appId: dev.l0cky12.orbit
 # run.sh makes this chat, in which a Bot asks for one sign-in. Afterwards it looks for the password in the keychain and in the database.
 - stopApp
 - launchApp
-- extendedWaitUntil: { visible: 'Invoices', timeout: 60000 }
-- tapOn: 'Invoices'
+- extendedWaitUntil: { visible: 'Invoices.*', timeout: 60000 }
+- tapOn: 'Invoices.*'
 - extendedWaitUntil: { visible: 'Sign in to example.com', timeout: 30000 }
 - retry:
     maxRetries: 2
@@ -22,7 +22,7 @@ appId: dev.l0cky12.orbit
 - tapOn: 'Hide Password'
 - extendedWaitUntil: { notVisible: '.*${PASSWORD}.*', timeout: 10000 }
 - tapOn: 'Sign in to example.com'
-- scrollUntilVisible: { element: 'Save to Vault' }
+- scrollUntilVisible: { element: { text: 'Save to Vault' } }
 - tapOn: 'Save to Vault'
 - extendedWaitUntil: { visible: 'Saved to Vault', timeout: 30000 }
 - takeScreenshot: 41-vault-form-saved
