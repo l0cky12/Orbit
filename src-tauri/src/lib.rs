@@ -5,6 +5,7 @@ pub mod byo_boxes;
 mod commands;
 pub mod connectors;
 mod desktop;
+pub mod draft_cards;
 pub mod follow;
 pub mod google;
 pub mod hardware;

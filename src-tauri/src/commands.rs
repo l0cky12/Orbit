@@ -16,6 +16,7 @@ use crate::{
     byo_boxes::{Cloud, CloudBoxConnection},
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
+    draft_cards::{Draft, DraftCard},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     google::GoogleOverview,
     hardware::{self, Hardware},
@@ -80,8 +81,10 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         desktop_status,
         destroy_cloud_box,
         detect_hardware,
+        discard_draft_card,
         dismiss_point_and_chat,
         download_model,
+        draft_card,
         export_approvals,
         finish_connector_login,
         finish_dictation,
@@ -120,11 +123,13 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_attachment,
         save_cloud_token,
         save_document,
+        save_draft_card,
         save_library_file,
         save_provider_key,
         save_skill,
         save_speech_key,
         search_messages,
+        send_draft_card,
         send_message,
         set_open_at_login,
         set_tool_rule,
@@ -270,6 +275,26 @@ async fn preview_library_file(shell: State<'_, Shell>, path: String) -> Answer<F
 #[tauri::command]
 async fn preview_link(shell: State<'_, Shell>, url: String) -> Answer<PreviewAnswer> {
     shell.client.link_preview(&url).await
+}
+
+#[tauri::command]
+async fn draft_card(shell: State<'_, Shell>, id: String) -> Answer<DraftCard> {
+    shell.client.draft_card(&id).await
+}
+
+#[tauri::command]
+async fn save_draft_card(shell: State<'_, Shell>, id: String, changes: BTreeMap<String, String>) -> Answer<DraftCard> {
+    shell.client.save_draft_card(&id, &changes).await
+}
+
+#[tauri::command]
+async fn send_draft_card(shell: State<'_, Shell>, id: String, draft: Draft, revision: u64) -> Answer<DraftCard> {
+    shell.client.send_draft_card(&id, &draft, revision).await
+}
+
+#[tauri::command]
+async fn discard_draft_card(shell: State<'_, Shell>, id: String) -> Answer<DraftCard> {
+    shell.client.discard_draft_card(&id).await
 }
 
 #[tauri::command]

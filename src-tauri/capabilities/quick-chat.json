@@ -11,6 +11,8 @@
     "core:event:allow-unlisten",
     "allow-decide",
     "allow-desktop-status",
+    "allow-discard-draft-card",
+    "allow-draft-card",
     "allow-follow",
     "allow-hide-quick-chat",
     "allow-list-skills",
@@ -19,6 +21,8 @@
     "allow-open-main",
     "allow-open-provider-settings",
     "allow-provider-overview",
+    "allow-save-draft-card",
+    "allow-send-draft-card",
     "allow-send-message",
     "allow-stop-turn"
   ]
