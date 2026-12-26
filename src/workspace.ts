@@ -5,6 +5,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { isInside } from './config.js';
 import { errorMessage } from './logger.js';
 
+const METADATA_BATCH = 8;
 const DIRECTORY = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
 export const hasCode = (error: unknown, code: string) => error instanceof Error && 'code' in error && error.code === code;
@@ -17,6 +18,11 @@ export type WalkLimits = { entries: number; depth: number };
 
 /* A file system can hold times that a Date cannot. */
 const modifiedAt = ({ mtime }: Stats) => (Number.isNaN(mtime.getTime()) ? new Date(0) : mtime);
+
+async function fileMetadata(target: string, path: string): Promise<WorkspaceFile | null> {
+  const stats = await lstat(target).catch(() => null);
+  return stats?.isFile() ? { path, size: stats.size, modifiedAt: modifiedAt(stats) } : null;
+}
 
 function exists(path: string): boolean {
   try {
@@ -98,17 +104,29 @@ export class Workspace {
     for (const folder of folders) {
       try {
         await this.#inDirectory(join(this.root, folder), false, async (at) => {
-          for await (const entry of await opendir(at('.'))) {
-            if (++seen > limits.entries) return;
-            if (isHidden(entry.name)) continue;
-            const path = join(folder, entry.name);
-            if (entry.isDirectory()) {
-              if (path.split('/').length < limits.depth) folders.push(path);
-              else truncated = true;
+          const pending: Promise<WorkspaceFile | null>[] = [];
+          const flush = async () => {
+            for (const file of await Promise.all(pending)) {
+              if (file) files.push(file);
             }
-            if (!entry.isFile()) continue;
-            const stats = await lstat(at(entry.name)).catch(() => null);
-            if (stats?.isFile()) files.push({ path, size: stats.size, modifiedAt: modifiedAt(stats) });
+            pending.length = 0;
+          };
+          try {
+            for await (const entry of await opendir(at('.'))) {
+              if (++seen > limits.entries) return;
+              if (isHidden(entry.name)) continue;
+              const path = join(folder, entry.name);
+              if (entry.isDirectory()) {
+                if (path.split('/').length < limits.depth) folders.push(path);
+                else truncated = true;
+              }
+              if (!entry.isFile()) continue;
+              pending.push(fileMetadata(at(entry.name), path));
+              if (pending.length === METADATA_BATCH) await flush();
+            }
+          } finally {
+            // The metadata paths can refer to the directory descriptor until the last lstat finishes.
+            if (pending.length) await flush();
           }
         });
       } catch (error) {
