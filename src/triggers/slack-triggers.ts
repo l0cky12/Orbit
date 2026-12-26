@@ -49,7 +49,7 @@ export function describeEvent({ type, payload, receivedAt }: SlackTriggerEvent):
 const toTrigger = (row: Row): Trigger => ({ ...row, filter: SlackFilter.parse(JSON.parse(row.filter)), enabled: row.enabled === 1 });
 const toRow = (trigger: Trigger): Row => ({ ...trigger, filter: JSON.stringify(trigger.filter), enabled: trigger.enabled ? 1 : 0 });
 
-type Received = { id: number; signal: string; at: string };
+type Received = { id: number; dedupeKey: string; signal: string; at: string };
 type Waiting = { rowid: number; trigger: string; event: string; runId: string; routine: string };
 
 export class SlackTriggers {
@@ -109,7 +109,7 @@ export class SlackTriggers {
 
   removeWorkspace(workspace: string): void {
     for (const trigger of this.list()) if (trigger.workspace === workspace) this.remove(trigger.id);
-    this.#db.prepare('DELETE FROM inbox WHERE team = ?').run(workspace);
+    this.#db.prepare('UPDATE inbox SET signal = NULL WHERE team = ?').run(workspace);
   }
 
   /**
@@ -137,15 +137,16 @@ export class SlackTriggers {
     let taken = 0;
     if (this.#settling.has(team)) return taken;
     this.#settling.add(team);
-    const oldest = this.#db.prepare<[string], Received>('SELECT id, signal, at FROM inbox WHERE team = ? AND signal IS NOT NULL ORDER BY id LIMIT 1');
+    const oldest = this.#db.prepare<[string], Received>('SELECT id, dedupe_key AS dedupeKey, signal, at FROM inbox WHERE team = ? AND signal IS NOT NULL ORDER BY id LIMIT 1');
     const forget = this.#db.prepare('UPDATE inbox SET signal = NULL WHERE id = ? AND signal IS NOT NULL');
     try {
       for (let row = oldest.get(team); row; row = oldest.get(team)) {
-        const { id, signal, at } = row;
+        const { id, dedupeKey, signal, at } = row;
         const event = await describe(JSON.parse(signal) as SlackSignal, at);
         this.#db.transaction(() => {
           // During the lookup, the user can remove the workspace, or the event can get too old.
-          if (forget.run(id).changes > 0) this.#take(event);
+          // The key in the signal can be redacted.
+          if (forget.run(id).changes > 0) this.#take({ ...event, dedupeKey });
         })();
         taken++;
       }

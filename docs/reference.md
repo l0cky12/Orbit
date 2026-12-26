@@ -10,7 +10,7 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
-| `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, and which runs were delivered. |
+| `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, the keys of the events from the last two days, and the replies that still have to be posted. |
 | `keychain/` | The refresh tokens of Google accounts and the Slack tokens in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |

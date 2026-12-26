@@ -23,9 +23,9 @@ const describeSignal = async ({ team, type, dedupeKey, text, ts, thread }: Slack
 });
 
 type RunNow = (routine: string, now: Date, event: { runId: string; text: string }) => unknown;
-function queueWith(runNow: RunNow) {
+function queueWith(runNow: RunNow, secrets = new Secrets({})) {
   const db = closeLater(openSlackDatabase(makeHome().path));
-  const triggers = new SlackTriggers({ db, routines: { runNow } as unknown as Routines, secrets: new Secrets({}) });
+  const triggers = new SlackTriggers({ db, routines: { runNow } as unknown as Routines, secrets });
   triggers.create(DRAFT);
   const count = (state: string) => db.prepare<[string], { count: number }>('SELECT COUNT(*) AS count FROM matches WHERE state = ?').get(state)?.count;
   return { triggers, count, id: triggers.list()[0]?.id ?? '' };
@@ -160,6 +160,25 @@ describe('the inbox of Slack events', () => {
     expect(count('waiting')).toBe(1);
   });
 
+  it('starts nothing for a second copy of an event from before its workspace was removed and connected again', async ({ expect }) => {
+    const { triggers, count } = queueWith(() => 'active');
+    triggers.receive(signal(1));
+    await triggers.settle('T0ACME', describeSignal);
+    triggers.removeWorkspace('T0ACME');
+    triggers.create(DRAFT);
+    triggers.receive(signal(1));
+    triggers.receive(signal(2));
+    expect(await triggers.settle('T0ACME', describeSignal)).toBe(1);
+    expect(count('waiting')).toBe(1);
+  });
+
+  it('takes an event whose key has the value of a secret in it', async ({ expect }) => {
+    const { triggers, count } = queueWith(() => 'active', new Secrets({ SAMPLE: 'thumbsup' }));
+    triggers.receive({ ...signal(1), dedupeKey: 'T0ACME-1-thumbsup' });
+    await triggers.settle('T0ACME', describeSignal);
+    expect(count('waiting')).toBe(1);
+  });
+
   it('gives a trigger that only gets another name the event that is being looked up', async ({ expect }) => {
     const { triggers, count, id } = queueWith(() => 'active');
     triggers.receive(signal(1));
@@ -199,7 +218,7 @@ describe('the database of Slack', () => {
     ['the first build', 0, columns, 'CREATE TABLE deliveries (turn_id TEXT PRIMARY KEY, at TEXT NOT NULL) STRICT;', null],
     ['the second build', 0, columns, settled, /while it posted/],
     ['version 1', 1, `${columns}, since INTEGER NOT NULL DEFAULT 0`, settled, /while it posted/],
-  ] as const)('keeps the triggers of %s, and tells of a post that it did not finish', async ([, version, triggerColumns, deliveries, lost], { expect }) => {
+  ] as const)('keeps the triggers of %s and what they matched, and tells of a post that it did not finish', async ([, version, triggerColumns, deliveries, lost], { expect }) => {
     const home = makeHome().path;
     const old = new Database(join(home, 'slack.sqlite'));
     old.exec(`CREATE TABLE triggers (${triggerColumns}) STRICT;${deliveries}
@@ -208,6 +227,8 @@ describe('the database of Slack', () => {
       INSERT INTO inbox (id, dedupe_key, type, signal, at) VALUES (50, 'k', 'message', '{}', '');
       INSERT INTO deliveries (turn_id, at) VALUES ('turn-1', '2026-01-01T00:00:00.000Z');`);
     old.prepare('INSERT INTO triggers (id, name, workspace, routine, filter, enabled) VALUES (?, ?, ?, ?, ?, 1)').run('kept', DRAFT.name, DRAFT.workspace, DRAFT.routine, JSON.stringify(DRAFT.filter));
+    const event = JSON.stringify(await describeSignal(signal(1), ''));
+    for (const [index, state] of ['started', 'waiting'].entries()) old.prepare('INSERT INTO matches (trigger_id, dedupe_key, event, state, at) VALUES (?, ?, ?, ?, ?)').run('kept', signal(index + 1).dedupeKey, event, state, new Date().toISOString());
     if (version === 1) old.exec('UPDATE triggers SET since = 50');
     old.pragma(`user_version = ${version}`);
     old.close();
@@ -220,10 +241,13 @@ describe('the database of Slack', () => {
     const runNow = vi.fn(() => ({}));
     const triggers = new SlackTriggers({ db, routines: { runNow } as unknown as Routines, secrets: new Secrets({}) });
     expect(triggers.list()).toEqual([{ ...DRAFT, id: 'kept', enabled: true }]);
-    triggers.receive(signal(1));
+    expect(triggers.overview()[0]?.recent.map(({ state }) => state)).toEqual(['dropped', 'started']);
+    for (const index of [1, 2, 3]) triggers.receive(signal(index));
     await triggers.settle('T0ACME', describeSignal);
     triggers.tick();
+    triggers.tick();
     expect(runNow).toHaveBeenCalledTimes(1);
+    expect(runNow).toHaveBeenCalledWith(ROUTINE, expect.anything(), expect.objectContaining({ text: expect.stringContaining('event 3') }));
   });
 
   it('refuses the file of a newer agentd', ({ expect }) => {

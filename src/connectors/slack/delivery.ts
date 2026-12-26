@@ -58,6 +58,8 @@ function couldTell(events: AgentEvent[], turnId: string): boolean {
 
 const LOST = 'Orbit stopped while it posted the reply of a routine. Look in Slack if it arrived. The reply is also in Orbit.';
 
+export const UNPLANNED = 'Orbit could not save where the reply of a routine goes, so that reply stays in Orbit.';
+
 /** A post that was cut off may have reached Slack, so nothing posts it again. The user has to look. */
 export const cutOffDelivery = (db: Db): string | null => (db.prepare('DELETE FROM deliveries WHERE is_posting = 1').run().changes > 0 ? LOST : null);
 export const settleDelivery = (db: Db, sessionId: string): void => void db.prepare('DELETE FROM deliveries WHERE session_id = ?').run(sessionId);

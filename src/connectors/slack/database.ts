@@ -4,7 +4,10 @@ import Database from 'better-sqlite3';
 import type { Db } from '../../db.js';
 
 const VERSION = 2;
-/** Only the triggers of an older build stay, and a post that it did not finish. What it had not posted or started is dropped, because it did not record enough to be safe. */
+/**
+ * Keeps the triggers of an older build, the events that matched them, and a post that it did not finish. A copy of such an event that Slack sends again then starts nothing.
+ * What the older build had not posted or started is dropped, because it did not record enough to be safe.
+ */
 const UPGRADE = `
 ALTER TABLE triggers RENAME TO old_triggers;
 CREATE TABLE triggers (
@@ -18,7 +21,7 @@ CREATE TABLE triggers (
 ) STRICT;
 INSERT INTO triggers SELECT id, name, workspace, routine, filter, enabled, 0 FROM old_triggers;
 DROP TABLE old_triggers;
-DROP TABLE IF EXISTS matches;
+ALTER TABLE matches RENAME TO old_matches;
 CREATE TABLE matches (
   trigger_id TEXT NOT NULL,
   dedupe_key TEXT NOT NULL,
@@ -28,6 +31,8 @@ CREATE TABLE matches (
   at TEXT NOT NULL,
   PRIMARY KEY (trigger_id, dedupe_key)
 ) STRICT;
+INSERT INTO matches SELECT trigger_id, dedupe_key, event, CASE state WHEN 'started' THEN 'started' ELSE 'dropped' END, '', at FROM old_matches ORDER BY rowid;
+DROP TABLE old_matches;
 DROP TABLE IF EXISTS inbox;
 CREATE TABLE inbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -54,8 +59,11 @@ DROP TABLE old_deliveries;
 /** The oldest tables that UPGRADE can read. */
 const OLDEST = `
 CREATE TABLE IF NOT EXISTS triggers (id TEXT PRIMARY KEY, name TEXT, workspace TEXT, routine TEXT, filter TEXT, enabled INTEGER) STRICT;
+CREATE TABLE IF NOT EXISTS matches (trigger_id TEXT, dedupe_key TEXT, event TEXT, state TEXT, at TEXT) STRICT;
 CREATE TABLE IF NOT EXISTS deliveries (turn_id TEXT PRIMARY KEY) STRICT;
 `;
+/** An index changes no data, so it needs no version. */
+const INDEXES = 'CREATE INDEX IF NOT EXISTS inbox_settled ON inbox (at) WHERE signal IS NULL';
 
 /** Slack has its own database file, so its tables never depend on the version of the main one. */
 export function openSlackDatabase(home: string): Db {
@@ -75,6 +83,7 @@ export function openSlackDatabase(home: string): Db {
         db.exec(UPGRADE);
         db.pragma(`user_version = ${VERSION}`);
       }).immediate();
+    db.exec(INDEXES);
     return db;
   } catch (error) {
     db.close();

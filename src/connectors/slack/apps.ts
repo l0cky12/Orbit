@@ -15,7 +15,7 @@ import { readSlackEvent, type OwnBots, type SlackSignal, type SlackTriggerEvent 
 import { SlackTriggerChange, SlackTriggerDraft, SlackTriggers } from '../../triggers/slack-triggers.js';
 import { SLACK_API, SlackApi, type AskSlack } from './api.js';
 import { openSlackDatabase } from './database.js';
-import { claimDelivery, cutOffDelivery, planDelivery, plannedDeliveries, settleDelivery } from './delivery.js';
+import { claimDelivery, cutOffDelivery, planDelivery, plannedDeliveries, settleDelivery, UNPLANNED } from './delivery.js';
 import { findChannel, SlackDirectory } from './directory.js';
 import { isFromSlack, type SignedRequest } from './signature.js';
 import { SlackSocket, SOCKET_TIMING, type SocketTiming } from './socket.js';
@@ -63,6 +63,8 @@ export class SlackApps {
   readonly #expired = new Map<string, number>();
   readonly #working = new Set<Promise<void>>();
   #stops: (() => void)[] = [];
+  /** Stays until agentd stops, because a later delivery does not tell if the reply arrived. */
+  #cutOff: string | null = null;
   #deliveryProblem: string | null = null;
   #offered = '';
 
@@ -85,7 +87,7 @@ export class SlackApps {
       const timer = setInterval(work, ms);
       this.#stops.push(() => clearInterval(timer));
     };
-    this.#deliveryProblem = cutOffDelivery(this.#db);
+    this.#cutOff = cutOffDelivery(this.#db);
     this.#catchUp();
     every(RETRY_MS, () => this.#catchUp());
     every(TICK_MS, () => this.#startRuns());
@@ -101,7 +103,7 @@ export class SlackApps {
       }),
       triggers: this.#triggers.overview(),
       routines: this.#routines.list().map(({ id, title }) => ({ id, title })),
-      deliveryProblem: this.#deliveryProblem,
+      deliveryProblem: [this.#cutOff ?? [], this.#deliveryProblem ?? []].flat().join(' ') || null,
     };
   }
 
@@ -345,7 +347,12 @@ export class SlackApps {
   async #deliver(sessionId: string): Promise<void> {
     if (this.#closing.signal.aborted) return;
     const deps = { db: this.#db, events: this.#events, routines: this.#routines, workspaces: this.#workspaces.all(), isLoaded: (id: string) => this.#workspaces.tokensOf(id) !== undefined };
-    planDelivery(sessionId, deps);
+    try {
+      planDelivery(sessionId, deps);
+    } catch (error) {
+      this.#deliveryProblem = UNPLANNED;
+      throw error;
+    }
     const delivery = claimDelivery(sessionId, deps);
     if (delivery === null) return;
     try {

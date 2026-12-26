@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { request, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { describe, it, vi } from 'vitest';
 import { signatureOf } from '../src/connectors/slack/signature.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
@@ -334,6 +335,11 @@ describe('posting to Slack', () => {
     await connected(again.api);
     await finished(again.api, routine.id, 1);
     expect(slack.posts).toHaveLength(1);
+    for (const count of [2, 3]) {
+      await slack.emit(message('hello again'));
+      await until('the next delivery', () => slack.posts.length === count);
+    }
+    expect((await overview(again.api)).deliveryProblem).toMatch(/Orbit stopped while it posted/);
   });
 
   it('keeps a reply in Orbit if the instructions change while the routine runs', async ({ expect }) => {
@@ -404,6 +410,33 @@ describe('posting to Slack', () => {
     await again.api.call('POST', `/v1/routines/${next}/run`);
     await until('the delivery of the next run', () => slack.posts.length > 0);
     expect(slack.posts).toEqual([expect.objectContaining({ text: 'ok' })]);
+  });
+
+  it('posts the reply if a change is undone before the run ends', async ({ expect }) => {
+    const { api, slack, routine } = await withTrigger(`${WAIT}\n${LINE}`);
+    await allow(api);
+    await slack.emit(message('hello'));
+    const end = await pausedRun(api, routine.id);
+    for (const prompt of ['Do not post', routine.prompt]) await api.call('PATCH', `/v1/routines/${routine.id}`, { prompt });
+    await end();
+    await until('the delivery', () => slack.posts.length === 1);
+    expect(await problemOf(api)).toBeNull();
+  });
+
+  it('says that a reply stays in Orbit if its delivery could not be saved when the run started', async ({ expect }) => {
+    const { api, home, slack } = await start();
+    await connect(api);
+    await allow(api);
+    const { id } = await addRoutine(api, `${WAIT}\n${LINE}`);
+    const db = new Database(join(home.path, 'slack.sqlite'));
+    db.exec(`CREATE TRIGGER full BEFORE INSERT ON deliveries BEGIN SELECT RAISE(FAIL, 'the disk is full'); END`);
+    await api.call('POST', `/v1/routines/${id}/run`);
+    const end = await pausedRun(api, id);
+    db.exec('DROP TRIGGER full');
+    db.close();
+    await end();
+    expect(await problemOf(api)).toContain('that reply stays in Orbit');
+    expect(slack.posts).toEqual([]);
   });
 
   it('posts only where the instructions pointed when the run started', async ({ expect }) => {
