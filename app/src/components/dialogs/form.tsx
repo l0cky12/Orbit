@@ -12,6 +12,13 @@ export const Field = ({ label, ...input }: FieldProps) => (
   </label>
 );
 
+export const AreaField = ({ label, ...area }: ComponentProps<"textarea"> & { label: string }) => (
+  <label className="field">
+    <span>{label}</span>
+    <textarea {...area} />
+  </label>
+);
+
 interface FormButtonsProps {
   confirm: string;
   danger?: boolean | undefined;
