@@ -72,6 +72,23 @@ export class EventLog {
     );
   }
 
+  *approvalEvents(): Generator<AgentEvent> {
+    // Rule denials appear only as tool results. Keep global order across sessions.
+    const query = this.#db.prepare<[number], Row>(
+      `SELECT seq, session_id, body, created_at FROM events
+       WHERE seq > ? AND kind IN ('tool_call', 'waiting_approval', 'approval_decided', 'tool_result')
+       ORDER BY seq LIMIT 1000`,
+    );
+    let after = 0;
+    for (;;) {
+      const rows = query.all(after);
+      const last = rows.at(-1);
+      if (!last) return;
+      yield* this.#load(rows);
+      after = last.seq;
+    }
+  }
+
   #load(rows: Row[]): AgentEvent[] {
     const stored = rows.map(toEvent);
     const clean = this.#secrets.redactDeep(stored);

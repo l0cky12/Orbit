@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { Readable } from 'node:stream';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
-import { approvalHistory, everyEvent, toCsv } from './approvals-audit.js';
+import { approvalHistory, toCsv } from './approvals-audit.js';
 import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
 import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
 import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
@@ -292,7 +292,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       '/v1/approvals/history',
       (request) => {
         const { format } = HistoryFormat.parse(Object.fromEntries(request.url.searchParams));
-        const entries = approvalHistory(everyEvent(log));
+        const entries = approvalHistory(log.approvalEvents());
         if (format === 'json') return ok({ entries });
         const csv = Buffer.from(toCsv(entries));
         return { content: { size: csv.length, stream: Readable.from([csv]) } };
