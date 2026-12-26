@@ -65,6 +65,9 @@ function realProviders<Model extends z.ZodType, Address extends z.ZodType>(model
 const Model = z.string().min(1);
 const SelectableProvider = z.discriminatedUnion('kind', realProviders(Model.optional(), ApiBase.optional()));
 
+/** Node runs a longer timer at once. */
+const LONGEST_TIMER_MS = 2_147_483_647;
+
 const ConfigFile = z.strictObject({
   workspace: z.string().optional(),
   port: z.number().int().min(0).max(65_535).default(7717),
@@ -80,6 +83,7 @@ const ConfigFile = z.strictObject({
   byoBoxImage: BoxImage.default('ghcr.io/l0cky12/orbit-box:debian13'),
   publicUrl: z.url({ protocol: /^https?$/ }).optional(),
   googleKeepAliveDays: z.number().int().min(0).max(150).default(30),
+  browser: z.strictObject({ path: z.string().refine(isAbsolute, 'must be an absolute path').optional(), idleMs: z.number().int().positive().max(LONGEST_TIMER_MS).default(600_000) }).prefault({}),
   tailscaleControlUrl: z.url({ protocol: /^https?$/ }).optional(),
   mcpServers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), McpServerConfig).default({}),
   cloudUrl: ApiBase.optional(),
@@ -93,6 +97,8 @@ export const tailnetFolder = (home: string) => join(home, 'tailscale');
 
 /** `mcpServers` start here. It is not the home itself, so a server that serves its start folder does not serve the token and the secrets. */
 export const mcpFolder = (home: string) => join(home, 'mcp');
+
+export const chromiumProfile = (home: string) => join(home, 'chromium-profile');
 
 export const defaultHome = () => resolve(process.env.AGENTD_HOME ?? join(homedir(), '.agentd'));
 export const workspaceDirectory = (home: string, workspace: string | undefined) => resolve(home, workspace ?? 'workspace');
@@ -126,7 +132,8 @@ export function readConfigFile(home: string): Config {
   if (repeated) throw new Error(`${path} has more than one entry for the provider ${repeated}`);
   const config = { ...file, home: realPath(home), workspace: realPath(workspaceDirectory(home, workspace)) };
   if (isInside(config.workspace, config.home)) throw new Error(`the workspace ${config.workspace} must not contain the daemon home ${config.home}`);
-  if (isInside(join(config.home, 'cli'), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${join(config.home, 'cli')}, which agentd empties when it starts`);
+  const emptied = [join(config.home, 'cli'), chromiumProfile(config.home)].find((folder) => isInside(folder, config.workspace));
+  if (emptied) throw new Error(`the workspace ${config.workspace} must not be in ${emptied}, which agentd empties when it starts`);
   if (isInside(mcpFolder(config.home), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${mcpFolder(config.home)}, where MCP servers start`);
   const keys = realPath(tailnetFolder(config.home));
   if (isInside(keys, config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${keys}, which holds the keys of Tailscale accounts`);

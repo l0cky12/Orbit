@@ -5334,6 +5334,150 @@ check("Attach files in the plus menu opens the file picker", async (t) => {
   equal(await waiting(t), ["main.rs, RS, 13 bytes"], "the waiting files");
 });
 
+/** Runs after standInShell. The browser of each Bot shows what the check passes to showBrowser. */
+function heldBrowser() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const canvas = Object.assign(document.createElement("canvas"), { width: 1280, height: 900 });
+  const paint = Object.assign(canvas.getContext("2d"), { fillStyle: "#fff" });
+  paint.fillRect(0, 0, 1280, 900);
+  Object.assign(paint, { fillStyle: "#222", font: "48px sans-serif" }).fillText("Example page", 80, 120);
+  const page = { kind: "page", page: "tab-1", url: "https://example.com/", title: "Example page", canGoBack: true, canGoForward: false, image: canvas.toDataURL("image/jpeg").split(",")[1], width: 1280, height: 900 };
+  const logins = new Map();
+  let views = null;
+  globalThis.followedBots = [];
+  globalThis.browserActions = [];
+  globalThis.browserTrouble = null;
+  globalThis.showBrowser = (view) => {
+    const { callback, index } = views;
+    views.index += 1;
+    callback({ index, message: view.kind ? view : { ...page, ...view } });
+  };
+  const answers = {
+    follow_browser: ({ botId, views: channel }) => {
+      globalThis.followedBots.push(botId);
+      views = { callback: globalThis.shellCallbacks.get(channel.id), index: 0 };
+    },
+    act_in_browser: (request) => {
+      globalThis.browserActions.push(request);
+      if (globalThis.browserTrouble) throw globalThis.browserTrouble;
+    },
+    list_site_logins: () => ({ store: "secret-service", logins: [...logins].map(([site, username]) => ({ site, username })) }),
+    save_site_login: ({ site, username, password }) => {
+      if (!site.includes(".")) throw `${site} is not a website`;
+      globalThis.savedPassword = password;
+      logins.set(site, username);
+    },
+    delete_site_login: ({ site }) => logins.delete(site),
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) ?? null : invoke(command, args));
+}
+const PAGE = '#details [data-input="browser-page"]';
+async function openBrowser(t) {
+  await openUsedDesktop(t, heldBrowser);
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.click('[data-tab="browser"]');
+  await t.see("#details", "Waiting for agentd");
+  await t.until("followedBots.length");
+}
+async function openPage(t) {
+  await openBrowser(t);
+  await t.evaluate("showBrowser({})");
+  await t.until(`document.querySelector(".browser-screen img")?.naturalWidth === 1280`);
+}
+const browserActions = (t, count) => t.until(`browserActions.length === ${count}`).then(() => t.evaluate("browserActions"));
+
+check("the Browser tab says what is missing, and opens an address when no page is open", async (t) => {
+  await openBrowser(t);
+  await t.evaluate(`showBrowser({ kind: "missing" })`);
+  await t.see("#details", "No Chromium on this computer");
+  await t.evaluate(`showBrowser({ kind: "closed" })`);
+  await t.see("#details", "No page is open");
+  await t.click('#details [data-input="browser-address"]');
+  await t.type("example.com/a");
+  await t.key("Enter");
+  equal(await browserActions(t, 1), [{ botId: "pip", page: null, action: { kind: "open", url: "https://example.com/a" } }], "the actions");
+});
+check("the user clicks, types, scrolls and goes back in the page of a Bot", async (t) => {
+  await openPage(t);
+  await t.click(PAGE);
+  const [{ botId, page: tab, action }] = await browserActions(t, 1);
+  equal([botId, tab, action.kind, action.count, Math.abs(action.x - 640) < 4, Math.abs(action.y - 450) < 4], ["pip", "tab-1", "click", 1, true, true], `the click ${js(action)}`);
+  await t.type("héllo");
+  await browserActions(t, 2);
+  for (const key of ["Enter", "Tab", "Escape"]) await t.key(key);
+  equal((await browserActions(t, 5)).slice(1).map((sent) => sent.action), [{ kind: "text", text: "héllo" }, ...["Enter", "Tab", "Escape"].map((key) => ({ kind: "key", key }))], "the keys");
+  equal(await t.evaluate(`document.querySelector(${js(PAGE)}).value`), "", "the text that stays in the field");
+  const { x, y } = await middleOf(t, PAGE);
+  await t.call("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: 120 });
+  const scroll = (await browserActions(t, 6)).at(-1).action;
+  equal([scroll.kind, scroll.deltaX, scroll.deltaY], ["scroll", 0, 120], "the wheel");
+  await t.act("browser-back");
+  equal((await browserActions(t, 7)).at(-1).action, { kind: "back" }, "the Back button");
+  equal(await t.evaluate(`document.querySelector('[data-action="browser-forward"]').disabled`), true, "Forward without a next page");
+});
+check("Shift+Tab leaves the page of a Bot, and an action that fails says why", async (t) => {
+  await openPage(t);
+  await t.click(PAGE);
+  await t.key("Tab", { shift: true });
+  await t.until(`!document.activeElement.matches(${js(PAGE)})`);
+  equal((await browserActions(t, 1)).length, 1, "the actions");
+  await t.evaluate(`browserTrouble = "the browser shows another page now, so nothing was done"`);
+  await t.act("browser-reload");
+  await t.see("#details .browser-trouble", "browser shows another page now");
+});
+check("a larger view of the page works like the small one and closes", async (t) => {
+  await openPage(t);
+  await t.act("browser-enlarge");
+  const large = `.dialog-browser[open] [data-input="browser-page"]`;
+  await t.until(`document.querySelector(${js(large)})?.getBoundingClientRect().width > 600`);
+  equal(await t.evaluate(`(({ scrollHeight, clientHeight }) => scrollHeight <= clientHeight)(document.querySelector(".dialog-browser"))`), true, "the whole page in the dialog");
+  await t.click(large);
+  await t.key("Escape");
+  const [click, key] = await browserActions(t, 2);
+  equal([Math.abs(click.action.x - 640) < 4, key.action], [true, { kind: "key", key: "Escape" }], "the actions");
+  equal(await has(t, ".dialog-browser[open]"), true, "the dialog after Escape in the page");
+  await t.key("Tab", { shift: true });
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+});
+check("a hidden window does not follow the browser of a Bot until it is back", async (t) => {
+  await openPage(t);
+  const hide = (hidden) => t.evaluate(`Object.defineProperty(document, "hidden", { value: ${hidden}, configurable: true }), document.dispatchEvent(new Event("visibilitychange")), 0`);
+  await hide(true);
+  await t.until("followedBots.at(-1) === null");
+  await hide(false);
+  await t.until(`followedBots.at(-1) === "pip"`);
+});
+check("nothing follows the browser of a Bot that nobody looks at", async (t) => {
+  await openPage(t);
+  await t.act("toggle-details");
+  await t.until("followedBots.at(-1) === null");
+  await t.act("toggle-details");
+  await t.until(`followedBots.at(-1) === "pip"`);
+  await t.click('#sidebar [data-bot="juno"]');
+  await t.until(`followedBots.at(-1) === "juno"`);
+  await t.see("#details", "Waiting for agentd");
+  await t.click('[data-tab="activity"]');
+  await t.until("followedBots.at(-1) === null");
+});
+check("the Vault saves and deletes a website login and never shows its password", async (t) => {
+  await openUsedDesktop(t, heldBrowser);
+  await t.key(",", { ctrl: true });
+  await t.click('.settings-nav [data-page="vault"]');
+  await t.see(".site-logins", "No logins saved");
+  await fill(t, "site", "example");
+  await fill(t, "username", "ada");
+  await fill(t, "password", "fake-password-1");
+  await t.click(".site-logins form button");
+  await t.see(".site-logins-trouble", "is not a website");
+  await fill(t, "site", "example.com");
+  await t.click(".site-logins form button");
+  await t.see(".site-logins", "example.com");
+  await t.until(`document.querySelector('.site-logins [name="password"]').value === ""`);
+  equal([await t.evaluate("savedPassword"), await t.evaluate(`document.body.innerText.includes("fake-password-1")`)], ["fake-password-1", false], "the password");
+  await t.click('[data-delete-login="example.com"]');
+  await t.see(".site-logins", "No logins saved");
+});
 /** Keeps draft cards like agentd, and counts the messages that a connector would send. */
 function draftCards() {
   const { invoke } = globalThis.__TAURI_INTERNALS__;

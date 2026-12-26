@@ -23,6 +23,7 @@ import { Providers } from "./providers";
 import { PendingCount } from "./pulled-skills";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
+import { WebsiteLogins } from "./site-logins";
 import { Skills } from "./skills";
 import { Updates } from "./updates";
 import { Voice } from "./voice-settings";
@@ -173,6 +174,13 @@ function Roster() {
   );
 }
 
+const Vault = () => (
+  <>
+    <VaultPage />
+    <WebsiteLogins />
+  </>
+);
+
 interface Shown {
   readonly page: SettingsPage;
   readonly skillSlug?: string | undefined;
@@ -190,7 +198,7 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "boxes", label: "Boxes", title: "Cloud & Self-Hosted Boxes", icon: "window", Content: BoxesPage },
   { id: "byo-cloud", label: "BYO Cloud", icon: "globe", Content: ByoCloudPage },
   { id: "permissions", label: "Permissions", icon: "shield", Content: Permissions },
-  { id: "vault", label: "Vault", icon: "vault", Content: VaultPage },
+  { id: "vault", label: "Vault", icon: "vault", Content: Vault },
 ];
 
 function Settings({ first }: { first: Shown }) {

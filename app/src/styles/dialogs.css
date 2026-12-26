@@ -97,6 +97,19 @@
 .computer-bar small { flex: 1; padding-left: 15px; color: var(--text-faint); font-size: var(--label-size); }
 .computer-bar .pill { height: 32px; }
 
+.dialog-browser { width: min(1280px, calc(100vw - 48px), calc((100vh - 190px) * 1.4)); }
+.dialog-browser .browser { padding: 14px; }
+.dialog-browser .browser-bar { padding-right: 40px; }
+
+.site-logins-note, .site-logins-trouble { margin: 8px 15px 0; font-size: var(--small-size); line-height: var(--small-line); }
+.site-logins-note { color: var(--text-faint); }
+.site-logins-trouble { color: var(--danger); }
+.site-logins-trouble::first-letter { text-transform: uppercase; }
+.setting-card > .site-logins-note { margin: 14px; }
+.site-logins .setting-row .pill { height: 30px; }
+.site-logins form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0 28px; }
+.site-logins form .pill { grid-column: 1 / -1; justify-self: end; height: 32px; }
+
 .dialog-wide { width: 900px; height: 700px; }
 .dialog-settings[open] { display: flex; }
 .settings-nav { display: flex; flex: none; flex-direction: column; gap: 2px; width: 215.4px; padding: 10.7px 12.5px 13px; border-right: 1px solid var(--dialog-border); }

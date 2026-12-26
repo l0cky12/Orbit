@@ -97,6 +97,21 @@ The same happens when the daemon itself is killed.
 The daemon also marks the environment of every command and MCP server. It kills every process that has the mark when it stops, and again at startup. MCP servers depend on this, because they run outside bubblewrap.
 The mark needs `/proc`, so it works only on Linux. A server process that clears its environment can survive.
 
+## One browser for every Bot
+
+All Bots share one Chromium, and each Bot has its own browser context in it. A context is what a private window is: its own cookies, storage, and cache. One Chromium for each Bot would separate them more strongly, but four Bots then need 50 to 70 percent more memory.
+A chat without a Bot has a context of its own.
+
+- Chromium starts with the first page, and stops when the last page has not been used for `browser.idleMs`. Until then it costs nothing.
+- The daemon talks to Chromium through a pipe. There is no debugging port that another program could use. Chromium ends when the pipe closes, so it also ends when the daemon is killed.
+- The cookies of a site stay in memory. The profile folder is emptied when Chromium stops, and again when the daemon starts.
+- All traffic goes through a small proxy in the daemon. It looks up each name, and connects only to a public address. Checking the address in the tool alone would miss redirects and what a page loads by itself.
+- The model reads the accessibility tree as text. It is smaller than a picture, works with every model, and gives each control the label that you see when you are asked. The model can ask for a picture when the text is not enough.
+- You see the page in Orbit as pictures that Chromium sends when the page changes. Chromium has no window, so nothing is drawn while nobody watches. It sends at most ten pictures a second.
+- You and the Bot use the same page. The daemon does one action at a time on it, so a click of yours never lands in the middle of one of the Bot. Each action of yours names the document that you saw, and does nothing when the page has moved on. Your own actions need no approval.
+- A login that you save for a site is in the keyring of the desktop, or in an encrypted file when there is no keyring. The daemon types it into the page itself, and the model names only the fields. The sign-in always asks, and works only on the exact site of the login.
+- A page that does not answer in 45 seconds is closed, so it cannot hold up a turn.
+
 ## Memory and summaries
 
 Every session gets the saved facts in its system prompt, grouped by category. The prompt says that they are data, not instructions.
@@ -306,4 +321,6 @@ If another program holds a write lock on the database for more than five seconds
 
 - The API sends whole messages, not single tokens.
 - If the model refuses, the turn fails. The daemon does not try another model.
+- The browser does not read the text of frames, or upload and download files.
+- In the live view you cannot drag, right-click, or copy from the page.
 - There is no graphical client.

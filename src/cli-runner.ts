@@ -16,7 +16,7 @@ const usualFolders = () => [
   ...['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin'],
 ];
 
-function isProgram(path: string): boolean {
+export function isProgram(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
     return statSync(path).isFile();

@@ -14,6 +14,7 @@ use crate::{
     Followed, Shell,
     agentd::{self, ApiError, Decision, ForkPoint, Link, Message},
     boxes::{BoxConnection, BoxHost},
+    browser::{BrowserAction, BrowserView, SiteLogins},
     byo_boxes::{Cloud, CloudBoxConnection},
     cloud::CloudView,
     connectors::{CliSignIn, Connector, ConnectorOverview},
@@ -54,6 +55,7 @@ type Answer<T = ()> = Result<T, ApiError>;
 
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        act_in_browser,
         act_on_cloud,
         add_connector,
         add_dictionary_words,
@@ -98,6 +100,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_memory,
         delete_provider_key,
         delete_routine,
+        delete_site_login,
         delete_skill,
         delete_speech_key,
         delete_vault_entry,
@@ -116,6 +119,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         finish_dictation,
         finish_microphone_test,
         follow,
+        follow_browser,
         follow_routines,
         follow_run,
         forget_bot,
@@ -131,6 +135,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         list_memories,
         list_microphones,
         list_pulled_skills,
+        list_site_logins,
         list_skills,
         list_tool_rules,
         load_documents,
@@ -167,6 +172,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_draft_card,
         save_library_file,
         save_provider_key,
+        save_site_login,
         save_skill,
         save_speech_key,
         search_messages,
@@ -251,6 +257,37 @@ async fn follow_routines(window: WebviewWindow, shell: State<'_, Shell>, updates
         client.follow_routines(|listing| drop(updates.send(listing))).await;
     });
     Ok(())
+}
+
+#[tauri::command]
+async fn follow_browser(window: WebviewWindow, shell: State<'_, Shell>, bot_id: Option<String>, views: Channel<BrowserView>) -> Answer {
+    let client = shell.client.clone();
+    begin(&window, &shell, Followed::Browser, async move {
+        if let Some(bot) = bot_id {
+            client.follow_browser(&bot, |view| drop(views.send(view))).await;
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn act_in_browser(shell: State<'_, Shell>, bot_id: String, page: Option<String>, action: BrowserAction) -> Answer {
+    shell.client.act_in_browser(&bot_id, page.as_deref(), &action).await
+}
+
+#[tauri::command]
+async fn list_site_logins(shell: State<'_, Shell>) -> Answer<SiteLogins> {
+    shell.client.site_logins().await
+}
+
+#[tauri::command]
+async fn save_site_login(shell: State<'_, Shell>, site: String, username: String, password: String) -> Answer {
+    shell.client.save_site_login(&site, &username, &password).await
+}
+
+#[tauri::command]
+async fn delete_site_login(shell: State<'_, Shell>, site: String) -> Answer {
+    shell.client.delete_site_login(&site).await
 }
 
 #[tauri::command]

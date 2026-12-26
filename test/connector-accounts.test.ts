@@ -110,7 +110,7 @@ async function start({ clis = fakeClis(), mcp = {} }: { clis?: ReturnType<typeof
   const service = await MockService.start();
   const github = await MockHttpMcp.start({ wanted: { header: 'Authorization', value: `Bearer ${GOOD}` }, ...mcp });
   const home = makeHome();
-  const { api, daemon } = await startInProcess(home, undefined, pointedAt(service, github), [clis.folder]);
+  const { api, daemon } = await startInProcess(home, undefined, { presets: pointedAt(service, github), cliFolders: [clis.folder] });
   const saved = () => readFileSync(join(home.path, 'secrets.json'), 'utf8');
   return { api, daemon, clis, service, mcp: github, home, saved };
 }
