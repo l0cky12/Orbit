@@ -116,15 +116,12 @@ async function start(config: Config, override: Override, releases: (() => void)[
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
-  const tools = new ToolRegistry(
-    [...builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), ...orchestrationTools(() => team, { outputLimitBytes: config.outputLimitBytes, secrets })],
-    mcp,
-    policy,
-  );
+  const teamTools = orchestrationTools(() => team, { outputLimitBytes: config.outputLimitBytes, secrets });
+  const tools = new ToolRegistry([...builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: problem === null }), ...teamTools], mcp, policy);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const attachments = new Attachments(workspace);
   const engine = new Engine({ log, tools, memory, skills, secrets, providers, attachments, limits: config, logger });
-  const team = new Orchestrator({ db, log, engine, secrets, logger, outputLimitBytes: config.outputLimitBytes });
+  const team = new Orchestrator({ db, log, engine, secrets, logger, toolNames: teamTools.map(({ spec }) => spec.name), outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
     secrets,

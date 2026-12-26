@@ -1,3 +1,4 @@
+import { isMissing } from "../components/multi-agent/client";
 import { selectionOf } from "../core/providers/catalog";
 import type { Selection } from "../core/providers/types";
 import type { Store } from "../lib/store";
@@ -34,8 +35,6 @@ function rosterOf(): RosterBot[] {
   });
 }
 
-const isOlderAgentd = (error: unknown) => typeof error === "object" && error !== null && "kind" in error && error.kind === "missing";
-
 /** agentd keeps the Bots that Orbit sends, and starts them when a teammate or a room asks. */
 export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: DesktopStatus | null }>, "get" | "subscribe">) {
   let sent = "";
@@ -57,7 +56,7 @@ export function watchRoster({ get, subscribe }: Pick<Store<{ readonly status: De
       told = false;
     } catch (error) {
       failed = text;
-      if (!isOlderAgentd(error) && !told) toast(troubleOf(error));
+      if (!isMissing(error) && !told) toast(troubleOf(error));
       told = true;
     }
   };

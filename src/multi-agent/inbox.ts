@@ -87,6 +87,12 @@ export class Inbox {
     this.#db.prepare(`DELETE FROM agent_inbox WHERE state = 'waiting' AND session_id = ?`).run(sessionId);
   }
 
+  /** Drops what waits for a session, except the end of a worker, which then waits for the next turn. */
+  hush(sessionId: string): void {
+    this.#db.prepare(`UPDATE agent_inbox SET wakes = 0 WHERE state = 'waiting' AND kind = 'subagent' AND session_id = ?`).run(sessionId);
+    this.#db.prepare(`DELETE FROM agent_inbox WHERE state = 'waiting' AND kind != 'subagent' AND session_id = ?`).run(sessionId);
+  }
+
   /** The user starts a new chain with each message. A turn that agentd started stays in the chain of its item. */
   chainOf(turnId: string): string {
     return this.find(turnId)?.chainId ?? turnId;

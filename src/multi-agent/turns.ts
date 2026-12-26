@@ -20,6 +20,16 @@ export class Turns {
     return this.#db.prepare('SELECT 1 FROM events WHERE session_id = ? LIMIT 1').get(sessionId) !== undefined;
   }
 
+  /** The Bot that the turns of a session belong to, or null when no turn has named one. */
+  personaOf(sessionId: string): string | null {
+    const named = this.#db
+      .prepare<[string], { id: string }>(
+        `SELECT json_extract(body, '$.persona.id') AS id FROM events WHERE session_id = ? AND kind = 'turn_started' AND json_extract(body, '$.persona.id') IS NOT NULL ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(sessionId);
+    return named?.id ?? null;
+  }
+
   isRunning(sessionId: string): boolean {
     return this.#latest(sessionId)?.kind === 'turn_started';
   }

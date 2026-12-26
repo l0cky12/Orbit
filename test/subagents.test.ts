@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
-import { Cast, enlist, gate, rejoin, turnsOf, turnWith, workersOf } from './cast.js';
+import { Cast, enlist, gate, rejoin, syncBots, turnsOf, turnWith, workersOf } from './cast.js';
 import { call, makeHome, Session, startInProcess, until } from './helpers.js';
 
 const spawn = (title: string, task: string) => call('spawn_subagent', { title, task });
@@ -177,6 +177,21 @@ describe.concurrent('a background worker', () => {
     await Pip!.send(call('check_subagent', { id }));
     expect(await Pip!.reply()).toContain('Research: completed\n\nfound after a restart');
     expect((await turnsOf(Pip!)).filter(({ from }) => from?.kind === 'subagent')).toHaveLength(1);
+  });
+
+  it('does not go on after its Bot is deleted, also with new instructions waiting', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome(), heldWorker('never').provider);
+    const { Pip, Quill } = await enlist(api, 'Pip', 'Quill');
+    await Pip!.send(spawn('Research', 'find sources'));
+    const id = await startedWorker(Pip!);
+    await Pip!.send(call('message_subagent', { id, message: 'look further' }));
+    await syncBots(api, { Quill: Quill! });
+    const [worker] = await until('the worker to stop', async () => {
+      const workers = await workersOf(api, Pip!);
+      return workers[0]?.status === 'stopped' && workers;
+    });
+    expect(await turnsOf(new Session(api, worker!.sessionId))).toHaveLength(1);
+    expect((await turnsOf(Pip!)).filter(({ from }) => from?.kind === 'subagent')).toEqual([]);
   });
 
   it('shows the approval it waits for', async () => {

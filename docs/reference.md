@@ -271,7 +271,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `POST /v1/sessions/:id/approvals/:callId` | `{decision, note?}` | `{result}`, which is `decided` or `already_decided` |
 | `GET /v1/agents` | | `{agents}`, the Bots with their `id`, `name`, and `sessionId` |
 | `PUT /v1/agents` | `{agents}`, each with `id`, `name`, `instructions`, `sessionId`, and `selection?` | `{agents}`. Replaces the whole list. A Bot that is missing leaves its rooms, and its workers stop. |
-| `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, the 20 newest workers of one conversation, those that run first |
+| `GET /v1/subagents?session=` or `?agent=` | | `{subagents}`, every running worker of one conversation, and then the 20 newest that ended |
 | `POST /v1/subagents/:id/stop` | | `{subagent}`. Changes nothing when the worker has ended. |
 | `GET /v1/rooms` | | `{rooms}`, each with its `members` and its `lastMessage` |
 | `POST /v1/rooms` | `{title, members}`, with at least two Bot ids. The first one is the lead. | 201 and `{room}` |
@@ -279,7 +279,7 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `PATCH /v1/rooms/:id` | `{title?, members?}` | `{room}` |
 | `DELETE /v1/rooms/:id` | | `{removed}` |
 | `POST /v1/rooms/:id/messages` | `{text, id?}` | 202 and `{result}`, which is `posted`, or `duplicate` for an `id` that the room has |
-| `POST /v1/rooms/:id/stop` | | `{stopped}`. Ends the turns of all Bots in the room. |
+| `POST /v1/rooms/:id/stop` | | `{stopped}`. Ends the turns of all Bots in the room, and stops their workers. |
 | `GET /v1/cron` | | `{jobs}` |
 | `POST /v1/cron` | `{expression, prompt, timezone?}` | 201 and the job |
 | `DELETE /v1/cron/:id` | | `{removed}` |

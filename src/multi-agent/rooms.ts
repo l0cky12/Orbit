@@ -16,11 +16,12 @@ const CAUGHT_UP_MESSAGES = 40;
 const CAUGHT_UP_BYTES = 16_000;
 
 type Message = { seq: number; id: string; kind: 'user' | 'agent' | 'note'; authorId: string | null; authorName: string; text: string; chainId: string; at: string };
+type ShownMessage = Omit<Message, 'chainId'>;
 type Member = Agent & { seat: string; seenSeq: number };
 type RoomRow = { id: string; title: string; createdAt: string };
 type MemberView = { id: string; name: string; sessionId: string; status: SessionView['status'] };
-export type RoomSummary = RoomRow & { members: MemberView[]; lastMessage: Omit<Message, 'chainId'> | null };
-export type RoomView = RoomSummary & { messages: Omit<Message, 'chainId'>[]; approvals: (PendingApproval & { agentId: string })[]; subagents: SubagentView[] };
+export type RoomSummary = RoomRow & { members: MemberView[]; lastMessage: ShownMessage | null };
+export type RoomView = RoomSummary & { messages: ShownMessage[]; approvals: (PendingApproval & { agentId: string })[]; subagents: SubagentView[] };
 
 const MESSAGE = 'seq, id, kind, author_id AS authorId, author_name AS authorName, text, chain_id AS chainId, created_at AS at';
 
@@ -104,13 +105,17 @@ export class Rooms {
   }
 
   async stop(id: string): Promise<void> {
-    const { engine, inbox, log, settleTurns } = this.#deps;
+    const { engine, inbox, log, settleTurns, subagents } = this.#deps;
     this.#room(id);
     settleTurns();
     const seats = this.#members(id).map(({ seat }) => seat);
     log.transaction(() => {
-      for (const seat of seats) inbox.drop(seat);
+      for (const seat of seats) {
+        inbox.hush(seat);
+        subagents.halt(seat, 'parent');
+      }
     });
+    subagents.settle();
     await Promise.all(seats.map((seat) => engine.stopTurn(seat)));
   }
 
@@ -223,7 +228,7 @@ export class Rooms {
     return { ...room, title: secrets.redact(room.title), members, lastMessage: last ? this.#shown(last) : null };
   }
 
-  #shown({ chainId: _, ...message }: Message): Omit<Message, 'chainId'> {
+  #shown({ chainId: _, ...message }: Message): ShownMessage {
     return this.#deps.secrets.redactDeep(message);
   }
 }

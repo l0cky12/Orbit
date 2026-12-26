@@ -72,7 +72,7 @@ async function useTab(tab, { agent, page, step, folder }) {
     await says('dialog[open] .room-picks', 'Lead');
     await shoot('1-new-room');
     await tab.click('dialog[open] [type="submit"]');
-    await shows('.room-pane');
+    await shows('.room-pane #composer-input');
     await shows('.room-row[aria-current]');
     assert.equal(await tab.evaluate('document.querySelector("#composer-input").placeholder'), 'Message Marlow, or @ a Bot');
     const { rooms } = await agent.http('GET', '/v1/rooms');

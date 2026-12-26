@@ -165,7 +165,7 @@ A chain can start 20 background workers, and a conversation can have 5 at a time
 
 A worker is a session with one task and the memory, tools and model of its parent.
 New instructions reach it before its next model call. If its turn ends first, they start another turn, and the worker counts as running until that one ends.
-When a worker ends, its parent gets one message. The message wakes the parent, except when the parent itself stopped the worker. Then it waits for the next turn, because the parent already knows.
+When a worker ends, its parent gets one message. The message wakes the parent, except when the parent itself stopped the worker. Then it waits for the next turn, because the parent already knows. Stop in a room also stops the workers of its Bots, and their messages wait in the same way.
 
 ### Transcripts
 

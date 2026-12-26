@@ -10,6 +10,7 @@ export function useActions(onChanged: () => Promise<void>) {
   const [problem, setProblem] = useState<string | null>(null);
 
   const act = async (key: string, work: () => Promise<unknown>): Promise<boolean> => {
+    if (busy.includes(key)) return false;
     setBusy((before) => [...before, key]);
     setProblem(null);
     try {

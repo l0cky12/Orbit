@@ -124,6 +124,48 @@ describe.concurrent('a group room', () => {
     await until('an answer', async () => lines(await readRoom(api, room.id)).at(-1) === 'Pip: fine');
   });
 
+  it('stops the workers of its Bots too, which report at the next turn and wake nobody', async ({ expect }) => {
+    const provider = new Cast(({ heard, results, request }) => {
+      if (JSON.stringify(request.messages[0]).includes('You are a background worker')) return { tool: 'write_file', input: { path: 'a.txt', content: 'a' } };
+      return results.length === 0 && heard.endsWith('begin') ? { tool: 'spawn_subagent', input: { title: 'Job', task: 'work' } } : 'fine';
+    });
+    const { api, room } = await openRoom(provider);
+    await say(api, room, 'begin');
+    await until('the worker', async () => (await readRoom(api, room.id)).subagents[0]?.approvals.length === 1);
+    await quietRoom(api, room.id);
+    await api.call('POST', `/v1/rooms/${room.id}/stop`, {});
+    const stopped = await until('the worker to stop', async () => {
+      const now = await readRoom(api, room.id);
+      return now.subagents[0]?.status === 'stopped' && now;
+    });
+    expect(stopped.members.every(({ status }) => status === 'idle')).toBe(true);
+    await say(api, room, 'what happened?');
+    await until('an answer', async () => (await readRoom(api, room.id)).messages.length === stopped.messages.length + 2);
+    expect(provider.heardBy('Pip').at(-1)).toContain('background worker Job');
+  });
+
+  it('shows every worker that runs, however many there are', async ({ expect }) => {
+    const names = ['Ada', 'Ben', 'Cam', 'Dot', 'Eve'];
+    const provider = new Cast(({ heard, results, request }) => {
+      if (JSON.stringify(request.messages[0]).includes('You are a background worker')) return { tool: 'write_file', input: { path: 'a.txt', content: 'a' } };
+      const wanted = heard.includes('three') ? 3 : 2;
+      const made = request.messages.slice(request.messages.findLastIndex(({ content }) => content.some((block) => block.type === 'text' && String(block.text).includes('begin')))).filter(({ role }) => role === 'assistant').length;
+      return made < (results.length > 0 ? 3 : wanted) ? { tool: 'spawn_subagent', input: { title: 'Job', task: 'work' } } : 'fine';
+    });
+    const { api } = await startInProcess(makeHome(), provider);
+    await enlist(api, ...names);
+    const { room } = await api.call<{ room: RoomView }>('POST', '/v1/rooms', { title: 'Busy', members: names.map((name) => `bot-${name.toLowerCase()}`) });
+    const all = names.map((name) => `@${name}`).join(' ');
+    await say(api, room, `${all} begin three`);
+    await until('the first workers', async () => (await readRoom(api, room.id)).subagents.length === 15);
+    await say(api, room, `${all} begin again`);
+    const busy = await until('all workers', async () => {
+      const now = await readRoom(api, room.id);
+      return now.subagents.length > 20 && now;
+    });
+    expect(busy.subagents.every(({ status }) => status === 'running')).toBe(true);
+  });
+
   it('checks its members, loses a deleted Bot, and can be deleted', async ({ expect }) => {
     const { api, room, bots } = await openRoom(new Cast(({ who }) => `${who} here`));
     const create = (members: string[]) => api.call('POST', '/v1/rooms', { title: 'x', members });

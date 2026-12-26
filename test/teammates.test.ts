@@ -131,6 +131,16 @@ describe.concurrent('send_to_agent', () => {
     expect((await turnsOf(Quill!))[0]?.context).not.toContain('too late');
   });
 
+  it('refuses a list that gives a Bot the conversation of another', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const { Pip, Quill } = await enlist(api, 'Pip', 'Quill');
+    await Pip!.send('hello');
+    await Quill!.send('hello');
+    await expect(syncBots(api, { Pip: Quill!, Quill: Pip! })).rejects.toThrow('409: this conversation belongs to another Bot');
+    await Pip!.send(send('Quill', 'still here', true));
+    await turnWith(Quill!, 'still here');
+  });
+
   it('answers as the Bot when the first message names none, as one from the iPhone does', async ({ expect }) => {
     const provider = new FakeProvider();
     const { api } = await startInProcess(makeHome(), provider);
@@ -178,6 +188,15 @@ describe.concurrent('read_transcript', () => {
     expect(output).toContain('used write_file: ok');
     for (const hidden of ['sk-ant-', 'shop-value', 'SHOP_TOKEN', 'wxyz', '1234', '****', '[redacted']) expect(output).not.toContain(hidden);
     expect(await turnsOf(Quill!)).toHaveLength(3);
+  });
+
+  it('leaves no part of a masked key, also in the name of a Bot', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const { Pip, Quill } = await enlist(api, 'Pip', 'sk-ant-api03...wxyz').then((bots) => ({ Pip: bots.Pip!, Quill: bots['sk-ant-api03...wxyz']! }));
+    await Pip.send(call('read_transcript', { agent: 'sk-ant-api03...wxyz' }));
+    await Quill.send('use sk-ant-api03-abcd...wxyz or sk-ant-****wxyz');
+    await Pip.send(call('read_transcript', { agent: 'sk-ant-api03...wxyz' }));
+    for (const { output } of await Pip.results()) expect(output).not.toMatch(/sk-ant|wxyz/);
   });
 
   it('refuses an unknown Bot and returns only the newest entries', async ({ expect }) => {

@@ -10,7 +10,7 @@ import { Refused } from './schema.js';
 import { textOf, type Turns } from './turns.js';
 
 const MAX_RUNNING = 5;
-const LISTED = 20;
+const ENDED_LISTED = 20;
 const ACTIVITY_CHARS = 200;
 const ENDED = { completed: 'completed', failed: 'failed', cancelled: 'stopped' } as const satisfies Record<TurnStatus, string>;
 
@@ -99,16 +99,22 @@ export class Subagents {
     return this.#toView(parentSession === undefined ? this.#get(id) : this.#owned(id, parentSession));
   }
 
+  /** Every worker that runs, and then the newest that ended. */
   list(parentSessions: string[]): SubagentView[] {
-    return this.#deps.db
-      .prepare<[string, number], Row>(`SELECT ${COLUMNS} FROM subagents WHERE parent_session IN (SELECT value FROM json_each(?)) ORDER BY status = 'running' DESC, rowid DESC LIMIT ?`)
-      .all(JSON.stringify(parentSessions), LISTED)
-      .map((row) => this.#toView(row));
+    const rows = (which: string, limit: number) =>
+      this.#deps.db
+        .prepare<[string, number], Row>(`SELECT ${COLUMNS} FROM subagents WHERE parent_session IN (SELECT value FROM json_each(?)) AND ${which} ORDER BY rowid DESC LIMIT ?`)
+        .all(JSON.stringify(parentSessions), limit);
+    return [...rows(`status = 'running'`, -1), ...rows(`status != 'running'`, ENDED_LISTED)].map((row) => this.#toView(row));
   }
 
-  /** The parent is gone, so its workers end without telling it. */
-  forget(parentSession: string): void {
-    this.#deps.db.prepare(`UPDATE subagents SET stopping = 'forgotten' WHERE parent_session = ? AND status = 'running'`).run(parentSession);
+  /** Marks every running worker of a conversation, and `settle` stops them. A forgotten parent hears nothing. */
+  halt(parentSession: string, by: 'parent' | 'forgotten'): void {
+    const { db, inbox } = this.#deps;
+    const halted = db
+      .prepare<[string, string], { sessionId: string }>(`UPDATE subagents SET stopping = ? WHERE parent_session = ? AND status = 'running' RETURNING session_id AS sessionId`)
+      .all(by, parentSession);
+    for (const { sessionId } of halted) inbox.drop(sessionId);
   }
 
   settle(): void {
