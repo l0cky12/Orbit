@@ -1,0 +1,52 @@
+mod stand_in;
+
+use orbit_desktop::{
+    agentd::ApiError,
+    spoken::{PlaybackProvider, Transcript},
+};
+use serde_json::json;
+use stand_in::Daemon;
+
+#[tokio::test]
+async fn lists_adds_and_removes_shared_words() {
+    let daemon = Daemon::answering(|line| match line {
+        "GET /v1/dictionary" => (200, json!({ "words": ["Orbit"] })),
+        "POST /v1/dictionary" => (201, json!({ "words": ["Orbit", "C# / .NET"] })),
+        "DELETE /v1/dictionary/C%23%20%2F%20.NET" => (200, json!({ "removed": true })),
+        _ => (400, json!({ "error": "not expected" })),
+    })
+    .await;
+
+    assert_eq!(daemon.client.dictionary().await.unwrap(), ["Orbit"]);
+    assert_eq!(daemon.client.add_words(&["C# / .NET".into()]).await.unwrap(), ["Orbit", "C# / .NET"]);
+    daemon.client.remove_word("C# / .NET").await.unwrap();
+    assert_eq!(daemon.asked()[1].1, json!({ "words": ["C# / .NET"] }));
+}
+
+#[tokio::test]
+async fn sends_only_text_for_cleanup() {
+    let daemon = Daemon::answering(|_| (200, json!({ "text": "Meet at 4." }))).await;
+    let spoken = Transcript {
+        transcript: "meet at 3 scratch that 4".into(),
+        draft: "Hi. ".into(),
+        words: vec!["Orbit".into()],
+        cue: "scratch that".into(),
+        instructions: None,
+        selection: None,
+    };
+
+    assert_eq!(daemon.client.clean_transcript(&spoken).await.unwrap(), "Meet at 4.");
+    let sent = json!({ "transcript": "meet at 3 scratch that 4", "draft": "Hi. ", "words": ["Orbit"], "cue": "scratch that" });
+    assert_eq!(daemon.asked(), [("POST /v1/voice/cleanup".into(), sent)]);
+}
+
+#[tokio::test]
+async fn gives_the_audio_or_the_reason_there_is_none() {
+    let daemon = Daemon::answering(|_| (200, json!("samples"))).await;
+    assert_eq!(daemon.client.speech(PlaybackProvider::Xai, "Hello").await.unwrap(), b"\"samples\"");
+    assert_eq!(daemon.asked(), [("POST /v1/voice/speech".into(), json!({ "provider": "xai", "text": "Hello" }))]);
+
+    let daemon = Daemon::answering(|_| (502, json!({ "error": "Add a Gemini key first." }))).await;
+    let refusal = daemon.client.speech(PlaybackProvider::Gemini, "Hello").await;
+    assert!(matches!(refusal, Err(ApiError::Refused(why)) if why == "Add a Gemini key first."));
+}

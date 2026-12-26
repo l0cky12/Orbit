@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { GoogleApiError } from '../google/apps.js';
+import { GoogleRequestFailed } from '../google/apps.js';
 import { asked, headersOf, Message, MessageList, type Google } from '../google/tools.js';
 import { canFollow, type Found } from './event.js';
 
@@ -20,7 +20,7 @@ export const GmailCursor = z.object({ floor: z.string(), historyId: z.string().n
 export type GmailCursor = z.infer<typeof GmailCursor>;
 export type GmailPayload = { id: string; threadId: string; sender: string; from: string; to: string; cc: string; date: string; subject: string; snippet: string; labels: string[] };
 
-const isMissing = (error: unknown) => error instanceof GoogleApiError && error.status === 404;
+const isMissing = (error: unknown) => error instanceof GoogleRequestFailed && error.status === 404;
 const addressIn = (from: string) => (/<([^<>\s]+)>\s*$/.exec(from)?.[1] ?? from).trim().toLowerCase();
 
 const newestHistory = async (google: Google) => (await asked(Profile, google({ api: 'gmail', path: '/users/me/profile' }))).historyId;

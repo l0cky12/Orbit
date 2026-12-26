@@ -1,6 +1,7 @@
 import { OFFLINE_NOTE } from "../core/activity";
 import { appsOff, freshWorld } from "../core/fresh";
 import { createMock, forkedBot, freshBot, withNewBot, type Mock, type SavedCopy } from "../core/mock";
+import type { Settlement } from "../core/question-card";
 import { isActive } from "../core/routines";
 import { sample } from "../core/sample";
 import type { SavedWorld } from "../core/saved";
@@ -24,7 +25,7 @@ export interface Outgoing {
 }
 
 /** The name goes with the instructions, because an older `agentd` refuses a message with a field that it does not know. */
-function instructionsOf({ name, instructions = "" }: Bot) {
+export function instructionsOf({ name, instructions = "" }: Bot) {
   const named = `The user calls you ${JSON.stringify(name)}.${instructions && `\n\n${instructions}`}`;
   return named.length > INSTRUCTIONS_LIMIT ? instructions : named;
 }
@@ -32,8 +33,9 @@ function instructionsOf({ name, instructions = "" }: Bot) {
 export interface NativeOptions {
   readonly shell: Pick<
     Shell,
+    | "answerVaultForm"
     | "follow" | "sendMessage" | "stopTurn" | "decide" | "forkBot" | "forgetBot" | "resetConversations"
-    | "followRoutines" | "followRun" | "createRoutine" | "updateRoutine" | "deleteRoutine" | "runRoutine" | "stopRun" | "decideRun"
+    | "followRoutines" | "followRun" | "createRoutine" | "updateRoutine" | "deleteRoutine" | "runRoutine" | "stopRun" | "decideRun" | "settleQuestionCard"
   >;
   readonly saved: SavedCopy;
   onRefused(message: Outgoing, error: unknown): void;
@@ -46,6 +48,7 @@ export interface NativeOptions {
 
 export interface NativeCore extends Mock {
   isWaiting(botId: string): boolean;
+  settleQuestionCard(card: { botId: string; callId: string; settlement: Settlement }): Promise<void>;
   setAgentd(state: AgentdState): void;
   adopt(saved: Pick<SavedWorld, "bots" | "apps">): void;
   followRoutines(): void;
@@ -53,6 +56,8 @@ export interface NativeCore extends Mock {
   openRun(runId: string): void;
   /** The id in agentd of a routine that saveRoutine returned an id for. */
   routineId(id: string): string;
+  /** How often Start over has run, because it gives each Bot a new conversation in agentd. */
+  resets(): number;
 }
 
 interface Link {
@@ -108,7 +113,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
     }
     if (event.kind !== "turn_ended" || event.status === "cancelled") continue;
     if (event.status === "failed") return { kind: "failure", text: event.reason };
-    const said = chat.items.findLast((item) => item.kind === "text" && item.from === "bot");
+    const said = chat.items.findLast((item) => (item.kind === "text" && item.from === "bot") || item.kind === "question");
     return said ? { kind: "reply", text: firstLine(said) } : null;
   }
   return null;
@@ -119,8 +124,11 @@ export const withoutMessage = (draft: string, text: string): string =>
   draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
 
 /* events.ts makes the id of a text from the number of its event, and the id of a card from the call. */
-const forkPointOf = ({ kind, id }: Item): ForkPoint =>
-  kind === "text" ? { seq: Number(id.slice(1)) } : { callId: id.replace(/:run$/, ""), started: id.endsWith(":run") };
+function forkPointOf(item: Item): ForkPoint {
+  if (item.kind === "question" && item.card) return { callId: item.card.callId, started: false };
+  const { kind, id } = item;
+  return kind === "text" ? { seq: Number(id.slice(1)) } : { callId: id.replace(/:run$/, ""), started: id.endsWith(":run") };
+}
 
 export function createNative({ shell, saved, onRefused, onArrived, onTrouble, onNews, onTurnEnded }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
@@ -133,6 +141,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
   let listing: Listing | null = null;
   let listingFollower: ((next: Listing) => void) | null = null;
   let viewing = "";
+  let resets = 0;
   let offline: Conversation | null = null;
 
   const mock = createMock({
@@ -165,7 +174,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
     const world = mock.inspect();
     const before = new Map((world.conversations[botId] ?? []).map((item) => [item.id, item]));
     const items = chat.items.map((item) => marked(item, before.get(item.id), deciding.has(item.id)));
-    const last = items.findLast((item) => item.kind === "text");
+    const last = items.findLast((item) => item.kind === "text" || item.kind === "question");
     const preview = last ? firstLine(last) : "";
     const { [botId]: _, ...status } = world.status;
     mock.replace({
@@ -288,6 +297,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         undelivered.clear();
         refused.clear();
         links.clear();
+        resets++;
         deleted.clear();
         listing = listing && withRoutines(listing, ({ botId }) => botId === null);
         mock.replace({ ...freshWorld(), runs: [] });
@@ -338,6 +348,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
         onTrouble(error);
       });
     },
+    answerVaultForm: ({ botId, itemId, values }) => shell.answerVaultForm({ conversation: botId, isRun: runOf(botId) !== undefined, callId: itemId, values }),
     endVoiceChat() {},
 
     saveRoutine({ botId, routine: { id, ...wanted } }) {
@@ -362,6 +373,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       if (runOf(runId)) follow(runId, shell.followRun);
     },
     routineId: (id) => made.get(id) ?? id,
+    resets: () => resets,
 
     createBot: (look) => addBot(freshBot(newBotId(), look)),
     async forkBot({ botId, itemId }) {
@@ -390,6 +402,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       });
     },
 
+    settleQuestionCard: ({ botId, callId, settlement }) => shell.settleQuestionCard({ id: botId, isRun: runOf(botId) !== undefined, callId, settlement }),
     isWaiting: (botId) => links.get(botId)?.chat.waiting ?? false,
     setAgentd(state) {
       const label = state.state === "unavailable" ? `Orbit is not connected. ${state.reason}` : null;

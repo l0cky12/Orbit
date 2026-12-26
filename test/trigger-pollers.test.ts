@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest';
-import { GoogleApiError } from '../src/google/apps.js';
+import { GoogleRequestFailed } from '../src/google/apps.js';
 import type { Google } from '../src/google/tools.js';
 import type { Source } from '../src/triggers/event.js';
 import { GitHubApi } from '../src/triggers/github.js';
@@ -10,9 +10,9 @@ import { GITHUB_TOKEN, MockGitHub } from './mock-github.js';
 
 const at = (minutes: number) => new Date(Date.UTC(2030, 0, 1, 10, minutes));
 const time = (minutes: number) => at(minutes).toISOString();
-const NO_GOOGLE = { requestsFor: (): Google => { throw new Error('this account is not connected to Gmail; add it in Settings > Connectors'); } };
+const NO_GOOGLE = { requestsFor: (): Google => { throw new Error('this account is not connected to Gmail; add it in Connect apps'); } };
 
-async function makeRig(source: Source, { google = NO_GOOGLE, token = GITHUB_TOKEN, cooldownSeconds = 0 } = {}) {
+async function makeRig(source: Source, { google = NO_GOOGLE, token = GITHUB_TOKEN, cooldownSeconds = 0, ready = async () => {} } = {}) {
   const rig = makeClockRig();
   const { db, routines, secrets } = rig;
   const github = await MockGitHub.start();
@@ -20,7 +20,7 @@ async function makeRig(source: Source, { google = NO_GOOGLE, token = GITHUB_TOKE
   const logger = { info: () => {}, error: () => {} };
   let clock = at(0);
   const wait = (minutes: number) => void (clock = new Date(clock.getTime() + minutes * 60_000));
-  const open = () => new Pollers({ db, routines, triggers, google, github: new GitHubApi({ url: github.url, token: async () => token }), secrets, logger, clock: () => clock });
+  const open = () => new Pollers({ db, routines, triggers, google, github: new GitHubApi({ url: github.url, token: async () => token }), secrets, logger, ready, clock: () => clock });
   const pollers = open();
   const { id } = routines.create({ title: 'Watch', prompt: 'say it', schedule: { kind: 'event', source, filter: [], cooldownSeconds, maxRunsPerHour: 60 } }, at(0));
   const poll = async (minutes: number, by = pollers) => {
@@ -196,6 +196,21 @@ describe('the GitHub poller', () => {
     expect(typesOf(events())).toEqual(['pull_request.opened']);
   });
 
+  it('takes nothing while the Vault cannot keep its values out of the log, and catches up', async ({ expect }) => {
+    let isLocked = true;
+    const ready = async () => {
+      if (isLocked) throw new Error('the keychain is locked');
+    };
+    const { github, poll, pollers, events, id } = await makeRig(watch('pull_request'), { ready });
+    github.set('/pulls', [pull(1)]);
+    await poll(2);
+    expect(events()).toEqual([]);
+    expect(pollers.state(id).problem).toBe('the keychain is locked');
+    isLocked = false;
+    await poll(4);
+    expect(typesOf(events())).toHaveLength(1);
+  });
+
   it('names the service that it cannot reach', async ({ expect }) => {
     const { github, poll, pollers, id } = await makeRig(watch('pull_request'));
     github.isDown = true;
@@ -227,7 +242,7 @@ function makeMailbox() {
   const google: Google = async ({ path, query = {} }) => {
     asked.push({ path, query });
     const answer = answers[query.pageToken === undefined ? path : `${path} ${String(query.pageToken)}`];
-    if (answer === undefined) throw new GoogleApiError(404, 'Requested entity was not found.');
+    if (answer === undefined) throw new GoogleRequestFailed(404, 'Requested entity was not found.');
     return answer;
   };
   const receive = (id: string, from: string, arrivedAt = at(1)) => {
@@ -366,6 +381,6 @@ describe('the Gmail poller', () => {
   it('says what to do when the account is not connected', async ({ expect }) => {
     const { poll, pollers, id } = await makeRig(GMAIL);
     await poll(0);
-    expect(pollers.state(id)).toEqual({ checkedAt: null, problem: 'this account is not connected to Gmail; add it in Settings > Connectors' });
+    expect(pollers.state(id)).toEqual({ checkedAt: null, problem: 'this account is not connected to Gmail; add it in Connect apps' });
   });
 });

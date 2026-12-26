@@ -10,7 +10,7 @@ import { closeLater, makeHome, onFileFinished, root } from './helpers.js';
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 5;
+const CURRENT = 6;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
@@ -88,6 +88,22 @@ describe('a locked database', () => {
 });
 
 describe('an upgrade', () => {
+  it('adds the dictionary without losing version 4 skill decisions', ({ expect }) => {
+    const path = makePath();
+    const old = openDatabase(path);
+    old.exec(`
+      DROP TABLE dictionary_words; DROP TABLE trigger_events; DROP TABLE trigger_seen; DROP TABLE trigger_polls;
+      INSERT INTO skill_decisions VALUES ('id', 'notes', 'provider', 'approved', '2026-01-01');
+      PRAGMA user_version = 4;
+    `);
+    old.close();
+
+    const db = closeLater(openDatabase(path));
+    expect(versionOf(db)).toBe(CURRENT);
+    expect(db.prepare('SELECT decision FROM skill_decisions WHERE id = ?').pluck().get('id')).toBe('approved');
+    expect(db.prepare('SELECT word FROM dictionary_words').all()).toEqual([]);
+  });
+
   it('keeps the data, and leaves a private backup of the old version that includes the write-ahead log', ({ expect }) => {
     const path = makePath();
     const old = makeOldDatabase(path);

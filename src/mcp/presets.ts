@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { CliProgram } from './cli-accounts.js';
-import { oauth, SecretText, type ConnectorServer } from './store.js';
+import { oauth, SecretText, TAILNET_CONNECTOR, type ConnectorServer } from './store.js';
 
 type Field = { name: string; label: string; secret: boolean; options?: { value: string; label: string }[] };
 
@@ -19,7 +19,6 @@ export type Preset = {
 
 export const GITHUB_URL = 'https://api.githubcopilot.com/mcp/';
 const VERCEL_URL = 'https://api.vercel.com';
-const TAILSCALE_URL = 'https://api.tailscale.com/api/v2';
 
 const googleServices = [
   { value: 'gmail', label: 'Gmail', host: 'gmailmcp', scopes: ['gmail.readonly', 'gmail.compose', 'gmail.modify'] },
@@ -88,12 +87,11 @@ export const presets: Preset[] = [
   {
     id: 'tailscale',
     label: 'Tailscale',
-    description: 'The devices in your tailnet. Orbit can only read them.',
-    setup: 'Create an API access token on Tailscale. It stops working after at most 90 days, and then you replace it here.',
-    setupUrl: 'https://login.tailscale.com/admin/settings/keys',
-    fields: [{ name: 'token', label: 'API access token', secret: true }],
-    build: ({ token = '' }) => ({ name: 'tailscale', server: { type: 'service', service: 'tailscale', url: TAILSCALE_URL, auth: { type: 'token', token } } }),
-    cli: { program: 'tailscale', name: 'tailscale', server: { type: 'service', service: 'tailscale', url: TAILSCALE_URL, auth: { type: 'cli' } } },
+    description: 'Your tailnets. Orbit joins each one as a device of its own.',
+    setup: 'You sign in on the Tailscale page in your browser. It works without Tailscale on this computer.',
+    setupUrl: 'https://login.tailscale.com/admin/machines',
+    fields: [],
+    build: () => ({ name: TAILNET_CONNECTOR, server: { type: 'tailnet', accounts: [] } }),
   },
 ];
 

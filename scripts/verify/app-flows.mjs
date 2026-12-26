@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launch } from '../../tools/visual/browser.mjs';
 import { root, until } from './harness.mjs';
+import { roomsFlow } from './rooms-flow.mjs';
 
 const page = `${pathToFileURL(join(root, 'app/dist/index.html'))}?theme=dark&demo`;
 
@@ -245,12 +246,12 @@ const triggersFlow = {
       await events(['filtered']);
       await shoot('7-github-log-filtered');
     });
-    await step('a Gmail trigger sends to Connectors until an account is connected, then uses it', async () => {
+    await step('a Gmail trigger sends to Connect apps until an account is connected, then uses it', async () => {
       await newEventRoutine('File invoices');
       await tab.click('dialog[open] input[name="source"][value="gmail"]');
-      await becomes('document.querySelector("dialog[open] [data-action=\\"open-connectors\\"]")');
+      await becomes('document.querySelector("dialog[open] [data-action=\\"open-apps\\"]")');
       await shoot('8-gmail-no-account');
-      await press('open-connectors');
+      await press('open-apps');
       await dialogs(3);
       await tab.click('dialog[open] [data-google-connect="gmail"]');
       await becomes('document.querySelector("[data-google-service=\\"gmail\\"] [data-google-remove]")');
@@ -297,4 +298,4 @@ const triggersFlow = {
   }),
 };
 
-export const appFlows = [appFlow, routinesFlow, triggersFlow];
+export const appFlows = [appFlow, routinesFlow, roomsFlow, triggersFlow];

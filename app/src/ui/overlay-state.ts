@@ -47,6 +47,7 @@ export interface OpenMenu extends MenuOptions {
 export interface DialogOptions {
   readonly className?: string;
   readonly title?: string;
+  readonly icon?: IconName;
   readonly label?: string;
   readonly body: ReactNode;
   readonly onClose?: () => void;

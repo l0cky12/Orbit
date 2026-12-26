@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { VaultFormCard, VaultFormDone } from '../cards/vault-form/VaultFormCard';
 import type { CallKind } from '../lib/calls';
 import { durationText } from '../lib/when';
 import type { Call } from '../state/transcript';
@@ -19,6 +20,7 @@ export type Decide = (callId: string, decision: 'approve' | 'deny') => void;
 
 export function ApprovalCard({ call, isDeciding, onDecide }: { call: Call; isDeciding: boolean; onDecide: Decide }) {
   const theme = useTheme();
+  if (call.vaultRequest) return <VaultFormCard callId={call.id} request={call.vaultRequest} />;
   return (
     <Card style={[styles.approval, { borderColor: theme.warn }]}>
       <View style={styles.head}>
@@ -44,6 +46,7 @@ export function ApprovalCard({ call, isDeciding, onDecide }: { call: Call; isDec
 export function CallPill({ call, onPress }: { call: Call; onPress: () => void }) {
   const theme = useTheme();
   const [state] = STATES[call.state];
+  if (call.vaultRequest && call.approval && call.approval !== 'waiting') return <VaultFormDone form={call.vaultRequest.form} outcome={call.approval} />;
   return (
     <Pressable
       accessibilityRole="button"

@@ -186,7 +186,7 @@ test("the form refuses what agentd would refuse, with a sentence that says what 
   assert.deepEqual(writeEvent(draft({ source: "webhook", signing: "github" })).event.source, { kind: "webhook", signing: "github" });
   assert.match(writeEvent(draft({ repository: "owner" })).problem, /owner\/name/);
   assert.match(writeEvent(draft({ topics: [] })).problem, /at least one kind of activity/);
-  assert.match(writeEvent(draft({ source: "gmail", account: "" })).problem, /Choose a Gmail account.+Connectors/);
+  assert.match(writeEvent(draft({ source: "gmail", account: "" })).problem, /Choose a Gmail account.+Connect apps/);
   assert.deepEqual(writeEvent(draft({ source: "gmail", account: "1001" })).event.source, { kind: "gmail", account: "1001" });
   assert.match(writeEvent(draft({ filter: [{ ...emptyCondition(), path: "color", value: "x" }] })).problem, /^Condition 1: choose type, sender/);
   assert.match(writeEvent(draft({ filter: [{ ...emptyCondition(), path: "branch" }] })).problem, /^Condition 1 needs a value/);

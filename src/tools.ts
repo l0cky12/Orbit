@@ -23,18 +23,21 @@ export type ToolContext = { sessionId: string; callId: string; scope: Scope; sig
 export type Tool = {
   access: 'safe' | 'needs_approval';
   approvalReason: string;
+  /** Set on a safe tool that changes what is saved. A run that an outside event started has to ask for it. */
+  writes?: boolean;
   check(input: unknown, scope: Scope): void;
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;
 };
 
 export type BuiltInTool = Tool & { spec: ToolSpec; isOffered: boolean };
 
-function defineTool<Schema extends z.ZodType>(definition: {
+export function defineTool<Schema extends z.ZodType>(definition: {
   name: string;
   description: string;
   schema: Schema;
   access: Tool['access'];
   approvalReason?: string;
+  writes?: boolean;
   isOffered?: boolean;
   check?(input: z.infer<Schema>, scope: Scope): void;
   run(input: z.infer<Schema>, context: ToolContext): Promise<ToolOutput>;
@@ -46,6 +49,7 @@ function defineTool<Schema extends z.ZodType>(definition: {
     isOffered: definition.isOffered ?? true,
     access: definition.access,
     approvalReason: definition.approvalReason ?? '',
+    writes: definition.writes ?? false,
     check: (input, scope) => {
       const parsed = schema.parse(input);
       definition.check?.(parsed, scope);
@@ -80,6 +84,10 @@ export class ToolRegistry {
     this.#builtIn = new Map(builtIn.map((tool) => [tool.spec.name, tool]));
     this.#mcp = mcp;
     this.#rules = rules;
+  }
+
+  add(tools: BuiltInTool[]): void {
+    for (const tool of tools) this.#builtIn.set(tool.spec.name, tool);
   }
 
   ruleFor(name: string): Rule | null {

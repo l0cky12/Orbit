@@ -24,7 +24,7 @@ const AppIcon = ({ icon }: { icon: IconName }) => (
   </span>
 );
 
-const AppLine = ({ app, icon, children }: { app: string; icon: IconName; children?: ReactNode }) => (
+export const AppLine = ({ app, icon, children }: { app: string; icon: IconName; children?: ReactNode }) => (
   <header className="card-app">
     <AppIcon icon={icon} />
     <span>{app}</span>
@@ -43,9 +43,9 @@ const Receipt = ({ app, icon, ok, note }: { app: string; icon: IconName; ok: boo
   </section>
 );
 
-const Spinner = () => <i className="spinner" aria-hidden="true" />;
+export const Spinner = () => <i className="spinner" aria-hidden="true" />;
 
-const Fold = ({ open, children }: { open: boolean; children: ReactNode }) => (
+export const Fold = ({ open, children }: { open: boolean; children: ReactNode }) => (
   <div className="fold" data-open={open ? "" : undefined}>
     {children}
   </div>

@@ -99,7 +99,7 @@ The `orbit` document has two parts.
 
 | Part | Contents |
 | --- | --- |
-| `world` | Bots, conversations, Library, routines and their runs, and connected apps |
+| `world` | Bots, conversations, Library, routines and their runs, and the example apps in Manage |
 | `view` | Theme, panes, selected Bot, drafts, and settings |
 
 Opening Orbit saves nothing until something changes, even when the address names a Bot that is gone.
@@ -145,7 +145,7 @@ The checks use these options in the page address.
 | `bot=quill` | Opens a Bot |
 | `layout=wide` | Uses the wider right pane and messages of some captures |
 | `freeze` | Stops all motion, and neither reads nor writes saved data |
-| `agentd` | Connects the Connectors and BYO Cloud pages to an `agentd` behind the same address |
+| `agentd` | Connects the Connect apps dialog, the BYO Cloud page, and the rooms to an `agentd` behind the same address |
 | `slow=1500` | Delays the first load and each conversation by 1500 ms, which shows the loading states |
 
 The page also has a global object, `Orbit`, that the checks use to set up a scene.
@@ -192,7 +192,7 @@ Rust shell (src-tauri/)
     ├── interface data: names, settings, drafts
     │  HTTP and server-sent events on 127.0.0.1
 agentd (src/)
-    ├── SQLite: sessions, messages, approvals, memories, schedules
+    ├── SQLite: sessions, messages, approvals, memories, shared dictionary, schedules
     └── files: secrets, skills
 ```
 
@@ -334,6 +334,16 @@ The microphone also closes when the page reloads, when the main window goes to t
 The microphone test records for ten seconds and plays the sound back in the page. It uses no engine, and Orbit does not keep the sound.
 Quick Chat has no permission for these commands.
 
+### Dictionaries, cleanup, and read aloud
+
+These three work on text, so they do not depend on the speech engine that wrote the transcript.
+
+- **Dictionaries.** Your own words are part of the settings on this device. The shared words are in the database of `agentd`. `app/src/core/voice/dictionary.ts` gives the words in a transcript their saved spelling, and your own spelling goes first.
+- **Cleanup.** It is off until the user turns it on. The page sends the transcript, the draft, the cue, and the dictionary words that are in the transcript to `POST /v1/voice/cleanup`. It never sends the sound or the other words. agentd hides saved secrets, then sends the last 1,000 characters of the draft to the model. When the model fails, the draft gets the transcript as it was heard.
+- **Read aloud.** `app/src/native/speaking.ts` uses the voices of the web view, or plays the samples from `POST /v1/voice/speech` with WebAudio. A reply goes out in short passages, without its code blocks. `agentd` holds the key of the service, and the page never sees it. Quick Chat has no read aloud, because its page is not told when its window hides.
+
+On Linux, the voices of the web view come from GStreamer. Without a speech plugin, such as flite in `gstreamer1.0-plugins-bad`, Orbit says that this computer has no voices.
+
 ### Quick Chat layouts
 
 Quick Chat has four layouts with matching tray menus: palette, side panel, corner card, and bottom strip.
@@ -374,9 +384,25 @@ Without a known model, `agentd` sends the effort only if every listed model supp
 Only `https` links to the domains of the service are reported, and other output is dropped.
 One sign-in runs for each program at a time. It ends after 15 minutes, on cancel, and when `agentd` stops.
 
+## Teammates, rooms and background workers
+
+[Design](design.md#teammates-rooms-and-background-workers) explains the rules, and [Reference](reference.md#http-api) lists the routes.
+
+| Place | Contents |
+| --- | --- |
+| `src/multi-agent/` | The inbox, the list of Bots, rooms, workers, their tools and their routes |
+| `src-tauri/src/multi_agent.rs` | One command, `multi_agent`, with one fixed route for each action |
+| `app/src/native/roster.ts` | Sends the Bots to `agentd`, with the instructions and the model that a message from the composer would carry |
+| `app/src/components/multi-agent/` | The room pane, the list of rooms, and the worker pills |
+| `apps/mobile/src/rooms/` | The same for the iPhone |
+
+The sync gives each Bot a session, so a Bot can get a message before the user has written to it. These sessions also show in the chats of the iPhone.
+Both apps ask `agentd` again every one to five seconds while a room or a chat is on the screen.
+In a browser without the `agentd` option there are no rooms, because the simulated Bots cannot answer each other.
+
 ## MCP connectors
 
-`agentd` owns the connectors, and the Connectors page in Settings only shows and changes them.
+`agentd` owns the connectors, and the **Connect apps** dialog only shows and changes them.
 [Design](design.md#connectors) explains the approval rule and the sign-in, and [Reference](reference.md#connectors) lists the routes.
 
 | File | Contents |
@@ -388,8 +414,12 @@ One sign-in runs for each program at a time. It ends after 15 minutes, on cancel
 | `src/mcp/oauth.ts` | The sign-in and its renewal, with the OAuth functions of the MCP SDK |
 | `src/mcp/fetch.ts` | The size limit for an answer from a remote server |
 | `src/mcp/presets.ts` | GitHub, Google Workspace, Vercel, and Tailscale |
-| `src/mcp/services.ts` | The tools for Vercel and Tailscale, as MCP servers inside the daemon |
-| `src/mcp/cli-accounts.ts` | The sign-ins of `gh`, `vercel`, and `tailscale` on this computer |
+| `src/mcp/services.ts` | The tools for Vercel, and what turns such tools into an MCP server inside the daemon |
+| `src/mcp/tailnets.ts` | The Tailscale accounts: signing in, the default, removal, and one process for each |
+| `src/mcp/tailnet-node.ts` | The connection to one process of the sidecar |
+| `src/mcp/tailnet-tools.ts` | The tools for Tailscale |
+| `sidecar/tailnet/` | The sidecar in Go, which joins a tailnet with `tsnet`. `testnet/` is a control server for the tests. |
+| `src/mcp/cli-accounts.ts` | The sign-ins of `gh` and `vercel` on this computer |
 
 The page in `app/src/components/connectors/` uses the `ConnectorsClient` interface, which has three implementations.
 `client.ts` has the one for the desktop app. It calls the commands in `src-tauri/src/connectors.rs`, which pass each request to `agentd` and add its token. The page never sees that token, and the shell opens a sign-in page in the browser itself.
@@ -410,8 +440,48 @@ It sends no token, so a server on the same address has to add the token and pass
 | `src/boxes/byo-image.ts` | The check that everyone can download the image |
 
 A cloud is the only record of its boxes. `agentd` finds them by the app name on Fly.io and by a label on Hetzner, so it touches nothing else in the account.
-The page in `app/src/components/byo-boxes/` has the same three kinds of client as the Connectors page. `src-tauri/src/byo_boxes.rs` has the commands for the desktop app.
+The page in `app/src/components/byo-boxes/` has the same three kinds of client as the Connect apps dialog. `src-tauri/src/byo_boxes.rs` has the commands for the desktop app.
 The tests and `npm run verify:live -- byo-boxes` use the stand-ins in `test/fake-clouds.ts`. They never reach a real cloud.
+
+## Boxes
+
+`agentd` manages boxes on the Docker hosts that the user attached, and the Boxes page in Settings only shows and changes them.
+[Run Bots on a computer that stays on](boxes.md) has the steps, and [Reference](reference.md#boxes) lists the routes.
+
+| File | Contents |
+| --- | --- |
+| `src/boxes/provider.ts` | `BoxProvider`, the contract that each kind of host implements |
+| `src/boxes/docker-provider.ts` | `DockerHostProvider`, which runs each box as a container |
+| `src/boxes/docker-host.ts` | The Docker Engine API over a Unix socket or through `ssh` |
+| `src/boxes/hosts.ts` | The attached hosts, in `box-hosts.json` |
+| `src/boxes/seccomp.ts` | The system calls that a box may make |
+| `docker/orbit-box-debian13/` | The image: the desktop, `agentd`, and the bridge |
+| `scripts/proxmox-box-host.sh` | Turns a Debian 13 VM into a host |
+
+`test/box-contract.ts` holds the tests for the contract. They run against a stand-in for the Docker Engine, and against real Docker when `ORBIT_BOX_TEST_HOST` names one.
+
+### How clients reach a box
+
+Each box publishes one port, and the bridge in `bridge.mjs` answers on it.
+
+- `/v1/` goes to the `agentd` of the box, through the same relay as the iPhone app. It needs the token of the box.
+- `/desktop/` serves noVNC. Its socket needs a ticket that `agentd` signs with the token, and that opens a desktop for 10 minutes. The link never holds the token.
+- `/healthz` says whether `agentd` and the desktop answer. Docker reads it, and restarts a box whose process ends.
+
+The port is open on the loopback address of the host, and on its Tailscale address when the host names one in the `orbit.publish` label of its Docker daemon. The firewall of `scripts/proxmox-box-host.sh` keeps the home network out. Docker itself does that only since version 28.
+The desktop app reaches a remote host through `ssh`, for Docker and for the desktop. So the host opens no port for Docker, and Orbit stores no key.
+
+### How a box is isolated
+
+A box runs as a normal user, without any Linux capability, on a network where boxes cannot reach each other.
+Its seccomp profile is the default profile of Docker and the calls that create namespaces. bubblewrap and Chromium need those calls for their own sandboxes, so the commands of a Bot stay as confined as on your computer.
+For the same reason AppArmor does not confine a box, and Docker does not cover the kernel files in `/proc`. Docker's covers in `/sys` stay. Two things follow:
+
+- A box can read some facts about its host that Docker hides by default, such as the interrupt counters and the list of SCSI disks.
+- A box cannot change the kernel settings of its host, because its user is not root there. In a network namespace of its own, a process can change the network settings of that namespace.
+
+A bug in the namespace code of the kernel is the main risk that this adds. So the setup guide asks for a VM of its own, with nothing else on it.
+**This computer** has no such VM around it when Docker runs directly on Linux. Then both the facts and the risk are those of the computer you work on.
 
 ## Orbit Cloud
 

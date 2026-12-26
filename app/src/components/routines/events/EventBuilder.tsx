@@ -3,8 +3,8 @@ import { SHORTCUT_PATHS } from "../../../core/triggers/filter";
 import { GITHUB_TOPICS, OPS, SIGNINGS, type EventSource } from "../../../core/triggers/types";
 import { opLabels, signingLabels, topicLabels } from "../../../core/triggers/words";
 import { Icon } from "../../Icon";
+import { openApps } from "../../dialogs/apps";
 import { Field } from "../../dialogs/form";
-import { openSettings } from "../../dialogs/settings";
 import type { useGmailAccounts } from "./accounts";
 import { emptyCondition, isOp, MAX_CONDITIONS, MAX_COOLDOWN_SECONDS, MAX_RUNS_PER_HOUR, type EventDraft } from "./event-draft";
 
@@ -75,9 +75,9 @@ export function EventBuilder({ draft, accounts, onChange }: EventBuilderProps) {
         <div className="event-source event-account">
           {accounts.length === 0 ? (
             <>
-              <p role="status">No Gmail account is connected yet. Connect one in Settings, under Connectors.</p>
-              <button type="button" className="pill is-quiet" data-action="open-connectors" onClick={() => openSettings("connectors")}>
-                Open Connectors
+              <p role="status">No Gmail account is connected yet. Connect one in Connect apps.</p>
+              <button type="button" className="pill is-quiet" data-action="open-apps" onClick={openApps}>
+                Open Connect apps
               </button>
             </>
           ) : (

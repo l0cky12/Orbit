@@ -1,15 +1,22 @@
 import { z } from 'zod';
-import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type SkillText } from './schema';
+import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type Settlement, type SkillText } from './schema';
+import { PageFile, PageShare, PageView, type PageFormat } from '../pages/schema';
 import { nonceFrom, proofOf } from './identity';
+import { Agents, Posted, RoomReply, Rooms, StoppedSubagent, Subagents } from '../rooms/schema';
 import { sseReader } from './sse';
+import { DraftCardAnswer, type Changes, type Draft } from '../cards/draft-send/schema';
 
 const REQUEST_MS = 15_000;
 /** agentd asks each CLI for its status and its models, which can take a while. */
 const OVERVIEW_MS = 60_000;
 /** agentd sends a ping every 15 seconds, so a longer silence means that the connection is dead. */
 const SILENCE_MS = 40_000;
+/** agentd waits up to a minute while its user unlocks the keyring. */
+const VAULT_MS = 70_000;
 /** A preview can carry an image of 8 MB. */
 const PREVIEW_MS = 60_000;
+/** Longer than the 45 seconds that agentd gives a connector, so that its answer arrives. */
+const SEND_DRAFT_MS = 60_000;
 
 export type DaemonProblem = 'unreachable' | 'unproven' | 'refused' | 'unsupported' | 'rejected' | 'malformed';
 
@@ -99,6 +106,18 @@ export class DaemonClient {
   decide = (id: string, callId: string, decision: 'approve' | 'deny') =>
     this.#call(`/v1/sessions/${seg(id)}/approvals/${seg(callId)}`, z.unknown(), { method: 'POST', body: { decision } });
 
+  settleQuestionCard = (id: string, callId: string, settlement: Settlement) =>
+    this.#call(`/v1/sessions/${seg(id)}/question-cards/${seg(callId)}`, z.unknown(), { method: 'POST', body: settlement });
+  agents = async () => (await this.#call('/v1/agents', Agents)).agents;
+  rooms = async () => (await this.#call('/v1/rooms', Rooms)).rooms;
+  room = async (id: string) => (await this.#call(`/v1/rooms/${seg(id)}`, RoomReply)).room;
+  createRoom = async (title: string, members: string[]) => (await this.#call('/v1/rooms', RoomReply, { method: 'POST', body: { title, members } })).room;
+  postToRoom = (id: string, text: string, messageId: string) => this.#call(`/v1/rooms/${seg(id)}/messages`, Posted, { method: 'POST', body: { text, id: messageId } });
+  stopRoom = (id: string) => this.#call(`/v1/rooms/${seg(id)}/stop`, z.unknown(), { method: 'POST', body: {} });
+  removeRoom = (id: string) => this.#call(`/v1/rooms/${seg(id)}`, z.unknown(), { method: 'DELETE' });
+  subagents = async (sessionId: string) => (await this.#call(`/v1/subagents?session=${seg(sessionId)}`, Subagents)).subagents;
+  stopSubagent = async (id: string) => (await this.#call(`/v1/subagents/${seg(id)}/stop`, StoppedSubagent, { method: 'POST', body: {} })).subagent;
+
   overview = () => this.#call('/v1/providers', Overview, { timeoutMs: OVERVIEW_MS });
 
   routines = async () => (await this.#call('/v1/routines', Routines)).routines;
@@ -118,6 +137,12 @@ export class DaemonClient {
   saveSkill = (slug: string, text: SkillText) => this.#call(`/v1/skills/${seg(slug)}`, Skill, { method: 'PUT', body: text });
   removeSkill = (slug: string) => this.#call(`/v1/skills/${seg(slug)}`, z.unknown(), { method: 'DELETE' });
 
+  draftCard = async (id: string) => (await this.#call(`/v1/draft-cards/${seg(id)}`, DraftCardAnswer)).card;
+  saveDraftCard = async (id: string, changes: Changes) => (await this.#call(`/v1/draft-cards/${seg(id)}`, DraftCardAnswer, { method: 'PATCH', body: { changes } })).card;
+  sendDraftCard = async (id: string, draft: Draft, revision: number) =>
+    (await this.#call(`/v1/draft-cards/${seg(id)}/send`, DraftCardAnswer, { method: 'POST', body: { draft, revision }, timeoutMs: SEND_DRAFT_MS })).card;
+  discardDraftCard = async (id: string) => (await this.#call(`/v1/draft-cards/${seg(id)}/discard`, DraftCardAnswer, { method: 'POST', body: {} })).card;
+
   createRoutine = (routine: RoutineDraft) => this.#call('/v1/routines', Routine, { method: 'POST', body: routine });
   updateRoutine = (id: string, change: Partial<RoutineDraft>) => this.#call(`/v1/routines/${seg(id)}`, Routine, { method: 'PATCH', body: change });
   removeRoutine = (id: string) => this.#call(`/v1/routines/${seg(id)}`, z.unknown(), { method: 'DELETE' });
@@ -125,6 +150,12 @@ export class DaemonClient {
   library = () => this.#call('/v1/library', Library);
   previewFile = (path: string) => this.#call(`/v1/library/preview?path=${seg(path)}`, LibraryPreview, { timeoutMs: PREVIEW_MS });
   removeFile = (path: string) => this.#call(`/v1/library?path=${seg(path)}`, z.unknown(), { method: 'DELETE' });
+
+  answerVaultForm = (id: string, callId: string, values: Readonly<Record<string, string>> | null) =>
+    this.#call(`/v1/sessions/${seg(id)}/vault-forms/${seg(callId)}${values ? '' : '/dismiss'}`, z.unknown(), { method: 'POST', body: values ? { values } : {}, timeoutMs: VAULT_MS });
+  page = (id: string, version: number | null, theme: 'light' | 'dark') => this.#call(`/v1/pages/${seg(id)}?theme=${theme}${version === null ? '' : `&version=${version}`}`, PageView, { timeoutMs: PREVIEW_MS });
+  exportPage = (id: string, version: number, format: PageFormat) => this.#call(`/v1/pages/${seg(id)}/export?format=${format}&version=${version}`, PageFile, { timeoutMs: PREVIEW_MS });
+  sharePage = async (id: string, isShared: boolean) => (await this.#call(`/v1/pages/${seg(id)}/share`, PageShare, { method: isShared ? 'PUT' : 'DELETE' })).share;
 
   /** One page of the saved events after `after`. An empty page is the end. */
   events = async (id: string, after: number) => (await this.#call(`/v1/sessions/${seg(id)}/events?after=${after}`, EventsPage)).events;

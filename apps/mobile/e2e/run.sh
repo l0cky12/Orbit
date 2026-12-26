@@ -57,9 +57,33 @@ xcrun simctl terminate booted com.apple.DocumentsApp
 
 maestro test --test-output-dir ../e2e-output -e "ADDRESS=$address" -e "TOKEN=$token" smoke.yaml
 
+node write-page.mjs "$address" "$token"
+for theme in light dark; do
+	xcrun simctl ui booted appearance "$theme"
+	maestro test --test-output-dir ../e2e-output -e "THEME=$theme" pages.yaml
+done
+xcrun simctl ui booted appearance light
+chat=$(curl -fsS -H "authorization: Bearer $token" "http://$address/v1/sessions" -d '{"title":"Harbor log"}' | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).id')
+for appearance in dark light; do
+	xcrun simctl ui booted appearance "$appearance"
+	add "sessions/$chat/messages" '{"text":"call ask_question {\"questions\":[{\"id\":\"database\",\"prompt\":\"Which database should the harbor log use?\",\"options\":[{\"id\":\"postgres\",\"label\":\"Postgres\",\"style\":\"primary\"},{\"id\":\"sqlite\",\"label\":\"SQLite\"},{\"id\":\"wipe\",\"label\":\"Wipe the old log and start over\",\"style\":\"danger\"}]}]}"}'
+	maestro test --test-output-dir ../e2e-output -e "APPEARANCE=$appearance" question-card.yaml
+done
+
 ask() {
 	curl -fsS -H "authorization: Bearer $token" "http://$address/v1/$1" "${@:2}"
 }
+
+password=dummy-p4ssword-1
+chat=$(ask sessions -d '{"title":"Invoices"}' | jq -r .id)
+add "sessions/$chat/messages" '{"text":"call request_secret_form {\"name\":\"EXAMPLE_LOGIN\",\"title\":\"Sign in to example.com\",\"reason\":\"I need it to read this month.\",\"fields\":[{\"name\":\"username\",\"label\":\"Username\",\"kind\":\"username\"},{\"name\":\"password\",\"label\":\"Password\"}]}"}'
+maestro test --test-output-dir ../e2e-output -e "PASSWORD=$password" vault-form.yaml
+node --input-type=module -e "import { EncryptedFileKeychain } from '$root/dist/keychain.js'; console.log(await new EncryptedFileKeychain('$AGENTD_HOME').get('vault:EXAMPLE_LOGIN'))" | grep -q "$password"
+if grep -rlF "$password" "$AGENTD_HOME"; then
+	echo 'The password is in a file that is not encrypted.'
+	exit 1
+fi
+
 chat=$(ask sessions -d '{"title":"Linked chat"}' | jq -r .id)
 add "sessions/$chat/messages" '{"text":"call write_file {\"path\":\"linked.md\",\"content\":\"a\"}"}'
 for _ in $(seq 50); do
@@ -74,3 +98,22 @@ wait "$relay" 2> /dev/null || true
 maestro test --test-output-dir ../e2e-output offline.yaml
 node ../relay/orbit-relay.mjs --host 100.100.100.100 &
 maestro test --test-output-dir ../e2e-output online.yaml
+
+# Two Bots for a room. Their chats show in the Chats tab, so this comes after the flows that expect an empty list.
+api() {
+	curl -fsS -H "authorization: Bearer $token" -H 'content-type: application/json' -X "$1" --data-binary "${3-}" "http://$address/v1/$2"
+}
+bot() {
+	api POST sessions "{\"title\":\"$1\"}" | node -pe 'JSON.parse(require("fs").readFileSync(0, "utf8")).id'
+}
+marlow=$(bot Marlow)
+pip=$(bot Pip)
+api PUT agents "{\"agents\":[{\"id\":\"marlow\",\"name\":\"Marlow\",\"instructions\":\"\",\"sessionId\":\"$marlow\"},{\"id\":\"pip\",\"name\":\"Pip\",\"instructions\":\"\",\"sessionId\":\"$pip\"}]}" > /dev/null
+# Typing this JSON in the simulator would turn its quotes into smart quotes, so Marlow gets it here.
+node -e 'const call = (tool, input) => `call ${tool} ${JSON.stringify(input)}`; process.stdout.write(JSON.stringify({ turnId: "e2e-spawn", text: call("spawn_subagent", { title: "Research", task: call("write_file", { path: "notes.md", content: "done" }) }) }))' > "$AGENTD_HOME/spawn.json"
+api POST "sessions/$marlow/messages" "$(cat "$AGENTD_HOME/spawn.json")" > /dev/null
+for _ in $(seq 50); do
+	[[ $(api GET "subagents?session=$marlow") == *'"callId"'* ]] && break
+	sleep 0.2
+done
+maestro test --test-output-dir ../e2e-output rooms.yaml

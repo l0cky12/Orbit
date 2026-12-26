@@ -1,18 +1,20 @@
 import { createHmac } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, it } from 'vitest';
-import type { ApiClient } from '../src/client.js';
 import type { SessionView } from '../src/engine.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import type { Keychain } from '../src/keychain.js';
 import { EventSchedule } from '../src/triggers/event.js';
 import { Hooks } from '../src/triggers/hooks.js';
+import { startDaemon } from '../src/daemon.js';
 import { Triggers, type LoggedEvent } from '../src/triggers/triggers.js';
 import { makeClockRig } from './clock-rig.js';
 import { FakeProvider } from '../src/fake.js';
-import { call, everythingServer, makeHome, Session, startInProcess, until } from './helpers.js';
+import { ApiClient } from '../src/client.js';
+import { call, everythingServer, makeHome, onFileFinished, Session, startInProcess, until } from './helpers.js';
 
 type Answer = { status: number; body: unknown };
 type Overview = { events: LoggedEvent[]; hook: { url: string; isPublic: boolean; hasSecret: boolean } };
@@ -207,6 +209,41 @@ describe('a webhook when the keychain is slow or locked', () => {
     expect(await hooks.hasSecret(id)).toBe(false);
   });
 
+  it('stores no event before the Vault can keep its values out of the log', async ({ expect }) => {
+    const items = new Map([['vault:SITE', JSON.stringify({ savedBy: { sessionId: 's', callId: 'c' }, fields: [{ name: 'SITE', value: 'hunter2-hunter2', secret: true }] })]]);
+    let unlock = () => {};
+    let listed = Promise.resolve();
+    const keychain = {
+      list: () => listed.then(() => [...items.keys()]),
+      get: async (name: string) => items.get(name) ?? null,
+      set: async (name: string, value: string) => void items.set(name, value),
+      delete: async (name: string) => void items.delete(name),
+    } as unknown as Keychain;
+    const home = makeHome();
+    writeFileSync(join(home.path, 'vault-in-use'), '');
+    const open = async () => {
+      const daemon = await startDaemon(home.path, { provider: new FakeProvider(), openVault: async () => keychain });
+      onFileFinished(() => daemon.stop().catch(() => {}));
+      return { daemon, api: new ApiClient(daemon.url, daemon.token) };
+    };
+    const first = await open();
+    const { id } = await first.api.call<Routine>('POST', '/v1/routines', { title: 'Hook', prompt: 'say hello', schedule: { kind: 'event', source: { kind: 'webhook' } } });
+    const { secret } = await first.api.call<{ secret: string }>('POST', `/v1/routines/${id}/hook-secret`, {});
+    await first.daemon.stop();
+
+    listed = new Promise((resolve) => (unlock = resolve));
+    const { daemon, api } = await open();
+    const body = JSON.stringify({ note: 'the password is hunter2-hunter2' });
+    const answer = deliver(`${daemon.url}/hooks/${id}`, body, standard(secret, body));
+    const wasStoredEarly = await Promise.race([answer.then(() => true), sleep(300, false)]);
+    unlock();
+    expect(await answer).toEqual(ACCEPTED);
+    const { events } = await api.call<Overview>('GET', `/v1/routines/${id}/events`);
+    expect(events).toHaveLength(1);
+    expect(wasStoredEarly).toBe(false);
+    for (const name of readdirSync(home.path).filter((file) => file.startsWith('agentd.sqlite'))) expect(readFileSync(join(home.path, name)).includes('hunter2'), name).toBe(false);
+  });
+
   it('reads the keychain once for requests at the same time', async ({ expect }) => {
     let reads = 0;
     const { id, hooks } = makeHooks(async () => ({ get: async () => (reads++, null) }) as unknown as Keychain);
@@ -233,6 +270,31 @@ describe('a run that an event started', () => {
     await api.call('POST', `/v1/sessions/${view.id}/approvals/${view.approvals[0]?.callId}`, { decision: 'approve' });
     expect((await waiting(api, view.id)).lastTurn?.status).toBe('completed');
     expect(home.read('made.txt')).toBe('');
+  });
+
+  it('cannot hand its work to a background worker, where the rules of the user would approve its calls', async ({ expect }) => {
+    const { api, url, secret, runs, home } = await start({ prompt: call('spawn_subagent', { title: 'Helper', task: COMMAND }) });
+    await api.call('PUT', '/v1/tools/run_command/rule', { rule: 'allow' });
+    await deliver(url, '{}', standard(secret, '{}'));
+    const run = new Session(api, (await waiting(api, (await runs())[0]?.sessionId ?? '')).id);
+    expect(await run.results()).toMatchObject([{ status: 'error', output: expect.stringContaining('a run that an outside event started cannot start background workers') }]);
+    expect(home.read('made.txt')).toBeNull();
+  });
+
+  it('asks before it writes a Page or changes one, which a chat does without asking', async ({ expect }) => {
+    const { api, daemon } = await start();
+    const chat = await Session.create(api);
+    expect((await chat.send(call('write_page', { title: 'Plan', content: 'ours' }))).approvals).toEqual([]);
+    const { id: pageId } = JSON.parse((await chat.results()).at(-1)?.output ?? '{}') as { id: string };
+    for (const [tool, input] of [['write_page', { title: 'Theirs', content: 'theirs' }], ['edit_page', { id: pageId, content: 'theirs' }]] as const) {
+      const { id } = await api.call<Routine>('POST', '/v1/routines', { title: 'Hook', prompt: call(tool, input), schedule: { kind: 'event', source: { kind: 'webhook' } } });
+      const { secret } = await api.call<{ secret: string }>('POST', `/v1/routines/${id}/hook-secret`, {});
+      await deliver(`${daemon.url}/hooks/${id}`, '{}', standard(secret, '{}'));
+      const { runs } = await api.call<{ runs: RoutineRun[] }>('GET', `/v1/routines/${id}/runs`);
+      expect((await waiting(api, runs[0]?.sessionId ?? '')).approvals, tool).toMatchObject([{ tool, reason: 'an outside event started this run' }]);
+    }
+    await chat.send(call('list_pages', {}));
+    expect(((await chat.results()).at(-1)?.output ?? '').split('\n').map((line) => JSON.parse(line) as unknown)).toMatchObject([{ title: 'Plan', version: 1 }]);
   });
 
   it('cannot be forked into a chat, where the rules of the user would approve its calls', async ({ expect }) => {

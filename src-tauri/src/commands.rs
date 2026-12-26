@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
 };
 
@@ -13,10 +13,12 @@ use tauri::{
 use crate::{
     Followed, Shell,
     agentd::{self, ApiError, Decision, ForkPoint, Link, Message},
+    boxes::{BoxConnection, BoxHost},
     byo_boxes::{Cloud, CloudBoxConnection},
     cloud::CloudView,
     connectors::{CliSignIn, Connector, ConnectorOverview},
     desktop::{Action, Desktop},
+    draft_cards::{Draft, DraftCard},
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     google::GoogleOverview,
     hardware::{self, Hardware},
@@ -24,7 +26,9 @@ use crate::{
     library::{FilePreview, LibraryFiles, downloads_folder},
     link_preview::PreviewAnswer,
     memories::{Memory, NewMemory},
+    multi_agent::Action as TeamAction,
     notify::Notice,
+    pages::{Format, Page, PageFile, Share, Theme},
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
@@ -33,6 +37,7 @@ use crate::{
     shortcut::Shortcut,
     skills::{PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
     speech::SpeechProvider,
+    spoken::{PlaybackProvider, Transcript},
     triggers::{EventLog, TestResult},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{
@@ -49,9 +54,13 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         act_on_cloud,
         add_connector,
+        add_dictionary_words,
         add_memory,
         adopt_model,
+        answer_vault_form,
         ask_about_screen,
+        attach_box_host,
+        box_overview,
         byo_clouds,
         cancel_connector_login,
         cancel_dictation,
@@ -64,11 +73,14 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         captured_region,
         check_connector,
         check_for_update,
+        clean_transcript,
         cloud_view,
         collect_diagnostics,
+        connect_box,
         connect_cloud_box,
         connector_cli_login,
         connector_overview,
+        create_box,
         create_cloud_box,
         create_routine,
         create_skill,
@@ -83,11 +95,16 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_skill,
         delete_speech_key,
         desktop_status,
+        destroy_box,
         destroy_cloud_box,
+        detach_box_host,
         detect_hardware,
+        discard_draft_card,
         dismiss_point_and_chat,
         download_model,
+        draft_card,
         export_approvals,
+        export_page,
         finish_connector_login,
         finish_dictation,
         finish_microphone_test,
@@ -101,6 +118,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         install_status,
         install_update,
         installed_version,
+        list_dictionary,
         list_library_files,
         list_memories,
         list_microphones,
@@ -112,8 +130,10 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         load_skill,
         login_status,
         looking_at,
+        multi_agent,
         notify,
         open_main,
+        open_page,
         open_provider_settings,
         open_session,
         preview_library_file,
@@ -122,6 +142,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         reconnect_connector,
         refresh_pulled_skills,
         remove_connector,
+        remove_connector_account,
+        remove_dictionary_word,
         remove_document,
         remove_google_account,
         reset_conversations,
@@ -130,17 +152,22 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_attachment,
         save_cloud_token,
         save_document,
+        save_draft_card,
         save_library_file,
         save_provider_key,
         save_skill,
         save_speech_key,
         search_messages,
+        send_draft_card,
         send_message,
         set_open_at_login,
         set_tool_rule,
+        settle_question_card,
+        share_page,
         show_point_and_chat,
         show_quick_chat,
         speech_providers,
+        start_box,
         start_cloud_box,
         start_connector_login,
         start_dictation,
@@ -148,6 +175,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_install,
         start_login,
         start_microphone_test,
+        stop_box,
         stop_cloud_box,
         stop_run,
         stop_turn,
@@ -155,6 +183,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         sync_desktop,
         test_trigger,
         trigger_events,
+        synthesize_speech,
         update_connector,
         update_routine,
         voice_status,
@@ -265,6 +294,31 @@ async fn delete_memory(shell: State<'_, Shell>, memory_id: u64) -> Answer {
 }
 
 #[tauri::command]
+async fn list_dictionary(shell: State<'_, Shell>) -> Answer<Vec<String>> {
+    shell.client.dictionary().await
+}
+
+#[tauri::command]
+async fn add_dictionary_words(shell: State<'_, Shell>, words: Vec<String>) -> Answer<Vec<String>> {
+    shell.client.add_words(&words).await
+}
+
+#[tauri::command]
+async fn remove_dictionary_word(shell: State<'_, Shell>, word: String) -> Answer {
+    shell.client.remove_word(&word).await
+}
+
+#[tauri::command]
+async fn clean_transcript(shell: State<'_, Shell>, spoken: Transcript) -> Answer<String> {
+    shell.client.clean_transcript(&spoken).await
+}
+
+#[tauri::command]
+async fn synthesize_speech(shell: State<'_, Shell>, provider: PlaybackProvider, text: String) -> Answer<Response> {
+    shell.client.speech(provider, &text).await.map(Response::new)
+}
+
+#[tauri::command]
 async fn search_messages(shell: State<'_, Shell>, query: String, bot_ids: Vec<String>) -> Answer<Found> {
     shell.client.search_messages(&query, &bot_ids).await
 }
@@ -300,6 +354,41 @@ async fn preview_link(shell: State<'_, Shell>, url: String) -> Answer<PreviewAns
 }
 
 #[tauri::command]
+async fn open_page(shell: State<'_, Shell>, page_id: String, version: Option<u32>, theme: Theme) -> Answer<Page> {
+    shell.client.page(&page_id, version, theme).await
+}
+
+#[tauri::command]
+async fn export_page(shell: State<'_, Shell>, page_id: String, version: u32, format: Format) -> Answer<PageFile> {
+    shell.client.export_page(&page_id, version, format).await
+}
+
+#[tauri::command]
+async fn share_page(shell: State<'_, Shell>, page_id: String, is_shared: bool) -> Answer<Option<Share>> {
+    shell.client.share_page(&page_id, is_shared).await
+}
+
+#[tauri::command]
+async fn draft_card(shell: State<'_, Shell>, id: String) -> Answer<DraftCard> {
+    shell.client.draft_card(&id).await
+}
+
+#[tauri::command]
+async fn save_draft_card(shell: State<'_, Shell>, id: String, changes: BTreeMap<String, String>) -> Answer<DraftCard> {
+    shell.client.save_draft_card(&id, &changes).await
+}
+
+#[tauri::command]
+async fn send_draft_card(shell: State<'_, Shell>, id: String, draft: Draft, revision: u64) -> Answer<DraftCard> {
+    shell.client.send_draft_card(&id, &draft, revision).await
+}
+
+#[tauri::command]
+async fn discard_draft_card(shell: State<'_, Shell>, id: String) -> Answer<DraftCard> {
+    shell.client.discard_draft_card(&id).await
+}
+
+#[tauri::command]
 async fn save_library_file(app: AppHandle, shell: State<'_, Shell>, path: String) -> Answer<PathBuf> {
     let downloads = downloads_folder(app.path().download_dir().ok(), app.path().home_dir().ok())?;
     shell.client.save_library_file(&path, &downloads).await
@@ -323,6 +412,11 @@ async fn stop_run(shell: State<'_, Shell>, session_id: String, turn_id: String) 
 #[tauri::command]
 async fn decide_run(shell: State<'_, Shell>, session_id: String, call_id: String, allow: bool) -> Answer {
     shell.client.decide_run(&session_id, &call_id, decision(allow)).await
+}
+
+#[tauri::command]
+async fn multi_agent(shell: State<'_, Shell>, action: TeamAction) -> Answer<Value> {
+    shell.client.multi_agent(action).await
 }
 
 #[tauri::command]
@@ -405,6 +499,46 @@ async fn decide_pulled_skill(shell: State<'_, Shell>, id: String, decision: Skil
 }
 
 #[tauri::command]
+async fn box_overview(shell: State<'_, Shell>) -> Answer<Vec<BoxHost>> {
+    shell.client.box_hosts().await
+}
+
+#[tauri::command]
+async fn attach_box_host(shell: State<'_, Shell>, host: Value) -> Answer {
+    shell.client.attach_box_host(host).await
+}
+
+#[tauri::command]
+async fn detach_box_host(shell: State<'_, Shell>, name: String) -> Answer {
+    shell.client.detach_box_host(&name).await
+}
+
+#[tauri::command]
+async fn create_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
+    shell.client.create_box(&host, &name).await
+}
+
+#[tauri::command]
+async fn start_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
+    shell.client.start_box(&host, &name).await
+}
+
+#[tauri::command]
+async fn stop_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
+    shell.client.stop_box(&host, &name).await
+}
+
+#[tauri::command]
+async fn destroy_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
+    shell.client.destroy_box(&host, &name).await
+}
+
+#[tauri::command]
+async fn connect_box(shell: State<'_, Shell>, host: String, name: String) -> Answer<BoxConnection> {
+    shell.client.connect_box(&host, &name).await
+}
+
+#[tauri::command]
 async fn cloud_view(shell: State<'_, Shell>) -> Answer<CloudView> {
     shell.client.cloud().await
 }
@@ -444,6 +578,11 @@ async fn remove_connector(shell: State<'_, Shell>, name: String) -> Answer {
 }
 
 #[tauri::command]
+async fn remove_connector_account(shell: State<'_, Shell>, name: String, account: String) -> Answer<Connector> {
+    shell.client.remove_connector_account(&name, &account).await
+}
+
+#[tauri::command]
 async fn reconnect_connector(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
     shell.client.reconnect_connector(&name).await
 }
@@ -454,8 +593,13 @@ async fn check_connector(shell: State<'_, Shell>, name: String) -> Answer<Connec
 }
 
 #[tauri::command]
-async fn start_connector_login(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
-    shell.client.start_connector_login(&name).await
+async fn start_connector_login(
+    shell: State<'_, Shell>,
+    name: String,
+    attempt: Option<String>,
+    account: Option<String>,
+) -> Answer<Connector> {
+    shell.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await
 }
 
 #[tauri::command]
@@ -464,8 +608,8 @@ async fn finish_connector_login(shell: State<'_, Shell>, name: String, callback_
 }
 
 #[tauri::command]
-async fn cancel_connector_login(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
-    shell.client.cancel_connector_login(&name).await
+async fn cancel_connector_login(shell: State<'_, Shell>, name: String, attempt: Option<String>) -> Answer<Connector> {
+    shell.client.cancel_connector_login(&name, attempt.as_deref()).await
 }
 
 #[tauri::command]
@@ -584,6 +728,11 @@ async fn decide(shell: State<'_, Shell>, bot_id: String, call_id: String, allow:
 }
 
 #[tauri::command]
+async fn settle_question_card(shell: State<'_, Shell>, id: String, is_run: bool, call_id: String, settlement: Value) -> Answer {
+    shell.client.settle_question_card(&id, is_run, &call_id, settlement).await
+}
+
+#[tauri::command]
 async fn fork_bot(shell: State<'_, Shell>, bot_id: String, fork_id: String, title: String, at: ForkPoint) -> Answer {
     shell.client.fork(&bot_id, &fork_id, &title, &at).await
 }
@@ -596,6 +745,18 @@ async fn forget_bot(shell: State<'_, Shell>, bot_id: String) -> Answer {
 #[tauri::command]
 async fn reset_conversations(shell: State<'_, Shell>) -> Answer {
     shell.client.forget_all().await
+}
+
+#[tauri::command]
+async fn answer_vault_form(
+    shell: State<'_, Shell>,
+    conversation: String,
+    is_run: bool,
+    call_id: String,
+    values: Option<HashMap<String, String>>,
+) -> Answer {
+    let session = if is_run { conversation } else { shell.client.session_of(&conversation)? };
+    shell.client.answer_vault_form(&session, &call_id, values).await
 }
 
 #[tauri::command]

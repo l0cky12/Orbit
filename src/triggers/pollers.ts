@@ -35,12 +35,13 @@ export class Pollers {
   readonly #github: GitHubApi;
   readonly #secrets: Secrets;
   readonly #logger: Logger;
+  readonly #ready: () => Promise<void>;
   readonly #clock: () => Date;
   readonly #states = new Map<string, State>();
   readonly #running = new Map<string, Promise<void>>();
   readonly #closing = new AbortController();
 
-  constructor(deps: { db: Db; routines: Routines; triggers: Triggers; google: Pick<GoogleApps, 'requestsFor'>; github: GitHubApi; secrets: Secrets; logger: Logger; clock?: () => Date }) {
+  constructor(deps: { db: Db; routines: Routines; triggers: Triggers; google: Pick<GoogleApps, 'requestsFor'>; github: GitHubApi; secrets: Secrets; logger: Logger; ready: () => Promise<void>; clock?: () => Date }) {
     this.#db = deps.db;
     this.#routines = deps.routines;
     this.#triggers = deps.triggers;
@@ -48,6 +49,7 @@ export class Pollers {
     this.#github = deps.github;
     this.#secrets = deps.secrets;
     this.#logger = deps.logger;
+    this.#ready = deps.ready;
     this.#clock = deps.clock ?? (() => new Date());
   }
 
@@ -82,6 +84,7 @@ export class Pollers {
   async #poll(routine: EventRoutine, source: Polled): Promise<void> {
     const { id, updatedAt: version } = routine;
     try {
+      await this.#ready();
       const { found, cursor } = await this.#read(routine, source);
       // An edit or a pause can move the place to start from, so the next tick reads again. The dedupe key drops what was already taken.
       const isOutdated = () => this.#closing.signal.aborted || this.#routines.onEvents(id)?.updatedAt !== version;

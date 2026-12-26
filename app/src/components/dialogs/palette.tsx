@@ -29,6 +29,7 @@ interface Result {
   readonly note?: string;
   readonly trail?: string;
   readonly hint?: string;
+  readonly keywords?: string;
   readonly run: () => void;
 }
 
@@ -38,7 +39,7 @@ const command = (label: string, face: IconName, run: () => void, hint = ""): Res
 
 const COMMANDS: readonly Result[] = [
   command("Create Bot", "plus", () => openCreateBot(), "Ctrl N"),
-  command("Connect apps", "apps", openApps, "Ctrl Shift M"),
+  { ...command("Connect apps", "apps", openApps, "Ctrl Shift M"), keywords: "connectors google" },
   command("Keyboard shortcuts", "keyboard", openShortcuts, "Ctrl /"),
   command("Toggle sidebar", "columns", toggleSidebar, "Ctrl B"),
   command("Use light theme", "sun", () => view.set({ theme: "light" })),
@@ -126,7 +127,7 @@ export function search(query: string, { bots, skills, conversations, library, fo
         key: `file ${bot.id} ${file.name}`, group: "Library", label: file.name, note: bot.name, face: "page", run: () => openFile(file),
       })),
   );
-  const commands = COMMANDS.filter(({ trail = "", label }) => hit(`${trail} ${label}`));
+  const commands = COMMANDS.filter(({ trail = "", label, keywords = "" }) => hit(`${trail} ${label} ${keywords}`));
   return [...people, ...named, ...routines.slice(0, GROUP_LIMIT), ...messages, ...files.slice(0, GROUP_LIMIT), ...commands, ...described];
 }
 

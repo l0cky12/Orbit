@@ -1,0 +1,194 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { problemText } from '../../api/client';
+import { ApprovalCard } from '../../chat/CallCard';
+import { MessageRow } from '../../rooms/MessageRow';
+import { RoomComposer } from '../../rooms/RoomComposer';
+import { callOf, workingText } from '../../rooms/room';
+import { createRoomSend } from '../../rooms/send';
+import { SubagentPills } from '../../rooms/SubagentPills';
+import { useActions } from '../../rooms/use-actions';
+import { connection, useClient } from '../../state/app';
+import { useResource } from '../../state/use-resource';
+import { useStore } from '../../state/use-store';
+import { Button, IconButton } from '../../ui/Button';
+import { Glass } from '../../ui/Glass';
+import { haptics } from '../../ui/haptics';
+import { Label } from '../../ui/Label';
+import { OfflineBanner } from '../../ui/OfflineBanner';
+import { Notice, Trouble } from '../../ui/Screen';
+import { Sky } from '../../ui/Sky';
+import { space, TOUCH, useTheme } from '../../ui/theme';
+
+const REFRESH_MS = 2_000;
+const NEAR_END = 120;
+
+export default function RoomScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <RoomView key={id} id={id} />;
+}
+
+function RoomView({ id }: { id: string }) {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const theme = useTheme();
+  const client = useClient();
+  const load = useCallback(() => client.room(id), [client, id]);
+  const { data: room, error, reload } = useResource(load, REFRESH_MS);
+  const { busy, problem, act, decide } = useActions(reload);
+  const draft = useMemo(() => createRoomSend({ client, roomId: id }), [client, id]);
+  const { text, isSending, problem: sendProblem } = useStore(draft.store);
+  const { reach } = useStore(connection.store);
+  const list = useRef<FlatList>(null);
+  const isNearEnd = useRef(true);
+  const isDragged = useRef(false);
+  const [bannerHeight, setBannerHeight] = useState(0);
+
+  const isOffline = reach.status === 'offline';
+  const top = insets.top + TOUCH + space.l;
+  const listTop = isOffline ? top + bannerHeight + space.s : top;
+  const working = room ? workingText(room) : null;
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const shownProblem = sendProblem ?? problem;
+
+  const send = async () => {
+    isNearEnd.current = true;
+    if (await draft.send()) await reload();
+  };
+  const remove = async () => {
+    try {
+      await client.removeRoom(id);
+      haptics.good();
+      leave();
+    } catch (failure) {
+      haptics.bad();
+      Alert.alert('Could not delete it', problemText(failure));
+    }
+  };
+  const confirmRemove = () =>
+    Alert.alert(`Delete ${room?.title ?? 'this room'}?`, 'This deletes its messages and stops the Bots in it. You cannot undo this.', [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => void remove() },
+    ]);
+  const nameOf = (agentId: string) => room?.members.find((member) => member.id === agentId)?.name ?? 'A Bot';
+
+  return (
+    <Sky>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={space.s - insets.bottom} style={styles.fill}>
+        <FlatList
+          ref={list}
+          data={room?.messages ?? []}
+          keyExtractor={(message) => message.id}
+          renderItem={({ item }) => <MessageRow message={item} />}
+          contentContainerStyle={[styles.list, { paddingTop: listTop + space.s }]}
+          scrollIndicatorInsets={{ top: listTop }}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          onScrollBeginDrag={() => {
+            isDragged.current = true;
+          }}
+          onMomentumScrollEnd={() => {
+            isDragged.current = false;
+          }}
+          onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+            if (isDragged.current) isNearEnd.current = contentOffset.y + layoutMeasurement.height > contentSize.height - NEAR_END;
+          }}
+          scrollEventThrottle={64}
+          onContentSizeChange={() => isNearEnd.current && list.current?.scrollToEnd({ animated: false })}
+          onLayout={() => isNearEnd.current && list.current?.scrollToEnd({ animated: false })}
+          ListEmptyComponent={
+            room ? (
+              <Notice icon="person.3" title="Nothing said yet" text="A message that names nobody goes to the first Bot. Tap a name below to write an @ for it." />
+            ) : error ? (
+              <Trouble error={error} onRetry={() => void reload()} />
+            ) : (
+              <ActivityIndicator color={theme.textSoft} style={styles.loading} />
+            )
+          }
+          ListFooterComponent={
+            room && room.approvals.length > 0 ? (
+              <View style={styles.approvals}>
+                {room.approvals.map((approval) => (
+                  <View key={approval.callId} style={styles.approval}>
+                    <Label variant="small" color="textSoft" numberOfLines={1}>
+                      {`${nameOf(approval.agentId)} asks`}
+                    </Label>
+                    <ApprovalCard call={callOf(approval)} isDeciding={busy.includes(approval.callId)} onDecide={(callId, decision) => decide(approval.sessionId, callId, decision)} />
+                  </View>
+                ))}
+              </View>
+            ) : undefined
+          }
+        />
+
+        {shownProblem !== null && (
+          <View accessibilityRole="alert" style={[styles.problem, { backgroundColor: theme.dangerFill }]}>
+            <Label variant="small" color="danger">
+              {shownProblem}
+            </Label>
+          </View>
+        )}
+        {working !== null && (
+          <View style={styles.dock}>
+            <Glass style={styles.working}>
+              <ActivityIndicator size="small" color={theme.accent} />
+              <Label variant="small" color="textSoft" numberOfLines={2} style={styles.grow} accessibilityLiveRegion="polite">
+                {working}
+              </Label>
+              <Button
+                label={busy.includes('stop') ? 'Stopping' : 'Stop'}
+                icon="stop.fill"
+                kind="stop"
+                feel="stop"
+                isBusy={busy.includes('stop')}
+                onPress={() => void act('stop', () => client.stopRoom(id))}
+                style={styles.stop}
+              />
+            </Glass>
+          </View>
+        )}
+        {room && <SubagentPills workers={room.subagents} onChanged={reload} />}
+        <RoomComposer text={text} onChangeText={draft.type} onMention={draft.mention} onSend={() => void send()} isSending={isSending} members={room?.members ?? []} />
+        <View style={{ height: Math.max(insets.bottom, space.m) }} />
+      </KeyboardAvoidingView>
+
+      <View style={[styles.head, { top: insets.top + space.xs }]} pointerEvents="box-none">
+        <IconButton icon="chevron.left" label="Back" onPress={leave} />
+        <Glass style={styles.name}>
+          <Label variant="strong" numberOfLines={1}>
+            {room?.title ?? 'Room'}
+          </Label>
+          {room && (
+            <Label variant="small" color="textSoft" numberOfLines={1}>
+              {room.members.map((member) => member.name).join(', ')}
+            </Label>
+          )}
+        </Glass>
+        <IconButton icon="trash" label="Delete room" disabled={!room} onPress={confirmRemove} />
+      </View>
+      {isOffline && (
+        <View style={[styles.banner, { top }]} onLayout={({ nativeEvent }) => setBannerHeight(nativeEvent.layout.height)}>
+          <OfflineBanner reach={reach} onRetry={connection.reconnect} />
+        </View>
+      )}
+    </Sky>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  list: { flexGrow: 1, gap: space.l, padding: space.l, width: '100%', maxWidth: 768, alignSelf: 'center' },
+  loading: { marginTop: 80 },
+  approvals: { gap: space.m },
+  approval: { gap: space.xs },
+  head: { position: 'absolute', left: space.m, right: space.m, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s },
+  banner: { position: 'absolute', left: space.m, right: space.m },
+  name: { flexShrink: 1, minHeight: TOUCH, paddingHorizontal: space.l, justifyContent: 'center', alignItems: 'center' },
+  problem: { marginHorizontal: space.m, padding: space.m, borderRadius: 16, borderCurve: 'continuous' },
+  dock: { paddingHorizontal: space.m, paddingTop: space.s },
+  working: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingLeft: space.l, paddingRight: 6, paddingVertical: 6 },
+  grow: { flex: 1 },
+  stop: { minHeight: TOUCH, paddingHorizontal: 20 },
+});

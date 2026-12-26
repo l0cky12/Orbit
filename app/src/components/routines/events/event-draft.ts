@@ -59,7 +59,7 @@ function sourceOf({ source, signing, repository, topics, account }: EventDraft):
         ? "Choose at least one kind of activity."
         : { kind: "github", repository: repository.trim(), topics: GITHUB_TOPICS.filter((topic) => topics.includes(topic)) };
     case "gmail":
-      return account === "" ? "Choose a Gmail account. Connect one in Settings, under Connectors, if there is none." : { kind: "gmail", account };
+      return account === "" ? "Choose a Gmail account. If there is none, connect one in Connect apps." : { kind: "gmail", account };
     default:
       return source satisfies never;
   }

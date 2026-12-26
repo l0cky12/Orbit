@@ -22,14 +22,6 @@ const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_REFUSAL_LENGTH = 300;
 export const CALLBACK_PATH = '/callback';
 
-export class GoogleApiError extends Error {
-  readonly status: number;
-  constructor(status: number, reason: string) {
-    super(`Google answered ${status}: ${reason}`);
-    this.status = status;
-  }
-}
-
 export const StartGoogleLogin = z.strictObject({ service: ServiceId, account: AccountId.optional() });
 
 const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
@@ -44,6 +36,24 @@ function refusalText(code: string): string {
   if (code === 'access_denied') return 'The sign-in was cancelled, or Google does not let this account use Orbit.';
   const ended = GoogleRefusal.safeParse(code);
   return ended.success ? describeEnd(ended.data) : 'Google refused the sign-in.';
+}
+
+export class GoogleRequestFailed extends Error {
+  readonly status: number;
+  constructor(status: number, reason: string) {
+    super(`Google answered ${status}: ${reason}`);
+    this.status = status;
+  }
+}
+
+/** Orbit has no access token for the account, so Google did not act on the request. */
+export class GoogleSignInFailed extends Error {
+  readonly reason: string;
+  constructor(cause: unknown, email: string) {
+    const reason = errorMessage(cause);
+    super(cause instanceof GrantEnded ? `${reason} Ask the user to select Reconnect next to ${email} in Connect apps.` : reason, { cause });
+    this.reason = reason;
+  }
 }
 
 export class GoogleApps {
@@ -158,7 +168,7 @@ export class GoogleApps {
 
   requestsFor(service: ServiceId, id: string, signal: AbortSignal): Google {
     const account = this.#ready().accounts.using(service).find((each) => each.id === id);
-    if (!account) throw new Error(`this account is not connected to ${labelOf(service)}; add it in Settings > Connectors`);
+    if (!account) throw new Error(`this account is not connected to ${labelOf(service)}; add it in Connect apps`);
     return this.#requests(account, signal);
   }
 
@@ -166,6 +176,14 @@ export class GoogleApps {
     const removed = await this.#ready().accounts.drop(account, service);
     this.#offerTools();
     return removed;
+  }
+
+  async signedIn(service: ServiceId, account: string, signal: AbortSignal): Promise<Google> {
+    const { accounts } = this.#ready();
+    const used = accounts.using(service).find(({ id }) => id === account);
+    if (!used) throw new ConnectorProblem('missing', `this account is no longer connected to ${labelOf(service)}`);
+    await this.#token(used, signal);
+    return this.#requests(used, signal);
   }
 
   async close(): Promise<void> {
@@ -231,13 +249,18 @@ export class GoogleApps {
     return ours;
   }
 
-  #requests({ id, email }: GoogleAccount, signal: AbortSignal): Google {
-    const { accounts } = this.#ready();
-    const tokenFor = (rejected?: string) =>
-      accounts.accessToken(id, rejected).catch((error: unknown) => {
-        if (error instanceof GrantEnded) throw new Error(`${error.message} Ask the user to select Reconnect next to ${email} in Settings > Connectors.`);
-        throw error;
-      });
+  /** Gives up with the signal, because a locked keyring can take a minute. */
+  async #token({ id, email }: GoogleAccount, signal: AbortSignal, rejected?: string): Promise<string> {
+    try {
+      signal.throwIfAborted();
+      const aborted = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true }));
+      return await Promise.race([aborted, this.#ready().accounts.accessToken(id, rejected)]);
+    } catch (error) {
+      throw new GoogleSignInFailed(error, email);
+    }
+  }
+
+  #requests(account: GoogleAccount, signal: AbortSignal): Google {
     const send = (url: string | URL, init?: RequestInit) => {
       checkBeforeSend();
       return fetch(url, init);
@@ -247,17 +270,17 @@ export class GoogleApps {
       for (const [name, value] of Object.entries(query)) for (const each of [value ?? []].flat()) url.searchParams.append(name, String(each));
       const init = { method, signal, ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
       const ask = async (token: string) => guarded(await sendWithoutRedirect(send, url, withTimeLimit(withHeader(init, 'Authorization', `Bearer ${token}`), CALL_TIMEOUT_MS)));
-      const token = await tokenFor();
+      const token = await this.#token(account, signal);
       let response = await ask(token);
       if (response.status === 401) {
         await response.body?.cancel();
-        response = await ask(await tokenFor(token));
+        response = await ask(await this.#token(account, signal, token));
       }
       if (response.status === 204) return null;
       const answer: unknown = await response.json().catch(() => null);
       if (response.ok) return answer;
       const reason = ApiRefusal.safeParse(answer).data?.error.message ?? 'it gave no reason';
-      throw new GoogleApiError(response.status, reason.slice(0, MAX_REFUSAL_LENGTH));
+      throw new GoogleRequestFailed(response.status, reason.slice(0, MAX_REFUSAL_LENGTH));
     };
   }
 }
