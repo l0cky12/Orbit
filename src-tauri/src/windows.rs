@@ -26,6 +26,8 @@ pub enum Route {
 pub fn route(request: Request, url: &Url) -> Route {
     match request {
         Request::Navigation if matches!(url.scheme(), "tauri" | "blob") => Route::Page,
+        // WebKit asks permission for each sandboxed Page or artifact iframe with inline HTML.
+        Request::Navigation if url.as_str() == "about:srcdoc" => Route::Page,
         Request::NewWindow if is_plain_web_link(url) => Route::Browser,
         _ => Route::Nowhere,
     }
