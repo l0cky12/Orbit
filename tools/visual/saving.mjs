@@ -141,6 +141,33 @@ check("a reaction survives a reload, and so does taking it back", async (t) => {
   await reload(t);
   equal(await has(t, ".reaction"), false, "reaction");
 });
+const forkFrom = async (t, selector) => {
+  await t.click(selector, "right");
+  await t.pick("Fork from here");
+};
+check("a fork ends at the chosen message, goes on alone and survives a reload", async (t) => {
+  await t.select_bot("juno");
+  const original = await transcript(t);
+  const end = await t.evaluate(`[...document.querySelectorAll(".msg")].findIndex((el) => el.dataset.kind === "text") + 1`);
+  await forkFrom(t, '.msg[data-kind="text"]');
+  await t.see('#sidebar [aria-current="true"]', "Juno (fork)");
+  equal(await transcript(t), original.slice(0, end), "fork");
+  await t.send("Hello there");
+  await t.until(`Orbit.messages().at(-1).from === "bot" && !Orbit.statusOf(Orbit.state.selected)`, 6000);
+  const fork = await transcript(t);
+  await reload(t);
+  equal(await transcript(t), fork, "fork after a reload");
+  await t.select_bot("juno");
+  equal(await transcript(t), original, "original");
+});
+check("a fork waits for the turn to end", async (t) => {
+  const bots = await t.evaluate("Orbit.data.bots.length");
+  await t.send("Hello there");
+  await t.see(".status", "Thinking");
+  await forkFrom(t, '.msg[data-kind="text"]');
+  await seesToast(t, "Wait for this turn to end, then fork");
+  equal(await t.evaluate("Orbit.data.bots.length"), bots, "number of Bots");
+});
 check("pinned, archived and unread Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Pin");
   await botMenu(t, "fern", "Archive");
@@ -1928,6 +1955,7 @@ function standInSearch() {
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
     if (command === "search_messages") {
       finder.asked.push(args);
+      if (finder.pending) await finder.pending;
       if (finder.down) throw { message: "agentd did not answer" };
       const hits = finder.seqs.map((seq) => ({ botId: "juno", seq, snippet: ["The **", "harbor", "** opens at six"] }));
       return { hits, total: hits.length };
@@ -1985,6 +2013,34 @@ check("the desktop palette marks the best message when agentd answers", async (t
   equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "0", "the marked row");
   await t.key("ArrowDown");
   equal(await t.evaluate(`document.querySelector('.palette-row[aria-selected="true"]').dataset.index`), "1", "the marked row after an arrow key");
+});
+
+check("the desktop palette keeps an arrow selection when agentd reorders messages", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate(`finder.arrive(); finder.seqs = [2, 7];
+    void (finder.pending = new Promise((resolve) => { finder.release = resolve; }))`);
+  await openPalette(t, "harbor");
+  await t.until(`${messageRows}.length === 20`);
+  await t.key("ArrowDown");
+  await t.see(".palette-row[aria-selected=true]", "Message 2");
+  await t.until("finder.asked.length > 0");
+  await t.evaluate("finder.release()");
+  await t.until(`${messageRows}.length === 2`);
+  equal(await t.evaluate(`document.querySelector(".palette-field input").getAttribute("aria-activedescendant")`), "palette-0", "reordered selection");
+  await t.key("Enter");
+  await t.until(jumpedInView("t2"));
+});
+
+check("the desktop palette refreshes local results as messages arrive with the same query", async (t) => {
+  await openUsedDesktop(t, withoutHistory, standInSearch);
+  await t.evaluate("finder.arrive(); finder.down = true");
+  await openPalette(t, "quayside");
+  await t.until("finder.asked.length > 0");
+  await t.see(".palette-list", "No results");
+  await t.evaluate('finder.write(61, "Meet at the quayside")');
+  await t.see(".palette-row[aria-selected=true]", "Meet at the quayside");
+  await t.key("Enter");
+  await t.until(jumpedInView("t61"));
 });
 
 check("the conversation opened from a search result is open after a reload", async (t) => {
