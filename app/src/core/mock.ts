@@ -411,7 +411,6 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
       });
       void run(id, runScript(routine));
     },
-    setApp: ({ name, on }) => update({ apps: world.apps.map((app) => (app.name === name ? { ...app, on } : app)) }),
     removeLibraryItem: ({ botId, name }) =>
       update({ library: { ...world.library, [botId]: (world.library[botId] ?? []).filter((item) => item.name !== name) } }),
   };

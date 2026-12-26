@@ -263,7 +263,7 @@ The breakpoints and the drawers are chosen.
 - Avatars, icons, pictures, names, and conversations are original.
 - The Manage page is a dialog here. In the reference it fills the center pane.
 - The shortcuts dialog lists only the keys that work in this prototype. The reference lists more.
-- The Connect apps dialog has a search field and one list. The reference also has categories and sections.
+- The Connect apps dialog has a search field above the connectors, the Google services, and the connectors to add. The reference has categories.
 - The settings pages hold fewer options than the reference.
 - The update button is a different drawing.
 - The Windows caption buttons are absent.

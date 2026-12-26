@@ -221,17 +221,9 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .keys-grid small { display: flex; align-items: center; gap: 5px; color: var(--text-soft); font-size: var(--label-size); }
 .key-binds { display: flex; align-items: center; gap: 3.5px; margin-left: auto; color: var(--text-soft); font-size: var(--small-size); }
 
-.dialog-apps .library-search { margin: 0 23px 18px; }
-.apps-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; padding: 0 23px; list-style: none; }
-.apps-grid li { display: flex; align-items: center; gap: 12px; height: 60px; }
-.apps-grid li[hidden] { display: none; }
-.apps-grid li > span:nth-child(2) { flex: 1; min-width: 0; }
-.apps-grid b, .apps-grid small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.apps-grid b { font-weight: var(--weight-medium); }
-.apps-grid small { color: var(--text-faint); font-size: var(--label-size); }
-.apps-grid .pill { height: 30px; padding: 0 13px; font-size: var(--label-size); }
-.app-tile { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 11px; background: var(--menu-hover); color: var(--text); }
-.dialog-apps > .fine { padding: 18px 23px; }
+.dialog-apps[open] { display: flex; flex-direction: column; }
+.dialog-apps .library-search { flex: none; margin: 0 23px 18px; }
+.dialog-apps .settings-page { padding: 0 23px 32px; border-top: 0; }
 .apps-none { padding: 40px 23px; color: var(--text-soft); text-align: center; }
 
 .dialog-about { width: 320px; padding: 34px 22px 24px; background: var(--menu); text-align: center; }
@@ -265,8 +257,6 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
   .settings-invite { display: none; }
   .settings-page { padding: 0 14px 24px; border-top: 1px solid var(--dialog-border); }
   .settings-page h2 { padding-top: 20px; }
-  .apps-grid { grid-template-columns: 1fr; }
   .keys-grid { grid-template-columns: 1fr; gap: 19.5px; }
-  .dialog-apps { overflow-y: auto; }
   .permissions .setting-row:has(.rule-choice) { flex-wrap: wrap; }
 }

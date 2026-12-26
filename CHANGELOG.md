@@ -26,7 +26,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Library with the files in the workspace of `agentd`, which you can search, preview, save to your Downloads folder, and delete
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Schedule builder in the routine dialog, which shows the next five runs before you save
-- Gmail, Google Calendar, Sheets, Docs, and Sites in **Settings > Connectors**, with several accounts for each and one sign-in for each account
+- Gmail, Google Calendar, Sheets, Docs, and Sites in **Connect apps**, with several accounts for each and one sign-in for each account
 - Search results that open the conversation at the message ([#22])
 - Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
@@ -69,7 +69,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Approval before every file write, command, and saved memory, and before MCP tools that you did not mark as safe ([#1])
 - Rules per tool that run it without asking, ask first, or never run it, and an approval history that shows which decisions a rule made, at `/v1/tools` and `/v1/approvals/history`
 - MCP servers that run as local programs ([#1])
-- Connector health in **Settings, Connectors**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
+- Connector health in **Connect apps**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
 - Stop for the active turn, which also ends the commands it started ([#10])
 - Routines on cron and interval schedules ([#17])
 - Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
@@ -119,7 +119,7 @@ These changes are not on `main`. Some of them may move to a later version.
 
 ### Known limitations
 
-- Connected apps in the desktop app show examples only.
+- The app switches in **Manage** are examples only.
 - The desktop app has no voice chat, does not take attachments, and does not update itself.
 - Orbit is not tested on a real Hyprland session yet.
 
