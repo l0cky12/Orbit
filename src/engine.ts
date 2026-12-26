@@ -194,7 +194,7 @@ export class Engine {
   }
 
   view(sessionId: string): SessionView | null {
-    const events = this.#log.read(sessionId);
+    const events = this.#log.readForView(sessionId);
     const last = events.at(-1);
     if (!last) return null;
     const state = fold(events);
@@ -233,7 +233,10 @@ export class Engine {
         const step = this.#nextStep(state);
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;
         const bodies = await this.#perform(sessionId, state.turn, events, step, signal);
-        if (!signal.aborted) this.#log.append(sessionId, bodies);
+        if (signal.aborted) break;
+        this.#log.append(sessionId, bodies);
+        // Append is synchronous. We clear #running before listeners can post the next turn.
+        if (bodies.at(-1)?.kind === 'turn_ended') break;
       }
     } catch (error) {
       this.#logger.error('session stopped; it resumes when the daemon restarts', { sessionId, error: errorMessage(error) });

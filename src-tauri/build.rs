@@ -47,6 +47,7 @@ const COMMANDS: &[&str] = &[
     "follow_routines",
     "follow_run",
     "forget_bot",
+    "fork_bot",
     "google_overview",
     "hide_quick_chat",
     "install_status",

@@ -23,6 +23,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | List sessions and read one | `agentctl sessions`, `GET /v1/sessions`, `GET /v1/sessions/:id` | `npm run verify:live -- sessions` |
 | Send a message and follow the turn | `agentctl send`, `POST /v1/sessions/:id/messages` | `npm run verify:live -- sessions` |
 | A repeated request starts one turn | `POST /v1/sessions/:id/messages` | `npx vitest run test/daemon.test.ts -t "starts a turn once when a client repeats its request"` |
+| Fork a session at a message | `POST /v1/sessions/:id/fork` | `npx vitest run test/fork.test.ts` |
 | A Bot's own instructions in its system prompt | `persona` in `POST /v1/sessions/:id/messages` | `npx vitest run test/personas.test.ts -t "give two Bots different system prompts"` |
 | A Bot knows the name that the user gave it | `instructionsOf` in `app/src/native/core.ts` | `node tools/visual/saving.mjs "a new Orbit has one Bot"` |
 | Read the event history | `GET /v1/sessions/:id/events` | `npm run verify:live -- sessions` |
@@ -325,6 +326,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Reply to or copy a message | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "right-click on a message opens reply, copy and read aloud"` |
 | Copy a message as Markdown | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Copy as Markdown copies the source of a message"` |
 | Send a message again, or ask for a new reply | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Send again" "Ask again"` |
+| Fork a conversation from a message | Message menu | `node tools/visual/saving.mjs "a fork ends at the chosen message, goes on alone and survives a reload" "a fork waits for the turn to end"` |
 | React to a message | Message menu | `node tools/visual/saving.mjs "a reaction survives a reload, and so does taking it back"` |
 | Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
