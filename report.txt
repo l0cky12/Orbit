@@ -1,0 +1,6 @@
+before exact mismatch 88.0216%
+before over 8% per channel 10.6676%
+before modal over 8% per channel 13.5617%
+after exact mismatch 36.9326%
+after over 8% per channel 5.25371%
+after modal over 8% per channel 5.53015%
