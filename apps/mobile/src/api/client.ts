@@ -85,6 +85,9 @@ export class DaemonClient {
     this.#randomBytes = randomBytes;
   }
 
+  /** For a feature that keeps its own paths and schemas in its own folder. */
+  request = <T>(path: string, schema: z.ZodType<T>, call: Call = {}): Promise<T> => this.#call(path, schema, call);
+
   health = () => this.#call('/v1/health', Health, { timeoutMs: 8_000 });
 
   sessions = async () => (await this.#call('/v1/sessions', Sessions)).sessions;

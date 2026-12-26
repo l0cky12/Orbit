@@ -1,0 +1,110 @@
+import { clearLastNotificationResponse, useLastNotificationResponse } from 'expo-notifications';
+import { usePathname, useRouter, type Href } from 'expo-router';
+import { useEffect, useEffectEvent, useRef } from 'react';
+import { Alert, AppState, Linking } from 'react-native';
+import { problemText, type DaemonClient } from '../api/client';
+import { forgetIntents, inbox, saveBots } from '../intents/files';
+import { emptyInbox, InboxProblem } from '../intents/inbox';
+import { chats, connection, lastChoice } from '../state/app';
+import { useStore } from '../state/use-store';
+import { notificationsApi } from './api';
+import { pathOf } from './links';
+import { alerts, linkOf, setOpenPath } from './phone';
+import { findChat } from './target';
+
+const POLL_MS = 15_000;
+/** iOS can start the app for the background task while the phone is locked. The saved connection cannot be read then, and looks as if there were none. */
+let mayBeLocked = AppState.currentState !== 'active';
+let isEmptying = false;
+const isUnsent = (chat: string) => chat in connection.unsent.store.get().byChat;
+
+export function DeviceHooks() {
+  const { current } = useStore(connection.store);
+  const wasConnected = useRef(false);
+
+  useEffect(() => {
+    const hasLeft = current.status === 'none' && wasConnected.current;
+    wasConnected.current = current.status === 'connected';
+    if (!hasLeft) return;
+    void alerts.disconnect().catch(() => {});
+    forgetIntents();
+  }, [current.status]);
+
+  useEffect(() => {
+    if (!mayBeLocked) return;
+    const onFront = () => {
+      if (!mayBeLocked || AppState.currentState !== 'active') return;
+      mayBeLocked = false;
+      if (connection.store.get().current.status === 'none') void connection.restore();
+    };
+    const front = AppState.addEventListener('change', onFront);
+    onFront();
+    return () => front.remove();
+  }, []);
+
+  return current.status === 'connected' ? <Connected client={current.client} token={current.token} /> : null;
+}
+
+function Connected({ client, token }: { client: DaemonClient; token: string }) {
+  const router = useRouter();
+  const path = usePathname();
+  const response = useLastNotificationResponse();
+  const announced = useRef<string | null>(null);
+
+  useEffect(() => setOpenPath(path), [path]);
+
+  const open = useEffectEvent((target: string) => {
+    if (target !== path) router.push(target as Href);
+  });
+  useEffect(() => {
+    if (!response) return;
+    const link = linkOf(response);
+    clearLastNotificationResponse();
+    if (link) open(pathOf(link));
+  }, [response]);
+
+  const takeRequests = useEffectEvent(async (isNew: boolean) => {
+    if (isEmptying) return;
+    isEmptying = true;
+    try {
+      const api = notificationsApi(client);
+      const { sent, waiting } = await emptyInbox({ inbox, client, findBot: (id) => findChat(api, 'bot', id), chats, isUnsent, selection: lastChoice.get().selection });
+      if (sent !== null) {
+        const target = pathOf({ kind: 'chat', id: sent });
+        /* A chat that is already on the screen does not show a message that another copy of it could not send. */
+        if (isUnsent(sent)) router.push(target as Href);
+        else open(target);
+      }
+      if (waiting !== null && waiting !== announced.current) Alert.alert('Orbit sends it later', 'This chat is still busy with an earlier message, or could not send it. Keep Orbit open, and your new message follows.');
+      announced.current = waiting;
+    } catch (error) {
+      if (error instanceof InboxProblem) Alert.alert('Could not send it to Orbit', error.message);
+      else if (isNew) Alert.alert('Could not send it to Orbit', `${problemText(error)} Orbit tries again while the app is open.`);
+    } finally {
+      isEmptying = false;
+    }
+  });
+
+  useEffect(() => {
+    const onFront = () => {
+      void takeRequests(true);
+      void alerts.collect().catch(() => {});
+      void notificationsApi(client).bots().then(saveBots).catch(() => {});
+    };
+    onFront();
+    void alerts.refresh({ url: client.url, token }).catch(() => {});
+    const front = AppState.addEventListener('change', (next) => next === 'active' && onFront());
+    const asked = Linking.addEventListener('url', () => void takeRequests(true));
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      void takeRequests(false);
+      void alerts.collect().catch(() => {});
+    }, POLL_MS);
+    return () => {
+      front.remove();
+      asked.remove();
+      clearInterval(timer);
+    };
+  }, [client, token]);
+  return null;
+}

@@ -1,10 +1,11 @@
+import type { Server } from 'node:http';
 import { z } from 'zod';
-import type { Route } from '../http.js';
+import { addOpenHandler, addRoutes, HttpError, ok, param, urlOf, type Route } from '../http.js';
 import type { PageRenderer } from './render.js';
-import { sharePath } from './share.js';
-import type { PageStore } from './store.js';
+import { answerShare, sharePath } from './share.js';
+import { PageError, type PageStore } from './store.js';
 
-export type PageDeps = { pages: PageStore; renderer: PageRenderer; findRelay: () => Promise<string | null> };
+type PageDeps = { pages: PageStore; renderer: PageRenderer; findRelay: () => Promise<string | null> };
 
 const Version = z.coerce.number().int().positive().optional();
 const View = z.object({ version: Version, theme: z.enum(['light', 'dark', 'auto']).default('auto') });
@@ -15,8 +16,7 @@ const fileName = (title: string, version: number, extension: string) => {
   return `${[...words].slice(0, 60).join('') || 'page'}-v${version}.${extension}`;
 };
 
-export function pageRoutes({ pages, renderer, findRelay }: PageDeps, localUrl: () => string): Route[] {
-  const ok = (body: unknown) => ({ status: 200, body });
+function routes({ pages, renderer, findRelay }: PageDeps, localUrl: () => string): Route[] {
   const query = (url: URL) => Object.fromEntries(url.searchParams);
   const shareOf = async (id: string) => {
     const token = pages.sharedAs(id);
@@ -30,8 +30,9 @@ export function pageRoutes({ pages, renderer, findRelay }: PageDeps, localUrl: (
     [
       'GET',
       '/v1/pages/:id',
-      async ({ params: { id = '' }, url }) => {
-        const { version, theme } = View.parse(query(url));
+      async (request) => {
+        const id = param(request, 'id');
+        const { version, theme } = View.parse(query(request.url));
         const page = pages.get(id, version);
         const revisions = pages.revisions(id);
         const [html, share] = await Promise.all([renderer.html(page, theme), shareOf(id)]);
@@ -41,8 +42,9 @@ export function pageRoutes({ pages, renderer, findRelay }: PageDeps, localUrl: (
     [
       'GET',
       '/v1/pages/:id/export',
-      async ({ params: { id = '' }, url }) => {
-        const { version, format } = Export.parse(query(url));
+      async (request) => {
+        const id = param(request, 'id');
+        const { version, format } = Export.parse(query(request.url));
         const page = pages.get(id, version);
         return format === 'html'
           ? ok({ name: fileName(page.title, page.version, 'html'), type: 'text/html', text: await renderer.html(page) })
@@ -52,7 +54,8 @@ export function pageRoutes({ pages, renderer, findRelay }: PageDeps, localUrl: (
     [
       'PUT',
       '/v1/pages/:id/share',
-      async ({ params: { id = '' } }) => {
+      async (request) => {
+        const id = param(request, 'id');
         pages.share(id);
         return ok({ share: await shareOf(id) });
       },
@@ -60,10 +63,27 @@ export function pageRoutes({ pages, renderer, findRelay }: PageDeps, localUrl: (
     [
       'DELETE',
       '/v1/pages/:id/share',
-      ({ params: { id = '' } }) => {
-        pages.unshare(id);
+      (request) => {
+        pages.unshare(param(request, 'id'));
         return ok({ share: null });
       },
     ],
   ];
+}
+
+const withStatus = ([method, path, handle]: Route): Route => [
+  method,
+  path,
+  async (request) => {
+    try {
+      return await handle(request);
+    } catch (error) {
+      throw error instanceof PageError ? new HttpError(error.kind === 'missing' ? 404 : 400, error.message) : error;
+    }
+  },
+];
+
+export function addPageRoutes(server: Server, deps: PageDeps): void {
+  addRoutes(server, routes(deps, () => urlOf(server)).map(withStatus));
+  addOpenHandler(server, (incoming, response) => answerShare(incoming, response, deps));
 }
