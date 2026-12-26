@@ -1,6 +1,6 @@
-import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -26,6 +26,11 @@ export const onFileFinished = (cleanup: () => Promise<unknown>) => void cleanups
 afterAll(async () => {
   for (const cleanup of cleanups) await cleanup();
 });
+
+export function allowOtherReaders(path: string, mode = 0o644) {
+  if (process.platform === 'win32') execFileSync('icacls.exe', [path, '/grant', '*S-1-1-0:R']);
+  else chmodSync(path, mode);
+}
 
 export function expectPrivateFile(path: string) {
   if (process.platform === 'win32') {
@@ -133,10 +138,19 @@ export class Session {
 
 export type DaemonProcess = { child: ChildProcess; api: ApiClient; log: string[]; exited: Promise<unknown>; kill(signal?: NodeJS.Signals): Promise<void> };
 
+export class DaemonExit extends Error {
+  readonly child: ChildProcess;
+
+  constructor(child: ChildProcess, log: string[]) {
+    super(`the daemon exited (${child.signalCode ?? child.exitCode}), pid ${child.pid}: ${log.join('\n')}`);
+    this.child = child;
+  }
+}
+
 export async function spawnDaemon(home: Home, options: { entry?: string; env?: Record<string, string> } = {}): Promise<DaemonProcess> {
   const child = spawn(process.execPath, [options.entry ?? 'dist/main.js'], {
     cwd: root,
-    env: { ...process.env, AGENTD_HOME: home.path, ...(process.platform === 'win32' && { ORBIT_AGENTD_PARENT: '1' }), ...options.env },
+    env: { ...process.env, AGENTD_HOME: home.path, ...(process.platform === 'win32' && { ORBIT_AGENTD_PARENT: '1', USERPROFILE: join(home.path, 'profile') }), ...options.env },
     windowsHide: true,
   });
   if (process.platform !== 'win32') child.stdin.end();
@@ -153,7 +167,7 @@ export async function spawnDaemon(home: Home, options: { entry?: string; env?: R
   await until('the daemon to start', async () => {
     if (child.exitCode !== null || child.signalCode !== null) {
       await outputRead;
-      throw new Error(`the daemon exited (${child.signalCode ?? child.exitCode}): ${log.join('\n')}`);
+      throw new DaemonExit(child, log);
     }
     return log.some((line) => line.includes('"daemon started"'));
   });
@@ -189,7 +203,26 @@ const processesWhere = (matches: (read: (file: string) => string) => boolean): n
     });
 
 export const processesNaming = (text: string) => processesWhere((read) => read('cmdline').includes(text));
-export const mcpProcesses = (home: Home) => processesWhere((read) => read('environ').includes(`AGENTD_OWNER=${home.path}:mcp:`));
+export const mcpArgs = (...args: string[]) => (process.platform === 'win32' ? ['--import', new URL('./record-mcp.mjs', import.meta.url).href, ...args] : args);
+
+export function mcpProcesses(home: Home) {
+  if (process.platform !== 'win32') return processesWhere((read) => read('environ').includes(`AGENTD_OWNER=${home.path}:mcp:`));
+  return runningPids(home.path);
+}
+
+export function runningPids(directory: string) {
+  const file = join(directory, 'pids');
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(Number).filter((pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+      return false;
+    }
+  });
+}
 
 let naps = 0;
 export const uniqueNap = () => `300.${process.pid}${String(naps++).padStart(4, '0')}`;

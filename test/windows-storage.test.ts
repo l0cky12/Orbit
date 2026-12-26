@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isInside, loadConfig, loadOrCreateToken, loadSecrets, readEndpoint, saveSecrets, writeEndpoint } from '../src/config.js';
 import { openKeychain } from '../src/keychain.js';
+import { windowsPrivateStorage } from '../src/windows-storage.js';
 
 describe.runIf(process.platform === 'win32')('Windows private storage', () => {
   const roots: string[] = [];
@@ -35,6 +36,20 @@ describe.runIf(process.platform === 'win32')('Windows private storage', () => {
     execFileSync('icacls.exe', [join(home, 'token'), '/grant', '*S-1-1-0:R']);
     expect(() => loadOrCreateToken(home)).toThrow('open to other users');
   }, 120_000);
+
+  it('flushes the database backup without replacing an earlier backup', () => {
+    const home = temporaryHome();
+    loadConfig(home);
+    const partial = join(home, 'db.bak.partial');
+    const destination = join(home, 'db.bak');
+    const publish = () => windowsPrivateStorage([partial], { action: 'publishBackup', destination });
+    writeFileSync(partial, 'first');
+    publish();
+    writeFileSync(partial, 'second');
+    expect(publish).toThrow('publishBackup');
+    expect(readFileSync(destination, 'utf8')).toBe('first');
+    expect(readFileSync(partial, 'utf8')).toBe('second');
+  });
 
   it('refuses to change the permissions of a junction target', () => {
     const link = join(temporaryHome(), 'redirect');

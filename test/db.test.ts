@@ -1,14 +1,14 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, it, vi } from 'vitest';
 import { openDatabase, SCHEMA, type Db } from '../src/db.js';
-import { closeLater, makeHome, onFileFinished, root } from './helpers.js';
+import { allowOtherReaders, closeLater, expectPrivateFile, makeHome, onFileFinished, root } from './helpers.js';
 
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
-const modeOf = (path: string) => statSync(path).mode & 0o777;
+const permissions = (path: string) => process.platform === 'win32' ? execFileSync('icacls.exe', [path], { encoding: 'utf8' }) : statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
 const CURRENT = 6;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
@@ -134,7 +134,7 @@ describe('an upgrade', () => {
     const [backup, ...others] = backupsOf(path);
     expect(others).toEqual([]);
     expect(backup).toMatch(/agentd\.sqlite\.v0-\d{8}T\d{9}Z\.bak$/);
-    expect(modeOf(backup!)).toBe(0o600);
+    expectPrivateFile(backup!);
     const saved = closeLater(new Database(backup!, { readonly: true }));
     expect(saved.pragma('integrity_check', { simple: true })).toBe('ok');
     expect(versionOf(saved)).toBe(0);
@@ -243,11 +243,12 @@ describe('an upgrade', () => {
     const path = makePath();
     const old = makeOldDatabase(path);
     const before = contentOf(old);
-    chmodSync(dirname(path), 0o500);
+    if (process.platform === 'win32') mkdirSync(path + '.bak.partial');
+    else chmodSync(dirname(path), 0o500);
     try {
       expect(() => openDatabase(path)).toThrow(/so it was left unchanged: the backup failed: /);
     } finally {
-      chmodSync(dirname(path), 0o700);
+      if (process.platform !== 'win32') chmodSync(dirname(path), 0o700);
     }
     expect(versionOf(old)).toBe(0);
     expect(contentOf(old)).toEqual(before);
@@ -273,11 +274,13 @@ describe('an upgrade', () => {
     const files = [path, `${path}-wal`];
     copyFileSync(running, path);
     copyFileSync(`${running}-wal`, `${path}-wal`);
-    for (const file of files) chmodSync(file, 0o640);
+    for (const file of files) allowOtherReaders(file, 0o640);
+    const access = files.map(permissions);
+    if (process.platform !== 'win32') expect(access).toEqual([0o640, 0o640]);
     const before = files.map((file) => readFileSync(file, 'base64'));
     expect(() => openDatabase(path)).toThrow('the database has version 99');
     expect(files.map((file) => readFileSync(file, 'base64'))).toEqual(before);
-    expect(files.map(modeOf)).toEqual([0o640, 0o640]);
+    expect(files.map(permissions)).toEqual(access);
     expect(backupsOf(path)).toEqual([]);
   });
 });
@@ -286,10 +289,12 @@ it('keeps the database and its write-ahead log private', ({ expect }) => {
   const path = makePath();
   const db = closeLater(openDatabase(path));
   db.exec(addJob('job'));
-  const modes = () => filesOf(path).map((name) => [name, modeOf(join(dirname(path), name))]);
-  const allPrivate = [['agentd.sqlite', 0o600], ['agentd.sqlite-shm', 0o600], ['agentd.sqlite-wal', 0o600]];
-  expect(modes()).toEqual(allPrivate);
-  for (const name of filesOf(path)) chmodSync(join(dirname(path), name), 0o644);
+  const checkFiles = () => {
+    expect(filesOf(path)).toEqual(['agentd.sqlite', 'agentd.sqlite-shm', 'agentd.sqlite-wal']);
+    for (const name of filesOf(path)) expectPrivateFile(join(dirname(path), name));
+  };
+  checkFiles();
+  for (const name of filesOf(path)) allowOtherReaders(join(dirname(path), name));
   closeLater(openDatabase(path));
-  expect(modes()).toEqual(allPrivate);
+  checkFiles();
 });

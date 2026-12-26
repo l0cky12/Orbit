@@ -2,6 +2,7 @@ import { closeSync, existsSync, fsyncSync, openSync, readdirSync, renameSync, rm
 import { basename, dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { errorMessage } from './logger.js';
+import { windowsPrivateStorage } from './windows-storage.js';
 
 const BACKUPS_KEPT = 3;
 const BACKUP_SUFFIX = /^\.v\d+-(\d{8}T\d{9}Z)\.bak$/;
@@ -29,11 +30,14 @@ export function backUpDatabase(path: string, version: number): string {
     } finally {
       reader.close();
     }
-    renameSync(unfinished, backup);
-    syncDirectory(dirname(path));
+    if (process.platform === 'win32') windowsPrivateStorage([unfinished], { action: 'publishBackup', destination: backup });
+    else {
+      renameSync(unfinished, backup);
+      syncDirectory(dirname(path));
+    }
     return backup;
   } catch (error) {
-    rmSync(unfinished, { force: true });
+    removeBackups([unfinished]);
     throw new Error(`the backup failed: ${errorMessage(error)}`, { cause: error });
   }
 }

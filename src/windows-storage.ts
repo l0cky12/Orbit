@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 type StorageRequest =
-  | { action: 'secure' | 'check' }
+  | { action: 'secure' | 'check' | 'secureFiles' }
+  | { action: 'publishBackup'; destination: string }
   | { action: 'protect'; key: Buffer; secure: boolean }
   | { action: 'unprotect'; keyPath: string };
 
@@ -12,6 +13,7 @@ export function windowsPrivateStorage(paths: string[], request: StorageRequest):
   const payload = {
     paths: paths.map((path) => resolve(path)),
     action: request.action,
+    destination: request.action === 'publishBackup' ? resolve(request.destination) : undefined,
     secure: request.action === 'protect' && request.secure,
     key: request.action === 'protect' ? request.key.toString('base64') : undefined,
     keyPath: request.action === 'unprotect' ? resolve(request.keyPath) : undefined,

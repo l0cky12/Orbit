@@ -13,6 +13,14 @@ import (
 var ErrAccess = errors.New("not a private path owned by this user")
 
 func Check(path string, secure bool) error {
+	return check(path, secure, false)
+}
+
+func SecureFile(path string) error {
+	return check(path, true, true)
+}
+
+func check(path string, secure, fileOnly bool) error {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return err
@@ -48,10 +56,17 @@ func Check(path string, secure bool) error {
 		return ErrAccess
 	}
 	if secure {
-		if !dir || filepath.Dir(path) == path || strings.EqualFold(filepath.Clean(os.Getenv("USERPROFILE")), path) {
+		if fileOnly && (dir || info.NumberOfLinks != 1) {
 			return ErrAccess
 		}
-		desired, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" + sid.String() + ")")
+		if !fileOnly && (!dir || filepath.Dir(path) == path || strings.EqualFold(filepath.Clean(os.Getenv("USERPROFILE")), path)) {
+			return ErrAccess
+		}
+		flags := "OICI"
+		if fileOnly {
+			flags = ""
+		}
+		desired, err := windows.SecurityDescriptorFromString("D:P(A;" + flags + ";FA;;;" + sid.String() + ")")
 		if err != nil {
 			return err
 		}

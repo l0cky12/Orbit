@@ -1,8 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { DaemonStatus, DoctorReport } from '../src/cli-health.js';
-import { makeHome, runCli, Session, spawnDaemon } from './helpers.js';
+import { allowOtherReaders, makeHome, runCli, Session, spawnDaemon } from './helpers.js';
 import { installStubs } from './stubs.js';
 
 const SECRET = 'doctor-test-secret-value-1234';
@@ -40,18 +40,27 @@ describe('agentctl doctor', () => {
     await daemon.kill('SIGTERM');
     const { code, stdout } = await run();
     expect(code).toBe(1);
-    expect(stdout).toContain('FAIL  daemon    agentd is not running\n                fix: run agentd, run systemctl --user start agentd, or open Orbit. If it stops at once, agentctl logs shows why\n');
+    if (process.platform === 'win32') expect(stdout).toContain('FAIL  daemon    agentd is not running\n                fix: open Orbit.');
+    else expect(stdout).toContain('FAIL  daemon    agentd is not running\n                fix: run agentd, run systemctl --user start agentd, or open Orbit. If it stops at once, agentctl logs shows why\n');
     expect(stdout).toMatch(/^WARN {2}provider {2}fake is chosen, but only a running agentd can check it$/m);
   });
 
-  it('names the chmod that fixes a home or a token that other users can open', async ({ expect }) => {
+  it('describes how to fix a home or a token that other users can open', async ({ expect }) => {
     const { home, daemon } = await doctor();
     await daemon.kill('SIGTERM');
-    chmodSync(home.path, 0o755);
-    chmodSync(join(home.path, 'token'), 0o644);
+    allowOtherReaders(home.path, 0o755);
+    allowOtherReaders(join(home.path, 'token'));
     const { code, stdout } = await runCli(home, 'doctor', '--json');
     const checks = (JSON.parse(stdout) as DoctorReport).checks;
     expect(code).toBe(1);
+    if (process.platform === 'win32') {
+      for (const name of ['home', 'token']) {
+        expect(checks.find((check) => check.name === name)).toMatchObject({
+          outcome: 'fail', detail: expect.stringContaining('open to other users'), fix: expect.stringContaining('Properties > Security'),
+        });
+      }
+      return;
+    }
     expect(checks.find(({ name }) => name === 'home')).toEqual({ name: 'home', outcome: 'fail', detail: `other users can open ${home.path} (mode 755)`, fix: `chmod 700 ${home.path}` });
     expect(checks.find(({ name }) => name === 'token')?.fix).toBe(`chmod 600 ${join(home.path, 'token')}`);
   });
@@ -101,7 +110,7 @@ describe('agentctl doctor', () => {
   it('follows a symbolic link when it checks where the workspace is', async ({ expect }) => {
     const home = makeHome({ workspace: 'link/work' });
     mkdirSync(join(home.path, 'mcp'));
-    symlinkSync(join(home.path, 'mcp'), join(home.path, 'link'));
+    symlinkSync(join(home.path, 'mcp'), join(home.path, 'link'), 'junction');
     const { stdout } = await runCli(home, 'doctor', '--json');
     expect((JSON.parse(stdout) as DoctorReport).checks.find(({ name }) => name === 'config')?.detail).toContain('where MCP servers start');
   });
@@ -109,7 +118,7 @@ describe('agentctl doctor', () => {
   it('follows a symbolic link when it checks where the keys of Tailscale accounts are', async ({ expect }) => {
     const home = makeHome();
     mkdirSync(join(home.workspace, 'keys'), { recursive: true });
-    symlinkSync(join(home.workspace, 'keys'), join(home.path, 'tailscale'));
+    symlinkSync(join(home.workspace, 'keys'), join(home.path, 'tailscale'), 'junction');
     const { stdout } = await runCli(home, 'doctor', '--json');
     expect((JSON.parse(stdout) as DoctorReport).checks.find(({ name }) => name === 'config')?.detail).toContain('which holds the keys of Tailscale accounts');
   });
