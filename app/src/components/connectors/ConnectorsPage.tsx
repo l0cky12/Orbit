@@ -57,8 +57,14 @@ export function ConnectorsPage() {
   const needle = query.trim().toLowerCase();
   const hit = (...texts: readonly string[]) => texts.join(" ").toLowerCase().includes(needle);
   const { presets = [], connectors = [] } = overview ?? {};
-  const shownConnectors = connectors.filter((connector) => hit(connector.name, titleOf(connector, presets)));
-  const shownServices = google.overview?.services.filter(({ label, description, accounts }) => hit("Google", label, description, ...accounts.map(({ email }) => email))) ?? [];
+  const shownConnectors = connectors.filter((connector) =>
+    hit(connector.name, titleOf(connector, presets), presets.find(({ id }) => id === connector.preset)?.label ?? ""),
+  );
+  const { services = [], login = null } = google.overview ?? {};
+  const signingIn = login?.state === "pending" ? login.service : null;
+  const shownServices = services.filter(
+    ({ id, label, description, accounts }) => id === signingIn || hit("Google", label, description, ...accounts.map(({ email }) => email)),
+  );
   const shownPresets = presets.filter(({ label, description }) => hit(label, description));
   const showsOwnServer = hit(OWN_SERVER.label, OWN_SERVER.note);
   const hasLoaded = overview !== null && google.overview !== null;
