@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
@@ -7,6 +7,8 @@ import type { AgentEvent } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
 import { EncryptedFileKeychain } from '../src/keychain.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
+import { Entry } from '../src/vault/entries.js';
+import { Sealed, unseal } from '../src/vault/seal.js';
 import { call, makeHome, Session, shell, spawnDaemon, startInProcess, type Home } from './helpers.js';
 
 const PASSWORD = 'dummy"p4ss/word+1';
@@ -38,8 +40,14 @@ async function homeWithKeychain(config: Record<string, unknown> = {}, secrets: R
   const keychain = new EncryptedFileKeychain(home.path);
   await keychain.set('test', 'marker');
   const saved = async (name: string) => {
-    const text = await new EncryptedFileKeychain(home.path).get(`vault:${name}`);
-    return text === null ? null : (JSON.parse(text) as { fields: { name: string; value: string }[] }).fields.map(({ name: field, value }) => [field, value]);
+    const path = join(home.path, 'vault.enc');
+    if (!existsSync(path)) return null;
+    const key = await keychain.get('vault-key');
+    if (!key) throw new Error('Missing Vault key');
+    const file = JSON.parse(readFileSync(path, 'utf8')) as { sealed: unknown };
+    const contents = JSON.parse(unseal(Buffer.from(key, 'base64'), Sealed.parse(file.sealed), 'orbit-vault-v1')) as { entries: unknown };
+    const fields = Entry.array().parse(contents.entries).find((entry) => entry.handle === name)?.fields;
+    return fields?.category === 'form' ? fields.fields.map(({ name: field, value }) => [field, value]) : null;
   };
   return { home, saved };
 }
@@ -59,7 +67,7 @@ async function ask(api: ApiClient, ...calls: string[]) {
 }
 
 describe.concurrent('a Vault form', () => {
-  it('saves a sign-in in the keychain and tells the turn only the names', async ({ expect }) => {
+  it('saves a sign-in in the encrypted Vault and tells the turn only the names', async ({ expect }) => {
     const { home, saved } = await homeWithKeychain();
     const provider = new FakeProvider();
     const { api } = await startInProcess(home, provider);
@@ -109,7 +117,7 @@ describe.concurrent('a Vault form', () => {
     expect(leaks(JSON.stringify(provider.requests), API_KEY)).toEqual([]);
     expect(leaks(first.log.join('\n'), API_KEY)).toEqual([]);
     const files = filesOf(home);
-    expect([...files.keys()]).toEqual(expect.arrayContaining(['agentd.sqlite', 'keychain/secrets.enc']));
+    expect([...files.keys()]).toEqual(expect.arrayContaining(['agentd.sqlite', 'keychain/secrets.enc', 'vault.enc']));
     expect([...files].filter(([, text]) => leaks(text, API_KEY).length > 0).map(([name]) => name)).toEqual([]);
     expect(await saved('EXAMPLE_KEY')).toEqual([['EXAMPLE_KEY', API_KEY]]);
   });
@@ -303,7 +311,7 @@ describe('a Vault form and a keychain that is slow or fails', () => {
     const { api } = await startInProcess(home);
     const { submit } = await ask(api, call(VAULT_FORM_TOOL, KEY));
     const broken = vi.spyOn(EncryptedFileKeychain.prototype, 'set').mockRejectedValueOnce(new Error(`cannot store ${API_KEY}`));
-    await expect(submit({ api_key: API_KEY })).rejects.toThrow('cannot store [redacted:EXAMPLE_KEY]');
+    await expect(submit({ api_key: API_KEY })).rejects.toThrow(/503: The Vault could not save this form/);
     broken.mockRestore();
     expect(await submit({ api_key: API_KEY })).toEqual({ result: 'saved' });
     expect(await saved('EXAMPLE_KEY')).toEqual([['EXAMPLE_KEY', API_KEY]]);
@@ -314,23 +322,27 @@ describe('a Vault form and a keychain that is slow or fails', () => {
     ['a replaced entry', { ...KEY, replace: true }, [['EXAMPLE_KEY', 'dummy-first-value']]],
   ] as const)('takes back %s after a crash between the save and the approval', async ([, form, before], { expect }) => {
     const { home, saved } = await homeWithKeychain();
-    const first = await spawnDaemon(home);
+    const first = await startInProcess(home);
     if (before) await (await ask(first.api, call(VAULT_FORM_TOOL, KEY))).submit({ api_key: 'dummy-first-value' });
-    const { session, callId } = await ask(first.api, call(VAULT_FORM_TOOL, form));
-    await first.kill();
-    const keychain = new EncryptedFileKeychain(home.path);
-    const replaced = await keychain.get('vault:EXAMPLE_KEY');
-    const entry = savedFrom(VaultForm.parse(form), { api_key: API_KEY }, { sessionId: session.id, callId }, []);
-    await keychain.set('vault:EXAMPLE_KEY', JSON.stringify({ ...entry, ...(replaced !== null && { replaced: JSON.parse(replaced) as unknown }) }));
-    writeFileSync(join(home.path, 'vault-in-use'), '');
+    const { session, callId, submit } = await ask(first.api, call(VAULT_FORM_TOOL, form));
+    const rename = fs.renameSync;
+    const interrupted = vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+      rename(from, to);
+      throw new Error('interrupted after the write');
+    });
+    await expect(submit({ api_key: API_KEY })).rejects.toThrow(/503/);
+    interrupted.mockRestore();
+    expect(await saved('EXAMPLE_KEY')).toEqual([['EXAMPLE_KEY', API_KEY]]);
+    await first.daemon.stop();
 
     const { api } = await startInProcess(home);
+    await api.call('GET', '/v1/vault');
     expect(await saved('EXAMPLE_KEY')).toEqual(before);
     expect(await api.call('POST', `/v1/sessions/${session.id}/vault-forms/${callId}/dismiss`, {})).toEqual({ result: 'dismissed' });
     expect(await saved('EXAMPLE_KEY')).toEqual(before);
   });
 
-  it('takes the value back after a restart when the keychain refused to do so before', async ({ expect }) => {
+  it('takes the value back after a restart when the rollback write failed', async ({ expect }) => {
     const { home, saved } = await homeWithKeychain();
     const { api, daemon } = await startInProcess(home);
     const { session, submit } = await ask(api, call(VAULT_FORM_TOOL, KEY));
@@ -339,11 +351,12 @@ describe('a Vault form and a keychain that is slow or fails', () => {
       await api.call('POST', `/v1/sessions/${session.id}/stop`, {});
       return set.call(this, name, value);
     });
-    vi.spyOn(EncryptedFileKeychain.prototype, 'delete').mockRejectedValueOnce(new Error('locked'));
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce(rename).mockImplementationOnce(() => { throw new Error('locked'); });
     await expect(submit({ api_key: API_KEY })).rejects.toThrow();
     vi.restoreAllMocks();
     await daemon.stop();
-    await startInProcess(home);
+    await (await startInProcess(home)).api.call('GET', '/v1/vault');
     expect(await saved('EXAMPLE_KEY')).toBeNull();
   });
 
@@ -360,6 +373,41 @@ describe('a Vault form and a keychain that is slow or fails', () => {
     expect((await later.results())[0]?.output).toBe('[redacted:EXAMPLE_KEY]');
   });
 
+  it('migrates a keychain form and its older redactions into the encrypted Vault', async ({ expect }) => {
+    const { home, saved } = await homeWithKeychain();
+    const keychain = new EncryptedFileKeychain(home.path);
+    const legacy = (value: string) => savedFrom(VaultForm.parse(KEY), { api_key: value }, { sessionId: 'legacy', callId: 'legacy' }, []);
+    await keychain.set('vault:EXAMPLE_KEY', JSON.stringify({ ...legacy(API_KEY), replaced: legacy('dummy-previous-value') }));
+    await keychain.set('vault-old:earlier', JSON.stringify(legacy('dummy-earliest-value')));
+    writeFileSync(join(home.path, 'vault-in-use'), '');
+    const first = await startInProcess(home);
+    await first.api.call('GET', '/v1/vault');
+    expect(await saved('EXAMPLE_KEY')).toEqual([['EXAMPLE_KEY', API_KEY]]);
+    expect(await keychain.get('vault:EXAMPLE_KEY')).toBeNull();
+    expect(await keychain.get('vault-old:earlier')).toBeNull();
+    await first.daemon.stop();
+    const { api } = await startInProcess(home);
+    const session = await Session.create(api);
+    await session.send(`${API_KEY} dummy-previous-value dummy-earliest-value`);
+    expect(JSON.stringify(await session.events())).not.toMatch(/sk-dummy|dummy-previous|dummy-earliest/);
+  });
+
+  it('retries an interrupted keychain migration without duplicating a form', async ({ expect }) => {
+    const { home, saved } = await homeWithKeychain();
+    const keychain = new EncryptedFileKeychain(home.path);
+    const entry = savedFrom(VaultForm.parse(KEY), { api_key: API_KEY }, { sessionId: 'legacy', callId: 'legacy' }, []);
+    await keychain.set('vault:EXAMPLE_KEY', JSON.stringify(entry));
+    writeFileSync(join(home.path, 'vault-in-use'), '');
+    const locked = vi.spyOn(EncryptedFileKeychain.prototype, 'delete').mockRejectedValue(new Error('locked'));
+    const { api } = await startInProcess(home);
+    await expect(api.call('GET', '/v1/vault')).rejects.toThrow('503');
+    locked.mockRestore();
+    expect(await keychain.get('vault:EXAMPLE_KEY')).not.toBeNull();
+    expect(await saved('EXAMPLE_KEY')).toEqual([['EXAMPLE_KEY', API_KEY]]);
+    expect(await api.call('GET', '/v1/vault')).toMatchObject({ entries: [{ title: 'EXAMPLE_KEY' }] });
+    expect(await keychain.get('vault:EXAMPLE_KEY')).toBeNull();
+  });
+
   it('runs no turn while the keyring is locked, and still starts at once', async ({ expect }) => {
     const { home } = await homeWithKeychain();
     const first = await startInProcess(home);
@@ -370,7 +418,7 @@ describe('a Vault form and a keychain that is slow or fails', () => {
     writeFileSync(home.file('env.txt'), API_KEY);
     await first.daemon.stop();
 
-    const locked = vi.spyOn(EncryptedFileKeychain.prototype, 'list').mockRejectedValue(new Error('it is locked'));
+    const locked = vi.spyOn(EncryptedFileKeychain.prototype, 'get').mockRejectedValue(new Error('it is locked'));
     const provider = new FakeProvider();
     const { api } = await startInProcess(home, provider);
     const session = new Session(api, earlier.session.id);
@@ -405,10 +453,10 @@ describe('a Vault form and a keychain that is slow or fails', () => {
 
     let unlock = () => {};
     const unlocked = new Promise<void>((resolve) => (unlock = resolve));
-    const list = EncryptedFileKeychain.prototype.list;
-    vi.spyOn(EncryptedFileKeychain.prototype, 'list').mockImplementationOnce(async function (this: EncryptedFileKeychain) {
+    const get = EncryptedFileKeychain.prototype.get;
+    vi.spyOn(EncryptedFileKeychain.prototype, 'get').mockImplementationOnce(async function (this: EncryptedFileKeychain, name) {
       await unlocked;
-      return list.call(this);
+      return get.call(this, name);
     });
     const provider = new FakeProvider();
     const { api } = await startInProcess(home, provider);
@@ -423,41 +471,41 @@ describe('a Vault form and a keychain that is slow or fails', () => {
 
   it('asks for the keyring only when the Vault has an entry', async ({ expect }) => {
     const { home } = await homeWithKeychain();
-    const list = vi.spyOn(EncryptedFileKeychain.prototype, 'list');
+    const get = vi.spyOn(EncryptedFileKeychain.prototype, 'get');
     const { api } = await startInProcess(home);
     await (await Session.create(api)).send('hello');
-    expect(list).not.toHaveBeenCalled();
-    list.mockRestore();
+    expect(get).not.toHaveBeenCalled();
+    get.mockRestore();
   });
 
-  it('leaves nothing behind when the keychain saves and then fails, also for a later form', async ({ expect }) => {
+  it('recovers a replacement after a failed write before accepting another form', async ({ expect }) => {
     const { home, saved } = await homeWithKeychain();
     const { api } = await startInProcess(home);
     await (await ask(api, call(VAULT_FORM_TOOL, KEY))).submit({ api_key: 'dummy-first-value' });
     const { submit, dismiss } = await ask(api, call(VAULT_FORM_TOOL, { ...KEY, replace: true }));
-    const set = EncryptedFileKeychain.prototype.set;
-    vi.spyOn(EncryptedFileKeychain.prototype, 'set').mockImplementationOnce(async function (this: EncryptedFileKeychain, name, value) {
-      await set.call(this, name, value);
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+      rename(from, to);
       throw new Error('the disk is full');
     });
-    await expect(submit({ api_key: API_KEY })).rejects.toThrow('the disk is full');
-    expect(await saved('EXAMPLE_KEY')).toEqual([['EXAMPLE_KEY', 'dummy-first-value']]);
+    await expect(submit({ api_key: API_KEY })).rejects.toThrow(/503/);
     expect(await dismiss()).toEqual({ result: 'dismissed' });
+    expect(await saved('EXAMPLE_KEY')).toEqual([['EXAMPLE_KEY', 'dummy-first-value']]);
     expect((await ask(api, call(VAULT_FORM_TOOL, KEY))).view.approvals).toEqual([]);
     vi.restoreAllMocks();
   });
 
-  it('does not say that a form is dismissed while the keychain still holds its value', async ({ expect }) => {
+  it('does not dismiss a form until the interrupted write is rolled back', async ({ expect }) => {
     const { home, saved } = await homeWithKeychain();
     const { api } = await startInProcess(home);
     const { submit, dismiss } = await ask(api, call(VAULT_FORM_TOOL, KEY));
-    const set = EncryptedFileKeychain.prototype.set;
-    vi.spyOn(EncryptedFileKeychain.prototype, 'set').mockImplementationOnce(async function (this: EncryptedFileKeychain, name, value) {
-      await set.call(this, name, value);
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+      rename(from, to);
       throw new Error('the disk is full');
     });
-    vi.spyOn(EncryptedFileKeychain.prototype, 'delete').mockRejectedValueOnce(new Error('locked')).mockRejectedValueOnce(new Error('locked'));
-    await expect(submit({ api_key: API_KEY })).rejects.toThrow('the disk is full');
+    vi.mocked(fs.renameSync).mockImplementationOnce(() => { throw new Error('locked'); });
+    await expect(submit({ api_key: API_KEY })).rejects.toThrow(/503/);
     await expect(dismiss()).rejects.toThrow(/503/);
     expect(await dismiss()).toEqual({ result: 'dismissed' });
     expect(await saved('EXAMPLE_KEY')).toBeNull();

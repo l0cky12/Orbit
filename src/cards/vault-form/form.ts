@@ -1,10 +1,8 @@
 import { z } from 'zod';
-import { SECRET_TOOL_MAX_BYTES } from '../../keychain.js';
 import { MIN_SECRET_LENGTH, Secrets } from '../../secrets.js';
 
 export const VAULT_FORM_TOOL = 'request_secret_form';
-/* An entry also holds the values it replaced, so each of the two gets half of what the keychain takes. */
-const MAX_VALUES_BYTES = Math.floor(SECRET_TOOL_MAX_BYTES / 2) - 16;
+const MAX_SAVED_FORM_BYTES = 4_079;
 const SOUNDS_SECRET = /pass(word|phrase|code)|secret|token|credential|\b(api|access|private)[ _-]?key|\b(pin|otp|cvv|cvc)\b|(security|recovery|backup|verification|2fa)[ _-]?code/i;
 
 const Field = z
@@ -30,10 +28,15 @@ export type VaultForm = z.infer<typeof VaultForm>;
 
 const Saved = z.object({
   savedBy: z.object({ sessionId: z.string(), callId: z.string() }),
-  fields: z.array(z.object({ name: z.string(), value: z.string(), secret: z.boolean() })),
+  fields: z
+    .array(z.object({ name: z.string().regex(/^[A-Z][A-Z0-9_]{0,96}$/), value: z.string().min(1), secret: z.boolean() }))
+    .min(1)
+    .max(6)
+    .refine((fields) => fields.some((field) => field.secret) && fields.every((field) => !field.secret || field.value.length >= MIN_SECRET_LENGTH))
+    .refine((fields) => new Set(fields.map(({ name }) => name)).size === fields.length),
 });
 export type Saved = z.infer<typeof Saved>;
-export const VaultEntry = Saved.extend({ replaced: Saved.optional() });
+export const VaultEntry = Saved.extend({ replaced: Saved.extend({ updatedAt: z.iso.datetime().optional() }).optional() });
 export type VaultEntry = z.infer<typeof VaultEntry>;
 
 export class VaultFormProblem extends Error {
@@ -71,6 +74,6 @@ export function savedFrom(form: VaultForm, values: Record<string, string>, saved
     return [{ name: secretName(form, name), value, secret }];
   });
   const saved = { savedBy, fields };
-  if (Buffer.byteLength(JSON.stringify(saved)) > MAX_VALUES_BYTES) throw invalid('This is too long to save.');
+  if (Buffer.byteLength(JSON.stringify(saved)) > MAX_SAVED_FORM_BYTES) throw invalid('This is too long to save.');
   return saved;
 }

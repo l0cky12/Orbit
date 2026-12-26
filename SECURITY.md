@@ -56,7 +56,7 @@ The SSH key that Orbit uses for a host can control Docker there, and so the whol
 | Save a fact to memory | Asks every time |
 | Write or edit a Page | Runs without a question, and keeps the earlier versions |
 | Call a tool of an MCP server | Asks every time, unless you list the tool in `safeTools` |
-| Any call that uses a stored secret | Asks every time |
+| Use an entry of the Vault | Never adds a question. The tool that uses it follows its own rule |
 
 The approval card shows the whole call. A decision counts once. Routines follow the same rules, so a scheduled run waits for you.
 
@@ -91,11 +91,12 @@ A Bot can use web pages in a Chromium that `agentd` starts without a window. It 
 
 ### Secrets
 
-Saved API keys and other secrets are in `~/.agentd/secrets.json`. Only your user can read the file, and it is not encrypted.
+The API keys of the **Providers** page are in `~/.agentd/secrets.json`. Only your user can read the file, and it is not encrypted.
+What you save in **Settings > Vault** is in `~/.agentd/vault.enc`, encrypted with AES-256-GCM. The key is in the keyring of your desktop. Without a keyring, the key is in `~/.agentd/keychain/`, which protects a copy of `vault.enc` but not a copy of the whole folder.
 The model sees only the name of a secret. `agentd` fills in the value when an approved tool runs, and removes known secrets from tool output, stored conversations, and its log.
-A secret that a Bot asks for in a form goes to the keychain of the system instead, or to an encrypted file if there is none.
+Orbit saves form answers in the same encrypted Vault. Backups include the current fields and omit replaced values.
 
-Logins for websites are not in that file. They are in the keyring of your desktop. If there is no keyring, they are encrypted in `~/.agentd/keychain`, and the key is in the same folder.
+The separate Website logins section for `browser_sign_in` saves its entries in the desktop keyring. Vault backups omit those entries. If there is no keyring, they are encrypted in `~/.agentd/keychain`, and the key is in the same folder.
 
 - You type the password in the Vault of Orbit. It cannot be shown again.
 - The Bot names the fields to fill in, and gets neither the user name nor the password. If a page shows the password, `agentd` removes it from the text.
@@ -110,6 +111,9 @@ Logins for websites are not in that file. They are in the keyring of your deskto
 - MCP servers start in the workspace. A file that an approved command leaves there can change what a server does outside the sandbox.
 - On a computer that several people use, another user can pretend to be `agentd` while it is not running, and receive the token. This finding is still open.
 - A secret that a command changes, for example by printing half of it, can stay visible in its output.
+- A Bot can use every entry of the Vault without a question. If you also allow a tool that sends data out, text that the Bot reads somewhere could trick it into sending an entry there.
+- `agentd` cannot look for a secret with fewer than 8 characters, or one that is a common word, in every text. It hides it only in the output of the call that used it. The Vault marks these entries.
+- Bots can read the contacts in the Vault, and the user names and the last four digits of cards.
 - The model service that you choose receives your conversations.
 - A cloud speech provider that you choose for voice-to-text receives your recordings.
 - A web page can mislead a Bot with its text, and a label can say something other than what the control does. A rule that allows `browser_click` or `browser_type` on every site removes your chance to notice.

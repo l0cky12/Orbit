@@ -7,12 +7,13 @@ The daemon keeps everything in one home directory. The default is `~/.agentd`. S
 | File | Contents |
 |---|---|
 | `config.json` | Your configuration. Optional. |
-| `secrets.json` | Your secrets, as an object of names and values, and your connectors. Optional. Must have mode `0600`. |
+| `vault.enc` | The entries of the Vault, encrypted. The key is in the Secret Service, or in `keychain/`. |
+| `secrets.json` | The API keys of providers, the Google client, and your connectors. Optional. Must have mode `0600`. |
 | `google-accounts.json` | The Google accounts and their services, without any token. The daemon writes it. |
-| `vault-in-use` | An empty file that tells `agentd` to read the Vault when it starts. |
+| `vault-in-use` | A marker for older forms. Orbit removes it after moving those forms into `vault.enc`. |
 | `slack-workspaces.json` | The Slack workspaces and their delivery channels, without any token. The daemon writes it. |
 | `slack.sqlite` | The Slack triggers, the events that matched them in the last seven days, the keys of the events from the last two days, and the replies that still have to be posted. |
-| `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the entries of the Vault in an encrypted file, if the system has no Secret Service. |
+| `keychain/` | The [logins for websites](#logins-for-websites), the refresh tokens of Google accounts, Slack tokens, webhook secrets, and the Vault encryption key in an encrypted file, if the system has no Secret Service. |
 | `token` | The API token. The daemon creates it. |
 | `endpoint.json` | The address of the running daemon. |
 | `agentd.sqlite` | Events, memories, the shared dictionary, cron jobs, routines, the runs of both, trigger events, and your decisions about [provider skills](#skills-from-your-providers). |
@@ -88,10 +89,10 @@ This example adds a file server and gives another server a secret:
 
 ## Secrets
 
-Put secrets in `secrets.json`. A name has only letters, digits, and underscores. A value has at least 8 characters.
+Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The keys of providers, the Google client, and a value over 60,000 characters stay in the file. So does a name that the Vault already has with another value: the Vault's value is the one in use.
 
 The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
-A call that uses a secret always needs approval.
+A secret adds no approval. The tool that uses it still follows its own rule.
 If a value comes back in tool output, the daemon replaces it with `[redacted:NAME]`.
 
 ### Logins for websites
@@ -100,13 +101,13 @@ A login has a site, a user name, and a password with at least 8 characters. The 
 The daemon keeps logins in the keyring of the desktop, which it reaches with `secret-tool`. Without a keyring it encrypts them with AES-256-GCM in `keychain/secrets.enc`. The key is next to that file, so the encryption protects a copy of the file, and not the whole folder.
 No reply of the API contains a password as text. A site can still draw one in the [live view](#live-view), which only you see.
 
-### Vault
+### Vault forms in chat
 
-A Bot can ask for a secret with the tool `request_secret_form`. Orbit shows a form in the chat, and your answer goes to the Vault: the Secret Service, or the encrypted file in `keychain/`.
+A Bot can ask for a secret with the tool `request_secret_form`. Orbit saves your answer in `vault.enc`.
 `agentctl` and the approval route can deny a form, but not approve it.
 The turn learns only the names. One field is `{{secret:NAME}}`, and several fields are `{{secret:NAME_FIELD}}`.
 A secret in a form has at least 8 characters too. The Vault does not take a secret that is a common word of Orbit itself, such as `password`.
-No tool deletes an entry. To change a value, ask the Bot to replace it. The keychain keeps the replaced values, so that they stay out of the chat too.
+Forms appear under API keys in Settings. Encrypted Vault backups include every current form field. To change a form value, ask the Bot to replace it. Orbit keeps earlier secrets on this computer to redact them in chat.
 While the keyring is locked, no Bot can answer, because `agentd` could not keep the saved values out of the chat.
 
 ## Connectors
@@ -239,6 +240,20 @@ At most six chats have a page open at once. A seventh closes the page that was u
 The browser does not read the text of frames, or transfer files. [Design](design.md#one-browser-for-every-bot) explains how it works.
 
 The tools from `list_teammates` to `stop_subagent` move work between Bots. [Design](design.md#teammates-rooms-and-background-workers) explains them. A Bot is named by its id or its name.
+
+## Vault
+
+| Entry | Names for `{{secret:NAME}}` |
+|---|---|
+| API key | Its own name, such as `STRIPE_SECRET_KEY` |
+| Website login | `GITHUB_USERNAME`, `GITHUB_PASSWORD`, and `GITHUB_TOTP` for the current 2FA code. The first part comes from the title |
+| Payment card | `CARD_4242_NUMBER`, `CARD_4242_EXPIRY`, `CARD_4242_ZIP` |
+| Contact | None. `vault_list` shows contacts to Bots |
+
+A new title does not change the names, so routines keep working. A second login with the same title gets `GITHUB_2`.
+An import of a `.env` file does not tick values that look like settings, such as `production` or `localhost:3000`, because `agentd` would hide those words in every chat.
+A backup is one JSON file. Its key comes from your passphrase with scrypt (N=131072, r=8, p=1), and the content is encrypted with AES-256-GCM. A restore adds what is missing and keeps the newer version of each entry.
+While `agentd` cannot read the Vault, for example with a locked keyring, no Bot can answer, because `agentd` could not keep the saved values out of the chat.
 
 ## Skills
 

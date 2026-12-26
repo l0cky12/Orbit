@@ -34,6 +34,10 @@ export default function RootLayout() {
           <Stack.Screen name="backup/index" />
           <Stack.Screen name="backup/export" />
           <Stack.Screen name="backup/[id]" />
+          <Stack.Screen name="vault/index" />
+          <Stack.Screen name="vault/[id]" />
+          <Stack.Screen name="vault/import" />
+          <Stack.Screen name="vault/backup" />
           <Stack.Screen name="connection" options={{ presentation: 'modal' }} />
         </Stack.Protected>
         <Stack.Protected guard={status === 'none'}>

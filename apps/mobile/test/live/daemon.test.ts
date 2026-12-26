@@ -22,9 +22,13 @@ import { countMessages, previewImport } from '../../src/backup/preview';
 import { writtenPage } from '../../src/pages/calls';
 import { shareLink } from '../../src/pages/schema';
 import { draftOf as memoryDraftOf, editMemory } from '../../src/memory/edit';
+import { vaultCalls } from '../../src/vault/api';
+import { bodyOf, draftOf as vaultDraftOf, newDraft } from '../../src/vault/entries';
 
 const entry = fileURLToPath(new URL('../../../../dist/main.js', import.meta.url));
 const home = mkdtempSync(join(tmpdir(), 'orbit-mobile-live-'));
+/** The daemon must not open the keyring of the person who runs the test. */
+const NO_KEYRING = 'unix:path=/nonexistent/orbit-tests';
 const relay = createRelay({ home });
 let daemon: ReturnType<typeof spawn>;
 let client: DaemonClient;
@@ -37,7 +41,7 @@ beforeAll(async () => {
   if (!existsSync(entry)) throw new Error('Build the daemon first: run `npm ci && npm run build` in the root of the repository.');
   writeFileSync(join(home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' } }));
   writeFileSync(join(home, 'secrets.json'), '{}', { mode: 0o600 });
-  daemon = spawn(process.execPath, [entry], { env: { ...process.env, AGENTD_HOME: home }, stdio: 'ignore' });
+  daemon = spawn(process.execPath, [entry], { env: { ...process.env, AGENTD_HOME: home, DBUS_SESSION_BUS_ADDRESS: NO_KEYRING }, stdio: 'ignore' });
   relay.listen(0, '127.0.0.1');
   await once(relay, 'listening');
   await vi.waitFor(() => expect(existsSync(join(home, 'endpoint.json'))).toBe(true), wait);
@@ -212,6 +216,33 @@ test('a wrong token is caught before it is sent', async () => {
   await expect(stranger.health()).rejects.toMatchObject({ problem: 'unproven', message: expect.stringContaining('does not match') });
 });
 
+test('the Vault saves, edits, imports, backs up and restores without showing a secret', async () => {
+  const vault = vaultCalls(client);
+  const login = { ...newDraft('login'), values: { title: 'GitHub', url: 'https://github.com', username: 'ana', password: 'Dummy-Pa55!word', totp: 'GEZDGNBVGY3TQOJQ' } };
+  const card = { ...newDraft('card'), values: { cardholder: 'Ana Example', number: '4242 4242 4242 4242', expiry: '08/29' } };
+  await vault.add(bodyOf(login, true));
+  await vault.add(bodyOf(card, true));
+  await vault.add(bodyOf({ ...newDraft('contact'), values: { fullName: 'Ana Example', 'shipping.city': 'Springfield' } }, true));
+  const saved = (await vault.list()).entries.find(({ category }) => category === 'login')!;
+  await vault.change(saved.id, bodyOf({ ...vaultDraftOf(saved), values: { ...vaultDraftOf(saved).values, title: 'Work' } }, false));
+  expect(await vault.code(saved.id)).toMatchObject({ code: expect.stringMatching(/^\d{6}$/), period: 30 });
+
+  const text = 'OPENAI_API_KEY=sk-dummy-1234567890\nEMPTY=\n';
+  const { source, rows } = await vault.preview(text);
+  expect([source, rows.map(({ status }) => status)]).toEqual(['env', ['new', 'skipped']]);
+  expect(await vault.import(text, [0], [])).toEqual({ added: 1, updated: 0, unchanged: 0 });
+
+  const { entries, presets } = await vault.list();
+  expect(entries.map(({ title }) => title).sort()).toEqual(['Ana Example', 'OPENAI_API_KEY', 'Visa ending in 4242', 'Work']);
+  expect(presets.map(({ id }) => id)).toContain('github');
+  const bundle = await vault.backup('a long passphrase');
+  await expect(vault.restore(bundle, 'the wrong one')).rejects.toMatchObject({ problem: 'rejected', message: expect.stringContaining('passphrase does not open') });
+  expect(await vault.restore(bundle, 'a long passphrase')).toEqual({ added: 0, updated: 0, unchanged: 4 });
+  expect(JSON.stringify([entries, rows, bundle])).not.toMatch(/Dummy-Pa55|GEZDGNBV|42424242|sk-dummy/);
+  for (const { id } of entries) await vault.remove(id);
+  expect((await vault.list()).entries).toEqual([]);
+});
+
 test('a routine is created, edited and deleted', async () => {
   const made = await client.createRoutine({ title: 'Report', prompt: 'write it', schedule: { kind: 'cron', expression: '0 9 * * 1-5', timezone: 'America/Chicago' } });
   expect(made).toMatchObject({ title: 'Report', paused: false, schedule: { expression: '0 9 * * 1-5', timezone: 'America/Chicago' } });
@@ -241,7 +272,15 @@ test('a Vault form saves through the relay, and the chat shows only its name', a
   chat.pause();
   expect(lines(chat)[1]).toBe('Example key: ok');
   expect(JSON.stringify(chat.store.get())).not.toContain(secret);
-  expect(await keychain.get('vault:PHONE_KEY')).toContain(secret);
+  expect(await keychain.get('vault:PHONE_KEY')).toBeNull();
+  const vault = vaultCalls(client);
+  const entry = (await vault.list()).entries.find(({ title }) => title === 'PHONE_KEY')!;
+  expect(entry).toBeDefined();
+  expect(JSON.stringify(entry)).not.toContain(secret);
+  const bundle = await vault.backup('a long passphrase');
+  await vault.remove(entry.id);
+  expect(await vault.restore(bundle, 'a long passphrase')).toMatchObject({ added: 1 });
+  expect((await vault.list()).entries).toContainEqual(entry);
 });
 
 test('a Page is opened, edited in place, exported and shared through the relay', async () => {

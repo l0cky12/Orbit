@@ -59,6 +59,9 @@ import { AvailableSkills } from './skills/available-skills.js';
 import { PulledSkillStore } from './skills/pulled-skills.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
+import { addVaultRoutes } from './vault/routes.js';
+import { vaultListTool } from './vault/tool.js';
+import { VaultStore } from './vault/vault-store.js';
 import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
 import { GITHUB_API, GitHubApi } from './triggers/github.js';
 import { Hooks } from './triggers/hooks.js';
@@ -80,6 +83,7 @@ export type Override = {
   presets?: Preset[];
   cliFolders?: string[];
   speechFetch?: typeof fetch;
+  vaultFetch?: typeof fetch;
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls };
   isBrowsable?: (address: string) => boolean;
@@ -123,8 +127,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   releases.push(() => void db.close());
   const log = new EventLog(db, secrets);
   const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
-  const vault = new Vault({ home: config.home, openKeychain: openVault, secrets, isUnfinished: (savedBy) => isUnfinished(log, savedBy) });
-  vault.ready().catch((error: unknown) => logger.error('no turn can run until the Vault opens', { error: errorMessage(error) }));
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
   const pulledSkills = new PulledSkillStore(db, skillProviders, secrets, config.outputLimitBytes);
@@ -163,6 +165,12 @@ async function start(config: Config, override: Override, releases: (() => void)[
     isTaken,
     ...override.google,
   });
+  const vaultStore = new VaultStore({ home: config.home, openKeychain: openVault, secrets, logger, fetch: override.vaultFetch, isUnfinished: (savedBy) => isUnfinished(log, savedBy) });
+  secrets.attach(vaultStore);
+  const vault = new Vault(vaultStore, secrets);
+  const ready = vaultStore.ready;
+  const readsVault = vaultStore.migrate(Object.keys(injectable)).catch((error: unknown) => logger.error('secrets.json was not moved to the Vault', { error: errorMessage(error) })).then(vaultStore.ready);
+  readsVault.catch((error: unknown) => logger.error('no Bot can answer until the Vault opens', { error: errorMessage(error) }));
   const problem = await sandboxProblem(config.home, config.workspace);
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
@@ -181,8 +189,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const attachments = new Attachments(workspace);
   const siteLogins = new SiteLogins(openVault, secrets);
   if (browser) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
-  tools.add([vaultFormTool(vault)]);
-  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: vault.ready });
+  tools.add([vaultFormTool(vault), vaultListTool(vaultStore, config.outputLimitBytes, secrets)]);
+  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready });
   const team = new Orchestrator({ db, log, engine, tools, secrets, logger, outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
@@ -199,7 +207,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const triggers = new Triggers({ db, routines, secrets });
   const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
   const github = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, token: (signal) => connectors.githubToken(signal) });
-  const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready: vault.ready });
+  const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready });
   const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });
 
@@ -207,12 +215,13 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready: vault.ready });
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addNotificationRoutes(server, notifications);
   addSlackRoutes(server, slack);
+  addVaultRoutes(server, vaultStore);
   addPageRoutes(server, pages);
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);

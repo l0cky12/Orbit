@@ -18,6 +18,7 @@ import type { Settlement } from "../core/question-card";
 import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineRun } from "../core/types";
+import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFields, VaultOverview } from "../core/vault";
 import type { SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
@@ -398,6 +399,17 @@ export const shell = {
   addSlackTrigger: (trigger: SlackTriggerDraft) => invoke<void>("add_slack_trigger", { trigger }),
   updateSlackTrigger: (id: string, change: SlackTriggerChange) => invoke<void>("update_slack_trigger", { id, change }),
   removeSlackTrigger: (id: string) => invoke<void>("remove_slack_trigger", { id }),
+
+  vaultOverview: () => invoke<VaultOverview>("vault_overview"),
+  addVaultEntry: (entry: VaultFields & { readonly category: VaultCategory }) => invoke<void>("add_vault_entry", { entry }),
+  updateVaultEntry: (id: string, change: VaultFields) => invoke<void>("update_vault_entry", { id, change }),
+  deleteVaultEntry: (id: string) => invoke<void>("delete_vault_entry", { id }),
+  testVaultKey: (id: string) => invoke<KeyTest>("test_vault_key", { id }),
+  vaultCode: (id: string) => invoke<LoginCode>("vault_code", { id }),
+  previewVaultImport: (text: string) => invoke<ImportPreview>("preview_vault_import", { text }),
+  importToVault: (text: string, rows: readonly number[], replace: readonly number[]) => invoke<Saved>("import_to_vault", { text, rows, replace }),
+  backUpVault: (passphrase: string) => invoke<string>("back_up_vault", { passphrase }),
+  restoreVault: (bundle: string, passphrase: string) => invoke<Saved>("restore_vault", { bundle, passphrase }),
 
   boxOverview: () => invoke<readonly BoxHost[]>("box_overview"),
   attachBoxHost: (host: NewHost) => invoke<void>("attach_box_host", { host }),

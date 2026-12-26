@@ -35,6 +35,7 @@ use crate::{
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     routines::{Listing, RoutineChange, Run, Schedule},
     search::Found,
+    settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
     shortcut::Shortcut,
     skills::{PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
     slack::SlackOverview,
@@ -60,10 +61,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         add_dictionary_words,
         add_memory,
         add_slack_trigger,
+        add_vault_entry,
         adopt_model,
         answer_vault_form,
         ask_about_screen,
         attach_box_host,
+        back_up_vault,
         box_overview,
         byo_clouds,
         cancel_connector_login,
@@ -100,6 +103,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_site_login,
         delete_skill,
         delete_speech_key,
+        delete_vault_entry,
         desktop_status,
         destroy_box,
         destroy_cloud_box,
@@ -122,6 +126,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         fork_bot,
         google_overview,
         hide_quick_chat,
+        import_to_vault,
         install_status,
         install_update,
         installed_version,
@@ -146,6 +151,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         open_session,
         preview_library_file,
         preview_link,
+        preview_vault_import,
         provider_overview,
         reconnect_connector,
         refresh_pulled_skills,
@@ -157,6 +163,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_slack_trigger,
         remove_slack_workspace,
         reset_conversations,
+        restore_vault,
         rotate_hook_secret,
         run_routine,
         save_attachment,
@@ -196,10 +203,14 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         sync_desktop,
         synthesize_speech,
         test_trigger,
+        test_vault_key,
         trigger_events,
         update_connector,
         update_routine,
         update_slack_trigger,
+        update_vault_entry,
+        vault_code,
+        vault_overview,
         voice_status,
     ]
 }
@@ -695,6 +706,56 @@ async fn destroy_cloud_box(shell: State<'_, Shell>, cloud: String, name: String)
 #[tauri::command]
 async fn connect_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer<CloudBoxConnection> {
     shell.client.connect_cloud_box(&cloud, &name).await
+}
+
+#[tauri::command]
+async fn vault_overview(shell: State<'_, Shell>) -> Answer<VaultOverview> {
+    shell.client.vault().await
+}
+
+#[tauri::command]
+async fn add_vault_entry(shell: State<'_, Shell>, entry: Value) -> Answer {
+    shell.client.add_vault_entry(entry).await
+}
+
+#[tauri::command]
+async fn update_vault_entry(shell: State<'_, Shell>, id: String, change: Value) -> Answer {
+    shell.client.update_vault_entry(&id, change).await
+}
+
+#[tauri::command]
+async fn delete_vault_entry(shell: State<'_, Shell>, id: String) -> Answer {
+    shell.client.delete_vault_entry(&id).await
+}
+
+#[tauri::command]
+async fn test_vault_key(shell: State<'_, Shell>, id: String) -> Answer<KeyTest> {
+    shell.client.test_vault_key(&id).await
+}
+
+#[tauri::command]
+async fn vault_code(shell: State<'_, Shell>, id: String) -> Answer<LoginCode> {
+    shell.client.vault_code(&id).await
+}
+
+#[tauri::command]
+async fn preview_vault_import(shell: State<'_, Shell>, text: String) -> Answer<ImportPreview> {
+    shell.client.preview_vault_import(&text).await
+}
+
+#[tauri::command]
+async fn import_to_vault(shell: State<'_, Shell>, text: String, rows: Vec<u32>, replace: Vec<u32>) -> Answer<Saved> {
+    shell.client.import_to_vault(&text, &rows, &replace).await
+}
+
+#[tauri::command]
+async fn back_up_vault(shell: State<'_, Shell>, passphrase: String) -> Answer<String> {
+    shell.client.back_up_vault(&passphrase).await
+}
+
+#[tauri::command]
+async fn restore_vault(shell: State<'_, Shell>, bundle: String, passphrase: String) -> Answer<Saved> {
+    shell.client.restore_vault(&bundle, &passphrase).await
 }
 
 #[tauri::command]

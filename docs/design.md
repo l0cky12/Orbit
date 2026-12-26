@@ -55,6 +55,15 @@ Four cases get through:
 - A secret that an MCP server writes to its error output in parts, with a pause of 200 ms or more between them.
 - A credential from `ant auth login`, because the daemon does not read it.
 
+### The Vault
+
+`src/vault/` keeps every entry in one encrypted file, and only its key in the keychain. An import of 1,000 logins is then one write that happens or does not, and the keychain is asked once. Entries in the keychain itself would each need a call to `secret-tool`, which also refuses values over 8,191 bytes.
+
+`Secrets` asks the Vault for a value at the moment a tool runs, so an entry works as soon as it is saved, and a 2FA code is always the current one. A turn first waits until the Vault is open, because the daemon cannot redact what it has not read.
+Redaction replaces a value wherever it appears, also in the names inside saved events. A value such as `completed` would damage them, so the daemon hides common words and short values only in the output of the call that used them.
+
+Using an entry never asks, because the user decided that when they saved it. The rule of the tool still applies: a command with network access asks every time.
+
 ## What the workspace protects
 
 The file tools cannot leave the workspace. They resolve symbolic links first and then check the real path.
@@ -268,13 +277,13 @@ Google's address ends in `v1self`. Google offers it for clients that cannot show
 
 `src/cards/vault-form/` lets a Bot ask for a secret without seeing it. The form is a call that waits for approval, so it survives a restart and ends with **Stop** like any other. The event log holds the questions and never the answers.
 
-The answer has its own endpoint. The daemon hides the secret values, writes the entry to the keychain as one item, and only then approves the call. So an approved form is always a saved one: the approval route refuses a form, and no rule can allow the tool.
+The answer has its own endpoint. The daemon hides the secret values, writes the whole entry to `vault.enc`, and only then approves the call. So an approved form is always a saved one: the approval route refuses a form, and no rule can allow the tool.
 Saves wait for each other. A second submit joins the first one while it runs, and gets `already_saved` after it.
 An entry also holds the values that it replaced and the call that saved it. When the daemon reads the Vault, it takes back each entry whose call was never approved. That covers a crash, a failed write, and a form that was closed during the write.
 
 No turn calls a model or runs a tool until the Vault is open, because the daemon cannot redact values that it has not read. With a locked keyring the daemon still starts, but it refuses new messages, chats and forks with the reason, because their text can repeat a saved value. The next message tries again. A Vault without entries never asks for the keyring.
-Replaced values stay in the keychain, so that the daemon can keep them out of the chat too.
-User names, addresses and other fields that are not secret stay in the keychain too, but the daemon does not redact them, so a tool can show one in its output. Otherwise your own email address would disappear from your chats. A field that sounds like a password, a key or a code must be secret.
+The encrypted Vault keeps replaced secrets on this computer so the daemon can still redact them. Backups include only the current fields of each form.
+The daemon can show nonsecret fields such as user names and addresses in tool output. Otherwise your own email address would disappear from your chats. A field that sounds like a password, a key or a code must be secret.
 
 ### Google accounts
 

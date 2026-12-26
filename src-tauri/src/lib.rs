@@ -26,6 +26,7 @@ mod question_card;
 mod quick_chat;
 pub mod routines;
 pub mod search;
+pub mod settings_vault;
 mod shortcut;
 pub mod skills;
 pub mod slack;

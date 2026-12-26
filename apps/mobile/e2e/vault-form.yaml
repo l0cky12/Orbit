@@ -1,6 +1,5 @@
 appId: dev.l0cky12.orbit
 ---
-# run.sh makes this chat, in which a Bot asks for one sign-in. Afterwards it looks for the password in the keychain and in the database.
 - stopApp
 - launchApp
 - extendedWaitUntil: { visible: 'Invoices.*', timeout: 60000 }

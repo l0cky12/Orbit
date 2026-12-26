@@ -61,7 +61,7 @@ If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 
 **Where do my conversations go?** They stay in `~/.agentd` on your computer. `agentd` sends each conversation to the model service that you chose, because the model needs it to answer. With Ollama on the same computer, it does not leave the computer.
 
-**Where are my API keys?** A key that you save in Orbit is in `~/.agentd/secrets.json`, which only your user can read. The file is not encrypted.
+**Where are my API keys?** What you save in **Settings > Vault** is encrypted, and its key is in the keyring of your computer. A key that you save on the **Providers** page is in `~/.agentd/secrets.json`, which only your user can read. That file is not encrypted.
 
 **Can a Bot change my files without asking?** The built-in tools ask before every write and every command. An MCP server is a program that you add yourself. Its tools ask too, unless you list them in `safeTools`. The [security policy](SECURITY.md) explains the limits.
 

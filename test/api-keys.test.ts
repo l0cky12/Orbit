@@ -75,7 +75,7 @@ async function outputs(home: Home, daemon: DaemonProcess, session: Session): Pro
 describe.concurrent('API keys', () => {
   it.for(PROVIDERS)('saves, updates and deletes the key of $kind while the daemon runs', async ({ kind, keyName, config, answer }, { expect }) => {
     const server = await startServer(answer(`I saw ${FIRST}`), answer(`I saw ${FIRST} and ${SECOND}`));
-    const home = makeHome({ providers: [{ kind, baseURL: addressOf(kind, server), ...config }] }, { OTHER_SECRET: 'dummy-other-secret' });
+    const home = makeHome({ providers: [{ kind, baseURL: addressOf(kind, server), ...config }] }, { GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
     const daemon = await start(home);
     const session = await Session.create(daemon.api);
     const selection = { provider: kind, model: 'picked-model' };
@@ -84,7 +84,7 @@ describe.concurrent('API keys', () => {
 
     const configured = { provider: kind, key: { name: keyName, configured: true, source: 'secrets.json', shadowedBy: null }, problem: null };
     expect(await save(daemon.api, kind, ` ${FIRST}\n`)).toMatchObject(configured);
-    expect(saved(home)).toEqual({ OTHER_SECRET: 'dummy-other-secret', [keyName]: FIRST });
+    expect(saved(home)).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id', [keyName]: FIRST });
     expect(mode(home)).toBe(0o600);
     expect(await ask(daemon.api, session, selection)).toMatchObject({ status: 'completed' });
     expect(keySent(server)).toBe(FIRST);
@@ -99,7 +99,7 @@ describe.concurrent('API keys', () => {
     for (let index = 0; index < 2; index++) {
       expect(await remove(daemon.api, kind)).toMatchObject({ provider: kind, key: { name: keyName, configured: false, source: null, shadowedBy: null } });
     }
-    expect(saved(home)).toEqual({ OTHER_SECRET: 'dummy-other-secret' });
+    expect(saved(home)).toEqual({ GOOGLE_OAUTH_CLIENT_ID: 'dummy-client-id' });
     expect(mode(home)).toBe(0o600);
     expect(await ask(daemon.api, session, selection)).toMatchObject(noKey);
     expect(server.received).toHaveLength(2);
