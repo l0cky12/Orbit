@@ -192,7 +192,7 @@ describe('a send that fails', () => {
 
     const card = await draftIn(api, { gmail: mail });
     const failed = await sendCard(api, card, gmailDraft);
-    expect(failed).toMatchObject({ state: 'failed', unconfirmed: false, error: 'Gmail is not connected. Connect it in Settings > Connectors, then send again.' });
+    expect(failed).toMatchObject({ state: 'failed', unconfirmed: false, error: 'Gmail is not connected. Connect it in Connect apps, then send again.' });
     expect(google.requests).toEqual([]);
 
     await connectGmail(api);
@@ -241,7 +241,7 @@ describe('a send that fails', () => {
     google.acceptsAccessTokens = false;
     google.live.clear();
     const ended = await sendCard(api, await draftIn(api, { gmail: mail }), gmailDraft);
-    expect(ended).toMatchObject({ state: 'failed', unconfirmed: false, error: expect.stringContaining('Check it in Settings > Connectors, then send again.') });
+    expect(ended).toMatchObject({ state: 'failed', unconfirmed: false, error: expect.stringContaining('Check it in Connect apps, then send again.') });
     expect(ended.error).not.toMatch(/Ask the user|may have been sent/);
 
     const offline = async () => Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }) }));

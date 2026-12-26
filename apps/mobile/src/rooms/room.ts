@@ -1,3 +1,4 @@
+import { vaultFormOf } from '../cards/vault-form/form';
 import { describeCall, visible } from '../lib/calls';
 import type { Call } from '../state/transcript';
 import type { Approval, RoomSummary, RoomView } from './schema';
@@ -38,12 +39,14 @@ export function tintIndex(key: string, count: number): number {
 export const initialOf = (name: string): string => Array.from(name.trim())[0]?.toUpperCase() ?? '?';
 
 /** An approval in the shape that the approval card of the chat draws. */
-export function callOf({ callId, tool, input, reason }: Approval): Call {
+export function callOf({ sessionId, callId, tool, input, reason }: Approval): Call {
+  const form = vaultFormOf(tool, input);
   return {
     kind: 'call',
     id: callId,
     tool,
     ...describeCall(tool, input),
+    vaultRequest: form ? { sessionId, form } : null,
     input: visible(JSON.stringify(input, null, 2) ?? ''),
     reason,
     output: '',

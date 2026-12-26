@@ -18,7 +18,7 @@ const neverConnected = (error: unknown) => {
 function accountFor(google: GoogleApps, wanted: string) {
   const { configured, services } = google.overview();
   const accounts = services.find(({ id }) => id === 'gmail')?.accounts ?? [];
-  if (!configured || accounts.length === 0) throw new NotSent('Gmail is not connected. Connect it in Settings > Connectors, then send again.');
+  if (!configured || accounts.length === 0) throw new NotSent('Gmail is not connected. Connect it in Connect apps, then send again.');
   const emails = accounts.map(({ email }) => email).join(', ');
   const account = wanted === '' && accounts.length === 1 ? accounts[0] : accounts.find(({ email }) => email.toLowerCase() === wanted.toLowerCase());
   if (account) return account;
@@ -28,7 +28,7 @@ function accountFor(google: GoogleApps, wanted: string) {
 export const sendWithGmail = (google: GoogleApps): Deliver<Mail> => async ({ account: wanted, threadId, to, cc, bcc, subject, body }, signal) => {
   const account = accountFor(google, wanted);
   const notSent = (error: unknown): never => {
-    if (error instanceof GoogleSignInFailed) throw new NotSent(`Orbit cannot use ${account.email} right now (${error.reason.replace(/\.$/, '')}). Check it in Settings > Connectors, then send again.`, { cause: error });
+    if (error instanceof GoogleSignInFailed) throw new NotSent(`Orbit cannot use ${account.email} right now (${error.reason.replace(/\.$/, '')}). Check it in Connect apps, then send again.`, { cause: error });
     throw new NotSent(neverConnected(error) ? 'Orbit could not reach Gmail. Check the internet connection, then send again.' : errorMessage(error), { cause: error });
   };
   const noThread = (error: unknown): never => {

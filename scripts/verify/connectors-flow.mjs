@@ -108,6 +108,15 @@ async function useTab(tab, { agent, step, folder, remote }) {
     await tab.key('Escape');
     await hides('.connector-page');
   });
+  await step('the search finds one connector among those that are connected', async () => {
+    await tab.click('.dialog-apps [aria-label="Search apps"]');
+    await tab.type('local');
+    await hides('[data-connector="vercel"]');
+    await shows('[data-connector="local"]');
+    await tab.evaluate('document.activeElement.select()');
+    await tab.key('Backspace');
+    await shows('[data-connector="vercel"]');
+  });
   await step('a server at a web address connects with a token that no answer repeats', async () => {
     await tab.click('[data-preset="custom"]');
     await fill('name', 'tickets');

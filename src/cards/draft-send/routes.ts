@@ -21,7 +21,8 @@ export const draftCardRoutes = (cards: DraftCards): Route[] => [
   [
     'PATCH',
     '/v1/draft-cards/:id',
-    async ({ params: { id = '' }, body }) => {
+    async ({ params: { id = '' }, body, canStoreText }) => {
+      await canStoreText();
       const { changes } = await body(SaveBody);
       return answer(() => cards.save(id, changes));
     },
@@ -29,7 +30,8 @@ export const draftCardRoutes = (cards: DraftCards): Route[] => [
   [
     'POST',
     '/v1/draft-cards/:id/send',
-    async ({ params: { id = '' }, body }) => {
+    async ({ params: { id = '' }, body, canStoreText }) => {
+      await canStoreText();
       const { draft, revision } = await body(SendBody);
       return answer(() => cards.send(id, draft, revision));
     },

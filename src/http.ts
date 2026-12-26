@@ -130,7 +130,7 @@ export type ApiDeps = {
   cardRoutes?: Route[];
 };
 type Reply = { status: number; body: unknown } | { content: FileContent };
-type Request = { params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
+type Request = { canStoreText: () => Promise<void>; params: Record<string, string>; url: URL; signal: AbortSignal; body: <T extends z.ZodType>(schema: T, maxBytes?: number) => Promise<z.infer<T>> };
 export type Route = [method: string, path: string, handle: (request: Request) => Reply | Promise<Reply>];
 
 export const ok = (body: unknown, status = 200): Reply => ({ status, body });
@@ -179,18 +179,13 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ cloud, engine, providers, log, cron, routines, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, approvalRefusal, ready }: ApiDeps): Route[] {
+function routes({ cloud, engine, providers, log, cron, routines, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
   const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional() });
   const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
-  const canStoreText = async () => {
-    await ready?.().catch((error: unknown) => {
-      throw new HttpError(503, errorMessage(error));
-    });
-  };
   const CleanUp = CleanupRequest.extend({ selection });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
@@ -259,7 +254,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
       '/v1/sessions',
       async (request) => {
         const created = await request.body(CreateSession);
-        await canStoreText();
+        await request.canStoreText();
         return ok(engine.view(engine.createSession(created.title, { kind: 'chat' }, created.selection)), 201);
       },
     ],
@@ -269,7 +264,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
       '/v1/sessions/:id/messages',
       async (request) => {
         const message = await request.body(PostMessage);
-        await canStoreText();
+        await request.canStoreText();
         const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
@@ -282,7 +277,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
       '/v1/sessions/:id/fork',
       async (request) => {
         const { title, at } = await request.body(ForkSession);
-        await canStoreText();
+        await request.canStoreText();
         const result = forkSession(log, param(request, 'id'), at, title);
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'unknown_message') throw new HttpError(404, 'there is no such message in this session');
@@ -313,6 +308,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
       'POST',
       '/v1/sessions/:id/question-cards/:callId',
       async (request) => {
+        await request.canStoreText();
         const settled = settleCard({ engine, log }, session(request).id, param(request, 'callId'), await request.body(Settlement));
         if (settled === 'unknown_card') throw new HttpError(404, 'there is no such question card');
         if (settled === 'busy') throw new HttpError(409, 'the session is still working on the last message');
@@ -753,6 +749,11 @@ async function finishSignIn(finished: Promise<string | null>, response: ServerRe
 }
 
 export function createApi(deps: ApiDeps): Server {
+  const canStoreText = async () => {
+    await deps.ready?.().catch((error: unknown) => {
+      throw new HttpError(503, errorMessage(error));
+    });
+  };
   const table = [...routes(deps), ...(deps.cardRoutes ?? [])];
 
   async function handle(incoming: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -780,7 +781,7 @@ export function createApi(deps: ApiDeps): Server {
       const gone = new AbortController();
       response.on('close', () => gone.abort());
       const body: Request['body'] = async (schema, maxBytes = MAX_BODY_BYTES) => schema.parse(await readBody(incoming, maxBytes));
-      const reply = await run({ params, url, signal: gone.signal, body });
+      const reply = await run({ canStoreText, params, url, signal: gone.signal, body });
       return 'content' in reply ? sendFile(response, reply.content) : send(response, reply);
     }
     throw new HttpError(404, 'there is no such endpoint');

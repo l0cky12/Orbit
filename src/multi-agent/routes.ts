@@ -37,6 +37,7 @@ function routes(team: Orchestrator, selection: z.ZodType<Selection>): Route[] {
       'PUT',
       '/v1/agents',
       async (request) => {
+        await request.canStoreText();
         team.syncRoster((await request.body(SyncAgents)).agents);
         return agents();
       },
@@ -64,12 +65,20 @@ function routes(team: Orchestrator, selection: z.ZodType<Selection>): Route[] {
       'POST',
       '/v1/rooms',
       async (request) => {
+        await request.canStoreText();
         const { title, members } = await request.body(CreateRoom);
         return ok({ room: team.rooms.create(title, members) }, 201);
       },
     ],
     ['GET', '/v1/rooms/:id', (request) => ok({ room: team.rooms.view(param(request, 'id')) })],
-    ['PATCH', '/v1/rooms/:id', async (request) => ok({ room: team.rooms.update(param(request, 'id'), await request.body(UpdateRoom)) })],
+    [
+      'PATCH',
+      '/v1/rooms/:id',
+      async (request) => {
+        await request.canStoreText();
+        return ok({ room: team.rooms.update(param(request, 'id'), await request.body(UpdateRoom)) });
+      },
+    ],
     [
       'DELETE',
       '/v1/rooms/:id',
@@ -82,6 +91,7 @@ function routes(team: Orchestrator, selection: z.ZodType<Selection>): Route[] {
       'POST',
       '/v1/rooms/:id/messages',
       async (request) => {
+        await request.canStoreText();
         const { text, id } = await request.body(PostToRoom);
         const result = team.rooms.post(param(request, 'id'), text, id);
         team.reconcile();

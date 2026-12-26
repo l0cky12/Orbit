@@ -489,7 +489,7 @@ A card has a `draft`, a `state`, a `revision` that grows with every change, an `
 A send names the `draft` and the `revision` that the user saw. The daemon moves the card to `sending` only if that revision is still the newest. A second click or a repeated request therefore sends nothing, and the reply is the card as it is now, or the status 409 if the card is still open but has changed.
 A send without an answer, such as after a crash or a lost connection, becomes `failed` with `unconfirmed`. The daemon does not repeat it by itself. The user can check the Sent folder and then choose to send again.
 A draft with a missing or wrong recipient, or without a message, gets the status 400 and stays as it is.
-Gmail uses the accounts from **Settings > Connectors**. Orbit has no Slack connector yet, so a Slack card fails with that reason.
+Gmail uses the accounts from **Connect apps**. Orbit has no Slack connector yet, so a Slack card fails with that reason.
 
 ### Point & Chat
 

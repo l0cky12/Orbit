@@ -51,7 +51,7 @@ export class GoogleSignInFailed extends Error {
   readonly reason: string;
   constructor(cause: unknown, email: string) {
     const reason = errorMessage(cause);
-    super(cause instanceof GrantEnded ? `${reason} Ask the user to select Reconnect next to ${email} in Settings > Connectors.` : reason, { cause });
+    super(cause instanceof GrantEnded ? `${reason} Ask the user to select Reconnect next to ${email} in Connect apps.` : reason, { cause });
     this.reason = reason;
   }
 }

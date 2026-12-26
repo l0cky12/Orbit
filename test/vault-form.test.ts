@@ -378,6 +378,10 @@ describe('a Vault form and a keychain that is slow or fails', () => {
     await expect(session.send(`${API_KEY} ${read}`)).rejects.toThrow(/503: .*Unlock it and try again/);
     await expect(Session.create(api)).rejects.toThrow(/503/);
     await expect(api.call('POST', `/v1/sessions/${session.id}/fork`, { title: 'Copy', at: { callId: earlier.callId, started: false } })).rejects.toThrow(/503/);
+    await expect(api.call('POST', '/v1/rooms', { title: API_KEY, members: [] })).rejects.toThrow(/503/);
+    await expect(api.call('POST', '/v1/rooms/example/messages', { text: API_KEY })).rejects.toThrow(/503/);
+    await expect(api.call('POST', `/v1/sessions/${session.id}/question-cards/example`, {})).rejects.toThrow(/503/);
+    await expect(api.call('PATCH', '/v1/draft-cards/example', { changes: { body: API_KEY } })).rejects.toThrow(/503/);
     expect(JSON.stringify(await session.events())).not.toContain('env.txt');
     expect(provider.requests).toEqual([]);
     locked.mockRestore();
