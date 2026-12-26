@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { matchSkills } from "../../core/skills/pick";
 import type { SkillSummary } from "../../core/skills/types";
@@ -215,9 +215,13 @@ function Palette() {
   useEffect(() => void skillStore.load(), []);
 
   const found = useAgentdSearch(query.trim());
-  const find = (text: string, inAgentd?: FoundMessages) =>
-    search(text, { bots, skills: list?.skills ?? [], conversations, library, found: inAgentd });
-  const results = find(query, found);
+  const skills = list?.skills;
+  const find = useCallback(
+    (text: string, inAgentd?: FoundMessages) =>
+      search(text, { bots, skills: skills ?? [], conversations, library, found: inAgentd }),
+    [bots, skills, conversations, library],
+  );
+  const results = useMemo(() => find(query, found), [find, query, found]);
   /* The first row keeps the mark when the skills load above it. An answer from agentd puts the messages in a new order. */
   const marked = chosen ?? (found?.total ? undefined : first);
   const at = Math.max(0, results.findIndex(({ key }) => key === marked));

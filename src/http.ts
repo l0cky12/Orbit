@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { Readable } from 'node:stream';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
-import { approvalHistory, everyEvent, toCsv } from './approvals-audit.js';
+import { approvalHistory, toCsv } from './approvals-audit.js';
 import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
 import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
 import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
@@ -17,6 +17,7 @@ import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
+import { forkSession } from './fork.js';
 import { CALLBACK_PATH, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
@@ -31,7 +32,8 @@ import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
 import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
-import type { SkillStore } from './skills/skills.js';
+import type { PulledSkillStore } from './skills/pulled-skills.js';
+import type { SkillSource, SkillStore } from './skills/skills.js';
 import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
 import type { ToolRegistry } from './tools.js';
 
@@ -43,6 +45,10 @@ const IDENTITY_REQUEST = /^\/identity\?nonce=([0-9a-f]{64})$/;
 const KEEP_ALIVE_MS = 60_000;
 
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
+const ForkSession = z.strictObject({
+  title: z.string().max(200),
+  at: z.union([z.strictObject({ seq: z.number().int().positive() }), z.strictObject({ callId: z.string().min(1).max(200), started: z.boolean() })]),
+});
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
@@ -53,6 +59,7 @@ const cronPattern = {
   expression: z.string().min(1),
   timezone: z.string().min(1).default(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
 };
+const DecideSkill = z.strictObject({ decision: z.enum(['approve', 'reject']) });
 const CreateCronJob = z.strictObject({ ...cronPattern, prompt: z.string().min(1) });
 const CreateRoutine = z.strictObject({
   title: z.string().trim().min(1).max(200),
@@ -91,6 +98,8 @@ export type ApiDeps = {
   memory: MemoryStore;
   search: MessageSearch;
   skills: SkillStore;
+  availableSkills: SkillSource;
+  pulledSkills: PulledSkillStore;
   library: Library;
   attachments: Attachments;
   connectors: Connectors;
@@ -153,7 +162,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes }: ApiDeps): Route[] {
+function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -243,6 +252,18 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
     ],
     [
       'POST',
+      '/v1/sessions/:id/fork',
+      async (request) => {
+        const { title, at } = await request.body(ForkSession);
+        const result = forkSession(log, param(request, 'id'), at, title);
+        if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
+        if (result === 'unknown_message') throw new HttpError(404, 'there is no such message in this session');
+        if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
+        return ok(engine.view(result.sessionId), 201);
+      },
+    ],
+    [
+      'POST',
       '/v1/sessions/:id/stop',
       async (request) => {
         const { turnId } = await request.body(StopTurn);
@@ -253,7 +274,9 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       'GET',
       '/v1/sessions/:id/events',
       (request) => {
-        const events = log.read(session(request).id, Cursor.parse(request.url.searchParams.get('after') ?? undefined), EVENT_PAGE);
+        const id = param(request, 'id');
+        if (!log.hasSession(id)) throw new HttpError(404, 'there is no such session');
+        const events = log.read(id, Cursor.parse(request.url.searchParams.get('after') ?? undefined), EVENT_PAGE);
         return ok({ events });
       },
     ],
@@ -275,7 +298,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       '/v1/approvals/history',
       (request) => {
         const { format } = HistoryFormat.parse(Object.fromEntries(request.url.searchParams));
-        const entries = approvalHistory(everyEvent(log));
+        const entries = approvalHistory(log.approvalEvents());
         if (format === 'json') return ok({ entries });
         const csv = Buffer.from(toCsv(entries));
         return { content: { size: csv.length, stream: Readable.from([csv]) } };
@@ -468,7 +491,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       },
     ],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
-    ['GET', '/v1/skills', async () => ok(await skills.list())],
+    ['GET', '/v1/skills', async () => ok(await availableSkills.list())],
     [
       'POST',
       '/v1/skills',
@@ -477,9 +500,28 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
         return ok(await skills.save(slug, text, { mustBeNew: true }), 201);
       },
     ],
-    ['GET', '/v1/skills/:slug', async (request) => ok((await skills.load(param(request, 'slug'))).skill)],
+    ['GET', '/v1/skills/:slug', async (request) => ok((await availableSkills.load(param(request, 'slug'))).skill)],
     ['PUT', '/v1/skills/:slug', async (request) => ok(await skills.save(param(request, 'slug'), await request.body(SkillText)))],
     ['DELETE', '/v1/skills/:slug', async (request) => removed(await skills.remove(param(request, 'slug')), 'skill')],
+    ['GET', '/v1/pulled-skills', async () => ok(await pulledSkills.overview())],
+    [
+      'POST',
+      '/v1/pulled-skills/refresh',
+      async () => {
+        await pulledSkills.pull();
+        return ok(await pulledSkills.overview());
+      },
+    ],
+    ['GET', '/v1/pulled-skills/:id', async (request) => ok(await pulledSkills.review(param(request, 'id')))],
+    [
+      'POST',
+      '/v1/pulled-skills/:id/decision',
+      async (request) => {
+        const { decision } = await request.body(DecideSkill);
+        await pulledSkills.decide(param(request, 'id'), decision === 'approve' ? 'approved' : 'rejected');
+        return ok(await pulledSkills.overview());
+      },
+    ],
     [
       'POST',
       '/v1/attachments',
@@ -621,7 +663,7 @@ export function createApi(deps: ApiDeps): Server {
     const streamed = url.pathname === '/v1/stream' ? {} : matchPath('/v1/sessions/:id/stream', url.pathname);
     if (streamed && incoming.method === 'GET') {
       const sessionId = streamed.id ?? null;
-      if (sessionId !== null && !deps.engine.view(sessionId)) throw new HttpError(404, 'there is no such session');
+      if (sessionId !== null && !deps.log.hasSession(sessionId)) throw new HttpError(404, 'there is no such session');
       const after = Cursor.parse(incoming.headers['last-event-id'] ?? url.searchParams.get('after') ?? undefined);
       return streamEvents(deps.log, sessionId, after, response);
     }

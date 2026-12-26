@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { CliTool } from './cli-provider.js';
 import { parseJson } from './provider.js';
+import { agentsFolder, claudeFolder, installedSkills, openCodeFolder } from './skills/installed-skills.js';
 
 const AGENT = 'orbit';
 /** Without it, each command leaves a server of its own running. */
@@ -22,6 +23,7 @@ export const openCodeCli: CliTool = {
   name: 'OpenCode',
   program: 'opencode',
   package: '@opencode/cli@2',
+  skills: installedSkills('OpenCode', openCodeFolder, agentsFolder, claudeFolder),
   versionProblem({ stdout }) {
     const version = /\d+\.\d+\.\d+\S*/.exec(stdout.bytes.toString())?.[0];
     if (version === undefined) return 'it did not report its version, and agentd needs OpenCode 2';

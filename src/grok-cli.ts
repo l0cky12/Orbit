@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { CliTool } from './cli-provider.js';
 import { parseJson } from './provider.js';
 import { publicEffort, publicEfforts } from './selection.js';
+import { agentsFolder, claudeFolder, grokFolder, installedSkills } from './skills/installed-skills.js';
 
 /** Grok gives the model every tool when it finds nothing to allow, so this allows one harmless tool and then takes it away. */
 const NO_TOOLS = ['--tools', 'todo_write', '--disallowed-tools', 'todo_write,search_tool,use_tool', '--max-turns', '1', '--permission-mode', 'dontAsk'];
@@ -43,6 +44,7 @@ export const grokCli: CliTool = {
   name: 'Grok',
   program: 'grok',
   package: '@xai-official/grok',
+  skills: installedSkills('Grok', grokFolder, agentsFolder, claudeFolder),
   isolate: (folder) => ({
     ...{ HOME: folder, GROK_HOME: folder, GROK_AUTH_PATH: join(process.env.GROK_HOME ?? join(homedir(), '.grok'), 'auth.json') },
     ...{ GROK_TURN_SUMMARY: 'false', GROK_DISABLE_AUTOUPDATER: '1', ...Object.fromEntries(FOREIGN_SETTINGS) },

@@ -12,7 +12,7 @@ use tauri::{
 
 use crate::{
     Followed, Shell,
-    agentd::{self, ApiError, Decision, Link, Message},
+    agentd::{self, ApiError, Decision, ForkPoint, Link, Message},
     byo_boxes::{Cloud, CloudBoxConnection},
     cloud::CloudView,
     connectors::{CliSignIn, Connector, ConnectorOverview},
@@ -32,7 +32,7 @@ use crate::{
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
     shortcut::Shortcut,
-    skills::{Skill, SkillList, SkillText},
+    skills::{PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
     speech::SpeechProvider,
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{
@@ -75,6 +75,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         create_routine,
         create_skill,
         decide,
+        decide_pulled_skill,
         decide_run,
         delete_cloud_token,
         delete_library_file,
@@ -97,6 +98,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_routines,
         follow_run,
         forget_bot,
+        fork_bot,
         google_overview,
         hide_quick_chat,
         import_to_vault,
@@ -106,9 +108,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         list_library_files,
         list_memories,
         list_microphones,
+        list_pulled_skills,
         list_skills,
         list_tool_rules,
         load_documents,
+        load_pulled_skill,
         load_skill,
         login_status,
         looking_at,
@@ -121,6 +125,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         preview_vault_import,
         provider_overview,
         reconnect_connector,
+        refresh_pulled_skills,
         remove_connector,
         remove_document,
         remove_google_account,
@@ -372,6 +377,26 @@ async fn delete_skill(shell: State<'_, Shell>, slug: String) -> Answer {
 }
 
 #[tauri::command]
+async fn list_pulled_skills(shell: State<'_, Shell>) -> Answer<PulledSkills> {
+    shell.client.pulled_skills().await
+}
+
+#[tauri::command]
+async fn refresh_pulled_skills(shell: State<'_, Shell>) -> Answer<PulledSkills> {
+    shell.client.refresh_pulled_skills().await
+}
+
+#[tauri::command]
+async fn load_pulled_skill(shell: State<'_, Shell>, id: String) -> Answer<SkillReview> {
+    shell.client.pulled_skill(&id).await
+}
+
+#[tauri::command]
+async fn decide_pulled_skill(shell: State<'_, Shell>, id: String, decision: SkillDecision) -> Answer<PulledSkills> {
+    shell.client.decide_pulled_skill(&id, decision).await
+}
+
+#[tauri::command]
 async fn cloud_view(shell: State<'_, Shell>) -> Answer<CloudView> {
     shell.client.cloud().await
 }
@@ -598,6 +623,11 @@ async fn stop_turn(shell: State<'_, Shell>, bot_id: String, turn_id: String) -> 
 #[tauri::command]
 async fn decide(shell: State<'_, Shell>, bot_id: String, call_id: String, allow: bool) -> Answer {
     shell.client.decide(&bot_id, &call_id, decision(allow)).await
+}
+
+#[tauri::command]
+async fn fork_bot(shell: State<'_, Shell>, bot_id: String, fork_id: String, title: String, at: ForkPoint) -> Answer {
+    shell.client.fork(&bot_id, &fork_id, &title, &at).await
 }
 
 #[tauri::command]
