@@ -286,6 +286,18 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Save or delete the key of a speech provider | `PUT /v1/speech-providers/:provider/key`, `DELETE /v1/speech-providers/:provider/key` | `npx vitest run test/speech.test.ts -t "keeps each key in secrets.json"` |
 | Turn a recording into text | `POST /v1/transcriptions` | `npx vitest run test/speech.test.ts -t "sends the recording and the saved key to each provider"` |
 
+### Draft & Send cards
+
+| Feature | Reached through | Check |
+|---|---|---|
+| A tool drafts an email or a Slack message and never sends it | `draft_external_message`, `GET /v1/draft-cards/:id` | `npx vitest run test/draft-send.test.ts -t "makes a Gmail draft card and sends nothing"`, `npx vitest run test/draft-send.test.ts -t "makes a Slack draft card and sends nothing"` |
+| Send a draft with the edits of the user | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "sends what the user edited, from the connected account, and keeps it after a restart"` |
+| A draft is sent once, however often Send is asked for | `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "calls the connector once for a double click, a repeated request and a second client"` |
+| Two devices keep each other's edits, and an outdated Send sends nothing | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "keeps the edits of two devices, and sends nothing that the user did not see"` |
+| A send that fails says why, and one that a crash stopped is not repeated | `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "says that Gmail or Slack is not connected, and sends after the user connects it"`, `npx vitest run test/draft-send.test.ts -t "does not send again after a crash, and says that it does not know"` |
+| Discard a draft | `POST /v1/draft-cards/:id/discard` | `npx vitest run test/draft-send.test.ts -t "never sends it, also when a later click asks for that"` |
+| Edit, send and discard a draft in the chat | Draft card of the desktop app | `node tools/visual/saving.mjs "a draft card sends the edited email once, and stays sent after a reload" "a draft card that cannot be sent says why, keeps the edits, and can be discarded"` |
+
 ### Link previews
 
 | Feature | Reached through | Check |
@@ -515,6 +527,7 @@ The features of the iPhone app have their checks in `apps/mobile`. Run them ther
 - Notifications, mutes, quiet hours and ntfy, in **Settings > Notifications**: `test/notifications.test.ts`, `test/live/notifications.test.ts`
 - `orbit://` links, and links that lead nowhere: `test/links.test.ts`, `e2e/links.yaml`
 - **Ask Orbit** and **Send to Bot** in Siri, Shortcuts and the share sheet: `test/inbox.test.ts`
+- Edit, send and discard the draft of an email or a Slack message, in a chat: `test/draft-send.test.ts`
 - Search, preview, share and delete workspace files, in **Settings > Library**: `test/library.test.ts`
 - Back up chats, share a chat as a web page, and import a file as read-only copies, in **Settings > Backup and import**: `test/backup.test.ts`
 - Fill in or dismiss a Vault form in the chat: `test/vault-form.test.ts`, `test/live/daemon.test.ts`

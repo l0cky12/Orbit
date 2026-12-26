@@ -67,7 +67,7 @@ export const item = byKind<Item>({
       id, kind: oneOf(["tool"]), title: text, app: icon, state: oneOf(["running", "done"]),
       steps: list(object<Step>({ label: text }, { detail: text, active: flag, done: flag })),
     },
-    { took: text, expanded: flag, at: number, pageCall },
+    { took: text, expanded: flag, at: number, pageCall, draftCardId: text },
   ),
   approval: object(
     {

@@ -52,6 +52,10 @@ import { builtInTools, ToolRegistry } from './tools.js';
 import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
 import { Workspace } from './workspace.js';
 import { Dictionary } from './voice/dictionary.js';
+import { DraftCards } from './cards/draft-send/cards.js';
+import { sendWithGmail, slackNotConnected } from './cards/draft-send/connectors.js';
+import { draftCardRoutes } from './cards/draft-send/routes.js';
+import { draftTool } from './cards/draft-send/tool.js';
 
 const CRON_TICK_MS = 1_000;
 
@@ -149,6 +153,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const tools = new ToolRegistry([...builtIn, askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const dictionary = new Dictionary(db, secrets);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
+  const draftCards = new DraftCards({ db, secrets, connectors: { gmail: sendWithGmail(google), slack: slackNotConnected } });
+  tools.add(draftTool(draftCards.create.bind(draftCards), secrets));
   const attachments = new Attachments(workspace);
   tools.add(vaultFormTool(vault));
   const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: vault.ready });
@@ -169,7 +175,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger, cardRoutes: vaultFormRoutes(vaultForms), approvalRefusal: vaultForms.approvalRefusal, ready: vault.ready });
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready: vault.ready });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
@@ -201,7 +207,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       clearInterval(timer);
       server.close();
       server.closeAllConnections();
-      await Promise.all([engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
+      await Promise.all([draftCards.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
       await Promise.all([connectors.close(), google.close()]);
       killOwned(config.home);
       release(releases);

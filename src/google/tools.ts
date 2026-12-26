@@ -86,7 +86,9 @@ const mail = {
   replyTo: Id.optional().describe('The ID of the message that this one answers, from search_messages'),
 };
 
-async function compose(input: Shape<typeof mail>, google: Google) {
+type MailInput = Shape<typeof mail>;
+
+export async function composeMail(input: MailInput, google: Google) {
   const answered = input.replyTo === undefined ? null : await asked(Message, google({ api: 'gmail', path: `/users/me/messages/${at(input.replyTo)}`, query: { format: 'metadata', metadataHeaders: ['Message-ID'] } }));
   const messageId = /^<[^\s<>]+>$/.exec(answered ? (headersOf(answered)['Message-ID'] ?? '') : '')?.[0];
   const lines = [
@@ -104,6 +106,19 @@ async function compose(input: Shape<typeof mail>, google: Google) {
   return { raw: Buffer.from(lines.join('\r\n')).toString('base64url'), ...(answered && { threadId: answered.threadId }) };
 }
 
+export const postMail = (mail: Awaited<ReturnType<typeof composeMail>>, google: Google) =>
+  asked(z.object({ id: z.string(), threadId: z.string() }), google({ api: 'gmail', method: 'POST', path: '/users/me/messages/send', body: mail }));
+
+const Thread = z.object({ messages: z.array(Message).default([]) });
+
+/** Skips drafts, because nobody received them. */
+export async function newestInThread(threadId: string, google: Google): Promise<string> {
+  const { messages } = await asked(Thread, google({ api: 'gmail', path: `/users/me/threads/${at(threadId)}`, query: { format: 'minimal' } }));
+  const newest = messages.findLast(({ labelIds = [] }) => !labelIds.includes('DRAFT'));
+  if (!newest) throw new Error('the thread to reply to has no messages');
+  return newest.id;
+}
+
 const gmail: GoogleTool[] = [
   reads('search_messages', 'Searches the mail of an account, newest first. Returns headers and a snippet of each message.', { query: Search.describe('A Gmail search, such as from:ana is:unread newer_than:7d'), limit: Limit }, async ({ query, limit }, google) => {
     const { messages } = await asked(MessageList, google({ api: 'gmail', path: '/users/me/messages', query: { q: query, maxResults: limit } }));
@@ -115,11 +130,9 @@ const gmail: GoogleTool[] = [
     return { ...summaryOf(message), body: textIn(message.payload, 'text/plain') || textIn(message.payload, 'text/html') };
   }),
   writes('create_draft', 'Saves a draft. Nothing is sent.', mail, async (input, google) =>
-    asked(z.object({ id: z.string() }), google({ api: 'gmail', method: 'POST', path: '/users/me/drafts', body: { message: await compose(input, google) } })),
+    asked(z.object({ id: z.string() }), google({ api: 'gmail', method: 'POST', path: '/users/me/drafts', body: { message: await composeMail(input, google) } })),
   ),
-  writes('send_message', 'Sends a message from this account.', mail, async (input, google) =>
-    asked(z.object({ id: z.string(), threadId: z.string() }), google({ api: 'gmail', method: 'POST', path: '/users/me/messages/send', body: await compose(input, google) })),
-  ),
+  writes('send_message', 'Sends a message from this account.', mail, async (input, google) => postMail(await composeMail(input, google), google)),
 ];
 
 const When = z.object({ date: text, dateTime: text, timeZone: text });
