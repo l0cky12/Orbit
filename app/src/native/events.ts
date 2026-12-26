@@ -141,17 +141,50 @@ const RUNNING = [{ label: "Running", active: true }];
 
 const runOf = (callId: string) => `${callId}:run`;
 
+type CallKind = "approval" | "tool";
+
+function callLookup(items: readonly Item[], events: readonly AgentEvent[]) {
+  // A live update usually touches just the tail. Avoid indexing for a single event.
+  if (events.length < 2 || !events.some(({ kind }) => kind === "tool_started" || kind === "tool_result")) {
+    return (id: string, kind: CallKind) => items.findLastIndex((item) => item.id === id && item.kind === kind);
+  }
+
+  // Only retain positions for IDs queried in this batch. A literal call ID can
+  // also be another call's run ID, and approvals and tools match independently.
+  const positions = new Map<string, Partial<Record<CallKind, number>>>();
+  for (const event of events) {
+    if (!("callId" in event) || event.kind === "tool_call") continue;
+    positions.set(event.callId, {});
+    if (event.kind === "tool_result") positions.set(runOf(event.callId), {});
+  }
+
+  // Edits preserve kind and ID. Catch up with appends before each lookup.
+  let scanned = 0;
+  return (id: string, kind: CallKind) => {
+    while (scanned < items.length) {
+      const item = items[scanned];
+      if (item?.kind === "tool" || item?.kind === "approval") {
+        const position = positions.get(item.id);
+        if (position) position[item.kind] = scanned;
+      }
+      scanned++;
+    }
+    return positions.get(id)?.[kind] ?? -1;
+  };
+}
+
 export function addEvents(chat: Chat, events: readonly AgentEvent[]): Chat {
   const items = [...chat.items];
   let { turnId, status, lastAt } = chat;
 
-  const edit = <K extends Item["kind"]>(id: string, kind: K, change: (item: Extract<Item, { kind: K }>) => Item) => {
-    const at = items.findLastIndex((item) => item.id === id && item.kind === kind);
+  const lookup = callLookup(items, events);
+  const edit = <K extends CallKind>(id: string, kind: K, change: (item: Extract<Item, { kind: K }>) => Item) => {
+    const at = lookup(id, kind);
     const item = items[at];
     if (item) items[at] = change(item as Extract<Item, { kind: K }>);
   };
   const approvalOf = (callId: string) =>
-    items.findLast((item): item is ApprovalItem => item.id === callId && item.kind === "approval");
+    items[lookup(callId, "approval")] as ApprovalItem | undefined;
 
   for (const event of events) {
     const at = Date.parse(event.at);

@@ -126,6 +126,38 @@ test("events give the same items in one batch or one by one", () => {
   assert.deepEqual(all.reduce((chat, event) => addEvents(chat, [event]), emptyChat), addEvents(emptyChat, all));
 });
 
+test("tool replay matches the latest approval and tool independently across every reconnect boundary", () => {
+  const call = (seq, callId, path) => ({
+    seq, at: at(0), kind: "tool_call", callId, tool: "read_file", input: { path }, access: "safe",
+  });
+  const begin = (seq, callId) => ({ seq, at: at(0), kind: "tool_started", callId });
+  const result = (seq, callId, output) => ({ seq, at: at(0), kind: "tool_result", callId, status: "ok", output });
+  const events = [
+    started(1, "Review"),
+    begin(2, "missing"), result(3, "x", "early"),
+    call(4, "x", "old"), ...asks(5, "x"), ...asks(7, "x"),
+    call(9, "x", "new"), call(10, "x:run", "literal"),
+    begin(11, "x"), result(12, "x", "first"),
+    call(13, "x:run", "later"), result(14, "x", "second"),
+  ];
+  const expected = events.reduce((chat, event) => addEvents(chat, [event]), emptyChat);
+  assert.deepEqual(expected.items.slice(2).map((item) => [item.title, item.state, item.steps?.[0]?.label]), [
+    ["Read old", "running", "Waiting"],
+    ["Write notes.md", "open", undefined],
+    ["Write notes.md", "denied", undefined],
+    ["Read new", "done", "second"],
+    ["Read literal", "running", "Waiting"],
+    ["Write notes.md", "done", "first"],
+    ["Read later", "done", "second"],
+  ]);
+  for (let split = 0; split <= events.length; split++) {
+    const snapshot = addEvents(emptyChat, events.slice(0, split));
+    const original = structuredClone(snapshot);
+    assert.deepEqual(addEvents(snapshot, events.slice(split)), expected);
+    assert.deepEqual(snapshot, original);
+  }
+});
+
 test("the first start has Bots and no invented conversations", async () => {
   const { bots, conversations, apps } = roster();
   assert.ok(bots.length > 1);
