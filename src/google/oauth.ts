@@ -12,6 +12,9 @@ export const GOOGLE_URLS = {
   sheets: 'https://sheets.googleapis.com/v4',
   docs: 'https://docs.googleapis.com/v1',
   drive: 'https://www.googleapis.com/drive/v3',
+  tasks: 'https://tasks.googleapis.com/tasks/v1',
+  slides: 'https://slides.googleapis.com/v1',
+  people: 'https://people.googleapis.com/v1',
 };
 export type GoogleUrls = typeof GOOGLE_URLS;
 
@@ -152,7 +155,7 @@ export class GoogleOAuth {
     const ended = GoogleRefusal.safeParse(code);
     if (ended.success) throw new GrantEnded(ended.data);
     const rejectedClient = code === 'invalid_client' || (code === 'invalid_request' && refusal?.error_description?.includes('client_secret'));
-    if (this.packagedId && rejectedClient) throw new Error('Google rejected Gmail sign-in for this build of Orbit. Check for an update.');
+    if (this.packagedId && rejectedClient) throw new Error('Google rejected sign-in for this build of Orbit. Check for an update.');
     if (code === 'invalid_client') throw new Error(`Google does not accept the OAuth client; check ${CLIENT_ID_NAME} and ${CLIENT_SECRET_NAME}`);
     throw new Error(`Google answered ${response.status}${code ? ` ${code}` : ''}`);
   }

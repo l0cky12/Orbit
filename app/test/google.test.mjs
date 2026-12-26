@@ -34,13 +34,15 @@ test("each service lists its own accounts, with Remove and a way to add another"
   assert.doesNotMatch(sites, /Add another account|data-google-remove/);
 });
 
-test("Gmail shows the default and connection status on the right accounts", () => {
+test("each Google app shows its default and connection status", () => {
   const { gmail, docs } = cardsOf(overview());
   assert.match(gmail, /ana@example\.com · Default/);
   assert.equal(count(gmail, 'data-account-state="connected">Connected'), 1);
   assert.equal(count(gmail, "Make default"), 1);
   assert.match(gmail, /data-google-default="1002"/);
-  assert.doesNotMatch(docs, /Default|Make default|data-account-state/);
+  assert.match(docs, /ana@example\.com · Default/);
+  assert.match(docs, /data-account-state="connected">Connected/);
+  assert.doesNotMatch(docs, /Make default/);
 });
 
 test("a pending Gmail connection replaces Connect and blocks competing sign-ins", () => {
@@ -115,17 +117,21 @@ test("each action calls its agentd route, and a sign-in opens the browser once",
   await client.startLogin("gmail", "first");
   await client.startLogin("gmail", "second", "1002");
   await client.cancelLogin("second");
-  await client.setGmailDefault("1002");
+  await client.startLogin("all", "third");
+  await client.setDefault("gmail", "1002");
+  await client.setDefault("tasks", "1001");
   await client.remove("gmail", "1002");
   assert.deepEqual(calls, [
     ["GET", "/v1/google", undefined],
     ["POST", "/v1/google/login", { service: "gmail", attempt: "first" }],
     ["POST", "/v1/google/login", { service: "gmail", attempt: "second", account: "1002" }],
     ["POST", "/v1/google/login/cancel", { attempt: "second" }],
+    ["POST", "/v1/google/login", { service: "all", attempt: "third" }],
     ["PUT", "/v1/google/gmail/default", { account: "1002" }],
+    ["PUT", "/v1/google/tasks/default", { account: "1001" }],
     ["DELETE", "/v1/google/gmail/accounts/1002", undefined],
   ]);
-  assert.deepEqual(opened, [page, page]);
+  assert.deepEqual(opened, [page, page, page]);
 });
 
 test("new Gmail routines use the selected default and existing routines keep their own account", async () => {
@@ -135,14 +141,21 @@ test("new Gmail routines use the selected default and existing routines keep the
     await client.startLogin("gmail", String(round));
     await settled();
   }
-  const [gmail, calendar] = (await client.setGmailDefault(bo.id)).services;
+  const [gmail, calendar] = (await client.setDefault("gmail", bo.id)).services;
   assert.equal(withAccount({ source: "gmail", account: "" }, gmail.accounts).account, bo.id);
   assert.equal(withAccount({ source: "gmail", account: ana.id }, gmail.accounts).account, ana.id);
   assert.deepEqual([gmail.accounts.length, calendar.accounts.length], [2, 0]);
 });
 
-test("a packaged Gmail client leaves the other Google services off", () => {
+test("a partially configured client leaves unavailable Google services off", () => {
   const cards = cardsOf(overview({ services: [{ ...service("gmail", "Gmail"), configured: true }, { ...service("docs", "Google Docs"), configured: false }] }));
   assert.doesNotMatch(cards.gmail, /disabled/);
   assert.match(cards.docs, /data-google-connect="docs"[^>]*disabled/);
+});
+
+test("a failed combined sign-in shows one error outside the account rows", () => {
+  const login = { service: "all", state: "failed", account: null, url: null, error: "Google denied access." };
+  const markup = renderToStaticMarkup(createElement(GoogleServices, { overview: overview({ login }) }));
+  assert.equal(count(markup, 'role="alert">Google denied access.'), 1);
+  assert.doesNotMatch(markup, /data-google-cancel/);
 });

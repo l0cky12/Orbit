@@ -5,7 +5,7 @@ import { describe, it, onTestFinished, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import { FakeProvider } from '../src/fake.js';
-import { GoogleAccounts } from '../src/google/accounts.js';
+import { GoogleAccounts, type LoginService } from '../src/google/accounts.js';
 import type { GoogleApps } from '../src/google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, GoogleOAuth } from '../src/google/oauth.js';
 import { scopesOf, type ServiceId } from '../src/google/services.js';
@@ -34,10 +34,10 @@ async function start(config: Record<string, unknown> = {}) {
 }
 
 const overview = (api: ApiClient) => api.call<Overview>('GET', '/v1/google');
-const startLogin = async (api: ApiClient, service: ServiceId, account?: string) =>
+const startLogin = async (api: ApiClient, service: LoginService, account?: string) =>
   (await api.call<Overview>('POST', '/v1/google/login', { service, ...(account !== undefined && { account }) })).login?.url ?? '';
 
-async function connect(api: ApiClient, service: ServiceId, account?: string): Promise<Overview> {
+async function connect(api: ApiClient, service: LoginService, account?: string): Promise<Overview> {
   await fetch(await startLogin(api, service, account));
   return overview(api);
 }
@@ -149,6 +149,33 @@ describe('cancelling while Orbit saves', () => {
 });
 
 describe('one refresh token for each account', () => {
+  it('rejects a partial all-services grant without adding services or replacing a saved grant', async ({ expect }) => {
+    const { api, google, vault } = await start();
+    google.unticked = ['calendar.events'];
+    const denied = await connect(api, 'all');
+    expect(denied.login).toMatchObject({ service: 'all', state: 'failed', error: expect.stringContaining('leave every box ticked') });
+    expect(denied.services.flatMap(({ accounts }) => accounts)).toEqual([]);
+    expect(await vault.list()).toEqual([]);
+
+    const before = await connect(api, 'gmail');
+    const name = `google-refresh-token:${ANA.sub}`;
+    const token = await vault.get(name);
+    const partial = await connect(api, 'all', ANA.sub);
+    expect(partial.login).toMatchObject({ service: 'all', account: ANA.sub, state: 'failed' });
+    expect(partial.services).toEqual(before.services);
+    expect(await vault.get(name)).toBe(token);
+    expect(google.revoked).toEqual([]);
+
+    google.unticked = [];
+    google.refreshTokens = 'with consent';
+    const accepted = await connect(api, 'all', ANA.sub);
+    expect(accepted.login).toBeNull();
+    for (const service of accepted.services) expect(service.accounts).toMatchObject([{ email: ANA.email }]);
+    expect(google.authorizations).toHaveLength(4);
+    expect(await vault.list()).toEqual([name]);
+    expect(await vault.get(name)).not.toBe(token);
+  });
+
   it('goes on to a sign-in for every service when Google does not merge the scopes', async ({ expect }) => {
     const { api, google, vault } = await start();
     await connect(api, 'gmail');
@@ -175,7 +202,8 @@ describe('one refresh token for each account', () => {
 
   it('keeps the saved token when Google sends no new one and the saved one covers both services', async ({ expect }) => {
     const { api, google, vault } = await start();
-    await connect(api, 'docs');
+    const docs = await connect(api, 'docs');
+    expect(emailsOf(docs, 'sites')).toEqual([]);
     const saved = await vault.get(`google-refresh-token:${ANA.sub}`);
     google.refreshTokens = 'with consent';
     const view = await connect(api, 'sites');
@@ -191,6 +219,17 @@ describe('one refresh token for each account', () => {
     const view = await connect(api, 'gmail');
     expect(google.authorizations.map((query) => query.get('prompt'))).toEqual(['select_account consent', 'select_account', 'consent']);
     expect(emailsOf(view, 'gmail')).toEqual([ANA.email, BO.email]);
+  });
+
+  it('asks for consent when a saved token cannot cover the additional service', async ({ expect }) => {
+    const { api, google } = await start();
+    await connect(api, 'gmail');
+    google.refreshTokens = 'with consent';
+    const view = await connect(api, 'calendar', ANA.sub);
+    expect(google.authorizations.at(-1)?.get('prompt')).toBe('consent');
+    expect(emailsOf(view, 'calendar')).toEqual([ANA.email]);
+    expect(emailsOf(view, 'gmail')).toEqual([ANA.email]);
+    expect(emailsOf(view, 'docs')).toEqual([]);
   });
 
   it('never replaces a wide token with a narrow one', async ({ expect }) => {
@@ -256,15 +295,39 @@ describe('several accounts', () => {
     expect(emailsOf(await connect(again.api, 'gmail'), 'gmail')).toEqual([ANA.email, BO.email]);
   });
 
-  it('tells the model the default but refuses to run a Gmail call without an explicit email', async ({ expect }) => {
-    const { api, google, provider } = await start();
-    await connect(api, 'gmail');
+  it('persists independent service defaults and forgets a removed choice even if the account reconnects', async ({ expect }) => {
+    const { api, google, daemon, home } = await start();
+    const route = '/v1/google/calendar/default';
+    await connect(api, 'all');
     google.user = BO;
     await connect(api, 'gmail');
-    await api.call('PUT', '/v1/google/gmail/default', { account: BO.sub });
+    await expect(api.call('PUT', route, { account: BO.sub })).rejects.toThrow(/no such Google Calendar account/);
+    await expect(api.call('PUT', '/v1/google/all/default', { account: BO.sub })).rejects.toThrow(/no such Google service/);
+    await connect(api, 'all', BO.sub);
+    await api.call('PUT', route, { account: BO.sub });
+    await daemon.stop();
+
+    const again = await boot(home, google);
+    const view = await overview(again.api);
+    for (const { id } of view.services) expect(emailsOf(view, id)).toEqual(id === 'calendar' ? [BO.email, ANA.email] : [ANA.email, BO.email]);
+    await again.api.call('DELETE', `/v1/google/calendar/accounts/${BO.sub}`);
+    expect(emailsOf(await overview(again.api), 'calendar')).toEqual([ANA.email]);
+    expect(google.revoked).toEqual([]);
+    expect(emailsOf(await connect(again.api, 'calendar', BO.sub), 'calendar')).toEqual([ANA.email, BO.email]);
+  });
+
+  it.for([
+    { service: 'gmail', toolName: 'search_messages', input: { query: 'lunch' } },
+    { service: 'calendar', toolName: 'list_calendars', input: {} },
+  ] as const)('tells the model the $service default but requires an explicit email', async ({ service, toolName, input }, { expect }) => {
+    const { api, google, provider } = await start();
+    await connect(api, service);
+    google.user = BO;
+    await connect(api, service);
+    await api.call('PUT', `/v1/google/${service}/default`, { account: BO.sub });
     const session = await Session.create(api);
-    const tool = 'mcp__orbit-gmail__search_messages';
-    await session.send(call(tool, { query: 'lunch' }));
+    const tool = `mcp__orbit-${service}__${toolName}`;
+    await session.send(call(tool, input));
     const schema = provider.requests[0]?.tools.find(({ name }) => name === tool)?.inputSchema;
     expect(schema).toMatchObject({
       required: expect.arrayContaining(['account']),
@@ -420,7 +483,7 @@ describe('renewing tokens', () => {
     google.refreshes.length = 0;
     vi.useFakeTimers({ toFake: ['Date'] });
     onTestFinished(() => void vi.useRealTimers());
-    return { google, vault, accounts, make, home };
+    return { google, vault, accounts, make, home, oauth };
   }
   const closeGate = (google: MockGoogle) => {
     let open = () => {};
@@ -428,6 +491,16 @@ describe('renewing tokens', () => {
     return open;
   };
   const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+  it('keeps a rotated token for existing services while waiting for more consent', async ({ expect }) => {
+    const { accounts, oauth, vault } = await setUp();
+    const tokens = await oauth.refresh('mock-first-refresh-token');
+    vi.spyOn(oauth, 'refresh').mockResolvedValueOnce({ ...tokens, refreshToken: 'rotated' });
+    const missing = await accounts.accept({ ...tokens, id: ANA.sub, email: ANA.email, scopes: scopesOf(['calendar']) }, 'calendar');
+    expect(missing).toEqual({ scopes: scopesOf(['gmail', 'calendar']), consent: true });
+    expect(accounts.using('calendar')).toEqual([]);
+    expect(await vault.get(`google-refresh-token:${ANA.sub}`)).toBe('rotated');
+  });
 
   it('sends one renewal for calls that arrive together', async ({ expect }) => {
     const { accounts, google } = await setUp();
@@ -510,6 +583,19 @@ describe('renewing tokens', () => {
     hidden.mockRestore();
     await expect(accounts.accessToken(ANA.sub)).resolves.toEqual(expect.any(String));
     expect(accounts.get(ANA.sub)?.ended).toBeNull();
+  });
+
+  it('carries a legacy Gmail choice forward when saving a different service default', async ({ expect }) => {
+    const { home, make } = await setUp();
+    const accounts = [ANA, BO].map(({ sub: id, email }) => ({ id, email, services: ['gmail', 'calendar'], refreshedAt: 0, ended: null }));
+    const path = join(home.path, 'google-accounts.json');
+    writeFileSync(path, JSON.stringify({ accounts, gmailDefault: BO.sub }));
+    const loaded = make();
+    expect(loaded.using('gmail')[0]?.email).toBe(BO.email);
+    expect(loaded.using('calendar')[0]?.email).toBe(ANA.email);
+    expect(loaded.setDefault('calendar', BO.sub)).toBe(true);
+    expect(readFileSync(path, 'utf8')).not.toContain('gmailDefault');
+    expect(make().using('gmail')[0]?.email).toBe(BO.email);
   });
 
   it('loads the first Gmail account when the file has no default or a stale one', async ({ expect }) => {

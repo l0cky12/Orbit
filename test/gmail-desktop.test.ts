@@ -6,7 +6,7 @@ import { ApiClient } from '../src/client.js';
 import { startDaemon } from '../src/daemon.js';
 import type { GoogleApps } from '../src/google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GoogleOAuth } from '../src/google/oauth.js';
-import { scopesOf } from '../src/google/services.js';
+import { scopesOf, ServiceId } from '../src/google/services.js';
 import { call, makeHome, onFileFinished, Session } from './helpers.js';
 import { ANA, CLIENT, MockGoogle } from './mock-google.js';
 
@@ -35,7 +35,7 @@ it('recommends an update only for a rejected packaged client', async ({ expect }
   await expect(oauth.refresh('test')).rejects.toThrow('Check for an update');
 });
 
-it('connects only Gmail with the packaged client, refreshes after restart, and keeps manual accounts separate', async ({ expect }) => {
+it('connects all services in one packaged grant, refreshes after restart, and keeps manual accounts separate', async ({ expect }) => {
   const home = makeHome();
   const google = await MockGoogle.start();
   google.client = desktop;
@@ -51,18 +51,33 @@ it('connects only Gmail with the packaged client, refreshes after restart, and k
   };
   const first = await boot();
   const { services } = await first.overview();
-  expect(services.filter((service) => service.configured).map(({ id }) => id)).toEqual(['gmail']);
-  await expect(first.login('docs')).rejects.toThrow(/not set up/);
-  const page = new URL((await first.login('gmail')).login?.url ?? '');
+  expect(services.filter((service) => service.configured).map(({ id }) => id)).toEqual(ServiceId.options);
+  const docs = await first.login('docs');
+  expect(docs.login?.service).toBe('docs');
+  expect(new URL(docs.login?.url ?? '').searchParams.get('scope')?.split(' ')).toEqual(['openid', 'email', ...scopesOf(['docs'])]);
+  await first.api.call('POST', '/v1/google/login/cancel', {});
+  const { login } = await first.login('all');
+  expect(login?.service).toBe('all');
+  const page = new URL(login?.url ?? '');
   expect(page.href).not.toContain(desktop.secret);
   expect(page.searchParams.get('client_id')).toBe(desktop.id);
-  expect(page.searchParams.get('scope')?.split(' ')).toEqual(['openid', 'email', ...scopesOf(['gmail'])]);
+  expect(page.searchParams.get('scope')?.split(' ')).toEqual(['openid', 'email', ...scopesOf(ServiceId.options)]);
   expect((await fetch(page)).status).toBe(200);
+  expect(google.authorizations).toHaveLength(1);
+  expect(google.live.size).toBe(1);
   await first.daemon.stop();
 
   const again = await boot();
-  expect((await again.overview()).services[0]?.accounts).toMatchObject([{ email: ANA.email, problem: null }]);
+  for (const service of (await again.overview()).services) expect(service.accounts).toEqual([{ id: ANA.sub, email: ANA.email, problem: null }]);
   google.answers = {
+    'GET /calendar/users/me/calendarList': { items: [{ id: 'work', summary: 'Meetings' }] },
+    'GET /sheets/spreadsheets/s1': { properties: { title: 'Budget' } },
+    'GET /docs/documents/d1': { title: 'Proposal' },
+    'GET /drive/files': { files: [{ id: 'site1', name: 'Intranet' }] },
+    'GET /drive/files/f1': { id: 'f1', name: 'Receipts' },
+    'GET /tasks/users/@me/lists': { items: [{ id: 'tasks1', title: 'Errands' }] },
+    'GET /slides/presentations/p1': { presentationId: 'p1', title: 'Pitch' },
+    'GET /people/people/me/connections': { connections: [{ names: [{ displayName: 'Taylor' }] }] },
     'GET /gmail/users/me/messages': { messages: [{ id: 'm1' }] },
     'GET /gmail/users/me/messages/m1': { id: 'm1', threadId: 't1', payload: { mimeType: 'text/plain', body: { data: Buffer.from('Test mail').toString('base64url') } } },
     'POST /gmail/users/me/drafts': { id: 'draft1' },
@@ -71,13 +86,21 @@ it('connects only Gmail with the packaged client, refreshes after restart, and k
   const mail = { to: [ANA.email], subject: 'Orbit test', body: 'Test mail' };
   const session = await Session.create(again.api);
   for (const [tool, input, expected] of [
-    ['search_messages', { query: 'Orbit' }, 'm1'],
-    ['read_message', { id: 'm1' }, 'Test mail'],
-    ['create_draft', mail, 'draft1'],
-    ['send_message', mail, 'sent1'],
+    ['calendar__list_calendars', {}, 'Meetings'],
+    ['sheets__get_spreadsheet', { id: 's1' }, 'Budget'],
+    ['docs__read_document', { id: 'd1' }, 'Proposal'],
+    ['sites__list_sites', {}, 'Intranet'],
+    ['drive__get_file_metadata', { id: 'f1' }, 'Receipts'],
+    ['tasks__list_task_lists', {}, 'Errands'],
+    ['slides__read_presentation', { id: 'p1' }, 'Pitch'],
+    ['contacts__list_contacts', {}, 'Taylor'],
+    ['gmail__search_messages', { query: 'Orbit' }, 'm1'],
+    ['gmail__read_message', { id: 'm1' }, 'Test mail'],
+    ['gmail__create_draft', mail, 'draft1'],
+    ['gmail__send_message', mail, 'sent1'],
   ] as const) {
     const before = google.requests.length;
-    const pending = await session.send(call(`mcp__orbit-gmail__${tool}`, { account: ANA.email, ...input }));
+    const pending = await session.send(call(`mcp__orbit-${tool}`, { account: ANA.email, ...input }));
     expect(pending.approvals).toHaveLength(1);
     expect(google.requests).toHaveLength(before);
     await session.decideNext('approve');
@@ -90,14 +113,17 @@ it('connects only Gmail with the packaged client, refreshes after restart, and k
   writeFileSync(join(home.path, 'secrets.json'), JSON.stringify(local));
   google.client = CLIENT;
   const manual = await boot();
-  expect((await manual.overview()).services[0]?.accounts).toEqual([]);
+  for (const service of (await manual.overview()).services) expect(service.accounts).toEqual([]);
   expect((await fetch((await manual.login('calendar')).login?.url ?? '')).status).toBe(200);
   await manual.daemon.stop();
 
   writeFileSync(join(home.path, 'secrets.json'), '{}');
   google.client = desktop;
   const restored = await boot();
-  await restored.api.call('DELETE', `/v1/google/gmail/accounts/${ANA.sub}`);
+  for (const service of ServiceId.options) {
+    expect(google.revoked).toEqual([]);
+    await restored.api.call('DELETE', `/v1/google/${service}/accounts/${ANA.sub}`);
+  }
   expect(google.revoked).toEqual(google.refreshes);
-  expect((await restored.overview()).services[0]?.accounts).toEqual([]);
+  for (const service of (await restored.overview()).services) expect(service.accounts).toEqual([]);
 });

@@ -29,14 +29,18 @@ async fn each_action_asks_its_own_route() {
     let waiting = client.start_google_login("gmail", Some("1002"), "second").await.unwrap();
     assert_eq!(waiting.sign_in_url(), Some(PAGE));
     client.cancel_google_login(Some("second")).await.unwrap();
-    client.set_gmail_default("1002").await.unwrap();
+    client.start_google_login("all", None, "third").await.unwrap();
+    client.set_google_default("gmail", "1002").await.unwrap();
+    client.set_google_default("drive", "1001").await.unwrap();
     client.remove_google_account("gmail", "1002").await.unwrap();
     let expected = [
         ("GET /v1/google", Value::Null),
         ("POST /v1/google/login", json!({ "service": "gmail", "attempt": "first" })),
         ("POST /v1/google/login", json!({ "service": "gmail", "account": "1002", "attempt": "second" })),
         ("POST /v1/google/login/cancel", json!({ "attempt": "second" })),
+        ("POST /v1/google/login", json!({ "service": "all", "attempt": "third" })),
         ("PUT /v1/google/gmail/default", json!({ "account": "1002" })),
+        ("PUT /v1/google/drive/default", json!({ "account": "1001" })),
         ("DELETE /v1/google/gmail/accounts/1002", Value::Null),
     ];
     assert_eq!(daemon.asked(), expected.map(|(line, body)| (line.to_owned(), body)));

@@ -27,7 +27,7 @@ import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
 import { forkSession } from './fork.js';
-import { CALLBACK_PATH, GmailDefault, StartGoogleLogin, type GoogleApps } from './google/apps.js';
+import { CALLBACK_PATH, GoogleDefault, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
 import type { LinkPreviews } from './link-preview.js';
@@ -263,6 +263,11 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
     const program = CliProgram.safeParse(param(request, 'program'));
     if (!program.success) throw new HttpError(404, 'connectors do not use this program');
     return program.data;
+  };
+  const googleService = (request: Request) => {
+    const service = ServiceId.safeParse(param(request, 'service'));
+    if (!service.success) throw new HttpError(404, 'there is no such Google service');
+    return service.data;
   };
   const changingSecrets = async <T>(change: () => T | Promise<T>): Promise<T> => {
     try {
@@ -526,16 +531,8 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
     ['GET', '/v1/google', () => ok(google.overview())],
     ['POST', '/v1/google/login', async (request) => ok(google.startLogin(await request.body(StartGoogleLogin)), 202)],
     ['POST', '/v1/google/login/cancel', async (request) => ok(google.cancelLogin((await request.body(Attempt)).attempt))],
-    ['PUT', '/v1/google/gmail/default', async (request) => ok(google.setGmailDefault((await request.body(GmailDefault)).account))],
-    [
-      'DELETE',
-      '/v1/google/:service/accounts/:account',
-      async (request) => {
-        const service = ServiceId.safeParse(param(request, 'service'));
-        if (!service.success) throw new HttpError(404, 'there is no such Google service');
-        return removed(await google.remove(service.data, param(request, 'account')), 'account');
-      },
-    ],
+    ['PUT', '/v1/google/:service/default', async (request) => ok(google.setDefault(googleService(request), (await request.body(GoogleDefault)).account))],
+    ['DELETE', '/v1/google/:service/accounts/:account', async (request) => removed(await google.remove(googleService(request), param(request, 'account')), 'account')],
     ['GET', '/v1/boxes', async () => ok({ hosts: await boxHosts.overview() })],
     ['POST', '/v1/boxes/hosts', async (request) => ok({ host: await boxHosts.attach(await request.body(BoxHost)) }, 201)],
     ['DELETE', '/v1/boxes/hosts/:host', (request) => removed(boxHosts.detach(param(request, 'host')), 'host')],

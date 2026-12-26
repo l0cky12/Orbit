@@ -12,3 +12,10 @@
   .google-service .setting-row:not(:first-child) { flex-wrap: wrap; }
   .google-service .setting-row:not(:first-child):has(.google-reconnect) > span { flex-basis: 100%; }
 }
+.dialog[open]:has(.google-permissions) { display: flex; flex-direction: column; width: 490px; }
+.dialog-small form:has(.google-permissions) { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.google-permissions { flex: 0 1 auto; min-height: 72px; margin-top: 12px; padding: 0 6px; }
+.google-permissions li { display: flex; align-items: center; gap: 12px; padding: 8px 0; color: var(--text-soft); }
+.google-permissions li + li { border-top: 1px solid var(--hairline); }
+.google-permissions svg { display: block; width: 24px; height: 24px; }
+.google-permissions b { display: block; color: var(--text); font-weight: 500; }
