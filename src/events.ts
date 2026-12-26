@@ -147,6 +147,14 @@ export class EventLog {
     }
   }
 
+  /** Return the newest events in chronological order, with the same live redaction as read(). */
+  readNewest(sessionId: string, limit: number): AgentEvent[] {
+    const rows = this.#db
+      .prepare<[string, number], Row>('SELECT seq, session_id, body, created_at FROM events WHERE session_id = ? AND seq > 0 ORDER BY seq DESC LIMIT ?')
+      .all(sessionId, limit);
+    return this.#load(rows.reverse());
+  }
+
   #load(rows: Row[]): AgentEvent[] {
     const stored = rows.map(toEvent);
     const clean = this.#secrets.redactDeep(stored);
