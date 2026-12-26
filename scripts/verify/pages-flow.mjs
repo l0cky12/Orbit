@@ -83,10 +83,8 @@ async function useApp({ browser, url, theme, step, folder, id }) {
   const frame = `document.querySelector('.page-frame')`;
   // A blocked iframe can have the right srcdoc attribute and still show a blank page.
   const showsVersion = (version) => until(`the Page renders version ${version}`, async () => {
-    const { documents, strings } = await tab.call('DOMSnapshot.captureSnapshot', { computedStyles: [] });
-    const page = documents.find((doc) => strings[doc.documentURL] === 'about:srcdoc');
-    const text = page?.layout.text.map((index) => strings[index]).join(' ');
-    return text?.includes(`Version ${version} ·`) && text.includes('Revenue grew in both regions.');
+    const text = await tab.frameText('.page-frame');
+    return text.includes(`Version ${version} ·`) && text.includes('Revenue grew in both regions.');
   });
   await step(`${theme}: the chat shows one card for the new Page and one for its edit`, async () => {
     await tab.open(`${url}/?theme=${theme}`);
