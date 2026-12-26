@@ -1,4 +1,5 @@
 import type { IconName } from "../lib/icon-paths";
+import type { VaultForm } from "./cards/vault-form";
 import type { Selection } from "./providers/types";
 
 export const SHAPES = [
@@ -174,6 +175,7 @@ export interface ApprovalItem extends ItemBase<"approval"> {
   readonly body?: string;
   readonly detail?: string;
   readonly rule: string;
+  readonly vaultForm?: VaultForm;
   readonly always?: boolean;
   readonly expanded?: boolean;
   /** When the Bot asked, in milliseconds since 1970. Data saved by an older version has none. */
@@ -288,6 +290,8 @@ export interface Core {
   writeOther(entry: ItemRef & { text: string }): void;
   answer(ref: ItemRef): void;
   resolveApproval(decision: ItemRef & { allow: boolean }): void;
+  /** `null` dismisses the form. A failure comes back to the card, so that the values are kept nowhere else. */
+  answerVaultForm(answer: ItemRef & { values: Readonly<Record<string, string>> | null }): Promise<void>;
   setAlways(rule: ItemRef & { always: boolean }): void;
   setDraft(change: ItemRef & { state: DraftItem["state"] }): void;
   writeDraft(change: ItemRef & { body: string }): void;

@@ -345,6 +345,9 @@ export function createMock({ saved, delay, resetWorld = sampleWithRuns }: {
         turn.say("Done. This was a simulation, so nothing left this window.");
       });
     },
+    async answerVaultForm({ values, ...ref }) {
+      editItem(ref, "approval", (item) => (item.state === "open" ? { ...item, state: values ? "allowed" : "denied" } : item));
+    },
     setAlways: ({ always, ...ref }) => editItem(ref, "approval", (item) => ({ ...item, always })),
     setDraft: ({ state, ...ref }) => editItem(ref, "draft", (item) => ({ ...item, state })),
     writeDraft: ({ body, ...ref }) => editItem(ref, "draft", (item) => ({ ...item, body })),

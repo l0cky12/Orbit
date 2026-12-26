@@ -255,6 +255,9 @@ export const shell = {
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
   resetConversations: () => invoke<void>("reset_conversations"),
+  /** `isRun` says that `conversation` is a routine run. Without it, that is a Bot. */
+  answerVaultForm: (answer: { conversation: string; isRun: boolean; callId: string; values: Readonly<Record<string, string>> | null }) =>
+    invoke<void>("answer_vault_form", answer),
 
   followRoutines: (onListing: (listing: Listing) => void) => invoke<void>("follow_routines", { updates: channelTo(onListing) }),
   followRun: (sessionId: string, onUpdate: (update: FollowUpdate) => void) =>

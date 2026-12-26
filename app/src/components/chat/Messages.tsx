@@ -17,6 +17,7 @@ import { SentFiles } from "./AttachmentViews";
 import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
 import { LinkCards, VouchedUrls } from "./LinkCards";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
+import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
 
 const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
 
@@ -156,6 +157,7 @@ export function Content({ item, botId }: { item: Said; botId: string }) {
     case "tool":
       return <ToolCard item={item} botId={botId} />;
     case "approval":
+      if (item.vaultForm) return <VaultFormCard item={item} form={item.vaultForm} botId={botId} />;
       return <ApprovalCard item={item} botId={botId} />;
     case "draft":
       return <DraftCard item={item} botId={botId} />;
