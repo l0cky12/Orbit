@@ -3,7 +3,7 @@ import type { AgentEvent } from '../events.js';
 import { textOf } from './turns.js';
 
 const MARKER = /\[redacted[^\]]*\]/g;
-const MASKED = /[\w-]+[*•]{3,}[\w-]*|[*•]{4,}[\w-]+|\b(?:sk|pk|rk|xai|gh[a-z]|AIza|AKIA)[\w-]*(?:\.{3}|…)[\w-]*/g;
+const MASKED = /[\w-]+[*•]{3,}[\w-]*|[*•]{4,}[\w-]+|\b(?:sk|pk|rk|xai|gh[a-z]|github_pat|glpat|xox[a-z]|xapp|npm|hf|AIza|AKIA|ASIA|GOCSPX|ya29|eyJ)[\w.-]*?(?:\.{3}|…)[\w-]*/g;
 const REMOVED = '[removed]';
 const ENTRY_CHARS = 1_500;
 

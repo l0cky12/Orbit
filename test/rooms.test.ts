@@ -109,6 +109,34 @@ describe.concurrent('a group room', () => {
     expect(provider.scenes).toHaveLength(1);
   });
 
+  it('refuses the id of a message in another room', async ({ expect }) => {
+    const { api, room } = await openRoom(new Cast(() => 'fine'));
+    const { room: other } = await api.call<{ room: RoomView }>('POST', '/v1/rooms', { title: 'Other', members: ['bot-quill', 'bot-pip'] });
+    await say(api, room, 'hello', 'm1');
+    await expect(say(api, other, 'hello', 'm1')).rejects.toThrow('409: this id belongs to another message');
+  });
+
+  it('gives a Bot each message once when the end of a worker comes first', async ({ expect }) => {
+    const [answering, researching] = [gate(), gate()];
+    const provider = new Cast(async ({ heard, results, request }) => {
+      if (JSON.stringify(request.messages[0]).includes('You are a background worker')) return researching.opened.then(() => 'worker result');
+      if (results.length === 0 && heard.endsWith('begin')) return { tool: 'spawn_subagent', input: { title: 'Job', task: 'work' } };
+      if (heard.endsWith('wait')) await answering.opened;
+      return 'fine';
+    });
+    const { api, room } = await openRoom(provider);
+    await say(api, room, 'begin');
+    await quietRoom(api, room.id);
+    await say(api, room, 'wait');
+    await until('the busy Bot', () => provider.heardBy('Pip').some((heard) => heard.endsWith('wait')));
+    researching.open();
+    await until('the end of the worker', async () => (await readRoom(api, room.id)).subagents[0]?.status === 'completed');
+    await say(api, room, 'the last question');
+    answering.open();
+    await until('all answers', async () => (await readRoom(api, room.id)).messages.length === 7);
+    expect(provider.heardBy('Pip').filter((heard) => heard.includes('the last question'))).toHaveLength(1);
+  });
+
   it('shows an approval, stops on request and stays usable', async ({ expect }) => {
     const { api, room } = await openRoom(new Cast(({ heard }) => (heard.includes('write') ? { tool: 'write_file', input: { path: 'a.txt', content: 'a' } } : 'fine')));
     await say(api, room, 'write it');

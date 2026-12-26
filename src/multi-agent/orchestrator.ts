@@ -58,8 +58,9 @@ export class Orchestrator {
     log.transaction(() => {
       const missing = agents.filter(({ sessionId }) => !this.#turns.exists(sessionId));
       if (missing.length > 0) throw new Refused('missing', `there is no session for ${missing.map(({ name }) => name).join(', ')}`);
-      if (agents.some(({ id, sessionId }) => (this.#turns.personaOf(sessionId) ?? id) !== id)) throw new Refused('conflict', 'this conversation belongs to another Bot');
       const before = this.roster.list();
+      const ownerOf = (sessionId: string) => before.find((agent) => agent.sessionId === sessionId)?.id ?? this.#turns.personaOf(sessionId);
+      if (agents.some(({ id, sessionId }) => (ownerOf(sessionId) ?? id) !== id)) throw new Refused('conflict', 'this conversation belongs to another Bot');
       this.roster.replace(agents);
       for (const { id, sessionId } of before) {
         if (!agents.some((agent) => agent.sessionId === sessionId)) this.#dropSession(sessionId);

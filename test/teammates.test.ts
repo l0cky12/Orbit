@@ -141,6 +141,15 @@ describe.concurrent('send_to_agent', () => {
     await turnWith(Quill!, 'still here');
   });
 
+  it('refuses to swap two chats that are still empty, so what waits reaches the right Bot', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const { Pip, Quill, Marlow } = await enlist(api, 'Pip', 'Quill', 'Marlow');
+    await Pip!.send(send('Quill', 'for Quill only', false));
+    await expect(syncBots(api, { Pip: Pip!, Quill: Marlow!, Marlow: Quill! })).rejects.toThrow('409: this conversation belongs to another Bot');
+    await Quill!.send('hello');
+    expect((await turnsOf(Quill!))[0]?.context).toContain('for Quill only');
+  });
+
   it('answers as the Bot when the first message names none, as one from the iPhone does', async ({ expect }) => {
     const provider = new FakeProvider();
     const { api } = await startInProcess(makeHome(), provider);
@@ -194,7 +203,7 @@ describe.concurrent('read_transcript', () => {
     const { api } = await startInProcess(makeHome());
     const { Pip, Quill } = await enlist(api, 'Pip', 'sk-ant-api03...wxyz').then((bots) => ({ Pip: bots.Pip!, Quill: bots['sk-ant-api03...wxyz']! }));
     await Pip.send(call('read_transcript', { agent: 'sk-ant-api03...wxyz' }));
-    await Quill.send('use sk-ant-api03-abcd...wxyz or sk-ant-****wxyz');
+    await Quill.send('use sk-ant-api03-abcd...wxyz or sk-ant-****wxyz, xoxb-12...wxyz, ghp_ab…wxyz or github_pat_1...wxyz');
     await Pip.send(call('read_transcript', { agent: 'sk-ant-api03...wxyz' }));
     for (const { output } of await Pip.results()) expect(output).not.toMatch(/sk-ant|wxyz/);
   });
