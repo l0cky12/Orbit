@@ -159,7 +159,7 @@ export const cloudFlow = {
     const cloud = await context.step('the control plane starts with a pretend Stripe and Fly.io', () => startCloud(context.folder));
     const flow = daemonFlow({
       name: 'cloud',
-      config: { cloudUrl: cloud.cloud },
+      config: () => ({ cloudUrl: cloud.cloud }),
       async run({ agent, step, folder }) {
         const [page, browser] = await Promise.all([servePage(agent), launch()]);
         try {

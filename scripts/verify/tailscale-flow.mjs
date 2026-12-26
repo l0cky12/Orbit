@@ -179,7 +179,7 @@ export const tailscaleFlow = {
     const flow = daemonFlow({
       name: 'tailscale',
       causes: ['connect a Tailscale account'],
-      config: { tailscaleControlUrl: control.url },
+      config: () => ({ tailscaleControlUrl: control.url }),
       async run({ agent, step, folder }) {
         const [page, browser] = await Promise.all([servePage(agent), launch()]);
         try {
