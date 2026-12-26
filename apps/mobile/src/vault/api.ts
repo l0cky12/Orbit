@@ -46,7 +46,8 @@ export const vaultCalls = ({ request }: Pick<DaemonClient, 'request'>) => ({
   test: (id: string) => request(`${at(id)}/test`, KeyTest, { method: 'POST', body: {} }),
   code: (id: string) => request(`${at(id)}/code`, Code),
   preview: (text: string) => request('/v1/vault/import/preview', Preview, { method: 'POST', body: { text }, timeoutMs: LONG_MS }),
-  import: (text: string, rows: readonly number[]) => request('/v1/vault/import', Saved, { method: 'POST', body: { text, rows }, timeoutMs: LONG_MS }),
+  /** `replace` has the chosen rows that the preview showed as a change, so nothing saved later is written over. */
+  import: (text: string, rows: readonly number[], replace: readonly number[]) => request('/v1/vault/import', Saved, { method: 'POST', body: { text, rows, replace }, timeoutMs: LONG_MS }),
   backup: async (passphrase: string) => (await request('/v1/vault/backup', z.object({ bundle: z.string() }), { method: 'POST', body: { passphrase }, timeoutMs: LONG_MS })).bundle,
   restore: (bundle: string, passphrase: string) => request('/v1/vault/restore', Saved, { method: 'POST', body: { bundle, passphrase }, timeoutMs: LONG_MS }),
 });

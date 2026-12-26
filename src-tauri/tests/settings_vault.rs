@@ -60,7 +60,7 @@ async fn each_action_asks_its_own_route() {
     assert_eq!(serde_json::to_value(client.test_vault_key("one").await.unwrap()).unwrap(), test);
     assert_eq!(serde_json::to_value(client.vault_code("one").await.unwrap()).unwrap(), code);
     assert_eq!(serde_json::to_value(client.preview_vault_import("A_KEY=1").await.unwrap()).unwrap(), preview);
-    assert_eq!(serde_json::to_value(client.import_to_vault("A_KEY=1", &[0]).await.unwrap()).unwrap(), saved);
+    assert_eq!(serde_json::to_value(client.import_to_vault("A_KEY=1", &[0, 2], &[2]).await.unwrap()).unwrap(), saved);
     assert_eq!(client.back_up_vault("a passphrase").await.unwrap(), "sealed");
     assert_eq!(serde_json::to_value(client.restore_vault("sealed", "a passphrase").await.unwrap()).unwrap(), saved);
     let asked = [
@@ -70,7 +70,7 @@ async fn each_action_asks_its_own_route() {
         ("POST /v1/vault/entries/one/test", json!({})),
         ("GET /v1/vault/entries/one/code", Value::Null),
         ("POST /v1/vault/import/preview", json!({ "text": "A_KEY=1" })),
-        ("POST /v1/vault/import", json!({ "text": "A_KEY=1", "rows": [0] })),
+        ("POST /v1/vault/import", json!({ "text": "A_KEY=1", "rows": [0, 2], "replace": [2] })),
         ("POST /v1/vault/backup", json!({ "passphrase": "a passphrase" })),
         ("POST /v1/vault/restore", json!({ "bundle": "sealed", "passphrase": "a passphrase" })),
     ];

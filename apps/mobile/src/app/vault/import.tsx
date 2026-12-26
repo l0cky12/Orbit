@@ -95,9 +95,10 @@ export default function ImportScreen() {
       if ('problem' in file) return setProblem(`${file.name}: ${file.problem}`);
       await show(file.text);
     });
-  const save = ({ text }: Chosen) =>
+  const save = ({ text, preview: { rows } }: Chosen) =>
     work(async () => {
-      const answer = await vault.import(text, [...picked]);
+      const replace = rows.filter(({ index, status }) => status === 'changed' && picked.has(index)).map(({ index }) => index);
+      const answer = await vault.import(text, [...picked], replace);
       haptics.good();
       setChosen(null);
       setSaved(answer);

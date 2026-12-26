@@ -345,7 +345,7 @@ export const shell = {
   testVaultKey: (id: string) => invoke<KeyTest>("test_vault_key", { id }),
   vaultCode: (id: string) => invoke<LoginCode>("vault_code", { id }),
   previewVaultImport: (text: string) => invoke<ImportPreview>("preview_vault_import", { text }),
-  importToVault: (text: string, rows: readonly number[]) => invoke<Saved>("import_to_vault", { text, rows }),
+  importToVault: (text: string, rows: readonly number[], replace: readonly number[]) => invoke<Saved>("import_to_vault", { text, rows, replace }),
   backUpVault: (passphrase: string) => invoke<string>("back_up_vault", { passphrase }),
   restoreVault: (bundle: string, passphrase: string) => invoke<Saved>("restore_vault", { bundle, passphrase }),
 

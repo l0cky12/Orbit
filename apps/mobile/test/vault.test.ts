@@ -36,7 +36,7 @@ test('sends each change to its own path', async () => {
   expect(await vault.test('k')).toEqual({ result: 'works', message: 'ok' });
   expect((await vault.code('l')).code).toBe('123456');
   await vault.preview('A=b');
-  await vault.import('A=b', [0]);
+  await vault.import('A=b', [0, 2], [2]);
   expect(await vault.backup('a passphrase')).toBe('b');
   await vault.restore('b', 'a passphrase');
   expect(sent.map(({ method, url, body }) => [method, new URL(url).pathname, body])).toEqual([
@@ -46,7 +46,7 @@ test('sends each change to its own path', async () => {
     ['POST', '/v1/vault/entries/k/test', {}],
     ['GET', '/v1/vault/entries/l/code', undefined],
     ['POST', '/v1/vault/import/preview', { text: 'A=b' }],
-    ['POST', '/v1/vault/import', { text: 'A=b', rows: [0] }],
+    ['POST', '/v1/vault/import', { text: 'A=b', rows: [0, 2], replace: [2] }],
     ['POST', '/v1/vault/backup', { passphrase: 'a passphrase' }],
     ['POST', '/v1/vault/restore', { bundle: 'b', passphrase: 'a passphrase' }],
   ]);

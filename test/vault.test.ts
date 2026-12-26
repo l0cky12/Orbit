@@ -30,7 +30,7 @@ const edit = async (api: ApiClient, id: string, change: object) => (await api.ca
 const preview = async (api: ApiClient, text: string) => api.call<{ source: string; rows: ImportRow[] }>('POST', '/v1/vault/import/preview', { text });
 const importAll = async (api: ApiClient, text: string) => {
   const { rows } = await preview(api, text);
-  return api.call<Saved>('POST', '/v1/vault/import', { text, rows: rows.filter(({ isSuggested }) => isSuggested).map(({ index }) => index) });
+  return api.call<Saved>('POST', '/v1/vault/import', { text, rows: rows.filter(({ isSuggested }) => isSuggested).map(({ index }) => index), replace: [] });
 };
 const backup = async (api: ApiClient) => (await api.call<{ bundle: string }>('POST', '/v1/vault/backup', { passphrase: PASSPHRASE })).bundle;
 const restore = (api: ApiClient, bundle: string, passphrase = PASSPHRASE) => api.call<Saved>('POST', '/v1/vault/restore', { bundle, passphrase });
@@ -255,6 +255,20 @@ describe.concurrent('secrets that were in secrets.json', () => {
     expect(home.read('a.txt')).toBe('ghp_dummy_old_token_1 dummy-custom-value-2');
   });
 
+  it('never puts an old value from the file over a key that was changed in the vault', async ({ expect }) => {
+    const home = makeHome();
+    const first = await startInProcess(home);
+    await add(first.api, { category: 'api_key', name: 'CUSTOM_THING', value: 'dummy-rotated-value-9' });
+    await first.daemon.stop();
+    writeFileSync(join(home.path, 'secrets.json'), JSON.stringify(OLD), { mode: 0o600 });
+    const { api } = await startInProcess(home);
+    await until('the move', () => !('GITHUB_TOKEN' in inFile(home)));
+    expect(inFile(home)).toEqual({ CUSTOM_THING: OLD.CUSTOM_THING });
+    await api.call('PUT', '/v1/tools/write_file/rule', { rule: 'allow' });
+    await (await Session.create(api)).send(call('write_file', { path: 'a.txt', content: '{{secret:CUSTOM_THING}}' }));
+    expect(home.read('a.txt')).toBe('dummy-rotated-value-9');
+  });
+
   it('gives a moved secret to an MCP server after a restart', async ({ expect }) => {
     const home = makeHome({ mcpServers: { everything: { ...everything.mcpServers.everything, env: { PASSED: '{{secret:CUSTOM_THING}}' } } } }, OLD);
     const first = await startInProcess(home);
@@ -428,8 +442,20 @@ describe.concurrent('importing', () => {
     const text = `name,url,username,password,note\ngithub.com,https://github.com/,ana,another-Pa55,\n`;
     expect((await preview(api, text)).rows).toMatchObject([{ status: 'changed', isSuggested: false }]);
     expect(await importAll(api, text)).toEqual({ added: 0, updated: 0, unchanged: 0 });
-    expect(await api.call('POST', '/v1/vault/import', { text, rows: [0] })).toEqual({ added: 0, updated: 1, unchanged: 0 });
+    expect(await api.call('POST', '/v1/vault/import', { text, rows: [0], replace: [0] })).toEqual({ added: 0, updated: 1, unchanged: 0 });
     expect(await list(api)).toMatchObject([{ title: 'GitHub', hasTotp: true }]);
+  });
+
+  it('does not replace an entry that was saved after the preview', async ({ expect }) => {
+    const home = makeHome();
+    const { api } = await startInProcess(home);
+    const text = `LATE_KEY=dummy-from-file-1\n`;
+    expect((await preview(api, text)).rows).toMatchObject([{ status: 'new' }]);
+    await add(api, { category: 'api_key', name: 'LATE_KEY', value: 'dummy-typed-later-2' });
+    expect(await api.call('POST', '/v1/vault/import', { text, rows: [0], replace: [] })).toEqual({ added: 0, updated: 0, unchanged: 1 });
+    await api.call('PUT', '/v1/tools/write_file/rule', { rule: 'allow' });
+    await (await Session.create(api)).send(call('write_file', { path: 'a.txt', content: '{{secret:LATE_KEY}}' }));
+    expect(home.read('a.txt')).toBe('dummy-typed-later-2');
   });
 
   it('imports 1,000 logins in one write', async ({ expect }) => {

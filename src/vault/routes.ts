@@ -12,7 +12,8 @@ const MAX_IMPORT_BYTES = 4 * MAX_IMPORT_CHARS;
 const MAX_BACKUP_BYTES = 80_000_000;
 
 const Preview = z.strictObject({ text: ImportText });
-const Import = z.strictObject({ text: ImportText, rows: z.array(z.number().int().nonnegative()).max(100_000) });
+const Rows = z.array(z.number().int().nonnegative()).max(100_000);
+const Import = z.strictObject({ text: ImportText, rows: Rows, replace: Rows });
 const Backup = z.strictObject({ passphrase: Passphrase });
 const Restore = z.strictObject({ bundle: BundleText, passphrase: z.string().max(1_000) });
 const STATUS: Record<VaultProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, locked: 503 };
@@ -43,8 +44,8 @@ const routes = (vault: VaultStore): Route[] => [
     'POST',
     '/v1/vault/import',
     async (request) => {
-      const { text, rows } = await request.body(Import, MAX_IMPORT_BYTES);
-      return ok(await vault.import(text, rows));
+      const { text, rows, replace } = await request.body(Import, MAX_IMPORT_BYTES);
+      return ok(await vault.import(text, rows, replace));
     },
   ],
   ['POST', '/v1/vault/backup', async (request) => ok({ bundle: JSON.stringify(await sealBackup(await vault.entries(), (await request.body(Backup)).passphrase)) })],

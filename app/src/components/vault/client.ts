@@ -35,7 +35,7 @@ export function agentdVault(send: typeof fetch = (...request) => fetch(...reques
     test: (id) => call<KeyTest>("POST", `${at(id)}/test`, {}),
     code: (id) => call<LoginCode>("GET", `${at(id)}/code`),
     previewImport: (text) => call<ImportPreview>("POST", "/import/preview", { text }),
-    importRows: (text, rows) => call<Saved>("POST", "/import", { text, rows }),
+    importRows: (text, rows, replace) => call<Saved>("POST", "/import", { text, rows, replace }),
     backUp: async (passphrase) => (await call<{ bundle: string }>("POST", "/backup", { passphrase })).bundle,
     restore: (bundle, passphrase) => call<Saved>("POST", "/restore", { bundle, passphrase }),
   };

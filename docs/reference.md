@@ -82,7 +82,7 @@ This example adds a file server and gives another server a secret:
 
 ## Secrets
 
-Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The keys of providers, the Google client, and a value over 60,000 characters stay in the file.
+Save secrets in **Settings > Vault**. You can also put them in `secrets.json`: a name has only letters, digits, and underscores, and a value has at least 8 characters. When `agentd` starts, it moves them to the Vault as API keys, and the names stay the same. The keys of providers, the Google client, and a value over 60,000 characters stay in the file. So does a name that the Vault already has with another value: the Vault's value is the one in use.
 
 The model sees only the names. It writes `{{secret:NAME}}` in a tool argument, and the daemon puts the value in when the tool runs.
 A secret adds no approval. The tool that uses it still follows its own rule.

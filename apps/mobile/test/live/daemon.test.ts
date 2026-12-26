@@ -206,7 +206,7 @@ test('the Vault saves, edits, imports, backs up and restores without showing a s
   const text = 'OPENAI_API_KEY=sk-dummy-1234567890\nEMPTY=\n';
   const { source, rows } = await vault.preview(text);
   expect([source, rows.map(({ status }) => status)]).toEqual(['env', ['new', 'skipped']]);
-  expect(await vault.import(text, [0])).toEqual({ added: 1, updated: 0, unchanged: 0 });
+  expect(await vault.import(text, [0], [])).toEqual({ added: 1, updated: 0, unchanged: 0 });
 
   const { entries, presets } = await vault.list();
   expect(entries.map(({ title }) => title).sort()).toEqual(['Ana Example', 'OPENAI_API_KEY', 'Visa ending in 4242', 'Work']);

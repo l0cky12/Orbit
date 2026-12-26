@@ -157,8 +157,8 @@ impl Client {
         understood(self.ask_vault(Method::POST, &["import", "preview"], Some(json!({ "text": text }))).await?)
     }
 
-    pub async fn import_to_vault(&self, text: &str, rows: &[u32]) -> Result<Saved, ApiError> {
-        understood(self.ask_vault(Method::POST, &["import"], Some(json!({ "text": text, "rows": rows }))).await?)
+    pub async fn import_to_vault(&self, text: &str, rows: &[u32], replace: &[u32]) -> Result<Saved, ApiError> {
+        understood(self.ask_vault(Method::POST, &["import"], Some(json!({ "text": text, "rows": rows, "replace": replace }))).await?)
     }
 
     pub async fn back_up_vault(&self, passphrase: &str) -> Result<String, ApiError> {

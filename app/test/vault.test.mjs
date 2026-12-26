@@ -25,7 +25,7 @@ test("each Vault action calls its agentd route and sends no token of its own", a
   await client.test("one");
   await client.code("one");
   await client.previewImport("A_KEY=1");
-  await client.importRows("A_KEY=1", [0]);
+  await client.importRows("A_KEY=1", [0, 2], [2]);
   assert.equal(await client.backUp("a passphrase"), "sealed");
   await client.restore("sealed", "a passphrase");
   assert.deepEqual(calls, [
@@ -36,7 +36,7 @@ test("each Vault action calls its agentd route and sends no token of its own", a
     ["POST", "/v1/vault/entries/one/test", {}],
     ["GET", "/v1/vault/entries/one/code", undefined],
     ["POST", "/v1/vault/import/preview", { text: "A_KEY=1" }],
-    ["POST", "/v1/vault/import", { text: "A_KEY=1", rows: [0] }],
+    ["POST", "/v1/vault/import", { text: "A_KEY=1", rows: [0, 2], replace: [2] }],
     ["POST", "/v1/vault/backup", { passphrase: "a passphrase" }],
     ["POST", "/v1/vault/restore", { bundle: "sealed", passphrase: "a passphrase" }],
   ]);

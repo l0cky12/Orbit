@@ -70,15 +70,22 @@ export class VaultStore implements LiveSecrets {
     }).catch((error: unknown) => this.#logger.error('cannot save when a Vault entry was used', { error: errorMessage(error) }));
   }
 
-  /** Moves the names that `secrets.json` offers to Bots into the Vault. A name leaves the file only after the Vault gives back the same value. */
+  /**
+   * Moves the names that `secrets.json` offers to Bots into the Vault. A name leaves the file only after the Vault gives back the same value.
+   * A name that the Vault already has with another value stays in the file, because agentd cannot know which one is newer.
+   */
   async migrate(names: string[]): Promise<void> {
     if (names.length === 0) return;
     const offered = Object.entries(loadSecrets(this.#home)).filter(([name]) => names.includes(name));
-    await this.#saveAll(offered.flatMap(([name, value]) => Fields.safeParse({ category: 'api_key', name, value, provider: providerNamed(name) }).data ?? []));
+    const found = offered.flatMap(([name, value]) => Fields.safeParse({ category: 'api_key', name, value, provider: providerNamed(name) }).data ?? []);
+    await this.#change((entries) => {
+      const known = new Set([...entries.values()].map(({ fields }) => identityOf(fields)));
+      saveInto(entries, found.filter((fields) => !known.has(identityOf(fields))));
+    });
     const saved = new Map([...this.#readFile(await this.#open()).values()].flatMap(({ fields }) => (fields.category === 'api_key' ? [[fields.name, fields.value]] : [])));
     const moved = offered.flatMap(([name, value]) => (saved.get(name) === value ? [name] : []));
     saveSecrets(this.#home, Object.fromEntries(Object.entries(loadSecrets(this.#home)).filter(([name, value]) => !moved.includes(name) || saved.get(name) !== value)));
-    this.#secrets.release(moved);
+    this.#secrets.release(names.filter((name) => saved.has(name)));
     this.#logger.info('moved secrets from secrets.json to the Vault', { moved: moved.length, left: offered.length - moved.length });
   }
 
@@ -135,12 +142,18 @@ export class VaultStore implements LiveSecrets {
 
   async previewImport(text: string): Promise<ImportRead> {
     await this.ready();
-    return readImport(text, this.#fields());
+    return readImport(text, [...this.#entries.values()].map(({ fields }) => fields));
   }
 
-  async import(text: string, rows: number[]): Promise<Saved> {
-    const { rows: found } = await this.previewImport(text);
-    return this.#saveAll(found.flatMap(({ index, fields }) => (fields && rows.includes(index) ? [fields] : [])));
+  /** Saves the chosen rows. A row that would now replace an entry is left out unless it is in `replace`, because the Vault can change after the preview. */
+  async import(text: string, rows: number[], replace: number[]): Promise<Saved> {
+    const [chosen, mayReplace] = [new Set(rows), new Set(replace)];
+    return this.#change((entries) => {
+      const picked = readImport(text, [...entries.values()].map(({ fields }) => fields)).rows.filter(({ index }) => chosen.has(index));
+      const wanted = picked.flatMap(({ index, status, fields }) => (fields && (status === 'new' || mayReplace.has(index)) ? [fields] : []));
+      const saved = saveInto(entries, wanted);
+      return { ...saved, unchanged: saved.unchanged + picked.length - wanted.length };
+    });
   }
 
   async entries(): Promise<Entry[]> {
@@ -169,28 +182,6 @@ export class VaultStore implements LiveSecrets {
       return saved;
     });
   }
-
-  #saveAll(all: Fields[]): Promise<Saved> {
-    return this.#change((entries) => {
-      const saved = { added: 0, updated: 0, unchanged: 0 };
-      const byIdentity = new Map([...entries.values()].map((entry) => [identityOf(entry.fields), entry]));
-      for (const fields of all) {
-        const before = byIdentity.get(identityOf(fields));
-        const merged = before ? mergedInto(before.fields, fields) : fields;
-        if (before && isDeepStrictEqual(before.fields, merged)) {
-          saved.unchanged++;
-          continue;
-        }
-        const entry = before ? { ...before, fields: merged, updatedAt: new Date().toISOString() } : put(entries, fields);
-        entries.set(entry.id, entry);
-        byIdentity.set(identityOf(merged), entry);
-        saved[before ? 'updated' : 'added']++;
-      }
-      return saved;
-    });
-  }
-
-  #fields = (): Fields[] => [...this.#entries.values()].map(({ fields }) => fields);
 
   /** Runs one change at a time on a copy, so a change that fails leaves the Vault as it was. */
   #change<T>(change: (entries: Map<string, Entry>) => T): Promise<T> {
@@ -283,6 +274,24 @@ function put(entries: Map<string, Entry>, fields: Fields): Entry {
   const entry: Entry = { id, handle: freeHandle(entries, fields, id), updatedAt: new Date().toISOString(), lastUsed: null, fields };
   entries.set(id, entry);
   return entry;
+}
+
+function saveInto(entries: Map<string, Entry>, all: Fields[]): Saved {
+  const saved = { added: 0, updated: 0, unchanged: 0 };
+  const byIdentity = new Map([...entries.values()].map((entry) => [identityOf(entry.fields), entry]));
+  for (const fields of all) {
+    const before = byIdentity.get(identityOf(fields));
+    const merged = before ? mergedInto(before.fields, fields) : fields;
+    if (before && isDeepStrictEqual(before.fields, merged)) {
+      saved.unchanged++;
+      continue;
+    }
+    const entry = before ? { ...before, fields: merged, updatedAt: new Date().toISOString() } : put(entries, fields);
+    entries.set(entry.id, entry);
+    byIdentity.set(identityOf(merged), entry);
+    saved[before ? 'updated' : 'added']++;
+  }
+  return saved;
 }
 
 /** No two entries can answer to one name. A key keeps its exact name or is refused, because scripts expect that name. */

@@ -42,7 +42,8 @@ function PreviewTable({ text, preview: { source, rows }, onBack }: { text: strin
     setBusy(true);
     setTrouble(null);
     try {
-      const saved = await change(vault.importRows(text, [...picked]));
+      const replace = rows.filter(({ index, status }) => status === "changed" && picked.has(index)).map(({ index }) => index);
+      const saved = await change(vault.importRows(text, [...picked], replace));
       closeDialog();
       toast(savedText(saved));
     } catch (error) {

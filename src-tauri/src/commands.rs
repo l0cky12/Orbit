@@ -511,8 +511,8 @@ async fn preview_vault_import(shell: State<'_, Shell>, text: String) -> Answer<I
 }
 
 #[tauri::command]
-async fn import_to_vault(shell: State<'_, Shell>, text: String, rows: Vec<u32>) -> Answer<Saved> {
-    shell.client.import_to_vault(&text, &rows).await
+async fn import_to_vault(shell: State<'_, Shell>, text: String, rows: Vec<u32>, replace: Vec<u32>) -> Answer<Saved> {
+    shell.client.import_to_vault(&text, &rows, &replace).await
 }
 
 #[tauri::command]

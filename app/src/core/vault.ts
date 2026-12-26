@@ -79,7 +79,8 @@ export interface VaultClient {
   test(id: string): Promise<KeyTest>;
   code(id: string): Promise<LoginCode>;
   previewImport(text: string): Promise<ImportPreview>;
-  importRows(text: string, rows: readonly number[]): Promise<Saved>;
+  /** `replace` has the chosen rows that the preview showed as a change, so nothing saved later is written over. */
+  importRows(text: string, rows: readonly number[], replace: readonly number[]): Promise<Saved>;
   /** Gives the text of the encrypted file. */
   backUp(passphrase: string): Promise<string>;
   restore(bundle: string, passphrase: string): Promise<Saved>;
