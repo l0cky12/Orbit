@@ -2,14 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Db } from '../db.js';
 import type { Engine } from '../engine.js';
-import type { TurnStatus } from '../events.js';
+import type { SessionOrigin, TurnStatus } from '../events.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
-import { firstRun, slotsAt, type Schedule } from './schedule.js';
+import { forgetCursor } from '../triggers/cursors.js';
+import { fencedPrompt, type EventSchedule, type TriggerEvent } from '../triggers/event.js';
+import { firstRun, slotsAt, type Schedule, type TimedSchedule } from './schedule.js';
 
 type RoutineDraft = { title: string; prompt: string; schedule: Schedule };
 type RoutineChange = { [K in keyof RoutineDraft]?: RoutineDraft[K] | undefined } & { paused?: boolean | undefined };
 export type Routine = RoutineDraft & { id: string; paused: boolean; nextRunAt: string | null; createdAt: string; updatedAt: string };
+export type EventRoutine = Routine & { schedule: EventSchedule };
 
 export type RunOutcome = 'running' | 'waiting_approval' | 'completed' | 'stopped' | 'failed';
 type RunStart = { id: string; routineId: string; trigger: 'schedule' | 'manual' | 'event'; scheduledFor: string | null; startedAt: string; sessionId: string };
@@ -36,6 +39,12 @@ const REPLY_LENGTH = 200;
 const ENDED = { completed: 'completed', failed: 'failed', cancelled: 'stopped' } satisfies Record<TurnStatus, RunOutcome>;
 
 const toRoutine = (row: RoutineRow): Routine => ({ ...row, schedule: JSON.parse(row.schedule) as Schedule, paused: row.paused === 1 });
+const startsOnEvents = (routine: Routine): routine is EventRoutine => routine.schedule.kind === 'event';
+/** What a poller reads. Its saved place stays good while only the topics or the filter change. */
+function placeOf(schedule: Schedule): string | null {
+  if (schedule.kind !== 'event' || schedule.source.kind === 'webhook') return null;
+  return schedule.source.kind === 'github' ? `github:${schedule.source.repository}` : `gmail:${schedule.source.account}`;
+}
 const toRow = (routine: Routine): RoutineRow => ({ ...routine, schedule: JSON.stringify(routine.schedule), paused: routine.paused ? 1 : 0 });
 
 export class Routines {
@@ -82,20 +91,23 @@ export class Routines {
     const replan = (before.paused && !paused) || !isDeepStrictEqual(schedule, before.schedule);
     const planned = replan ? firstRun(schedule, this.#secrets, now) : before.nextRunAt;
     const after = { ...before, title: this.#secrets.redact(title), prompt: this.#secrets.redact(prompt), schedule, paused, nextRunAt: paused ? null : planned, updatedAt: now.toISOString() };
-    this.#db
-      .prepare(
-        `UPDATE routines SET title = @title, prompt = @prompt, schedule = @schedule, paused = @paused, next_run_at = @nextRunAt, updated_at = @updatedAt
-         WHERE id = @id`,
-      )
-      .run(toRow(after));
+    const startsAnew = before.paused !== paused || placeOf(schedule) !== placeOf(before.schedule);
+    this.#db.transaction(() => {
+      this.#db
+        .prepare(
+          `UPDATE routines SET title = @title, prompt = @prompt, schedule = @schedule, paused = @paused, next_run_at = @nextRunAt, updated_at = @updatedAt
+           WHERE id = @id`,
+        )
+        .run(toRow(after));
+      if (startsAnew) forgetCursor(this.#db, id);
+    })();
     return this.#clean(after);
   }
 
   async remove(id: string): Promise<boolean> {
     this.#removing.add(id);
     try {
-      const run = this.#activeRun(id);
-      if (run) await this.#engine.stopTurn(run.sessionId, run.id);
+      await Promise.all(this.#activeRuns(id).map((run) => this.#engine.stopTurn(run.sessionId, run.id)));
       return this.#db.transaction(() => {
         this.#db.prepare('DELETE FROM routine_runs WHERE routine_id = ?').run(id);
         return this.#db.prepare('DELETE FROM routines WHERE id = ?').run(id).changes > 0;
@@ -116,7 +128,7 @@ export class Routines {
   }
 
   /** `event` is what started the run, when that was not the user. The model reads its text after the instructions of the routine. A second call with the same `runId` answers with the first run. */
-  runNow(id: string, now = new Date(), event?: { runId: string; text: string }): RoutineRun | 'active' | null {
+  runNow(id: string, now = new Date(), event?: { runId: string; text: string; receivedAt: string }): RoutineRun | 'active' | null {
     const routine = this.#stored(id);
     if (!routine) return null;
     const known = event && this.run(id, event.runId);
@@ -125,8 +137,26 @@ export class Routines {
     const [asked, start] = event
       ? [{ ...routine, prompt: `${routine.prompt}\n\n${event.text}` }, { id: event.runId, trigger: 'event' as const, scheduledFor: null }]
       : [routine, { id: randomUUID(), trigger: 'manual' as const, scheduledFor: null }];
-    const run = this.#db.transaction(() => this.#start(asked, start, now)).immediate();
+    const origin: SessionOrigin | undefined = event && { kind: 'trigger', jobId: id, source: 'slack', receivedAt: event.receivedAt };
+    const run = this.#db.transaction(() => this.#start(asked, start, now, origin)).immediate();
     return { ...run, outcome: 'running', reason: '', reply: '' };
+  }
+
+  /** The routine as it is saved, when events start it. Null while it is being deleted. */
+  onEvents(id: string): EventRoutine | null {
+    const routine = this.#removing.has(id) ? null : this.#stored(id);
+    return routine && startsOnEvents(routine) ? routine : null;
+  }
+
+  allOnEvents(): EventRoutine[] {
+    const rows = this.#db.prepare<[], RoutineRow>(`SELECT ${ROUTINE_COLUMNS} FROM routines WHERE json_extract(schedule, '$.kind') = 'event'`).all();
+    return rows.map(toRoutine).filter(startsOnEvents);
+  }
+
+  /** Runs next to earlier runs, because each event is work of its own. The hourly cap of the trigger bounds how many. */
+  startOnEvent(routine: EventRoutine, event: TriggerEvent, now: Date): RunStart {
+    const origin = { kind: 'trigger' as const, jobId: routine.id, source: event.source, receivedAt: event.receivedAt };
+    return this.#start({ ...routine, prompt: fencedPrompt(routine.prompt, event) }, { id: randomUUID(), trigger: 'event', scheduledFor: null }, now, origin);
   }
 
   tick(now = new Date()): void {
@@ -141,15 +171,15 @@ export class Routines {
   }
 
   #fire(routine: Routine, nextRunAt: string, now: Date): void {
-    const { due, next } = slotsAt(routine.schedule, nextRunAt, now);
+    const { due, next } = slotsAt(routine.schedule as TimedSchedule, nextRunAt, now);
     if (this.#isBusy(routine.id)) this.#logger.info('routine skipped a slot, because its last run is still active', { routineId: routine.id, scheduledFor: due });
     else this.#start(routine, { id: randomUUID(), trigger: 'schedule', scheduledFor: due }, now);
     this.#db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(next, routine.id);
   }
 
-  #start({ id: routineId, title, prompt }: Routine, start: Pick<RunStart, 'id' | 'trigger' | 'scheduledFor'>, now: Date): RunStart {
+  #start({ id: routineId, title, prompt }: Routine, start: Pick<RunStart, 'id' | 'trigger' | 'scheduledFor'>, now: Date, origin?: SessionOrigin): RunStart {
     const startedAt = now.toISOString();
-    const sessionId = this.#engine.createSession(`Routine: ${title}`, { kind: 'cron', jobId: routineId, scheduledFor: start.scheduledFor ?? startedAt });
+    const sessionId = this.#engine.createSession(`Routine: ${title}`, origin ?? { kind: 'cron', jobId: routineId, scheduledFor: start.scheduledFor ?? startedAt });
     const run: RunStart = { routineId, ...start, startedAt, sessionId };
     this.#db
       .prepare('INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (@id, @routineId, @trigger, @scheduledFor, @startedAt, @sessionId)')
@@ -165,17 +195,16 @@ export class Routines {
 
   #clean({ title, prompt, schedule, ...rest }: Routine): Routine {
     const { redact } = this.#secrets;
-    const shown = schedule.kind === 'cron' ? { ...schedule, expression: redact(schedule.expression), timezone: redact(schedule.timezone) } : schedule;
+    const shown = schedule.kind === 'interval' ? schedule : this.#secrets.redactDeep(schedule);
     return { ...rest, title: redact(title), prompt: redact(prompt), schedule: shown };
   }
 
   #isBusy(id: string): boolean {
-    return this.#removing.has(id) || this.#activeRun(id) !== undefined;
+    return this.#removing.has(id) || this.#activeRuns(id).length > 0;
   }
 
-  #activeRun(id: string): RunRow | undefined {
-    const newest = this.#db.prepare<[string], RunRow>(`${RUN_ROWS} ORDER BY run.rowid DESC LIMIT 1`).get(id);
-    return newest?.status ? undefined : newest;
+  #activeRuns(id: string): RunRow[] {
+    return this.#db.prepare<[string], RunRow>(`${RUN_ROWS} AND ended.seq IS NULL`).all(id);
   }
 
   #toRun({ status, reason, reply, ...row }: RunRow): RoutineRun {

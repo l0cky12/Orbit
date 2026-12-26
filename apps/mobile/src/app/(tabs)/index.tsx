@@ -59,7 +59,7 @@ export default function Chats() {
           {sessions.map(({ id, title, origin, status }) => (
             <Row
               key={id}
-              icon={origin.kind === 'cron' ? 'clock' : 'bubble.left'}
+              icon={origin.kind === 'chat' ? 'bubble.left' : 'clock'}
               title={title || 'Untitled chat'}
               end={chipFor(status, id in byChat)}
               onPress={() => open(id)}

@@ -210,7 +210,8 @@ export class SlackTriggers {
 
   /** Each match has the ID of its run from the start. If agentd stops between the two databases, the next try finds that run instead of starting another. */
   #start({ rowid, routine, event, runId }: Waiting, now: Date): void {
-    const run = this.#routines.runNow(routine, now, { runId, text: describeEvent(JSON.parse(event) as SlackTriggerEvent) });
+    const slackEvent = JSON.parse(event) as SlackTriggerEvent;
+    const run = this.#routines.runNow(routine, now, { runId, text: describeEvent(slackEvent), receivedAt: slackEvent.receivedAt });
     if (run === 'active') return;
     const state: MatchState = run === null ? 'dropped' : 'started';
     this.#db.prepare('UPDATE matches SET state = ?, at = ? WHERE rowid = ?').run(state, now.toISOString(), rowid);

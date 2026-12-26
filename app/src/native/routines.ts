@@ -1,6 +1,7 @@
 import type { MockWorld } from "../core/mock";
 import type { Bot, Routine, World } from "../core/types";
-import type { AgentRoutine, AgentRun, Listing, RoutineChange, Schedule } from "./bridge";
+import { isSameEvent } from "../core/triggers/words";
+import type { AgentRoutine, AgentRun, Listing, RoutineChange, TimedSchedule } from "./bridge";
 import { parseWhen, whenText } from "./schedule";
 
 type Wanted = Omit<Routine, "id">;
@@ -20,7 +21,7 @@ export function placeListing({ bots, conversations }: MockWorld, { routines, run
       ...bot,
       routines: routines
         .filter((routine) => ownerOf(routine) === bot.id)
-        .map(({ id, title, schedule, paused }) => ({ id, title, when: whenText(schedule), on: !paused })),
+        .map(({ id, title, schedule, paused }) => ({ id, title, when: whenText(schedule), on: !paused, ...(schedule.kind === "event" && { event: schedule }) })),
     })),
     runs: runs.toReversed().map(({ sessionId, routineId, startedAt, outcome, trigger, reason, reply }) => ({
       id: sessionId, routineId, startedAt: Date.parse(startedAt), outcome, trigger, reason, reply,
@@ -44,19 +45,26 @@ export function placeOfRun({ bots, runs }: Pick<World, "bots" | "runs">, id: str
   }
 }
 
-function scheduleOf(when: string): Schedule {
+function scheduleOf(when: string): TimedSchedule {
   const schedule = parseWhen(when);
   if (!schedule) throw new Error(`Orbit can't read "${when}". Write it like "Weekdays at 9:00 AM", "Mondays and Fridays at 14:30" or "Every 2 hours".`);
   return schedule;
 }
 
-export const newRoutine = ({ title, when }: Wanted): RoutineChange => ({ title, prompt: title, schedule: scheduleOf(when) });
+export const newRoutine = ({ title, when, event }: Wanted): RoutineChange => ({ title, prompt: title, schedule: event ?? scheduleOf(when) });
+
+/** An event schedule is never rebuilt from its text. It is sent only when the form changed it, and a title or pause leaves it as agentd has it. */
+function scheduleChange(known: AgentRoutine, { when, event }: Wanted): Pick<RoutineChange, "schedule"> {
+  if (event) return known.schedule.kind === "event" && isSameEvent(known.schedule, event) ? {} : { schedule: event };
+  return when === whenText(known.schedule) ? {} : { schedule: scheduleOf(when) };
+}
 
 /** The form has one text for the title and the prompt. A prompt that was written elsewhere stays as it is. */
-export function changeOf(known: AgentRoutine, { title, when, on }: Wanted): RoutineChange {
+export function changeOf(known: AgentRoutine, wanted: Wanted): RoutineChange {
+  const { title, on } = wanted;
   return {
     ...(title !== known.title && { title, ...(known.prompt === known.title && { prompt: title }) }),
-    ...(when !== whenText(known.schedule) && { schedule: scheduleOf(when) }),
+    ...scheduleChange(known, wanted),
     ...(on === known.paused && { paused: !on }),
   };
 }

@@ -251,7 +251,7 @@ check("the schedule builder shows the next runs, and a routine opens on its own 
   await t.see(".routine", "Tuesdays and Thursdays at 6:15 PM");
   await editRoutine(t, "Water the plants");
   await shows("Runs on Tuesdays and Thursdays at 6:15 PM");
-  equal(await t.evaluate(`[...document.querySelectorAll(${js(`${OPEN_DIALOG} :checked`)})].map((el) => el.value)`), ["days", "2", "4"], "the choices of the saved routine");
+  equal(await t.evaluate(`[...document.querySelectorAll(${js(`${OPEN_DIALOG} :checked`)})].map((el) => el.value)`), ["schedule", "days", "2", "4"], "the choices of the saved routine");
   await repeats(t, "advanced");
   await writes("Tuesdays and Thursdays at 6:15 PM");
   await fill(t, "when", "whenever");

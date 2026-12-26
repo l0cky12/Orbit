@@ -3,6 +3,7 @@ import { paths, type IconName } from "../lib/icon-paths";
 import { vaultForm } from "./cards/vault-form";
 import { pageCall } from "./pages";
 import { EFFORTS, type Selection } from "./providers/types";
+import { eventSchedule } from "./triggers/parse";
 import {
   COLORS, OUTCOMES, SHAPES,
   type App, type Bot, type Computer, type FileRef, type Item, type LibraryItem, type Picture, type QuestionItem, type Routine,
@@ -37,7 +38,7 @@ const computer: Parse<Computer> = (input, path) => {
 const savedBot = object<Bot>(
   {
     id: text, name: text, shape: oneOf(SHAPES), color, preview: text, about: text, language: text, computer,
-    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, {})),
+    routines: list(object<Routine>({ id: text, title: text, when: text, on: flag }, { event: eventSchedule })),
     tasks: list(object<Task>({ title: text, step: text, progress: number }, {})),
     suggestions: list(object<Suggestion>({ icon, label: text }, {})),
     voice: object<Voice>({ name: text, speed: number }, {}),

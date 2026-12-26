@@ -120,6 +120,7 @@ describe('a Slack trigger', () => {
 
   it('waits while the last run needs approval, and never approves a call by itself', async ({ expect }) => {
     const { api, slack, home, routine } = await withTrigger(call('write_file', { path: 'note.txt', content: 'x' }));
+    await api.call('PUT', '/v1/tools/write_file/rule', { rule: 'allow' });
     await slack.emit(message('one'));
     const [run] = await finished(api, routine.id, 1);
     expect(run?.outcome).toBe('waiting_approval');
