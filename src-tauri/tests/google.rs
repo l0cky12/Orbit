@@ -7,7 +7,7 @@ fn overview(page: &str) -> Value {
     json!({
         "configured": true,
         "services": [{
-            "id": "gmail", "label": "Gmail", "description": "Mail",
+            "id": "gmail", "label": "Gmail", "description": "Mail", "configured": true,
             "accounts": [{ "id": "1001", "email": "ana@example.com", "problem": null }, { "id": "1002", "email": "bo@example.com", "problem": "Google ended this sign-in." }],
         }],
         "login": { "service": "gmail", "account": "1002", "state": "pending", "url": page, "error": null },

@@ -94,3 +94,9 @@ test("the simulated build adds a second account to one service only", async () =
   const [gmail, calendar] = (await client.overview()).services;
   assert.deepEqual([gmail.accounts.length, calendar.accounts.length], [2, 0]);
 });
+
+test("a packaged Gmail client leaves the other Google services off", () => {
+  const cards = cardsOf(overview({ services: [{ ...service("gmail", "Gmail"), configured: true }, { ...service("docs", "Google Docs"), configured: false }] }));
+  assert.doesNotMatch(cards.gmail, /disabled/);
+  assert.match(cards.docs, /data-google-connect="docs"[^>]*disabled/);
+});

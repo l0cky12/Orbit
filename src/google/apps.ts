@@ -107,6 +107,7 @@ export class GoogleApps {
       services: ServiceId.options.map((id) => ({
         id,
         label: SERVICES[id].label,
+        configured: this.#configured(id),
         description: SERVICES[id].description,
         accounts: (accounts?.using(id) ?? []).map(({ id: account, email, ended }) => ({ id: account, email, problem: ended === null ? null : describeEnd(ended) })),
       })),
@@ -114,8 +115,13 @@ export class GoogleApps {
     };
   }
 
+  #configured(service: ServiceId): boolean {
+    return this.#google !== null && (service === 'gmail' || this.#google.oauth.packagedId === null);
+  }
+
   startLogin({ service, account }: z.infer<typeof StartGoogleLogin>) {
     const { accounts } = this.#ready();
+    if (!this.#configured(service)) throw new ConnectorProblem('conflict', NOT_SET_UP);
     const known = account === undefined ? undefined : accounts.get(account);
     if (account !== undefined && !known) throw new ConnectorProblem('missing', 'there is no such Google account');
     this.#login = { service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null, isSaving: false };

@@ -11,6 +11,7 @@ export interface GoogleService {
   readonly id: GoogleServiceId;
   readonly label: string;
   readonly description: string;
+  readonly configured?: boolean;
   readonly accounts: readonly GoogleAccount[];
 }
 

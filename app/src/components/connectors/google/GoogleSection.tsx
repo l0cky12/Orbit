@@ -85,8 +85,9 @@ function ServiceCard({ service, login, configured }: { service: GoogleService; l
 export const GoogleServices = ({ overview: { configured, services, login } }: { overview: GoogleOverview }) => (
   <>
     {!configured && <p className="connector-note">Google is not set up on this computer yet. The person who runs agentd adds the OAuth client once, as docs/connectors.md describes.</p>}
+    {configured && services.some((service) => service.configured === false) && <p className="connector-note">This build includes Gmail. Other Google services need a separate Google setup.</p>}
     {services.map((service) => (
-      <ServiceCard key={service.id} service={service} login={login} configured={configured} />
+      <ServiceCard key={service.id} service={service} login={login} configured={service.configured ?? configured} />
     ))}
   </>
 );

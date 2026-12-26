@@ -25,6 +25,8 @@ struct Service {
     id: String,
     label: String,
     description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    configured: Option<bool>,
     accounts: Vec<Account>,
 }
 
