@@ -4734,12 +4734,13 @@ check("an import keeps the copy that another tab saves at the same time", async 
   await chooseFile(t, "two.json", conversationFile("Two", "Hello"));
   await t.see(".import-preview", "1 will be added.");
   await t.act("confirm-import");
-  await t.wait(200);
+  await t.see('[data-action="confirm-import"]:disabled', "Import 1 conversation");
   const saved = JSON.parse(await stored(t, IMPORTS));
   equal(saved.value.map(({ bot }) => bot.name), ["One"], "copies while the other tab saves");
   const [one] = saved.value;
   await t.evaluate(`localStorage.setItem(${js(IMPORTS)}, ${js(js({ ...saved, value: [one, { ...one, id: "other", bot: { id: "third", name: "Three" } }] }))})`);
   await t.evaluate("releaseLock()");
+  await t.see('.dialog-backup [aria-label="View the copy of Two"]', "View");
   await seesToast(t, "Imported 1 conversation");
   equal(JSON.parse(await stored(t, IMPORTS)).value.map(({ bot }) => bot.name), ["One", "Three", "Two"], "copies");
 }, SAVED_THEME);
@@ -5452,6 +5453,7 @@ check("nothing follows the browser of a Bot that nobody looks at", async (t) => 
   await openPage(t);
   await t.act("toggle-details");
   await t.until("followedBots.at(-1) === null");
+  await t.until(`document.getElementById("details").getBoundingClientRect().width === 0`);
   await t.act("toggle-details");
   await t.until(`followedBots.at(-1) === "pip"`);
   await t.click('#sidebar [data-bot="juno"]');
