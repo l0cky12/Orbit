@@ -382,6 +382,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/sessions/:id/events?after=<seq>` | | `{events}`, up to 200 |
 | `GET /v1/sessions/:id/stream` | | The events of one session, as SSE |
 | `GET /v1/stream` | | The events of every session, as SSE |
+| `GET /v1/sessions/:id/call` | | A WebSocket for a voice call. See [Calls](#calls). |
+| `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
 | `GET /v1/approvals` | | `{approvals}` |
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |
 | `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
@@ -677,6 +679,21 @@ The daemon tries these channels in order, and takes the next one when a channel 
 | `GET /v1/notifications/bots` | | `{bots}`, the 200 that were active last, each with its newest `sessionId` |
 | `GET /v1/notifications/bots/:id` | | One Bot |
 | `GET /v1/notifications/cards/:id` | | `{sessionId}`. `:id` is `<sessionId>.<callId>`, as in `orbit://card/<id>`. |
+
+### Calls
+
+`GET /v1/sessions/:id/call` opens a WebSocket, with the same token in the `Authorization` header.
+Both sides send sound in binary messages of up to 64 KiB: 24 kHz mono samples of 16 bits, little-endian.
+No voice engine answers calls yet. The daemon sends the sound back, so a client can test its connection.
+
+A session has one call. A new call replaces the old one.
+The daemon sends a ping every 10 seconds, and ends a call that leaves two of them unanswered and sends no sound. It also ends a call when 4 MiB of sound wait to be sent.
+
+| Close code | Meaning |
+|---|---|
+| 1001 | The daemon is stopping |
+| 1003 | A message was not binary, or held half a sample |
+| 4000 | The session has a newer call |
 
 ### Events
 

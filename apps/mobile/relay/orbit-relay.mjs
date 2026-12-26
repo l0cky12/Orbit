@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createServer, request } from 'node:http';
+import { createServer, request, STATUS_CODES } from 'node:http';
 import { homedir, networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,6 +14,11 @@ const NEVER_STARTED = 'Orbit is not running on the computer, or it has never sta
 const FORWARDED = ['accept', 'authorization', 'content-length', 'content-type', 'last-event-id'];
 const RETURNED = ['content-length', 'content-security-policy', 'content-type', 'referrer-policy', 'x-content-type-options', 'x-robots-tag'];
 const SHARED_PAGE = /^\/share\/[A-Za-z0-9_-]{43}$/;
+const CALL = /^\/v1\/sessions\/[^/?]+\/call$/;
+const HANDSHAKE = ['authorization', 'sec-websocket-key', 'sec-websocket-version'];
+const CALL_ANSWERS_WITHIN_MS = 10_000;
+const CALL_CLOSES_WITHIN_MS = 2_000;
+const MAX_UNSENT_CALL_BYTES = 4 * 1_048_576;
 const OWN_HEADERS = { 'cache-control': 'no-store' };
 
 export const isTailscaleAddress = (address) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(address);
@@ -51,7 +56,7 @@ const proofOf = (token, nonce, port) => createHmac('sha256', token).update(`${no
  * Each request has its own connection to agentd and a known length, otherwise a body could carry a second request that uses the next caller's token.
  */
 export function createRelay({ home }) {
-  return createServer((incoming, outgoing) => {
+  const server = createServer({ shouldUpgradeCallback: ({ url }) => CALL.test(url) }, (incoming, outgoing) => {
     const refuse = (status, error) => {
       incoming.resume();
       outgoing.writeHead(status, { ...OWN_HEADERS, 'content-type': 'application/json' });
@@ -96,6 +101,59 @@ export function createRelay({ home }) {
     outgoing.on('close', () => upstream.destroy());
     incoming.pipe(upstream);
   });
+  server.on('upgrade', (incoming, phone, head) => passOnCall(home, incoming, phone, head));
+  return server;
+}
+
+/** Node.js before 24.9 also brings other upgrades here. What the phone sends reaches agentd only after agentd took the call, so it cannot hold a second request. */
+function passOnCall(home, incoming, phone, head) {
+  const answerWith = (status, type = 'application/json') =>
+    phone.write(`HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ''}\r\ncontent-type: ${type}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n`);
+  const refuse = (status, error) => {
+    answerWith(status);
+    phone.end(JSON.stringify({ error }));
+  };
+  phone.on('error', () => phone.destroy());
+  phone.on('finish', () => phone.destroy());
+  const path = apiPath(incoming.url);
+  if (path === null || !CALL.test(path) || incoming.headers.upgrade?.toLowerCase() !== 'websocket') return refuse(404, 'there is no such endpoint');
+  if (!/^Bearer \S+$/.test(incoming.headers.authorization ?? '')) return refuse(401, 'send the token from the daemon home as a Bearer token');
+
+  let daemon;
+  try {
+    daemon = daemonAddress(home);
+  } catch {
+    return refuse(502, NEVER_STARTED);
+  }
+  const headers = { ...pick(incoming.headers, HANDSHAKE), connection: 'Upgrade', upgrade: 'websocket', host: daemon.host };
+  const upstream = request({ agent: false, host: daemon.hostname, port: daemon.port, method: incoming.method, path, headers });
+  let isAnswered = false;
+  upstream.on('upgrade', (answer, agentd, first) => {
+    isAnswered = true;
+    agentd.setTimeout(0);
+    phone.write(`HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-accept: ${answer.headers['sec-websocket-accept']}\r\n\r\n`);
+    phone.write(first);
+    agentd.write(head);
+    phone.pipe(agentd);
+    // A pipe would pause agentd for a phone that stopped reading, and then the end of the call never arrives here.
+    agentd.on('data', (sound) => (phone.writableLength > MAX_UNSENT_CALL_BYTES ? phone.destroy() : phone.write(sound)));
+    agentd.on('error', () => agentd.destroy());
+    agentd.on('close', () => {
+      phone.end();
+      setTimeout(() => phone.destroy(), CALL_CLOSES_WITHIN_MS).unref();
+    });
+    phone.on('close', () => agentd.destroy());
+  });
+  upstream.on('response', (answer) => {
+    isAnswered = true;
+    answerWith(answer.statusCode ?? 502, answer.headers['content-type']);
+    answer.on('error', () => phone.destroy());
+    answer.pipe(phone);
+  });
+  upstream.on('error', () => (isAnswered ? phone.destroy() : refuse(502, 'Orbit does not answer on the computer.')));
+  upstream.setTimeout(CALL_ANSWERS_WITHIN_MS, () => upstream.destroy(new Error('agentd did not answer in time')));
+  phone.on('close', () => upstream.destroy());
+  upstream.end();
 }
 
 function main() {

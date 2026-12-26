@@ -29,6 +29,8 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Read the event history | `GET /v1/sessions/:id/events` | `npm run verify:live -- sessions` |
 | Search the messages of all conversations | `GET /v1/search` | `npx vitest run test/search.test.ts` |
 | Watch events live | `agentctl watch`, `GET /v1/stream`, `GET /v1/sessions/:id/stream` | `npm run verify:live -- sessions` |
+| Carry the sound of a voice call both ways, also through the iPhone relay | `GET /v1/sessions/:id/call` | `npx vitest run test/live-call.test.ts -t "carries sound both ways"` |
+| List the running calls, without one whose connection dropped | `GET /v1/calls` | `npx vitest run test/live-call.test.ts -t "leaves no call behind"` |
 | Resume a stream after a lost connection | `Last-Event-ID` header | `npx vitest run test/daemon.test.ts -t "resumes a stream from the last event a client saw"` |
 | Sessions survive a restart | `agentd` | `npm run verify:live -- sessions` |
 | A crash repeats no side effect | `agentd` | `npx vitest run test/crash-recovery.test.ts` |
