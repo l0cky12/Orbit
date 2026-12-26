@@ -1,5 +1,5 @@
 import { redactSecrets } from '../diagnostics.js';
-import type { AgentEvent } from '../events.js';
+import type { AgentEvent, EventLog } from '../events.js';
 import { textOf } from './turns.js';
 
 const MARKER = /\[redacted[^\]]*\]/g;
@@ -18,15 +18,29 @@ function speakerOf(event: Extract<AgentEvent, { kind: 'turn_started' }>): string
 }
 
 /** What a teammate may read: the words of both sides, and only the name and the outcome of a tool call, because arguments and output can hold anything. */
-export function transcriptLines(events: AgentEvent[], botName: string, limit: number): string[] {
+export function transcriptLines(log: EventLog, sessionId: string, botName: string, limit: number): string[] {
+  // A plain turn has three events for two entries. Leave room for an unfinished turn.
+  const window = Math.ceil(1.5 * limit) + 2;
+  const events = log.readNewest(sessionId, window);
+  const { lines, missingCall } = format(events, botName, limit);
+  // Hidden events can leave the window short, or a result can outlive its call.
+  if (events.length === window && (missingCall || lines.length < limit)) return format(log.read(sessionId), botName, limit).lines;
+  return lines;
+}
+
+function format(events: AgentEvent[], botName: string, limit: number) {
   const name = withoutCredentials(botName);
   const tools = new Map(events.flatMap((event) => (event.kind === 'tool_call' ? [[event.callId, event.tool] as const] : [])));
+  let missingCall = false;
   const lines = events.flatMap((event) => {
     const line = (who: string, text: string) => [JSON.stringify({ at: event.at, who: withoutCredentials(who), text: clip(withoutCredentials(text)) })];
     if (event.kind === 'turn_started') return line(speakerOf(event), event.text);
-    if (event.kind === 'tool_result') return line(name, `used ${tools.get(event.callId) ?? 'a tool'}: ${event.status}`);
+    if (event.kind === 'tool_result') {
+      if (!tools.has(event.callId)) missingCall = true;
+      return line(name, `used ${tools.get(event.callId) ?? 'a tool'}: ${event.status}`);
+    }
     const said = textOf(event);
     return said ? line(name, said) : [];
   });
-  return lines.slice(-limit);
+  return { lines: lines.slice(-limit), missingCall };
 }
