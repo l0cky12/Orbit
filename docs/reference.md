@@ -39,6 +39,7 @@ The daemon reads `config.json` when it starts. It refuses to start if the file h
 | `googleKeepAliveDays` | `30` | The daemon renews the sign-in of a Google account that nobody used for this many days, because Google drops one after six months. `0` turns this off. |
 | `mcpServers` | `{}` | MCP servers by name. A name has only letters, digits, and hyphens. |
 | `cloudUrl` | | The address of an [Orbit Cloud](../packages/cloud-control-plane/README.md). It turns on **Settings > Orbit Cloud**. |
+| `tailscaleControlUrl` | Tailscale | The address of another control server for Tailscale accounts, such as Headscale. |
 
 The `kind` of the provider decides which other keys it takes:
 
@@ -134,10 +135,11 @@ A server with a token or a sign-in must use `https`, unless it runs on this comp
 | `github` | `token`, a personal access token | `gh` | The server that GitHub hosts |
 | `google-workspace` | `service`, `clientId`, `clientSecret` | | The server that Google hosts for `gmail`, `drive`, or `calendar` |
 | `vercel` | `token`, an access token | `vercel` | The daemon, which reads the web API of Vercel |
-| `tailscale` | `token`, an API access token | `tailscale` | The daemon, which reads the web API of Tailscale, or the Tailscale program on this computer |
+| `tailscale` | | | The daemon, with one device in each tailnet |
 
-For Vercel and Tailscale, the reply shows a `server` of the type `service`, which you cannot add in the `{name, server}` form. Its tools only read.
-`GET /v1/connectors/cli/:program` reports the sign-in of `gh`, `vercel`, or `tailscale` on this computer. A `state` is `missing`, `signed_out`, `failed`, or `ready`. With `ready` comes the `account`, and with `signed_out` and `failed` comes the `error`.
+For Vercel, the reply shows a `server` of the type `service`, which you cannot add in the `{name, server}` form. Its tools only read.
+For Tailscale, the `server` has the type `tailnet` and a list of `accounts`, each with an `id`, `login`, `tailnet`, `status`, and `error`. The first account is the default. The `status` is `off`, `signing_in`, `connecting`, `connected`, `needs_sign_in`, `needs_approval`, or `error`. You cannot add this server in the `{name, server}` form either.
+`GET /v1/connectors/cli/:program` reports the sign-in of `gh` or `vercel` on this computer. A `state` is `missing`, `signed_out`, `failed`, or `ready`. With `ready` comes the `account`, and with `signed_out` and `failed` comes the `error`.
 
 Google needs an OAuth client that you make in the Google Cloud console. Add the `redirectUrl` from `GET /v1/connectors` to that client.
 Each Google app is its own connector, with its own sign-in.
@@ -384,13 +386,15 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `DELETE /v1/google/:service/accounts/:account` | | `{removed}`. Revokes the sign-in if this was the last service of the account. |
 | `GET /v1/connectors` | | `{redirectUrl, presets, connectors}` |
 | `POST /v1/connectors` | `{preset, values}` or `{name, server}` | 201 and `{connector}`. Replaces a connector with the same name, unless a chat has an open call to it. |
-| `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh`, `vercel`, or `tailscale` on this computer |
-| `PATCH /v1/connectors/:name` | `{enabled?, safe?, token?}`. `token` replaces the token of a connector that uses one, and connects again, unless a chat has an open call to it. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. `enabled: true` changes nothing on a connector that is already on. | `{connector}` |
+| `GET /v1/connectors/cli/:program` | | `{login}`, with the sign-in of `gh` or `vercel` on this computer |
+| `PATCH /v1/connectors/:name` | `{enabled?, safe?, token?, defaultAccount?}`. `defaultAccount` is the `id` of a Tailscale account. `token` replaces the token of a connector that uses one, and connects again, unless a chat has an open call to it. `safe` is an object of tool names and `true` or `false`. It leaves the other tools as they are. `enabled: true` changes nothing on a connector that is already on. | `{connector}` |
 | `DELETE /v1/connectors/:name` | | `{removed}` |
 | `POST /v1/connectors/:name/reconnect` | | 202 and `{connector}`. Closes the connection and opens it again. |
-| `POST /v1/connectors/:name/login` | | 202 and `{connector}`. Open `login.url` in a browser. |
+| `POST /v1/connectors/:name/login` | `{attempt?}`. `attempt` is an ID that you choose for this sign-in. | 202 and `{connector}`. Open `login.url` in a browser. For Tailscale, this adds an account, and the daemon opens the page itself. |
+| `POST /v1/connectors/:name/accounts/:id/login` | `{attempt?}` | 202 and `{connector}`. Signs in to a Tailscale account again, unless a chat has an open call to the connector. |
+| `DELETE /v1/connectors/:name/accounts/:id` | | `{connector}`. Signs a Tailscale account out and deletes its keys. If the sign-out fails, the daemon keeps the keys and tries again at its next start. |
 | `POST /v1/connectors/:name/login/code` | `{callbackUrl}` | `{connector}` |
-| `POST /v1/connectors/:name/login/cancel` | | `{connector}` |
+| `POST /v1/connectors/:name/login/cancel` | `{attempt?}`. For Tailscale, `attempt` cancels only that sign-in, and refuses it if its start arrives later. `login.attempt` in the connector has the ID of the sign-in that waits. | `{connector}` |
 | `GET /v1/cloud` | | `{state}`, which is `not_configured`, `signed_out`, or `signed_in`. With `signed_in` comes `account`, with the plan, the quota, and the boxes. |
 | `POST /v1/cloud` | `{kind, ...}`. `kind` is `sign_up`, `sign_in`, `sign_out`, `choose_plan`, `manage_billing`, `create_box`, `open_box`, `restart_box`, or `delete_box`. | `{view, open}`. `view` is the answer of `GET /v1/cloud`, and `open` is a page for the browser, or `null`. |
 | `GET /v1/byo-boxes` | | `{clouds}`, each with its regions, sizes, prices, and a `status` of `no_token`, `ready` with its `boxes`, `error` with a `message` when the cloud does not list the boxes, or `keychain_error` with a `message` |

@@ -11,7 +11,7 @@ import { GoogleServices, GoogleTrouble } from "./google/GoogleSection";
 import { useGoogle } from "./google/state";
 import { HealthBadge, ReconnectButton } from "./Health";
 import { useOverview, usePolling, useTrouble } from "./state";
-import { iconOf, noteOf, titleOf } from "./words";
+import { iconOf, noteOf, TAILNET, titleOf } from "./words";
 
 const Tile = ({ preset }: { preset: string | null }) => (
   <i className="app-tile">
@@ -65,7 +65,7 @@ export function ConnectorsPage() {
   const shownServices = services.filter(
     ({ id, label, description, accounts }) => id === signingIn || hit("Google", label, description, ...accounts.map(({ email }) => email)),
   );
-  const shownPresets = presets.filter(({ label, description }) => hit(label, description));
+  const shownPresets = presets.filter(({ label, description }) => hit(label, description)).filter(({ id }) => id !== TAILNET || !connectors.some(({ preset }) => preset === id));
   const showsOwnServer = hit(OWN_SERVER.label, OWN_SERVER.note);
   const hasLoaded = overview !== null && google.overview !== null;
   const canAdd = shownPresets.length > 0 || showsOwnServer;

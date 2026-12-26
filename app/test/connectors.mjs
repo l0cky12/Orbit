@@ -29,8 +29,11 @@ export async function testConnectors(load) {
     await client.update("notes", { token: "new-sample-token" });
     await client.reconnect("notes");
     await client.startLogin("notes");
+    await client.startLogin("tailscale", "attempt-1", "0123456789abcdef");
+    await client.removeAccount("tailscale", "0123456789abcdef");
     await client.finishLogin("notes", "http://127.0.0.1:7777/oauth/callback?code=1");
     await client.cancelLogin("notes");
+    await client.cancelLogin("tailscale", "attempt-1");
     await client.remove("notes");
     assert.deepEqual(calls, [
       ["GET", "/v1/connectors", undefined],
@@ -41,8 +44,11 @@ export async function testConnectors(load) {
       ["PATCH", "/v1/connectors/notes", { token: "new-sample-token" }],
       ["POST", "/v1/connectors/notes/reconnect", {}],
       ["POST", "/v1/connectors/notes/login", {}],
+      ["POST", "/v1/connectors/tailscale/accounts/0123456789abcdef/login", { attempt: "attempt-1" }],
+      ["DELETE", "/v1/connectors/tailscale/accounts/0123456789abcdef", undefined],
       ["POST", "/v1/connectors/notes/login/code", { callbackUrl: "http://127.0.0.1:7777/oauth/callback?code=1" }],
       ["POST", "/v1/connectors/notes/login/cancel", {}],
+      ["POST", "/v1/connectors/tailscale/login/cancel", { attempt: "attempt-1" }],
       ["DELETE", "/v1/connectors/notes", undefined],
     ]);
   });
@@ -84,6 +90,29 @@ export async function testConnectors(load) {
     await settled();
     await settled();
     assert.equal(statusOf(await only(client)), "Connected, 3 tools");
+  });
+
+  test("the simulated Tailscale connector adds accounts, switches the default and removes them", async () => {
+    const client = quick();
+    const logins = async () => (await only(client)).server.accounts.map(({ login }) => login);
+    const signIn = async () => {
+      await client.startLogin("tailscale");
+      await settled();
+      await settled();
+    };
+    await client.add({ preset: "tailscale", values: {} });
+    assert.equal(statusOf(await only(client)), "Needs you to sign in");
+    await signIn();
+    await signIn();
+    assert.deepEqual(await logins(), ["you@example.com", "you@work.example"]);
+    assert.equal(statusOf(await only(client)), "Connected, 6 tools");
+    const [first, second] = (await only(client)).server.accounts;
+    await client.update("tailscale", { defaultAccount: second.id });
+    assert.deepEqual(await logins(), ["you@work.example", "you@example.com"]);
+    await client.removeAccount("tailscale", second.id);
+    await client.removeAccount("tailscale", first.id);
+    assert.deepEqual(await logins(), []);
+    assert.equal(statusOf(await only(client)), "Needs you to sign in");
   });
 
   test("a simulated connector that is turned off lends no tools", async () => {

@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { CliLogin, NewConnector, Preset, PresetField, ServerInput } from "../../core/connectors/types";
 import { troubleOf } from "../../native/bridge";
-import { closeDialog, openDialog } from "../../ui/overlay-state";
+import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
 import { Field, FormButtons, textIn } from "../dialogs/form";
 import { client } from "./client";
 import { openConnector } from "./ConnectorDialog";
 import { Secret } from "./Secret";
-import { change, changeOrTell, useConnector, useOverview } from "./state";
-import { oauthOf, readLines, readPairs } from "./words";
+import { change, changeOrTell, connectorNow, useConnector, useOverview } from "./state";
+import { oauthOf, readLines, readPairs, TAILNET } from "./words";
 
 async function addAndOpen(connector: NewConnector) {
   const added = await change((client) => client.add(connector));
@@ -251,5 +251,10 @@ function CustomForm() {
 
 const CLASS_NAME = "dialog-small dialog-connector";
 
-export const openPreset = (preset: Preset) => openDialog({ className: CLASS_NAME, title: `Connect ${preset.label}`, body: <PresetForm preset={preset} /> });
+export function openPreset(preset: Preset) {
+  if (preset.id !== TAILNET) return openDialog({ className: CLASS_NAME, title: `Connect ${preset.label}`, body: <PresetForm preset={preset} /> });
+  const current = connectorNow(TAILNET);
+  if (current && current.server.type !== "tailnet") return toast(`You already have your own connector named ${TAILNET}. Disconnect it first.`);
+  openConnector(preset.id, preset.label);
+}
 export const openCustom = () => openDialog({ className: CLASS_NAME, title: "Add your own server", body: <CustomForm /> });

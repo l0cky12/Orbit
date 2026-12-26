@@ -59,6 +59,7 @@ const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).defaul
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
 const SaveCloudToken = z.strictObject({ value: CloudToken });
+const Attempt = z.strictObject({ attempt: z.string().min(1).max(100).optional() });
 const FinishLogin = z.strictObject({ callbackUrl: z.url({ protocol: /^https?$/ }).max(8_000) });
 const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
 const cronPattern = {
@@ -405,7 +406,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
     ['DELETE', '/v1/connectors/:name', (request) => removed(connectors.remove(param(request, 'name')), 'connector')],
     ['POST', '/v1/connectors/:name/reconnect', (request) => ok({ connector: connectors.reconnect(param(request, 'name')) }, 202)],
     ['POST', '/v1/connectors/:name/check', async (request) => ok({ connector: await connectors.check(param(request, 'name')) })],
-    ['POST', '/v1/connectors/:name/login', async (request) => ok({ connector: await connectors.startLogin(param(request, 'name')) }, 202)],
+    ['POST', '/v1/connectors/:name/login', async (request) => ok({ connector: await connectors.startLogin(param(request, 'name'), await request.body(Attempt)) }, 202)],
     [
       'POST',
       '/v1/connectors/:name/login/code',
@@ -414,7 +415,16 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
         return ok({ connector: connectors.view(await connectors.finishLogin(new URL(callbackUrl).searchParams, param(request, 'name'))) });
       },
     ],
-    ['POST', '/v1/connectors/:name/login/cancel', (request) => ok({ connector: connectors.cancelLogin(param(request, 'name')) })],
+    [
+      'POST',
+      '/v1/connectors/:name/accounts/:id/login',
+      async (request) => {
+        const { attempt } = await request.body(Attempt);
+        return ok({ connector: await connectors.startLogin(param(request, 'name'), { account: param(request, 'id'), attempt }) }, 202);
+      },
+    ],
+    ['DELETE', '/v1/connectors/:name/accounts/:id', (request) => ok({ connector: connectors.removeAccount(param(request, 'name'), param(request, 'id')) })],
+    ['POST', '/v1/connectors/:name/login/cancel', async (request) => ok({ connector: connectors.cancelLogin(param(request, 'name'), (await request.body(Attempt)).attempt) })],
     ['GET', '/v1/google', () => ok(google.overview())],
     ['POST', '/v1/google/login', async (request) => ok(google.startLogin(await request.body(StartGoogleLogin)), 202)],
     ['POST', '/v1/google/login/cancel', () => ok(google.cancelLogin())],

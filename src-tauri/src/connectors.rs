@@ -88,6 +88,28 @@ enum Server {
     Stdio { command: String, args: Vec<String>, env: Vec<String>, secret_env: Vec<String> },
     Http { url: String, auth: Auth },
     Service { url: String, auth: Auth },
+    Tailnet { accounts: Vec<TailnetAccount> },
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct TailnetAccount {
+    id: String,
+    login: String,
+    tailnet: String,
+    status: TailnetStatus,
+    error: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum TailnetStatus {
+    Off,
+    SigningIn,
+    Connecting,
+    Connected,
+    NeedsSignIn,
+    NeedsApproval,
+    Error,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -133,6 +155,8 @@ struct SignIn {
     #[serde(deserialize_with = "sign_in_page")]
     url: Option<String>,
     error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attempt: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -210,8 +234,16 @@ impl Client {
         changed(self.call_within(SLOW_WITHIN, Method::POST, &path_of(&["connectors", name, "check"]), Some(json!({}))).await?)
     }
 
-    pub async fn start_connector_login(&self, name: &str) -> Result<Connector, ApiError> {
-        changed(self.call_within(SLOW_WITHIN, Method::POST, &path_of(&["connectors", name, "login"]), Some(json!({}))).await?)
+    pub async fn start_connector_login(&self, name: &str, attempt: Option<&str>, account: Option<&str>) -> Result<Connector, ApiError> {
+        let path = match account {
+            Some(id) => path_of(&["connectors", name, "accounts", id, "login"]),
+            None => path_of(&["connectors", name, "login"]),
+        };
+        changed(self.call_within(SLOW_WITHIN, Method::POST, &path, Some(attempt_body(attempt))).await?)
+    }
+
+    pub async fn remove_connector_account(&self, name: &str, account: &str) -> Result<Connector, ApiError> {
+        changed(self.call(Method::DELETE, &path_of(&["connectors", name, "accounts", account]), None).await?)
     }
 
     pub async fn finish_connector_login(&self, name: &str, callback_url: &str) -> Result<Connector, ApiError> {
@@ -219,9 +251,13 @@ impl Client {
         changed(self.call_within(SLOW_WITHIN, Method::POST, &path_of(&["connectors", name, "login", "code"]), Some(body)).await?)
     }
 
-    pub async fn cancel_connector_login(&self, name: &str) -> Result<Connector, ApiError> {
-        changed(self.call(Method::POST, &path_of(&["connectors", name, "login", "cancel"]), Some(json!({}))).await?)
+    pub async fn cancel_connector_login(&self, name: &str, attempt: Option<&str>) -> Result<Connector, ApiError> {
+        changed(self.call(Method::POST, &path_of(&["connectors", name, "login", "cancel"]), Some(attempt_body(attempt))).await?)
     }
+}
+
+fn attempt_body(attempt: Option<&str>) -> Value {
+    attempt.map_or_else(|| json!({}), |id| json!({ "attempt": id }))
 }
 
 fn changed(answer: Value) -> Result<Connector, ApiError> {

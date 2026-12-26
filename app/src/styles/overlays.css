@@ -103,7 +103,7 @@
 .dialog::backdrop { background: var(--backdrop); animation: fade-in 180ms backwards; }
 @keyframes dialog-in { from { opacity: 0; transform: translateY(6px) scale(0.975); } }
 @keyframes fade-in { from { opacity: 0; } }
-.dialog-head { display: flex; align-items: center; min-height: 62px; padding: 0 56px 0 23px; }
+.dialog-head { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 0 56px 0 23px; }
 .dialog-head h2 {
   overflow: hidden;
   font-size: var(--title-size);

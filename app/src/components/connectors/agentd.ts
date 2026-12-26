@@ -6,6 +6,7 @@ export function agentdClient(send?: typeof fetch): ConnectorsClient {
   const call = agentdCall("/v1/connectors", send);
   const change = async (method: string, path: string, body?: unknown) => (await call<{ connector: Connector }>(method, path, body)).connector;
   const at = (name: string) => `/${encodeURIComponent(name)}`;
+  const accountAt = (name: string, account: string) => `${at(name)}/accounts/${encodeURIComponent(account)}`;
   return {
     overview: () => call<Overview>("GET", ""),
     add: (connector) => change("POST", "", connector),
@@ -13,9 +14,10 @@ export function agentdClient(send?: typeof fetch): ConnectorsClient {
     cliLogin: async (program) => (await call<{ login: CliLogin }>("GET", `/cli/${program}`)).login,
     reconnect: (name) => change("POST", `${at(name)}/reconnect`, {}),
     remove: async (name) => void (await call("DELETE", at(name))),
-    startLogin: (name) => change("POST", `${at(name)}/login`, {}),
+    startLogin: (name, attempt, account) => change("POST", `${account === undefined ? at(name) : accountAt(name, account)}/login`, { attempt }),
     finishLogin: (name, callbackUrl) => change("POST", `${at(name)}/login/code`, { callbackUrl }),
-    cancelLogin: (name) => change("POST", `${at(name)}/login/cancel`, {}),
+    cancelLogin: (name, attempt) => change("POST", `${at(name)}/login/cancel`, { attempt }),
+    removeAccount: (name, account) => change("DELETE", accountAt(name, account)),
     check: (name) => change("POST", `${at(name)}/check`, {}),
   };
 }

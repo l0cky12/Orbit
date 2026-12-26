@@ -79,12 +79,16 @@ const ConfigFile = z.strictObject({
   outputLimitBytes: z.number().int().positive().default(32_768),
   byoBoxImage: BoxImage.default('ghcr.io/l0cky12/orbit-box:debian13'),
   googleKeepAliveDays: z.number().int().min(0).max(150).default(30),
+  tailscaleControlUrl: z.url({ protocol: /^https?$/ }).optional(),
   mcpServers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), McpServerConfig).default({}),
   cloudUrl: ApiBase.optional(),
 });
 
 export type Config = Omit<z.infer<typeof ConfigFile>, 'workspace'> & { home: string; workspace: string };
 export type ProviderConfig = z.infer<typeof SelectableProvider> | Config['provider'];
+
+/** Each Tailscale account keeps the keys of its device here. */
+export const tailnetFolder = (home: string) => join(home, 'tailscale');
 
 /** `mcpServers` start here. It is not the home itself, so a server that serves its start folder does not serve the token and the secrets. */
 export const mcpFolder = (home: string) => join(home, 'mcp');
@@ -123,6 +127,9 @@ export function readConfigFile(home: string): Config {
   if (isInside(config.workspace, config.home)) throw new Error(`the workspace ${config.workspace} must not contain the daemon home ${config.home}`);
   if (isInside(join(config.home, 'cli'), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${join(config.home, 'cli')}, which agentd empties when it starts`);
   if (isInside(mcpFolder(config.home), config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${mcpFolder(config.home)}, where MCP servers start`);
+  const keys = realPath(tailnetFolder(config.home));
+  if (isInside(keys, config.workspace)) throw new Error(`the workspace ${config.workspace} must not be in ${keys}, which holds the keys of Tailscale accounts`);
+  if (isInside(config.workspace, keys)) throw new Error(`the workspace ${config.workspace} must not contain ${keys}, which holds the keys of Tailscale accounts`);
   return config;
 }
 

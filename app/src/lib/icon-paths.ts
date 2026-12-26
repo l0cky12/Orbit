@@ -58,6 +58,7 @@ export const paths = {
   bars: '<path d="M5.5 20v-6M12 20V4.5M18.5 20V9.5"/>',
   vault: '<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><rect x="8" y="8" width="8" height="8" rx="2"/><path d="M8.3 8.3 6.6 6.6M15.7 8.3l1.7-1.7M8.3 15.7l-1.7 1.7M15.7 15.7l1.7 1.7"/>',
   keyboard: '<rect x="2.5" y="6" width="19" height="12.5" rx="2"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M8 14.5h8"/>',
+  tailscale: '<g fill="currentColor" stroke="none"><path d="M0 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M18 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M9 21a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/><path opacity=".3" d="M0 3a3 3 0 1 0 6 0 3 3 0 1 0-6 0M9 3a3 3 0 1 0 6 0 3 3 0 1 0-6 0M18 3a3 3 0 1 0 6 0 3 3 0 1 0-6 0M0 21a3 3 0 1 0 6 0 3 3 0 1 0-6 0M18 21a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></g>',
 };
 
 export type IconName = keyof typeof paths;

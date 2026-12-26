@@ -88,6 +88,7 @@
     "allow-reconnect-connector",
     "allow-refresh-pulled-skills",
     "allow-remove-connector",
+    "allow-remove-connector-account",
     "allow-remove-dictionary-word",
     "allow-remove-document",
     "allow-remove-google-account",

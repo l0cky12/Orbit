@@ -6,7 +6,7 @@ arch=('x86_64')
 url='https://github.com/l0cky12/grok-bot-clone'
 license=('LicenseRef-none')
 depends=('bubblewrap' 'ca-certificates' 'gcc-libs' 'glibc' 'gtk3' 'hicolor-icon-theme' 'webkit2gtk-4.1' 'xdg-utils')
-makedepends=('cargo' 'git' 'python')
+makedepends=('cargo' 'git' 'go' 'python')
 # Rust's linker cannot read the GCC LTO objects that aws-lc-sys would build.
 options=('!debug' '!lto')
 
@@ -25,6 +25,7 @@ prepare() {
   npm ci --ignore-scripts
   npm --prefix app ci --ignore-scripts
   cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+  GOPATH="$srcdir/go" go -C sidecar/tailnet mod download -modcacherw
 }
 
 build() {
@@ -32,6 +33,7 @@ build() {
   export CARGO_TARGET_DIR="$srcdir/target"
   cd orbit
   npm run build
+  GOPATH="$srcdir/go" npm run build:tailnet
   npm --prefix app run tauri -- build --no-bundle -- --locked
   npm prune --omit=dev --ignore-scripts
   npm_config_build_from_source=true npm_config_nodedir="$srcdir/$_node" npm rebuild better-sqlite3

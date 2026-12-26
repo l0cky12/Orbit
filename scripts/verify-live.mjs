@@ -11,8 +11,9 @@ import { connectorsFlow } from './verify/connectors-flow.mjs';
 import { daemonFlows } from './verify/daemon-flows.mjs';
 import { pagesFlow } from './verify/pages-flow.mjs';
 import { root, runFlow } from './verify/harness.mjs';
+import { controlServer, tailscaleFlow } from './verify/tailscale-flow.mjs';
 
-const pageFlows = [...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, pagesFlow];
+const pageFlows = [...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, pagesFlow, tailscaleFlow];
 const flows = [...daemonFlows, ...pageFlows];
 const names = flows.map(({ name }) => name).join(', ');
 const artifacts = join(root, 'artifacts/verify-live');
@@ -40,13 +41,18 @@ async function buildApp() {
   await npm('--prefix', 'app', 'run', 'build');
 }
 
+async function buildTailnet() {
+  await npm('run', 'build:tailnet');
+  execFileSync('go', ['build', '-o', controlServer, './testnet/serve'], { cwd: join(root, 'sidecar/tailnet'), stdio: 'inherit' });
+}
+
 for (const [signal, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) process.once(signal, () => process.exit(code));
 
 const { entry, chosen } = readArguments();
 rmSync(artifacts, { recursive: true, force: true });
 mkdirSync(artifacts, { recursive: true });
 
-await Promise.all([npm('run', 'build'), chosen.some((flow) => pageFlows.includes(flow)) ? buildApp() : null]);
+await Promise.all([npm('run', 'build'), chosen.some((flow) => pageFlows.includes(flow)) ? buildApp() : null, chosen.includes(tailscaleFlow) ? buildTailnet() : null]);
 
 const results = await Promise.all(chosen.map((flow) => runFlow(flow, { entry, artifacts })));
 for (const { name: flow, status: outcome, steps, error } of results) {

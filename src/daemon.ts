@@ -28,6 +28,7 @@ import { CliAccounts } from './mcp/cli-accounts.js';
 import { Connectors } from './mcp/connectors.js';
 import { presets, type Preset } from './mcp/presets.js';
 import { ConnectorStore } from './mcp/store.js';
+import type { TailnetsDeps } from './mcp/tailnets.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
 import { relayUrl } from './pages/relay.js';
@@ -62,6 +63,7 @@ type Override = {
   speechFetch?: typeof fetch;
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> };
+  tailnet?: Pick<TailnetsDeps, 'program' | 'openPage'>;
 };
 
 export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
@@ -122,7 +124,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
     log: logger,
     presets: override.presets ?? presets,
     cliAccounts: new CliAccounts(cliRunner),
-    hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
+    tailnet: override.tailnet,
+    hasOpenCall: (name, except) =>
+      log.sessionsWithOpenTurn().some((id) => callsOf(id).some(({ finished, tool }) => !finished && tool.startsWith(`mcp__${name}__`) && tool !== `mcp__${name}__${except}`)),
   });
   const google = new GoogleApps({
     config,

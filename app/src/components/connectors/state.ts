@@ -55,8 +55,9 @@ export const useOverview = () => polled.useValue((overview) => overview);
 export const { useTrouble } = polled;
 export const useConnector = (name: string) => polled.useValue((overview) => overview?.connectors.find((connector) => connector.name === name));
 
+export const connectorNow = (name: string) => polled.get()?.connectors.find((connector) => connector.name === name);
+
 export function titleFor(name: string): string {
-  const { connectors = [], presets = [] } = polled.get() ?? {};
-  const connector = connectors.find((each) => each.name === name);
-  return connector ? titleOf(connector, presets) : name;
+  const connector = connectorNow(name);
+  return connector ? titleOf(connector, polled.get()?.presets ?? []) : name;
 }

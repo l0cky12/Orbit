@@ -86,6 +86,7 @@ const COMMANDS: &[&str] = &[
     "reconnect_connector",
     "refresh_pulled_skills",
     "remove_connector",
+    "remove_connector_account",
     "remove_dictionary_word",
     "remove_document",
     "remove_google_account",

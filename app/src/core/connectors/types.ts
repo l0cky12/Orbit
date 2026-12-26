@@ -15,13 +15,23 @@ export interface Preset {
   readonly cli: { readonly program: CliProgram; readonly command: string } | null;
 }
 
-export type CliProgram = "gh" | "vercel" | "tailscale";
+export type CliProgram = "gh" | "vercel";
 export type CliLogin =
   | { readonly state: "missing" }
   | { readonly state: "signed_out" | "failed"; readonly error: string }
   | { readonly state: "ready"; readonly account: string };
 
+/** The first account of the connector is the default one. */
+export interface TailnetAccount {
+  readonly id: string;
+  readonly login: string;
+  readonly tailnet: string;
+  readonly status: "off" | "signing_in" | "connecting" | "connected" | "needs_sign_in" | "needs_approval" | "error";
+  readonly error: string | null;
+}
+
 export type ServerView =
+  | { readonly type: "tailnet"; readonly accounts: readonly TailnetAccount[] }
   | { readonly type: "stdio"; readonly command: string; readonly args: readonly string[]; readonly env: readonly string[]; readonly secretEnv: readonly string[] }
   | {
       readonly type: "http";
@@ -54,7 +64,7 @@ export interface Connector {
   readonly error: string | null;
   readonly toolCount: number | null;
   readonly tools: readonly ConnectorTool[];
-  readonly login: { readonly state: "pending" | "failed"; readonly url: string | null; readonly error: string | null } | null;
+  readonly login: { readonly state: "pending" | "failed"; readonly url: string | null; readonly error: string | null; readonly attempt?: string } | null;
   readonly health: ConnectorHealth;
 }
 
@@ -84,4 +94,4 @@ export type ServerInput =
       auth: { type: "none" } | { type: "token"; header?: string; token: string } | { type: "oauth"; clientId?: string; clientSecret?: string; scope?: string };
     };
 export type NewConnector = { preset: string; values: Record<string, string> } | { preset: string; cli: true } | { name: string; server: ServerInput };
-export type ConnectorChange = { enabled: boolean } | { safe: Record<string, boolean> } | { token: string };
+export type ConnectorChange = { enabled: boolean } | { safe: Record<string, boolean> } | { token: string } | { defaultAccount: string };

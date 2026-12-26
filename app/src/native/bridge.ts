@@ -347,9 +347,10 @@ export const shell = {
   reconnectConnector: (name: string) => invoke<Connector>("reconnect_connector", { name }),
   checkConnector: (name: string) => invoke<Connector>("check_connector", { name }),
   removeConnector: (name: string) => invoke<void>("remove_connector", { name }),
-  startConnectorLogin: (name: string) => invoke<Connector>("start_connector_login", { name }),
+  startConnectorLogin: (name: string, attempt?: string, account?: string) => invoke<Connector>("start_connector_login", { name, attempt, account }),
   finishConnectorLogin: (name: string, callbackUrl: string) => invoke<Connector>("finish_connector_login", { name, callbackUrl }),
-  cancelConnectorLogin: (name: string) => invoke<Connector>("cancel_connector_login", { name }),
+  cancelConnectorLogin: (name: string, attempt?: string) => invoke<Connector>("cancel_connector_login", { name, attempt }),
+  removeConnectorAccount: (name: string, account: string) => invoke<Connector>("remove_connector_account", { name, account }),
 
   byoClouds: () => invoke<readonly Cloud[]>("byo_clouds"),
   saveCloudToken: (cloud: string, value: string) => invoke<void>("save_cloud_token", { cloud, value }),
