@@ -587,13 +587,76 @@ check("the order of the Library survives a reload", async (t) => {
   await reload(t);
   equal(await t.evaluate(list), before, "Library");
 });
-check("a connected app stays connected", async (t) => {
+const servicesShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-google-service]')].map((el) => el.dataset.googleService)`);
+const presetsShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-preset]')].map((el) => el.dataset.preset)`);
+const PRESETS = ["github", "google-workspace", "vercel", "tailscale", "custom"];
+check("Connect apps lists Google and the connectors, and Settings does not", async (t) => {
+  await t.key("M", { ctrl: true, shift: true });
+  await t.see(OPEN_DIALOG, "Google Sites");
+  await t.see(OPEN_DIALOG, "Tailscale");
+  equal(await servicesShown(t), ["gmail", "calendar", "sheets", "docs", "sites"], "Google services");
+  equal(await presetsShown(t), PRESETS, "presets");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.key(",", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Theme");
+  equal(await has(t, '[data-page="connectors"]'), false, "Connectors page in Settings");
+});
+check("the search in Connect apps filters Google and the connectors", async (t) => {
   await t.act("open-apps");
-  await t.click(`${OPEN_DIALOG} [data-app="Notes"]`);
-  await t.until(`document.querySelector('dialog[open] [data-app="Notes"]').innerText === "Connected"`);
+  await t.see(OPEN_DIALOG, "Google Sites");
+  await t.type("sheets");
+  await t.until(`document.querySelectorAll('dialog[open] [data-google-service]').length === 1`);
+  equal([await servicesShown(t), await presetsShown(t)], [["sheets"], []], "rows for sheets");
+  await t.evaluate(`document.activeElement.select()`);
+  await t.type("vercel");
+  await t.until(`document.querySelectorAll('dialog[open] [data-preset]').length === 1`);
+  equal([await servicesShown(t), await presetsShown(t)], [[], ["vercel"]], "rows for vercel");
+  await t.evaluate(`document.activeElement.select()`);
+  await t.type("zzzz");
+  await t.see(OPEN_DIALOG, "No apps match that search.");
+});
+check("the search in Connect apps finds a connected app by the name of its service", async (t) => {
+  await t.act("open-apps");
+  await t.until(`document.querySelector('dialog[open] [data-preset="google-workspace"]')`);
+  await t.click(`${OPEN_DIALOG} [data-preset="google-workspace"]`);
+  await fill(t, "clientId", "sample-id");
+  await fill(t, "clientSecret", "sample-secret");
+  await t.click(`.dialog-connector [type="submit"]`);
+  await t.until(`document.querySelector("dialog[open] .connector-page")`);
+  await t.key("Escape");
+  await t.gone(".connector-page");
+  await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
+  await t.type("google workspace");
+  await t.until(`document.querySelectorAll('dialog[open] [data-preset]').length === 1`);
+  equal(await has(t, 'dialog[open] [data-connector="google-gmail"]'), true, "the connected Gmail");
+});
+check("the search in Connect apps keeps a Google sign-in that is not finished", async (t) => {
+  await beforeLoad(t, `{ const later = window.setTimeout; window.setTimeout = (run, ms, ...rest) => later(run, ms === 2500 ? 60_000 : ms, ...rest); }`);
   await reload(t);
   await t.act("open-apps");
-  equal(await t.evaluate(`document.querySelector('dialog[open] [data-app="Notes"]').innerText`), "Connected", "Notes");
+  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
+  await t.click(`${OPEN_DIALOG} [data-google-connect="gmail"]`);
+  await t.until(`document.querySelector("dialog[open] [data-google-cancel]")`);
+  await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
+  await t.type("vercel");
+  await t.until(`document.querySelectorAll('dialog[open] [data-preset]').length === 1`);
+  equal(await servicesShown(t), ["gmail"], "Google services");
+  await t.click(`${OPEN_DIALOG} [data-google-cancel]`);
+  await t.until(`!document.querySelector("dialog[open] [data-google-service]")`);
+});
+check("a Google account signs in and is removed in Connect apps", async (t) => {
+  await t.key("k", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Connect apps");
+  await t.type("connectors");
+  await t.until(`document.querySelectorAll("dialog[open] .palette-row").length === 1`);
+  await t.key("Enter");
+  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
+  await t.click(`${OPEN_DIALOG} [data-google-connect="gmail"]`);
+  await t.until(`document.querySelector('dialog[open] [data-google-remove="1001"]')`, 10_000);
+  await t.click(`${OPEN_DIALOG} [data-google-remove="1001"]`);
+  await t.click(`dialog[open] form .is-danger`);
+  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
 });
 check("the voice and the language of a Bot survive a reload", async (t) => {
   await t.act("voice-menu");

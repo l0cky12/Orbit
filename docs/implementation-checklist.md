@@ -155,7 +155,7 @@ It turns off the prototype's hidden live region, which the app does not have, an
 
 - Bots, with their name, look, order, section, and the apps they can use
 - Messages, reactions, answers, approvals, and edited drafts
-- Routines and their runs, the Library, and connected apps
+- Routines and their runs, the Library, and the example apps in Manage
 - Unsent text for each Bot
 - Theme, accent, tab, sort order, the selected Bot, and every setting
 - The width of the sidebar, and whether the details pane of a wide window is open

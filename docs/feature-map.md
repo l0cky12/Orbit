@@ -478,11 +478,11 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Review, approve and reject a provider skill | Settings, Skills | `node tools/visual/saving.mjs "a provider skill waits for approval" "your own skill wins over a provider skill"` |
 | Look for new provider skills | Settings, Skills, Refresh | `node tools/visual/saving.mjs "Refresh finds the skills installed since the start"` |
 | See where a skill comes from, and why the list is empty | Settings, Skills | `node tools/visual/saving.mjs "Settings shows where a skill comes from" "Settings says when skills load, cannot be read or are missing"` |
-| Connect, manage and disconnect MCP servers | Settings, Connectors | `npm run verify:live -- connectors` |
-| Health badges, Check now, Reconnect and recent tool errors | Settings, Connectors | `npx vitest run test/connector-health.test.ts` |
+| Connect, manage and disconnect MCP servers | Connect apps | `npm run verify:live -- connectors` |
+| Health badges, Check now, Reconnect and recent tool errors | Connect apps | `npx vitest run test/connector-health.test.ts` |
 | Run Orbit in your own Fly.io or Hetzner account, with its state and cost | Settings, BYO Cloud | `npm run verify:live -- byo-boxes` |
 | See which cloud tokens are stored | Settings, Vault | `npm run verify:live -- byo-boxes` |
-| Connect an app | Ctrl Shift M | `node tools/visual/saving.mjs "a connected app stays connected"` |
+| Find a connector or a Google service, and sign in to Google | Connect apps, Ctrl Shift M | `node tools/visual/saving.mjs "Connect apps lists Google and the connectors, and Settings does not" "the search in Connect apps filters Google and the connectors" "a Google account signs in and is removed in Connect apps"` |
 | Share, manage, apps, new Bot and computer dialogs | Their buttons | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "opens a dialog that Escape closes"` |
 | Keyboard shortcuts | Ctrl /, ? | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "every listed shortcut runs without an error"` |
 | Layout for narrow windows | Window width | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "below 1100" "below 900" "below 620" "resizing across every width"` |

@@ -8,7 +8,7 @@ import { closeDialog } from "../../../ui/overlay-state";
 import { ask } from "../../dialogs/form";
 import { Row, Section } from "../../dialogs/setting-rows";
 import "./google.css";
-import { changeGoogle, useGoogle } from "./state";
+import { changeGoogle } from "./state";
 
 const LOGOS: Readonly<Record<GoogleServiceId, string>> = { gmail, calendar, sheets, docs, sites };
 
@@ -92,16 +92,8 @@ export const GoogleServices = ({ overview: { configured, services, login } }: { 
   </section>
 );
 
-export function GoogleSection() {
-  const { overview, trouble } = useGoogle();
-  return (
-    <>
-      {trouble && (
-        <Section title="Google">
-          <p className="connector-trouble google-login" role="alert">{trouble}</p>
-        </Section>
-      )}
-      {overview && <GoogleServices overview={overview} />}
-    </>
-  );
-}
+export const GoogleTrouble = ({ trouble }: { trouble: string }) => (
+  <Section title="Google">
+    <p className="connector-trouble google-login" role="alert">{trouble}</p>
+  </Section>
+);

@@ -99,7 +99,7 @@ The `orbit` document has two parts.
 
 | Part | Contents |
 | --- | --- |
-| `world` | Bots, conversations, Library, routines and their runs, and connected apps |
+| `world` | Bots, conversations, Library, routines and their runs, and the example apps in Manage |
 | `view` | Theme, panes, selected Bot, drafts, and settings |
 
 Opening Orbit saves nothing until something changes, even when the address names a Bot that is gone.
@@ -145,7 +145,7 @@ The checks use these options in the page address.
 | `bot=quill` | Opens a Bot |
 | `layout=wide` | Uses the wider right pane and messages of some captures |
 | `freeze` | Stops all motion, and neither reads nor writes saved data |
-| `agentd` | Connects the Connectors and BYO Cloud pages to an `agentd` behind the same address |
+| `agentd` | Connects the Connect apps dialog and the BYO Cloud page to an `agentd` behind the same address |
 | `slow=1500` | Delays the first load and each conversation by 1500 ms, which shows the loading states |
 
 The page also has a global object, `Orbit`, that the checks use to set up a scene.
@@ -386,7 +386,7 @@ One sign-in runs for each program at a time. It ends after 15 minutes, on cancel
 
 ## MCP connectors
 
-`agentd` owns the connectors, and the Connectors page in Settings only shows and changes them.
+`agentd` owns the connectors, and the **Connect apps** dialog only shows and changes them.
 [Design](design.md#connectors) explains the approval rule and the sign-in, and [Reference](reference.md#connectors) lists the routes.
 
 | File | Contents |
@@ -420,7 +420,7 @@ It sends no token, so a server on the same address has to add the token and pass
 | `src/boxes/byo-image.ts` | The check that everyone can download the image |
 
 A cloud is the only record of its boxes. `agentd` finds them by the app name on Fly.io and by a label on Hetzner, so it touches nothing else in the account.
-The page in `app/src/components/byo-boxes/` has the same three kinds of client as the Connectors page. `src-tauri/src/byo_boxes.rs` has the commands for the desktop app.
+The page in `app/src/components/byo-boxes/` has the same three kinds of client as the Connect apps dialog. `src-tauri/src/byo_boxes.rs` has the commands for the desktop app.
 The tests and `npm run verify:live -- byo-boxes` use the stand-ins in `test/fake-clouds.ts`. They never reach a real cloud.
 
 ## Boxes

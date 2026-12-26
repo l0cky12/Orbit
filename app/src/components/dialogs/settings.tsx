@@ -11,7 +11,6 @@ import { Avatar } from "../Avatar";
 import { BoxesPage } from "../boxes/BoxesPage";
 import { ByoCloudPage, StoredCloudTokens } from "../byo-boxes/ByoCloudPage";
 import { CloudPage } from "../cloud-subscription/CloudPage";
-import { ConnectorsPage } from "../connectors/ConnectorsPage";
 import { Icon } from "../Icon";
 import { openBackup } from "./backup";
 import { confirmReset } from "./bot-dialogs";
@@ -27,7 +26,7 @@ import { Skills } from "./skills";
 import { Updates } from "./updates";
 import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "voice" | "account" | "cloud" | "usage" | "bots" | "memory" | "skills" | "connectors" | "boxes" | "byo-cloud" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "account" | "cloud" | "usage" | "bots" | "memory" | "skills" | "boxes" | "byo-cloud" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -193,7 +192,6 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },
   { id: "skills", label: "Skills", icon: "page", Content: Skills },
-  { id: "connectors", label: "Connectors", icon: "globe", Content: ConnectorsPage },
   { id: "boxes", label: "Boxes", title: "Cloud & Self-Hosted Boxes", icon: "window", Content: BoxesPage },
   { id: "byo-cloud", label: "BYO Cloud", icon: "globe", Content: ByoCloudPage },
   { id: "permissions", label: "Permissions", icon: "shield", Content: Permissions },

@@ -221,7 +221,7 @@ export class GoogleApps {
     const { accounts } = this.#ready();
     const tokenFor = (rejected?: string) =>
       accounts.accessToken(id, rejected).catch((error: unknown) => {
-        if (error instanceof GrantEnded) throw new Error(`${error.message} Ask the user to select Reconnect next to ${email} in Settings > Connectors.`);
+        if (error instanceof GrantEnded) throw new Error(`${error.message} Ask the user to select Reconnect next to ${email} in Connect apps.`);
         throw error;
       });
     const send = (url: string | URL, init?: RequestInit) => {
