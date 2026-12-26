@@ -122,7 +122,7 @@ const COMMANDS: &[&str] = &[
     "search_messages",
     "send_draft_card",
     "send_message",
-    "set_gmail_default",
+    "set_google_default",
     "set_open_at_login",
     "set_slack_delivery",
     "set_tool_rule",

@@ -1,11 +1,14 @@
-import type { GoogleAccount, GoogleOverview, GoogleService, GoogleServiceId } from "../../../core/google/types";
+import type { GoogleAccount, GoogleLoginTarget, GoogleOverview, GoogleService } from "../../../core/google/types";
 import type { GoogleClient } from "./client";
 
 const SIGN_IN_MS = 2500;
-const people: readonly GoogleAccount[] = [
-  { id: "1001", email: "ana@example.com", problem: null },
-  { id: "1002", email: "bo@example.com", problem: null },
-];
+
+function nextAccount(services: readonly GoogleService[]): GoogleAccount {
+  let number = 1;
+  while (services.length > 0 && services.every(({ accounts }) => accounts.some(({ id }) => id === String(1000 + number)))) number++;
+  const name = ["ana", "bo", "cam"][number - 1] ?? `user${number}`;
+  return { id: String(1000 + number), email: `${name}@example.com`, problem: null };
+}
 
 const services: readonly GoogleService[] = [
   { id: "gmail", label: "Gmail", description: "Search and read mail, write drafts and send", accounts: [] },
@@ -13,13 +16,17 @@ const services: readonly GoogleService[] = [
   { id: "sheets", label: "Google Sheets", description: "Find, read, create and edit spreadsheets", accounts: [] },
   { id: "docs", label: "Google Docs", description: "Find, read, create and add to documents", accounts: [] },
   { id: "sites", label: "Google Sites", description: "List your sites and see who changed them. Google has no way to edit them from here.", accounts: [] },
+  { id: "drive", label: "Google Drive", description: "Find files and view file details", accounts: [] },
+  { id: "tasks", label: "Google Tasks", description: "Read, create, update and delete tasks and task lists", accounts: [] },
+  { id: "slides", label: "Google Slides", description: "Find, read, create and edit presentations", accounts: [] },
+  { id: "contacts", label: "Google Contacts", description: "Find contacts, email addresses and phone numbers", accounts: [] },
 ];
 
 /** Simulated like the rest of the browser build: nobody signs in, and each new account is the next fictional person. */
 export function sampleGoogle({ signInMs = SIGN_IN_MS } = {}): GoogleClient {
   let state: GoogleOverview = { configured: true, services, login: null };
-  const setAccounts = (service: GoogleServiceId, change: (accounts: readonly GoogleAccount[]) => readonly GoogleAccount[]) => {
-    state = { ...state, services: state.services.map((each) => (each.id === service ? { ...each, accounts: change(each.accounts) } : each)) };
+  const setAccounts = (service: GoogleLoginTarget, change: (accounts: readonly GoogleAccount[]) => readonly GoogleAccount[]) => {
+    state = { ...state, services: state.services.map((each) => (service === "all" || each.id === service ? { ...each, accounts: change(each.accounts) } : each)) };
   };
   return {
     overview: async () => state,
@@ -29,10 +36,12 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS } = {}): GoogleClient {
       state = { ...state, login };
       setTimeout(() => {
         if (state.login !== login) return;
-        setAccounts(service, (accounts) => {
-          const next = people.find(({ id }) => !accounts.some((each) => each.id === id));
-          return next && account === undefined ? [...accounts, next] : accounts;
-        });
+        if (account) {
+          setAccounts(service, (accounts) => accounts.map((each) => each.id === account ? { ...each, problem: null } : each));
+        } else {
+          const next = nextAccount(state.services.filter(({ id }) => service === "all" || service === id));
+          setAccounts(service, (accounts) => accounts.some(({ id }) => id === next.id) ? accounts : [...accounts, next]);
+        }
         state = { ...state, login: null };
       }, signInMs);
       return state;
@@ -41,8 +50,8 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS } = {}): GoogleClient {
       if (state.login?.attempt === attempt) state = { ...state, login: null };
       return state;
     },
-    async setGmailDefault(account) {
-      setAccounts("gmail", (accounts) => accounts.toSorted((a, b) => Number(b.id === account) - Number(a.id === account)));
+    async setDefault(service, account) {
+      setAccounts(service, (accounts) => accounts.toSorted((a, b) => Number(b.id === account) - Number(a.id === account)));
       return state;
     },
     async remove(service, account) {

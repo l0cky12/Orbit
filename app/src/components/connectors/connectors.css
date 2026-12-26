@@ -43,7 +43,7 @@
 .connector-page > section + .connector-accounts { margin-top: 20px; }
 .connector-accounts + section { margin-top: 20px; }
 .connector-accounts [data-account] + [data-account] { border-top: 1px solid var(--hairline); }
-.connector-accounts, [data-google-service="gmail"] {
+.connector-accounts, [data-google-service] {
   .setting-row { flex-wrap: wrap; }
   .setting-row > span:first-child { flex-basis: 100%; }
   .setting-row > .connector-badge { margin-right: auto; }
