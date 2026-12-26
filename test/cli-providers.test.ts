@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { readdirSync } from 'node:fs';
+import { appendFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -58,6 +58,18 @@ const loginShows = (api: ApiClient, kind: string) =>
     return login.url !== null && login;
   });
 const request: ModelRequest = { system: '', tools: [], messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }], allowTools: true };
+
+it('reads only complete lines while the stub CLI writes its journal', ({ expect }) => {
+  const stubs = installStubs(makeHome());
+  const journal = join(stubs.directory, 'codex.jsonl');
+  writeFileSync(journal, '');
+  expect(stubs.recorded('codex')).toEqual([]);
+
+  appendFileSync(journal, '{"prompt":"first"}\n{"prompt":');
+  expect(stubs.recorded('codex')).toEqual([{ prompt: 'first' }]);
+  appendFileSync(journal, '"second"}\n');
+  expect(stubs.recorded('codex')).toEqual([{ prompt: 'first' }, { prompt: 'second' }]);
+});
 
 describe.concurrent('a turn on a CLI subscription', () => {
   it.for(each)('runs the tools of agentd through %s, and asks before an unsafe one', async ([kind, program], { expect }) => {
