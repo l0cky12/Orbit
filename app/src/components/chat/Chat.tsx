@@ -7,6 +7,9 @@ import { useStatus, useView, useWorld, view } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { Icon } from "../Icon";
 import { Loading } from "../Loading";
+import { RoomPane } from "../multi-agent/RoomPane";
+import { useTeam } from "../multi-agent/state";
+import { Workers } from "../multi-agent/Workers";
 import { SetupBars, useSetup } from "../onboarding/SetupBars";
 import { Composer, type ComposerMode } from "./Composer";
 import { Find } from "./Find";
@@ -41,7 +44,7 @@ export function Transcript({ bot, items }: { bot: Bot; items: readonly Item[] })
   );
 }
 
-export function Chat({ bot }: { bot: Bot }) {
+function BotChat({ bot }: { bot: Bot }) {
   const fill = useFill(bot);
   const items = useChatItems(bot.id);
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
@@ -61,6 +64,7 @@ export function Chat({ bot }: { bot: Bot }) {
       <Find matches={matches} />
       <Transcript bot={bot} items={items} />
       <div className="dock" id="dock">
+        <Workers botId={bot.id} />
         <StatusLine bot={bot} />
         <SetupBars {...setup} />
         <div className="reply-bar" id="reply-bar" hidden={!target}>
@@ -79,3 +83,6 @@ export function Chat({ bot }: { bot: Bot }) {
     </main>
   );
 }
+
+/** A room takes the place of the chat until somebody opens a Bot. */
+export const Chat = ({ bot }: { bot: Bot }) => (useTeam((team) => team.open) === null ? <BotChat bot={bot} /> : <RoomPane bot={bot} />);

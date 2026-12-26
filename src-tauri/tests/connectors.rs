@@ -32,14 +32,18 @@ fn signing_in_at(page: &str) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_overview_shows_every_kind_of_server() {
+    let accounts = ["off", "signing_in", "connecting", "connected", "needs_sign_in", "needs_approval", "error"].map(
+        |status| json!({ "id": "0123456789abcdef", "login": "ann@example.com", "tailnet": "ann.ts.net", "status": status, "error": null }),
+    );
     let servers = [
         json!({ "type": "stdio", "command": "npx", "args": ["server"], "env": ["LEVEL"], "secretEnv": ["KEY"] }),
         json!({ "type": "http", "url": "https://tickets.example/mcp", "auth": { "type": "none" } }),
         json!({ "type": "http", "url": "https://tickets.example/mcp", "auth": { "type": "oauth", "hasClient": true, "signedIn": false } }),
         json!({ "type": "http", "url": "https://tickets.example/mcp", "auth": { "type": "cli", "program": "gh" } }),
         json!({ "type": "service", "url": "https://api.vercel.com", "auth": { "type": "token", "hasToken": true } }),
+        json!({ "type": "tailnet", "accounts": accounts }),
     ];
-    let sent = json!({
+    let mut sent = json!({
         "redirectUrl": "http://127.0.0.1:7777/oauth/callback",
         "presets": [
             {
@@ -53,6 +57,7 @@ async fn the_overview_shows_every_kind_of_server() {
         ],
         "connectors": servers.iter().map(connector).collect::<Vec<_>>(),
     });
+    sent["connectors"][5]["login"] = json!({ "state": "pending", "url": null, "error": null, "attempt": "attempt-1" });
     let answer = sent.clone();
     let daemon = Daemon::answering(move |_| (200, answer.clone())).await;
     assert_eq!(serde_json::to_value(daemon.client.connectors().await.unwrap()).unwrap(), sent);
@@ -64,8 +69,7 @@ async fn each_action_asks_its_own_route() {
     let daemon = Daemon::answering(|line| match line {
         "GET /v1/connectors/cli/gh" => (200, json!({ "login": { "state": "ready", "account": "octocat" } })),
         "GET /v1/connectors/cli/vercel" => (200, json!({ "login": { "state": "signed_out", "error": "run vercel login" } })),
-        "GET /v1/connectors/cli/tailscale" => (200, json!({ "login": { "state": "missing" } })),
-        line if line.starts_with("DELETE") => (200, json!({ "removed": "tickets" })),
+        "DELETE /v1/connectors/tickets" => (200, json!({ "removed": "tickets" })),
         _ => (200, json!({ "connector": by_token() })),
     })
     .await;
@@ -73,7 +77,6 @@ async fn each_action_asks_its_own_route() {
     let logins = [
         ("gh", json!({ "state": "ready", "account": "octocat" })),
         ("vercel", json!({ "state": "signed_out", "error": "run vercel login" })),
-        ("tailscale", json!({ "state": "missing" })),
     ];
     for (program, login) in logins {
         assert_eq!(serde_json::to_value(client.connector_cli_login(program).await.unwrap()).unwrap(), login);
@@ -82,21 +85,26 @@ async fn each_action_asks_its_own_route() {
     client.update_connector("tickets", json!({ "token": "a-new-token" })).await.unwrap();
     client.reconnect_connector("tickets").await.unwrap();
     client.check_connector("tickets").await.unwrap();
-    client.start_connector_login("tickets").await.unwrap();
+    client.start_connector_login("tickets", None, None).await.unwrap();
+    client.start_connector_login("tickets", Some("attempt-1"), Some("0123456789abcdef")).await.unwrap();
+    client.remove_connector_account("tickets", "0123456789abcdef").await.unwrap();
     client.finish_connector_login("tickets", "http://127.0.0.1:7777/oauth/callback?code=1").await.unwrap();
-    client.cancel_connector_login("tickets").await.unwrap();
+    client.cancel_connector_login("tickets", None).await.unwrap();
+    client.cancel_connector_login("tickets", Some("attempt-1")).await.unwrap();
     client.remove_connector("tickets").await.unwrap();
     let expected = [
         ("GET /v1/connectors/cli/gh", Value::Null),
         ("GET /v1/connectors/cli/vercel", Value::Null),
-        ("GET /v1/connectors/cli/tailscale", Value::Null),
         ("POST /v1/connectors", json!({ "preset": "github", "cli": true })),
         ("PATCH /v1/connectors/tickets", json!({ "token": "a-new-token" })),
         ("POST /v1/connectors/tickets/reconnect", json!({})),
         ("POST /v1/connectors/tickets/check", json!({})),
         ("POST /v1/connectors/tickets/login", json!({})),
+        ("POST /v1/connectors/tickets/accounts/0123456789abcdef/login", json!({ "attempt": "attempt-1" })),
+        ("DELETE /v1/connectors/tickets/accounts/0123456789abcdef", Value::Null),
         ("POST /v1/connectors/tickets/login/code", json!({ "callbackUrl": "http://127.0.0.1:7777/oauth/callback?code=1" })),
         ("POST /v1/connectors/tickets/login/cancel", json!({})),
+        ("POST /v1/connectors/tickets/login/cancel", json!({ "attempt": "attempt-1" })),
         ("DELETE /v1/connectors/tickets", Value::Null),
     ];
     assert_eq!(daemon.asked(), expected.map(|(line, body)| (line.to_owned(), body)));
@@ -129,7 +137,7 @@ async fn only_a_safe_sign_in_page_is_offered() {
     ];
     for (page, offered) in pages {
         let daemon = Daemon::answering(move |_| (202, json!({ "connector": signing_in_at(page) }))).await;
-        let shown = serde_json::to_value(daemon.client.start_connector_login("tickets").await.unwrap()).unwrap();
+        let shown = serde_json::to_value(daemon.client.start_connector_login("tickets", None, None).await.unwrap()).unwrap();
         assert_eq!(shown["login"]["url"], if offered { json!(page) } else { Value::Null }, "{page}");
     }
 }

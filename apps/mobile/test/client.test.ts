@@ -39,6 +39,16 @@ test.each([
   await expect(clientWith(fakeFetch(() => reply).fetch).memories()).rejects.toMatchObject(expected);
 });
 
+test('sends the values of a Vault form to it, or dismisses it', async () => {
+  const { fetch, sent } = fakeFetch(() => json({ result: 'saved' }));
+  await clientWith(fetch).answerVaultForm('s1', 'call/1', { key: 'sk-dummy-0123456789' });
+  await clientWith(fetch).answerVaultForm('s1', 'call/1', null);
+  expect(sent.map(({ method, url, body }) => [method, url, body])).toEqual([
+    ['POST', 'http://box:7718/v1/sessions/s1/vault-forms/call%2F1', { values: { key: 'sk-dummy-0123456789' } }],
+    ['POST', 'http://box:7718/v1/sessions/s1/vault-forms/call%2F1/dismiss', {}],
+  ]);
+});
+
 test('lists, reads and changes skills', async () => {
   const text = { name: 'Weekly report', description: 'For Friday', instructions: '# Steps' };
   const skill = { slug: 'weekly-report', ...text, files: ['template.md'] };

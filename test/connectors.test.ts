@@ -1295,7 +1295,7 @@ describe.concurrent('presets', () => {
       ['github', ['token']],
       ['google-workspace', ['clientSecret']],
       ['vercel', ['token']],
-      ['tailscale', ['token']],
+      ['tailscale', []],
     ]);
   });
 

@@ -1,0 +1,15 @@
+.boxes-page .setting-row .pill { height: 30px; padding: 0 13px; font-size: var(--label-size); }
+.boxes-page .setting-row small, .boxes-page .setting-row b { overflow-wrap: anywhere; }
+.boxes-note { margin-bottom: 20px; padding: 0 15px; color: var(--text-soft); }
+.boxes-trouble, .dialog-small form > .boxes-trouble { color: var(--danger); overflow-wrap: anywhere; }
+.boxes-page > .boxes-trouble { margin-bottom: 20px; padding: 0 15px; }
+.dialog-boxes form > p + .field, .dialog-boxes .field + p { margin-top: 12px; }
+.dialog-boxes > :is(p, .box-connect) { padding: 0 17px 17px; }
+.box-connect { display: grid; justify-items: start; gap: 12px; }
+.box-connect .field { width: 100%; }
+.box-connect a.pill { text-decoration: none; }
+.settings-page .setting-row > .box-badge { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--text-soft); font-size: var(--label-size); white-space: nowrap; }
+.box-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+.box-badge[data-state="running"]::before { background: var(--accent); }
+.box-badge[data-state="starting"]::before { background: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.box-badge[data-state="unhealthy"]::before { background: var(--danger); }

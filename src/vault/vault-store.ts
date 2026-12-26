@@ -85,7 +85,7 @@ export class VaultStore implements LiveSecrets {
     const saved = new Map([...this.#readFile(await this.#open()).values()].flatMap(({ fields }) => (fields.category === 'api_key' ? [[fields.name, fields.value]] : [])));
     const moved = offered.flatMap(([name, value]) => (saved.get(name) === value ? [name] : []));
     saveSecrets(this.#home, Object.fromEntries(Object.entries(loadSecrets(this.#home)).filter(([name, value]) => !moved.includes(name) || saved.get(name) !== value)));
-    this.#secrets.release(names.filter((name) => saved.has(name)));
+    this.#secrets.withdraw(names.filter((name) => saved.has(name)));
     this.#logger.info('moved secrets from secrets.json to the Vault', { moved: moved.length, left: offered.length - moved.length });
   }
 

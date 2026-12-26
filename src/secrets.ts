@@ -137,6 +137,15 @@ export class Secrets {
     this.hide(redactOnly);
   }
 
+  /** Lets tools use these values by name. A value that must also stay out of the chat needs `hide`. */
+  offer(values: Record<string, string>): void {
+    for (const [name, value] of Object.entries(values)) this.#values.set(name, value);
+  }
+
+  withdraw(names: string[]): void {
+    for (const name of names) this.#values.delete(name);
+  }
+
   hide(values: Record<string, string>): void {
     for (const [name, value] of Object.entries(values)) {
       assertLongEnough(name, value);
@@ -190,10 +199,6 @@ export class Secrets {
 
   attach(live: LiveSecrets): void {
     this.#live = live;
-  }
-
-  release(names: string[]): void {
-    for (const name of names) this.#values.delete(name);
   }
 
   ready = async (): Promise<void> => this.#live?.ready();

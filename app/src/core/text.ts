@@ -1,5 +1,11 @@
 import type { ApprovalItem, Item, TimeItem } from "./types";
 
+const UNPRINTABLE = /(?!\n)[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+
+export const visible = (text: string) =>
+  text.replace(UNPRINTABLE, (character) => character.split("").map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
+export const oneLine = (text: string) => visible(text).replaceAll("\n", "\\n");
+
 export function plainText(item: Item): string {
   switch (item.kind) {
     case "text":

@@ -236,12 +236,16 @@ describe.concurrent('Bots and the vault', () => {
     const home = makeHome();
     const first = await startInProcess(home);
     await add(first.api, API_KEY);
+    const earlier = await Session.create(first.api);
     await first.daemon.stop();
     writeFileSync(join(home.path, 'vault.enc'), '{"version":1}');
     const provider = new FakeProvider();
     const { api } = await startInProcess(home, provider);
-    const session = await Session.create(api);
-    expect((await session.send('hello')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringMatching(/can't open .*vault\.enc/) });
+    const session = new Session(api, earlier.id);
+    const before = await session.events();
+    await expect(session.send('hello')).rejects.toThrow(/503: .*can't open .*vault\.enc/);
+    await expect(Session.create(api)).rejects.toThrow(/503/);
+    expect(await session.events()).toEqual(before);
     expect(provider.requests).toEqual([]);
     await expect(add(api, LOGIN)).rejects.toThrow('503');
     expect(readFileSync(join(home.path, 'vault.enc'), 'utf8')).toBe('{"version":1}');

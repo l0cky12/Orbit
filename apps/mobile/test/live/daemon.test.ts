@@ -19,6 +19,8 @@ import { backupFile } from '../../src/backup/export';
 import { htmlFile } from '../../src/backup/html';
 import { readImport } from '../../src/backup/import';
 import { countMessages, previewImport } from '../../src/backup/preview';
+import { writtenPage } from '../../src/pages/calls';
+import { shareLink } from '../../src/pages/schema';
 import { draftOf as memoryDraftOf, editMemory } from '../../src/memory/edit';
 import { vaultCalls } from '../../src/vault/api';
 import { bodyOf, draftOf as vaultDraftOf, newDraft } from '../../src/vault/entries';
@@ -69,6 +71,28 @@ test('a chat runs an approved call, and the reply arrives through the stream', a
   expect(lines(chat)[1]).toBe('Write hello.txt: ok');
   expect(readFileSync(join(home, 'workspace', 'hello.txt'), 'utf8')).toBe('hi from the phone');
   expect((await client.sessions()).map(({ id }) => id)).toContain(chat.store.get().sessionId);
+});
+
+test('a question card goes to the Bot once, and is still answered in a chat that opens later', async () => {
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
+  const cardOf = ({ store }: Chat) => store.get().transcript.entries.flatMap((entry) => (entry.kind === 'question' ? [entry.card] : []))[0];
+  chat.resume();
+  await chat.send(call('ask_question', { questions: [{ id: 'tea', prompt: 'Which tea?', options: [{ id: 'green', label: 'Green' }, { id: 'black', label: 'Black' }] }] }));
+  await vi.waitFor(() => expect(chat.store.get()).toMatchObject({ phase: 'ready', transcript: { turnId: null, entries: [{}, { kind: 'question' }] } }), wait);
+  const { callId } = cardOf(chat)!;
+  const settlement = { state: 'answered' as const, answers: [{ questionId: 'tea', optionIds: ['green'] }] };
+  const id = chat.store.get().sessionId!;
+  await Promise.all([chat.settleQuestionCard(callId, settlement), client.settleQuestionCard(id, callId, settlement)]);
+  await vi.waitFor(() => expect(chat.store.get().transcript).toMatchObject({ turnId: null, entries: [{}, { card: { settlement } }, { kind: 'assistant' }] }), wait);
+  chat.pause();
+  expect(chat.store.get().problem).toBeNull();
+  const started = (await client.events(id, 0)).flatMap((event) => (event.kind === 'turn_started' ? [event.text] : []));
+  expect(started.slice(1)).toEqual(['You asked: "Which tea?"\nI picked: "Green"']);
+
+  const later = createChat({ client, sessionId: id, unsent: createUnsent(memoryVault()) });
+  later.resume();
+  await vi.waitFor(() => expect(cardOf(later)).toMatchObject({ callId, settlement }), wait);
+  later.pause();
 });
 
 test('stop ends a turn that waits for you', async () => {
@@ -227,4 +251,58 @@ test('a routine is created, edited and deleted', async () => {
   expect(await client.updateRoutine(made.id, { schedule: { kind: 'interval', everySeconds: 7_200 } })).toMatchObject({ title: 'Weekly report', schedule: { kind: 'interval', everySeconds: 7_200 } });
   await client.removeRoutine(made.id);
   expect((await client.routines()).map(({ id }) => id)).not.toContain(made.id);
+});
+
+test('a Vault form saves through the relay, and the chat shows only its name', async () => {
+  /* The encrypted file is in use before agentd looks for a keyring, so the test never writes to a real one. */
+  const { EncryptedFileKeychain } = (await import(new URL('../../../../dist/keychain.js', import.meta.url).href)) as { EncryptedFileKeychain: new (home: string) => { set(name: string, value: string): Promise<void>; get(name: string): Promise<string | null> } };
+  const keychain = new EncryptedFileKeychain(home);
+  await keychain.set('test', 'marker');
+  const secret = 'sk-dummy-0123456789';
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
+  chat.resume();
+  await chat.send(call('request_secret_form', { name: 'PHONE_KEY', title: 'Example key', fields: [{ name: 'key', label: 'API key' }] }));
+  await vi.waitFor(() => expect(callsOf(chat.store.get().transcript)[0]?.state).toBe('needs_approval'), wait);
+  const { id, vaultRequest } = callsOf(chat.store.get().transcript)[0]!;
+  const sessionId = chat.store.get().sessionId!;
+  expect(vaultRequest).toMatchObject({ sessionId, form: { name: 'PHONE_KEY' } });
+  await expect(client.answerVaultForm(sessionId, id, { key: 'short' })).rejects.toThrow('at least 8 characters');
+  await client.answerVaultForm(sessionId, id, { key: secret });
+  await vi.waitFor(() => expect(chat.store.get()).toMatchObject({ transcript: { turnId: null } }), wait);
+  chat.pause();
+  expect(lines(chat)[1]).toBe('Example key: ok');
+  expect(JSON.stringify(chat.store.get())).not.toContain(secret);
+  expect(await keychain.get('vault:PHONE_KEY')).toContain(secret);
+});
+
+test('a Page is opened, edited in place, exported and shared through the relay', async () => {
+  const chat = createChat({ client, sessionId: null, unsent: createUnsent(memoryVault()) });
+  chat.resume();
+  const calls = () => callsOf(chat.store.get().transcript);
+  const run = async (tool: string, input: unknown) => {
+    const before = calls().length;
+    await chat.send(call(tool, input));
+    return vi.waitFor(() => {
+      const last = calls()[before];
+      expect([last?.state, chat.store.get().transcript.turnId]).toEqual(['ok', null]);
+      return last && writtenPage(last)?.page;
+    }, wait);
+  };
+  const made = await run('write_page', { title: 'Plan', content: 'Buy **tea**' });
+  const id = made?.id ?? '';
+  expect(await run('edit_page', { id, content: 'Buy **milk**' })).toEqual({ ...made, version: 2 });
+  chat.pause();
+
+  const newest = await client.page(id, null, 'dark');
+  expect(newest).toMatchObject({ version: 2, latest: 2, share: null });
+  expect(newest.html).toContain('<strong>milk</strong>');
+  expect((await client.page(id, 1, 'light')).html).toContain('<strong>tea</strong>');
+  expect((await client.exportPage(id, 2, 'markdown')).text).toBe('Buy **milk**');
+
+  const link = shareLink(client.url, await client.sharePage(id, true)) ?? '';
+  const shared = await fetch(link);
+  expect(shared.headers.get('content-security-policy')).toContain("default-src 'none'");
+  expect(await shared.text()).toContain('<strong>milk</strong>');
+  expect(await client.sharePage(id, false)).toBeNull();
+  expect((await fetch(link)).status).toBe(404);
 });

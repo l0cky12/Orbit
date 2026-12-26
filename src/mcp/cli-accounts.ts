@@ -4,7 +4,7 @@ import { errorMessage } from '../logger.js';
 import type { CommandResult } from '../process.js';
 import { SignInNeeded } from './oauth.js';
 
-export const CliProgram = z.enum(['gh', 'vercel', 'tailscale']);
+export const CliProgram = z.enum(['gh', 'vercel']);
 export type CliProgram = z.infer<typeof CliProgram>;
 
 export type CliLogin = { state: 'missing' } | { state: 'signed_out' | 'failed'; error: string } | { state: 'ready'; account: string };
@@ -15,26 +15,9 @@ const SIGNED_OUT = /no oauth token found|no existing credentials|logged out|bad 
 const LIKE_A_TOKEN = /(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{20,}/gi;
 const ESCAPE_CODES = /\x1b\[[0-9;]*m/g;
 
-export const SIGN_IN_COMMANDS: Record<CliProgram, string> = { gh: 'gh auth login', vercel: 'vercel login', tailscale: 'sudo tailscale up' };
+export const SIGN_IN_COMMANDS: Record<CliProgram, string> = { gh: 'gh auth login', vercel: 'vercel login' };
 
 const VercelUser = z.object({ user: z.object({ username: z.string() }) });
-const Node = z.object({
-  HostName: z.string(),
-  DNSName: z.string().default(''),
-  OS: z.string().default(''),
-  TailscaleIPs: z.array(z.string()).nullish(),
-  Online: z.boolean().default(false),
-  LastSeen: z.string().optional(),
-  ExitNode: z.boolean().default(false),
-  Tags: z.array(z.string()).nullish(),
-});
-const TailscaleStatus = z.object({
-  BackendState: z.string(),
-  CurrentTailnet: z.object({ Name: z.string() }).nullish(),
-  Self: Node.nullish(),
-  Peer: z.record(z.string(), Node).nullish(),
-});
-type RunningTailscale = { tailnet: string; self: z.infer<typeof Node>; peers: z.infer<typeof Node>[] };
 
 const signedOut = (program: CliProgram) => new SignInNeeded(`${program} is not signed in; run "${SIGN_IN_COMMANDS[program]}" in a terminal, then reconnect`);
 
@@ -72,13 +55,6 @@ export class CliAccounts {
     return parseJson('vercel', await this.#run('vercel', ['api', path, '--raw'], signal), z.unknown());
   }
 
-  async tailscale(signal: AbortSignal): Promise<RunningTailscale> {
-    const status = parseJson('tailscale', await this.#run('tailscale', ['status', '--json'], signal), TailscaleStatus);
-    if (['NeedsLogin', 'NoState'].includes(status.BackendState)) throw signedOut('tailscale');
-    if (status.BackendState !== 'Running' || !status.Self) throw new Error(`Tailscale is not connected on this computer (${status.BackendState}); run "${SIGN_IN_COMMANDS.tailscale}", then reconnect`);
-    return { tailnet: status.CurrentTailnet?.Name ?? '', self: status.Self, peers: Object.values(status.Peer ?? {}) };
-  }
-
   async inspect(program: CliProgram, signal: AbortSignal): Promise<CliLogin> {
     if (this.#runner.find(program) === null) return { state: 'missing' };
     try {
@@ -89,7 +65,6 @@ export class CliAccounts {
   }
 
   async #account(program: CliProgram, signal: AbortSignal): Promise<string> {
-    if (program === 'tailscale') return (await this.tailscale(signal)).tailnet;
     if (program === 'vercel') return parseJson('vercel', JSON.stringify(await this.vercel('/v2/user', signal)), VercelUser).user.username;
     await this.githubToken(signal);
     return (await this.#run('gh', ['api', '--hostname', 'github.com', 'user', '--jq', '.login'], signal)).trim();

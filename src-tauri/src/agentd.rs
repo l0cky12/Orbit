@@ -434,11 +434,21 @@ impl Client {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, ApiError> {
+        Ok(self.answer_within(limit, method, path, body).await?.json().await?)
+    }
+
+    pub(crate) async fn answer_within(
+        &self,
+        limit: Duration,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<reqwest::Response, ApiError> {
         let mut request = self.request(method, path)?.timeout(limit);
         if let Some(body) = body {
             request = request.json(&body);
         }
-        Ok(accepted(request.send().await?).await?.json().await?)
+        accepted(request.send().await?).await
     }
 
     pub async fn last_seq(&self, session: &str) -> Result<u64, ApiError> {
@@ -454,7 +464,7 @@ impl Client {
         accepted(self.request(reqwest::Method::GET, path)?.send().await?).await
     }
 
-    async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
+    pub(crate) async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
         self.start_session(bot, "/v1/sessions", json!({ "title": short_title(title) })).await
     }
 
@@ -593,7 +603,7 @@ impl Client {
         }
     }
 
-    fn session_of(&self, bot: &str) -> Result<String, ApiError> {
+    pub(crate) fn session_of(&self, bot: &str) -> Result<String, ApiError> {
         self.sessions.get(bot).ok_or_else(|| ApiError::Missing("this Bot has no conversation yet".to_owned()))
     }
 

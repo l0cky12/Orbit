@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { call, daemonFlow, root, until } from './harness.mjs';
 
@@ -213,6 +215,55 @@ const skills = {
   },
 };
 
+const voice = {
+  name: 'voice',
+  async run({ agent, step }) {
+    await step('the shared dictionary takes words, and one spelling of each', async () => {
+      await agent.http('POST', '/v1/dictionary', { words: ['type script', 'Ada Lovelace', 'Orbit'] });
+      assert.deepEqual(await agent.http('POST', '/v1/dictionary', { words: ['TypeScript'] }), { words: ['Ada Lovelace', 'Orbit', 'TypeScript'] });
+      assert.deepEqual(await agent.http('DELETE', '/v1/dictionary/Orbit'), { removed: true });
+    });
+    await step('cleanup shows the model the transcript, the draft, the words and the cue', async () => {
+      const spoken = { transcript: 'meet monday scratch that tuesday', draft: 'Hi Ada,', words: ['Ada'], cue: 'scratch that' };
+      const { text } = await agent.http('POST', '/v1/voice/cleanup', spoken);
+      assert.deepEqual(JSON.parse(text), spoken);
+      assert.deepEqual(await agent.http('GET', '/v1/sessions'), { sessions: [] });
+    });
+    const samples = Buffer.from([1, 0, 2, 0]);
+    const asked = [];
+    const speechServer = createServer(async (request, response) => {
+      if (request.url !== '/v1/tts') return response.writeHead(404).end();
+      const chunks = await request.toArray();
+      asked.push({ key: request.headers.authorization, text: JSON.parse(Buffer.concat(chunks)).text });
+      response.end(samples);
+    }).listen(0, '127.0.0.1');
+    await once(speechServer, 'listening');
+    try {
+      await step('the words are still there after a restart, with a speech service configured', async () => {
+        await agent.shutDown();
+        const baseURL = `http://127.0.0.1:${speechServer.address().port}/v1`;
+        writeFileSync(join(agent.home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, providers: [{ kind: 'xai', baseURL }] }));
+        await agent.boot();
+        assert.deepEqual(await agent.http('GET', '/v1/dictionary'), { words: ['Ada Lovelace', 'TypeScript'] });
+      });
+      await step('speech needs the key of the service, then returns its samples', async () => {
+        const hello = { provider: 'xai', text: 'Hello.' };
+        await assert.rejects(agent.http('POST', '/v1/voice/speech', hello), /no API key/);
+        await agent.client.call('PUT', '/v1/providers/xai/key', { value: 'xai-test-key-123' });
+        const response = await fetch(`${agent.url}/v1/voice/speech`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${readFileSync(join(agent.home, 'token'), 'utf8').trim()}`, 'content-type': 'application/json' },
+          body: JSON.stringify(hello),
+        });
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()), samples);
+        assert.deepEqual(asked, [{ key: 'Bearer xai-test-key-123', text: 'Hello.' }]);
+      });
+    } finally {
+      speechServer.close();
+    }
+  },
+};
+
 const cron = {
   name: 'cron',
   async run({ agent, step }) {
@@ -302,4 +353,4 @@ const routines = {
   },
 };
 
-export const daemonFlows = [sessions, approvals, stop, memory, skills, cron, routines].map(daemonFlow);
+export const daemonFlows = [sessions, approvals, stop, memory, skills, voice, cron, routines].map(daemonFlow);

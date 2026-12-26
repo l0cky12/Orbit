@@ -1,3 +1,4 @@
+import { object, oneOf, text } from "../../lib/parse";
 import { EFFORTS, type ApiProvider, type Cli, type CliStatus, type Effort, type ModelChoice, type Overview, type Selection } from "./types";
 
 export type BrandId = "openai" | "anthropic" | "ollama" | "gemini" | "openrouter" | "xai" | "opencode";
@@ -124,5 +125,7 @@ export function whyEmpty(brand: Brand, overview: Overview): string {
   const api = overview.api?.find(({ provider }) => provider === brand.id);
   return [cli && whyCli(cli), api && whyApi(brand.name, api)].filter(Boolean).join(" ") || `agentd reports no ${brand.name} models.`;
 }
+
+export const parseModelChoice = object<ModelChoice>({ provider: text, model: text, name: text }, { effort: oneOf(EFFORTS) });
 
 export const selectionOf = ({ provider, model, effort }: ModelChoice): Selection => ({ provider, model, ...(effort && { effort }) });

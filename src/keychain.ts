@@ -23,7 +23,7 @@ const PROBE_TIMEOUT_MS = 5_000;
 const CALL_TIMEOUT_MS = 60_000;
 const CAPTURE_BYTES = 1_048_576;
 // secret-tool drops a longer value but still exits with code 0.
-const SECRET_TOOL_MAX_BYTES = 8_191;
+export const SECRET_TOOL_MAX_BYTES = 8_191;
 const PASSED_ON = ['PATH', 'HOME', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'];
 const NAME = /^\w[\w.:-]*$/;
 

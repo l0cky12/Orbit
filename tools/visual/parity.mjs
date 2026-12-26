@@ -76,7 +76,6 @@ const dialogs = [
   ["edit avatar", [act("edit-avatar")], "toggle-details"],
   ["manage", [act("manage")], "toggle-details"],
   ["share", [act("share")]],
-  ["apps", [act("open-apps")], "open-drawer"],
   ["computer", [act("open-computer")], "toggle-details"],
   ["shortcuts", [run("Orbit.openShortcuts()")]],
   ["palette", [run(`Orbit.actions["open-palette"]()`)]],

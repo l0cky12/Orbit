@@ -8,7 +8,7 @@ import { Icon } from "../Icon";
 import { openSkillPicker } from "../skills/SkillPicker";
 import { pickFiles } from "./attachments";
 import { canFork, forkFrom } from "./fork";
-import { readAloud } from "./reading";
+import { canReadAloud, readAloud } from "./reading";
 import { markdownOf, resendOf } from "./resend";
 
 const REACTIONS = ["👍", "👎", "❤️", "😂", "🎉"];
@@ -110,7 +110,7 @@ export function openMessageMenu(anchor: Anchor, botId: string, item: Item) {
     ...(again ? [{ label: again.label, icon: "again" as const, disabled: !canSendAgain(botId), run: () => repeat(botId, item.id) }] : []),
     ...(canFork ? [{ label: "Fork from here", icon: "columns" as const, run: () => void forkFrom(botId, item.id) }] : []),
     { label: "Copy request ID", icon: "hash", run: () => void copyText(build.requestId(item.id), "Copied request ID") },
-    { label: "Read aloud", icon: "speaker", disabled: item.kind !== "text", run: () => readAloud(item.id) },
+    ...(canReadAloud() ? [{ label: "Read aloud", icon: "speaker" as const, disabled: item.kind !== "text", run: () => readAloud(item.id) }] : []),
   ], { width: 212 });
 }
 

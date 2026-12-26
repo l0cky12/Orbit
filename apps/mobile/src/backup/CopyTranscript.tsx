@@ -4,7 +4,7 @@ import { Capped } from '../ui/Capped';
 import { Card } from '../ui/Glass';
 import { LongMarkdown, LongText } from '../ui/LongText';
 import type { Conversation } from './items';
-import { entryOf, type Entry, type Line, type Part } from './transcript';
+import { entryFor, type Entry, type Line, type Part } from './transcript';
 
 const ENTRIES = 100;
 
@@ -49,7 +49,7 @@ function EntryView({ entry }: { entry: Entry }) {
 }
 
 export function CopyTranscript({ bot, items }: Conversation) {
-  const entries = useMemo(() => items.map((item) => entryOf(item, bot.name)), [bot, items]);
+  const entries = useMemo(() => items.map(entryFor(bot.name)), [bot, items]);
   return (
     <Capped items={entries} step={ENTRIES}>
       {(shown) => shown.map((entry, index) => <EntryView key={index} entry={entry} />)}

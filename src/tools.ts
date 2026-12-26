@@ -81,8 +81,8 @@ export class ToolRegistry {
     this.#rules = rules;
   }
 
-  add(tool: BuiltInTool): void {
-    this.#builtIn.set(tool.spec.name, tool);
+  add(tools: BuiltInTool[]): void {
+    for (const tool of tools) this.#builtIn.set(tool.spec.name, tool);
   }
 
   ruleFor(name: string): Rule | null {

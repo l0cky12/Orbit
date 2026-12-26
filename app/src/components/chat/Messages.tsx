@@ -11,12 +11,18 @@ import { core, useWorld } from "../../ui/session";
 import { artifactKind } from "./artifact";
 import { openArtifact } from "./ArtifactPanel";
 import { Avatar } from "../Avatar";
+import { DraftSendCard } from "../cards/draft-send/DraftSendCard";
 import { Icon } from "../Icon";
 import { markdown } from "../markdown";
 import { SentFiles } from "./AttachmentViews";
+import { QuestionCardView } from "../question-card/QuestionCardView";
 import { ApprovalCard, DraftCard, FileCards, ImageRow, QuestionCard, ToolCard } from "./cards";
 import { LinkCards, VouchedUrls } from "./LinkCards";
+import { PageCard } from "../pages/PageCard";
+import { closePage } from "../pages/state";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
+import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
+import { ReplyActions } from "./ReplyActions";
 
 const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
 
@@ -135,6 +141,7 @@ function MessageActions({ item, botId }: { item: Said; botId: string }) {
       <button data-action="reply" aria-label="Reply" onClick={() => replyTo(item.id)}>
         <Icon name="reply" size={15} />
       </button>
+      {item.kind === "text" && item.from === "bot" && <ReplyActions item={item} />}
       <button
         data-action="message-menu"
         aria-label="More"
@@ -152,10 +159,12 @@ export function Content({ item, botId }: { item: Said; botId: string }) {
     case "text":
       return <Bubble item={item} />;
     case "question":
-      return <QuestionCard item={item} botId={botId} />;
+      return item.card ? <QuestionCardView card={item.card} botId={botId} /> : <QuestionCard item={item} botId={botId} />;
     case "tool":
-      return <ToolCard item={item} botId={botId} />;
+      if (item.pageCall?.page) return <PageCard call={item.pageCall} page={item.pageCall.page} botId={botId} />;
+      return item.draftCardId ? <DraftSendCard id={item.draftCardId} fallback={<ToolCard item={item} botId={botId} />} /> : <ToolCard item={item} botId={botId} />;
     case "approval":
+      if (item.vaultForm) return <VaultFormCard item={item} form={item.vaultForm} botId={botId} />;
       return <ApprovalCard item={item} botId={botId} />;
     case "draft":
       return <DraftCard item={item} botId={botId} />;
@@ -171,7 +180,9 @@ export function Content({ item, botId }: { item: Said; botId: string }) {
 function previewCode({ target }: MouseEvent) {
   const button = target instanceof Element ? target.closest<HTMLElement>('[data-action="preview-code"]') : null;
   const kind = artifactKind(button?.dataset.kind ?? "");
-  if (button && kind) openArtifact({ kind, code: button.closest(".code")?.querySelector("code")?.textContent ?? "" });
+  if (!button || !kind) return;
+  closePage();
+  openArtifact({ kind, code: button.closest(".code")?.querySelector("code")?.textContent ?? "" });
 }
 
 function Byline({ authorId }: { authorId: string }) {
