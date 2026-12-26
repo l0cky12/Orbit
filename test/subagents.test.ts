@@ -1,5 +1,6 @@
 import { describe, it } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
+import { alertFor } from '../src/notifications/alerts.js';
 import { Cast, enlist, gate, rejoin, syncBots, turnsOf, turnWith, workersOf } from './cast.js';
 import { call, makeHome, Session, startInProcess, until } from './helpers.js';
 
@@ -192,6 +193,28 @@ describe.concurrent('a background worker', () => {
     });
     expect(await turnsOf(new Session(api, worker!.sessionId))).toHaveLength(1);
     expect((await turnsOf(Pip!)).filter(({ from }) => from?.kind === 'subagent')).toEqual([]);
+  });
+
+  it('sends no notification of its own except for an approval, and links to its Bot keep the chat', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const { Pip } = await enlist(api, 'Pip', 'Quill');
+    await Pip!.send(spawn('Writer', call('write_file', { path: 'a.txt', content: 'a' })));
+    const [worker] = await until('the approval', async () => {
+      const workers = await workersOf(api, Pip!);
+      return workers[0]?.approvals.length === 1 && workers;
+    });
+    const link = () => api.call<{ sessionId: string }>('GET', '/v1/notifications/bots/bot-pip');
+    expect((await link()).sessionId).toBe(Pip!.id);
+    const session = new Session(api, worker!.sessionId);
+    await session.decideNext('approve');
+    await turnWith(Pip!, 'wrote 1 bytes to a.txt');
+    const kindsOf = async (of: Session) => {
+      const events = await of.events();
+      return events.flatMap((event) => alertFor(event, () => events.filter(({ seq }) => seq <= event.seq))?.kind ?? []);
+    };
+    expect(await kindsOf(session)).toEqual(['approval']);
+    expect(await kindsOf(Pip!)).toEqual(['reply', 'reply']);
+    expect((await link()).sessionId).toBe(Pip!.id);
   });
 
   it('shows the approval it waits for', async () => {
