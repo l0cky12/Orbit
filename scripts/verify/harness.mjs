@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { appendFileSync, createWriteStream, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -164,6 +165,28 @@ export class Agent {
     }
   }
 }
+
+export async function listen(handle) {
+  const server = createServer((request, response) => {
+    handle(request, response).catch((error) => response.writeHead(500).end(error.message));
+  });
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close().closeAllConnections() };
+}
+
+// The page never holds agentd's token, so its server adds the token to each request.
+export const servePage = (agent) =>
+  listen(async (request, response) => {
+    if (!request.url.startsWith('/v1/')) {
+      return response.writeHead(200, { 'content-type': 'text/html' }).end(readFileSync(join(root, 'app/dist/index.html')));
+    }
+    const answer = await fetch(`${agent.url}${request.url}`, {
+      method: request.method,
+      headers: { authorization: `Bearer ${readFileSync(join(agent.home, 'token'), 'utf8').trim()}` },
+      ...(request.method === 'GET' ? {} : { body: await new Response(request).text() }),
+    });
+    response.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text());
+  });
 
 export const daemonFlow = ({ name, config = {}, causes = [], run }) => ({
   name,

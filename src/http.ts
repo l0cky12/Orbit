@@ -8,6 +8,8 @@ import { Readable } from 'node:stream';
 import { ApiKeyValue, savedKeyName } from './api-keys.js';
 import { approvalHistory, everyEvent, toCsv } from './approvals-audit.js';
 import { MAX_FILE_CHARS, type Attachments } from './attachments.js';
+import { CloudToken, type ByoBoxes } from './boxes/byo-boxes.js';
+import { ByoBoxSpec, ByoError, CloudId, type ByoProblem } from './boxes/byo-types.js';
 import type { InstallRefusal } from './cli-install.js';
 import type { LoginRefusal } from './cli-login.js';
 import { InvalidSchedule, type CronScheduler } from './cron.js';
@@ -45,6 +47,7 @@ const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() 
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
+const SaveCloudToken = z.strictObject({ value: CloudToken });
 const FinishLogin = z.strictObject({ callbackUrl: z.url({ protocol: /^https?$/ }).max(8_000) });
 const DecideApproval = z.strictObject({ decision: z.enum(['approve', 'deny']), note: z.string().max(2_000).default('') });
 const cronPattern = {
@@ -95,6 +98,7 @@ export type ApiDeps = {
   tools: ToolRegistry;
   policy: ToolPolicy;
   linkPreviews: LinkPreviews;
+  byoBoxes: ByoBoxes;
   pages: PageDeps;
   token: string;
   logger: Logger;
@@ -149,7 +153,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, google, tools, policy, linkPreviews, pages }: ApiDeps, localUrl: () => string): Route[] {
+function routes({ engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, google, tools, policy, linkPreviews, byoBoxes, pages }: ApiDeps, localUrl: () => string): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -160,6 +164,11 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
     return tool;
+  };
+  const cloudOf = (request: Request) => {
+    const cloud = CloudId.safeParse(param(request, 'cloud'));
+    if (!cloud.success) throw new HttpError(404, 'Orbit does not know this cloud');
+    return cloud.data;
   };
   const connectorProgram = (request: Request) => {
     const program = CliProgram.safeParse(param(request, 'program'));
@@ -399,6 +408,21 @@ function routes({ engine, providers, log, cron, routines, memory, search, skills
       },
     ],
     ['GET', '/v1/link-preview', async (request) => ok(await linkPreviews.preview(request.url.searchParams.get('url') ?? ''))],
+    ['GET', '/v1/byo-boxes', async () => ok({ clouds: await byoBoxes.overview() })],
+    ['PUT', '/v1/byo-boxes/:cloud/token', async (request) => ok({ cloud: await byoBoxes.saveToken(cloudOf(request), (await request.body(SaveCloudToken)).value) })],
+    ['DELETE', '/v1/byo-boxes/:cloud/token', async (request) => ok({ cloud: await byoBoxes.removeToken(cloudOf(request)) })],
+    ['POST', '/v1/byo-boxes/:cloud/boxes', async (request) => ok({ box: await byoBoxes.create(cloudOf(request), await request.body(ByoBoxSpec)) }, 201)],
+    ['POST', '/v1/byo-boxes/:cloud/boxes/:box/start', async (request) => ok({ box: await (await byoBoxes.provider(cloudOf(request))).startBox(param(request, 'box')) })],
+    ['POST', '/v1/byo-boxes/:cloud/boxes/:box/stop', async (request) => ok({ box: await (await byoBoxes.provider(cloudOf(request))).stopBox(param(request, 'box')) })],
+    ['POST', '/v1/byo-boxes/:cloud/boxes/:box/connect', async (request) => ok({ connection: await (await byoBoxes.provider(cloudOf(request))).connectUrl(param(request, 'box')) })],
+    [
+      'DELETE',
+      '/v1/byo-boxes/:cloud/boxes/:box',
+      async (request) => {
+        await byoBoxes.destroy(cloudOf(request), param(request, 'box'));
+        return ok({ removed: true });
+      },
+    ],
     [
       'GET',
       '/v1/search',
@@ -508,6 +532,20 @@ function identityProof(incoming: IncomingMessage, token: string): string | null 
 
 const SKILL_STATUS: Record<SkillError['kind'], number> = { invalid: 400, missing: 404, exists: 409 };
 
+const BYO_STATUS: Record<ByoProblem, number> = {
+  invalid: 400,
+  token_refused: 400,
+  missing: 404,
+  exists: 409,
+  busy: 409,
+  not_running: 409,
+  image_missing: 409,
+  out_of_stock: 409,
+  limit: 409,
+  unreachable: 502,
+  failed: 502,
+};
+
 const LIBRARY_STATUS: Record<LibraryError['kind'], number> = { refused: 400, missing: 404 };
 
 function toHttpError(error: unknown): HttpError | null {
@@ -517,6 +555,7 @@ function toHttpError(error: unknown): HttpError | null {
   if (error instanceof InvalidSchedule || error instanceof MemoryRefused) return new HttpError(400, error.message);
   if (error instanceof SkillError) return new HttpError(SKILL_STATUS[error.kind], error.message);
   if (error instanceof LibraryError) return new HttpError(LIBRARY_STATUS[error.kind], error.message);
+  if (error instanceof ByoError) return new HttpError(BYO_STATUS[error.kind], error.message);
   if (error instanceof PageError) return new HttpError(error.kind === 'missing' ? 404 : 400, error.message);
   if (error instanceof URIError) return new HttpError(400, 'the path is not valid');
   return null;
