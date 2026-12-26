@@ -17,11 +17,26 @@ interface EntryProps {
   selected: boolean;
 }
 
+// Observe the stationary buttons, not the floating avatars inside them.
+let visibility: IntersectionObserver | undefined;
+
+function observeAvatar(button: HTMLButtonElement | null) {
+  if (!button || typeof IntersectionObserver === "undefined") return;
+  const observer = (visibility ??= new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      entry.target.toggleAttribute("data-offscreen", !entry.isIntersecting);
+    }
+  }));
+  observer.observe(button);
+  return () => observer.unobserve(button);
+}
+
 function Pin({ bot, selected, index }: EntryProps & { index: number }) {
   const mood = useMood(bot);
   return (
     <button
       className="pin avatar-host"
+      ref={observeAvatar}
       data-key={bot.id}
       data-action="select-bot"
       data-bot={bot.id}
@@ -50,6 +65,7 @@ function Row({ bot, selected, compact }: EntryProps & { compact: boolean }) {
   return (
     <button
       className="row avatar-host"
+      ref={observeAvatar}
       data-key={bot.id}
       data-action="select-bot"
       data-bot={bot.id}

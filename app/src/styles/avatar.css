@@ -119,6 +119,9 @@
   100% { opacity: 0; transform: translate(70%, -110%) scale(1.15); }
 }
 
+.avatar-host[data-offscreen] .avatar,
+.avatar-host[data-offscreen] .avatar * { animation-play-state: paused !important; }
+
 :root[data-frozen] .avatar, :root[data-frozen] .avatar * { animation: none !important; transition: none !important; }
 :root[data-frozen] .avatar[data-state="thinking"] .avatar-body { opacity: 0; }
 :root[data-frozen] .avatar[data-state="thinking"] .avatar-dots { opacity: 1; }
