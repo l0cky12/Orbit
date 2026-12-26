@@ -25,6 +25,7 @@ pub mod search;
 mod shortcut;
 pub mod skills;
 pub mod speech;
+pub mod spoken;
 mod sse;
 pub mod store;
 mod tray;

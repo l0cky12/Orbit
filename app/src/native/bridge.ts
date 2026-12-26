@@ -13,8 +13,10 @@ import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { RoutineRun } from "../core/types";
+import type { SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
+import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
@@ -211,6 +213,9 @@ export const troubleOf = (error: unknown): string =>
 export const isUnreachable = (error: unknown): boolean =>
   typeof error === "object" && error !== null && "kind" in error && error.kind === "unreachable";
 
+/** When the custom protocol of Tauri is blocked, bytes arrive as a JSON array. */
+const bytesOf = (raw: ArrayBuffer | number[]) => (raw instanceof ArrayBuffer ? raw : new Uint8Array(raw).buffer);
+
 function channelTo<T>(run: (message: T) => void) {
   const channel = new Channel<T>();
   channel.onmessage = run;
@@ -301,6 +306,12 @@ export const shell = {
   listMemories: (query: string) => invoke<Memory[]>("list_memories", { query }),
   addMemory: (memory: NewMemory) => invoke<Memory>("add_memory", { memory }),
   deleteMemory: (memoryId: number) => invoke<void>("delete_memory", { memoryId }),
+
+  listDictionary: () => invoke<string[]>("list_dictionary"),
+  addDictionaryWords: (words: readonly string[]) => invoke<string[]>("add_dictionary_words", { words }),
+  removeDictionaryWord: (word: string) => invoke<void>("remove_dictionary_word", { word }),
+  cleanTranscript: (spoken: SpokenText) => invoke<string>("clean_transcript", { spoken }),
+  synthesizeSpeech: (provider: HostedSpeech, text: string) => invoke<ArrayBuffer | number[]>("synthesize_speech", { provider, text }).then(bytesOf),
 
   searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),
 

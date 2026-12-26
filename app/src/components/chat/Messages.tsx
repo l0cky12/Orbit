@@ -20,6 +20,7 @@ import { PageCard } from "../pages/PageCard";
 import { closePage } from "../pages/state";
 import { openMessageMenu, openReactMenu, replyTo } from "./menus";
 import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
+import { ReplyActions } from "./ReplyActions";
 
 const SIMULATED: NoteItem = { id: "simulated", kind: "note", label: "Simulated conversation. No model is connected." };
 
@@ -138,6 +139,7 @@ function MessageActions({ item, botId }: { item: Said; botId: string }) {
       <button data-action="reply" aria-label="Reply" onClick={() => replyTo(item.id)}>
         <Icon name="reply" size={15} />
       </button>
+      {item.kind === "text" && item.from === "bot" && <ReplyActions item={item} />}
       <button
         data-action="message-menu"
         aria-label="More"

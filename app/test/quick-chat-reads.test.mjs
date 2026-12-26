@@ -10,6 +10,7 @@ await openUsedWindow("?quick=palette");
 const { core, currentBot, start, view } = await load("/src/ui/session.ts");
 const { savedPart } = await load("/src/ui/state.ts");
 const { runQuickChat } = await load("/src/native/quick-chat.ts");
+const { canReadAloud } = await load("/src/components/chat/reading.ts");
 const { onQuickChatRead } = await load("/src/native/desktop.ts");
 
 const reads = [];
@@ -94,4 +95,8 @@ test("a Bot is read when its conversation is on the screen, not before", async (
   assert.deepEqual(reported(), ["late"]);
   answers.follow = ready;
   answers.load_documents = usual;
+});
+
+test("Quick Chat does not read aloud, because its page is not told when its window hides", () => {
+  assert.equal(canReadAloud(), false);
 });

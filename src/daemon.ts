@@ -49,6 +49,7 @@ import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
 import { Workspace } from './workspace.js';
+import { Dictionary } from './voice/dictionary.js';
 
 const CRON_TICK_MS = 1_000;
 
@@ -141,6 +142,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const pages = { pages: new PageStore(db, secrets), renderer: new PageRenderer(secrets), findRelay: () => relayUrl(token) };
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null });
   const tools = new ToolRegistry([...builtIn, ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
+  const dictionary = new Dictionary(db, secrets);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
   const attachments = new Attachments(workspace);
   tools.add(vaultFormTool(vault));
@@ -162,7 +164,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger, cardRoutes: vaultFormRoutes(vaultForms), approvalRefusal: vaultForms.approvalRefusal, ready: vault.ready });
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger, cardRoutes: vaultFormRoutes(vaultForms), approvalRefusal: vaultForms.approvalRefusal, ready: vault.ready });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());

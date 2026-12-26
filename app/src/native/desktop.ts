@@ -146,6 +146,9 @@ export async function runMainWindow() {
   });
   await shell.onBotOpened(openThread);
   await shell.onProviderSettingsOpened(showProviderSettings);
-  await shell.onMainHidden(cancelDictation);
+  await shell.onMainHidden(() => {
+    cancelDictation();
+    view.set({ reading: null });
+  });
   await watchStatus();
 }

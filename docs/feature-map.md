@@ -170,6 +170,15 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Remove a memory | `agentctl memory remove`, `DELETE /v1/memories/:id` | `npm run verify:live -- memory` |
 | A fact a Bot saves stays with that Bot | `memory_write`, `memory_recall`, `memory_forget` | `npx vitest run test/personas.test.ts -t "keep a fact a Bot saves to that Bot"` |
 
+### Voice
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Shared dictionary | `GET /v1/dictionary`, `POST /v1/dictionary`, `DELETE /v1/dictionary/:word` | `npm run verify:live -- voice` |
+| Refuse a secret as a dictionary word | `POST /v1/dictionary` | `npx vitest run test/voice.test.ts -t "refuses secrets, empty words and too many words"` |
+| Clean up a transcript | `POST /v1/voice/cleanup` | `npm run verify:live -- voice` |
+| Read text aloud with xAI or Gemini | `POST /v1/voice/speech` | `npm run verify:live -- voice`, `npx vitest run test/voice.test.ts -t "reads the samples out of a Gemini reply"` |
+
 ### Skills
 
 | Feature | Reached through | Check |
@@ -371,7 +380,9 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |
 | Dictate with the chosen engine | Ctrl D, with a model or a provider chosen in Settings, Voice | `node tools/visual/saving.mjs "a local dictation lands after the words that are already in the composer" "a cancelled local dictation leaves the draft alone, also while it is written" "a local dictation that cannot start or crashes says why and gives the composer back" "Dictate asks for a model until one is chosen"` |
 | Voice chat | Voice button | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "voice chat starts, mutes and ends"` |
-| Read a message aloud | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"` |
+| Read a reply aloud | Play beside Copy, or the message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "read aloud moves through the words, pauses and stops"`, `node tools/visual/saving.mjs "Copy and Play sit on a reply, and Play turns into Stop until the reply is read"` |
+| Read a reply aloud with a hosted voice, in the desktop app | Play, with xAI or Gemini chosen in Settings, Voice | `node tools/visual/saving.mjs "a hosted voice gets the text of the reply only, and says why it fails"` |
+| Clean up a dictation, in the desktop app | Dictation, with **Clean up transcripts** on in Settings, Voice | `node tools/visual/saving.mjs "cleanup sends the text and the nearby draft, and writes the answer" "a cleanup that is cancelled leaves the draft alone"` |
 
 ### Pages
 
@@ -446,6 +457,7 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Dictate with Deepgram, ElevenLabs, OpenAI Whisper or xAI Grok | Settings, Voice, Engine | `node tools/visual/saving.mjs "a cloud provider needs its key, and Dictate then sends the recording there"`, `npx vitest run test/speech.test.ts` |
 | Order the microphones, and test one | Settings, Voice, Microphones | `node tools/visual/saving.mjs "the microphones keep their order, also one that is not connected" "the microphone test plays the recording back, or says why it cannot record" "the microphone test ends the dictation of the composer, and closing or hiding the window ends the test"` |
 | See that voice-to-text needs the desktop app, in the browser | Settings, Voice | `node tools/visual/saving.mjs "the browser says that voice needs the desktop app and keeps its simulated dictation"` |
+| Keep your own and shared words for dictation | Settings, Voice | `node tools/visual/saving.mjs "both dictionaries take words and drop them, and a dictation is written with their spelling"` |
 | See which API keys are set and how to set up one | Settings, Providers | `node tools/visual/saving.mjs "the API key rows show what agentd uses"` |
 | Switch a model off, so the model picker hides it | Settings, Providers, the models of a provider | `node tools/visual/saving.mjs "a model that is switched off leaves the picker"` |
 | Copy a redacted report for a bug report | Settings, `agentd diagnostics` | `node tools/visual/saving.mjs "Copy Redacted Diagnostics copies the report" "a report that cannot be collected or copied"`, `npx vitest run test/diagnostics.test.ts` |

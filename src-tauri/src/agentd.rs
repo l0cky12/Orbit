@@ -434,11 +434,21 @@ impl Client {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, ApiError> {
+        Ok(self.answer_within(limit, method, path, body).await?.json().await?)
+    }
+
+    pub(crate) async fn answer_within(
+        &self,
+        limit: Duration,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<reqwest::Response, ApiError> {
         let mut request = self.request(method, path)?.timeout(limit);
         if let Some(body) = body {
             request = request.json(&body);
         }
-        Ok(accepted(request.send().await?).await?.json().await?)
+        accepted(request.send().await?).await
     }
 
     pub async fn last_seq(&self, session: &str) -> Result<u64, ApiError> {

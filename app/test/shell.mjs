@@ -35,6 +35,7 @@ function openWindow(search) {
     localStorage: { setItem: store, removeItem: (key) => store(key, null) },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: (run) => setTimeout(run),
+    HTMLTextAreaElement: class {},
     location: new URL(`http://orbit.test/${search}`),
     document: { hasFocus: () => page.focused, getElementById: () => null },
     addEventListener: windowEvents.addEventListener.bind(windowEvents),

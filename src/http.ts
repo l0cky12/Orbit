@@ -33,11 +33,15 @@ import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './poli
 import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
+import type { Secrets } from './secrets.js';
 import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
 import type { PulledSkillStore } from './skills/pulled-skills.js';
 import type { SkillSource, SkillStore } from './skills/skills.js';
 import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
 import type { ToolRegistry } from './tools.js';
+import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
+import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
+import { speak, SpeechRequest } from './voice/speech.js';
 
 const MAX_BODY_BYTES = 1_048_576;
 const EVENT_PAGE = 200;
@@ -78,6 +82,7 @@ const FindMemories = z.object({ query: z.string().max(500).optional(), category:
 const FindMessages = z.object({ query: z.string().max(500), sessions: z.array(z.string()).optional(), limit: z.coerce.number().int().min(1).max(100).default(20) });
 const FilePath = z.object({ path: z.string().min(1).max(4_096) });
 const MemoryId = z.coerce.number().int().positive();
+const AddWords = z.strictObject({ words: Words });
 const SetRule = z.strictObject({ rule: Rule });
 const HistoryFormat = z.object({ format: z.enum(['json', 'csv']).default('json') });
 const Persona = z.strictObject({ id: z.string().min(1).max(200), instructions: z.string().max(4_000) });
@@ -98,6 +103,7 @@ export type ApiDeps = {
   cron: CronScheduler;
   routines: Routines;
   memory: MemoryStore;
+  dictionary: Dictionary;
   search: MessageSearch;
   skills: SkillStore;
   availableSkills: SkillSource;
@@ -111,6 +117,7 @@ export type ApiDeps = {
   google: GoogleApps;
   tools: ToolRegistry;
   policy: ToolPolicy;
+  secrets: Secrets;
   linkPreviews: LinkPreviews;
   speech: SpeechProviders;
   byoBoxes: ByoBoxes;
@@ -169,7 +176,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes, boxHosts, approvalRefusal, ready }: ApiDeps): Route[] {
+function routes({ cloud, engine, providers, log, cron, routines, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, approvalRefusal, ready }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -181,6 +188,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       throw new HttpError(503, errorMessage(error));
     });
   };
+  const CleanUp = CleanupRequest.extend({ selection });
   const cliTool = (request: Request) => {
     const tool = findCliTool(param(request, 'provider'));
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
@@ -516,6 +524,34 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
         return ok(search.find(FindMessages.parse({ ...Object.fromEntries(searchParams), sessions })));
       },
     ],
+    ['GET', '/v1/dictionary', () => ok({ words: dictionary.list() })],
+    ['POST', '/v1/dictionary', async (request) => ok({ words: dictionary.add((await request.body(AddWords)).words) }, 201)],
+    ['DELETE', '/v1/dictionary/:word', (request) => removed(dictionary.remove(param(request, 'word')), 'word')],
+    [
+      'POST',
+      '/v1/voice/cleanup',
+      async (request) => {
+        const { selection: chosen, ...spoken } = await request.body(CleanUp);
+        try {
+          return ok({ text: await cleanTranscript(providers.resolve(chosen ?? null), secrets, spoken, request.signal) });
+        } catch (error) {
+          throw new HttpError(502, errorMessage(error));
+        }
+      },
+    ],
+    [
+      'POST',
+      '/v1/voice/speech',
+      async (request) => {
+        const asked = secrets.redactDeep(await request.body(SpeechRequest));
+        try {
+          const samples = await speak(providers, asked, request.signal);
+          return { content: { size: samples.length, stream: Readable.from([samples]) } };
+        } catch (error) {
+          throw new HttpError(502, errorMessage(error));
+        }
+      },
+    ],
     ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams)), ALL_SCOPES) })],
     [
       'POST',
@@ -668,7 +704,7 @@ function toHttpError(error: unknown): HttpError | null {
   if (error instanceof ConnectorProblem) return new HttpError(PROBLEM_STATUS[error.kind], error.message);
   if (error instanceof BoxError) return new HttpError(BOX_STATUS[error.kind], error.message);
   if (error instanceof z.ZodError) return new HttpError(400, z.prettifyError(error));
-  if (error instanceof InvalidSchedule || error instanceof MemoryRefused) return new HttpError(400, error.message);
+  if (error instanceof InvalidSchedule || error instanceof MemoryRefused || error instanceof WordRefused) return new HttpError(400, error.message);
   if (error instanceof SkillError) return new HttpError(SKILL_STATUS[error.kind], error.message);
   if (error instanceof LibraryError) return new HttpError(LIBRARY_STATUS[error.kind], error.message);
   if (error instanceof ByoError) return new HttpError(BYO_STATUS[error.kind], error.message);
@@ -732,7 +768,7 @@ export function createApi(deps: ApiDeps): Server {
       const known = toHttpError(error);
       if (!known) deps.logger.error('request failed', { method: incoming.method, path: incoming.url, error: errorMessage(error) });
       if (response.headersSent) response.destroy();
-      else send(response, { status: known?.status ?? 500, body: { error: known?.message ?? 'internal error' } });
+      else send(response, { status: known?.status ?? 500, body: { error: deps.secrets.redact(known?.message ?? 'internal error') } });
     });
   });
   server.keepAliveTimeout = KEEP_ALIVE_MS;
