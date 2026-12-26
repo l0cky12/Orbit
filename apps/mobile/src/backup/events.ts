@@ -70,6 +70,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
   const items: Item[] = [];
   const places = new Map<string, number>();
   const cards = new Map(addEvents(emptyTranscript, events).entries.flatMap((entry) => (entry.kind === 'question' ? [[entry.card.callId, plainQuestions(entry.card)] as const] : [])));
+  let clock: Intl.DateTimeFormat | undefined;
   let lastAt = 0;
 
   const add = (item: Item) => void places.set(`${item.kind} ${item.id}`, items.push(item) - 1);
@@ -84,7 +85,10 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
     const at = Date.parse(event.at);
     switch (event.kind) {
       case 'turn_started':
-        if (at - lastAt > GAP_MS) add({ id: `time${event.seq}`, kind: 'time', label: new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), at });
+        if (at - lastAt > GAP_MS) {
+          clock ??= new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+          add({ id: `time${event.seq}`, kind: 'time', label: clock.format(at), at });
+        }
         if (!event.card || !cards.has(event.card.callId)) add(event.from ? otherMessage(event.seq, event.from, event.text) : userMessage(event.seq, event.text));
         break;
       case 'assistant_message': {
