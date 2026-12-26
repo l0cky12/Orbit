@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { TeammateMessage } from '../rooms/TeammateMessage';
 import type { Outgoing } from '../state/chat';
 import type { Entry } from '../state/transcript';
 import { Button } from '../ui/Button';
@@ -9,7 +10,7 @@ import { Markdown } from '../ui/Markdown';
 import { radius, space, useTheme } from '../ui/theme';
 import { ApprovalCard, CallPill, type Decide } from './CallCard';
 
-function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: string; isPending?: boolean }) {
+export function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: string; isPending?: boolean }) {
   const theme = useTheme();
   return (
     <Pressable testID="user-message" accessibilityRole="text" {...holdProps(onLongPress)} style={[styles.user, { backgroundColor: theme.accentFill, opacity: isPending ? 0.6 : 1 }]}>
@@ -31,6 +32,8 @@ export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, on
       return <Markdown text={entry.text} onLongPress={openMenu} />;
     case 'call':
       return entry.state === 'needs_approval' ? <ApprovalCard call={entry} isDeciding={isDeciding} onDecide={onDecide} /> : <CallPill call={entry} onPress={onOpenActivity} />;
+    case 'teammate':
+      return <TeammateMessage name={entry.name} text={entry.text} />;
     case 'note':
       return (
         <Label variant="small" color={entry.tone === 'bad' ? 'danger' : 'textFaint'} selectable style={styles.note}>

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type SkillText } from './schema';
 import { nonceFrom, proofOf } from './identity';
+import { Agents, Posted, RoomReply, Rooms, StoppedSubagent, Subagents } from '../rooms/schema';
 import { sseReader } from './sse';
 
 const REQUEST_MS = 15_000;
@@ -98,6 +99,16 @@ export class DaemonClient {
     this.#call(`/v1/sessions/${seg(id)}/stop`, z.object({ result: z.enum(['stopped', 'not_running']) }), { method: 'POST', body: { turnId } });
   decide = (id: string, callId: string, decision: 'approve' | 'deny') =>
     this.#call(`/v1/sessions/${seg(id)}/approvals/${seg(callId)}`, z.unknown(), { method: 'POST', body: { decision } });
+
+  agents = async () => (await this.#call('/v1/agents', Agents)).agents;
+  rooms = async () => (await this.#call('/v1/rooms', Rooms)).rooms;
+  room = async (id: string) => (await this.#call(`/v1/rooms/${seg(id)}`, RoomReply)).room;
+  createRoom = async (title: string, members: string[]) => (await this.#call('/v1/rooms', RoomReply, { method: 'POST', body: { title, members } })).room;
+  postToRoom = (id: string, text: string, messageId: string) => this.#call(`/v1/rooms/${seg(id)}/messages`, Posted, { method: 'POST', body: { text, id: messageId } });
+  stopRoom = (id: string) => this.#call(`/v1/rooms/${seg(id)}/stop`, z.unknown(), { method: 'POST', body: {} });
+  removeRoom = (id: string) => this.#call(`/v1/rooms/${seg(id)}`, z.unknown(), { method: 'DELETE' });
+  subagents = async (sessionId: string) => (await this.#call(`/v1/subagents?session=${seg(sessionId)}`, Subagents)).subagents;
+  stopSubagent = async (id: string) => (await this.#call(`/v1/subagents/${seg(id)}/stop`, StoppedSubagent, { method: 'POST', body: {} })).subagent;
 
   overview = () => this.#call('/v1/providers', Overview, { timeoutMs: OVERVIEW_MS });
 

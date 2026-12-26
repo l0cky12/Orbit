@@ -1,5 +1,6 @@
 import type { AgentEvent } from '../api/schema';
 import { field, oneLine, visible } from '../lib/calls';
+import { workerLine, type Source } from '../rooms/source';
 import type { Item, ItemOf } from './items';
 
 const GAP_MS = 30 * 60_000;
@@ -46,6 +47,12 @@ function userMessage(seq: number, text: string): Item {
   return replyTo && md ? { ...message, md, replyTo } : { ...message, md: text };
 }
 
+/** A turn that the user did not write is not a message of the user. */
+function otherMessage(seq: number, from: Source, md: string): Item {
+  if (from.kind === 'subagent') return { id: `t${seq}`, kind: 'note', label: workerLine(from) };
+  return { id: `t${seq}`, kind: 'text', from: 'bot', md, author: from.kind === 'teammate' ? from.name : 'Another source' };
+}
+
 const runOf = (callId: string) => `${callId}:run`;
 
 /**
@@ -70,7 +77,7 @@ export function itemsOf(events: readonly AgentEvent[]): Item[] {
     switch (event.kind) {
       case 'turn_started':
         if (at - lastAt > GAP_MS) add({ id: `time${event.seq}`, kind: 'time', label: new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), at });
-        add(userMessage(event.seq, event.text));
+        add(event.from ? otherMessage(event.seq, event.from, event.text) : userMessage(event.seq, event.text));
         break;
       case 'assistant_message': {
         const md = event.content.flatMap(({ type, text }) => (type === 'text' && text?.trim() ? [text] : [])).join('\n\n');

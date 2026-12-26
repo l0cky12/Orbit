@@ -24,6 +24,20 @@ export function describeCall(tool: string, input: unknown): { title: string; ico
       return { title: `Run ${`${field(input, 'program')} ${field(input, 'args')}`.trim()}`, icon: 'command' };
     case 'remember':
       return { title: 'Remember this', icon: 'memory' };
+    case 'list_teammates':
+      return { title: 'List my teammates', icon: 'list' };
+    case 'send_to_agent':
+      return { title: `Message ${field(input, 'to')}`, icon: 'other' };
+    case 'read_transcript':
+      return { title: `Read the chat of ${field(input, 'agent')}`, icon: 'read' };
+    case 'spawn_subagent':
+      return { title: `Start a worker: ${field(input, 'title')}`, icon: 'other' };
+    case 'check_subagent':
+      return { title: 'Check a worker', icon: 'other' };
+    case 'message_subagent':
+      return { title: 'Message a worker', icon: 'other' };
+    case 'stop_subagent':
+      return { title: 'Stop a worker', icon: 'other' };
     default:
       return { title: `Use ${visible(tool)}`, icon: 'other' };
   }

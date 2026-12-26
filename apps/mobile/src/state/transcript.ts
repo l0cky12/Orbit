@@ -1,5 +1,6 @@
 import type { AgentEvent, Selection } from '../api/schema';
 import { describeCall, visible, type CallKind } from '../lib/calls';
+import { entryFor } from '../rooms/source';
 
 export type CallState = 'queued' | 'needs_approval' | 'running' | 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled' | 'blocked';
 export type Approval = 'waiting' | 'allowed' | 'denied' | 'stopped';
@@ -23,6 +24,7 @@ export type Entry =
   | { kind: 'user'; id: string; turnId: string; text: string; at: number }
   | { kind: 'assistant'; id: string; text: string; model: string; at: number }
   | { kind: 'note'; id: string; text: string; tone: 'quiet' | 'bad' }
+  | { kind: 'teammate'; id: string; name: string; text: string; at: number }
   | Call;
 
 export type Transcript = { entries: readonly Entry[]; turnId: string | null; title: string; lastSeq: number; selection: Selection | null };
@@ -49,7 +51,7 @@ export function addEvents(before: Transcript, events: readonly AgentEvent[]): Tr
         title = event.title;
         break;
       case 'turn_started':
-        entries.push({ kind: 'user', id: `e${event.seq}`, turnId: event.turnId, text: event.text, at });
+        entries.push(event.from ? entryFor(event.from, `e${event.seq}`, event.text, at) : { kind: 'user', id: `e${event.seq}`, turnId: event.turnId, text: event.text, at });
         turnId = event.turnId;
         selection = event.selection ?? null;
         break;

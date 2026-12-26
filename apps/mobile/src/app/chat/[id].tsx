@@ -11,6 +11,7 @@ import { ModelSheet } from '../../chat/ModelSheet';
 import { useChat } from '../../chat/use-chat';
 import { useMessageMenu } from '../../chat/use-message-menu';
 import { providerGroups, selectionText } from '../../lib/models';
+import { SessionSubagents } from '../../rooms/SubagentPills';
 import { connection, rememberChoice, useClient } from '../../state/app';
 import { selectionOf } from '../../state/chat';
 import { callsOf, statusOf } from '../../state/transcript';
@@ -137,6 +138,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
             )}
           </Pressable>
         )}
+        <SessionSubagents sessionId={state.sessionId} />
         <Composer
           text={text}
           onChangeText={setText}

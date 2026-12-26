@@ -74,3 +74,22 @@ wait "$relay" 2> /dev/null || true
 maestro test --test-output-dir ../e2e-output offline.yaml
 node ../relay/orbit-relay.mjs --host 100.100.100.100 &
 maestro test --test-output-dir ../e2e-output online.yaml
+
+# Two Bots for a room. Their chats show in the Chats tab, so this comes after the flows that expect an empty list.
+api() {
+	curl -fsS -H "authorization: Bearer $token" -H 'content-type: application/json' -X "$1" --data-binary "${3-}" "http://$address/v1/$2"
+}
+bot() {
+	api POST sessions "{\"title\":\"$1\"}" | node -pe 'JSON.parse(require("fs").readFileSync(0, "utf8")).id'
+}
+marlow=$(bot Marlow)
+pip=$(bot Pip)
+api PUT agents "{\"agents\":[{\"id\":\"marlow\",\"name\":\"Marlow\",\"instructions\":\"\",\"sessionId\":\"$marlow\"},{\"id\":\"pip\",\"name\":\"Pip\",\"instructions\":\"\",\"sessionId\":\"$pip\"}]}" > /dev/null
+# Typing this JSON in the simulator would turn its quotes into smart quotes, so Marlow gets it here.
+node -e 'const call = (tool, input) => `call ${tool} ${JSON.stringify(input)}`; process.stdout.write(JSON.stringify({ turnId: "e2e-spawn", text: call("spawn_subagent", { title: "Research", task: call("write_file", { path: "notes.md", content: "done" }) }) }))' > "$AGENTD_HOME/spawn.json"
+api POST "sessions/$marlow/messages" "$(cat "$AGENTD_HOME/spawn.json")" > /dev/null
+for _ in $(seq 50); do
+	[[ $(api GET "subagents?session=$marlow") == *'"callId"'* ]] && break
+	sleep 0.2
+done
+maestro test --test-output-dir ../e2e-output rooms.yaml
