@@ -1,4 +1,5 @@
 import type { ByoBoxesClient, Cloud, CloudBoxConnection } from "../../core/byo-boxes";
+import { agentdCall } from "../../native/agentd-call";
 import { isNative, shell } from "../../native/bridge";
 import { sampleClient } from "./sample";
 
@@ -13,21 +14,12 @@ const desktopClient: ByoBoxesClient = {
   connect: shell.connectCloudBox,
 };
 
-/** Calls the page's own origin. The proxy that serves the page adds the Bearer token, so the page never holds it. */
-export function agentdClient(send: typeof fetch = (...request) => fetch(...request)): ByoBoxesClient {
-  async function call<T>(method: string, path = "", body?: unknown): Promise<T> {
-    const response = await send(`/v1/byo-boxes${path}`, {
-      method,
-      ...(body !== undefined && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-    });
-    const answer = await response.json().catch(() => null);
-    if (!response.ok || answer === null) throw new Error(answer?.error ?? `agentd gave no usable answer (HTTP ${response.status}). Check that it is running.`);
-    return answer;
-  }
+export function agentdClient(send?: typeof fetch): ByoBoxesClient {
+  const call = agentdCall("/v1/byo-boxes", send);
   const change = async (method: string, path: string, body?: unknown) => void (await call(method, path, body));
   const box = (cloud: string, name: string) => `/${cloud}/boxes/${encodeURIComponent(name)}`;
   return {
-    overview: async () => (await call<{ clouds: Cloud[] }>("GET")).clouds,
+    overview: async () => (await call<{ clouds: Cloud[] }>("GET", "")).clouds,
     saveToken: (cloud, value) => change("PUT", `/${cloud}/token`, { value }),
     deleteToken: (cloud) => change("DELETE", `/${cloud}/token`),
     create: (cloud, spec) => change("POST", `/${cloud}/boxes`, spec),

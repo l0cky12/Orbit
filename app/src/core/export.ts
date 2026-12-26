@@ -1,4 +1,5 @@
 import { gapIn } from "./activity";
+import { plainQuestions } from "./question-card";
 import { approvalOutcome } from "./text";
 import type { ApprovalItem, DraftItem, Item, QuestionItem, Sender, Step, TimeItem, ToolItem, World } from "./types";
 
@@ -136,7 +137,7 @@ export interface ExportFile {
 export function loadedItems({ conversations }: World, botId: string): readonly Item[] | null {
   const conversation = conversations[botId];
   if (conversation?.phase !== "ready" || gapIn(conversation) !== null) return null;
-  return conversation.items;
+  return conversation.items.flatMap((item): readonly Item[] => (item.kind === "question" && item.card ? plainQuestions(item.card) : [item]));
 }
 
 export function exportConversation(world: World, botId: string, format: ExportFormat, now = new Date()): ExportFile | null {

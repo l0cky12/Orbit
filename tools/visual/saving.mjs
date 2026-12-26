@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { suite } from "./checks.mjs";
+import { standInSpeech } from "./speech.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const html = await readFile(process.env.ORBIT_PAGE || join(root, "app/dist/index.html"));
@@ -343,6 +344,8 @@ check("Stop in the chat ends the turn first and the routine run after it, and th
 });
 check("Stop in the chat still ends the turn while a message is read aloud", async (t) => {
   await t.select_bot("pip");
+  await t.evaluate(standInSpeech);
+  await t.evaluate("voiceOf.ms = 60_000; voiceOf.voices = []; setTimeout(() => { voiceOf.voices = [{ name: 'Late voice', lang: 'en-US', localService: true }]; speechSynthesis.dispatchEvent(new Event('voiceschanged')); }, 100)");
   await t.send("run the tests");
   await t.click('.msg[data-kind="text"]', "right");
   await t.pick("Read aloud");
@@ -584,13 +587,76 @@ check("the order of the Library survives a reload", async (t) => {
   await reload(t);
   equal(await t.evaluate(list), before, "Library");
 });
-check("a connected app stays connected", async (t) => {
+const servicesShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-google-service]')].map((el) => el.dataset.googleService)`);
+const presetsShown = (t) => t.evaluate(`[...document.querySelectorAll('dialog[open] [data-preset]')].map((el) => el.dataset.preset)`);
+const PRESETS = ["github", "google-workspace", "vercel", "tailscale", "custom"];
+check("Connect apps lists Google and the connectors, and Settings does not", async (t) => {
+  await t.key("M", { ctrl: true, shift: true });
+  await t.see(OPEN_DIALOG, "Google Sites");
+  await t.see(OPEN_DIALOG, "Tailscale");
+  equal(await servicesShown(t), ["gmail", "calendar", "sheets", "docs", "sites"], "Google services");
+  equal(await presetsShown(t), PRESETS, "presets");
+  await t.key("Escape");
+  await t.gone("dialog[open]");
+  await t.key(",", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Theme");
+  equal(await has(t, '[data-page="connectors"]'), false, "Connectors page in Settings");
+});
+check("the search in Connect apps filters Google and the connectors", async (t) => {
   await t.act("open-apps");
-  await t.click(`${OPEN_DIALOG} [data-app="Notes"]`);
-  await t.until(`document.querySelector('dialog[open] [data-app="Notes"]').innerText === "Connected"`);
+  await t.see(OPEN_DIALOG, "Google Sites");
+  await t.type("sheets");
+  await t.until(`document.querySelectorAll('dialog[open] [data-google-service]').length === 1`);
+  equal([await servicesShown(t), await presetsShown(t)], [["sheets"], []], "rows for sheets");
+  await t.evaluate(`document.activeElement.select()`);
+  await t.type("vercel");
+  await t.until(`document.querySelectorAll('dialog[open] [data-preset]').length === 1`);
+  equal([await servicesShown(t), await presetsShown(t)], [[], ["vercel"]], "rows for vercel");
+  await t.evaluate(`document.activeElement.select()`);
+  await t.type("zzzz");
+  await t.see(OPEN_DIALOG, "No apps match that search.");
+});
+check("the search in Connect apps finds a connected app by the name of its service", async (t) => {
+  await t.act("open-apps");
+  await t.until(`document.querySelector('dialog[open] [data-preset="google-workspace"]')`);
+  await t.click(`${OPEN_DIALOG} [data-preset="google-workspace"]`);
+  await fill(t, "clientId", "sample-id");
+  await fill(t, "clientSecret", "sample-secret");
+  await t.click(`.dialog-connector [type="submit"]`);
+  await t.until(`document.querySelector("dialog[open] .connector-page")`);
+  await t.key("Escape");
+  await t.gone(".connector-page");
+  await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
+  await t.type("google workspace");
+  await t.until(`document.querySelectorAll('dialog[open] [data-preset]').length === 1`);
+  equal(await has(t, 'dialog[open] [data-connector="google-gmail"]'), true, "the connected Gmail");
+});
+check("the search in Connect apps keeps a Google sign-in that is not finished", async (t) => {
+  await beforeLoad(t, `{ const later = window.setTimeout; window.setTimeout = (run, ms, ...rest) => later(run, ms === 2500 ? 60_000 : ms, ...rest); }`);
   await reload(t);
   await t.act("open-apps");
-  equal(await t.evaluate(`document.querySelector('dialog[open] [data-app="Notes"]').innerText`), "Connected", "Notes");
+  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
+  await t.click(`${OPEN_DIALOG} [data-google-connect="gmail"]`);
+  await t.until(`document.querySelector("dialog[open] [data-google-cancel]")`);
+  await t.click(`${OPEN_DIALOG} [aria-label="Search apps"]`);
+  await t.type("vercel");
+  await t.until(`document.querySelectorAll('dialog[open] [data-preset]').length === 1`);
+  equal(await servicesShown(t), ["gmail"], "Google services");
+  await t.click(`${OPEN_DIALOG} [data-google-cancel]`);
+  await t.until(`!document.querySelector("dialog[open] [data-google-service]")`);
+});
+check("a Google account signs in and is removed in Connect apps", async (t) => {
+  await t.key("k", { ctrl: true });
+  await t.see(OPEN_DIALOG, "Connect apps");
+  await t.type("connectors");
+  await t.until(`document.querySelectorAll("dialog[open] .palette-row").length === 1`);
+  await t.key("Enter");
+  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
+  await t.click(`${OPEN_DIALOG} [data-google-connect="gmail"]`);
+  await t.until(`document.querySelector('dialog[open] [data-google-remove="1001"]')`, 10_000);
+  await t.click(`${OPEN_DIALOG} [data-google-remove="1001"]`);
+  await t.click(`dialog[open] form .is-danger`);
+  await t.until(`document.querySelector('dialog[open] [data-google-connect="gmail"]')`);
 });
 check("the voice and the language of a Bot survive a reload", async (t) => {
   await t.act("voice-menu");
@@ -1871,6 +1937,7 @@ function standInShell() {
     desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null, openAtLogin: false }),
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
+    list_dictionary: () => [],
     "plugin:event|listen": ({ event, handler }) => void globalThis.shellEvents.set(event, callbacks.get(handler)),
   };
   globalThis.shellCallbacks = callbacks;
@@ -3908,7 +3975,8 @@ function localVoice() {
     return answers[command](args);
   };
 }
-const DRAFT = `document.getElementById("composer-input").value`;
+const DRAFT = `document.getElementById("composer-input")?.value`;
+const HIDE_MAIN = `shellEvents.get("main-hidden")({ payload: null })`;
 const RECORDING = /_(dictation|microphone_test)$/;
 const hearsVoice = (t, place = "on this computer") => t.see(".composer-note", `Listening ${place}`);
 const voiceCalls = (t) => t.evaluate("voiceCalls.map(([command]) => command)");
@@ -3922,7 +3990,7 @@ async function openVoice(t) {
   await t.until(`document.querySelector("#sidebar [data-bot]")`);
   await t.key(",", { ctrl: true });
   await press(t, '.settings-nav [data-page="voice"]');
-  await t.see(OPEN_DIALOG, "Voice-to-Text");
+  await t.see(`${OPEN_DIALOG} h2`, "Voice-to-Text");
 }
 async function pickVoice(t, name, label) {
   await press(t, `[data-pick="${name}"]`);
@@ -4137,7 +4205,7 @@ check("the microphone test ends the dictation of the composer, and closing or hi
   await t.act("test-microphone");
   await t.see('[data-action="test-microphone"]', "Stop");
   await t.gone(".composer-note");
-  await t.evaluate(`shellEvents.get("main-hidden")({ payload: null })`);
+  await t.evaluate(HIDE_MAIN);
   await t.see('[data-action="test-microphone"]', "Test");
   await t.act("test-microphone");
   await t.see('[data-action="test-microphone"]', "Stop");
@@ -4217,6 +4285,194 @@ check("the browser says that voice needs the desktop app and keeps its simulated
   await t.see(".composer-note", "Simulated dictation");
   await t.act("dictate-done");
   await t.until(`${DRAFT} === "Could you put together a short plan for the launch week?"`);
+});
+
+function spokenWords() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  Object.assign(globalThis, { shared: ["agentd"], dictionaryTrouble: null, cleaned: "Hello, from my microphone.", cleanupTrouble: null, cleanupHeld: false, cleanups: [], asked: [], firstSpeech: null, speechHeld: false, speechTrouble: null });
+  const trouble = (message) => ({ kind: "refused", message });
+  const answers = {
+    list_dictionary: () => {
+      if (globalThis.dictionaryTrouble) throw trouble(globalThis.dictionaryTrouble);
+      return globalThis.shared;
+    },
+    add_dictionary_words: ({ words }) => (globalThis.shared = [...words, ...globalThis.shared]),
+    remove_dictionary_word: ({ word }) => void (globalThis.shared = globalThis.shared.filter((each) => each !== word)),
+    clean_transcript: async ({ spoken }) => {
+      globalThis.cleanups.push(spoken);
+      while (globalThis.cleanupHeld) await new Promise((resolve) => setTimeout(resolve, 20));
+      if (globalThis.cleanupTrouble) throw trouble(globalThis.cleanupTrouble);
+      return globalThis.cleaned;
+    },
+    synthesize_speech: async ({ provider, text }) => {
+      globalThis.asked.push([provider, text]);
+      await globalThis.firstSpeech;
+      while (globalThis.speechHeld && globalThis.asked.length > 1) await new Promise((resolve) => setTimeout(resolve, 20));
+      if (globalThis.speechTrouble) throw trouble(globalThis.speechTrouble);
+      return new Int16Array(4_800).buffer;
+    },
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (command === "follow") {
+      globalThis.replyHere = (text) => ["turn_started", "assistant_message", "turn_ended"].forEach((kind, at) => shellCallbacks.get(args.updates.id)({
+        index: at + 1,
+        message: { kind: "events", events: [{ seq: at + 1, at: new Date().toISOString(), turnId: "turn-1", kind, text: "hello", content: [{ type: "text", text }], status: "completed", reason: "" }] },
+      }));
+    }
+    return command in answers ? answers[command](args) : invoke(command, args);
+  };
+}
+async function useSpokenWords(t) {
+  await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${localVoice})(); (${spokenWords})();`);
+  await t.open(installed);
+  await openVoice(t);
+}
+async function addWords(t, name, words) {
+  await press(t, `[data-words="${name}"] input`);
+  await t.type(words);
+  await t.key("Enter");
+}
+const wordsIn = (label) => `[...document.querySelectorAll('ul[aria-label="${label}"] li')].map((el) => el.innerText.trim())`;
+const hasWords = (t, label, words) => t.until(`JSON.stringify(${wordsIn(label)}) === ${js(JSON.stringify(words))}`);
+async function dictateHere(t, place) {
+  await t.act("dictate");
+  await hearsVoice(t, place);
+  await t.act("dictate-done");
+}
+
+check("both dictionaries take words and drop them, and a dictation is written with their spelling", async (t) => {
+  await useSpokenWords(t);
+  await hasWords(t, "Shared dictionary", ["agentd"]);
+  await addWords(t, "personal", "TypeScript, Kubernetes, ");
+  await hasWords(t, "Your dictionary", ["Kubernetes", "TypeScript"]);
+  equal(await t.evaluate(`document.querySelector('[data-words="personal"] input').value`), "", "the field after an add");
+  await addWords(t, "shared", "Orbit");
+  await hasWords(t, "Shared dictionary", ["Orbit", "agentd"]);
+  await press(t, '[aria-label="Remove Kubernetes"]');
+  await hasWords(t, "Your dictionary", ["TypeScript"]);
+  equal(await t.evaluate("shared"), ["Orbit", "agentd"], "personal words stay on this device");
+  await addWords(t, "personal", "x".repeat(61));
+  await t.see(`${OPEN_DIALOG} [role=alert]`, "is longer than 60 characters");
+  await t.evaluate(`dictionaryTrouble = "agentd is stopped"`);
+  await press(t, '[aria-label="Remove Orbit"]');
+  await t.see(`${OPEN_DIALOG} [role=alert]`, "agentd is stopped");
+  await t.evaluate("dictionaryTrouble = null");
+  await closeSettings(t);
+  await t.evaluate(`voice.spoken = "Type script talks to Agentd"`);
+  await dictateHere(t);
+  await t.until(`${DRAFT} === "TypeScript talks to agentd"`);
+  equal(await t.evaluate("cleanups"), [], "cleanup is off until it is switched on");
+  await t.open(installed);
+  await openVoice(t);
+  await hasWords(t, "Your dictionary", ["TypeScript"]);
+});
+check("cleanup sends the text and the nearby draft, and writes the answer", async (t) => {
+  await useSpokenWords(t);
+  await addWords(t, "personal", "TypeScript, microphone");
+  await pickVoice(t, "voiceEngine", "Deepgram");
+  equal(await has(t, '[data-pick="cleanup-model"]'), false, "cleanup choices while it is off");
+  await press(t, '[data-toggle="cleanup"]');
+  await pickVoice(t, "cleanup-instructions", "Your own");
+  await press(t, '[name="cleanup-custom"]');
+  await t.type("Use British spelling.");
+  await press(t, '[name="cleanup-cue"]');
+  await t.type(", sorry");
+  await closeSettings(t);
+  await t.click("#composer-input");
+  await t.type("Note:");
+  await t.evaluate("cleanupHeld = true");
+  await dictateHere(t, "for Deepgram");
+  await t.see(".composer-note", "Cleaning up the text");
+  await t.evaluate("cleanupHeld = false");
+  await t.until(`${DRAFT} === "Note: Hello, from my microphone."`);
+  const [{ selection, ...sent }] = await t.evaluate("cleanups");
+  equal(sent, { transcript: "Hello from my microphone", draft: "Note:", words: ["microphone"], cue: "scratch that, sorry", instructions: "Use British spelling." }, "what is sent");
+  await t.evaluate(`cleanupTrouble = "The model refused"`);
+  await dictateHere(t, "for Deepgram");
+  await seesToast(t, "Added without cleanup. The model refused");
+  await t.until(`${DRAFT} === "Note: Hello, from my microphone. Hello from my microphone"`);
+});
+check("a cleanup that is cancelled leaves the draft alone", async (t) => {
+  await useSpokenWords(t);
+  await press(t, '[data-toggle="cleanup"]');
+  await closeSettings(t);
+  await t.evaluate("cleanupHeld = true");
+  await dictateHere(t);
+  await t.see(".composer-note", "Cleaning up the text");
+  await t.act("dictate-cancel");
+  await t.gone(".composer-note");
+  await t.evaluate("cleanupHeld = false");
+  await t.wait(200);
+  equal(await t.evaluate(DRAFT), "", "the draft");
+});
+check("Copy and Play sit on a reply, and Play turns into Stop until the reply is read", async (t) => {
+  await t.evaluate(`${standInSpeech}; navigator.clipboard.writeText = async (text) => { globalThis.copied = text; }`);
+  const reply = '.msg.from-bot[data-kind="text"]';
+  equal(await has(t, '.msg.from-user [data-action="read-aloud"]'), false, "Play on a message of the user");
+  await press(t, `${reply} [data-action="copy-message"]`);
+  await seesToast(t, "Copied message");
+  equal(await t.evaluate("copied.length > 0"), true, "the copied text");
+  await t.evaluate("voiceOf.held = true");
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await t.until(`document.querySelector('${reply} [aria-label="Stop reading"]')`);
+  await t.evaluate("voiceOf.held = false");
+  await t.until(`!Orbit.state.reading`);
+  const squash = (text) => text.replace(/\s+/g, "");
+  const shown = await t.evaluate(`document.querySelector('${reply} .bubble').innerText`);
+  equal(squash((await t.evaluate("voiceOf.said")).join("")), squash(shown), "what is said");
+  await t.evaluate("voiceOf.voices = []");
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await seesToast(t, "Orbit found no voice on this computer");
+  await openVoice(t);
+  await pickVoice(t, "speech", "Off");
+  await t.see(OPEN_DIALOG, "Replies have no Play button.");
+  await closeSettings(t);
+  equal(await has(t, '[data-action="read-aloud"]'), false, "Play while reading aloud is off");
+  equal(await has(t, `${reply} [data-action="copy-message"]`), true, "Copy");
+});
+check("a hosted voice gets the text of the reply only, and says why it fails", async (t) => {
+  await useSpokenWords(t);
+  await pickVoice(t, "speech", "xAI");
+  await t.see(OPEN_DIALOG, "Play sends the text of that reply to xAI");
+  await closeSettings(t);
+  await t.until("globalThis.replyHere");
+  await t.evaluate(`replyHere("The build is **green**.\\n\\n\`\`\`sh\\nnpm test\\n\`\`\`\\n\\nShip it today.")`);
+  const reply = '.msg.from-bot:has([data-action="read-aloud"])';
+  await t.evaluate("speechHeld = true");
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await t.see("#status", "Reading aloud");
+  await t.until("CSS.highlights.has('reading')");
+  await t.evaluate("speechHeld = false");
+  await t.gone('[data-action="read-stop"]');
+  equal(await t.evaluate("asked"), [["xai", "The build is green."], ["xai", "Ship it today."]], "what is sent, without the code");
+  await t.evaluate(`speechTrouble = "xai has no API key"`);
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await seesToast(t, "xai has no API key");
+  await t.gone('[data-action="read-stop"]');
+  await t.evaluate("speechTrouble = null; speechHeld = true; asked.length = 0");
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await t.until("CSS.highlights.has('reading')");
+  await t.evaluate(HIDE_MAIN);
+  await t.until("!CSS.highlights.has('reading')");
+  for (let turns = 0; turns < 12; turns += 1) {
+    await t.evaluate("asked.length = 0; firstSpeech = new Promise((resolve) => (globalThis.answerSpeech = resolve)); undefined");
+    await press(t, `${reply} [data-action="read-aloud"]`);
+    await t.until("asked.length === 1");
+    const sent = await t.evaluate(`(async () => {
+      answerSpeech();
+      for (let turn = 0; turn < ${turns}; turn += 1) await null;
+      ${HIDE_MAIN};
+      return asked.length;
+    })()`);
+    await t.gone('[data-action="read-stop"]');
+    equal(await t.evaluate("asked.length"), sent, `passages sent after the window hides, ${turns} turns after the first answer`);
+  }
+  await t.evaluate("asked.length = 0; firstSpeech = null");
+  await press(t, `${reply} [data-action="read-aloud"]`);
+  await t.until("CSS.highlights.has('reading')");
+  await openVoice(t);
+  await pickVoice(t, "speech", "This computer");
+  await t.until("!CSS.highlights.has('reading')");
 });
 
 const LOGIN = `${OPEN_DIALOG} [data-toggle="login"]`;
@@ -5077,6 +5333,101 @@ check("Attach files in the plus menu opens the file picker", async (t) => {
   await waitsFor(t, 1);
   equal(await waiting(t), ["main.rs, RS, 13 bytes"], "the waiting files");
 });
+
+/** Keeps draft cards like agentd, and counts the messages that a connector would send. */
+function draftCards() {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  const at = "2026-11-01T09:00:00.000Z";
+  const mail = { service: "gmail", account: "", to: "kim@example.com", cc: "", bcc: "", subject: "Friday", body: "See you at nine.", threadId: "" };
+  const drafts = [mail, { service: "slack", target: "#team", threadTs: "1.2", body: "Standup moved to ten." }];
+  const saved = JSON.parse(sessionStorage.getItem("cards"));
+  const cards = new Map(saved ?? drafts.map((draft, n) => [`00000000-0000-4000-8000-00000000000${n}`, { draft, state: "pending", revision: 0, error: null, unconfirmed: false, sentAt: null }]));
+  const ids = [...cards.keys()];
+  const change = (id, next) => {
+    cards.set(id, { ...cards.get(id), ...next, revision: cards.get(id).revision + 1 });
+    sessionStorage.setItem("cards", JSON.stringify([...cards]));
+    return { id, ...cards.get(id) };
+  };
+  const isOpen = (id) => ["pending", "failed"].includes(cards.get(id).state);
+  globalThis.connectorCalls = [];
+  const events = ids.flatMap((id, n) => [
+    { seq: 2 + 2 * n, at, kind: "tool_call", callId: `call-${n}`, tool: "draft_external_message", input: {}, access: "safe" },
+    { seq: 3 + 2 * n, at, kind: "tool_result", callId: `call-${n}`, status: "ok", output: JSON.stringify({ draftCard: id, note: "Nothing was sent." }) },
+  ]);
+  const answers = {
+    follow({ botId, updates }) {
+      const send = shellCallbacks.get(updates.id);
+      const isPip = botId === "pip";
+      send({ index: 0, message: { kind: "opening", lastSeq: isPip ? 5 : 0 } });
+      if (isPip) send({ index: 1, message: { kind: "events", events: [{ seq: 1, at, kind: "turn_started", turnId: "chat-1", text: "Tell Kim and the team" }, ...events] } });
+    },
+    draft_card: ({ id }) => ({ id, ...cards.get(id) }),
+    save_draft_card: ({ id, changes }) => change(id, isOpen(id) ? { draft: { ...cards.get(id).draft, ...changes } } : {}),
+    discard_draft_card: ({ id }) => change(id, isOpen(id) ? { state: "discarded", error: null } : {}),
+    async send_draft_card({ id, draft, revision }) {
+      if (!isOpen(id)) return { id, ...cards.get(id) };
+      if (cards.get(id).revision !== revision) throw { kind: "busy", message: "This draft changed on another device. Check it, then send again." };
+      change(id, { draft, state: "sending", error: null });
+      connectorCalls.push(draft);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const sent = draft.service === "gmail";
+      return change(id, sent ? { state: "sent", sentAt: at } : { state: "failed", error: "Slack is not connected, so Orbit cannot send this message yet." });
+    },
+  };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) ?? null : invoke(command, args));
+}
+const draftField = (service, name) => `.draft-send[aria-label="${service} draft"] [data-field="${name}"]`;
+const draftButton = (service, name) => `.draft-send[aria-label="${service} draft"] [data-action="draft-send-${name}"]`;
+const draftText = (t, service, name) => t.evaluate(`document.querySelector(${js(draftField(service, name))})?.value`);
+async function editDraft(t, service, name, text) {
+  await t.evaluate(`document.querySelector(${js(draftField(service, name))}).select()`);
+  await t.type(text);
+}
+
+async function openDraftCards(t) {
+  await openUsedDesktop(t, draftCards);
+  await openPip(t);
+}
+async function openPip(t) {
+  await t.click('#sidebar [data-bot="pip"]');
+  await t.see(".draft-send", "Gmail");
+}
+async function reloadCards(t) {
+  await t.open(installed);
+  await t.until(`document.querySelector('#sidebar [data-bot="pip"]')`);
+  await openPip(t);
+}
+
+check("a draft card sends the edited email once, and stays sent after a reload", async (t) => {
+  await openDraftCards(t);
+  await editDraft(t, "Email", "To", "lee@example.com");
+  await editDraft(t, "Email", "Message", "See you at ten.");
+  equal(await t.evaluate("connectorCalls.length"), 0, "messages sent by editing");
+  await reloadCards(t);
+  equal([await draftText(t, "Email", "To"), await draftText(t, "Email", "Message")], ["lee@example.com", "See you at ten."], "the edits after a reload");
+
+  await editDraft(t, "Email", "Subject", "New time");
+  await t.evaluate(`{ const send = document.querySelector(${js(draftButton("Email", "send"))}); send.click(); send.click(); }`);
+  await t.see('.draft-send[data-state="sent"]', "Sent · lee@example.com");
+  equal(await t.evaluate("connectorCalls.map(({ to, subject, body }) => [to, subject, body])"), [["lee@example.com", "New time", "See you at ten."]], "the messages the connector got");
+  await reloadCards(t);
+  await t.see('.draft-send[data-state="sent"]', "Sent · lee@example.com");
+  equal(await has(t, draftButton("Email", "send")), false, "a Send button on a sent card");
+}, SAVED_THEME);
+
+check("a draft card that cannot be sent says why, keeps the edits, and can be discarded", async (t) => {
+  await openDraftCards(t);
+  await editDraft(t, "Slack", "To", "#launch");
+  await t.click(draftButton("Slack", "send"));
+  await t.see('.draft-send[data-state="failed"] [role="alert"]', "Slack is not connected");
+  equal(await draftText(t, "Slack", "To"), "#launch", "the channel after a failed send");
+  await t.see(draftButton("Slack", "send"), "Send again");
+  await t.click(draftButton("Slack", "discard"));
+  await t.see('.draft-send[data-state="discarded"]', "Discarded · #launch");
+  await reloadCards(t);
+  await t.see('.draft-send[data-state="discarded"]', "Discarded · #launch");
+  equal(await t.evaluate("connectorCalls.length"), 0, "messages sent after the reload");
+}, SAVED_THEME);
 
 await run(process.argv.slice(2));
 server.close();

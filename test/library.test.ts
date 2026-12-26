@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { LibraryFile, Preview } from '../src/library.js';
@@ -207,6 +207,23 @@ describe('the workspace file walk', () => {
     expect(await walk(4, 2)).toMatchObject({ truncated: true, files: { length: 3 } });
     expect(await walk(5, 1)).toMatchObject({ truncated: true, files: { length: 2 } });
     expect(await walk(2, 2, () => true)).toEqual({ truncated: true, files: [] });
+  });
+
+  it('keeps directory order through a partial batch and skips vanished files and replacement links', async ({ expect }) => {
+    const home = makeHome();
+    mkdirSync(home.workspace);
+    for (let i = 0; i < 20; i++) writeFileSync(home.file(String(i)), String(i));
+    const workspace = new Workspace(home.workspace);
+    const seen: string[] = [];
+    const result = await workspace.files({ entries: 15, depth: 1 }, (name) => {
+      seen.push(name);
+      if (seen.length === 2 || seen.length === 5) unlinkSync(home.file(name));
+      if (seen.length === 5) symlinkSync(home.file(seen[0]!), home.file(name));
+      return seen.length === 7;
+    });
+    expect(seen).toHaveLength(15);
+    expect(result.truncated).toBe(true);
+    expect(result.files.map((file) => file.path)).toEqual(seen.filter((_, i) => ![1, 4, 6].includes(i)));
   });
 
   it('never lists a file from outside while a folder is swapped for a link', async ({ expect }) => {

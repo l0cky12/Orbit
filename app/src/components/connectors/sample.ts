@@ -1,6 +1,6 @@
-import type { CliLogin, CliProgram, Connector, ConnectorTool, NewConnector, Preset, ServerInput, ServerView } from "../../core/connectors/types";
+import type { CliLogin, CliProgram, Connector, ConnectorTool, NewConnector, Preset, ServerInput, ServerView, TailnetAccount } from "../../core/connectors/types";
 import type { ConnectorsClient } from "./client";
-import { oauthOf } from "./words";
+import { oauthOf, TAILNET, tailnetsOf } from "./words";
 
 const presets: readonly Preset[] = [
   {
@@ -32,24 +32,36 @@ const presets: readonly Preset[] = [
     cli: { program: "vercel", command: "vercel login" },
   },
   {
-    id: "tailscale", label: "Tailscale", description: "The devices in your tailnet. Orbit can only read them.",
-    setup: "Create an API access token on Tailscale. It stops working after at most 90 days, and then you replace it here.",
-    setupUrl: "https://login.tailscale.com/admin/settings/keys",
-    fields: [{ name: "token", label: "API access token", secret: true }],
-    cli: { program: "tailscale", command: "sudo tailscale up" },
+    id: "tailscale", label: "Tailscale", description: "Your tailnets. Orbit joins each one as a device of its own.",
+    setup: "You sign in on the Tailscale page in your browser. It works without Tailscale on this computer.",
+    setupUrl: "https://login.tailscale.com/admin/machines",
+    fields: [],
+    cli: null,
   },
 ];
 
 const cliLogins: Readonly<Record<CliProgram, CliLogin>> = {
   gh: { state: "ready", account: "sample-user" },
   vercel: { state: "signed_out", error: "vercel is not signed in" },
-  tailscale: { state: "missing" },
 };
 
 const tools: readonly ConnectorTool[] = [
   { name: "search", description: "Finds items by their text.", readOnly: true, safe: false },
   { name: "read_item", description: "Reads one item.", readOnly: true, safe: false },
   { name: "create_item", description: "Creates an item.", readOnly: false, safe: false },
+];
+
+const tailnetTools: readonly ConnectorTool[] = [
+  { name: "status", description: "Lists the Tailscale accounts and the devices of each tailnet.", readOnly: true, safe: false },
+  { name: "check_host", description: "Checks whether a device or a port in the tailnet answers.", readOnly: true, safe: false },
+  { name: "dns_query", description: "Looks up a name with the DNS of the tailnet.", readOnly: true, safe: false },
+  { name: "ping", description: "Pings a device over Tailscale.", readOnly: true, safe: false },
+  { name: "add_tailnet", description: "Opens the Tailscale sign-in page to add an account.", readOnly: false, safe: false },
+  { name: "set_default", description: "Picks the account that the other tools use.", readOnly: false, safe: false },
+];
+const people = [
+  { login: "you@example.com", tailnet: "tail1a2b3.ts.net" },
+  { login: "you@work.example", tailnet: "tail4c5d6.ts.net" },
 ];
 
 const CONNECT_MS = 400;
@@ -68,6 +80,7 @@ const viewOf = (server: ServerInput): ServerView => {
 const placeOf = (input: NewConnector): Pick<Connector, "name" | "preset" | "server"> => {
   if ("name" in input) return { name: input.name, preset: null, server: viewOf(input.server) };
   const { preset } = input;
+  if (preset === TAILNET) return { name: preset, preset, server: { type: "tailnet", accounts: [] } };
   if (preset === "google-workspace" && "values" in input)
     return { name: `google-${input.values.service}`, preset, server: { type: "http", url: "https://google.example/mcp", auth: { type: "oauth", hasClient: true, signedIn: false } } };
   const program = presets.find(({ id }) => id === preset)?.cli?.program;
@@ -75,7 +88,8 @@ const placeOf = (input: NewConnector): Pick<Connector, "name" | "preset" | "serv
   return { name: preset, preset, server: { type: "service", url: `https://${preset}.example`, auth } };
 };
 
-const needsSignIn = ({ server }: Connector) => oauthOf(server)?.signedIn === false;
+const needsSignIn = ({ server }: Connector) => oauthOf(server)?.signedIn === false || (server.type === "tailnet" && server.accounts.length === 0);
+const toolsOf = ({ server }: Connector) => (server.type === "tailnet" ? tailnetTools : tools);
 
 /** Simulated like the rest of the browser build: nothing connects, and what the user typed is dropped. */
 export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } = {}): ConnectorsClient {
@@ -94,14 +108,19 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
     if (needsSignIn(connector)) return save({ ...connector, status: "needs_sign_in", toolCount: null, tools: [] });
     const waiting = save({ ...connector, status: "connecting", toolCount: null, tools: [] });
     setTimeout(() => {
-      if (connectors.get(connector.name) === waiting) save({ ...waiting, status: "connected", toolCount: tools.length, tools });
+      if (connectors.get(connector.name) === waiting) save({ ...waiting, status: "connected", toolCount: toolsOf(waiting).length, tools: toolsOf(waiting) });
     }, connectMs);
     return waiting;
   };
   const check = (connector: Connector) =>
     save({ ...connector, health: { ...connector.health, checkedAt: new Date().toISOString(), latencyMs: connector.status === "connected" ? LATENCY_MS : null } });
+  const withAccounts = (connector: Connector, accounts: readonly TailnetAccount[]) => connect({ ...connector, login: null, server: { type: "tailnet", accounts } });
   const signIn = (connector: Connector) => {
     const { server } = connector;
+    if (server.type === "tailnet") {
+      const person = people[server.accounts.length % people.length]!;
+      return withAccounts(connector, [...server.accounts, { ...person, id: crypto.randomUUID(), status: "connected", error: null }]);
+    }
     if (server.type !== "http" || server.auth.type !== "oauth") throw new Error("this connector has no sign-in");
     return connect({ ...connector, login: null, server: { ...server, auth: { ...server.auth, signedIn: true } } });
   };
@@ -113,6 +132,11 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
       const connector = find(name);
       if ("token" in change) return connector.enabled ? connect(connector) : connector;
       if ("safe" in change) return save({ ...connector, tools: connector.tools.map((tool) => ({ ...tool, safe: change.safe[tool.name] ?? tool.safe })) });
+      if ("defaultAccount" in change) {
+        const isDefault = ({ id }: TailnetAccount) => id === change.defaultAccount;
+        const accounts = tailnetsOf(connector);
+        return save({ ...connector, server: { type: "tailnet", accounts: [...accounts.filter(isDefault), ...accounts.filter((account) => !isDefault(account))] } });
+      }
       if (change.enabled) return connect({ ...connector, enabled: true });
       return save({ ...connector, enabled: false, status: "disabled", toolCount: null, tools: [] });
     },
@@ -126,6 +150,10 @@ export function sampleClient({ connectMs = CONNECT_MS, signInMs = SIGN_IN_MS } =
     },
     finishLogin: async (name) => signIn(find(name)),
     cancelLogin: async (name) => save({ ...find(name), login: null }),
+    async removeAccount(name, account) {
+      const connector = find(name);
+      return withAccounts(connector, tailnetsOf(connector).filter(({ id }) => id !== account));
+    },
     check: async (name) => check(find(name)),
   };
 }

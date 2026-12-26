@@ -26,8 +26,11 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Library with the files in the workspace of `agentd`, which you can search, preview, save to your Downloads folder, and delete
 - Routines window with run history, approvals, and stop, connected to `agentd` ([#17], [#24])
 - Schedule builder in the routine dialog, which shows the next five runs before you save
-- Gmail, Google Calendar, Sheets, Docs, and Sites in **Settings > Connectors**, with several accounts for each and one sign-in for each account
+- Gmail, Google Calendar, Sheets, Docs, and Sites in **Connect apps**, with several accounts for each and one sign-in for each account
+- Group rooms, where you and two or more Bots share one conversation. `@` a Bot to give it the message, and the first Bot answers when you name nobody
+- Pills above the message field for the background workers of a Bot, with their state, their result, approvals, and **Stop**
 - Search results that open the conversation at the message ([#22])
+- Masked forms in the chat for a password, an API key, or a sign-in that a Bot needs, which save it in the keychain and tell the Bot only its name
 - Skills and routines in the Ctrl K palette, which open in the settings and in the Routines window ([#65])
 - Export of a conversation as Markdown or JSON ([#28])
 - **Preview** on HTML and SVG code blocks, which shows the result in a sandboxed panel beside the chat, with its source, **Copy**, and **Download**
@@ -40,19 +43,26 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - **Copy as Markdown**, **Send again**, and **Ask again** in the message menu. The last two send a new message and keep the old ones
 - **Copy Redacted Diagnostics** in the settings, for bug reports ([#51])
 - Links in a reply show as pills with their domain. A reply gets up to three cards with the title and description of pages you sent or a tool returned. `agentd` reads the pages, never the window, and refuses private addresses
+- Pages: a Bot writes a report, plan or dashboard with tables, charts, KPI tiles and diagrams, and changes it in place. A card in the chat opens it beside the chat or in the whole window, with its earlier versions, copy and download as Markdown or HTML, and a read-only share link
+- Draft & Send cards: a Bot writes an email or a Slack message as a card in the chat, on the desktop and the iPhone. You edit it and select **Send** or **Discard**, and it is sent at most once for each click. Slack cards cannot be sent until Orbit has a Slack connector
 - A choice to send crash and health reports, which is off until you turn it on. This version sends nothing yet ([#47])
 - Tool rules on the **Permissions** page: set each tool to Allow, Ask, or Deny, and export the approval history as CSV or JSON
 - A **Computer** view with the real system, Orbit and Node versions, and the state, uptime, workspace, provider and sandbox of `agentd`
 - Voice-to-text on your own computer. The **Voice** page in the settings lists ten models and recommends the best one that fits your hardware. **Use** downloads what is missing and chooses the model ([#97])
 - Voice-to-text with Deepgram, ElevenLabs, OpenAI, or xAI, each with your own API key
 - A priority list for your microphones, and a ten-second microphone test in the **Voice** settings
+- Your own dictionary and a shared one, which give names and terms their right spelling in a dictation
+- **Clean up transcripts** in the settings, which lets a model fix the punctuation, numbers, lists, and spoken corrections of a dictation. It is off until you turn it on, and it never sends the sound
+- **Play** beside **Copy** on a reply, which reads it aloud with a voice of this computer, xAI, or Gemini
 - **Orbit Cloud** in the settings: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Orbit runs for you. It needs the address of an Orbit Cloud in `cloudUrl`, and there is no public one yet
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
+- **Boxes** in the settings: run Bots in Debian 13 desktops on your own Docker host or Proxmox VM, which keep working while your computer is off. `scripts/proxmox-box-host.sh` prepares the VM
 
 #### iPhone app
 
 - **Skills** tab in the iPhone app, to search, read, write, edit, and delete skills
 - Edit a saved memory, and show one kind of memory at a time on the **Memory** tab
+- Group rooms and the pills for background workers on the iPhone
 - Hold a message in a chat to open **Copy**, **Copy as Markdown**, **Send again**, and **Ask again**
 - Create, edit, and delete routines on the iPhone, with a schedule builder that shows the next five runs
 - Notifications on the iPhone for replies, routines, and approval cards, with quiet hours and a switch for each Bot. They come through Apple with a paid account, and through the free ntfy app with a sideloaded Orbit
@@ -60,6 +70,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Search and filter chips in the **Activity** sheet of an iPhone chat
 - **Library** in the settings of the iPhone app, to search, preview, share, and delete the files in the workspace
 - **Backup and import** in the settings of the iPhone app: back up your chats in one file that the desktop app can import, share a chat as a web page, and keep an imported file as read-only copies
+- Pages in an iPhone chat, below or beside the chat or in the whole screen, with their earlier versions, export and a share link for your tailnet
 - A microphone button in the iPhone chat composer that types what you say in the message, for you to check before you send it
 
 #### Daemon and command line
@@ -70,9 +81,12 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Approval before every file write, command, and saved memory, and before MCP tools that you did not mark as safe ([#1])
 - Rules per tool that run it without asking, ask first, or never run it, and an approval history that shows which decisions a rule made, at `/v1/tools` and `/v1/approvals/history`
 - MCP servers that run as local programs ([#1])
-- Connector health in **Settings, Connectors**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
+- Connector health in **Connect apps**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
+- Tailscale connects with a sign-in in the browser, with no key and no Tailscale on the computer. Orbit joins each tailnet as a device of its own, and you can add several accounts and choose the default. A Tailscale connector from an earlier version asks you to connect an account
 - Stop for the active turn, which also ends the commands it started ([#10])
 - Routines on cron and interval schedules ([#17])
+- Bots that work together: a Bot can message another Bot, wake it, and read what it did lately, and Bots stop after they have woken each other six times
+- Background workers, which a Bot starts, checks, redirects, and stops while it stays free to answer you. It hears once when a worker ends, also after a restart
 - Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
 - The skills that you installed for Claude Code, Codex, Grok and OpenCode, for every Bot after you approve them in **Settings, Skills** or with `agentctl skill approve`
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
@@ -121,7 +135,7 @@ These changes are not on `main`. Some of them may move to a later version.
 
 ### Known limitations
 
-- Connected apps in the desktop app show examples only.
+- The app switches in **Manage** are examples only.
 - The desktop app has no voice chat, does not take attachments, and does not update itself.
 - Orbit is not tested on a real Hyprland session yet.
 

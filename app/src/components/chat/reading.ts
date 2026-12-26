@@ -1,36 +1,102 @@
 import { useEffect } from "react";
-import { currentBot, useView, view } from "../../ui/session";
+import { firstSpeech, passagesOf } from "../../core/voice/read-aloud";
+import { speak, type Speaking } from "../../native/speaking";
+import { toast } from "../../ui/overlay-state";
+import { params } from "../../ui/params";
+import { currentBot, view } from "../../ui/session";
 import { highlight, rangeIn, textNodes } from "./highlight";
 
-const WORD_MS = 300;
+interface Passage {
+  readonly text: string;
+  readonly ranges: readonly Range[];
+}
 
-const wordsIn = (bubble: Element) =>
-  textNodes(bubble).flatMap((node) => [...node.data.matchAll(/\S+/g)].map((word) => rangeIn(node, word.index, word[0].length)));
+const BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote, .bubble";
+const UNREAD = ".code, pre, button, svg, [aria-hidden=true]";
 
-export const readAloud = (id: string) => view.set({ reading: { id, paused: false } });
-export const stopReading = () => view.set({ reading: null });
+function passagesIn(bubble: Element): readonly Passage[] {
+  const blocks: { readonly block: Element | null; readonly nodes: Text[] }[] = [];
+  for (const node of textNodes(bubble)) {
+    if (node.parentElement?.closest(UNREAD)) continue;
+    const block = node.parentElement?.closest(BLOCKS) ?? null;
+    const last = blocks.at(-1);
+    if (last?.block === block) last.nodes.push(node);
+    else blocks.push({ block, nodes: [node] });
+  }
+  return blocks.flatMap(({ nodes }) => {
+    const text = nodes.map(({ data }) => data).join("");
+    return passagesOf(text).map(({ start, end }) => {
+      let offset = 0;
+      const ranges = nodes.flatMap((node) => {
+        const from = Math.max(start - offset, 0);
+        const to = Math.min(end - offset, node.length);
+        offset += node.length;
+        return from < to ? [rangeIn(node, from, to - from)] : [];
+      });
+      return { text: text.slice(start, end).trim(), ranges };
+    });
+  });
+}
+
+let speaking: Speaking | null = null;
+
+function silence() {
+  speaking?.stop();
+  speaking = null;
+  highlight("reading", []);
+}
+
+/** Quick Chat has no right to ask for hosted speech, and its window hides without an event for the page. */
+const chosenSpeech = ({ prefs } = view.get()) => (params.quick ? "off" : prefs.speech ?? firstSpeech);
+export const canReadAloud = (state = view.get()) => chosenSpeech(state) !== "off";
+
+export function stopReading() {
+  silence();
+  view.set({ reading: null });
+}
+
+export function readAloud(id: string) {
+  silence();
+  const provider = chosenSpeech();
+  const bubble = document.querySelector(`[data-id="${CSS.escape(id)}"] .bubble`);
+  const passages = bubble ? passagesIn(bubble) : [];
+  if (provider === "off" || !bubble || passages.length === 0) {
+    stopReading();
+    toast("This message has no text to read aloud");
+    return;
+  }
+  view.set({ reading: { id, paused: false, started: false } });
+  speaking = speak(provider, passages.map(({ text }) => text), currentBot()?.voice.speed ?? 1, {
+    onPassage(index) {
+      const { reading } = view.get();
+      if (!bubble.isConnected || !reading) return stopReading();
+      highlight("reading", passages[index]?.ranges ?? []);
+      if (!reading.started) view.set({ reading: { ...reading, started: true } });
+    },
+    onEnd: stopReading,
+    onTrouble(trouble) {
+      stopReading();
+      toast(trouble);
+    },
+  });
+}
+
 export function toggleReading() {
   const { reading } = view.get();
-  if (reading) view.set({ reading: { ...reading, paused: !reading.paused } });
+  if (!reading) return;
+  if (reading.paused) speaking?.resume();
+  else speaking?.pause();
+  view.set({ reading: { ...reading, paused: !reading.paused } });
 }
 
 export function useReading() {
-  const id = useView((v) => v.reading?.id);
   useEffect(() => {
-    if (id === undefined) return;
-    const bubble = document.querySelector(`[data-id="${CSS.escape(id)}"] .bubble`);
-    if (!bubble) return stopReading();
-    const words = wordsIn(bubble);
-    let at = 0;
-    const timer = setInterval(() => {
-      if (view.get().reading?.paused) return;
-      const word = words[at++];
-      if (word && bubble.isConnected) highlight("reading", [word]);
-      else stopReading();
-    }, WORD_MS / (currentBot()?.voice.speed ?? 1));
+    const leave = view.subscribe(() => {
+      if (speaking && view.get().reading === null) silence();
+    });
     return () => {
-      clearInterval(timer);
-      highlight("reading", []);
+      leave();
+      silence();
     };
-  }, [id]);
+  }, []);
 }

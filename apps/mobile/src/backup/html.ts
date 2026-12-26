@@ -1,7 +1,7 @@
 import { parseMarkdown, type Block, type Span } from '../lib/markdown';
 import { fileTime, safeName, type ExportFile } from './export';
 import type { Conversation } from './items';
-import { entryOf, type Entry, type Line, type Part } from './transcript';
+import { entryFor, type Entry, type Line, type Part } from './transcript';
 
 const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (character) => ENTITIES[character] ?? character);
@@ -86,6 +86,7 @@ const entryHtml = (entry: Entry): string =>
 
 /** One conversation as a page that needs no other file. Every text goes through `escapeHtml`. */
 export function htmlFile({ bot, items }: Conversation, now = new Date()): ExportFile {
+  const entry = entryFor(bot.name);
   const name = escapeHtml(bot.name);
   const day = now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
   const text = `<!doctype html>
@@ -100,7 +101,7 @@ export function htmlFile({ bot, items }: Conversation, now = new Date()): Export
 <body>
 <header><h1>${name}</h1><p>Exported from Orbit on ${day}</p></header>
 <main>
-${items.map((item) => entryHtml(entryOf(item, bot.name))).join('\n')}
+${items.map((item) => entryHtml(entry(item))).join('\n')}
 </main>
 </body>
 </html>

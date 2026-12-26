@@ -86,6 +86,7 @@ describe('agentctl doctor', () => {
     ['repeats a provider', { provider: { kind: 'anthropic' }, providers: [{ kind: 'anthropic' }] }, 'has more than one entry for the provider anthropic'],
     ['puts the workspace around the home', { workspace: '.' }, 'must not contain the daemon home'],
     ['puts the workspace in cli', { workspace: 'cli/work' }, 'which agentd empties when it starts'],
+    ['puts the workspace in tailscale', { workspace: 'tailscale/work' }, 'which holds the keys of Tailscale accounts'],
     ['puts the workspace in mcp', { workspace: 'mcp' }, 'where MCP servers start'],
   ] as const)('fails on a config.json that %s, and creates no folder', async ([, config, message], { expect }) => {
     const home = makeHome(config);
@@ -103,6 +104,14 @@ describe('agentctl doctor', () => {
     symlinkSync(join(home.path, 'mcp'), join(home.path, 'link'));
     const { stdout } = await runCli(home, 'doctor', '--json');
     expect((JSON.parse(stdout) as DoctorReport).checks.find(({ name }) => name === 'config')?.detail).toContain('where MCP servers start');
+  });
+
+  it('follows a symbolic link when it checks where the keys of Tailscale accounts are', async ({ expect }) => {
+    const home = makeHome();
+    mkdirSync(join(home.workspace, 'keys'), { recursive: true });
+    symlinkSync(join(home.workspace, 'keys'), join(home.path, 'tailscale'));
+    const { stdout } = await runCli(home, 'doctor', '--json');
+    expect((JSON.parse(stdout) as DoctorReport).checks.find(({ name }) => name === 'config')?.detail).toContain('which holds the keys of Tailscale accounts');
   });
 
   it('prints neither the token nor a saved secret', async ({ expect }) => {

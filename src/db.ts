@@ -110,6 +110,10 @@ function decideOnSkills(db: Db): void {
   `);
 }
 
+function addDictionary(db: Db) {
+  db.exec('CREATE TABLE dictionary_words (word_key TEXT PRIMARY KEY, word TEXT NOT NULL) STRICT, WITHOUT ROWID');
+}
+
 // SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
 const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   (db) => {
@@ -119,6 +123,7 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   scopeMemories,
   indexMessages,
   decideOnSkills,
+  addDictionary,
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));

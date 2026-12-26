@@ -110,6 +110,7 @@ const DICTATION_NOTES = {
   opening: "Opening the microphone",
   listening: "Listening",
   writing: "Writing the text",
+  cleaning: "Cleaning up the text",
 };
 
 const Dictating = () => {
@@ -125,7 +126,7 @@ const Dictating = () => {
       <small className="composer-note" role="status">{DICTATION_NOTES[recording]}{place}</small>
       <button
         type="button" className="composer-button is-fill" data-action="dictate-done" aria-label="Use dictated text"
-        disabled={recording === "writing"} onClick={finishDictation}
+        disabled={recording === "writing" || recording === "cleaning"} onClick={finishDictation}
       >
         <Icon name="check" size={16} />
       </button>

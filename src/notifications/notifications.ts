@@ -30,7 +30,7 @@ const BOTS = `
         json_extract(created.body, '$.origin.jobId'),
         created.session_id
       ) AS id
-    FROM events AS created WHERE created.kind = 'session_created'
+    FROM events AS created WHERE created.kind = 'session_created' AND COALESCE(json_extract(created.body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent')
   )`;
 type BotRow = { id: string; title: string; sessionId: string };
 

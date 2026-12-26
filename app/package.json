@@ -12,7 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "tauri": "TAURI_APP_PATH=../src-tauri npx @tauri-apps/cli",
-    "test": "node --test --test-concurrency=$(node -p \"Math.min(8, Math.max(1, require('os').availableParallelism() - 1))\") test/*.test.mjs && ORBIT_PAGE=dist/index.html node ../tools/visual/interact.mjs && node ../tools/visual/saving.mjs"
+    "test": "node --test --test-concurrency=$(node -p \"Math.min(8, Math.max(1, require('os').availableParallelism() - 1))\") test/*.test.mjs && ORBIT_PAGE=dist/index.html node ../tools/visual/interact.mjs && node ../tools/visual/saving.mjs && node ../tools/visual/vault-form.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

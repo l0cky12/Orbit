@@ -79,6 +79,28 @@ describe('the desktop format', () => {
     expect([times(30 * 60_000), times(30 * 60_000 + 1)]).toEqual([1, 2]);
   });
 
+  test('keeps the exact local date and time around both US daylight saving transitions', () => {
+    const instants = ['2024-03-10T07:30Z', '2024-03-10T08:30Z', '2024-11-03T06:30Z', '2024-11-03T07:30Z'];
+    const events = instants.map((at, i) => ({ ...asked('hello'), at, seq: i + 1 }));
+    const items = itemsOf(events);
+    const labels = instants.map((at) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
+    expect(items.filter((item) => item.kind === 'time').map((item) => item.label)).toEqual(labels);
+    const page = htmlFile(conversation(items), now).text;
+    instants.forEach((at, i) => {
+      const day = new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      expect(page).toContain(`<p class="aside">${day}, ${labels[i]}</p>`);
+    });
+  });
+
+  test('preserves imported labels with missing or out-of-range timestamps', () => {
+    const page = htmlFile(conversation([
+      { kind: 'time', id: 'a', label: '9:00\u202fAM' },
+      { kind: 'time', id: 'b', label: '3:00 PM', at: 1e20 },
+    ]), now).text;
+    expect(page).toContain('<p class="aside">9:00\u202fAM</p>');
+    expect(page).toContain('<p class="aside">Invalid Date, 3:00 PM</p>');
+  });
+
   test('has the same items as the desktop app, and each app can import the file of the other', async () => {
     const desktop = (path: string) => import(new URL(`../../../app/src/${path}.ts`, import.meta.url).href) as Promise<Record<string, (...input: unknown[]) => unknown>>;
     const [events, exports, imports] = await Promise.all([desktop('native/events'), desktop('core/export'), desktop('core/import')]);

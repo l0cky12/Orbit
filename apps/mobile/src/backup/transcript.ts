@@ -12,8 +12,18 @@ function approvalStatus({ state, rule }: ItemOf<'approval'>): string {
   return state === 'open' || state === 'processing' ? APPROVAL_OUTCOMES[state] : `${APPROVAL_OUTCOMES[state]} · ${rule}`;
 }
 
-const timeLabel = ({ at, label }: ItemOf<'time'>) =>
-  at === undefined ? label : `${new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}, ${label}`;
+export function entryFor(bot: string) {
+  let dates: Intl.DateTimeFormat | undefined;
+  const timeLabel = ({ at, label }: ItemOf<'time'>) => {
+    if (at === undefined) return label;
+    const date = new Date(at);
+    // Imported timestamps can fall outside the Date range. Intl.format would throw.
+    if (Number.isNaN(date.getTime())) return `${date.toString()}, ${label}`;
+    dates ??= new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return `${dates.format(date)}, ${label}`;
+  };
+  return (item: Item) => entryOf(item, bot, timeLabel);
+}
 
 const part = (kind: Exclude<Part['kind'], 'list'>, text: string | undefined): Part[] => (text ? [{ kind, text }] : []);
 const list = (lines: Line[]): Part[] => (lines.length ? [{ kind: 'list', lines }] : []);
@@ -25,7 +35,7 @@ function stepLine({ label, detail, done }: ItemOf<'tool'>['steps'][number]): Lin
 }
 
 /** What the HTML export and the read-only copy both show for one item. */
-export function entryOf(item: Item, bot: string): Entry {
+function entryOf(item: Item, bot: string, timeLabel: (item: ItemOf<'time'>) => string): Entry {
   const byBot = (heading: string, parts: Part[]): Entry => ({ kind: 'entry', from: 'bot', heading: `${bot} ${heading}`, parts });
   switch (item.kind) {
     case 'time':

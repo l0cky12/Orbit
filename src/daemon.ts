@@ -2,7 +2,13 @@ import { join } from 'node:path';
 import { ApiKeys, savedKeyName } from './api-keys.js';
 import { Attachments } from './attachments.js';
 import { ByoBoxes } from './boxes/byo-boxes.js';
+import { BoxHosts } from './boxes/hosts.js';
+import { askQuestionTool } from './cards/question/tool.js';
 import { CliRunner } from './cli-runner.js';
+import { vaultFormRoutes } from './cards/vault-form/routes.js';
+import { vaultFormTool } from './cards/vault-form/tool.js';
+import { isUnfinished, VaultForms } from './cards/vault-form/vault-forms.js';
+import { Vault } from './cards/vault-form/vault.js';
 import { OrbitCloud } from './cloud/cloud.js';
 import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
@@ -23,11 +29,19 @@ import { CliAccounts } from './mcp/cli-accounts.js';
 import { Connectors } from './mcp/connectors.js';
 import { presets, type Preset } from './mcp/presets.js';
 import { ConnectorStore } from './mcp/store.js';
+import type { TailnetsDeps } from './mcp/tailnets.js';
 import { McpServers } from './mcp.js';
 import { MemoryStore } from './memory.js';
+import { relayUrl } from './pages/relay.js';
+import { PageRenderer } from './pages/render.js';
+import { addPageRoutes } from './pages/routes.js';
+import { PageStore } from './pages/store.js';
+import { pageTools } from './pages/tools.js';
 import { ToolPolicy } from './policy.js';
 import { killOwned, sandboxProblem } from './process.js';
 import type { Provider } from './provider.js';
+import { Orchestrator } from './multi-agent/orchestrator.js';
+import { addMultiAgentRoutes } from './multi-agent/routes.js';
 import { Providers, skillProviders } from './providers.js';
 import { Routines } from './routines/routines.js';
 import { MessageSearch } from './search.js';
@@ -39,6 +53,11 @@ import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
 import { Workspace } from './workspace.js';
+import { Dictionary } from './voice/dictionary.js';
+import { DraftCards } from './cards/draft-send/cards.js';
+import { sendWithGmail, slackNotConnected } from './cards/draft-send/connectors.js';
+import { draftCardRoutes } from './cards/draft-send/routes.js';
+import { draftTool } from './cards/draft-send/tool.js';
 
 const CRON_TICK_MS = 1_000;
 
@@ -51,6 +70,7 @@ type Override = {
   speechFetch?: typeof fetch;
   keychain?: KeychainKind;
   google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> };
+  tailnet?: Pick<TailnetsDeps, 'program' | 'openPage'>;
 };
 
 export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
@@ -86,6 +106,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
   const log = new EventLog(db, secrets);
+  const openVault = sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
+  const vault = new Vault({ home: config.home, openKeychain: openVault, secrets, isUnfinished: (savedBy) => isUnfinished(log, savedBy) });
+  vault.ready().catch((error: unknown) => logger.error('no turn can run until the Vault opens', { error: errorMessage(error) }));
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
   const skills = new SkillStore(config.home, secrets);
   const pulledSkills = new PulledSkillStore(db, skillProviders, secrets, config.outputLimitBytes);
@@ -108,9 +131,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
     log: logger,
     presets: override.presets ?? presets,
     cliAccounts: new CliAccounts(cliRunner),
-    hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
+    tailnet: override.tailnet,
+    hasOpenCall: (name, except) =>
+      log.sessionsWithOpenTurn().some((id) => callsOf(id).some(({ finished, tool }) => !finished && tool.startsWith(`mcp__${name}__`) && tool !== `mcp__${name}__${except}`)),
   });
-  const openVault = sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const google = new GoogleApps({
     config,
     mcp,
@@ -126,10 +150,17 @@ async function start(config: Config, override: Override, releases: (() => void)[
   if (problem !== null) logger.error('run_command is off, because bubblewrap (bwrap) cannot start', { reason: problem });
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
-  const tools = new ToolRegistry(builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null }), mcp, policy);
+  const pages = { pages: new PageStore(db, secrets), renderer: new PageRenderer(secrets), findRelay: () => relayUrl(token) };
+  const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null });
+  const tools = new ToolRegistry([...builtIn, askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
+  const dictionary = new Dictionary(db, secrets);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
+  const draftCards = new DraftCards({ db, secrets, connectors: { gmail: sendWithGmail(google), slack: slackNotConnected } });
+  tools.add([draftTool(draftCards.create.bind(draftCards), secrets)]);
   const attachments = new Attachments(workspace);
-  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger });
+  tools.add([vaultFormTool(vault)]);
+  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready: vault.ready });
+  const team = new Orchestrator({ db, log, engine, tools, secrets, logger, outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -140,21 +171,28 @@ async function start(config: Config, override: Override, releases: (() => void)[
       return sessionId;
     },
   });
+  const vaultForms = new VaultForms({ engine, log, vault });
   const routines = new Routines({ db, engine, secrets, logger });
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
+  const boxHosts = new BoxHosts(config.home);
+  releases.push(() => boxHosts.close());
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready: vault.ready });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addNotificationRoutes(server, notifications);
+  addPageRoutes(server, pages);
   const url = await listen(server, config.port);
   writeEndpoint(config.home, url);
   connectors.start(url);
   google.start(url);
   engine.resume();
+  addMultiAgentRoutes(server, team, providers.selection);
+  team.start();
   const tick = () => {
+    team.reconcile();
     for (const [name, scheduler] of Object.entries({ cron, routines })) {
       try {
         scheduler.tick();
@@ -173,9 +211,10 @@ async function start(config: Config, override: Override, releases: (() => void)[
     config,
     async stop() {
       clearInterval(timer);
+      team.stop();
       server.close();
       server.closeAllConnections();
-      await Promise.all([engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
+      await Promise.all([draftCards.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
       await Promise.all([connectors.close(), google.close()]);
       killOwned(config.home);
       release(releases);

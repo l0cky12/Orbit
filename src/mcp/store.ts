@@ -57,14 +57,23 @@ export type HttpServer = z.infer<typeof HttpServer>;
 const ServiceServer = z
   .strictObject({
     type: z.literal('service'),
-    service: z.enum(['vercel', 'tailscale']),
+    service: z.literal('vercel'),
     url: ServerUrl,
     auth: z.discriminatedUnion('type', [z.strictObject({ type: z.literal('token'), token: SecretText }), z.strictObject({ type: z.literal('cli') })]),
   })
   .refine(({ url }) => isPrivateUrl(url), 'a service must use https');
 export type ServiceServer = z.infer<typeof ServiceServer>;
 
-const Server = z.union([StdioServer, HttpServer, ServiceServer]);
+export const TailnetId = z.string().regex(/^[0-9a-f]{16}$/, 'must be the ID of a Tailscale account');
+const TailnetAccount = z.strictObject({ id: TailnetId, login: z.string(), tailnet: z.string() });
+export type TailnetAccount = z.infer<typeof TailnetAccount>;
+
+/** Each account is a device that Orbit runs, and the key of the device lives in a folder of its own. The first account is the default. */
+const TailnetServer = z.strictObject({ type: z.literal('tailnet'), accounts: z.array(TailnetAccount) });
+export type TailnetServer = z.infer<typeof TailnetServer>;
+export const TAILNET_CONNECTOR = 'tailscale';
+
+const Server = z.union([StdioServer, HttpServer, ServiceServer, TailnetServer]);
 export type ConnectorServer = z.infer<typeof Server>;
 
 const Connector = z.strictObject({
@@ -74,6 +83,12 @@ const Connector = z.strictObject({
   server: Server,
 });
 export type Connector = z.infer<typeof Connector>;
+
+/** Before Orbit had a device of its own, Tailscale used an API key or the program on this computer. Such a connector stays, but it asks for a sign-in and forgets its key. */
+const EarlierTailscale = z
+  .object({ preset: z.string().optional(), enabled: z.boolean(), server: z.object({ type: z.literal('service'), service: z.literal('tailscale') }) })
+  .transform(({ preset, enabled }): Connector => ({ ...(preset !== undefined && { preset }), enabled, safeTools: [], server: { type: 'tailnet', accounts: [] } }));
+const Stored = z.record(ConnectorName, z.union([EarlierTailscale, Connector]));
 
 const OAuthInput = z
   .strictObject({ type: z.literal('oauth'), clientId: z.string().min(1).max(500).optional(), clientSecret: SecretText.optional(), scope: z.string().max(4_000).optional() })
@@ -103,6 +118,7 @@ export function oauth(input: {
 
 export function secretsOf({ server }: Pick<Connector, 'server'>): string[] {
   if (server.type === 'stdio') return Object.values(server.secretEnv);
+  if (server.type === 'tailnet') return [];
   if (server.auth.type === 'token') return [server.auth.token];
   return server.auth.type === 'oauth' ? grantSecrets(server.auth) : [];
 }
@@ -121,7 +137,9 @@ export class ConnectorStore {
 
   constructor(home: string) {
     this.#home = home;
-    this.#connectors = new Map(Object.entries(z.record(ConnectorName, Connector).parse(readSecretsFile(home)[CONNECTORS_KEY] ?? {})));
+    const stored = readSecretsFile(home)[CONNECTORS_KEY] ?? {};
+    this.#connectors = new Map(Object.entries(Stored.parse(stored)));
+    if (Object.values(stored).some((connector) => EarlierTailscale.safeParse(connector).success)) this.#save(this.#connectors);
   }
 
   entries = (): [string, Connector][] => [...this.#connectors];
@@ -139,7 +157,7 @@ export class ConnectorStore {
     this.#closed = true;
   }
 
-  #save(next: Map<string, Connector>): void {
+  #save(next: ReadonlyMap<string, Connector>): void {
     if (this.#closed) throw new Error('the daemon is stopping, so it saves no more connectors');
     writeSecretsFile(this.#home, { ...readSecretsFile(this.#home), [CONNECTORS_KEY]: Object.fromEntries(next) });
     this.#connectors = next;

@@ -6,6 +6,7 @@ import { Details } from "./components/details/Details";
 import { Loading } from "./components/Loading";
 import { Onboarding } from "./components/onboarding/Onboarding";
 import { Overlays } from "./components/overlays/Overlays";
+import { PagePanel } from "./components/pages/PagePanel";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import type { Bot } from "./core/types";
 import { cx } from "./lib/cx";
@@ -84,6 +85,7 @@ function Panes({ bot }: { bot: Bot }) {
         <Sidebar />
       </aside>
       <Chat bot={bot} />
+      <PagePanel botId={bot.id} />
       <ArtifactPanel botId={bot.id} />
       <aside className="details" id="details" aria-label="Bot details" inert={!detailsOpen}>
         <Details bot={bot} />

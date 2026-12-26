@@ -12,7 +12,8 @@ export const RELAY_PORT = 7718;
 const NEVER_STARTED = 'Orbit is not running on the computer, or it has never started there.';
 
 const FORWARDED = ['accept', 'authorization', 'content-length', 'content-type', 'last-event-id'];
-const RETURNED = ['content-length', 'content-type'];
+const RETURNED = ['content-length', 'content-security-policy', 'content-type', 'referrer-policy', 'x-content-type-options', 'x-robots-tag'];
+const SHARED_PAGE = /^\/share\/[A-Za-z0-9_-]{43}$/;
 const OWN_HEADERS = { 'cache-control': 'no-store' };
 
 export const isTailscaleAddress = (address) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(address);
@@ -46,6 +47,7 @@ const proofOf = (token, nonce, port) => createHmac('sha256', token).update(`${no
 /**
  * agentd answers only requests that name its own loopback address, so a phone cannot use it directly.
  * The relay passes on `/v1/` alone and only with a token. The sign-in page of agentd needs no token, so it must stay local.
+ * The one exception is reading a Page that the user shared, where the secret in the link takes the place of the token.
  * Each request has its own connection to agentd and a known length, otherwise a body could carry a second request that uses the next caller's token.
  */
 export function createRelay({ home }) {
@@ -67,9 +69,10 @@ export function createRelay({ home }) {
     if (incoming.headers['transfer-encoding'] !== undefined) return refuse(411, 'send the body with a content-length');
     const nonce = /^\/identity\?nonce=([0-9a-f]{64})$/.exec(incoming.url ?? '')?.[1];
     if (nonce !== undefined && incoming.method === 'GET') return prove(nonce, incoming.socket.localPort);
-    const path = apiPath(incoming.url);
+    const isShare = incoming.method === 'GET' && SHARED_PAGE.test(incoming.url ?? '');
+    const path = isShare ? incoming.url : apiPath(incoming.url);
     if (path === null) return refuse(404, 'there is no such endpoint');
-    if (!/^Bearer \S+$/.test(incoming.headers.authorization ?? '')) return refuse(401, 'send the token from the daemon home as a Bearer token');
+    if (!isShare && !/^Bearer \S+$/.test(incoming.headers.authorization ?? '')) return refuse(401, 'send the token from the daemon home as a Bearer token');
 
     let daemon;
     try {
