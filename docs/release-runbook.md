@@ -35,6 +35,7 @@ The README of each Worker has its deploy steps: [update](../infra/update-worker/
 
 Start the installed app with an empty test profile and no Google environment variables.
 Cancel a Gmail sign-in and check that Orbit saved no account. Connect the test account and approve all requested scopes.
+If Google shows `403 access_denied` and says only approved testers can sign in, check **Audience > Test users** in the project that owns the Desktop client. Add the address shown on the error page, save, and retry with that account.
 Restart Orbit and its daemon. Search for a unique test message to check that Google accepts the refresh request.
 Read the message, create a draft, and approve a test send to the same test account. Confirm delivery in Gmail.
 Revoke access in the Google account and restart the daemon. Try another search and check that Orbit offers **Reconnect**.
