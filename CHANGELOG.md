@@ -72,6 +72,7 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - Connector health in **Settings, Connectors**: a status badge, how long the last check took, **Check now**, **Reconnect**, and the latest tool errors of each server, without keys
 - Stop for the active turn, which also ends the commands it started ([#10])
 - Routines on cron and interval schedules ([#17])
+- Triggers: a routine can start on a signed webhook, on pull requests, failed CI, issues, and mentions on GitHub, or on new mail in Gmail, with a filter, a cooldown, an hourly cap, and a log of every event. A run that an event started asks before every write, command, and connector call, whatever your rules say.
 - Skills: Markdown instructions that a Bot reads when a task needs them, which you edit in the settings or with `agentctl skill`, and choose for a message with **Use a skill** in the chat
 - Model services: Anthropic, OpenAI, xAI, OpenRouter, Gemini, Ollama, and servers with an OpenAI-compatible API ([#1], [#9])
 - Claude and ChatGPT subscriptions through the installed Claude Code and Codex programs ([#14])
