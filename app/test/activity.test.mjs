@@ -13,12 +13,17 @@ const run = { id: "turn-1", routineId: "r1", sessionId: "s1", startedAt: time(0)
 const callOf = (seq, minute, callId, access) =>
   ({ seq, at: time(minute), kind: "tool_call", callId, tool: "write_file", input: { path: `${callId}.md` }, access });
 const resultOf = (seq, minute, callId, status, output = "") => ({ seq, at: time(minute), kind: "tool_result", callId, status, output });
-const until = async (what, probe) => {
-  for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 2))) {
-    const value = probe();
-    if (value) return value;
-  }
-  throw new Error(`timed out waiting for ${what}`);
+const mockClock = (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  return async (what, probe) => {
+    for (let elapsed = 0; elapsed < 10_000; elapsed += 10) {
+      const value = probe();
+      if (value) return value;
+      t.mock.timers.tick(10);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
 };
 
 const line = (entry) => {
@@ -232,7 +237,8 @@ test("a log holds only what its own Bot did", async () => {
   core.stop(runId);
 });
 
-test("allow, deny and Stop in a browser run each show in the log", async () => {
+test("allow, deny and Stop in a browser run each show in the log", async (t) => {
+  const until = mockClock(t);
   for (const [act, outcome, approval] of [
     [(core, runId, itemId) => core.resolveApproval({ botId: runId, itemId, allow: true }), "completed", "allowed"],
     [(core, runId, itemId) => core.resolveApproval({ botId: runId, itemId, allow: false }), "completed", "denied"],
@@ -249,12 +255,15 @@ test("allow, deny and Stop in a browser run each show in the log", async () => {
   }
 });
 
-test("Stop in a browser chat ends the turn and says so, whether or not a tool is running", async () => {
+test("Stop in a browser chat ends the turn and says so, whether or not a tool is running", async (t) => {
+  const until = mockClock(t);
   for (const [moment, reached, shown] of [
     ["thinking", (core, id) => core.snapshot().status[id]?.state === "thinking", ({ kind, label }) => kind === "note" && label === "Stopped"],
     ["running a tool", (core, id) => linesOf(core, id)[0] === "tool running", ({ kind, took }) => kind === "tool" && took === "Stopped"],
   ]) {
-    const core = await openBrowser(20);
+    const opening = openBrowser(20);
+    t.mock.timers.tick(20);
+    const core = await opening;
     const { id } = core.snapshot().bots[0];
     core.open(id);
     await until("the chat to open", () => core.snapshot().conversations[id].phase === "ready");
@@ -266,7 +275,8 @@ test("Stop in a browser chat ends the turn and says so, whether or not a tool is
   }
 });
 
-test("Stop in a browser chat withdraws a request that waits for an answer", async () => {
+test("Stop in a browser chat withdraws a request that waits for an answer", async (t) => {
+  const until = mockClock(t);
   const core = await openBrowser();
   const { id } = core.snapshot().bots[0];
   core.send({ botId: id, text: "Book a venue" });
