@@ -82,15 +82,21 @@ async function useApp({ browser, url, theme, step, folder, id }) {
   };
   const frame = `document.querySelector('.page-frame')`;
   // A blocked iframe can have the right srcdoc attribute and still show a blank page.
-  const showsVersion = (version) => until(`the Page renders version ${version}`, async () => {
-    const text = await tab.frameText('.page-frame');
-    return text.includes(version === 1 ? 'Revenue grew in both regions.' : 'Both regions grew in Q4.');
+  const showsText = (selector, expected) => until(`${selector} renders ${expected}`, async () => {
+    try {
+      return (await tab.frameText(selector)).includes(expected);
+    } catch (error) {
+      // A preview can remount between Chromium's querySelector and describeNode calls.
+      if (error.message === 'Could not find node with given id') return false;
+      throw error;
+    }
   });
+  const showsVersion = (version) => showsText('.page-frame', version === 1 ? 'Revenue grew in both regions.' : 'Both regions grew in Q4.');
   await step(`${theme}: the chat shows one card for the new Page and one for its edit`, async () => {
     await tab.open(`${url}/?theme=${theme}`);
     await becomes(`document.querySelectorAll('.page-card').length === 2`);
     assert.deepEqual(await tab.evaluate(`[...document.querySelectorAll('.page-card small')].map((line) => line.title)`), ['Page created · Version 1', 'Page updated · Version 2']);
-    await until('preview renders', async () => (await tab.frameText('.page-preview')).includes('Both regions grew'));
+    await showsText('.page-preview', 'Both regions grew in Q4.');
     assert.equal(await tab.evaluate(`document.querySelector('.page-preview').getAttribute('sandbox')`), '');
     await shoot('1-card');
   });
