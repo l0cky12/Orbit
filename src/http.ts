@@ -34,7 +34,8 @@ import { findCliTool, type Providers } from './providers.js';
 import type { Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
 import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
-import type { SkillStore } from './skills/skills.js';
+import type { PulledSkillStore } from './skills/pulled-skills.js';
+import type { SkillSource, SkillStore } from './skills/skills.js';
 import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
 import type { ToolRegistry } from './tools.js';
 
@@ -60,6 +61,7 @@ const cronPattern = {
   expression: z.string().min(1),
   timezone: z.string().min(1).default(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
 };
+const DecideSkill = z.strictObject({ decision: z.enum(['approve', 'reject']) });
 const CreateCronJob = z.strictObject({ ...cronPattern, prompt: z.string().min(1) });
 const CreateRoutine = z.strictObject({
   title: z.string().trim().min(1).max(200),
@@ -98,6 +100,8 @@ export type ApiDeps = {
   memory: MemoryStore;
   search: MessageSearch;
   skills: SkillStore;
+  availableSkills: SkillSource;
+  pulledSkills: PulledSkillStore;
   library: Library;
   attachments: Attachments;
   connectors: Connectors;
@@ -160,7 +164,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes }: ApiDeps): Route[] {
+function routes({ cloud, engine, providers, log, cron, routines, memory, search, skills, availableSkills, pulledSkills, library, attachments, connectors, google, tools, policy, linkPreviews, speech, byoBoxes }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -500,7 +504,7 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
       },
     ],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
-    ['GET', '/v1/skills', async () => ok(await skills.list())],
+    ['GET', '/v1/skills', async () => ok(await availableSkills.list())],
     [
       'POST',
       '/v1/skills',
@@ -509,9 +513,28 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, search,
         return ok(await skills.save(slug, text, { mustBeNew: true }), 201);
       },
     ],
-    ['GET', '/v1/skills/:slug', async (request) => ok((await skills.load(param(request, 'slug'))).skill)],
+    ['GET', '/v1/skills/:slug', async (request) => ok((await availableSkills.load(param(request, 'slug'))).skill)],
     ['PUT', '/v1/skills/:slug', async (request) => ok(await skills.save(param(request, 'slug'), await request.body(SkillText)))],
     ['DELETE', '/v1/skills/:slug', async (request) => removed(await skills.remove(param(request, 'slug')), 'skill')],
+    ['GET', '/v1/pulled-skills', async () => ok(await pulledSkills.overview())],
+    [
+      'POST',
+      '/v1/pulled-skills/refresh',
+      async () => {
+        await pulledSkills.pull();
+        return ok(await pulledSkills.overview());
+      },
+    ],
+    ['GET', '/v1/pulled-skills/:id', async (request) => ok(await pulledSkills.review(param(request, 'id')))],
+    [
+      'POST',
+      '/v1/pulled-skills/:id/decision',
+      async (request) => {
+        const { decision } = await request.body(DecideSkill);
+        await pulledSkills.decide(param(request, 'id'), decision === 'approve' ? 'approved' : 'rejected');
+        return ok(await pulledSkills.overview());
+      },
+    ],
     [
       'POST',
       '/v1/attachments',
