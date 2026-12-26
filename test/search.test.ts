@@ -136,7 +136,7 @@ describe('the search migration', () => {
   it('indexes the messages of an existing database', ({ expect }) => {
     const path = databasePath();
     const old = openDatabase(path);
-    old.exec('DROP TRIGGER index_new_message; DROP TRIGGER forget_deleted_message; DROP TABLE message_index; DROP VIEW messages; PRAGMA user_version = 2');
+    old.exec('DROP TRIGGER index_new_message; DROP TRIGGER forget_deleted_message; DROP TABLE message_index; DROP VIEW messages; DROP TABLE trigger_events; DROP TABLE trigger_seen; DROP TABLE trigger_polls; PRAGMA user_version = 2');
     new EventLog(old, new Secrets({})).append('a', [created('Old'), asked('an old tide'), answered('an old answer')]);
     old.close();
     const { log, find } = open(path);

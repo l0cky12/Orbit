@@ -1,58 +1,17 @@
-import { join } from 'node:path';
 import { describe, it } from 'vitest';
-import { Attachments } from '../src/attachments.js';
 import type { ApiClient } from '../src/client.js';
-import { loadConfig } from '../src/config.js';
-import { openDatabase } from '../src/db.js';
-import { Engine, type PendingApproval, type SessionView } from '../src/engine.js';
-import { EventLog } from '../src/events.js';
+import type { PendingApproval, SessionView } from '../src/engine.js';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
-import { McpServers } from '../src/mcp.js';
-import { MemoryStore } from '../src/memory.js';
-import { Routines, type Routine, type RoutineRun, type RunOutcome } from '../src/routines/routines.js';
+import type { Routine, RoutineRun } from '../src/routines/routines.js';
 import { Secrets } from '../src/secrets.js';
-import { SkillStore } from '../src/skills/skills.js';
-import { builtInTools, ToolRegistry } from '../src/tools.js';
-import { Workspace } from '../src/workspace.js';
-import { call, makeHome, onFileFinished, processesNaming, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
+import { makeClockRig } from './clock-rig.js';
+import { call, makeHome, processesNaming, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
 
 const at = (time: string, day = '01') => new Date(`2030-01-${day}T${time}Z`);
 const everyFiveMinutes = { kind: 'cron', expression: '*/5 * * * *', timezone: 'UTC' } as const;
 const everyTenMinutes = { kind: 'interval', everySeconds: 600 } as const;
 const WRITE = call('write_file', { path: 'report.txt', content: 'x' });
-
-function makeClockRig() {
-  const home = makeHome();
-  const config = loadConfig(home.path);
-  const db = openDatabase(join(home.path, 'agentd.sqlite'));
-  const secrets = new Secrets({ DEMO: 'Secret/Zone' });
-  const log = new EventLog(db, secrets);
-  const logged: string[] = [];
-  const logger = { info: (message: string) => void logged.push(message), error: (_message: string, fields?: Record<string, unknown>) => void logged.push(String(fields?.error)) };
-  const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
-  const skills = new SkillStore(config.home, secrets);
-  const provider = new FakeProvider();
-  const workspace = new Workspace(config.workspace);
-  const tools = new ToolRegistry(
-    builtInTools({ config, workspace, secrets, memory, skills, canRunCommands: false }),
-    new McpServers({ config, secrets, log: logger, wasApproved: () => false }),
-  );
-  const engine = new Engine({ log, tools, memory, skills, secrets, providers: { resolve: () => provider }, attachments: new Attachments(workspace), limits: config, logger });
-  onFileFinished(async () => {
-    await engine.stop();
-    db.close();
-  });
-  const open = (known = secrets) => new Routines({ db, engine, secrets: known, logger });
-  const routines = open();
-  const latest = (routine: Routine, outcome: RunOutcome) =>
-    until(`a run that is ${outcome}`, () => {
-      const [run] = routines.runs(routine.id);
-      return run?.outcome === outcome && run;
-    });
-  const slots = (routine: Routine) => routines.runs(routine.id).map((run) => run.scheduledFor);
-  return { engine, routines, open, latest, slots, logged };
-}
 
 const brief = { title: 'Morning brief', prompt: 'say hello', schedule: everyFiveMinutes };
 

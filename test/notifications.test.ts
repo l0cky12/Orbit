@@ -468,6 +468,15 @@ describe.concurrent('dispatch', () => {
     expect(notifications.card('missing')).toBeNull();
   });
 
+  it('treats a run that an event started as a run of its routine', async ({ expect }) => {
+    const { notifications, create, register } = openNotifications(null);
+    const [loud, muted] = [register({}), register({ mutedBots: ['plants'] })];
+    const runs = ['first', 'second'].map(() => create('Routine: Plants', { kind: 'trigger', jobId: 'plants', source: 'webhook', receivedAt: '' }));
+    expect(await until('both alerts', () => notifications.collect(loud.id)?.length)).toBe(2);
+    expect(notifications.collect(muted.id)).toEqual([]);
+    expect(notifications.bots()).toEqual([{ id: 'plants', name: 'Plants', sessionId: runs[1] }]);
+  });
+
   it('goes on after a read of the events fails once', async ({ expect }) => {
     const { log, notifications, register, say, create } = openNotifications(null);
     const { id } = register({});
