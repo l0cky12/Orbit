@@ -5,7 +5,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { isInside } from './config.js';
 import { errorMessage } from './logger.js';
 
-const METADATA_BATCH = 8;
+const METADATA_BATCH = 4;
 const DIRECTORY = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
 export const hasCode = (error: unknown, code: string) => error instanceof Error && 'code' in error && error.code === code;
