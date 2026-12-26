@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import type { Routine, RoutineDraft, Schedule } from '../src/api/schema';
+import { Routines, Runs, type Routine, type RoutineDraft, type Schedule } from '../src/api/schema';
+import { nextRunText, scheduleText } from '../src/lib/when';
 import { draftOf, isChanged, isComplete, isScheduleChanged, saveDraft } from '../src/routines/edit';
 import { chooseRepeat, newSchedule, scheduleDraftOf, typeCron, writeSchedule, type ScheduleDraft } from '../src/routines/schedule-draft';
 import { previewOf } from '../src/routines/schedule-preview';
@@ -169,4 +170,16 @@ test('a schedule that cannot be written is not sent', async () => {
   const { when } = draftOf(routine);
   await expect(saveDraft(client, { ...draftOf(routine), when: { ...when, count: '0' } }, routine)).rejects.toThrow('whole number');
   expect(client.updateRoutine).not.toHaveBeenCalled();
+});
+
+test('shows a routine that starts on events, and saves its text without touching the events', async () => {
+  const event = { kind: 'event', source: { kind: 'github', repository: 'ana/site', topics: ['issue'] }, filter: [], cooldownSeconds: 0, maxRunsPerHour: 10 };
+  const [routine] = Routines.parse({ routines: [{ id: 'r1', title: 'Triage', prompt: 'Look', schedule: event, paused: false, nextRunAt: null }] }).routines;
+  if (!routine) throw new Error('no routine');
+  expect([scheduleText(routine.schedule), nextRunText(routine), nextRunText({ ...routine, paused: true })]).toEqual(['On GitHub events', 'Waiting for the next event', 'Paused']);
+  expect(Runs.safeParse({ runs: [{ id: 't', sessionId: 's', trigger: 'event', startedAt: '2030-01-01T00:00:00Z', outcome: 'completed', reason: '' }] }).success).toBe(true);
+  expect(isChanged(draftOf(routine), routine)).toBe(false);
+  const client = fakeClient();
+  await saveDraft(client, { ...draftOf(routine), prompt: 'Look twice' }, routine);
+  expect(client.updateRoutine).toHaveBeenCalledWith('r1', { prompt: 'Look twice' });
 });

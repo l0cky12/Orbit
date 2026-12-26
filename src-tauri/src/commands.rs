@@ -32,7 +32,7 @@ use crate::{
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
-    routines::{Listing, RoutineChange, Run},
+    routines::{Listing, RoutineChange, Run, Schedule},
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
     shortcut::Shortcut,
@@ -40,6 +40,7 @@ use crate::{
     slack::SlackOverview,
     speech::SpeechProvider,
     spoken::{PlaybackProvider, Transcript},
+    triggers::{EventLog, TestResult},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{
         self, Engine,
@@ -158,6 +159,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_slack_workspace,
         reset_conversations,
         restore_vault,
+        rotate_hook_secret,
         run_routine,
         save_attachment,
         save_cloud_token,
@@ -194,7 +196,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         submit_login_code,
         sync_desktop,
         synthesize_speech,
+        test_trigger,
         test_vault_key,
+        trigger_events,
         update_connector,
         update_routine,
         update_slack_trigger,
@@ -276,6 +280,21 @@ async fn delete_routine(shell: State<'_, Shell>, routine_id: String) -> Answer {
 #[tauri::command]
 async fn run_routine(shell: State<'_, Shell>, routine_id: String) -> Answer<Run> {
     shell.client.run_routine(&routine_id).await
+}
+
+#[tauri::command]
+async fn trigger_events(shell: State<'_, Shell>, routine_id: String) -> Answer<EventLog> {
+    shell.client.trigger_events(&routine_id).await
+}
+
+#[tauri::command]
+async fn rotate_hook_secret(shell: State<'_, Shell>, routine_id: String) -> Answer<String> {
+    shell.client.rotate_hook_secret(&routine_id).await
+}
+
+#[tauri::command]
+async fn test_trigger(shell: State<'_, Shell>, schedule: Schedule, routine_id: Option<String>) -> Answer<Vec<TestResult>> {
+    shell.client.test_trigger(&schedule, routine_id.as_deref()).await
 }
 
 #[tauri::command]

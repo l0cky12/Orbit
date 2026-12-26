@@ -1,4 +1,4 @@
-import type { Schedule } from "../../native/bridge";
+import type { TimedSchedule } from "../../native/bridge";
 import { DAYS, localZone, parseWhen, timeOf, whenText } from "../../native/schedule";
 
 export type Repeat = "daily" | "weekdays" | "days" | "interval" | "advanced";
@@ -65,7 +65,7 @@ export function chooseRepeat(draft: Draft, repeat: Repeat): Draft {
 }
 
 export function writeDraft({ repeat, time, days, count, unit, text }: Draft): Written {
-  const written = (schedule: Schedule): Written => ({ when: whenText(schedule) });
+  const written = (schedule: TimedSchedule): Written => ({ when: whenText(schedule) });
   if (repeat === "advanced") return text.trim() ? { when: text.trim() } : { problem: "Write when it should run." };
   if (repeat === "interval") {
     if (!/^0*[1-9]\d*$/.test(count)) return { problem: `Choose a whole number of ${unit}s, 1 or more.` };

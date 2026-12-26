@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { isUnsupported, problemText } from '../../api/client';
 import type { Routine } from '../../api/schema';
-import { relativeTime, scheduleText } from '../../lib/when';
+import { nextRunText, scheduleText } from '../../lib/when';
 import { RoutineEditor } from '../../routines/RoutineEditor';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
@@ -19,7 +19,6 @@ function RoutineCard({ routine }: { routine: Routine }) {
   const client = useClient();
   const [isStarting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const next = routine.nextRunAt ? `Next run ${relativeTime(Date.parse(routine.nextRunAt))}` : 'No next run';
 
   const run = async () => {
     setStarting(true);
@@ -40,7 +39,7 @@ function RoutineCard({ routine }: { routine: Routine }) {
       <Row
         icon="clock"
         title={routine.title}
-        detail={`${scheduleText(routine.schedule)}\n${routine.paused ? 'Paused' : next}`}
+        detail={`${scheduleText(routine.schedule)}\n${nextRunText(routine)}`}
         onPress={() => router.push({ pathname: '/routine/[id]', params: { id: routine.id } })}
       />
       <View style={styles.actions}>

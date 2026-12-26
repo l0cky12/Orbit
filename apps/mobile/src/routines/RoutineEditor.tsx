@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, StyleSheet } from 'react-native';
 import { problemText } from '../api/client';
 import type { Routine } from '../api/schema';
+import { scheduleText } from '../lib/when';
 import { useClient } from '../state/app';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
@@ -77,8 +78,16 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
         multiline
         style={styles.prompt}
       />
-      <ScheduleBuilder draft={draft.when} disabled={isSaving} onChange={(when) => change({ when })} />
-      <SchedulePreview preview={preview} isKept={isKept} isPaused={latest?.paused ?? false} />
+      {routine?.schedule.kind === 'event' ? (
+        <Label variant="small" color="textSoft">
+          {scheduleText(routine.schedule)}. Change what starts this routine in Orbit on your computer.
+        </Label>
+      ) : (
+        <>
+          <ScheduleBuilder draft={draft.when} disabled={isSaving} onChange={(when) => change({ when })} />
+          <SchedulePreview preview={preview} isKept={isKept} isPaused={latest?.paused ?? false} />
+        </>
+      )}
       {problem && (
         <Label variant="small" color="danger" accessibilityRole="alert">
           {problem}

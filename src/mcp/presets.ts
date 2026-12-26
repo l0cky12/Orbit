@@ -17,7 +17,7 @@ export type Preset = {
   cli?: { program: CliProgram } & Built;
 };
 
-const GITHUB_URL = 'https://api.githubcopilot.com/mcp/';
+export const GITHUB_URL = 'https://api.githubcopilot.com/mcp/';
 const VERCEL_URL = 'https://api.vercel.com';
 
 const googleServices = [

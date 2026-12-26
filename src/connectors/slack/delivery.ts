@@ -1,5 +1,5 @@
 import type { Db } from '../../db.js';
-import { BLANK_SYSTEM_PROMPT } from '../../engine.js';
+import { blankSystemPrompt } from '../../engine.js';
 import type { AgentEvent, EventLog } from '../../events.js';
 import { isToolUse } from '../../provider.js';
 import type { Routines } from '../../routines/routines.js';
@@ -49,9 +49,12 @@ function replyOf(events: AgentEvent[], turnId: string): string {
 
 /** Whoever wrote an event could talk the model into telling what it knows, so its reply is public only if the model saw nothing that the user did not approve. */
 function couldTell(events: AgentEvent[], turnId: string): boolean {
+  const created = events[0];
+  if (created?.kind !== 'session_created') return true;
+  const blank = blankSystemPrompt(created.origin);
   const asked = new Set(events.flatMap((event) => (event.kind === 'waiting_approval' ? [event.callId] : [])));
   return events.some((event) => {
-    if (event.kind === 'segment_started') return Boolean(event.memory) || event.system !== BLANK_SYSTEM_PROMPT;
+    if (event.kind === 'segment_started') return Boolean(event.memory) || event.system !== blank;
     if (event.kind === 'turn_started') return Boolean(event.memory);
     return event.kind === 'tool_call' && event.turnId === turnId && event.access !== 'rejected' && !asked.has(event.callId);
   });
@@ -75,7 +78,7 @@ type Deps = { db: Db; events: EventLog; routines: Routines; workspaces: Workspac
 /** Records what a run may deliver, and where, when it starts. A later edit can stop that delivery, but cannot add one or send it elsewhere. */
 export function planDelivery(sessionId: string, { db, events, routines, workspaces }: Deps): void {
   const [created] = events.read(sessionId, 0, 1);
-  if (created?.kind !== 'session_created' || created.origin.kind !== 'cron') return;
+  if (created?.kind !== 'session_created' || (created.origin.kind !== 'cron' && !(created.origin.kind === 'trigger' && created.origin.source === 'slack'))) return;
   const routine = routines.get(created.origin.jobId);
   const target = routine && deliveryTarget(routine.prompt, workspaces);
   if (!target) return;

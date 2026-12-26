@@ -57,6 +57,10 @@ import { addVaultRoutes } from './vault/routes.js';
 import { vaultListTool } from './vault/tool.js';
 import { VaultStore } from './vault/vault-store.js';
 import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
+import { GITHUB_API, GitHubApi } from './triggers/github.js';
+import { Hooks } from './triggers/hooks.js';
+import { Pollers } from './triggers/pollers.js';
+import { Triggers } from './triggers/triggers.js';
 import { Workspace } from './workspace.js';
 import { Dictionary } from './voice/dictionary.js';
 import { DraftCards } from './cards/draft-send/cards.js';
@@ -75,7 +79,9 @@ type Override = {
   speechFetch?: typeof fetch;
   vaultFetch?: typeof fetch;
   keychain?: KeychainKind;
-  google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> };
+  google?: { urls: GoogleUrls };
+  githubUrl?: string;
+  openVault?: () => Promise<Keychain>;
   slack?: { settings: SlackSettings; openVault: () => Promise<Keychain> };
   tailnet?: Pick<TailnetsDeps, 'program' | 'openPage'>;
 };
@@ -113,7 +119,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
   const log = new EventLog(db, secrets);
-  const openVault = sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
+  const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const vault = new Vault({ home: config.home, openKeychain: openVault, secrets, isUnfinished: (savedBy) => isUnfinished(log, savedBy) });
   vault.ready().catch((error: unknown) => logger.error('no turn can run until the Vault opens', { error: errorMessage(error) }));
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
@@ -188,13 +194,18 @@ async function start(config: Config, override: Override, releases: (() => void)[
   });
   const vaultForms = new VaultForms({ engine, log, vault });
   const routines = new Routines({ db, engine, secrets, logger });
+  const triggers = new Triggers({ db, routines, secrets });
+  const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
+  const github = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, token: (signal) => connectors.githubToken(signal) });
+  const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready });
+  const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
@@ -212,7 +223,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   team.start();
   const tick = () => {
     team.reconcile();
-    for (const [name, scheduler] of Object.entries({ cron, routines })) {
+    for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers })) {
       try {
         scheduler.tick();
       } catch (error) {
@@ -233,7 +244,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       team.stop();
       server.close();
       server.closeAllConnections();
-      await Promise.all([draftCards.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
+      await Promise.all([draftCards.close(), pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
       await Promise.all([connectors.close(), google.close(), slack.close()]);
       killOwned(config.home);
       release(releases);

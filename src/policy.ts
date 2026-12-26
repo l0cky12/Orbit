@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { writePrivateJson } from './config.js';
 import { VAULT_FORM_TOOL } from './cards/vault-form/form.js';
+import type { SessionOrigin } from './events.js';
 import type { Tool, ToolRegistry } from './tools.js';
 
 export const Rule = z.enum(['allow', 'ask', 'deny']);
@@ -38,6 +39,20 @@ export function approvalReason(rule: Rule | null, tool: Pick<Tool, 'access' | 'a
   if (rule === 'allow') return null;
   if (tool.access === 'needs_approval') return tool.approvalReason;
   return rule === 'ask' ? ASKED_BY_RULE : null;
+}
+
+export type Gated = { tool: Tool | null; rule: Rule | null };
+
+const EVENT_READS = new Set(['read_file', 'list_files', 'memory_recall', 'skill_list', 'skill_load', 'list_teammates', 'read_transcript', 'check_subagent', 'read_page', 'list_pages']);
+const STARTED_BY_EVENT = 'an outside event started this run';
+
+export function gateFor(origin: SessionOrigin, { tool, rule }: Gated, builtInName: string | undefined): Gated {
+  if (origin.kind !== 'trigger') return { tool, rule };
+  const canRead = tool?.access === 'safe' && builtInName !== undefined && EVENT_READS.has(builtInName);
+  return {
+    tool: !tool || canRead ? tool : { ...tool, access: 'needs_approval', approvalReason: [tool.approvalReason, STARTED_BY_EVENT].filter(Boolean).join('; ') },
+    rule: rule === 'allow' ? null : rule,
+  };
 }
 
 export class ToolPolicy implements ToolRules {
