@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type SkillText } from './schema';
 import { nonceFrom, proofOf } from './identity';
 import { sseReader } from './sse';
+import { DraftCardAnswer, type Changes, type Draft } from '../cards/draft-send/schema';
 
 const REQUEST_MS = 15_000;
 /** agentd asks each CLI for its status and its models, which can take a while. */
@@ -10,6 +11,8 @@ const OVERVIEW_MS = 60_000;
 const SILENCE_MS = 40_000;
 /** A preview can carry an image of 8 MB. */
 const PREVIEW_MS = 60_000;
+/** Longer than the 45 seconds that agentd gives a connector, so that its answer arrives. */
+const SEND_DRAFT_MS = 60_000;
 
 export type DaemonProblem = 'unreachable' | 'unproven' | 'refused' | 'unsupported' | 'rejected' | 'malformed';
 
@@ -117,6 +120,12 @@ export class DaemonClient {
   createSkill = (skill: SkillText & { slug: string }) => this.#call('/v1/skills', Skill, { method: 'POST', body: skill });
   saveSkill = (slug: string, text: SkillText) => this.#call(`/v1/skills/${seg(slug)}`, Skill, { method: 'PUT', body: text });
   removeSkill = (slug: string) => this.#call(`/v1/skills/${seg(slug)}`, z.unknown(), { method: 'DELETE' });
+
+  draftCard = async (id: string) => (await this.#call(`/v1/draft-cards/${seg(id)}`, DraftCardAnswer)).card;
+  saveDraftCard = async (id: string, changes: Changes) => (await this.#call(`/v1/draft-cards/${seg(id)}`, DraftCardAnswer, { method: 'PATCH', body: { changes } })).card;
+  sendDraftCard = async (id: string, draft: Draft, revision: number) =>
+    (await this.#call(`/v1/draft-cards/${seg(id)}/send`, DraftCardAnswer, { method: 'POST', body: { draft, revision }, timeoutMs: SEND_DRAFT_MS })).card;
+  discardDraftCard = async (id: string) => (await this.#call(`/v1/draft-cards/${seg(id)}/discard`, DraftCardAnswer, { method: 'POST', body: {} })).card;
 
   createRoutine = (routine: RoutineDraft) => this.#call('/v1/routines', Routine, { method: 'POST', body: routine });
   updateRoutine = (id: string, change: Partial<RoutineDraft>) => this.#call(`/v1/routines/${seg(id)}`, Routine, { method: 'PATCH', body: change });

@@ -8,6 +8,8 @@ import { Label } from '../ui/Label';
 import { Markdown } from '../ui/Markdown';
 import { radius, space, useTheme } from '../ui/theme';
 import { ApprovalCard, CallPill, type Decide } from './CallCard';
+import { DraftSendCard } from '../cards/draft-send/DraftSendCard';
+import { draftCardOf } from '../cards/draft-send/schema';
 
 function UserBubble({ text, isPending = false, onLongPress }: Hold & { text: string; isPending?: boolean }) {
   const theme = useTheme();
@@ -24,6 +26,8 @@ type Props = { entry: Entry; isDeciding: boolean; onDecide: Decide; onOpenActivi
 
 export const EntryRow = memo(function EntryRow({ entry, isDeciding, onDecide, onOpenActivity, onOpenMenu }: Props) {
   const openMenu = () => onOpenMenu(entry.id);
+  const draftCard = entry.kind === 'call' && draftCardOf(entry);
+  if (draftCard) return <DraftSendCard id={draftCard} fallback={<CallPill call={entry} onPress={onOpenActivity} />} />;
   switch (entry.kind) {
     case 'user':
       return <UserBubble text={entry.text} onLongPress={openMenu} />;

@@ -23,6 +23,8 @@ function describe(tool: string, input: unknown): { title: string; app: string } 
     case 'remember':
     case 'memory_write':
       return { title: 'Remember this', app: 'star' };
+    case 'draft_external_message':
+      return { title: 'Draft a message', app: 'mail' };
     case 'memory_forget':
       return { title: 'Forget a saved fact', app: 'star' };
     case 'memory_recall':

@@ -22,6 +22,8 @@ export function describeCall(tool: string, input: unknown): { title: string; ico
       return { title: `Write ${path}`, icon: 'write' };
     case 'run_command':
       return { title: `Run ${`${field(input, 'program')} ${field(input, 'args')}`.trim()}`, icon: 'command' };
+    case 'draft_external_message':
+      return { title: 'Draft a message', icon: 'write' };
     case 'remember':
       return { title: 'Remember this', icon: 'memory' };
     default:
