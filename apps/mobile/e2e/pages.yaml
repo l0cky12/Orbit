@@ -27,6 +27,8 @@ appId: dev.l0cky12.orbit
 - takeScreenshot: pages-${THEME}-5-history
 - tapOn: 'Version 1.*'
 - extendedWaitUntil: { visible: 'This is version 1 of 2.*', timeout: 10000 }
+# This line is in the document itself, so it proves that the web view drew the old version.
+- extendedWaitUntil: { visible: 'Version 1 · .*', timeout: 30000 }
 - takeScreenshot: pages-${THEME}-6-old-version
 - tapOn: 'This is version 1 of 2.*'
 - extendedWaitUntil: { notVisible: 'This is version 1 of 2.*', timeout: 10000 }
