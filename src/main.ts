@@ -14,6 +14,9 @@ async function runDaemon() {
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
+  if (process.platform === 'win32' && process.env.ORBIT_AGENTD_PARENT === '1') {
+    process.stdin.once('end', stop).resume();
+  }
 }
 
 const [command, logFile] = process.argv.slice(2);

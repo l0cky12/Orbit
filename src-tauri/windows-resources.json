@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "../artifacts/bundle/node.exe": "node.exe",
+      "../artifacts/bundle/agentd/": "agentd/"
+    }
+  }
+}

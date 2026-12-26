@@ -20,6 +20,7 @@ export default defineConfig({
   outputDir: resolve(e2eDir, "test-results"),
   use: {
     baseURL,
+    ...(process.platform === "win32" && { launchOptions: { chromiumSandbox: true } }),
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     video: "off",

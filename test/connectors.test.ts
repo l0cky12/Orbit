@@ -1,4 +1,4 @@
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -12,7 +12,7 @@ import type { Connectors } from '../src/mcp/connectors.js';
 import { MAX_RESPONSE_BYTES } from '../src/mcp/fetch.js';
 import { presets, type Preset } from '../src/mcp/presets.js';
 import { Secrets } from '../src/secrets.js';
-import { call, makeHome, mcpProcesses, root, runCli, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
+import { call, expectPrivateFile, makeHome, mcpProcesses, root, runCli, Session, spawnDaemon, startInProcess, until, type Home } from './helpers.js';
 import { MockHttpMcp, STRAY_TOKEN } from './mock-http-mcp.js';
 import { startServer } from './model-server.js';
 
@@ -1134,7 +1134,7 @@ describe.concurrent('secrets', () => {
       expect(secret.length).toBeGreaterThan(8);
       expect(seen).not.toContain(secret);
     }
-    expect(statSync(join(home.path, 'secrets.json')).mode & 0o777).toBe(0o600);
+    expectPrivateFile(join(home.path, 'secrets.json'));
   });
 
   it('keeps connectors when a provider key changes, and the provider key when a connector changes', async ({ expect }) => {

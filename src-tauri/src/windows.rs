@@ -1,3 +1,4 @@
+#[cfg(not(windows))]
 use std::process::{Command, Stdio};
 
 use tauri::{AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder, webview::NewWindowResponse};
@@ -25,6 +26,17 @@ pub enum Route {
 
 pub fn route(request: Request, url: &Url) -> Route {
     match request {
+        // WebView2 maps Tauri's custom protocol to this local origin.
+        #[cfg(windows)]
+        Request::Navigation
+            if url.scheme() == "http"
+                && url.host_str() == Some("tauri.localhost")
+                && url.port().is_none()
+                && url.username().is_empty()
+                && url.password().is_none() =>
+        {
+            Route::Page
+        }
         Request::Navigation if matches!(url.scheme(), "tauri" | "blob") => Route::Page,
         // WebKit asks permission for each sandboxed Page or artifact iframe with inline HTML.
         Request::Navigation if url.as_str() == "about:srcdoc" => Route::Page,
@@ -114,10 +126,24 @@ pub fn open_web_page(url: &Url) {
     }
 }
 
+#[cfg(not(windows))]
 fn open_in_browser(url: &Url) {
     let opened = Command::new("xdg-open").arg(url.as_str()).stdin(Stdio::null()).stdout(Stdio::null()).spawn();
     match opened {
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
         Err(error) => eprintln!("orbit: cannot open the browser: {error}"),
+    }
+}
+
+#[cfg(windows)]
+fn open_in_browser(url: &Url) {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+
+    let address: Vec<_> = url.as_str().encode_utf16().chain([0]).collect();
+    // SAFETY: the validated web URL stays NUL-terminated and alive throughout this call.
+    let result = unsafe { ShellExecuteW(null_mut(), windows_sys::w!("open"), address.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    if result as isize <= 32 {
+        eprintln!("orbit: Windows could not open the browser (code {})", result as isize);
     }
 }

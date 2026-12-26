@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EncryptedFileKeychain, openKeychain, SecretServiceKeychain, secretToolRunner, sharedKeychain, type SecretToolResult, type SecretToolRunner } from '../src/keychain.js';
 import { Secrets, SecretStore } from '../src/secrets.js';
-import { makeHome } from './helpers.js';
+import { expectPrivateFile, makeHome } from './helpers.js';
 
 const VALUE = 'dummy-keychain-value-0123456789';
 const OTHER = 'dummy-other-value-9876543210\nattribute.name = FORGED\n';
@@ -99,7 +99,13 @@ describe('the encrypted file', () => {
     await keychain.set('A_KEY', VALUE);
     await keychain.set('A_KEY', OTHER);
     const { directory, key, store } = paths(path);
-    expect([modeOf(directory), modeOf(key), modeOf(store)]).toEqual([0o700, 0o600, 0o600]);
+    if (process.platform === 'win32') {
+      expect(execFileSync('icacls.exe', [directory], { encoding: 'utf8' })).toContain('(OI)(CI)(F)');
+      expectPrivateFile(key);
+      expectPrivateFile(store);
+    } else {
+      expect([modeOf(directory), modeOf(key), modeOf(store)]).toEqual([0o700, 0o600, 0o600]);
+    }
     expect(readdirSync(directory).sort()).toEqual(['key', 'secrets.enc']);
   });
 
@@ -152,7 +158,8 @@ describe('the encrypted file', () => {
     const { path } = makeHome();
     const keychain = new EncryptedFileKeychain(path);
     await keychain.set('A_KEY', VALUE);
-    chmodSync(paths(path)[which], which === 'directory' ? 0o755 : 0o644);
+    if (process.platform === 'win32') execFileSync('icacls.exe', [paths(path)[which], '/grant', '*S-1-1-0:R']);
+    else chmodSync(paths(path)[which], which === 'directory' ? 0o755 : 0o644);
     await expect(keychain.get('A_KEY')).rejects.toThrow('is open to other users');
   });
 
@@ -333,7 +340,7 @@ describe.each([
     expect(store.problems).toEqual([]);
     expect(store.values).toEqual({ A_KEY: VALUE, B_KEY: OTHER });
     expect(inFile(options.home)).toEqual({ 'mcp-connectors': connectors });
-    expect(modeOf(filePath(options.home))).toBe(0o600);
+    expectPrivateFile(filePath(options.home));
     expect((await SecretStore.open(options)).values).toEqual({ A_KEY: VALUE, B_KEY: OTHER });
   });
 

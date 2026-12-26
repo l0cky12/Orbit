@@ -1,6 +1,6 @@
 # Orbit
 
-Orbit is a desktop app for personal AI Bots that run on your own Linux computer.
+Orbit is a desktop app for personal AI Bots that run on your own computer.
 A Bot chats with you, works with files in one workspace folder, runs commands in a sandbox, and wakes up on a schedule. It asks you before it writes a file or runs a command.
 
 Three programs make up Orbit:
@@ -14,7 +14,9 @@ Three programs make up Orbit:
 
 ## Install
 
-Orbit runs on 64-bit x86 Linux. These are the packages for v1.0. Each one includes the daemon and its own copy of Node 24.
+For the Windows 11 desktop preview, see [Build and run Orbit on Windows](docs/windows.md).
+
+These are the packages for v1.0 on 64-bit x86 Linux. Each one includes the daemon and its own copy of Node 24.
 
 | Package | For | State |
 |---|---|---|

@@ -12,7 +12,7 @@ import { SignInNeeded } from './oauth.js';
 import { isPrivateUrl, TailnetId, type TailnetAccount } from './store.js';
 import { TailnetNode, type NodeState, type Self } from './tailnet-node.js';
 
-const PROGRAM = fileURLToPath(new URL('../../dist/orbit-tailnet', import.meta.url));
+const PROGRAM = fileURLToPath(new URL(process.platform === 'win32' ? '../../dist/orbit-tailnet.exe' : '../../dist/orbit-tailnet', import.meta.url));
 const PAGE_TIMEOUT_MS = 30_000;
 const SIGN_IN_TIMEOUT_MS = 15 * 60_000;
 const SIGN_OUT_TIMEOUT_MS = 10_000;

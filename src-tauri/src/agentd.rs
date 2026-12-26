@@ -1,15 +1,22 @@
 use std::{
     env, fs, io,
-    net::Ipv4Addr,
-    os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc,
     thread,
     time::Duration,
 };
 
+#[cfg(target_os = "linux")]
 use rustix::process::{Pid, Signal, geteuid, kill_process, set_parent_process_death_signal};
+#[cfg(target_os = "linux")]
+use std::{
+    net::Ipv4Addr,
+    os::unix::{fs::OpenOptionsExt, process::CommandExt},
+    sync::mpsc,
+};
+#[cfg(windows)]
+#[path = "agentd_windows.rs"]
+mod windows;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use tokio::{
@@ -20,6 +27,8 @@ use tokio::{
     },
     time::{Instant, sleep, timeout},
 };
+#[cfg(windows)]
+use windows::serves_port;
 
 use crate::{
     providers::{ApiProvider, Cli, Install, Login, LoginAnswer, LoginMethod, Overview, Selection},
@@ -71,14 +80,19 @@ impl Endpoint {
     /// The only place that uses the token. A stopped agentd leaves its port to any user of this computer,
     /// so each request first checks that no other user has it.
     fn request(&self, http: &reqwest::Client, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, String> {
-        let sockets = fs::read_to_string("/proc/net/tcp").map_err(|error| format!("cannot check who runs agentd: {error}"))?;
-        if !is_served_by(geteuid().as_raw(), self.port, &sockets) {
+        if !serves_port(self.port).map_err(|error| format!("cannot check who runs agentd: {error}"))? {
             return Err(format!("no agentd of this user listens on port {}", self.port));
         }
         Ok(http.request(method, format!("{}{path}", self.url)).bearer_auth(&self.token))
     }
 }
 
+#[cfg(target_os = "linux")]
+fn serves_port(port: u16) -> io::Result<bool> {
+    Ok(is_served_by(geteuid().as_raw(), port, &fs::read_to_string("/proc/net/tcp")?))
+}
+
+#[cfg(target_os = "linux")]
 /// Reads the format of `/proc/net/tcp`. Accepted connections count too, because the HTTP client may use one again
 /// after its listener is gone. The kernel gives inode 0 to a socket that no program holds.
 fn is_served_by(user: u32, port: u16, sockets: &str) -> bool {
@@ -153,22 +167,35 @@ impl Launch {
     }
 
     pub fn find() -> Option<Self> {
-        let named = env::var_os("ORBIT_AGENTD").map(PathBuf::from);
+        if let Some(named) = env::var_os("ORBIT_AGENTD") {
+            return Some(Self::at(named.into()));
+        }
+        #[cfg(windows)]
+        if let Some(exe) = env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned)) {
+            let program = exe.join("node.exe");
+            let script = exe.join("agentd/dist/main.js");
+            if program.is_file() && script.is_file() {
+                return Some(Self { program, script: Some(script) });
+            }
+        }
         let installed = || {
             let path = env::var_os("PATH")?;
-            env::split_paths(&path).map(|folder| folder.join("agentd")).find(|file| file.is_file())
+            let name = if cfg!(windows) { "agentd.exe" } else { "agentd" };
+            env::split_paths(&path).map(|folder| folder.join(name)).find(|file| file.is_file())
         };
         let in_checkout = || {
             let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
             (cfg!(debug_assertions) && built.is_file()).then_some(built)
         };
-        named.or_else(installed).or_else(in_checkout).map(Self::at)
+        installed().or_else(in_checkout).map(Self::at)
     }
 
     /// Runs agentd once more, only to print its redacted report, so this also works while the daemon cannot start.
     /// An error never quotes what that agentd wrote, because only a finished report is redacted.
     pub async fn diagnostics(&self, home: &Path, log: &Path) -> Result<String, ApiError> {
         let mut command = tokio::process::Command::new(&self.program);
+        #[cfg(windows)]
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
         command.args(&self.script).arg("diagnostics").arg(log).env("AGENTD_HOME", home).stdin(Stdio::null()).kill_on_drop(true);
         let output = timeout(DIAGNOSTICS_WITHIN, command.output())
             .await
@@ -181,9 +208,29 @@ impl Launch {
     }
 
     fn start(&self, home: &Path, log: &Path) -> io::Result<Daemon> {
-        let stderr = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(log)?;
+        let mut options = fs::OpenOptions::new();
+        #[cfg(target_os = "linux")]
+        options.mode(0o600);
+        let stderr = options.write(true).create(true).truncate(true).open(log)?;
         let mut command = Command::new(&self.program);
         command.args(&self.script).env("AGENTD_HOME", home).stdin(Stdio::null()).stdout(Stdio::null()).stderr(stderr);
+        self.spawn(command).map_err(|error| io::Error::new(error.kind(), format!("cannot run {}: {error}", self.program.display())))
+    }
+
+    #[cfg(windows)]
+    fn spawn(&self, mut command: Command) -> io::Result<Daemon> {
+        let (mut child, job) = windows::spawn(&mut command)?;
+        let stdin = child.stdin.take();
+        let (end, ended) = oneshot::channel();
+        thread::spawn(move || {
+            let _ = child.wait();
+            let _ = end.send(());
+        });
+        Ok(Daemon { job, stdin, ended, started: Instant::now() })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn spawn(&self, mut command: Command) -> io::Result<Daemon> {
         end_with_this_thread(&mut command);
 
         let (report, reported) = mpsc::channel();
@@ -198,16 +245,18 @@ impl Launch {
             let _ = child.wait();
             let _ = end.send(());
         });
-        let pid = reported
-            .recv()
-            .map_err(io::Error::other)?
-            .map_err(|error| io::Error::new(error.kind(), format!("cannot run {}: {error}", self.program.display())))?;
+        let pid = reported.recv().map_err(io::Error::other)??;
         let pid = Pid::from_raw(pid.cast_signed()).ok_or_else(|| io::Error::other("agentd has no process id"))?;
         Ok(Daemon { pid, ended, started: Instant::now() })
     }
 }
 
 struct Daemon {
+    #[cfg(windows)]
+    job: std::os::windows::io::OwnedHandle,
+    #[cfg(windows)]
+    stdin: Option<std::process::ChildStdin>,
+    #[cfg(target_os = "linux")]
     pid: Pid,
     ended: oneshot::Receiver<()>,
     started: Instant,
@@ -222,8 +271,14 @@ impl Daemon {
         if !self.is_running() {
             return;
         }
+        #[cfg(windows)]
+        drop(self.stdin);
+        #[cfg(target_os = "linux")]
         let _ = kill_process(self.pid, Signal::TERM);
         if timeout(STOP_WITHIN, &mut self.ended).await.is_err() {
+            #[cfg(windows)]
+            drop(self.job);
+            #[cfg(target_os = "linux")]
             let _ = kill_process(self.pid, Signal::KILL);
             let _ = self.ended.await;
         }
@@ -668,6 +723,7 @@ async fn accepted(answer: reqwest::Response) -> Result<reqwest::Response, ApiErr
 }
 
 /// Linux sends the signal when the thread that starts the command ends, so a crash of the shell also ends the command.
+#[cfg(target_os = "linux")]
 pub(crate) fn end_with_this_thread(command: &mut Command) {
     // SAFETY: the closure makes one system call, and touches no memory or lock of the parent.
     unsafe { command.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?)) };
@@ -708,6 +764,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_port_counts_only_when_this_user_alone_serves_it() {
         const HEADER: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode                              \n";
         let socket = |address: [u8; 4], port: u16, state: &str, user: u32, inode: u32| {

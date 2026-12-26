@@ -1,0 +1,77 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { isInside, loadConfig, loadOrCreateToken, loadSecrets, readEndpoint, saveSecrets, writeEndpoint } from '../src/config.js';
+import { openKeychain } from '../src/keychain.js';
+
+describe.runIf(process.platform === 'win32')('Windows private storage', () => {
+  const roots: string[] = [];
+  function temporaryHome() {
+    const root = mkdtempSync(join(tmpdir(), "Orbit's [test] é-"));
+    roots.push(root);
+    return root;
+  }
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
+
+  it('restricts the home and new files to the user and rejects a public token', () => {
+    const home = temporaryHome();
+    const config = loadConfig(home);
+    expect(isInside(config.workspace, config.home)).toBe(false);
+    expect(isInside(config.home, config.workspace)).toBe(true);
+    const token = loadOrCreateToken(home);
+    expect(loadOrCreateToken(home)).toBe(token);
+    saveSecrets(home, { TEST: 'dummy-value' });
+    expect(loadSecrets(home)).toEqual({ TEST: 'dummy-value' });
+    writeEndpoint(home, 'http://localhost:7717');
+    expect(readEndpoint(home)).toBe('http://localhost:7717');
+    const acl = execFileSync('icacls.exe', [home], { encoding: 'utf8' });
+    expect(acl).toContain('(OI)(CI)(F)');
+    expect(acl).not.toContain('(I)');
+    execFileSync('icacls.exe', [join(home, 'token'), '/grant', '*S-1-1-0:R']);
+    expect(() => loadOrCreateToken(home)).toThrow('open to other users');
+  }, 120_000);
+
+  it('refuses to change the permissions of a junction target', () => {
+    const link = join(temporaryHome(), 'redirect');
+    const target = temporaryHome();
+    symlinkSync(target, link, 'junction');
+    expect(() => loadConfig(link)).toThrow('link');
+    expect(readdirSync(target)).toEqual([]);
+  });
+
+  it('reopens a DPAPI-protected key and refuses a damaged key without replacing it', async () => {
+    const home = temporaryHome();
+    const chain = await openKeychain({ home });
+    expect(chain.kind).toBe('encrypted-file');
+    await chain.set('TEST', 'dummy-value');
+    const folder = join(home, 'keychain');
+    const key = join(folder, 'key');
+    const store = join(folder, 'secrets.enc');
+    expect(readdirSync(folder).sort()).toEqual(['key', 'secrets.enc']);
+    expect(readFileSync(key).length).toBeGreaterThan(32);
+    const encrypted = readFileSync(store, 'utf8');
+    expect(encrypted).not.toContain('dummy-value');
+    expect(await (await openKeychain({ home })).get('TEST')).toBe('dummy-value');
+    writeFileSync(key, Buffer.alloc(32));
+    await expect(chain.set('TEST', 'replacement')).rejects.toThrow('unprotect');
+    expect(readFileSync(store, 'utf8')).toBe(encrypted);
+    expect(readFileSync(key)).toEqual(Buffer.alloc(32));
+  }, 120_000);
+
+  it('updates and deletes entries and rejects a publicly readable store', async () => {
+    const home = temporaryHome();
+    const chain = await openKeychain({ home });
+    await chain.set('TEST', 'first dummy value');
+    await chain.set('TEST', 'second dummy value');
+    expect(await chain.get('TEST')).toBe('second dummy value');
+    await chain.delete('TEST');
+    expect(await chain.list()).toEqual([]);
+    execFileSync('icacls.exe', [join(home, 'keychain', 'secrets.enc'), '/grant', '*S-1-1-0:R']);
+    await expect(chain.list()).rejects.toThrow('open to other users');
+  }, 120_000);
+});

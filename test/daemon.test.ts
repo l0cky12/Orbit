@@ -1,11 +1,12 @@
-import { chmodSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, vi } from 'vitest';
 import { Engine } from '../src/engine.js';
 import { FakeProvider } from '../src/fake.js';
 import { isToolUse, RequestRejected, type ModelReply, type ModelRequest } from '../src/provider.js';
 import { shortTranscript } from '../src/session.js';
-import { call, everythingServer, makeHome, mcpProcesses, processesNaming, runCli, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
+import { call, everythingServer, expectPrivateFile, makeHome, mcpProcesses, processesNaming, runCli, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
 
 const everything = { command: process.execPath, args: [everythingServer], safeTools: ['echo'] };
 const SILENT_SERVER = `
@@ -70,10 +71,16 @@ describe.concurrent('daemon', () => {
   it('keeps its files private and refuses a readable secrets file', async ({ expect }) => {
     const home = makeHome();
     const { daemon } = await startInProcess(home);
-    for (const name of ['token', 'agentd.sqlite', 'endpoint.json']) expect(statSync(join(home.path, name)).mode & 0o077, name).toBe(0);
+    for (const name of ['token', 'agentd.sqlite', 'endpoint.json']) expectPrivateFile(join(home.path, name));
     await daemon.stop();
-    chmodSync(join(home.path, 'secrets.json'), 0o644);
-    await expect(startInProcess(home)).rejects.toThrow('is readable by other users');
+    const secrets = join(home.path, 'secrets.json');
+    if (process.platform === 'win32') {
+      execFileSync('icacls.exe', [secrets, '/grant', '*S-1-1-0:R']);
+      await expect(startInProcess(home)).rejects.toThrow('open to other users');
+    } else {
+      chmodSync(secrets, 0o644);
+      await expect(startInProcess(home)).rejects.toThrow('is readable by other users');
+    }
   });
 
   it('starts a turn once when a client repeats its request', async ({ expect }) => {

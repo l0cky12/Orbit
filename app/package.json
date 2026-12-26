@@ -11,10 +11,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "tauri": "TAURI_APP_PATH=../src-tauri npx @tauri-apps/cli",
+    "tauri": "node scripts/tauri.mjs",
     "test": "npm run test:unit && npm run test:interact && npm run test:saving && npm run test:vault-form",
-    "test:unit": "node --test --test-concurrency=$(node -p \"Math.min(8, Math.max(1, require('os').availableParallelism() - 1))\") test/*.test.mjs",
-    "test:interact": "ORBIT_PAGE=dist/index.html node ../tools/visual/interact.mjs",
+    "test:unit": "node --test --test-concurrency=4 test/*.test.mjs",
+    "test:interact": "node -e \"process.env.ORBIT_PAGE='dist/index.html'; import('../tools/visual/interact.mjs')\"",
     "test:saving": "node ../tools/visual/saving.mjs",
     "test:vault-form": "node ../tools/visual/vault-form.mjs"
   },

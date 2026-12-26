@@ -20,7 +20,7 @@ const animationsDone = (selector) => `(async () => {
 
 export async function launch() {
   const profile = mkdtempSync(join(tmpdir(), "orbit-chromium-"));
-  const child = spawn(findChromium(), ["--headless", "--no-sandbox", "--hide-scrollbars", "--font-render-hinting=none", "--remote-debugging-pipe", "--host-resolver-rules=MAP orbit.test 127.0.0.1", `--user-data-dir=${profile}`], {
+  const child = spawn(findChromium(), ["--headless", ...(process.platform === "win32" ? [] : ["--no-sandbox"]), "--hide-scrollbars", "--font-render-hinting=none", "--remote-debugging-pipe", "--host-resolver-rules=MAP orbit.test 127.0.0.1", `--user-data-dir=${profile}`], {
     stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
   });
   const waiting = new Map();

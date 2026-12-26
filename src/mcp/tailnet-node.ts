@@ -38,7 +38,7 @@ export class TailnetNode {
 
   constructor({ file, args, cwd, env }: NodeCommand, changed: (state: NodeState) => void) {
     this.#changed = changed;
-    this.#process = spawn(file, args, { cwd, env });
+    this.#process = spawn(file, args, { cwd, env, windowsHide: true });
     this.#ended = new Promise((resolve) => this.#process.once('close', resolve));
     this.#process.once('error', (error: NodeJS.ErrnoException) =>
       this.#end(error.code === 'ENOENT' ? 'the Tailscale part of Orbit is missing; build it with "npm run build:tailnet"' : error.message),

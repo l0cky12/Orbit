@@ -126,7 +126,8 @@ export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
     const child = spawn(spec.file, spec.args, {
       cwd: spec.cwd,
       env: spec.env,
-      detached: true,
+      detached: process.platform !== 'win32',
+      windowsHide: true,
       stdio: spec.inputFd === 0 ? ['pipe', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'],
     });
     const [outputPipe, errorPipe, inputPipe] = [child.stdio[1], child.stdio[2], child.stdio[spec.inputFd]] as [Readable, Readable, Writable];
@@ -146,7 +147,9 @@ export async function runProcess(spec: ProcessSpec): Promise<CommandResult> {
     const stderr = capture(errorPipe, spec.captureBytes);
     if (spec.onOutput) for (const pipe of [outputPipe, errorPipe]) pipe.on('data', spec.onOutput);
     const killAll = () => {
-      if (child.pid !== undefined) kill(-child.pid);
+      if (process.platform === 'win32') {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      } else if (child.pid !== undefined) kill(-child.pid);
     };
     let timedOut = false;
     const timeout = setTimeout(() => {

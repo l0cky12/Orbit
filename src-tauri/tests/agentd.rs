@@ -1,6 +1,5 @@
 use std::{
     env, fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Stdio,
     sync::Arc,
@@ -15,8 +14,9 @@ use orbit_desktop::{
     skills::{SkillDecision, SkillText},
     store::Sessions,
 };
-use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader},
     process::{Child, ChildStdout, Command},
@@ -155,14 +155,24 @@ fn daemon() -> Launch {
 
 fn recorded_daemon(home: &Path) -> Launch {
     let script = home.join("recorded.js");
-    let (starts, main) = (json!(home.join("starts")), json!(built()));
-    fs::write(&script, format!("require('fs').appendFileSync({starts}, `${{process.pid}}\\n`);\nimport({main});\n")).unwrap();
+    let (starts, main) = (json!(home.join("starts")), json!(url::Url::from_file_path(built()).unwrap().as_str()));
+    fs::write(&script, format!("import fs from 'node:fs'; fs.appendFileSync({starts}, `${{process.pid}}\\n`);\nimport({main});\n"))
+        .unwrap();
     Launch::at(script)
 }
 
-fn starts(home: &Path) -> Vec<Pid> {
+fn starts(home: &Path) -> Vec<u32> {
     let recorded = fs::read_to_string(home.join("starts")).unwrap_or_default();
-    recorded.lines().map(|pid| Pid::from_raw(pid.parse().unwrap()).unwrap()).collect()
+    recorded.lines().map(|pid| pid.parse().unwrap()).collect()
+}
+
+fn signal(pid: u32, signal: Value) -> bool {
+    std::process::Command::new("node")
+        .args(["-e", "process.kill(Number(process.argv[1]), JSON.parse(process.argv[2]))", &pid.to_string(), &signal.to_string()])
+        .output()
+        .unwrap()
+        .status
+        .success()
 }
 
 fn home() -> tempfile::TempDir {
@@ -197,7 +207,16 @@ struct Squatter {
 impl Squatter {
     /// `ORBIT_TEST_OTHER_USER` is the start of a command that runs a program as another user, with the network of this one.
     async fn listen(port: u16) -> Option<Self> {
-        let as_other_user = env::var("ORBIT_TEST_OTHER_USER").unwrap_or_else(|_| "sudo -n -u nobody".to_owned());
+        let as_other_user = match env::var("ORBIT_TEST_OTHER_USER") {
+            Ok(command) => command,
+            #[cfg(unix)]
+            Err(_) => "sudo -n -u nobody".to_owned(),
+            #[cfg(windows)]
+            Err(_) => {
+                eprintln!("another Windows account requires ORBIT_TEST_OTHER_USER");
+                return None;
+            }
+        };
         let mut words = as_other_user.split_whitespace();
         let mut command = Command::new(words.next().unwrap());
         command.args(words).args(["perl", "-e", SQUATTER, &port.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped());
@@ -555,7 +574,7 @@ async fn a_skill_is_created_changed_and_deleted_on_disk() {
 async fn a_provider_skill_waits_for_approval_and_a_refresh_finds_new_ones() {
     let home = home();
     let install = |slug: &str, name: &str| {
-        let folder = home.path().join(".claude/skills").join(slug);
+        let folder = home.path().join(".claude").join("skills").join(slug);
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join("SKILL.md"), format!("---\nname: {name}\ndescription: Use for {name}.\n---\nDo {name}.\n")).unwrap();
         folder
@@ -563,11 +582,11 @@ async fn a_provider_skill_waits_for_approval_and_a_refresh_finds_new_ones() {
     let folder = install("trip-plan", "trips");
     fs::write(folder.join("packing.md"), "Pack light.").unwrap();
     let script = home.path().join("elsewhere.js");
-    let (user_home, main) = (json!(home.path()), json!(built()));
+    let (user_home, main) = (json!(home.path()), json!(url::Url::from_file_path(built()).unwrap().as_str()));
     let settings = json!(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME"]);
     fs::write(
         &script,
-        format!("process.env.HOME = {user_home};\nfor (const name of {settings}) delete process.env[name];\nimport({main});\n"),
+        format!("process.env.HOME = {user_home}; if (process.platform === 'win32') process.env.USERPROFILE = process.env.HOME;\nfor (const name of {settings}) delete process.env[name];\nimport({main});\n"),
     )
     .unwrap();
     let mut shell = Shell::start(home.path(), Some(Launch::at(script)));
@@ -634,7 +653,10 @@ async fn a_workspace_file_is_listed_previewed_saved_and_deleted() {
     let second = client.save_library_file(path, &downloads).await.unwrap();
     assert_eq!((&first, &second), (&downloads.join("q&a 1.md"), &downloads.join("q&a 1 (1).md")));
     assert_eq!((fs::read_to_string(first).unwrap(), fs::read_to_string(&second).unwrap()), ("mine now".into(), "# Answers".into()));
+    #[cfg(unix)]
     assert_eq!(fs::metadata(second).unwrap().permissions().mode() & 0o600, 0o600);
+    #[cfg(windows)]
+    assert!(!fs::metadata(second).unwrap().permissions().readonly());
 
     let outside = client.save_library_file("../token", &downloads).await.unwrap_err();
     assert!(matches!(outside, ApiError::Refused(_)), "{outside:?}");
@@ -824,7 +846,7 @@ async fn a_killed_daemon_comes_back_after_a_longer_wait_each_time() {
     let mut shell = Shell::start(home.path(), Some(recorded_daemon(home.path())));
     shell.connected().await;
     for (kills, wait) in [(1, 1), (2, 2), (3, 4)] {
-        kill_process(*starts(home.path()).last().unwrap(), Signal::KILL).unwrap();
+        assert!(signal(*starts(home.path()).last().unwrap(), json!("SIGKILL")));
         shell.unavailable().await;
         let down = Instant::now();
         let url = shell.connected().await;
@@ -864,7 +886,7 @@ async fn quitting_stops_the_daemon_and_does_not_restart_it() {
     let url = shell.connected().await;
     let pid = starts(home.path())[0];
     shell.quit().await;
-    assert!(test_kill_process(pid).is_err());
+    assert!(!signal(pid, json!(0)));
     sleep(LONGER_THAN_THE_FIRST_WAIT).await;
     assert!(!answers(&url).await);
     assert_eq!(starts(home.path()).len(), 1);
@@ -875,7 +897,7 @@ async fn quitting_while_a_restart_waits_cancels_the_restart() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(recorded_daemon(home.path())));
     shell.connected().await;
-    kill_process(starts(home.path())[0], Signal::KILL).unwrap();
+    assert!(signal(starts(home.path())[0], json!("SIGKILL")));
     shell.unavailable().await;
     shell.quit().await;
     sleep(LONGER_THAN_THE_FIRST_WAIT).await;
@@ -900,6 +922,7 @@ async fn a_fake_daemon_on_the_old_port_never_gets_the_token() {
     let home = home();
     let token = home.path().join("agentd/token");
     fs::write(&token, FAKE_TOKEN).unwrap();
+    #[cfg(unix)]
     fs::set_permissions(&token, fs::Permissions::from_mode(0o600)).unwrap();
     fs::write(home.path().join("agentd/endpoint.json"), json!({ "url": squatter.url }).to_string()).unwrap();
 
