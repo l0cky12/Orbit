@@ -78,6 +78,7 @@ const ConfigFile = z.strictObject({
   commandTimeoutMs: z.number().int().positive().default(60_000),
   outputLimitBytes: z.number().int().positive().default(32_768),
   byoBoxImage: BoxImage.default('ghcr.io/l0cky12/orbit-box:debian13'),
+  publicUrl: z.url({ protocol: /^https?$/ }).optional(),
   googleKeepAliveDays: z.number().int().min(0).max(150).default(30),
   mcpServers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), McpServerConfig).default({}),
 });

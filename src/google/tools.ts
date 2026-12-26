@@ -19,7 +19,7 @@ function tool<Input extends z.ZodRawShape>(readOnly: boolean, name: string, desc
 const reads = <Input extends z.ZodRawShape>(name: string, description: string, shape: Input, run: (input: Shape<Input>, google: Google) => Promise<unknown>) => tool(true, name, description, shape, run);
 const writes = <Input extends z.ZodRawShape>(name: string, description: string, shape: Input, run: (input: Shape<Input>, google: Google) => Promise<unknown>) => tool(false, name, description, shape, run);
 
-async function asked<T>(schema: z.ZodType<T>, answer: Promise<unknown>): Promise<T> {
+export async function asked<T>(schema: z.ZodType<T>, answer: Promise<unknown>): Promise<T> {
   const result = schema.safeParse(await answer);
   if (!result.success) throw new Error('Google answered in a form that Orbit does not know');
   return result.data;
@@ -38,17 +38,17 @@ const text = z.string().optional();
 type Part = { mimeType?: string | undefined; body?: { data?: string | undefined } | undefined; parts?: Part[] | undefined };
 const Part: z.ZodType<Part> = z.lazy(() => z.object({ mimeType: text, body: z.object({ data: text }).optional(), parts: z.array(Part).optional() }));
 const Header = z.object({ name: z.string(), value: z.string() });
-const Message = z.object({
+export const Message = z.object({
   id: z.string(),
   threadId: z.string(),
   snippet: text,
   labelIds: z.array(z.string()).optional(),
   payload: z.intersection(Part, z.object({ headers: z.array(Header).default([]) })).optional(),
 });
-const MessageList = z.object({ messages: z.array(z.object({ id: z.string() })).default([]) });
+export const MessageList = z.object({ messages: z.array(z.object({ id: z.string() })).default([]), nextPageToken: z.string().optional() });
 const SHOWN_HEADERS = ['From', 'To', 'Cc', 'Date', 'Subject', 'Message-ID'];
 
-function headersOf({ payload }: z.infer<typeof Message>): Record<string, string> {
+export function headersOf({ payload }: z.infer<typeof Message>): Record<string, string> {
   const shown = (payload?.headers ?? []).flatMap(({ name, value }) => {
     const known = SHOWN_HEADERS.find((header) => header.toLowerCase() === name.toLowerCase());
     return known ? [[known, value]] : [];

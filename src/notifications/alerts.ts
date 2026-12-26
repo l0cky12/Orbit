@@ -34,7 +34,7 @@ export const withoutPrefix = (title: string) => title.replace(/^(?:Routine|Sched
 function botOf(events: readonly AgentEvent[]): Bot {
   let bot = { id: '', name: '' };
   for (const event of events) {
-    if (event.kind === 'session_created') bot = event.origin.kind === 'cron' ? { id: event.origin.jobId, name: withoutPrefix(event.title) } : { id: event.sessionId, name: event.title };
+    if (event.kind === 'session_created') bot = event.origin.kind !== 'chat' ? { id: event.origin.jobId, name: withoutPrefix(event.title) } : { id: event.sessionId, name: event.title };
     if (event.kind === 'turn_started' && event.persona) bot = { ...bot, id: event.persona.id };
   }
   return bot;
@@ -50,7 +50,7 @@ export function alertFor(event: AgentEvent, readSession: () => readonly AgentEve
   const { sessionId } = event;
   switch (event.kind) {
     case 'session_created':
-      return event.origin.kind === 'cron' ? { kind: 'routine', bot: botOf([event]), sessionId, callId: null, summary: 'A routine started', detail: 'Started' } : null;
+      return event.origin.kind !== 'chat' ? { kind: 'routine', bot: botOf([event]), sessionId, callId: null, summary: 'A routine started', detail: 'Started' } : null;
     case 'waiting_approval': {
       const events = readSession();
       const call = events.find((other) => other.kind === 'tool_call' && other.callId === event.callId);

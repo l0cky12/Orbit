@@ -5,6 +5,7 @@ import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js'
 import { factKey } from './facts.js';
 import { errorMessage } from './logger.js';
 import { indexMessages } from './search.js';
+import { recordTriggerEvents } from './triggers/tables.js';
 
 export type Db = Database.Database;
 
@@ -105,6 +106,7 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   },
   scopeMemories,
   indexMessages,
+  recordTriggerEvents,
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));

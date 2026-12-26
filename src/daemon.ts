@@ -35,13 +35,17 @@ import { fold } from './session.js';
 import { SkillStore } from './skills/skills.js';
 import { builtInTools, ToolRegistry } from './tools.js';
 import { SPEECH_KEY_OWNERS, SpeechProviders } from './speech.js';
+import { GITHUB_API, GitHubApi } from './triggers/github.js';
+import { Hooks } from './triggers/hooks.js';
+import { Pollers } from './triggers/pollers.js';
+import { Triggers } from './triggers/triggers.js';
 import { Workspace } from './workspace.js';
 
 const CRON_TICK_MS = 1_000;
 
 export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
 
-type Override = { provider?: Provider; presets?: Preset[]; cliFolders?: string[]; speechFetch?: typeof fetch; google?: { urls: GoogleUrls; openVault: () => Promise<Keychain> } };
+type Override = { provider?: Provider; presets?: Preset[]; cliFolders?: string[]; speechFetch?: typeof fetch; google?: { urls: GoogleUrls }; githubUrl?: string; openVault?: () => Promise<Keychain> };
 
 export async function startDaemon(home: string, override: Override = {}): Promise<Daemon> {
   const config = loadConfig(home);
@@ -97,7 +101,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     cliAccounts: new CliAccounts(cliRunner),
     hasOpenCall: (name) => log.sessionsWithOpenTurn().some((id) => callsOf(id).some((call) => !call.finished && call.tool.startsWith(`mcp__${name}__`))),
   });
-  const openVault = sharedKeychain({ home: config.home });
+  const openVault = override.openVault ?? sharedKeychain({ home: config.home });
   const google = new GoogleApps({
     config,
     mcp,
@@ -128,9 +132,13 @@ async function start(config: Config, override: Override, releases: (() => void)[
     },
   });
   const routines = new Routines({ db, engine, secrets, logger });
-
+  const triggers = new Triggers({ db, routines, secrets });
+  const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
+  const github = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, token: (signal) => connectors.githubToken(signal) });
+  const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger });
+  const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
-  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, token, logger });
+  const server = createApi({ engine, providers, log, cron, routines, memory, search: new MessageSearch(db, secrets), skills, library: new Library(workspace), attachments, connectors, google, tools, policy, linkPreviews: new LinkPreviews(), speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
@@ -141,7 +149,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   google.start(url);
   engine.resume();
   const tick = () => {
-    for (const [name, scheduler] of Object.entries({ cron, routines })) {
+    for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers })) {
       try {
         scheduler.tick();
       } catch (error) {
@@ -161,7 +169,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
       clearInterval(timer);
       server.close();
       server.closeAllConnections();
-      await Promise.all([engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
+      await Promise.all([pollers.close(), engine.stop(), providers.logins.close(), providers.installs.close(), mcp.close()]);
       await Promise.all([connectors.close(), google.close()]);
       killOwned(config.home);
       release(releases);

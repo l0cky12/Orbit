@@ -22,6 +22,14 @@ const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_REFUSAL_LENGTH = 300;
 export const CALLBACK_PATH = '/callback';
 
+export class GoogleApiError extends Error {
+  readonly status: number;
+  constructor(status: number, reason: string) {
+    super(`Google answered ${status}: ${reason}`);
+    this.status = status;
+  }
+}
+
 export const StartGoogleLogin = z.strictObject({ service: ServiceId, account: AccountId.optional() });
 
 const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
@@ -148,6 +156,12 @@ export class GoogleApps {
     }
   }
 
+  requestsFor(service: ServiceId, id: string, signal: AbortSignal): Google {
+    const account = this.#ready().accounts.using(service).find((each) => each.id === id);
+    if (!account) throw new Error(`this account is not connected to ${labelOf(service)}; add it in Settings > Connectors`);
+    return this.#requests(account, signal);
+  }
+
   async remove(service: ServiceId, account: string): Promise<boolean> {
     const removed = await this.#ready().accounts.drop(account, service);
     this.#offerTools();
@@ -243,7 +257,7 @@ export class GoogleApps {
       const answer: unknown = await response.json().catch(() => null);
       if (response.ok) return answer;
       const reason = ApiRefusal.safeParse(answer).data?.error.message ?? 'it gave no reason';
-      throw new Error(`Google answered ${response.status}: ${reason.slice(0, MAX_REFUSAL_LENGTH)}`);
+      throw new GoogleApiError(response.status, reason.slice(0, MAX_REFUSAL_LENGTH));
     };
   }
 }

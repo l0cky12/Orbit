@@ -4,7 +4,7 @@ import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js'
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
 
-export type SessionOrigin = { kind: 'chat' } | { kind: 'cron'; jobId: string; scheduledFor: string };
+export type SessionOrigin = { kind: 'chat' } | { kind: 'cron'; jobId: string; scheduledFor: string } | { kind: 'trigger'; jobId: string; source: string; receivedAt: string };
 export type Decision = 'approve' | 'deny';
 export type ToolStatus = 'ok' | 'error' | 'denied' | 'interrupted' | 'cancelled';
 export type TurnStatus = 'completed' | 'failed' | 'cancelled';
