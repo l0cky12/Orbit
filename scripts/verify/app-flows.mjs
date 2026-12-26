@@ -62,9 +62,14 @@ const appFlow = {
       await tab.click('#composer-input');
       await tab.type('run the tests');
       await tab.key('Enter');
-      await becomes('Orbit.messages().at(-1).kind === "tool"');
+      await becomes('document.querySelector("#status .status-label")?.textContent === "Working"');
+      const task = await tab.evaluate('Orbit.messages().findLast((item) => item.kind === "tool" && item.state === "running")?.id');
+      assert.ok(task, 'no running task to stop');
+      assert.equal(await tab.evaluate('document.querySelector("#messages .tool")'), null);
       await tab.click('[data-action="stop"]');
-      await becomes('Orbit.messages().at(-1).took === "Stopped"');
+      await becomes('document.querySelector("#messages > .msg-note:last-child")?.innerText === "Stopped"');
+      assert.equal(await tab.evaluate(`Orbit.messages().find((item) => item.id === ${JSON.stringify(task)})?.took`), 'Stopped');
+      assert.equal(await tab.evaluate('document.querySelector("#messages .tool")'), null);
       await shoot('5-task-stopped');
     });
   }),
