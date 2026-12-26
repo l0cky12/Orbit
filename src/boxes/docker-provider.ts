@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { DockerHost, messageOf, type EngineAnswer } from './docker-host.js';
 import type { BoxProvider } from './provider.js';
 import { SECCOMP_PROFILE } from './seccomp.js';
-import { signTicket } from './ticket.js';
+import { desktopLink } from './ticket.js';
 import { Tunnel } from './tunnel.js';
 import { BoxError, type Box, type BoxConnection, type BoxSpec, type BoxState, type HostHealth } from './types.js';
 
@@ -148,9 +148,8 @@ export class DockerHostProvider implements BoxProvider {
     if (!token) throw new BoxError('engine_failed', `the container of ${name} has no token. Delete the box and create it again.`);
     const publishAddress = Object.values(HostConfig.PortBindings).flat().find(({ HostIp }) => HostIp !== '127.0.0.1')?.HostIp;
     const localPort = this.#host.isRemote ? await this.#tunnelTo(port) : port;
-    const viewer = new URLSearchParams({ autoconnect: 'true', resize: 'scale', path: `socket?ticket=${signTicket(token)}` });
     return {
-      desktopUrl: `http://127.0.0.1:${localPort}/desktop/vnc.html#${viewer}`,
+      desktopUrl: desktopLink(`http://127.0.0.1:${localPort}`, token),
       phone: publishAddress === undefined ? null : { address: `http://${publishAddress}:${port}`, token },
     };
   }
