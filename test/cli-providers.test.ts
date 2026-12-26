@@ -140,6 +140,23 @@ describe.concurrent('a turn on a CLI subscription', () => {
     await expect(provider.complete(request, new AbortController().signal)).rejects.toThrow(RequestRejected);
   });
 
+  it('runs the Claude Code alias for a rejected model only when the live listing maps that alias to it', async ({ expect }) => {
+    const home = makeHome();
+    const stubs = installStubs(home, { claude: { replies: [says('hello')], rejects: ['claude-sonnet-5', 'claude-sonnet-5-6', 'claude-fable-5-1'] } });
+    const runner = new CliRunner(home.path, [stubs.directory]);
+    const turnModels = () => stubs.recorded('claude').map(modelOf);
+    const complete = (model: string) => new CliProvider(claudeCli, runner, { model }).complete(request, new AbortController().signal);
+    expect(await complete('claude-sonnet-5-6')).toMatchObject({ model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'hello' }], stopReason: 'end_turn' });
+    expect(turnModels()).toEqual(['claude-sonnet-5-6', 'sonnet']);
+    for (const unmatched of ['claude-sonnet-5', 'claude-fable-5-1']) {
+      await expect(complete(unmatched)).rejects.toThrow(`There's an issue with the selected model (${unmatched})`);
+    }
+    expect(turnModels()).toEqual(['claude-sonnet-5-6', 'sonnet', 'claude-sonnet-5', 'claude-fable-5-1']);
+    stubs.set('claude', { replies: [{ error: 'overloaded' }] });
+    await expect(complete('claude-opus-5-6')).rejects.toThrow('overloaded');
+    expect(turnModels().slice(4)).toEqual(['claude-opus-5-6']);
+  });
+
   it.for(each.filter(([kind]) => kind !== 'opencode-cli'))('reports that %s is not signed in, and shows no token', async ([kind, program], { expect }) => {
     const { daemon } = await start({ kind }, { [program]: { signedIn: false, replies: [{ error: `401 for ${TOKEN}`, stderr: TOKEN }] } });
     const { lastTurn } = await (await createSession(daemon.api)).send('hello');
@@ -363,7 +380,7 @@ describe.concurrent('CLI status and sign-in', () => {
     expect((await readStatus(claudeCli, runner)).models).toEqual([
       { id: 'claude-opus-5-6', name: 'Opus 5.6', efforts: all, defaultEffort: null },
       { id: 'claude-fable-5-1', name: 'Fable 5.1', efforts: all, defaultEffort: null },
-      { id: 'claude-sonnet-5', name: 'Sonnet 5', efforts: ['low', 'high'], defaultEffort: null },
+      { id: 'claude-sonnet-5-6', name: 'Sonnet 5.6', efforts: ['low', 'high'], defaultEffort: null },
       { id: 'claude-haiku-4-5-20251001', name: 'Haiku 4.5', efforts: [], defaultEffort: null },
       { id: 'internal-preview', name: 'Preview', efforts: [], defaultEffort: null },
     ]);
