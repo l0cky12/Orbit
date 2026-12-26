@@ -98,6 +98,19 @@ function scopeMemories(db: Db): void {
   `);
 }
 
+function decideOnSkills(db: Db): void {
+  db.exec(`
+    CREATE TABLE skill_decisions (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      decision TEXT NOT NULL CHECK (decision IN ('approved', 'rejected')),
+      decided_at TEXT NOT NULL
+    ) STRICT;
+    CREATE UNIQUE INDEX one_approved_version_per_skill ON skill_decisions (slug) WHERE decision = 'approved';
+  `);
+}
+
 // SCHEMA stays as it was before versioning. Add later changes here, and never edit or reorder a released entry.
 const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   (db) => {
@@ -106,6 +119,7 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   },
   scopeMemories,
   indexMessages,
+  decideOnSkills,
   recordTriggerEvents,
 ];
 

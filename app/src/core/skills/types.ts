@@ -8,6 +8,8 @@ export interface SkillSummary {
   readonly slug: string;
   readonly name: string;
   readonly description: string;
+  /** The program that an approved pulled skill comes from. The user's own skills have none. */
+  readonly provider?: string;
 }
 
 export interface Skill extends SkillSummary, SkillText {
@@ -31,4 +33,36 @@ export interface SkillService {
   createSkill(slug: string, text: SkillText): Promise<Skill>;
   saveSkill(slug: string, text: SkillText): Promise<Skill>;
   deleteSkill(slug: string): Promise<void>;
+}
+
+/** One version of a skill that a provider has installed. Bots get it only after the user approves that version. */
+export interface PulledSkill extends SkillSummary {
+  readonly id: string;
+  readonly provider: string;
+  /** The folder on this computer that holds the skill. */
+  readonly folder: string;
+  readonly state: "pending" | "approved" | "rejected";
+  /** It waits because it changed since the user approved it. */
+  readonly isUpdate: boolean;
+}
+
+/** Everything that a Bot can read of a skill, cut where agentd cuts it for a Bot. */
+export interface SkillReview {
+  /** The whole SKILL.md. */
+  readonly source: string;
+  readonly files: readonly { readonly name: string; readonly text: string }[];
+}
+
+export interface PulledSkills {
+  readonly skills: readonly PulledSkill[];
+  readonly broken: readonly (BrokenSkill & { readonly provider: string })[];
+}
+
+export type SkillDecision = "approve" | "reject";
+
+export interface PulledSkillService {
+  listPulledSkills(): Promise<PulledSkills>;
+  refreshPulledSkills(): Promise<PulledSkills>;
+  loadPulledSkill(id: string): Promise<SkillReview>;
+  decidePulledSkill(id: string, decision: SkillDecision): Promise<PulledSkills>;
 }

@@ -1,19 +1,14 @@
-import { useEffect, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { pendingIn } from "../../core/skills/pulled";
 import { slugOf, sourceOf } from "../../core/skills/slug";
 import type { Skill, SkillSummary } from "../../core/skills/types";
 import { troubleOf } from "../../native/bridge";
 import { toast } from "../../ui/overlay-state";
-import { skills, useSkills } from "../../ui/skills";
+import { pulledSkills, skills, usePulledSkills, useSkills } from "../../ui/skills";
 import { Icon } from "../Icon";
-import { ask, Field, textIn } from "./form";
+import { AreaField, ask, Field, textIn } from "./form";
+import { PulledReview, PulledRows, type Reviewed } from "./pulled-skills";
 import { Row, Section } from "./setting-rows";
-
-const AreaField = ({ label, ...area }: ComponentProps<"textarea"> & { label: string }) => (
-  <label className="field">
-    <span>{label}</span>
-    <textarea {...area} />
-  </label>
-);
 
 const askDelete = ({ slug, name }: SkillSummary, onDeleted: () => void) =>
   ask({
@@ -111,8 +106,11 @@ function Editor({ skill, onClose }: EditorProps) {
 
 function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
   const { list, trouble } = useSkills();
+  const pulledBroken = usePulledSkills().list?.broken ?? [];
   const [opening, setOpening] = useState(false);
   if (!list) return trouble ? null : <p role="status">Loading skills</p>;
+  const own = list.skills.filter(({ provider }) => !provider);
+  const broken = [...list.broken, ...pulledBroken];
   const open = async (slug: string) => {
     if (opening) return;
     setOpening(true);
@@ -125,9 +123,9 @@ function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
   };
   return (
     <>
-      {list.skills.length > 0 ? (
+      {own.length > 0 && (
         <Section title="Your skills">
-          {list.skills.map(({ slug, name, description }) => (
+          {own.map(({ slug, name, description }) => (
             <Row key={slug} label={name} note={description} source={sourceOf(slug)}>
               {/* A disabled button would drop the focus, so it would be lost when the skill cannot be opened. */}
               <button className="pill is-quiet" data-skill={slug} aria-label={`Edit ${name}`} aria-disabled={opening} onClick={() => void open(slug)}>
@@ -136,56 +134,82 @@ function SkillRows({ onOpen }: { onOpen: (skill: Skill) => void }) {
             </Row>
           ))}
         </Section>
-      ) : (
+      )}
+      {list.skills.length === 0 && (
         <div className="empty">
           <Icon name="page" size={22} />
           <b>No skills yet</b>
           <p>Write one with New skill, or put a folder with a SKILL.md file in skills/ in the home of agentd.</p>
         </div>
       )}
-      {list.broken.length > 0 && (
+      {broken.length > 0 && (
         <Section title="Skills with a problem">
-          {list.broken.map(({ folder, problem }) => <Row key={folder} label={folder} note={problem}>{null}</Row>)}
+          {broken.map(({ folder, problem }) => <Row key={folder} label={folder} note={problem}>{null}</Row>)}
         </Section>
       )}
     </>
   );
 }
 
+type Page = { readonly edit: Skill | null } | { readonly review: Reviewed };
+
 export function Skills({ skillSlug }: { skillSlug?: string | undefined }) {
-  const { loading, trouble } = useSkills();
-  const [editing, setEditing] = useState<{ readonly skill: Skill | null } | null>(null);
+  const own = useSkills();
+  const pulled = usePulledSkills();
+  const [page, setPage] = useState<Page | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const [target, setTarget] = useState<{ readonly slug: string | undefined } | null>(skillSlug ? { slug: skillSlug } : null);
-  useEffect(() => void skills.load(), []);
+  const [target, setTarget] = useState<{ readonly row: string | null } | null>(skillSlug ? { row: `[data-skill="${skillSlug}"]` } : null);
+  const loading = own.loading || pulled.loading;
+  const trouble = own.trouble ?? pulled.trouble;
+  const hasPulled = pulled.list !== null;
+  useEffect(() => {
+    void skills.load();
+    void pulledSkills.load();
+  }, []);
   useEffect(() => {
     if (!target) return;
     /* Settings focuses its menu after this effect, and nothing takes the focus under the question before a delete, so this waits for both. */
     const timer = setTimeout(() => {
-      const edit = target.slug && root.current?.querySelector<HTMLElement>(`[data-skill="${target.slug}"]`);
-      const button = edit || root.current?.querySelector<HTMLElement>('[data-action="new-skill"]');
+      const row = target.row && root.current?.querySelector<HTMLElement>(target.row);
+      const button = row || root.current?.querySelector<HTMLElement>('[data-action="new-skill"]');
       button?.focus({ focusVisible: true });
       button?.closest(".setting-row")?.scrollIntoView({ block: "nearest" });
     });
     return () => clearTimeout(timer);
-  }, [target]);
+  }, [target, hasPulled]);
 
-  const close = (slug?: string) => {
-    setEditing(null);
-    setTarget({ slug });
+  const backTo = (row: string | null) => {
+    setPage(null);
+    setTarget({ row });
   };
   const retry = () => {
     /* The button leaves with the error, so the page takes the focus first. */
     root.current?.focus();
     void skills.load();
+    void pulledSkills.load();
+  };
+  const refresh = async () => {
+    if (loading) return;
+    const known = new Set(pulledSkills.get().list?.skills.map(({ id }) => id));
+    if (!(await pulledSkills.refresh())) return;
+    const found = pendingIn(pulledSkills.get().list).filter(({ id }) => !known.has(id)).length;
+    toast(found === 0 ? "No new skills" : `${found} new ${found === 1 ? "skill" : "skills"} to review`);
   };
 
-  if (editing) return <Editor skill={editing.skill} onClose={close} />;
+  if (page && "review" in page) return <PulledReview {...page.review} onClose={() => backTo(`[data-pulled="${page.review.pulled.id}"]`)} />;
+  if (page) return <Editor skill={page.edit} onClose={(slug) => backTo(slug ? `[data-skill="${slug}"]` : null)} />;
+  /* A skill that arrives late must not replace a page that the user opened while it loaded. */
+  const openLoaded = (loaded: Page) => setPage((current) => current ?? loaded);
+  const onReview = (review: Reviewed) => openLoaded({ review });
   return (
     <div className="skills" aria-busy={loading} tabIndex={-1} ref={root}>
       <header>
         <p>A skill is a Markdown playbook. Your Bots see each name and when to use it, and read the rest when a task needs it.</p>
-        <button className="pill is-solid" data-action="new-skill" onClick={() => setEditing({ skill: null })}>New skill</button>
+        <button className="pill is-solid" data-action="new-skill" onClick={() => setPage({ edit: null })}>New skill</button>
+      </header>
+      <header>
+        <p>Skills you installed for Claude Code, Codex, Grok or OpenCode show up here too. Bots can use one after you approve it.</p>
+        <button className="pill is-quiet" data-action="refresh-skills" aria-disabled={loading} onClick={() => void refresh()}>Refresh</button>
       </header>
       {trouble && (
         <div className="skill-trouble">
@@ -193,7 +217,10 @@ export function Skills({ skillSlug }: { skillSlug?: string | undefined }) {
           <button className="pill is-quiet" data-action="retry-skills" onClick={retry}>Try again</button>
         </div>
       )}
-      <SkillRows onOpen={(skill) => setEditing({ skill })} />
+      <PulledRows title="Waiting for your approval" state="pending" onReview={onReview} />
+      <SkillRows onOpen={(edit) => openLoaded({ edit })} />
+      <PulledRows title="Approved from your providers" state="approved" onReview={onReview} />
+      <PulledRows title="Rejected" state="rejected" onReview={onReview} />
     </div>
   );
 }

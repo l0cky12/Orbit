@@ -1483,6 +1483,79 @@ check("Settings shows where a skill comes from, and Escape goes back to it", asy
   await t.gone("dialog[open]");
 });
 
+const inSection = (t, title) => t.evaluate(`[...document.querySelectorAll(".skills section")]
+  .filter((section) => section.querySelector("h2, h3")?.innerText === ${js(title)})
+  .flatMap((section) => [...section.querySelectorAll("[data-pulled]")].map((el) => el.dataset.pulled))`);
+const decideOn = (id, decision) => `[data-pulled="${id}"] ~ [data-decision="${decision}"]`;
+
+check("a provider skill waits for approval, and the Bots get it only after that", async (t) => {
+  await openSkills(t);
+  await t.see('.settings-nav [data-page="skills"]', "2");
+  equal(await inSection(t, "Waiting for your approval"), ["codex-meeting-notes", "claude-release-notes"], "skills that wait");
+  equal(await skillNames(t), ["meeting-notes", "weekly-report"], "skills of the Bots before the approval");
+
+  await press(t, '[data-pulled="claude-release-notes"]');
+  await t.until(`document.activeElement.matches(".skill-editor textarea[readonly]")`);
+  const shown = await t.evaluate(`[...document.querySelectorAll(".skill-editor .field")].map((field) => [field.innerText.trim(), field.querySelector("textarea").value.split("\\n").at(-1)])`);
+  equal(shown, [["SKILL.md", "Leave out changes that no user can see."], ["template.md", "## Fixed"]], "what the review shows");
+  await t.key("Escape");
+  await t.until(`document.activeElement.dataset.pulled === "claude-release-notes"`);
+  await press(t, '[data-pulled="claude-release-notes"]');
+  await press(t, '.skill-editor [data-decision="approve"]');
+  await t.until(`document.activeElement.dataset.pulled === "claude-release-notes"`);
+  equal(await inSection(t, "Approved from your providers"), ["claude-release-notes"], "approved skills");
+  equal(await skillNames(t), ["meeting-notes", "weekly-report", "release-notes"], "skills of the Bots after the approval");
+
+  await press(t, decideOn("claude-release-notes", "reject"));
+  await t.until(`document.querySelectorAll('[data-skill="release-notes"]').length === 0`);
+  equal(await inSection(t, "Rejected"), ["claude-release-notes"], "rejected skills");
+  equal(await has(t, '.skill-actions [data-decision="approve"]'), false, "a way to approve without the review");
+  await press(t, '[data-pulled="claude-release-notes"]');
+  await t.until(`document.querySelector('.skill-editor [data-decision="approve"]')`);
+});
+
+check("a skill that loads late does not replace the new skill the user started", async (t) => {
+  await openSkills(t);
+  for (const row of ['[data-pulled="claude-release-notes"]', '[data-skill="weekly-report"]']) {
+    await t.evaluate(`document.querySelector('${row}').click(); document.querySelector('[data-action="new-skill"]').click()`);
+    await t.until(`document.activeElement.matches('.skill-editor [name="name"]')`);
+    await t.evaluate(`new Promise((resolve) => setTimeout(resolve, 300))`);
+    equal(await t.evaluate(`document.querySelector('.skill-editor [name="name"]')?.value`), "", "the name in the new skill");
+    await t.key("Escape");
+    await t.until(`document.activeElement.dataset.action === "new-skill"`);
+  }
+});
+
+check("your own skill wins over a provider skill with the same folder", async (t) => {
+  await openSkills(t);
+  await t.see(".skills", "Your own meeting-notes skill is used instead.");
+  await press(t, '[data-pulled="codex-meeting-notes"]');
+  await press(t, '.skill-editor [data-decision="approve"]');
+  await t.until(`document.activeElement.dataset.pulled === "codex-meeting-notes"`);
+  equal(await inSection(t, "Approved from your providers"), ["codex-meeting-notes"], "approved skills");
+  equal(await skillNames(t), ["meeting-notes", "weekly-report"], "skills of the Bots");
+  await press(t, '[data-skill="meeting-notes"]');
+  await t.until(`document.querySelector('.skill-editor [name="instructions"]:not([readonly])')`);
+});
+
+check("Refresh finds the skills installed since the start", async (t) => {
+  await openSkills(t);
+  await t.act("refresh-skills");
+  await t.see(".toast", "1 new skill to review");
+  equal(await inSection(t, "Waiting for your approval"), ["grok-bug-report", "codex-meeting-notes", "claude-release-notes"], "skills that wait");
+  await t.see('.settings-nav [data-page="skills"]', "3");
+  await t.act("refresh-skills");
+  await t.see(".toast", "No new skills");
+});
+
+check("the approval buttons fit a narrow window", async (t) => {
+  await openSkills(t);
+  equal(await t.evaluate(`[...document.querySelectorAll(".skill-actions button")].every((button) => {
+    const box = button.getBoundingClientRect();
+    return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
+  })`), true, "every button inside the window");
+}, { width: 380, height: 640 });
+
 async function openPalette(t, text) {
   await t.key("k", { ctrl: true });
   await t.until(`document.activeElement.matches(".palette-field input")`);
