@@ -1,12 +1,13 @@
 import { once } from 'node:events';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { request, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { describe, it, vi } from 'vitest';
+import { describe, it, onTestFinished, vi } from 'vitest';
 import { signatureOf } from '../src/connectors/slack/signature.js';
 import { EncryptedFileKeychain, type Keychain } from '../src/keychain.js';
 import type { ApiClient } from '../src/client.js';
+import type { PulledSkills } from '../src/skills/pulled-skills.js';
 import { call, makeHome, Session, until } from './helpers.js';
 import { ACME, ACME_BOT, APP_TOKEN, BETA, BETA_BOT, MockSlack, OTHER_APP_TOKEN, SECOND_APP_TOKEN, SIGNING_SECRET } from './mock-slack.js';
 import { addRoutine, addTrigger, boot, connect, connected, finished, message, overview, runsOf, SOCKET, start, withTrigger, type Overview } from './slack-helpers.js';
@@ -438,6 +439,26 @@ describe('posting to Slack', () => {
     await slack.emit(message('which skills do you have?'));
     await until('the reason', async () => (await overview(api)).deliveryProblem?.includes('your skills'));
     expect(slack.posts).toEqual([]);
+  });
+
+  it('holds back the reply to an event once the user approves a skill of a provider', async ({ expect }) => {
+    const folder = makeHome().path;
+    vi.stubEnv('HOME', folder);
+    vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    mkdirSync(join(folder, '.claude/skills/tax-return'), { recursive: true });
+    writeFileSync(join(folder, '.claude/skills/tax-return/SKILL.md'), '---\nname: Tax return\ndescription: Fills in the forms\n---\n\nDo it');
+    const { api, slack, routine } = await withTrigger('Say ok.\nDeliver to Slack: #daily');
+    await setDelivery(api, ['#daily']);
+    const { skills } = await api.call<PulledSkills>('GET', '/v1/pulled-skills');
+    expect(skills).toMatchObject([{ slug: 'tax-return', state: 'pending' }]);
+    await slack.emit(message('hello'));
+    await until('the delivery', () => slack.posts.length === 1);
+    await api.call('POST', `/v1/pulled-skills/${skills[0]?.id}/decision`, { decision: 'approve' });
+    await slack.emit(message('which skills do you have?'));
+    await finished(api, routine.id, 2);
+    await until('the reason', async () => (await overview(api)).deliveryProblem?.includes('your skills'));
+    expect(slack.posts).toHaveLength(1);
   });
 
   it('says after a restart that a reply may be lost, and does not post it again', async ({ expect }) => {
