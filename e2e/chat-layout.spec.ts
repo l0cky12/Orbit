@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openApp } from "./helpers";
+import { openApp, openSettingsPage } from "./helpers";
 
 test("typing keeps the draft and selection through a live reply", async ({ page }) => {
   await openApp(page);
@@ -53,4 +53,39 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
   await expect(chat).toHaveCSS("min-width", "340px");
   await page.locator(".page-panel").evaluate((el) => el.remove());
   await expect(chat).not.toHaveCSS("min-width", "340px");
+});
+
+test("the composer hides horizontal overflow and remembers word wrap", async ({ page }) => {
+  await openApp(page);
+  const input = page.locator("#composer-input");
+  const draft = "A long link https://example.org/" + "a".repeat(180);
+  const toggleWrap = async () => {
+    const settings = await openSettingsPage(page, "general");
+    await settings.getByRole("switch", { name: "Word wrap" }).click();
+    await page.keyboard.press("Escape");
+    await expect(settings).toBeHidden();
+  };
+
+  await expect(input).toHaveCSS("overflow-x", "hidden");
+  await input.fill(draft);
+  await input.press("End");
+  await expect.poll(() => input.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  const singleLine = await input.evaluate((el) => el.clientHeight);
+  await input.press("Home");
+  await expect.poll(() => input.evaluate((el) => el.scrollLeft)).toBe(0);
+
+  await toggleWrap();
+  await expect(input).toHaveValue(draft);
+  await expect(input).toHaveCSS("overflow-x", "hidden");
+  await expect.poll(() => input.evaluate((el) => el.clientHeight)).toBeGreaterThan(singleLine);
+  expect(await input.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.reload();
+  await expect(input).toHaveAttribute("wrap", "soft");
+  await toggleWrap();
+  await expect(input).toHaveValue(draft);
+  await expect.poll(() => input.evaluate((el) => el.clientHeight)).toBe(singleLine);
+  await input.press("Control+End");
+  await input.press("Shift+Enter");
+  await expect(input).toHaveValue(draft + "\n");
+  await expect.poll(() => input.evaluate((el) => el.clientHeight)).toBeGreaterThan(singleLine);
 });

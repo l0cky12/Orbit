@@ -15,6 +15,11 @@ test("settings saved before density existed open as Cozy and keep everything els
   assert.deepEqual(view.prefs, { ...older, density: "cozy" });
 });
 
+test("older settings keep their send shortcut and start with word wrap off", () => {
+  const { wordWrap: _, ...older } = { ...firstView.prefs, modifierSend: true };
+  assert.deepEqual(reopened({ ...firstView, prefs: older }).prefs, { ...older, wordWrap: false });
+});
+
 test("density and every accent survive a restart", () => {
   for (const accent of ACCENTS) {
     const prefs = { ...firstView.prefs, accent, density: "compact" };

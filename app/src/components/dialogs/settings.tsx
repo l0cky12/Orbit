@@ -97,6 +97,7 @@ function General() {
       </Section>
       <Section title="Input">
         <ToggleRow label="Check spelling while typing" name="spelling" />
+        <ToggleRow label="Word wrap" name="wordWrap" note="Wrap long lines while typing a message" />
         <PickRow
           label="Send message with" name="modifierSend" choices={SEND_CHOICES} value={modifierSend}
           onPick={(value) => setPref("modifierSend", value)}
