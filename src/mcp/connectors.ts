@@ -16,7 +16,7 @@ import { SIGN_IN_COMMANDS, type CliAccounts, type CliProgram } from './cli-accou
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from './fetch.js';
 import { githubLogin } from './github-login.js';
 import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
-import { GITHUB_URL, valuesSchema, type Preset } from './presets.js';
+import { GITHUB_URL, presetView, valuesSchema, type Preset } from './presets.js';
 import { openService, vercelService } from './services.js';
 import { ConnectorName, secretsOf, SecretText, ServerInput, TAILNET_CONNECTOR, type Connector, type ConnectorServer, type ConnectorStore, type Grant, type HttpServer, type OAuth, type StdioServer, type TailnetServer, type TokenAuth } from './store.js';
 import { tailnetService } from './tailnet-tools.js';
@@ -181,7 +181,7 @@ export class Connectors {
   overview() {
     return this.#secrets.redactDeep({
       redirectUrl: this.#redirectUrl,
-      presets: this.#presets.map(({ build: _, cli, ...preset }) => ({ ...preset, cli: cli && preset.id !== 'github' ? { program: cli.program, command: SIGN_IN_COMMANDS[cli.program] } : null })),
+      presets: this.#presets.map(presetView),
       connectors: this.#store.entries().map(([name, connector]) => this.#view(name, connector)),
     });
   }

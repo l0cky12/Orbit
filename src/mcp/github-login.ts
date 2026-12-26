@@ -19,8 +19,10 @@ async function request(url: string, init: RequestInit): Promise<unknown> {
   return guarded(response).json();
 }
 
+export const githubClientId = () => process.env['ORBIT_GITHUB_CLIENT_ID']?.trim();
+
 export async function githubLogin(signal: AbortSignal) {
-  const clientId = process.env['ORBIT_GITHUB_CLIENT_ID']?.trim();
+  const clientId = githubClientId();
   if (!clientId) throw new Error('Set ORBIT_GITHUB_CLIENT_ID on the Orbit daemon and enable device flow for the GitHub OAuth app.');
   const post = (path: string, fields: Record<string, string>, signal: AbortSignal) =>
     request(`https://github.com/login/${path}`, {

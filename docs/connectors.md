@@ -6,7 +6,7 @@ Orbit shows **Connected** only after the service, or its program on this compute
 
 | Service | Ways to sign in | What the bots can do |
 | --- | --- | --- |
-| GitHub | Browser sign-in with a short code | Repositories, issues and pull requests through GitHub’s server |
+| GitHub | Browser sign-in when configured, otherwise GitHub CLI or a personal access token | Repositories, issues and pull requests through GitHub’s server |
 | Gmail, Google Calendar, Sheets, Docs, and Sites | The browser, after one setup of agentd | Read and write. Sites can only be listed. |
 | Google Gmail, Drive, and Calendar, through the servers that Google hosts | The browser, with your own OAuth client | Read and write |
 | Slack | The tokens of your own Slack app | Read, search, and post messages. Events in Slack can start a routine. |
@@ -15,13 +15,18 @@ Orbit shows **Connected** only after the service, or its program on this compute
 
 ## GitHub
 
-1. Select **Connect** next to GitHub. Orbit opens [GitHub's device page](https://github.com/login/device) on the computer you are using.
-2. Sign in and enter the short code shown in Orbit. If the tab did not open, select **Open the sign-in page**.
-3. Review the permissions and approve access. Orbit shows your GitHub username and lists the available tools.
+Select **Connect** next to GitHub. If the daemon has a GitHub OAuth client ID, Orbit opens [GitHub's device page](https://github.com/login/device) on the computer you are using. Enter the short code shown in Orbit and review the permissions. After you approve, Orbit shows your GitHub username and lists the available tools.
 
-Select **Cancel** to stop a pending request. Select **Sign in** to get a new code. Existing connections that use `gh` or a token keep working. To switch one to browser sign-in, disconnect it first.
+If the tab did not open, select **Open the sign-in page**. Select **Cancel** to stop a pending request or **Sign in** to get a new code.
 
-### One-time setup for the operator
+If the daemon has no client ID, Orbit offers two options.
+
+- To use GitHub CLI, run `gh auth login` on the computer running the daemon. Select **Check again**, verify the account, then select **Use this sign-in**.
+- To use a [personal access token](https://github.com/settings/personal-access-tokens/new), grant only the repository access you need. Paste the token into **Personal access token** and select **Connect**.
+
+To switch methods or retry a browser connection that failed because the client ID was missing, select **Manage**, then **Disconnect**. Select **Connect** again.
+
+### Enable browser sign-in for GitHub
 
 [Register a GitHub OAuth app](https://github.com/settings/applications/new), enable device flow and set `ORBIT_GITHUB_CLIENT_ID` to its public client ID in the environment of `agentd`. Restart the daemon. This flow uses no client secret or inbound callback. GitHub asks for a callback URL during registration. You can use the app's homepage for this device-only flow.
 
