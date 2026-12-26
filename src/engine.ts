@@ -194,7 +194,7 @@ export class Engine {
   }
 
   view(sessionId: string): SessionView | null {
-    const events = this.#log.read(sessionId);
+    const events = this.#log.readForView(sessionId);
     const last = events.at(-1);
     if (!last) return null;
     const state = fold(events);
