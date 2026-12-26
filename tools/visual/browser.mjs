@@ -91,6 +91,25 @@ export async function launch() {
       },
       settle: () => evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"),
       wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+      async frameText(selector) {
+        const { root } = await call("DOM.getDocument", { depth: 0 });
+        const { nodeId } = await call("DOM.querySelector", { nodeId: root.nodeId, selector });
+        if (!nodeId) return "";
+        const { node } = await call("DOM.describeNode", { nodeId });
+        if (!node.frameId) return "";
+        // Chrome gives an out-of-process iframe its own target. The headless shell
+        // can instead include the frame in the parent document's snapshot.
+        const { targetInfos } = await call("Target.getTargets", { filter: [{ type: "iframe" }] });
+        const target = targetInfos.find((item) => item.targetId === node.frameId);
+        const frame = target ? await send("Target.attachToTarget", { targetId: target.targetId, flatten: true }) : null;
+        try {
+          const { documents, strings } = await send("DOMSnapshot.captureSnapshot", { computedStyles: [] }, frame?.sessionId ?? sessionId);
+          const doc = documents.find((item) => strings[item.frameId] === node.frameId);
+          return doc?.layout.text.map((index) => strings[index]).join(" ") ?? "";
+        } finally {
+          if (frame) await send("Target.detachFromTarget", { sessionId: frame.sessionId });
+        }
+      },
       async screenshot() {
         const { data } = await call("Page.captureScreenshot", { format: "png" });
         return Buffer.from(data, "base64");

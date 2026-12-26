@@ -17,6 +17,15 @@ fn the_pages_of_orbit_stay_in_the_window() {
 }
 
 #[test]
+fn embedded_pages_can_load_srcdoc_only_in_the_window() {
+    assert_eq!(routed(Request::Navigation, "about:srcdoc"), Route::Page);
+    assert_eq!(routed(Request::NewWindow, "about:srcdoc"), Route::Nowhere);
+    for address in ["about:srcdoc?other", "about:srcdoc#other", "about:srcdoc/other"] {
+        assert_eq!(routed(Request::Navigation, address), Route::Nowhere, "{address}");
+    }
+}
+
+#[test]
 fn a_navigation_never_opens_the_browser() {
     for address in ["https://example.com/?stolen=secret", "http://example.com/", "file:///etc/passwd", "data:text/html,hi", "about:blank"] {
         assert_eq!(routed(Request::Navigation, address), Route::Nowhere, "{address}");

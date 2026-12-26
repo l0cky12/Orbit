@@ -81,6 +81,11 @@ async function useApp({ browser, url, theme, step, folder, id }) {
     writeFileSync(join(folder, `desktop-${theme}-${name}.png`), await tab.screenshot());
   };
   const frame = `document.querySelector('.page-frame')`;
+  // A blocked iframe can have the right srcdoc attribute and still show a blank page.
+  const showsVersion = (version) => until(`the Page renders version ${version}`, async () => {
+    const text = await tab.frameText('.page-frame');
+    return text.includes(`Version ${version} ·`) && text.includes('Revenue grew in both regions.');
+  });
   await step(`${theme}: the chat shows one card for the new Page and one for its edit`, async () => {
     await tab.open(`${url}/?theme=${theme}`);
     await becomes(`document.querySelectorAll('.page-card').length === 2`);
@@ -90,6 +95,7 @@ async function useApp({ browser, url, theme, step, folder, id }) {
   await step(`${theme}: a card opens the newest version beside the chat`, async () => {
     await tab.click('.page-card');
     await becomes(`${frame}?.srcdoc.includes('data-theme="${theme}"')`);
+    await showsVersion(2);
     assert.equal(await tab.evaluate(`document.querySelector('.page-versions').textContent.trim()`), 'Version 2');
     assert.equal(await tab.evaluate(`document.querySelector('#chat').checkVisibility()`), true);
     assert.equal(await tab.evaluate(`${frame}.getAttribute('sandbox').includes('allow-scripts')`), false);
@@ -101,8 +107,10 @@ async function useApp({ browser, url, theme, step, folder, id }) {
     await tab.evaluate(`[...document.querySelectorAll('.menu-item')].find((item) => item.textContent.includes('Version 1')).click()`);
     await becomes(`document.querySelector('.page-old')?.textContent.includes('version 1 of 2')`);
     await becomes(`${frame}.srcdoc.includes('$455,000')`);
+    await showsVersion(1);
     await tab.click('[data-action="latest-page"]');
     await becomes(`!document.querySelector('.page-old') && ${frame}.srcdoc.includes('$482,000')`);
+    await showsVersion(2);
   });
   await step(`${theme}: the Page fills the window, and Escape brings the chat back`, async () => {
     await tab.click('[data-action="page-full"]');
