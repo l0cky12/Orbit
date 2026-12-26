@@ -8,8 +8,8 @@ const PAGE = 50;
 const MAX_BODY_CHARS = 4_000;
 /** GitHub lists an item a little after the time it gives it. Reading some minutes twice is free, because the dedupe key drops repeats. */
 const OVERLAP_MS = 10 * 60_000;
-/** GitHub lets a run be started again for 30 days after it was made. */
-const RERUN_MS = 30 * 24 * 60 * 60_000;
+/** GitHub lets a run be started again for 30 days after it was made, and then stops it after 35 days. */
+const LAST_FAILURE_MS = (30 + 35) * 24 * 60 * 60_000;
 
 const Login = z.object({ login: z.string() });
 const Text = z.string().nullish().transform((text) => (text ?? '').slice(0, MAX_BODY_CHARS));
@@ -102,7 +102,7 @@ export async function pollGitHub({ repository, topics }: Source, cursor: GitHubC
     async ci_failure() {
       const failures = async (address: string) => (await api.get(address, z.object({ workflow_runs: z.array(Run) }), signal)).workflow_runs;
       // Sorted by when a run was made, so a new failure of an old run can follow any number of older failures. GitHub ends the list at 1,000 runs.
-      const oldest = new Date(Date.parse(since) - RERUN_MS).toISOString();
+      const oldest = new Date(Date.parse(since) - LAST_FAILURE_MS).toISOString();
       const runs = await pages('/actions/runs?status=failure', failures, (page) => !after(page.at(-1)?.created_at ?? null, oldest));
       return runs
         .filter((run) => after(run.updated_at, since))

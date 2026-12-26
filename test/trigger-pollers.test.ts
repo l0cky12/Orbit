@@ -172,15 +172,16 @@ describe('the GitHub poller', () => {
     expect(events()).toHaveLength(120);
   });
 
-  it('finds a new failure of an old run behind many older failures, and stops where no run can be started again', async ({ expect }) => {
+  it('finds a new failure of an old run behind many older failures, and stops where no run can still fail', async ({ expect }) => {
     const { github, poll, events } = await makeRig(watch('ci_failure'));
     const DAY = 24 * 60;
     const run = (id: number, createdAt: number, failedAt = createdAt) => ({ id, run_number: id, html_url: `https://github.com/ana/site/actions/runs/${id}`, head_branch: 'main', conclusion: 'failure', created_at: time(createdAt), updated_at: time(failedAt) });
     const old = Array.from({ length: 100 }, (_, index) => run(500 - index, -60 - index));
-    github.set('/actions/runs', [...old, run(300, -29 * DAY, 1), ...Array.from({ length: 200 }, (_, index) => run(299 - index, -40 * DAY - index))]);
+    const before = (days: number, first: number, count: number) => Array.from({ length: count }, (_, index) => run(first - index, -days * DAY - index));
+    github.set('/actions/runs', [...old, run(300, -30 * DAY - 60, 1), ...before(40, 299, 49), run(250, -64 * DAY, 1), ...before(66, 249, 200)]);
     await poll(2);
-    expect(events()).toMatchObject([{ type: 'ci_failure', payload: { number: 300 } }]);
-    expect(github.requests).toHaveLength(3);
+    expect(events()).toMatchObject([{ type: 'ci_failure', payload: { number: 300 } }, { type: 'ci_failure', payload: { number: 250 } }]);
+    expect(github.requests).toHaveLength(4);
   });
 
   it('keeps its place when only the topics change', async ({ expect }) => {
@@ -280,7 +281,7 @@ describe('the Gmail poller', () => {
     expect(events().map(({ payload }) => (payload as { sender: string }).sender)).toEqual(['whole@example.com', 'late@example.com']);
   });
 
-  it.for([['no time', undefined], ['a time that is no number', 'soon'], ['an empty time', '']] as const)('waits, and says so, when Google gives a message %s', async ([, internalDate], { expect }) => {
+  it.for([['no time', undefined], ['a time that is no number', 'soon'], ['an empty time', ''], ['a part of a millisecond', at(1).getTime() + 0.5], ['a time past any date', '9'.repeat(400)]] as const)('waits, and says so, when Google gives a message %s', async ([, internalDate], { expect }) => {
     const mailbox = makeMailbox();
     const { poll, pollers, id, events } = await makeRig(GMAIL, mailbox);
     mailbox.receive('01', 'ana@example.com');
@@ -293,6 +294,16 @@ describe('the Gmail poller', () => {
     mailbox.answers['/users/me/messages/01'] = whole;
     await poll(4);
     expect(events()).toHaveLength(1);
+  });
+
+  it('skips a mail that is dated before 1970, and reads the mail after it', async ({ expect }) => {
+    const mailbox = makeMailbox();
+    const { poll, events } = await makeRig(GMAIL, mailbox);
+    mailbox.receive('01', 'old@example.com', new Date(-86_400_000));
+    mailbox.receive('02', 'ana@example.com');
+    mailbox.answers['/users/me/messages'] = { messages: [{ id: '02' }, { id: '01' }] };
+    await poll(2);
+    expect(events()).toMatchObject([{ payload: { sender: 'ana@example.com' } }]);
   });
 
   it('takes a time that Google gives as a number', async ({ expect }) => {

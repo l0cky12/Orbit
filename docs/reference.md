@@ -404,6 +404,8 @@ A trigger is a routine whose `schedule` has the kind `event`. Its `source` is on
 
 The daemon reads GitHub and Gmail once a minute with the sign-ins from **Settings, Connectors**, so those two need no public address. After an error it waits longer each time, up to 15 minutes. A new or resumed trigger starts from that moment, and does not fire for older items. A change of only the topics or the filter keeps its place.
 
+GitHub lists only the 1,000 newest failed runs of a repository. If a repository has more than that in 65 days, `ci_failure` can miss an older run that is started again and fails. For such a repository, use a GitHub webhook that sends `workflow_run` events.
+
 An event passes these checks in this order. No model sees an event that fails one.
 
 1. **Seen before.** Each event starts a trigger once. The daemon remembers events for 90 days.

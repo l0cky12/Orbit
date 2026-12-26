@@ -7,7 +7,7 @@ const PAGE = 50;
 const HEADERS = ['From', 'To', 'Cc', 'Date', 'Subject'];
 
 /** Without a time, nobody can tell whether a message came before the trigger. So a message without one stops the read, and the next read asks again. */
-const DatedMessage = Message.extend({ internalDate: z.union([z.string().regex(/^\d+$/), z.number()]).transform(Number) });
+const DatedMessage = Message.extend({ internalDate: z.union([z.string().regex(/^-?\d+$/), z.number()]).transform(Number).pipe(z.int()) });
 const Profile = z.object({ historyId: z.string() });
 const History = z.object({
   history: z.array(z.object({ id: z.string(), messagesAdded: z.array(z.object({ message: z.object({ id: z.string() }) })).default([]) })).default([]),
