@@ -100,7 +100,7 @@ function replaceSpans(text: string, spans: Span[]): string {
 }
 
 export class Secrets {
-  readonly #values: ReadonlyMap<string, string>;
+  readonly #values: Map<string, string>;
   readonly #permanent = new Map<string, string>();
   readonly #rotating = new Map<string, { value: string; until: number }[]>();
   #forms: Form[] = [];
@@ -110,6 +110,15 @@ export class Secrets {
     this.#values = new Map(Object.entries(injectable));
     this.hide(injectable);
     this.hide(redactOnly);
+  }
+
+  /** Lets tools use these values by name. A value that must also stay out of the chat needs `hide`. */
+  offer(values: Record<string, string>): void {
+    for (const [name, value] of Object.entries(values)) this.#values.set(name, value);
+  }
+
+  withdraw(names: string[]): void {
+    for (const name of names) this.#values.delete(name);
   }
 
   hide(values: Record<string, string>): void {

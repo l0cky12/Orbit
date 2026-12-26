@@ -87,10 +87,11 @@ export class Engine {
   readonly #attachments: Attachments;
   readonly #limits: Limits;
   readonly #logger: Logger;
+  readonly #ready: () => Promise<void>;
   readonly #running = new Map<string, Run>();
   #shuttingDown = false;
 
-  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillStore; secrets: Secrets; providers: ProviderChoice; attachments: Attachments; limits: Limits; logger: Logger }) {
+  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillStore; secrets: Secrets; providers: ProviderChoice; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void> }) {
     this.#log = deps.log;
     this.#tools = deps.tools;
     this.#memory = deps.memory;
@@ -100,6 +101,7 @@ export class Engine {
     this.#attachments = deps.attachments;
     this.#limits = deps.limits;
     this.#logger = deps.logger;
+    this.#ready = deps.ready ?? (async () => {});
   }
 
   resume(): void {
@@ -228,6 +230,7 @@ export class Engine {
   async #advance(sessionId: string, signal: AbortSignal): Promise<void> {
     try {
       while (!signal.aborted) {
+        await untilAborted(signal, this.#ready().catch(() => {}));
         const events = this.#log.read(sessionId);
         const state = fold(events);
         const step = this.#nextStep(state);
@@ -266,7 +269,7 @@ export class Engine {
 
   async #withModel(turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>): Promise<EventBody[]> {
     try {
-      return await untilAborted(signal, work());
+      return await untilAborted(signal, this.#ready().then(work));
     } catch (error) {
       return [
         ...(error instanceof RequestRejected ? [{ kind: 'request_rejected' as const, turnId }] : []),
@@ -367,6 +370,7 @@ export class Engine {
     if (!call.started) this.#log.append(sessionId, [{ kind: 'tool_started', turnId, callId: call.callId }]);
     let result: ToolOutput;
     try {
+      await untilAborted(signal, this.#ready());
       if (!tool) throw new Error(`there is no tool named ${call.tool}`);
       result = await tool.run(this.#secrets.inject(call.input), { sessionId, callId: call.callId, scope, signal });
     } catch (error) {

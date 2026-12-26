@@ -27,7 +27,7 @@ export type Tool = {
 
 export type BuiltInTool = Tool & { spec: ToolSpec; isOffered: boolean };
 
-function defineTool<Schema extends z.ZodType>(definition: {
+export function defineTool<Schema extends z.ZodType>(definition: {
   name: string;
   description: string;
   schema: Schema;
@@ -78,6 +78,10 @@ export class ToolRegistry {
     this.#builtIn = new Map(builtIn.map((tool) => [tool.spec.name, tool]));
     this.#mcp = mcp;
     this.#rules = rules;
+  }
+
+  add(tool: BuiltInTool): void {
+    this.#builtIn.set(tool.spec.name, tool);
   }
 
   ruleFor(name: string): Rule | null {
