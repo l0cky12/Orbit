@@ -388,6 +388,28 @@ describe('posting to Slack', () => {
     expect((await overview(api)).deliveryProblem).toBeNull();
   });
 
+  it('delivers nothing from a fork of a routine run', async ({ expect }) => {
+    const { api, slack } = await start();
+    await connect(api);
+    await setDelivery(api, ['#daily']);
+    const { id } = await addRoutine(api, 'Say ok.\nDeliver to Slack: #daily');
+    const deliver = async (count: number) => {
+      await api.call('POST', `/v1/routines/${id}/run`);
+      const runs = await finished(api, id, count);
+      await until(`delivery ${count}`, () => slack.posts.length >= count);
+      return runs[0]?.sessionId ?? '';
+    };
+    const source = await deliver(1);
+    for (const { kind, seq } of await new Session(api, source).events()) {
+      if (kind !== 'turn_started' && kind !== 'assistant_message') continue;
+      const fork = await api.call<{ id: string }>('POST', `/v1/sessions/${source}/fork`, { title: 'Fork', at: { seq } });
+      await new Session(api, fork.id).send('and a question of the user');
+    }
+    await deliver(2);
+    expect(slack.posts).toHaveLength(2);
+    expect((await overview(api)).deliveryProblem).toBeNull();
+  });
+
   it('holds back the reply to an event if the run could have read something private', async ({ expect }) => {
     const { api, slack } = await withTrigger('Say ok.\nDeliver to Slack: #daily');
     await api.call('PUT', `/v1/slack/workspaces/${ACME.team_id}/delivery`, { channels: ['#daily'] });
