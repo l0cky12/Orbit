@@ -53,6 +53,7 @@
     "ignoreBinaries": [
       "bwrap",
       "go",
+      "jq",
       "xdg-open"
     ],
     "ignoreDependencies": [
