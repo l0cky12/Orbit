@@ -35,6 +35,18 @@ jobs:
   app:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: unit
+          - suite: interact
+          - suite: saving
+            shard: 1/2
+          - suite: saving
+            shard: 2/2
+    env:
+      ORBIT_CHROMIUM: /usr/bin/chromium
     defaults:
       run:
         working-directory: app
@@ -49,9 +61,11 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - run: npm ci
       - run: npm run build
-      - run: npm test
+      - run: npm run test:${{ matrix.suite }}
         env:
-          ORBIT_CHROMIUM: /usr/bin/chromium
+          ORBIT_VISUAL_SHARD: ${{ matrix.shard || '1/1' }}
+      - if: matrix.suite == 'unit'
+        run: npm run test:vault-form
 
   box:
     runs-on: ubuntu-26.04
