@@ -147,7 +147,7 @@ A routine can post its last reply without a question, if you allow the channel i
    ```
 
 The line counts from the next run. Orbit notes the instructions and the channel when a run starts, and checks both again when it is ready to post. If the instructions are then different, or the channel is no longer on the list, the reply of that run stays in Orbit. It is not posted later, even if you undo the change. If you undo the change before the check, Orbit posts the reply.
-Only the last message of a run is its reply. If that message is empty, Orbit posts nothing.
+Only the last message of a run is its reply. If that message is empty, or the run ends with a question card for you, Orbit posts nothing.
 If two workspaces have that channel on their lists, name one: `Deliver to Slack: #daily in acme`, for `acme.slack.com`.
 If a Slack event started the run, Orbit holds the reply back when you have saved a memory, a skill, or a secret, because the Bot then knows the memory and the names of the skills and secrets. It also holds the reply back when the run used a tool that did not ask you. Anybody in the channel can write an event, and could otherwise trick the Bot into posting your files or notes. The Slack page then says so, and the reply is in Orbit.
 

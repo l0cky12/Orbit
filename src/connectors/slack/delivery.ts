@@ -1,6 +1,7 @@
 import type { Db } from '../../db.js';
 import { BLANK_SYSTEM_PROMPT } from '../../engine.js';
 import type { AgentEvent, EventLog } from '../../events.js';
+import { isToolUse } from '../../provider.js';
 import type { Routines } from '../../routines/routines.js';
 import { plainName } from './directory.js';
 import { MAX_POST_LENGTH } from './tools.js';
@@ -39,10 +40,10 @@ export function toSlackText(reply: string): string {
   return text.length <= MAX_POST_LENGTH ? text : `${text.slice(0, MAX_POST_LENGTH - CUT.length).replace(/&[a-z]{0,3}$/, '')}${CUT}`;
 }
 
-/** Only the last message is the reply. One before it is a note between two tool calls. */
+/** Only the last message is the reply. One that calls a tool is a note, also when the tool ends the run with a question for the user. */
 function replyOf(events: AgentEvent[], turnId: string): string {
   const last = events.findLast((event) => event.kind === 'assistant_message' && event.turnId === turnId);
-  if (last?.kind !== 'assistant_message') return '';
+  if (last?.kind !== 'assistant_message' || last.content.some(isToolUse)) return '';
   return last.content.flatMap((block) => (block.type === 'text' ? [String(block.text)] : [])).join('').trim();
 }
 

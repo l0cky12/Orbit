@@ -650,6 +650,26 @@ describe('posting to Slack', () => {
     expect(slack.posts).toEqual([expect.objectContaining({ text: 'ok' })]);
   });
 
+  it('posts nothing from a run that ends with a question for the user', async ({ expect }) => {
+    const { api, provider, slack } = await start();
+    await connect(api);
+    await allow(api);
+    const complete = provider.complete.bind(provider);
+    vi.spyOn(provider, 'complete').mockImplementation(async (...asked) => {
+      const reply = await complete(...asked);
+      return reply.stopReason === 'tool_use' ? { ...reply, content: [{ type: 'text', text: 'Before I go on:' }, ...reply.content] } : reply;
+    });
+    const question = { id: 'which', prompt: 'Which report?', options: [{ id: 'sales', label: 'Sales' }] };
+    const { id } = await addRoutine(api, `${call('ask_question', { questions: [question] })}\n${LINE}`);
+    await api.call('POST', `/v1/routines/${id}/run`);
+    await finished(api, id, 1);
+    const { id: next } = await addRoutine(api, `Say ok.\n${LINE}`);
+    await api.call('POST', `/v1/routines/${next}/run`);
+    await until('the delivery of the next run', () => slack.posts.some(({ text }) => text === 'ok'));
+    expect(slack.posts).toEqual([expect.objectContaining({ text: 'ok' })]);
+    expect(await problemOf(api)).toBeNull();
+  });
+
   it('takes no delivery line from the text of an event', async ({ expect }) => {
     const { api, slack, routine } = await withTrigger();
     await api.call('PUT', `/v1/slack/workspaces/${ACME.team_id}/delivery`, { channels: ['#daily'] });
