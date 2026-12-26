@@ -121,11 +121,11 @@ test('sums up an import and a restore', () => {
   expect(backupName(new Date(2026, 11, 26, 9, 5, 7))).toBe('orbit-vault-2026-12-26-090507.json');
 });
 
-test.for([
+test.for<[string, { size: number; text: () => Promise<string> }, unknown]>([
   ['is read', { size: 10, text: async () => 'A=1' }, { name: 'x.env', text: 'A=1' }],
   ['is too large', { size: 9_000_000, text: async () => 'A=1' }, { name: 'x.env', problem: 'This file is larger than 8 MB.' }],
   ['cannot be read', { size: 10, text: () => Promise.reject(new Error('gone')) }, null],
-] as const)('the copy of a chosen file is deleted when it %s', async ([, file, expected]) => {
+])('the copy of a chosen file is deleted when it %s', async ([, file, expected]) => {
   const remove = vi.fn();
   pickFile.mockResolvedValue({ result: { name: 'x.env', delete: remove, ...file } });
   expect(await chooseText(MAX_IMPORT_MB).catch(() => null)).toEqual(expected);
