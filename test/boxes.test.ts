@@ -64,10 +64,14 @@ describe('the Docker driver', () => {
     const [first, second] = [...engine.containers.values()].map(({ spec }) => spec);
     expect(first?.HostConfig).toMatchObject({ CapDrop: ['ALL'], NetworkMode: 'orbit-boxes' });
     expect(first?.HostConfig.SecurityOpt).toContain('no-new-privileges');
-    expect([first?.HostConfig.MaskedPaths, first?.HostConfig.ReadonlyPaths].flat().filter((path) => path?.startsWith('/proc'))).toEqual([]);
     expect(engine.networks.get('orbit-boxes')).toMatchObject({ Options: { 'com.docker.network.bridge.enable_icc': 'false' } });
     expect(engine.volumes.size).toBe(4);
     expect(first?.Env[0]).not.toBe(second?.Env[0]);
+  });
+
+  it('uncovers /proc for the sandbox of a Bot, and keeps every other cover of the engine', async () => {
+    await provider.createBox({ name: 'research' });
+    expect(engine.only().spec.HostConfig).toMatchObject({ MaskedPaths: ['/sys/firmware', '/sys/devices/system/cpu/cpu0/thermal_throttle'], ReadonlyPaths: [] });
   });
 
   it('publishes a box to the host alone unless the host names its Tailscale address', async () => {
@@ -104,7 +108,7 @@ describe('the Docker driver', () => {
   });
 
   it('names the reason that a box did not start, even when it cannot clean up', async () => {
-    engine.failing.add('POST /containers/create').add('DELETE /volumes/');
+    engine.failing.add('POST /containers/create?name=').add('DELETE /volumes/');
     await expect(provider.createBox({ name: 'stuck' })).rejects.toMatchObject({ message: expect.stringContaining('it failed on purpose') });
     expect(engine.asked.filter((line) => line.startsWith('DELETE /v1.41/volumes/'))).toHaveLength(2);
   });

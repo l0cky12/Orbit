@@ -24,6 +24,7 @@ export class DockerEngine {
   oldestApi = 41;
   labels: string[] = [];
   hasImage = true;
+  defaultMasks = ['/proc/kcore', '/proc/scsi', '/sys/firmware', '/sys/devices/system/cpu/cpu0/thermal_throttle'];
   nextHealth: Container['health'] = 'healthy';
   broken: string | null = null;
   /** Requests that fail, for example "DELETE /volumes/". */
@@ -74,7 +75,7 @@ export class DockerEngine {
     if (this.broken !== null) return refuse(500, this.broken);
     if (url.pathname === '/version') return [200, { MinAPIVersion: `1.${this.oldestApi}` }];
     const [, api = '0', path = ''] = /^\/v1\.(\d+)(\/.*)$/.exec(url.pathname) ?? [];
-    if ([...this.failing].some((start) => `${method} ${path}`.startsWith(start))) return refuse(500, 'it failed on purpose');
+    if ([...this.failing].some((start) => `${method} ${path}${url.search}`.startsWith(start))) return refuse(500, 'it failed on purpose');
     if (Number(api) < this.oldestApi) return refuse(400, `client version 1.${api} is too old`);
     const [, kind = '', id = '', action = ''] = path.split('/');
 
@@ -100,8 +101,9 @@ export class DockerEngine {
     if (path === '/containers/create') {
       const name = url.searchParams.get('name') ?? '';
       if (!this.hasImage) return refuse(404, 'No such image');
-      if ([...this.containers.values()].some((container) => container.name === name)) return refuse(409, 'name is already in use');
-      const spec = body as ContainerSpec;
+      if (name && [...this.containers.values()].some((container) => container.name === name)) return refuse(409, 'name is already in use');
+      const sent = body as Partial<ContainerSpec>;
+      const spec = { ...sent, HostConfig: { MaskedPaths: this.defaultMasks, ReadonlyPaths: ['/proc/sys'], Mounts: [], ...sent.HostConfig } } as unknown as ContainerSpec;
       const created = randomBytes(8).toString('hex');
       this.containers.set(created, { id: created, name, spec, state: 'created', health: this.nextHealth });
       for (const { Source, VolumeOptions } of spec.HostConfig.Mounts) this.volumes.set(Source, VolumeOptions.Labels);

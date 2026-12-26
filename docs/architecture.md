@@ -445,7 +445,12 @@ The desktop app reaches a remote host through `ssh`, for Docker and for the desk
 
 A box runs as a normal user, without any Linux capability, on a network where boxes cannot reach each other.
 Its seccomp profile is the default profile of Docker and the calls that create namespaces. bubblewrap and Chromium need those calls for their own sandboxes, so the commands of a Bot stay as confined as on your computer.
-For the same reason AppArmor does not confine a box, and Docker does not cover the kernel files in `/proc`. The user of a box is not root and has no capability, so it cannot change them. A bug in the namespace code of the kernel is the main risk that this adds, so the host is a VM of its own.
+For the same reason AppArmor does not confine a box, and Docker does not cover the kernel files in `/proc`. Docker's covers in `/sys` stay. Two things follow:
+
+- A box can read some facts about its host that Docker hides by default, such as the interrupt counters and the list of SCSI disks.
+- A box cannot change the kernel settings of its host, because its user is not root there. In a network namespace of its own, a process can change the network settings of that namespace.
+
+A bug in the namespace code of the kernel is the main risk that this adds. So the host is a VM of its own, with nothing else on it.
 
 ## Planned application
 

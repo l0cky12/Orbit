@@ -27,6 +27,7 @@ const Details = z.object({
   Config: z.object({ Env: z.array(z.string()) }),
   HostConfig: z.object({ PortBindings: z.record(z.string(), z.array(z.object({ HostIp: z.string() }))) }),
 });
+const Masks = z.object({ HostConfig: z.object({ MaskedPaths: z.array(z.string()).nullish() }) });
 const Volumes = z.object({ Volumes: z.array(z.object({ Name: z.string() })).nullish() });
 const Network = z.object({ Driver: z.string(), Options: z.record(z.string(), z.string()).nullish() });
 
@@ -53,7 +54,7 @@ const containerName = (name: string) => `orbit-box-${name}`;
 /* A volume that has the name already is mounted as it is, so the name is new each time and only the label says whose it is. */
 const newVolume = (name: string, target: string) => ({ Type: 'volume', Source: `${containerName(name)}-${randomBytes(6).toString('hex')}`, Target: target, VolumeOptions: { Labels: { 'orbit.box': name } } });
 
-function containerFor(name: string, port: number, token: string, publishOn: string[]) {
+function containerFor(name: string, port: number, token: string, publishOn: string[], defaultMasks: string[]) {
   return {
     Image: IMAGE,
     Hostname: name,
@@ -69,8 +70,8 @@ function containerFor(name: string, port: number, token: string, publishOn: stri
       CapDrop: ['ALL'],
       /* AppArmor's profile for containers denies every mount, and bubblewrap inside the box needs mounts in its own namespace. */
       SecurityOpt: ['no-new-privileges', 'apparmor=unconfined', `seccomp=${SECCOMP_PROFILE}`],
-      /* Docker covers parts of /proc, and the kernel then refuses bubblewrap a /proc of its own. The user of the box is not root, so the files under the covers stay closed to it. */
-      MaskedPaths: ['/sys/firmware', '/sys/devices/virtual/powercap'],
+      /* Docker covers parts of /proc, and while one cover is left the kernel refuses bubblewrap a /proc of its own. All the paths that Docker makes read-only are in /proc. */
+      MaskedPaths: defaultMasks.filter((path) => !path.startsWith('/proc/')),
       ReadonlyPaths: [],
       Memory: 4 * GIB,
       PidsLimit: 2_048,
@@ -105,11 +106,12 @@ export class DockerHostProvider implements BoxProvider {
     /* A delete that lost its connection halfway leaves these behind. */
     await this.#deleteVolumes(name);
     const publishOn = ['127.0.0.1', ...(publishAddress === null ? [] : [publishAddress])];
+    const defaultMasks = await this.#defaultMasks();
     const token = randomBytes(32).toString('hex');
     const used = new Set(rows.map((row) => row.Labels['orbit.port']));
     for (let port = FIRST_PORT; port <= LAST_PORT; port++) {
       if (used.has(port)) continue;
-      const refusal = await this.#run(name, containerFor(name, port, token, publishOn));
+      const refusal = await this.#run(name, containerFor(name, port, token, publishOn, defaultMasks));
       if (refusal === null) return this.status(name);
       if (!isPortTaken(refusal)) throw engineFailed(refusal);
     }
@@ -160,6 +162,17 @@ export class DockerHostProvider implements BoxProvider {
   close(): void {
     this.#isClosed = true;
     for (const port of [...this.#tunnels.keys()]) this.#closeTunnel(port);
+  }
+
+  /** Newer engines cover more, and some covers depend on the processor of the host. Only a container shows the list, so this makes one that never starts. */
+  async #defaultMasks(): Promise<string[]> {
+    const { Id } = parsed(Created, await this.#call('POST', '/containers/create', { Image: IMAGE }));
+    try {
+      const { HostConfig } = parsed(Masks, await this.#call('GET', `/containers/${Id}/json`));
+      return HostConfig.MaskedPaths ?? ['/sys/firmware', '/sys/devices/virtual/powercap'];
+    } finally {
+      await this.#takeBack([`/containers/${Id}?v=true`]);
+    }
   }
 
   /** Returns the refusal of the engine, or null. It takes back only what it made, because another computer can have made this box again by then. */

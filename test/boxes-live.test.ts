@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseHostAddress } from '../src/boxes/address.js';
 import { DockerHost } from '../src/boxes/docker-host.js';
-import { DockerHostProvider } from '../src/boxes/docker-provider.js';
+import { DockerHostProvider, IMAGE } from '../src/boxes/docker-provider.js';
 import { ApiClient } from '../src/client.js';
 import { becomes, boxProviderContract, newBoxName } from './box-contract.js';
 
@@ -104,8 +104,21 @@ describe.skipIf(host === null)('a real Docker host', () => {
         expect(inBox('grep', '-E', 'CapBnd|NoNewPrivs', '/proc/self/status')).toBe('CapBnd:\t0000000000000000\nNoNewPrivs:\t1');
       });
 
-      it('cannot change a kernel setting of the host', () => {
-        expect(inBox('sh', '-c', 'for file in /proc/sys/kernel/core_pattern /proc/sysrq-trigger; do test -w "$file" && echo "$file"; done; id -u')).toBe('1000');
+      it('cannot change a kernel setting of the host, not even as root of its own namespace', () => {
+        const writable = ['sh', '-c', 'id -u; for file in /proc/sys/kernel/core_pattern /proc/sysrq-trigger; do (: >> "$file") 2>/dev/null && echo "$file"; done; true'];
+        expect(inBox(...writable)).toBe('1000');
+        expect(inBox('unshare', '--user', '--map-root-user', '--net', ...writable)).toBe('0');
+      });
+
+      it('keeps the covers of Docker outside /proc', () => {
+        const docker = (...command: string[]) => execFileSync('docker', ['--host', process.env.ORBIT_BOX_TEST_HOST ?? '', ...command], { encoding: 'utf8' }).trim();
+        const covers = (container: string) => JSON.parse(docker('inspect', '--format', '{{json .HostConfig.MaskedPaths}}', container)) as string[];
+        const plain = docker('create', IMAGE);
+        try {
+          expect(covers(`orbit-box-${name}`)).toEqual(covers(plain).filter((path) => !path.startsWith('/proc/')));
+        } finally {
+          docker('rm', '--volumes', plain);
+        }
       });
     });
   });
