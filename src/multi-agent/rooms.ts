@@ -9,23 +9,23 @@ import { mentioned } from './mentions.js';
 import type { Agent, Roster } from './roster.js';
 import { Refused } from './schema.js';
 import type { SubagentView, Subagents } from './subagents.js';
-import type { Outcome } from './turns.js';
+import type { Outcome, Turns } from './turns.js';
 
 const SHOWN = 200;
 const CAUGHT_UP_MESSAGES = 40;
 const CAUGHT_UP_BYTES = 16_000;
 
 type Message = { seq: number; id: string; kind: 'user' | 'agent' | 'note'; authorId: string | null; authorName: string; text: string; chainId: string; at: string };
-type ShownMessage = Omit<Message, 'chainId'>;
+type ShownMessage = Omit<Message, 'chainId'> & { requestId?: string };
 type Member = Agent & { seat: string; seenSeq: number };
 type RoomRow = { id: string; title: string; createdAt: string };
-type MemberView = { id: string; name: string; sessionId: string; status: SessionView['status'] };
+type MemberView = { id: string; name: string; sessionId: string; turnId?: string; status: SessionView['status'] };
 export type RoomSummary = RoomRow & { members: MemberView[]; lastMessage: ShownMessage | null };
 export type RoomView = RoomSummary & { messages: ShownMessage[]; approvals: (PendingApproval & { agentId: string })[]; subagents: SubagentView[] };
 
 const MESSAGE = 'seq, id, kind, author_id AS authorId, author_name AS authorName, text, chain_id AS chainId, created_at AS at';
 
-type Deps = { db: Db; log: EventLog; engine: Engine; secrets: Secrets; inbox: Inbox; roster: Roster; subagents: Subagents; dropSession(sessionId: string): void; settleTurns(): void };
+type Deps = { turns: Turns; db: Db; log: EventLog; engine: Engine; secrets: Secrets; inbox: Inbox; roster: Roster; subagents: Subagents; dropSession(sessionId: string): void; settleTurns(): void };
 
 export class Rooms {
   readonly #deps: Deps;
@@ -237,12 +237,13 @@ export class Rooms {
     const last = db.prepare<[string], Message>(`SELECT ${MESSAGE} FROM room_messages WHERE room_id = ? ORDER BY seq DESC LIMIT 1`).get(room.id);
     const members = this.#members(room.id).map(({ id, name, seat }): MemberView => {
       const status = engine.view(seat)?.status ?? 'idle';
-      return { id, name, sessionId: seat, status: status === 'idle' && inbox.isWaiting(seat) ? 'running' : status };
+      const turnId = status === 'idle' ? null : this.#deps.turns.currentTurn(seat);
+      return { id, name, sessionId: seat, ...(turnId && { turnId }), status: status === 'idle' && inbox.isWaiting(seat) ? 'running' : status };
     });
     return { ...room, title: secrets.redact(room.title), members, lastMessage: last ? this.#shown(last) : null };
   }
 
-  #shown({ chainId: _, ...message }: Message): ShownMessage {
-    return this.#deps.secrets.redactDeep(message);
+  #shown({ chainId, ...message }: Message): ShownMessage {
+    return this.#deps.secrets.redactDeep(message.kind === 'user' ? message : { ...message, requestId: chainId });
   }
 }

@@ -5,7 +5,15 @@ import { toast } from "../../ui/overlay-state";
 import type { NoteItem, TextItem } from "../../core/types";
 import { client, isMissing, type RoomChange, type RoomMember, type RoomMessage, type RoomSummary, type RoomView, type Subagent } from "./client";
 
+interface Outgoing {
+  readonly roomId: string;
+  readonly id: string;
+  readonly text: string;
+  readonly error?: string;
+}
+
 interface Team {
+  readonly outgoing: readonly Outgoing[];
   readonly supported: boolean;
   readonly rooms: readonly RoomSummary[];
   readonly open: string | null;
@@ -13,7 +21,7 @@ interface Team {
   readonly workers: Readonly<Record<string, readonly Subagent[]>>;
 }
 
-export const team = createStore<Team>({ supported: client !== null, rooms: [], open: null, room: null, workers: {} });
+export const team = createStore<Team>({ outgoing: [], supported: client !== null, rooms: [], open: null, room: null, workers: {} });
 export const useTeam = <S>(select: (value: Team) => S): S => useStore(team, select);
 
 const RECENT_MS = 5 * 60_000;
@@ -84,7 +92,9 @@ export async function refreshRoom() {
     const room = await client.room(id);
     if (mine !== newestRoom || team.get().open !== id || !differs(room, team.get().room)) return;
     newestRooms++;
-    team.set({ room, rooms: team.get().rooms.map((row) => (row.id === id ? summaryOf(room) : row)) });
+    const confirmed = new Set(room.messages.map((message) => message.id));
+    const outgoing = team.get().outgoing.filter((post) => post.roomId !== id || !confirmed.has(post.id));
+    team.set({ room, outgoing, rooms: team.get().rooms.map((row) => (row.id === id ? summaryOf(room) : row)) });
   } catch (error) {
     if (isMissing(error) && team.get().open === id) closeRoom();
   }
@@ -94,6 +104,26 @@ export async function refreshWorkers(botId: string) {
   if (!client) return;
   const workers = await client.subagents(botId).catch(() => null);
   if (workers && differs(workers, team.get().workers[botId])) team.set({ workers: { ...team.get().workers, [botId]: workers } });
+}
+
+// Keep delivery separate from the editable draft, even when the user changes rooms.
+export function dismissPost(id: string) {
+  team.set({ outgoing: team.get().outgoing.filter((post) => post.id !== id) });
+}
+
+export async function postMessage(roomId: string, text: string, id: string = crypto.randomUUID()) {
+  if (!client) return;
+  const { outgoing } = team.get();
+  if (outgoing.some((post) => post.id === id && post.error === undefined)) return;
+  const sending = { roomId, id, text };
+  team.set({ outgoing: [...outgoing.filter((post) => post.id !== id), sending] });
+  try {
+    await client.post(roomId, text, id);
+    dismissPost(id);
+    if (team.get().open === roomId) void refreshRoom();
+  } catch (error) {
+    team.set({ outgoing: team.get().outgoing.map((post) => post === sending ? { ...post, error: troubleOf(error) } : post) });
+  }
 }
 
 export function openRoom(id: string) {
@@ -120,6 +150,7 @@ export async function changeRoom(id: string, change: RoomChange) {
 
 export async function removeRoom(id: string) {
   await client?.deleteRoom(id);
+  team.set({ outgoing: team.get().outgoing.filter((post) => post.roomId !== id) });
   if (team.get().open === id) closeRoom();
   await refreshRooms();
 }

@@ -5,6 +5,8 @@ import { load } from "./vite.mjs";
 
 const actions = [];
 const decided = [];
+const stopped = [];
+answers.stop_run = (turn) => void stopped.push(turn);
 let trouble = null;
 answers.multi_agent = ({ action }) => {
   actions.push(action);
@@ -89,6 +91,8 @@ test("the desktop client names one action for each call, and the page names no r
   await client.deleteRoom("r1");
   await client.post("r1", "Hi", "m1");
   await client.stopRoom("r1");
+  await client.stopTurn("s1", "t1");
+  assert.deepEqual(stopped, [{ sessionId: "s1", turnId: "t1" }]);
   await client.subagents("pip");
   await client.stopSubagent("w1");
   await client.decide("s1", "c1", true);
@@ -120,6 +124,7 @@ test("the page version sends each call to one route of agentd and escapes the id
   await http.deleteRoom("r1");
   await http.post("r1", "Hi", "m1");
   await http.stopRoom("r1");
+  await http.stopTurn("s/1", "t1");
   await http.subagents("pip");
   await http.stopSubagent("w1");
   await http.decide("s1", "c1", false);
@@ -130,6 +135,7 @@ test("the page version sends each call to one route of agentd and escapes the id
     ["DELETE", "/v1/rooms/r1", undefined],
     ["POST", "/v1/rooms/r1/messages", { text: "Hi", id: "m1" }],
     ["POST", "/v1/rooms/r1/stop", {}],
+    ["POST", "/v1/sessions/s%2F1/stop", { turnId: "t1" }],
     ["GET", "/v1/subagents?agent=pip", undefined],
     ["POST", "/v1/subagents/w1/stop", {}],
     ["POST", "/v1/sessions/s1/approvals/c1", { decision: "deny" }],
