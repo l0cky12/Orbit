@@ -1,0 +1,125 @@
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { json } from 'node:stream/consumers';
+
+export type ContainerSpec = {
+  Labels: Record<string, string>;
+  Env: string[];
+  HostConfig: { PortBindings: Record<string, { HostIp: string; HostPort: string }[]>; Mounts: { Source: string; VolumeOptions: { Labels: Record<string, string> } }[]; CapDrop: string[]; SecurityOpt: string[]; NetworkMode: string };
+};
+type Container = { id: string; name: string; spec: ContainerSpec; state: 'created' | 'running' | 'exited'; health: 'healthy' | 'unhealthy' | 'health: starting' };
+
+/** A stand-in for the Docker Engine API that keeps containers, volumes and networks the way the engine does. */
+export class DockerEngine {
+  readonly containers = new Map<string, Container>();
+  readonly volumes = new Map<string, Record<string, string>>();
+  readonly networks = new Map<string, unknown>();
+  readonly busyPorts = new Set<string>();
+  readonly asked: string[] = [];
+  oldestApi = 41;
+  labels: string[] = [];
+  hasImage = true;
+  nextHealth: Container['health'] = 'healthy';
+  broken: string | null = null;
+  /** Requests that fail, for example "DELETE /volumes/". */
+  readonly failing = new Set<string>();
+  beforeStart = async (): Promise<void> => {};
+  socket = '';
+  close = async (): Promise<void> => {};
+
+  static async start(): Promise<DockerEngine> {
+    const engine = new DockerEngine();
+    const folder = mkdtempSync(join(tmpdir(), 'docker-engine-'));
+    engine.socket = join(folder, 'docker.sock');
+    const server = createServer((request, response) => {
+      const url = new URL(request.url ?? '', 'http://docker');
+      void json(request)
+        .catch(() => null)
+        .then(async (body) => {
+          if (url.pathname.endsWith('/start')) await engine.beforeStart();
+          const [status, answer] = engine.#answer(request.method ?? '', url, body);
+          response.writeHead(status, { 'content-type': 'application/json' }).end(status === 204 || status === 304 ? undefined : JSON.stringify(answer));
+        });
+    });
+    await once(server.listen(engine.socket), 'listening');
+    engine.close = async () => {
+      server.close();
+      await rm(folder, { recursive: true, force: true });
+    };
+    return engine;
+  }
+
+  get address(): string {
+    return `unix://${this.socket}`;
+  }
+
+  add(name: string, spec: Partial<ContainerSpec>): void {
+    this.containers.set(randomBytes(8).toString('hex'), { id: name, name, spec: spec as ContainerSpec, state: 'running', health: 'healthy' });
+  }
+
+  only(): Container {
+    const [container, ...others] = this.containers.values();
+    if (!container || others.length > 0) throw new Error(`expected one container, not ${this.containers.size}`);
+    return container;
+  }
+
+  #answer(method: string, url: URL, body: unknown): [status: number, body: unknown] {
+    this.asked.push(`${method} ${url.pathname}`);
+    const refuse = (status: number, message: string): [number, unknown] => [status, { message }];
+    if (this.broken !== null) return refuse(500, this.broken);
+    if (url.pathname === '/version') return [200, { MinAPIVersion: `1.${this.oldestApi}` }];
+    const [, api = '0', path = ''] = /^\/v1\.(\d+)(\/.*)$/.exec(url.pathname) ?? [];
+    if ([...this.failing].some((start) => `${method} ${path}`.startsWith(start))) return refuse(500, 'it failed on purpose');
+    if (Number(api) < this.oldestApi) return refuse(400, `client version 1.${api} is too old`);
+    const [, kind = '', id = '', action = ''] = path.split('/');
+
+    if (path === '/info') return [200, { ServerVersion: '29.0.0', Labels: this.labels }];
+    if (kind === 'images') return this.hasImage ? [200, {}] : refuse(404, 'No such image');
+    if (path === '/networks/create') {
+      const { Name } = body as { Name: string };
+      if (this.networks.has(Name)) return refuse(409, 'network already exists');
+      this.networks.set(Name, body);
+      return [201, {}];
+    }
+    if (kind === 'networks') return this.networks.has(id) ? [200, this.networks.get(id)] : refuse(404, 'network not found');
+
+    const { label = [] } = JSON.parse(url.searchParams.get('filters') ?? '{}') as { label?: string[] };
+    const [wanted = '', value] = (label[0] ?? '').split('=');
+    const isWanted = (labels: Record<string, string> = {}) => (value === undefined ? wanted in labels : labels[wanted] === value);
+    if (path === '/volumes') return [200, { Volumes: [...this.volumes].filter(([, labels]) => isWanted(labels)).map(([Name]) => ({ Name })) }];
+    if (kind === 'volumes') return this.volumes.delete(id) ? [204, null] : refuse(404, 'no such volume');
+    if (path === '/containers/json') {
+      const shown = [...this.containers.values()].filter(({ spec }) => isWanted(spec.Labels));
+      return [200, shown.map(({ id: Id, state, health, spec }) => ({ Id, State: state, Status: state === 'running' ? `Up 2 seconds (${health})` : 'Exited (0)', Labels: spec.Labels }))];
+    }
+    if (path === '/containers/create') {
+      const name = url.searchParams.get('name') ?? '';
+      if (!this.hasImage) return refuse(404, 'No such image');
+      if ([...this.containers.values()].some((container) => container.name === name)) return refuse(409, 'name is already in use');
+      const spec = body as ContainerSpec;
+      const created = randomBytes(8).toString('hex');
+      this.containers.set(created, { id: created, name, spec, state: 'created', health: this.nextHealth });
+      for (const { Source, VolumeOptions } of spec.HostConfig.Mounts) this.volumes.set(Source, VolumeOptions.Labels);
+      return [201, { Id: created }];
+    }
+    const container = this.containers.get(id);
+    if (!container) return refuse(404, 'No such container');
+    if (method === 'DELETE') return [this.containers.delete(id) ? 204 : 404, null];
+    if (action === 'json') return [200, { Config: { Env: container.spec.Env }, HostConfig: container.spec.HostConfig }];
+    if (action === 'stop') {
+      if (container.state !== 'running') return [304, null];
+      container.state = 'exited';
+      return [204, null];
+    }
+    if (container.state === 'running') return [304, null];
+    const taken = Object.values(container.spec.HostConfig.PortBindings).flat().find(({ HostPort }) => this.busyPorts.has(HostPort));
+    if (taken) return refuse(500, `failed to set up container networking: Bind for ${taken.HostIp}:${taken.HostPort} failed: port is already allocated`);
+    container.state = 'running';
+    return [204, null];
+  }
+}
