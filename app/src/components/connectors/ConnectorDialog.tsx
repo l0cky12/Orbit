@@ -4,6 +4,7 @@ import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
 import { ask, Field, textIn } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import { Switch } from "../Switch";
+import { isSimulated } from "./client";
 import { EnableSwitch } from "./EnableSwitch";
 import { HealthSection, reconnect } from "./Health";
 import { Secret } from "./Secret";
@@ -24,6 +25,7 @@ function keysOf(server: AddressedServer): string {
     case "token":
       return "header" in auth ? `Token saved, sent as ${auth.header}` : "Token saved";
     case "oauth":
+      if (auth.signedIn && auth.account) return `Signed in as ${auth.account}`;
       return auth.signedIn ? "Signed in" : "Not signed in";
     case "cli":
       return `Uses the sign-in of ${auth.program} on this computer`;
@@ -40,11 +42,19 @@ const confirmDisconnect = (name: string) =>
       void change((client) => client.remove(name)).then(closeDialog, (error: unknown) => toast(troubleOf(error))),
   });
 
-function SignIn({ connector: { name, login, server } }: { connector: Connector }) {
+export function openGitHubPage() {
+  if (!isSimulated) window.open("https://github.com/login/device", "_blank", "noopener,noreferrer");
+}
+
+function SignIn({ connector: { name, login, server, preset } }: { connector: Connector }) {
   if (login?.state === "pending")
     return (
       <div className="connector-sign-in">
-        <p>Sign in on the page that opens. This window updates when you are done.</p>
+        {preset === "github" && !login.userCode ? <p>Waiting for a GitHub code…</p> : login.userCode ? (
+          <p>Enter <strong>{login.userCode}</strong> on GitHub and approve access. Orbit updates automatically.</p>
+        ) : (
+          <p>Sign in on the page that opens. This window updates when you are done.</p>
+        )}
         <div className="connector-buttons">
           {login.url && (
             <a className="pill is-solid" href={login.url} target="_blank" rel="noreferrer" data-action="open-sign-in">
@@ -55,23 +65,28 @@ function SignIn({ connector: { name, login, server } }: { connector: Connector }
             Cancel
           </button>
         </div>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const address = textIn(new FormData(event.currentTarget), "address").trim();
-            changeOrTell((client) => client.finishLogin(name, address));
-          }}
-        >
-          <Field label="Did the last page not load? Paste its address here" name="address" type="url" required />
-          <button className="pill is-quiet">Finish</button>
-        </form>
+        {preset !== "github" && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const address = textIn(new FormData(event.currentTarget), "address").trim();
+              changeOrTell((client) => client.finishLogin(name, address));
+            }}
+          >
+            <Field label="Did the last page not load? Paste its address here" name="address" type="url" required />
+            <button className="pill is-quiet">Finish</button>
+          </form>
+        )}
       </div>
     );
   const signedIn = oauthOf(server)?.signedIn;
   return (
     <div className="connector-sign-in">
       {login?.error && <p className="connector-trouble" role="alert">{login.error}</p>}
-      <button className={signedIn ? "pill is-quiet" : "pill is-solid"} data-action="sign-in" onClick={() => changeOrTell((client) => client.startLogin(name))}>
+      <button className={signedIn ? "pill is-quiet" : "pill is-solid"} data-action="sign-in" onClick={() => {
+        if (preset === "github") openGitHubPage();
+        changeOrTell((client) => client.startLogin(name));
+      }}>
         {signedIn ? "Sign in again" : "Sign in"}
       </button>
     </div>

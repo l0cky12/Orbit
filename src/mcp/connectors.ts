@@ -14,6 +14,7 @@ import { ownerEnv } from '../process.js';
 import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
 import { SIGN_IN_COMMANDS, type CliAccounts, type CliProgram } from './cli-accounts.js';
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from './fetch.js';
+import { githubLogin } from './github-login.js';
 import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
 import { GITHUB_URL, valuesSchema, type Preset } from './presets.js';
 import { openService, vercelService } from './services.js';
@@ -67,7 +68,7 @@ type Live = {
   checking: Promise<void> | null;
 };
 type ToolError = { at: string; tool: string; message: string };
-type Login = { expiresAt: number; error: string | null; pending: PendingLogin | null };
+type Login = { device?: { controller: AbortController; attempt: string | undefined; userCode?: string }; expiresAt: number; error: string | null; pending: PendingLogin | null };
 
 function readOnlyNames(tools: ListedTool[]): Set<string> {
   const writes = new Set(tools.filter((tool) => !tool.readOnly).map((tool) => tool.name));
@@ -117,7 +118,7 @@ function serverView(server: Exclude<ConnectorServer, TailnetServer>) {
   const { type, url, auth } = server;
   if (auth.type === 'none' || auth.type === 'cli') return { type, url, auth };
   if (auth.type === 'token') return { type, url, auth: { type: auth.type, header: auth.header, hasToken: true } };
-  return { type, url, auth: { type: auth.type, hasClient: auth.ownClient, signedIn: auth.tokens !== undefined } };
+  return { type, url, auth: { type: auth.type, hasClient: auth.ownClient, signedIn: auth.tokens !== undefined, ...(auth.account && { account: auth.account }) } };
 }
 
 export class Connectors {
@@ -180,7 +181,7 @@ export class Connectors {
   overview() {
     return this.#secrets.redactDeep({
       redirectUrl: this.#redirectUrl,
-      presets: this.#presets.map(({ build: _, cli, ...preset }) => ({ ...preset, cli: cli ? { program: cli.program, command: SIGN_IN_COMMANDS[cli.program] } : null })),
+      presets: this.#presets.map(({ build: _, cli, ...preset }) => ({ ...preset, cli: cli && preset.id !== 'github' ? { program: cli.program, command: SIGN_IN_COMMANDS[cli.program] } : null })),
       connectors: this.#store.entries().map(([name, connector]) => this.#view(name, connector)),
     });
   }
@@ -194,6 +195,7 @@ export class Connectors {
     for (const [name, { enabled, server }] of this.#store.entries()) {
       if (!enabled || server.type !== 'http' || server.url !== GITHUB_URL) continue;
       if (server.auth.type === 'token') return server.auth.token.replace(/^(?:Bearer|token) /i, '');
+      if (server.auth.type === 'oauth' && server.auth.tokens) return server.auth.tokens.access_token;
       if (server.auth.type !== 'cli') continue;
       const token = await this.#cliAccounts.githubToken(signal);
       this.#hide(ghOf(name), [token]);
@@ -221,7 +223,7 @@ export class Connectors {
     this.#hide(name, secretsOf(connector));
     this.#store.put(name, connector);
     this.#renewals.delete(name);
-    this.#logins.delete(name);
+    this.#cancelLogin(name);
     this.#toolErrors.delete(name);
     this.#connect(name);
     return this.view(name);
@@ -301,10 +303,16 @@ export class Connectors {
     }
     const { url, auth } = this.#oauthServer(name);
     const login: Login = { expiresAt: Date.now() + LOGIN_TIMEOUT_MS, error: null, pending: null };
+    const github = this.#find(name).preset === 'github' && url === GITHUB_URL;
+    if (github) this.#refuseOpenCall(name);
+    if (github && !this.#find(name).enabled) throw new ConnectorProblem('conflict', 'turn on GitHub before signing in');
+    this.#cancelLogin(name);
     this.#logins.set(name, login);
     try {
-      login.pending = await beginLogin(url, auth, this.#redirectUrl, (secrets) => this.#hide(signInOf(name), secrets));
+      if (github) await this.#startGitHub(name, login, attempt);
+      else login.pending = await beginLogin(url, auth, this.#redirectUrl, (secrets) => this.#hide(signInOf(name), secrets));
     } catch (error) {
+      if (this.#logins.get(name) !== login) throw new ConnectorProblem('conflict', LOGIN_REPLACED);
       login.error = this.#text(error);
       throw new ConnectorProblem('unreachable', `the sign-in could not start: ${login.error}`);
     }
@@ -312,9 +320,38 @@ export class Connectors {
     return this.view(name);
   }
 
+  async #startGitHub(name: string, login: Login, attempt?: string): Promise<void> {
+    const controller = new AbortController();
+    login.device = { controller, attempt };
+    const device = await githubLogin(controller.signal);
+    if (this.#logins.get(name) !== login) return;
+    login.device.userCode = device.userCode;
+    const lifetime = Math.min(LOGIN_TIMEOUT_MS, device.expiresIn * 1000);
+    login.expiresAt = Date.now() + lifetime;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(lifetime)]);
+    void device.poll(signal)
+      .then((grant) => {
+        if (this.#logins.get(name) !== login) return;
+        if (signal.aborted || Date.now() >= login.expiresAt) throw new Error(LOGIN_EXPIRED);
+        this.#refuseOpenCall(name);
+        this.#completeLogin(name, grant);
+        this.#connect(name, true);
+      })
+      .catch((error: unknown) => {
+        login.error = signal.aborted ? LOGIN_EXPIRED : this.#text(error);
+      });
+  }
+
+  #cancelLogin(name: string, attempt?: string): boolean {
+    const device = this.#logins.get(name)?.device;
+    if (device && attempt !== undefined && attempt !== device.attempt) return false;
+    device?.controller.abort();
+    return this.#logins.delete(name);
+  }
+
   cancelLogin(name: string, attempt?: string) {
     const { server } = this.#find(name);
-    if (!(server.type === 'tailnet' ? this.#tailnets.cancelSignIn(attempt) : this.#logins.delete(name))) throw new ConnectorProblem('conflict', 'no sign-in for this connector is waiting');
+    if (!(server.type === 'tailnet' ? this.#tailnets.cancelSignIn(attempt) : this.#cancelLogin(name, attempt))) throw new ConnectorProblem('conflict', 'no sign-in for this connector is waiting');
     return this.view(name);
   }
 
@@ -332,9 +369,7 @@ export class Connectors {
       if (code.length >= MIN_SECRET_LENGTH) this.#hide(signInOf(name), [code]);
       const grant = await pending.finish(code);
       if (this.#logins.get(name) !== login) throw new Error(LOGIN_REPLACED);
-      this.#saveGrant(name, grant);
-      this.#renewals.delete(name);
-      this.#logins.delete(name);
+      this.#completeLogin(name, grant);
     } catch (error) {
       login.error = this.#text(error);
       throw new ConnectorProblem('invalid', login.error);
@@ -343,9 +378,15 @@ export class Connectors {
     return name;
   }
 
+  #completeLogin(name: string, grant: Grant): void {
+    this.#saveGrant(name, grant);
+    this.#renewals.delete(name);
+    this.#logins.delete(name);
+  }
+
   async close(): Promise<void> {
     this.#closing.abort(new Error('the daemon is stopping'));
-    this.#logins.clear();
+    for (const name of this.#logins.keys()) this.#cancelLogin(name);
     const saving = Promise.allSettled([...this.#renewals.values()].map(({ done }) => done));
     await Promise.race([Promise.all([saving, this.#tailnets.close()]), sleep(MAX_SAVE_WAIT_MS, undefined, { ref: false })]);
     this.#store.close();
@@ -376,6 +417,7 @@ export class Connectors {
     const login = this.#logins.get(name);
     if (!login) return null;
     const error = login.error ?? (Date.now() > login.expiresAt ? LOGIN_EXPIRED : null);
+    if (!error && login.device?.userCode) return { state: 'pending', url: 'https://github.com/login/device', userCode: login.device.userCode, error };
     return { state: error === null ? 'pending' : 'failed', url: error === null ? (login.pending?.url ?? null) : null, error };
   }
 
@@ -462,7 +504,7 @@ export class Connectors {
     if (!this.#isReserved(name)) this.#mcp.remove(name);
     if (name === TAILNET_CONNECTOR) this.#tailnets.stop();
     this.#live.delete(name);
-    this.#logins.delete(name);
+    this.#cancelLogin(name);
   }
 
   #fail(live: Live, error: unknown): void {
@@ -586,7 +628,7 @@ export class Connectors {
   #saveGrant(name: string, grant: Grant): void {
     const connector = this.#find(name);
     const server = this.#oauthServer(name);
-    const { client: _client, tokens: _tokens, expiresAt: _expiresAt, discovery: _discovery, ...settings } = server.auth;
+    const { account: _account, client: _client, tokens: _tokens, expiresAt: _expiresAt, discovery: _discovery, ...settings } = server.auth;
     const next = { ...connector, server: { ...server, auth: { ...settings, ...grant } } };
     this.#hide(name, secretsOf(next));
     this.#store.put(name, next);
