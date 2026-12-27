@@ -1,12 +1,16 @@
 import { z } from 'zod';
 import { parseAddress } from '../api/address';
 import { DaemonClient, DaemonError, problemText, type Fetch, type Network } from '../api/client';
+import { Account, accountScope, canRestoreSession, login, revoke } from '../api/home';
+import { Selection } from '../api/schema';
 import type { Outgoing } from './chat';
 import { createStore, type Store } from './store';
 
 const SAVED_AS = 'orbit.connection';
 const UNSENT_AS = 'orbit.unsent';
-const Saved = z.object({ url: z.string(), token: z.string() });
+const CHOICE = 'orbit.choice';
+const Saved = z.object({ url: z.string(), token: z.string(), account: Account.optional() });
+type Saved = z.infer<typeof Saved>;
 const SavedUnsent = z.record(z.string(), z.object({ turnId: z.string(), text: z.string(), problem: z.string().nullable() }));
 const FIRST_RETRY_MS = 1_000;
 const LAST_RETRY_MS = 30_000;
@@ -18,7 +22,7 @@ export const NEW_CHAT = 'new';
 export type Vault = { read(key: string): Promise<string | null>; write(key: string, value: string): Promise<void>; remove(key: string): Promise<void> };
 export type Checked = { ok: true; url: string; token: string; tookMs: number; version: string | undefined } | { ok: false; problem: string };
 export type ConnectionState = { status: 'loading' } | { status: 'none' } | { status: 'connected'; client: DaemonClient; token: string };
-export type Offline = { status: 'offline'; cause: 'unreachable' | 'stopped'; isChecking: boolean };
+export type Offline = { status: 'offline'; cause: 'unreachable' | 'stopped' | 'home'; isChecking: boolean };
 export type Reach = { status: 'online' } | Offline;
 export type Unsent = {
   store: Store<{ byChat: Readonly<Record<string, Outgoing>> }>;
@@ -29,11 +33,14 @@ export type Unsent = {
 export type Connection = {
   store: Store<{ current: ConnectionState; reach: Reach }>;
   /** Messages that did not reach the computer yet, by conversation, kept on the phone until they do or you delete them. */
-  unsent: Unsent;
+  readonly unsent: Unsent;
   restore(): Promise<void>;
   check(address: string, token: string): Promise<Checked>;
   connect(checked: Extract<Checked, { ok: true }>): Promise<void>;
-  forget(): Promise<void>;
+  signIn(server: string, email: string, password: string): Promise<void>;
+  forget(): Promise<boolean>;
+  readonly selection: Selection | null;
+  rememberChoice(selection: Selection | null): void;
   /** Checks at once whether the computer answers again. */
   reconnect(): void;
   /** iOS cuts connections in the background, so checks stop there and run at once when the app is in front again. */
@@ -58,38 +65,58 @@ function parseSaved<T>(schema: z.ZodType<T>, text: string | null): T | undefined
   }
 }
 
-export function createUnsent(vault: Vault): Unsent {
+export function createUnsent(vault: Vault, scope = ''): Unsent {
+  const key = UNSENT_AS + scope;
+  let closed = false;
   const store = createStore<{ byChat: Readonly<Record<string, Outgoing>> }>({ byChat: {} });
   let saving = Promise.resolve();
   const save = () => {
-    saving = saving.then(() => vault.write(UNSENT_AS, JSON.stringify(store.get().byChat))).catch(() => {});
+    saving = saving.then(() => vault.write(key, JSON.stringify(store.get().byChat))).catch(() => {});
   };
   return {
     store,
     keep(chat, outgoing) {
+      if (closed) return;
       const others = Object.fromEntries(Object.entries(store.get().byChat).filter(([key]) => key !== chat));
       store.set({ byChat: outgoing ? { ...others, [chat]: outgoing } : others });
       save();
     },
     async restore() {
-      store.set({ byChat: parseSaved(SavedUnsent, await vault.read(UNSENT_AS).catch(() => null)) ?? {} });
+      store.set({ byChat: parseSaved(SavedUnsent, await vault.read(key).catch(() => null)) ?? {} });
     },
     async clear() {
+      closed = true;
       store.set({ byChat: {} });
       await saving;
-      await vault.remove(UNSENT_AS);
+      await vault.remove(key);
     },
   };
 }
 
-export function createConnection({ vault, now = Date.now, random = Math.random, ...network }: Network & { vault: Vault; now?: () => number; random?: () => number }): Connection {
+type Options = Network & { vault: Vault; resetDevice?: () => Promise<void>; now?: () => number; random?: () => number };
+
+export function createConnection({ vault, resetDevice, now = Date.now, random = Math.random, ...network }: Options): Connection {
   const store = createStore<{ current: ConnectionState; reach: Reach }>({ current: { status: 'loading' }, reach: ONLINE });
-  const unsent = createUnsent(vault);
+  let unsent = createUnsent(vault);
+  let choiceKey = CHOICE;
+  let selection: Selection | null = null;
+  let savingChoice = Promise.resolve();
+  let changing = false;
   let era = 0;
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isInFront = true;
   let isChecking = false;
+
+  async function change<T>(work: () => Promise<T>): Promise<T> {
+    if (changing) throw new DaemonError('rejected', 'A connection change is already in progress.');
+    changing = true;
+    try {
+      return await work();
+    } finally {
+      changing = false;
+    }
+  }
 
   function stopTimer() {
     clearTimeout(timer);
@@ -102,8 +129,9 @@ export function createConnection({ vault, now = Date.now, random = Math.random, 
     if (store.get().reach.status === 'offline') store.set({ reach: ONLINE });
   }
 
-  function lost(cause: Offline['cause']) {
-    const { reach } = store.get();
+  function lost(reason: Offline['cause']) {
+    const { reach, current } = store.get();
+    const cause = current.status === 'connected' && current.client.account ? 'home' : reason;
     if (reach.status === 'online' || reach.cause !== cause) store.set({ reach: { status: 'offline', cause, isChecking } });
     schedule();
   }
@@ -140,6 +168,7 @@ export function createConnection({ vault, now = Date.now, random = Math.random, 
   const watched =
     (mine: number): Fetch =>
     async (url, init) => {
+      if (mine !== era) throw new Error('This connection has closed.');
       let reply: Awaited<ReturnType<Fetch>>;
       try {
         reply = await network.fetch(url, init);
@@ -155,7 +184,17 @@ export function createConnection({ vault, now = Date.now, random = Math.random, 
       return reply;
     };
 
-  function become(saved: z.infer<typeof Saved> | undefined) {
+  async function loadLocal(saved: Saved) {
+    const scope = accountScope(saved.url, saved.account);
+    const drafts = createUnsent(vault, scope);
+    const key = CHOICE + scope;
+    const [choice] = await Promise.all([vault.read(key).catch(() => null), drafts.restore()]);
+    selection = parseSaved(Selection, choice) ?? null;
+    choiceKey = key;
+    unsent = drafts;
+  }
+
+  function become(saved: Saved | undefined) {
     era += 1;
     attempt = 0;
     stopTimer();
@@ -172,11 +211,34 @@ export function createConnection({ vault, now = Date.now, random = Math.random, 
 
   return {
     store,
-    unsent,
-    async restore() {
-      const [text] = await Promise.all([vault.read(SAVED_AS).catch(() => null), unsent.restore()]);
-      become(parseSaved(Saved, text));
+    get unsent() {
+      return unsent;
     },
+    get selection() {
+      return selection;
+    },
+    rememberChoice(value) {
+      const key = choiceKey;
+      selection = value;
+      savingChoice = savingChoice.then(() => (value ? vault.write(key, JSON.stringify(value)) : vault.remove(key))).catch(() => {});
+    },
+    restore: () => changing ? Promise.resolve() : change(async () => {
+      const saved = parseSaved(Saved, await vault.read(SAVED_AS).catch(() => null));
+      if (saved?.account) {
+        try {
+          const client = new DaemonClient({ ...saved, ...network });
+          if (!(await canRestoreSession(client))) {
+            await resetDevice?.();
+            await vault.remove(SAVED_AS);
+            return become(undefined);
+          }
+        } catch {
+          return become(undefined);
+        }
+      }
+      if (saved) await loadLocal(saved);
+      become(saved);
+    }),
     async check(typedAddress, typedToken) {
       const address = parseAddress(typedAddress);
       if (!address.ok) return address;
@@ -191,16 +253,41 @@ export function createConnection({ vault, now = Date.now, random = Math.random, 
         return { ok: false, problem: problemText(error) };
       }
     },
-    async connect({ url, token }) {
+    connect: ({ url, token }) => change(async () => {
       const { current } = store.get();
+      if (current.status === 'connected' && current.client.account) throw new DaemonError('rejected', 'Sign out first.');
       await vault.write(SAVED_AS, JSON.stringify({ url, token }));
-      if (current.status === 'connected' && current.client.url !== url) await unsent.clear();
+      if (current.status === 'connected' && current.client.url !== url) {
+        await unsent.clear();
+        unsent = createUnsent(vault);
+      }
       become({ url, token });
-    },
-    async forget() {
-      await Promise.all([vault.remove(SAVED_AS), unsent.clear()]);
+    }),
+    signIn: (server, email, password) => change(async () => {
+      if (store.get().current.status === 'connected') throw new DaemonError('rejected', 'Sign out first.');
+      const saved = await login(network.fetch, server, email, password);
+      try {
+        await resetDevice?.();
+        await vault.write(SAVED_AS, JSON.stringify(saved));
+      } catch {
+        await revoke(new DaemonClient({ ...saved, ...network }));
+        throw new DaemonError('rejected', 'Could not save the session. Unlock the phone and try again.');
+      }
+      await loadLocal(saved);
+      become(saved);
+    }),
+    forget: () => change(async () => {
+      const { current } = store.get();
+      await resetDevice?.();
+      const revoked = current.status === 'connected' && current.client.account ? await revoke(current.client) : true;
+      await savingChoice;
+      await Promise.all([vault.remove(SAVED_AS), vault.remove(choiceKey), unsent.clear()]);
+      selection = null;
+      choiceKey = CHOICE;
+      unsent = createUnsent(vault);
       become(undefined);
-    },
+      return revoked;
+    }),
     reconnect,
     pause() {
       isInFront = false;

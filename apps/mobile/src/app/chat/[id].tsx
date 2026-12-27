@@ -12,7 +12,7 @@ import { useChat } from '../../chat/use-chat';
 import { useMessageMenu } from '../../chat/use-message-menu';
 import { providerGroups, selectionText } from '../../lib/models';
 import { PageSplit } from '../../pages/PageSplit';
-import { connection, rememberChoice, useClient } from '../../state/app';
+import { connection, useClient } from '../../state/app';
 import { selectionOf } from '../../state/chat';
 import { callsOf, chatEntries, statusOf } from '../../state/transcript';
 import { useStore } from '../../state/use-store';
@@ -197,7 +197,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
         onRetry={loadOverview}
         onPick={(picked) => {
           chat.choose(picked);
-          rememberChoice(picked);
+          connection.rememberChoice(picked);
         }}
       />
       </PageSplit>

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type Settlement, type SkillText } from './schema';
 import { PageFile, PageShare, PageView, type PageFormat } from '../pages/schema';
+import { parseHomeAddress } from './address';
+import type { Account } from './home';
 import { nonceFrom, proofOf } from './identity';
 import { Agents, Posted, RoomReply, Rooms, StoppedSubagent, Subagents } from '../rooms/schema';
 import { sseReader } from './sse';
@@ -76,16 +78,22 @@ function deadline(outer: AbortSignal | undefined) {
 }
 
 export type Network = { fetch: Fetch; randomBytes: (count: number) => Uint8Array };
-export type DaemonOptions = Network & { url: string; token: string };
+export type DaemonOptions = Network & { url: string; token: string; account?: Account };
 
 export class DaemonClient {
   readonly url: string;
+  readonly account: Account | undefined;
   readonly #token: string;
   readonly #fetch: Fetch;
   readonly #randomBytes: Network['randomBytes'];
 
-  constructor({ url, token, fetch, randomBytes }: DaemonOptions) {
+  constructor({ url, token, account, fetch, randomBytes }: DaemonOptions) {
+    if (account) {
+      const home = parseHomeAddress(url);
+      if (!home.ok || home.url !== url) throw new DaemonError('rejected', 'Invalid Orbit Home address.');
+    }
     this.url = url;
+    this.account = account;
     this.#token = token;
     this.#fetch = fetch;
     this.#randomBytes = randomBytes;
@@ -230,8 +238,10 @@ export class DaemonClient {
   }
 
   async #send(path: string, init: SafeInit): Promise<Reply> {
-    if (this.url.startsWith('http:')) await this.#checkIdentity(init.signal);
-    const reply = await this.#request(path, { ...init, headers: { ...init.headers, authorization: `Bearer ${this.#token}` } });
+    if (this.url.startsWith('http:') && !this.account) await this.#checkIdentity(init.signal);
+    const headers = { ...init.headers, authorization: `Bearer ${this.#token}`, ...(this.account && { 'cache-control': 'no-cache, no-store' }) };
+    const reply = await this.#request(path, { ...init, headers });
+    if (this.account && reply.status === 401) throw new DaemonError('refused', 'Your Orbit Home session ended. Sign out in Settings and sign in again.', 401);
     if (!reply.ok) throw await failureOf(reply);
     return reply;
   }
@@ -257,6 +267,7 @@ export class DaemonClient {
     try {
       return await work;
     } catch {
+      if (this.account) throw new DaemonError('unreachable', `Cannot reach Orbit Home at ${this.url}. Check your internet connection.`);
       throw new DaemonError('unreachable', `Cannot reach Orbit at ${this.url}. Check that Tailscale is on, and that the computer and the Orbit relay are running.`);
     }
   }

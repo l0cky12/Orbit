@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Linking, StyleSheet, View } from 'react-native';
 import { problemText } from '../../api/client';
-import { connection, rememberChoice, useClient } from '../../state/app';
+import { connection, useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Glass';
@@ -36,21 +36,32 @@ export default function Settings() {
   }, [client]);
   const { data, error, reload } = useResource(check);
   const [isTesting, setTesting] = useState(false);
+  const [isLeaving, setLeaving] = useState(false);
 
   const test = async () => {
     setTesting(true);
     await reload();
     setTesting(false);
   };
+  const leave = client.account ? 'Sign out' : 'Disconnect';
   const forget = async () => {
-    rememberChoice(null);
-    await connection.forget().catch(() => Alert.alert('Could not remove the token', 'Unlock the phone and try again.'));
+    setLeaving(true);
+    try {
+      const revoked = await connection.forget();
+      if (!revoked) Alert.alert('Signed out on this iPhone', 'Orbit Home did not confirm that it revoked this session.');
+    } catch {
+      setLeaving(false);
+      Alert.alert('Could not remove the token', 'Unlock the phone and try again.');
+    }
   };
   const confirmForget = () => {
     haptics.attention();
-    Alert.alert('Disconnect this iPhone?', 'The app deletes the address and the token. Your chats stay on the computer.', [
+    const message = client.account
+      ? 'This removes the session and unsent messages on this iPhone. Your chats stay on Orbit Home.'
+      : 'The app deletes the address and the token. Your chats stay on the computer.';
+    Alert.alert(`${leave} this iPhone?`, message, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Disconnect', style: 'destructive', onPress: () => void forget() },
+      { text: leave, style: 'destructive', onPress: () => void forget() },
     ]);
   };
 
@@ -58,11 +69,11 @@ export default function Settings() {
     <Screen title="Settings">
       <Card style={styles.card}>
         <View style={styles.fact}>
-          <Label variant="heading">Connection</Label>
+          <Label variant="heading">{client.account ? 'Orbit Home' : 'Connection'}</Label>
           {error ? <Chip text="Not connected" tone="danger" /> : data ? <Chip text="Connected" tone="good" /> : <Chip text="Checking" />}
         </View>
         <Fact name="Address" value={client.url.replace(/^http:\/\//, '')} />
-        <Fact name="Token" value="Saved in the keychain" />
+        {client.account ? <Fact name="Account" value={client.account.email} /> : <Fact name="Token" value="Saved in the keychain" />}
         {data && !error && <Fact name="Answered in" value={`${data.tookMs} ms`} />}
         {error ? (
           <Label variant="small" color="danger">
@@ -70,12 +81,12 @@ export default function Settings() {
           </Label>
         ) : null}
         <Button label="Test connection" icon="antenna.radiowaves.left.and.right" kind="soft" isBusy={isTesting} onPress={() => void test()} />
-        <Button label="Change address or token" icon="arrow.left.arrow.right" kind="soft" onPress={() => router.push('/connection')} />
-        <Button label="Disconnect" kind="danger" feel="tap" onPress={confirmForget} />
+        {!client.account && <Button label="Change address or token" disabled={isLeaving} icon="arrow.left.arrow.right" kind="soft" onPress={() => router.push('/connection')} />}
+        <Button label={leave} isBusy={isLeaving} kind="danger" feel="tap" onPress={confirmForget} />
       </Card>
       <Card>
         <Row icon="lock.shield" title="Vault" detail="Keys, logins, addresses and cards your Bots can use" onPress={() => router.push('/vault')} />
-        <Row icon="folder" title="Library" detail="The files in the workspace on your computer" onPress={() => router.push('/library')} />
+        <Row icon="folder" title="Library" detail="Files in your workspace" onPress={() => router.push('/library')} />
         <Row icon="bell" title="Notifications" detail="Replies, routines and approvals, and Siri" onPress={() => router.push('/notifications')} />
         <Row icon="externaldrive" title="Backup and import" detail="Save your chats, or open saved ones" onPress={() => router.push('/backup')} />
       </Card>
@@ -83,7 +94,7 @@ export default function Settings() {
         <Label variant="heading">About</Label>
         <Fact name="App version" value={Constants.expoConfig?.version ?? 'Unknown'} />
         <Fact name="Expo SDK" value={Constants.expoConfig?.sdkVersion ?? 'Unknown'} />
-        <Fact name="Orbit on your computer" value={data ? (data.version ?? 'Version not reported') : 'Unknown'} />
+        <Fact name={client.account ? 'Orbit Home' : 'Orbit on your computer'} value={data ? (data.version ?? 'Version not reported') : 'Unknown'} />
         <Button label="Source code" icon="arrow.up.right" kind="soft" feel="tap" onPress={() => void Linking.openURL(SOURCE).catch(() => {})} />
       </Card>
     </Screen>

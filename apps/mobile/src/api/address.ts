@@ -41,3 +41,16 @@ export function parseAddress(input: string): Address {
   }
   return { ok: true, url: `${url.protocol}//${url.host}` };
 }
+
+export function parseHomeAddress(input: string): Address {
+  const typed = input.trim();
+  const invalid = no('Enter the HTTPS address of your Orbit Home, such as https://home.example.com.');
+  if (!/^https:\/\/[^\s/?#@\\]+\/?$/i.test(typed) && !/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(typed)) return invalid;
+  try {
+    const url = new URL(typed);
+    if (url.protocol === 'http:') return { ok: true, url: `http://127.0.0.1:${url.port || '80'}` };
+    return { ok: true, url: `${url.protocol}//${url.host}` };
+  } catch {
+    return invalid;
+  }
+}

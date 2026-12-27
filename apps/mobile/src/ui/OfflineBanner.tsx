@@ -7,6 +7,10 @@ import { Label } from './Label';
 import { radius, space, useTheme } from './theme';
 
 const SAYS = {
+  home: {
+    title: 'Cannot reach Orbit Home',
+    text: 'Check your internet connection and that Orbit Home is running.',
+  },
   unreachable: {
     title: 'Cannot reach your computer',
     text: 'Check that Tailscale is on, on this iPhone and on the computer, that the computer is awake, and that the Orbit relay runs on it.',

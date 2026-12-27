@@ -1,5 +1,8 @@
+import { useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { ConnectForm } from '../connect/ConnectForm';
+import { HomeForm } from '../connect/HomeForm';
+import { Choices } from '../ui/Choices';
 import { Card } from '../ui/Glass';
 import { Label } from '../ui/Label';
 import { Screen } from '../ui/Screen';
@@ -11,15 +14,30 @@ const STEPS = [
   'Copy the token from the file ~/.agentd/token on the computer.',
 ];
 
+const MODES = [{ value: 'relay', label: 'Relay' }, { value: 'home', label: 'Orbit Home' }] as const;
+
 export default function Connect() {
+  const [mode, setMode] = useState<'relay' | 'home'>('relay');
+  const [busy, setBusy] = useState(false);
   return (
     <Screen title="Connect to Orbit">
       <View style={styles.hero}>
         <Image source={require('../../assets/splash.png')} style={styles.face} accessibilityIgnoresInvertColors />
         <Label color="textSoft" style={styles.intro}>
-          Orbit runs on your own computer. This app talks to it over your private Tailscale network.
+          {mode === 'home'
+            ? 'Use the same Orbit Home address and account as on your computer.'
+            : 'Connect to Orbit on your computer over your private Tailscale network.'}
         </Label>
       </View>
+      <Choices options={MODES} chosen={[mode]} onPick={setMode} disabled={busy} />
+      {mode === 'home' ? <HomeForm busy={busy} setBusy={setBusy} /> : <Relay />}
+    </Screen>
+  );
+}
+
+function Relay() {
+  return (
+    <>
       <ConnectForm submit="Connect" />
       <Card>
         <Label variant="strong">Before you connect</Label>
@@ -34,7 +52,7 @@ export default function Connect() {
           </View>
         ))}
       </Card>
-    </Screen>
+    </>
   );
 }
 

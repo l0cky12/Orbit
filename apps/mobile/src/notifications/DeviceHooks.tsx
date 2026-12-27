@@ -3,9 +3,9 @@ import { usePathname, useRouter, type Href } from 'expo-router';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { Alert, AppState, Linking } from 'react-native';
 import { problemText, type DaemonClient } from '../api/client';
-import { forgetIntents, inbox, saveBots } from '../intents/files';
+import { inbox, saveBots } from '../intents/files';
 import { emptyInbox, InboxProblem } from '../intents/inbox';
-import { chats, connection, lastChoice } from '../state/app';
+import { chatsFor, connection } from '../state/app';
 import { useStore } from '../state/use-store';
 import { notificationsApi } from './api';
 import { pathOf } from './links';
@@ -16,20 +16,14 @@ const POLL_MS = 15_000;
 /** iOS can start the app for the background task while the phone is locked. The saved connection cannot be read then, and looks as if there were none. */
 let mayBeLocked = AppState.currentState !== 'active';
 let isEmptying = false;
-const isUnsent = (chat: string) => chat in connection.unsent.store.get().byChat;
+
+function isCurrent(client: DaemonClient) {
+  const { current } = connection.store.get();
+  return current.status === 'connected' && current.client === client;
+}
 
 export function DeviceHooks() {
   const { current } = useStore(connection.store);
-  const wasConnected = useRef(false);
-
-  useEffect(() => {
-    const hasLeft = current.status === 'none' && wasConnected.current;
-    wasConnected.current = current.status === 'connected';
-    if (!hasLeft) return;
-    void alerts.disconnect().catch(() => {});
-    forgetIntents();
-  }, [current.status]);
-
   useEffect(() => {
     if (!mayBeLocked) return;
     const onFront = () => {
@@ -64,11 +58,14 @@ function Connected({ client, token }: { client: DaemonClient; token: string }) {
   }, [response]);
 
   const takeRequests = useEffectEvent(async (isNew: boolean) => {
-    if (isEmptying) return;
+    if (isEmptying || !isCurrent(client)) return;
     isEmptying = true;
     try {
       const api = notificationsApi(client);
-      const { sent, waiting } = await emptyInbox({ inbox, client, findBot: (id) => findChat(api, 'bot', id), chats, isUnsent, selection: lastChoice.get().selection });
+      const { unsent, selection } = connection;
+      const isUnsent = (chat: string) => chat in unsent.store.get().byChat;
+      const { sent, waiting } = await emptyInbox({ inbox, client, findBot: (id) => findChat(api, 'bot', id), chats: chatsFor(client), isUnsent, selection });
+      if (!isCurrent(client)) return;
       if (sent !== null) {
         const target = pathOf({ kind: 'chat', id: sent });
         /* A chat that is already on the screen does not show a message that another copy of it could not send. */
@@ -78,6 +75,7 @@ function Connected({ client, token }: { client: DaemonClient; token: string }) {
       if (waiting !== null && waiting !== announced.current) Alert.alert('Orbit sends it later', 'This chat is still busy with an earlier message, or could not send it. Keep Orbit open, and your new message follows.');
       announced.current = waiting;
     } catch (error) {
+      if (!isCurrent(client)) return;
       if (error instanceof InboxProblem) Alert.alert('Could not send it to Orbit', error.message);
       else if (isNew) Alert.alert('Could not send it to Orbit', `${problemText(error)} Orbit tries again while the app is open.`);
     } finally {
@@ -89,10 +87,10 @@ function Connected({ client, token }: { client: DaemonClient; token: string }) {
     const onFront = () => {
       void takeRequests(true);
       void alerts.collect().catch(() => {});
-      void notificationsApi(client).bots().then(saveBots).catch(() => {});
+      void notificationsApi(client).bots().then((bots) => isCurrent(client) && saveBots(bots)).catch(() => {});
     };
     onFront();
-    void alerts.refresh({ url: client.url, token }).catch(() => {});
+    void alerts.refresh({ url: client.url, token, account: client.account }).catch(() => {});
     const front = AppState.addEventListener('change', (next) => next === 'active' && onFront());
     const asked = Linking.addEventListener('url', () => void takeRequests(true));
     const timer = setInterval(() => {
