@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
-import { formatEntry } from '../src/cli-logs.js';
+import { formatEntry, readLogLines } from '../src/cli-logs.js';
 import { collectDiagnostics } from '../src/diagnostics.js';
 import { finished, makeHome, onFileFinished, root, runCli, startCli, until, type Home } from './helpers.js';
 
@@ -22,6 +22,38 @@ function dataFolder(): string {
 }
 
 describe('agentctl logs', () => {
+  it('counts valid entries backwards within the byte window and prints them in order', async ({ expect }) => {
+    const home = logHome();
+    const tail = entry('older valid entry') + 'TypeError: synthetic crash\r\n{"message":\n' + entry('last π').trimEnd();
+    const clipped = 'TypeError: clipped';
+    const window = clipped.padEnd(1_048_576 - Buffer.byteLength(tail) - 1, 'x') + '\n' + tail;
+    writeFileSync(logPath(home), entry('outside the window') + window);
+    for (const [lines, expected] of [
+      [0, []],
+      [2, ['TypeError: synthetic crash', '2026-01-02T03:04:05.000Z info last π']],
+      [10, ['2026-01-02T03:04:05.000Z info older valid entry', 'TypeError: synthetic crash', '2026-01-02T03:04:05.000Z info last π']],
+    ] as const) {
+      const actual: string[] = [];
+      for await (const line of readLogLines(logPath(home), { home: home.path, lines, follow: false })) actual.push(line);
+      expect(actual).toEqual(expected);
+    }
+  });
+
+  it('follows an initial line whose final UTF-8 character is still being written', async ({ expect }) => {
+    const home = logHome();
+    const partial = Buffer.from(entry('split π'));
+    const split = partial.indexOf(Buffer.from('π')) + 1;
+    writeFileSync(logPath(home), Buffer.concat([Buffer.from(entry('first')), partial.subarray(0, split)]));
+    const rows = readLogLines(logPath(home), { home: home.path, lines: 1, follow: true });
+    try {
+      expect((await rows.next()).value).toBe('2026-01-02T03:04:05.000Z info first');
+      appendFileSync(logPath(home), partial.subarray(split));
+      expect((await rows.next()).value).toBe('2026-01-02T03:04:05.000Z info split π');
+    } finally {
+      await rows.return(undefined);
+    }
+  });
+
   it('prints the newest lines with the fields and the redaction of agentd diagnostics', async ({ expect }) => {
     const home = logHome();
     writeFileSync(
