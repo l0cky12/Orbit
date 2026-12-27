@@ -1,10 +1,14 @@
+import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
+import { openDatabase } from '../src/db.js';
+import { EventLog } from '../src/events.js';
 import { mentioned } from '../src/multi-agent/mentions.js';
-import type { RoomView } from '../src/multi-agent/rooms.js';
+import type { RoomSummary, RoomView } from '../src/multi-agent/rooms.js';
 import type { Provider } from '../src/provider.js';
+import { Secrets } from '../src/secrets.js';
 import { Cast, enlist, gate, quietRoom, readRoom, syncBots } from './cast.js';
-import { makeHome, startInProcess, until, type Home } from './helpers.js';
+import { closeLater, makeHome, startInProcess, until, type Home } from './helpers.js';
 
 const say = (api: ApiClient, room: RoomView, text: string, id?: string) => api.call<{ result: string }>('POST', `/v1/rooms/${room.id}/messages`, { text, ...(id && { id }) });
 const lines = ({ messages }: RoomView) => messages.map(({ kind, authorName, text }) => (kind === 'note' ? `* ${text}` : `${authorName}: ${text}`));
@@ -29,6 +33,57 @@ describe('mentioned', () => {
 });
 
 describe.concurrent('a group room', () => {
+  it('lists current seats, last messages and request IDs in room order', async ({ expect }) => {
+    const secret = 'room-secret-for-test';
+    const { api, room, home } = await openRoom(new Cast(() => 'fine'), makeHome({}, { KEY: secret }));
+    const list = () => api.call<{ rooms: RoomSummary[] }>('GET', '/v1/rooms').then(({ rooms }) => rooms);
+    expect(await list()).toEqual([{ id: room.id, title: room.title, createdAt: room.createdAt, members: room.members, lastMessage: null }]);
+
+    const { room: second } = await api.call<{ room: RoomView }>('POST', '/v1/rooms', { title: 'Second', members: ['bot-quill', 'bot-pip'] });
+    await api.call('PATCH', `/v1/rooms/${room.id}`, { members: ['bot-marlow', 'bot-quill', 'bot-pip'] });
+    const [pip, quill, marlow] = room.members;
+    if (!pip || !quill || !marlow) throw new Error('expected three room seats');
+    const db = closeLater(openDatabase(join(home.path, 'agentd.sqlite')));
+    const log = new EventLog(db, new Secrets({}));
+
+    // Write a snapshot from before the secret was known, without waking the seats.
+    db.transaction(() => {
+      db.prepare('UPDATE rooms SET created_at = ?').run(room.createdAt);
+      db.prepare('UPDATE rooms SET title = ? WHERE id = ?').run(`Launch ${secret}`, room.id);
+      db.prepare('UPDATE agents SET name = ? WHERE id = ?').run(`Pip ${secret}`, pip.id);
+      db.prepare('INSERT INTO room_members (room_id, agent_id, session_id, position) VALUES (?, ?, ?, ?)').run(room.id, 'missing-bot', 'missing-seat', -1);
+      const started = { kind: 'turn_started', turnId: 'turn', text: 'work', context: '' } as const;
+      log.append(pip.sessionId, [started]);
+      log.append(quill.sessionId, [started, { kind: 'tool_call', turnId: 'turn', callId: 'write', tool: 'write_file', input: {}, access: 'needs_approval' }]);
+      log.append(marlow.sessionId, [{ ...started, voiceCall: 'offline' }, { kind: 'turn_ended', turnId: 'turn', status: 'completed', reason: '' }]);
+      db.prepare(`INSERT INTO agent_inbox (id, dedupe_key, session_id, kind, text, wakes, chain_id, created_at)
+        VALUES ('queued', 'queued', ?, 'room', 'work', 1, 'request', ?)`).run(marlow.sessionId, room.createdAt);
+      const message = db.prepare('INSERT INTO room_messages (id, room_id, kind, author_id, author_name, text, chain_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+      message.run('previous', room.id, 'user', null, 'You', 'work', 'previous', room.createdAt);
+      message.run('reply', room.id, 'agent', pip.id, `Pip ${secret}`, secret, `request-${secret}`, room.createdAt);
+      message.run('latest', second.id, 'user', null, 'You', 'hello', 'latest', room.createdAt);
+    })();
+
+    const [firstSummary, secondSummary] = await list();
+    expect(firstSummary).toEqual({
+      id: room.id, title: 'Launch [redacted:KEY]', createdAt: room.createdAt,
+      members: [
+        { ...marlow, status: 'running' },
+        { ...quill, status: 'waiting_approval', turnId: 'turn' },
+        { ...pip, name: 'Pip [redacted:KEY]', status: 'running', turnId: 'turn' },
+      ],
+      lastMessage: { seq: 2, id: 'reply', kind: 'agent', authorId: pip.id, authorName: 'Pip [redacted:KEY]', text: '[redacted:KEY]', requestId: 'request-[redacted:KEY]', at: room.createdAt },
+    });
+    expect(secondSummary).toEqual({
+      id: second.id, title: second.title, createdAt: room.createdAt,
+      members: second.members.map((member) => member.id === pip.id ? { ...member, name: 'Pip [redacted:KEY]' } : member),
+      lastMessage: { seq: 3, id: 'latest', kind: 'user', authorId: null, authorName: 'You', text: 'hello', at: room.createdAt },
+    });
+    const detail = await readRoom(api, room.id);
+    expect(detail.members).toEqual(firstSummary?.members);
+    expect(detail.lastMessage).toEqual(firstSummary?.lastMessage);
+  });
+
   it('sends a message to each Bot it names, and to the first Bot when it names none', async ({ expect }) => {
     const provider = new Cast(({ who }) => `${who} here`);
     const { api, room } = await openRoom(provider);
