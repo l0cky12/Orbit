@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, StyleSheet, Switch, View } from 'react-native';
 import { problemText } from '../../api/client';
@@ -7,6 +7,7 @@ import { relativeTime, routineControls, scheduleText } from '../../lib/when';
 import { RoutineEditor } from '../../routines/RoutineEditor';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
+import { useRemove } from '../../ui/editing';
 import { Button, IconButton } from '../../ui/Button';
 import { Card } from '../../ui/Glass';
 import { haptics } from '../../ui/haptics';
@@ -28,7 +29,6 @@ const OUTCOMES = {
 export default function RoutineScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const navigation = useNavigation();
   const client = useClient();
   const theme = useTheme();
   const load = useCallback(async () => {
@@ -57,24 +57,11 @@ export default function RoutineScreen() {
     setBusy(null);
   };
   const openRun = (sessionId: string) => router.push({ pathname: '/chat/[id]', params: { id: sessionId } });
-  const leave = () => (router.canGoBack() ? router.back() : router.replace('/routines'));
-
-  const remove = async (updatedAt?: string) => {
-    setBusy('delete');
-    try {
-      await client.removeRoutine(id, updatedAt);
-      haptics.good();
-      if (navigation.isFocused()) leave();
-    } catch (failure) {
-      haptics.bad();
-      Alert.alert('Could not delete it', problemText(failure));
-      setBusy(null);
-    }
-  };
+  const { leave, remove } = useRemove('/routines');
   const confirmRemove = ({ title, updatedAt }: Routine) =>
     Alert.alert(`Delete ${title}?`, 'This stops the run that is working now and deletes the list of runs. You cannot undo this.', [
       { text: 'Keep', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void remove(updatedAt) },
+      { text: 'Delete', style: 'destructive', onPress: () => void remove(() => client.removeRoutine(id, updatedAt), (isBusy) => setBusy(isBusy ? 'delete' : null)) },
     ]);
 
   return (

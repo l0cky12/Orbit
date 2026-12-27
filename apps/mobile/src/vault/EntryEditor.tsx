@@ -1,11 +1,10 @@
 import { Stack } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Linking, StyleSheet, Switch, View } from 'react-native';
-import { problemText } from '../api/client';
+import { Linking, StyleSheet, Switch, View } from 'react-native';
 import { useLeave } from '../ui/BackButton';
 import { Button, IconButton } from '../ui/Button';
+import { confirmDiscard, useSave } from '../ui/editing';
 import { Card } from '../ui/Glass';
-import { haptics } from '../ui/haptics';
 import { Label } from '../ui/Label';
 import { Screen } from '../ui/Screen';
 import { space, useTheme } from '../ui/theme';
@@ -25,8 +24,7 @@ export function EntryEditor({ entry, category, preset }: Props) {
   const leave = useLeave('/vault');
   const [before] = useState(() => (entry ? draftOf(entry) : newDraft(category, preset)));
   const [draft, setDraft] = useState(before);
-  const [isSaving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { isSaving, problem, save } = useSave();
   const isNew = entry === null;
   const added = preset ? `Add ${preset.label} key` : CATEGORIES.find(({ value }) => value === category)?.add;
   const title = isNew ? (added ?? '') : EDIT[category];
@@ -34,35 +32,16 @@ export function EntryEditor({ entry, category, preset }: Props) {
   const hasTotp = entry?.category === 'login' && entry.hasTotp;
   const change = (part: Partial<typeof draft>) => setDraft((now) => ({ ...now, ...part }));
 
-  const save = async () => {
-    setSaving(true);
-    setProblem(null);
-    try {
-      await (entry ? vault.change(entry.id, bodyOf(draft, false)) : vault.add(bodyOf(draft, true)));
-      haptics.good();
-      /* iOS offers to save a password that is still in a field when the field goes away. */
-      setDraft(before);
-      leave();
-    } catch (error) {
-      haptics.bad();
-      setProblem(problemText(error));
-      setSaving(false);
-    }
+  /* iOS offers to save a password that is still in a field when the field goes away. */
+  const clearAndLeave = () => {
+    setDraft(before);
+    leave();
   };
+  const write = () => entry ? vault.change(entry.id, bodyOf(draft, false)) : vault.add(bodyOf(draft, true));
   const close = () => {
     if (isSaving) return;
     if (!hasChanges) return leave();
-    Alert.alert('Discard your changes?', 'What you typed is not saved.', [
-      { text: 'Keep editing', style: 'cancel' },
-      {
-        text: 'Discard',
-        style: 'destructive',
-        onPress: () => {
-          setDraft(before);
-          leave();
-        },
-      },
-    ]);
+    confirmDiscard(clearAndLeave);
   };
   const field = ({ key, label, placeholder, isSecret = false, isOptional, keyboard, hasCapitals }: FieldSpec) => {
     const isKept = isSecret && !isNew && (key !== 'totp' || hasTotp);
@@ -124,7 +103,7 @@ export function EntryEditor({ entry, category, preset }: Props) {
           {problem}
         </Label>
       )}
-      <Button label="Save" isBusy={isSaving} disabled={!isComplete(draft, isNew) || (!isNew && !hasChanges)} onPress={() => void save()} />
+      <Button label="Save" isBusy={isSaving} disabled={!isComplete(draft, isNew) || (!isNew && !hasChanges)} onPress={() => void save(write, clearAndLeave)} />
     </Screen>
   );
 }
