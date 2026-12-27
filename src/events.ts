@@ -67,7 +67,6 @@ export class EventLog {
   constructor(db: Db, secrets: Secrets) {
     this.#db = db;
     this.#secrets = secrets;
-    db.exec(`CREATE INDEX IF NOT EXISTS question_calls_by_session ON events (session_id) WHERE seq > 0 AND ${QUESTION_CALL}`);
     this.#viewRows = db.prepare<{ id: string }, Row & { kind: string }>(`
       SELECT seq, session_id, kind, body, created_at FROM events
       WHERE seq = (SELECT MIN(seq) FROM events WHERE session_id = @id AND seq > 0)
@@ -166,12 +165,6 @@ export class EventLog {
       )
       ORDER BY seq`).all(sessionId);
     return this.#load(rows);
-  }
-
-  questionSessionIds(): string[] {
-    return this.#db.prepare<[], { session_id: string }>(`
-      SELECT DISTINCT session_id FROM events WHERE seq > 0 AND ${QUESTION_CALL}
-    `).all().map(({ session_id }) => session_id);
   }
 
   /** Return the newest events in chronological order, with the same live redaction as read(). */

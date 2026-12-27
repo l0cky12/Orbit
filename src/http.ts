@@ -134,7 +134,7 @@ export type ApiDeps = {
   /** Rejects while the saved secrets cannot be read, because a message that repeats one would be stored as it is. */
   ready?: () => Promise<void>;
   approvalRefusal?: (sessionId: string, callId: string) => string | null;
-  decisions: () => ReturnType<typeof import('./decision-inbox.js').decisionInbox>;
+  decisions: ReturnType<typeof import('./decision-inbox.js').decisionInbox>;
   connectors: Connectors;
   google: GoogleApps;
   slack: SlackApps;
@@ -398,7 +398,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return ok(settled);
       },
     ],
-    ['GET', '/v1/decisions', () => ok({ decisions: decisions() })],
+    ['GET', '/v1/decisions', ({ url }) => ok(url.searchParams.get('counts') === '1' ? { counts: decisions.counts() } : { decisions: decisions.list() })],
     ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
     [
       'POST',

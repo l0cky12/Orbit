@@ -1,14 +1,15 @@
 import type { DraftCards } from './cards/draft-send/cards.js';
-import { cardEntries } from './cards/question/card.js';
-import type { EventLog } from './events.js';
-import { awaitingApproval, fold } from './session.js';
+import type { Db } from './db.js';
+import { decisionIndex } from './decision-index.js';
+import type { Secrets } from './secrets.js';
 
 type Source = { sessionId: string; callId: string };
 export type DecisionTarget =
   | { kind: 'approval' | 'question'; source: Source }
   | { kind: 'draft'; source: Source & { draftId: string } };
 type Reference = { openedAt: string; revision: number; reason: string } & DecisionTarget;
-type Bot = { id: string; name: string };
+type Owner = { bot: { id: string; name: string } | null; routineId?: string; ownerId?: string };
+type InboxDeps = { db: Db; secrets: Secrets; drafts: DraftCards; ownerOf(sessionId: string): Owner | undefined };
 
 const APPROVAL_REASONS = new Map([
   ['write_file', 'Write a file'],
@@ -17,41 +18,54 @@ const APPROVAL_REASONS = new Map([
   ['memory_forget', 'Remove a memory'],
 ]);
 
-type InboxDeps = { log: EventLog; drafts: DraftCards; botOf(sessionId: string): Bot | null | undefined };
+export function decisionInbox({ db, secrets, drafts, ownerOf }: InboxDeps) {
+  const index = decisionIndex(db, secrets);
+  const hiddenBots = db.prepare<[], string>(`
+    SELECT profile.key FROM home_profile, json_each(preferences) AS profile WHERE json_extract(profile.value, '$.hidden') = 1
+  `).pluck();
 
-export function decisionInbox({ log, drafts, botOf }: InboxDeps) {
-  const references: Reference[] = [];
-  for (const sessionId of log.sessionsWithOpenTurn()) {
-    const events = log.readForView(sessionId);
-    const { turn } = fold(events);
-    const pending = new Map(awaitingApproval(turn).map(({ callId, tool }) => [callId, tool]));
-    for (const event of events) {
-      if (event.kind !== 'waiting_approval' || event.turnId !== turn?.turnId) continue;
-      const tool = pending.get(event.callId);
-      if (tool !== undefined) references.push({
-        kind: 'approval', source: { sessionId, callId: event.callId }, openedAt: event.at, revision: event.seq,
-        reason: APPROVAL_REASONS.get(tool) ?? 'Approve a tool call',
-      });
+  function list() {
+    const references: Reference[] = [];
+    for (const { sessionId, callId, kind, openedAt, revision, tool } of index.pending()) {
+      const reason = kind === 'question' ? 'Answer a question' : APPROVAL_REASONS.get(tool) ?? 'Approve a tool call';
+      references.push({ kind, source: { sessionId, callId }, openedAt, revision, reason });
     }
-  }
-  for (const sessionId of log.questionSessionIds()) {
-    for (const { card, opened } of cardEntries(log.readForQuestionCards(sessionId))) {
-      if (card.state === 'pending') references.push({
-        kind: 'question', source: { sessionId, callId: card.callId }, openedAt: opened.at, revision: opened.seq,
-        reason: 'Answer a question',
-      });
+    for (const { id, sessionId, callId, openedAt, revision, unconfirmedService } of drafts.openReferences()) {
+      const reason = unconfirmedService === 'slack' ? 'Check delivery in Slack' : unconfirmedService === 'gmail' ? 'Check Sent in Gmail' : 'Review a message draft';
+      references.push({ kind: 'draft', source: { sessionId, callId, draftId: id }, openedAt, revision, reason });
     }
-  }
-  for (const { id, sessionId, callId, openedAt, revision } of drafts.openReferences()) {
-    references.push({ kind: 'draft', source: { sessionId, callId, draftId: id }, openedAt, revision, reason: 'Review a message draft' });
+
+    const owners = new Map<string, Owner | undefined>();
+    return references.sort((a, b) => a.openedAt.localeCompare(b.openedAt)).flatMap((reference) => {
+      const { sessionId } = reference.source;
+      if (!owners.has(sessionId)) owners.set(sessionId, ownerOf(sessionId));
+      const owner = owners.get(sessionId);
+      if (!owner) return [];
+      const { bot, routineId } = owner;
+      return [secrets.redactDeep({ ...reference, ...(routineId && { routineId }), bot: bot ? { id: bot.id, name: bot.name } : { id: null, name: 'Orbit' } })];
+    });
   }
 
-  const bots = new Map<string, Bot | null | undefined>();
-  return references.sort((a, b) => a.openedAt.localeCompare(b.openedAt)).flatMap((reference) => {
-    const { sessionId } = reference.source;
-    if (!bots.has(sessionId)) bots.set(sessionId, botOf(sessionId));
-    const bot = bots.get(sessionId);
-    if (bot === undefined) return [];
-    return [{ ...reference, bot: bot ? { id: bot.id, name: bot.name } : { id: null, name: 'Orbit' } }];
-  });
+  function counts() {
+    const sessions = new Map<string, number>();
+    for (const { sessionId, count } of [...index.counts(), ...drafts.openCounts()]) sessions.set(sessionId, (sessions.get(sessionId) ?? 0) + count);
+    if (!sessions.size) return [];
+    const hidden = new Set(hiddenBots.all());
+    const bots = new Map<string, number>();
+    const routines = new Map<string, number>();
+    for (const [sessionId, count] of sessions) {
+      const owner = ownerOf(sessionId);
+      if (!owner || hidden.has(owner.ownerId ?? owner.bot?.id ?? '')) continue;
+      const id = owner.routineId ?? owner.bot?.id;
+      if (!id) continue;
+      const group = owner.routineId ? routines : bots;
+      group.set(id, (group.get(id) ?? 0) + count);
+    }
+    return secrets.redactDeep([
+      ...Array.from(bots, ([botId, count]) => ({ botId, count })),
+      ...Array.from(routines, ([routineId, count]) => ({ routineId, count })),
+    ]);
+  }
+
+  return { list, counts };
 }

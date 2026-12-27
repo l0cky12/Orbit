@@ -1,9 +1,13 @@
-import { it } from 'vitest';
+import { join } from 'node:path';
+import { it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import type { DraftCard } from '../src/cards/draft-send/cards.js';
 import type { QuestionCard } from '../src/cards/question/card.js';
+import { openDatabase } from '../src/db.js';
+import { EventLog, type EventBody } from '../src/events.js';
 import { initHome } from '../src/home/account.js';
-import { call, makeHome, Session, startInProcess } from './helpers.js';
+import { Cast, enlist, quietRoom } from './cast.js';
+import { call, closeLater, makeHome, Session, startInProcess } from './helpers.js';
 
 const email = 'owner@example.net';
 const password = 'decision inbox test password';
@@ -29,6 +33,7 @@ function homeDevice(url: string, token: string): Reader {
   };
 }
 
+const counts = (api: Reader) => api.call('GET', '/v1/decisions?counts=1');
 const inbox = async (api: Reader) => (await api.call<{ decisions: Decision[] }>('GET', '/v1/decisions')).decisions;
 
 async function signIn(url: string) {
@@ -70,6 +75,7 @@ it('finds all three decisions after 100 newer chats, and reconciles existing Hom
   expect((await fetch(`${url}/v1/decisions`, { method: 'POST', headers: { authorization: `Bearer ${token}` } })).status).toBe(404);
   const initial = await inbox(device);
   expect(initial).toHaveLength(3);
+  expect(await counts(device)).toEqual({ counts: [] });
   expect(await inbox(api)).toEqual(initial);
   const summary = JSON.stringify(initial);
   for (const privateText of [filename, 'private file contents', prompt, 'Private option', channel, body, token]) expect(summary).not.toContain(privateText);
@@ -135,9 +141,151 @@ it('hides decisions from a removed Bot even if its ID is reused for a new chat',
     { kind: 'draft', bot: { id: 'editor', name: 'Editor' }, source: { sessionId: original.id } },
   ]);
 
+  expect(await counts(api)).toEqual({ counts: [{ botId: 'editor', count: 2 }] });
   await save(1, []);
+  expect(await counts(api)).toEqual({ counts: [] });
   expect(await inbox(api)).toEqual([]);
   const replacement = await save(2, [bot]);
   expect(replacement.byBot.editor).not.toBe(original.id);
   expect(await inbox(api)).toEqual([]);
+});
+
+const questionInput = { questions: [{ id: 'choice', prompt: 'Private question', options: [{ id: 'yes', label: 'Yes' }] }] };
+const ask = call('ask_question', questionInput);
+const write = call('write_file', { path: 'test.txt', content: 'Private contents' });
+const bot = { id: 'writer', name: 'Writer', instructions: '', selection: null, profile: null };
+
+it('groups completed runs by routine, filters hidden owners, and removes stopped and deleted work', async ({ expect }) => {
+  const { api } = await startInProcess(makeHome());
+  const profile = '/v1/home/profile';
+  const { byBot } = await api.call<{ byBot: { writer: string } }>('PUT', profile, { revision: 0, bots: [bot] });
+  const chat = new Session(api, byBot.writer);
+  await chat.send(ask);
+  const create = (prompt: string) => api.call<{ id: string }>('POST', '/v1/routines', {
+    title: 'Test', prompt, botId: bot.id, schedule: { kind: 'interval', everySeconds: 3600 },
+  });
+  const run = (id: string) => api.call<{ sessionId: string; id: string }>('POST', `/v1/routines/${id}/run`);
+  const routine = await create(ask);
+  for (let i = 0; i < 2; i++) {
+    const { sessionId } = await run(routine.id);
+    expect((await new Session(api, sessionId).settled()).lastTurn?.status).toBe('completed');
+  }
+  expect(await counts(api)).toEqual({ counts: [{ botId: bot.id, count: 1 }, { routineId: routine.id, count: 2 }] });
+  expect(await inbox(api)).toMatchObject([
+    { kind: 'question', bot: { id: bot.id } },
+    { kind: 'question', routineId: routine.id }, { kind: 'question', routineId: routine.id },
+  ]);
+  const hidden = { shape: 'bean', color: 'purple', about: '', language: 'English', voice: { name: 'Alice', speed: 1 }, tasks: [], suggestions: [], hidden: true };
+  await api.call('PUT', profile, { revision: 1, bots: [{ ...bot, profile: hidden }] });
+  expect(await counts(api)).toEqual({ counts: [] });
+  expect(await inbox(api)).toHaveLength(3);
+  await api.call('PUT', profile, { revision: 2, bots: [bot] });
+  await api.call('DELETE', `/v1/routines/${routine.id}`);
+  expect(await inbox(api)).toHaveLength(1);
+  const other = await create(write);
+  const pending = await run(other.id);
+  expect((await new Session(api, pending.sessionId).settled()).status).toBe('waiting_approval');
+  expect(await counts(api)).toEqual({ counts: [{ botId: bot.id, count: 1 }, { routineId: other.id, count: 1 }] });
+  await api.stopTurn(pending.sessionId, pending.id);
+  expect(await counts(api)).toEqual({ counts: [{ botId: bot.id, count: 1 }] });
+  expect(await inbox(api)).toHaveLength(1);
+});
+
+it('indexes a Home move in the destination transaction and settles imported cards', async ({ expect }) => {
+  const source = await startInProcess(makeHome());
+  const chat = await Session.create(source.api);
+  await chat.send(ask);
+  const destination = makeHome();
+  const { account } = await initHome(destination.path, email, password, 0);
+  const { daemon, api } = await startInProcess(destination);
+  const server = daemon.homeUrl!;
+  const { token } = await signIn(server);
+  await source.api.call('POST', '/v1/home/move', {
+    accountId: account.id, server, token, bots: [bot], byBot: { writer: chat.id }, botByRoutine: {},
+  });
+  const [item] = await inbox(api);
+  expect(item).toMatchObject({ kind: 'question', source: { sessionId: chat.id } });
+  expect(await counts(api)).toEqual({ counts: [{ botId: bot.id, count: 1 }] });
+  await api.call('POST', `/v1/sessions/${chat.id}/question-cards/${item!.source.callId}`, { state: 'dismissed' });
+  expect(await counts(api)).toEqual({ counts: [] });
+});
+
+it('labels uncertain delivery without returning either draft body', async ({ expect }) => {
+  const home = makeHome();
+  const first = await startInProcess(home);
+  const chat = await Session.create(first.api);
+  await chat.send(call('draft_external_message', { gmail: { to: ['kim@example.net'], subject: 'Private', body: 'Private email' } }));
+  await chat.send(call('draft_external_message', { slack: { target: '#private', body: 'Private Slack' } }));
+  expect(await inbox(first.api)).toMatchObject([{ reason: 'Review a message draft' }, { reason: 'Review a message draft' }]);
+  await first.daemon.stop();
+  const db = openDatabase(join(home.path, 'agentd.sqlite'));
+  db.exec("UPDATE draft_cards SET state = 'sending'");
+  db.close();
+  const { api } = await startInProcess(home);
+  const drafts = await inbox(api);
+  expect(drafts).toMatchObject([{ reason: 'Check Sent in Gmail' }, { reason: 'Check delivery in Slack' }]);
+  expect(JSON.stringify(drafts)).not.toMatch(/Private|kim@example.net|#private/);
+});
+
+it('backfills old, valid questions once and reads only pending pointers after restart', async ({ expect }) => {
+  const secret = 'a-private-call-id';
+  const home = makeHome({}, { KEY: secret });
+  const path = join(home.path, 'agentd.sqlite');
+  const before = openDatabase(path);
+  const add = before.prepare("INSERT INTO events(session_id, kind, body, created_at) VALUES ('chat', ?, ?, '2001-01-01T00:00:00.000Z')");
+  const append = (event: EventBody) => Number(add.run(event.kind, JSON.stringify(event)).lastInsertRowid);
+  const turnId = 'original';
+  append({ kind: 'session_created', title: 'Test', origin: { kind: 'chat' } });
+  append({ kind: 'turn_started', text: 'Private', context: '', turnId });
+  const question = (callId: string, input: unknown) => {
+    append({ kind: 'tool_call', callId, turnId, tool: 'ask_question', input, access: 'safe' });
+    return append({ kind: 'tool_result', callId, turnId, status: 'ok', output: 'Private result' });
+  };
+  const revision = question('valid', questionInput);
+  question('bad', { questions: [] });
+  question('closed', questionInput);
+  question(secret, questionInput);
+  append({ kind: 'turn_ended', turnId, status: 'completed', reason: '' });
+  append({ kind: 'turn_started', text: '', context: '', turnId: 'later', card: { callId: 'closed', state: 'dismissed' } });
+  append({ kind: 'turn_ended', turnId: 'later', status: 'completed', reason: '' });
+  before.close();
+
+  const { api } = await startInProcess(home);
+  const read = vi.spyOn(EventLog.prototype, 'read');
+  const cards = vi.spyOn(EventLog.prototype, 'readForQuestionCards');
+  const open = vi.spyOn(EventLog.prototype, 'sessionsWithOpenTurn');
+  try {
+    const items = await inbox(api);
+    expect(items).toMatchObject([
+      { source: { callId: 'valid' }, revision, openedAt: '2001-01-01T00:00:00.000Z' },
+      { source: { callId: '[redacted:KEY]' } },
+    ]);
+    expect(await counts(api)).toEqual({ counts: [] });
+    expect(open).not.toHaveBeenCalled();
+    expect(cards).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+    cards.mockRestore();
+    open.mockRestore();
+  }
+  await api.call('POST', '/v1/sessions/chat/question-cards/' + encodeURIComponent('[redacted:KEY]'), { state: 'dismissed' });
+  await new Session(api, 'chat').settled();
+  expect(await inbox(api)).toMatchObject([{ source: { callId: 'valid' } }]);
+  const db = closeLater(openDatabase(path));
+  db.exec("DROP TRIGGER events_no_delete; DELETE FROM events WHERE session_id = 'chat'");
+  expect(await inbox(api)).toEqual([]);
+});
+
+it('keeps a room question only while its seat belongs to the Bot', async ({ expect }) => {
+  const { api } = await startInProcess(makeHome(), new Cast(() => ({ tool: 'ask_question', input: questionInput })));
+  await enlist(api, 'Pip', 'Quill');
+  const { room } = await api.call<{ room: { id: string } }>('POST', '/v1/rooms', { title: 'Review', members: ['bot-pip', 'bot-quill'] });
+  await api.call('POST', `/v1/rooms/${room.id}/messages`, { text: '@Pip please ask' });
+  await quietRoom(api, room.id);
+  expect(await inbox(api)).toMatchObject([{ kind: 'question', bot: { id: 'bot-pip' } }]);
+  expect(await counts(api)).toEqual({ counts: [{ botId: 'bot-pip', count: 1 }] });
+  await api.call('DELETE', `/v1/rooms/${room.id}`);
+  expect(await inbox(api)).toEqual([]);
+  expect(await counts(api)).toEqual({ counts: [] });
 });
