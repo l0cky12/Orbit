@@ -33,6 +33,13 @@ pub struct Account {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReviewedMessage {
+    position: String,
+    revision: String,
+}
+
+#[derive(Deserialize, Serialize)]
 struct Device {
     account: Account,
     token: String,
@@ -266,6 +273,22 @@ impl Connection {
             });
             sleep(Duration::from_secs(seconds)).await;
         }
+    }
+
+    pub async fn move_follow_ups(&self, cancel: Option<ReviewedMessage>) -> Result<Value, String> {
+        let _guard = self.client.opening.lock().await;
+        if self.local_daemon.is_none()
+            || !matches!(self.saved.target, Target::Local)
+            || !matches!(read_selection(&self.file).map_err(|error| error.to_string())?.target, Target::Local)
+        {
+            return Err("Queued messages for a move are available only on the local installation.".into());
+        }
+        self.client.wait_for_start().await?;
+        let (method, path, body) = match cancel {
+            Some(target) => (Method::POST, "/v1/home/move/follow-ups/cancel", Some(json!(target))),
+            None => (Method::GET, "/v1/home/move/follow-ups", None),
+        };
+        self.client.call(method, path, body).await.map_err(ApiError::into_message)
     }
 
     pub async fn login(&self, server: &str, email: &str, password: &str, move_data: bool, mut bots: Vec<ProfileBot>) -> Result<(), String> {
