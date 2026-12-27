@@ -3967,6 +3967,188 @@ function computerShell(report, agentd) {
 const CONNECTED = { state: "connected", url: "http://127.0.0.1:7717" };
 const UNAVAILABLE = { state: "unavailable", reason: "agentd stopped" };
 const textOf = (t, selector) => t.evaluate(`document.querySelector(${js(selector)}).innerText`);
+function reportShell(enabled, slow, unavailable) {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.reports = [];
+  globalThis.lookups = [];
+  globalThis.outcome = { status: "sent", number: 42 };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (slow && command === "collect_diagnostics") await new Promise((resolve) => { globalThis.finishChecks = resolve; });
+    if (command === "bug_reporting_enabled") return enabled;
+    if (command === "installed_version") return unavailable ? "" : "0.2.0";
+    if (command === "collect_diagnostics" && unavailable) throw { kind: "refused", message: "private path" };
+    if (command === "submit_bug_report") {
+      globalThis.reports.push(args.report);
+      return globalThis.outcome;
+    }
+    if (command === "bug_report_status") {
+      globalThis.lookups.push(args.number);
+      return "closed";
+    }
+    return invoke(command, args);
+  };
+}
+
+async function openAbout(t) {
+  await t.act("account-menu");
+  await t.pick("More");
+  await t.pick("About Orbit");
+  await t.see(".dialog-about", "Report a bug");
+}
+
+async function openReport(t, { enabled = true, slow = false, unavailable = false } = {}) {
+  const report = runningReport();
+  report.log.entries.push({ level: "error", message: "personal conversation", error: "token=private" });
+  await beforeLoad(t, `
+    localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}');
+    (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(CONNECTED)}); (${reportShell})(${enabled}, ${slow}, ${unavailable});
+  `);
+  await t.open(installed);
+  await openAbout(t);
+  await t.act("report-bug");
+  await t.see(".dialog-report", slow ? "Checking this device" : unavailable ? "Diagnostics are unavailable" : "Recent errors: 1");
+}
+
+async function reopenReport(t) {
+  await t.until('!document.querySelector(".dialog-report")');
+  await t.act("report-bug");
+}
+
+const postReport = (t) => t.click('.dialog-report [type="submit"]');
+check("bug report previews safe details, posts once and keeps only an issue number through a reload", async (t) => {
+  await openReport(t);
+  equal(await t.evaluate("reports.length"), 0, "posts before consent");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "empty report blocked");
+  await fill(t, "description", "The tray icon disappears after waking my computer.");
+  await postReport(t);
+  await t.see(".dialog-report", "Issue #42");
+  const posted = await t.evaluate("reports");
+  equal(posted.length, 1, "posts");
+  if (!/^[a-f0-9-]{36}$/.test(posted[0].id)) throw new Error("Missing retry id");
+  equal(posted[0], {
+    id: posted[0].id, description: "The tray icon disappears after waking my computer.",
+    diagnostics: { version: "0.2.0", node: "24.24.0", platform: "linux", arch: "x64", daemon: "running", config: "readable", sandbox: true, errors: 1 },
+  }, "only visible diagnostics");
+  equal(await t.evaluate('JSON.parse(localStorage.getItem("shell:bug-reports"))'), { version: 1, value: [42] }, "stored receipt");
+  await t.open(installed);
+  await openAbout(t);
+  await t.act("my-reports");
+  await t.see(".dialog-report", "Issue #42");
+  equal(await t.evaluate('document.querySelector(".dialog-report a").href'), "https://github.com/l0cky12/Orbit/issues/42", "issue link");
+  equal(await t.evaluate("lookups"), [], "no background lookups");
+  await t.click(".dialog-report li button");
+  await t.see(".dialog-report", "Closed");
+  equal(await t.evaluate("lookups"), [42], "check requested issue");
+});
+
+check("bug report omits diagnostics, blocks a pasted secret and reuses the id on retry", async (t) => {
+  await openReport(t);
+  await t.click('.dialog-report [role="switch"]');
+  await fill(t, "description", "token=private");
+  await t.see(".dialog-report [role=alert]", "Remove passwords");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "credential blocked");
+  await fill(t, "description", "The window went blank");
+  await t.evaluate('outcome = { status: "offline" }');
+  await postReport(t);
+  await t.see(".dialog-report [role=alert]", "Check your connection");
+  await t.evaluate('outcome = { status: "sent", number: 42 }');
+  await postReport(t);
+  await t.see(".dialog-report", "Issue #42");
+  const posted = await t.evaluate("reports");
+  equal(posted, Array(2).fill({ id: posted[0].id, description: "The window went blank" }), "identical retries without diagnostics");
+});
+
+check("bug report survives closing after an uncertain post and keeps the same id and opt-out", async (t) => {
+  await openReport(t);
+  await fill(t, "description", "Start\u200f over");
+  await t.see(".dialog-report [role=alert]", "direction marks");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "hidden text blocked");
+  await fill(t, "description", "Basic functionality is broken");
+  await t.click('.dialog-report [role="switch"]');
+  await t.evaluate('outcome = {status: "uncertain"}');
+  await postReport(t);
+  await t.see(".dialog-report [role=alert]", "Find this report");
+  const original = await t.evaluate("reports[0]");
+  await t.key("Escape");
+  await reopenReport(t);
+  await t.see(".dialog-report", "Discard report");
+  await t.until('document.querySelector(".dialog-report [role=switch]")');
+  equal(await t.evaluate('document.querySelector(".dialog-report [role=switch]").getAttribute("aria-checked")'), "false", "still opted out");
+  equal(await t.evaluate('document.querySelector(".dialog-report [role=alert] a").href.endsWith(reports[0].id)'), true, "search by original id");
+  await t.evaluate('outcome = {status: "sent", number: 42}');
+  await postReport(t);
+  await t.see(".dialog-report", "Issue #42");
+  equal(await t.evaluate("reports"), [original, original], "retry is unchanged");
+});
+
+check("bug report can be discarded after an error and a new report starts empty", async (t) => {
+  await openReport(t);
+  await fill(t, "description", "The screen flickers");
+  await t.evaluate('outcome = {status: "offline"}');
+  await postReport(t);
+  await t.see(".dialog-report", "Discard report");
+  await t.click('.dialog-report .dialog-actions [type="button"]');
+  await reopenReport(t);
+  await t.see(".dialog-report", "Recent errors: 1");
+  equal(await t.evaluate('document.querySelector(".dialog-report textarea").value'), "", "discarded text");
+  equal(await t.evaluate("reports.length"), 1, "no automatic retry");
+});
+
+check("bug report sent before diagnostics finish never attaches them on retry", async (t) => {
+  await openReport(t, { slow: true });
+  await fill(t, "description", "The window went blank");
+  await t.evaluate('outcome = { status: "offline" }');
+  await postReport(t);
+  await t.see(".dialog-report [role=alert]", "Check your connection");
+  await t.evaluate('finishChecks(); outcome = { status: "sent", number: 42 }');
+  await t.until("collected === 1");
+  await postReport(t);
+  await t.see(".dialog-report", "Issue #42");
+  const posted = await t.evaluate("reports");
+  equal(posted, Array(2).fill({ id: posted[0].id, description: "The window went blank" }), "consent and id across retries");
+});
+
+check("bug report pending during a dialog close can only be posted once", async (t) => {
+  await openReport(t);
+  await fill(t, "description", "The sidebar freezes");
+  await t.evaluate('outcome = new Promise((resolve) => { globalThis.finishPost = resolve; }); void 0');
+  await postReport(t);
+  await t.see(".dialog-report", "Posting…");
+  await t.key("Escape");
+  await reopenReport(t);
+  await t.see(".dialog-report", "Posting…");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "pending post blocked");
+  await t.evaluate('finishPost({ status: "sent", number: 42 })');
+  await t.see(".dialog-report", "Issue #42");
+  equal(await t.evaluate("reports.length"), 1, "only one post");
+});
+
+check("bug report can be filed when diagnostics fail and a full disk cannot store the receipt", async (t) => {
+  await openReport(t, { unavailable: true });
+  equal(await has(t, '.dialog-report [role="switch"]'), false, "no details to include");
+  await t.evaluate('globalThis.refusesDocument = "bug-reports"');
+  await fill(t, "description", "My disk is full.");
+  await postReport(t);
+  await t.see(".dialog-report", "Save this link");
+  await t.see(".dialog-report", "Issue #42");
+  const posted = await t.evaluate("reports");
+  equal(posted, [{ id: posted[0].id, description: "My disk is full." }], "description only");
+  equal(await t.evaluate('localStorage.getItem("shell:bug-reports")'), null, "no saved receipt");
+  equal(await has(t, '.dialog-report [type="submit"]'), false, "no second submission");
+});
+
+check("bug report in an unconfigured build offers a manual copy without sending anything", async (t) => {
+  await openReport(t, { enabled: false });
+  await t.see(".dialog-report", "Copy report");
+  equal(await has(t, '.dialog-report [type="submit"]'), false, "no direct submission");
+  await t.evaluate('navigator.clipboard.writeText = async (text) => clipboard.push(text)');
+  await fill(t, "description", "The window went blank");
+  await t.click(".dialog-report .dialog-actions button");
+  await t.until('clipboard[0]?.includes("The window went blank")');
+  equal(await t.evaluate("reports"), [], "manual copy never posts");
+  equal(await t.evaluate('clipboard[0].includes("private")'), false, "no private log data");
+});
+
 async function openComputerView(t, report, agentd) {
   await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(agentd)});`);
   await t.open(installed);

@@ -36,6 +36,7 @@ use crate::{
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
+    reports::{self, IssueStatus, Sent},
     routines::{Listing, RoutineChange, Run, Schedule},
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
@@ -72,6 +73,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         attach_box_host,
         back_up_vault,
         box_overview,
+        bug_report_status,
+        bug_reporting_enabled,
         byo_clouds,
         cancel_connector_login,
         cancel_dictation,
@@ -226,6 +229,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         stop_run,
         stop_turn,
         stop_voice_call,
+        submit_bug_report,
         submit_login_code,
         sync_desktop,
         synthesize_speech,
@@ -821,6 +825,21 @@ async fn set_open_at_login(shell: State<'_, Shell>, on: bool) -> Answer {
 #[tauri::command]
 fn installed_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
+}
+
+#[tauri::command]
+fn bug_reporting_enabled() -> bool {
+    reports::is_enabled()
+}
+
+#[tauri::command]
+async fn submit_bug_report(report: Value) -> Sent {
+    reports::submit(report).await
+}
+
+#[tauri::command]
+async fn bug_report_status(number: u64) -> IssueStatus {
+    reports::status(number).await
 }
 
 #[tauri::command]
