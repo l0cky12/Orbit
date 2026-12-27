@@ -1,0 +1,58 @@
+moon noise False decode 0.490/0.781 WER 3.05 clip WER 2.326/4.688
+moon noise True decode 0.530/0.891 WER 5.69 clip WER 4.688/9.535
+tiny noise False decode 0.872/1.417 WER 5.58 clip WER 5.451/6.383
+tiny noise True decode 1.018/1.301 WER 9.85 clip WER 8.906/19.354
+parakeet noise False decode 0.891/1.799 WER 2.03 clip WER 1.944/4.255
+parakeet noise True decode 1.234/2.296 WER 2.23 clip WER 1.845/4.651
+orbit-parakeet noise False decode 0.612/0.886 WER 0.51 clip WER 0.000/2.128
+orbit-parakeet noise True decode 0.603/0.863 WER 1.02 clip WER 1.064/2.326
+kokoro render 0.781/1.112 ratio 0.19
+piper render 0.082/0.123 ratio 0.029
+qwen3-tts-0.6b render 9.876/14.439 ratio 1.405
+small ready 0.593/0.746 ASR 0.146/0.222 first token 0.185/0.236 synthesis 0.045/0.063
+small-tuned ready 0.602/1.007 ASR 0.164/0.220 first token 0.173/0.247 synthesis 0.045/0.067
+small-plus ready 0.706/0.963 ASR 0.117/0.196 first token 0.179/0.257 synthesis 0.049/0.103
+compact-live ready 1.182/1.632 ASR 0.126/0.186 first token 0.178/0.250 synthesis 0.696/1.087
+moon-live ready 1.274/2.268 ASR 0.053/0.097 first token 0.168/0.378 synthesis 0.864/1.331
+medium ready 1.365/1.611 ASR 0.096/0.135 first token 0.233/0.496 synthesis 0.401/0.501
+medium-live ready 1.215/1.551 ASR 0.088/0.129 first token 0.255/0.343 synthesis 0.520/0.851
+rtx-live ready 0.974/1.494 ASR 0.114/0.164 first token 0.044/0.057 synthesis 0.681/1.086
+call-compact onset 2.225/2.952 endpoint 0.581/0.599 max 3.002 recall 5 additional stalls 0 samples with input 20
+call onset 2.433/2.904 endpoint 0.581/0.599 max 2.988 recall 5 additional stalls 0 samples with input 20
+call-rtx onset 2.379/2.949 endpoint 0.581/0.599 max 3.054 recall 5 additional stalls 0 samples with input 20
+call-brief onset 1.371/1.458 endpoint 0.581/0.599 max 1.46 recall 5 additional stalls 0 samples with input 20
+A.ogg duration 35.84
+B.ogg duration 17.43
+C.ogg duration 22.52
+call-brief.ogg duration 26.97
+call-compact.ogg duration 30.53
+call-rtx.ogg duration 46.07
+call.ogg duration 30.09
+daemon.ogg duration 181.45
+desktop-moonshine.ogg duration 13.78
+desktop-parakeet-idle.ogg duration 17.11
+desktop-parakeet.ogg duration 20.16
+matched run, brief False onset 1.964/2.186 gaps 0
+matched run, brief True onset 1.357/1.422 gaps 0
+echo cancellation False false triggers 20
+echo cancellation True false triggers 0
+interrupt offset ms 143.375/181.475
+silence ms 256 false splits 20
+silence ms 576 false splits 0
+silence detections 0 of 20
+noise detections 0 of 20
+compact load 1.482/1.651 cold first 4.781/5.276 worker RSS 624.432/632.810 server RSS 867.672/869.305
+compact warm 2.831/3.604 max 3.926 late 3.025/3.563 recall 5 stalls 0 peak MiB 759 878
+medium load 2.769/2.991 cold first 6.423/6.760 worker RSS 1370.053/1384.272 server RSS 1547.262/1549.024
+medium warm 2.878/5.870 max 5.891 late 2.916/5.068 recall 5 stalls 0 peak MiB 1503 1550
+rtx load 3.594/3.742 cold first 5.884/6.128 worker RSS 1426.340/1444.625 server RSS 3208.691/3208.835
+rtx warm 2.059/2.876 max 2.877 late 2.358/2.877 recall 5 stalls 0 peak MiB 1710 3208
+daemon, n=4, bot only 1.934/13.757
+daemon, reconstructed to full buffer 11.003/24.437
+matched answers 6
+prefix False prep 0.000/0.000 first token 1.545/1.548 first speech 2.767/2.784 including preparation 2.767/2.784
+prefix True prep 1.545/1.547 first token 0.045/0.046 first speech 1.267/1.272 including preparation 2.813/2.816
+desktop moonshine all 6.114/6.842 follow-ups 6.005/6.856
+desktop parakeet all 10.329/18.594 follow-ups 10.275/10.373
+desktop parakeet-idle all 9.079/11.907 follow-ups 8.934/9.195
+desktop interruptions ms 85.907/126.823

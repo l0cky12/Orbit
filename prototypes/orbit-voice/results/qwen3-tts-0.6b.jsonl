@@ -1,0 +1,6 @@
+{"engine": "qwen3-tts-0.6b", "i": 0, "line": 0, "load": 6.760619715001667, "render": 5.678383492999274, "audio": 2.96, "peak_mib": 2752.67578125, "cuda_allocated_mib": 2153.25830078125}
+{"engine": "qwen3-tts-0.6b", "i": 1, "line": 0, "load": 6.760619715001667, "render": 7.314720284000941, "audio": 3.44, "peak_mib": 2752.67578125, "cuda_allocated_mib": 2167.380859375}
+{"engine": "qwen3-tts-0.6b", "i": 2, "line": 1, "load": 6.760619715001667, "render": 9.876010649997625, "audio": 6.16, "peak_mib": 2752.67578125, "cuda_allocated_mib": 2247.41259765625}
+{"engine": "qwen3-tts-0.6b", "i": 3, "line": 2, "load": 6.760619715001667, "render": 10.322380345001875, "audio": 7.6, "peak_mib": 2752.67578125, "cuda_allocated_mib": 2290.1142578125}
+{"engine": "qwen3-tts-0.6b", "i": 4, "line": 3, "load": 6.760619715001667, "render": 7.194918945999234, "audio": 5.12, "peak_mib": 2752.67578125, "cuda_allocated_mib": 2290.1142578125}
+{"engine": "qwen3-tts-0.6b", "i": 5, "line": 4, "load": 6.760619715001667, "render": 15.467852614001458, "audio": 11.12, "peak_mib": 2752.67578125, "cuda_allocated_mib": 2393.61474609375}

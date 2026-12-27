@@ -1,0 +1,2 @@
+{"role":"user","denied":false,"chief":true,"call":true}
+{"role":"tool","denied":true,"chief":true,"call":true}
