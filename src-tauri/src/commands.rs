@@ -260,8 +260,8 @@ async fn home_login(
 }
 
 #[tauri::command]
-async fn home_move_follow_ups(
-    window: WebviewWindow,
+async fn home_move_follow_ups<R: tauri::Runtime>(
+    window: WebviewWindow<R>,
     connection: State<'_, Arc<Connection>>,
     cancel: Option<crate::home::ReviewedMessage>,
 ) -> Result<Value, String> {
