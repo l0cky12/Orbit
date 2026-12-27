@@ -11,7 +11,7 @@ import type { Meetings } from '../src/meet/meetings.js';
 import { JoinMeeting } from '../src/meet/routes.js';
 import type { Join, MeetTab, Screen } from '../src/meet/tab.js';
 import { Cast, enlist, gate, syncBots } from './cast.js';
-import { makeHome, startInProcess, until } from './helpers.js';
+import { makeHome, Session, startInProcess, until } from './helpers.js';
 
 const options = { link: 'https://meet.google.com/abc-defg-hij?authuser=1#extra', consent: true, useModel: false, replies: true, signedIn: false };
 const path = '/v1/meetings/bots/bot-sam';
@@ -315,6 +315,30 @@ describe('Google Meet controls in a local daemon', () => {
     expect(await view()).toMatchObject({ active: null, history: [], hasProfile: false });
   });
 
+  it('keeps the call and profile when a queued message stops the Bot from being removed', async ({ expect }) => {
+    const answering = gate();
+    const { api, bots, room, join, view } = await setup(new Cast(async () => {
+      await answering.opened;
+      return 'Done';
+    }));
+    room.profiles.add('bot-sam');
+    room.screens.push(live('We agreed on Friday.'));
+    const { active } = await join({ signedIn: true });
+    await until('captions', async () => (await view()).active?.count);
+    const queue = `/v1/sessions/${bots.Sam!.id}/follow-ups`;
+    await bots.Sam!.post('Plan the release.');
+    await api.call('POST', queue, { id: 'next', text: 'Send the recap to Lee.' });
+    const remove = () => syncBots(api, { Lee: bots.Lee! });
+    await expect(remove()).rejects.toThrow(/409.*queued/);
+    expect(await view()).toMatchObject({ active: { id: active!.id, count: 1 }, hasProfile: true });
+    expect(room.closed).toBe(0);
+    await api.call('DELETE', queue + '/next');
+    answering.open();
+    await remove();
+    await until('removed with the Bot', () => !room.profiles.has('bot-sam'));
+    expect(room.closed).toBe(1);
+  });
+
   it('only ends the call and deletes a profile once the entire Bot list save commits', async ({ expect }) => {
     const { api, home, room, join, view } = await setup();
     room.profiles.add('bot-sam');
@@ -336,6 +360,21 @@ describe('Google Meet controls in a local daemon', () => {
     } finally {
       db.close();
     }
+  });
+
+  it('clears the call, notes and profile of a Bot that starts over with a new chat, and nobody else’s', async ({ expect }) => {
+    const { api, bots, room, join, leave, finish, view } = await setup();
+    for (const bot of ['bot-sam', 'bot-lee']) room.profiles.add(bot);
+    room.screens.push(live('We agreed on Friday.'));
+    await leave((await join()).active!.id);
+    await finish();
+    await api.call('POST', other + '/join', options);
+    await join();
+    await until('Sam in a second call', async () => (await view()).active?.status === 'listening');
+    await syncBots(api, { Sam: await Session.create(api), Lee: bots.Lee! });
+    await until('a clean Bot', () => !room.profiles.has('bot-sam'));
+    expect(await view()).toMatchObject({ active: null, history: [], hasProfile: false });
+    expect(await api.call('GET', other)).toMatchObject({ active: { status: expect.any(String) }, hasProfile: true });
   });
 
   it('closes a live tab on shutdown and retains only partial notes after restart', async ({ expect }) => {
