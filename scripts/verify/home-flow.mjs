@@ -11,7 +11,14 @@ import { installCloud } from './cloud-flow.mjs';
 import { Agent, listen, root, until } from './harness.mjs';
 
 const profile = '/v1/home/profile';
-const bot = { id: 'pip', name: 'Pip', instructions: 'Take notes.', selection: null, profile: null };
+const task = { title: 'Plan the workshop', step: 'Check dates', progress: 0.25 };
+const bot = {
+  id: 'pip', name: 'Pip', instructions: 'Take notes.', selection: null,
+  profile: {
+    shape: 'pebble', color: 'green', about: '', language: 'en', voice: { name: 'Pip', speed: 1 },
+    tasks: [task], suggestions: [],
+  },
+};
 const password = 'temporary orbit cloud account';
 const keyPath = '/v1/providers/openai/key';
 const testKey = 'test-only-cloud-key-012345';
@@ -174,8 +181,8 @@ async function roundTrip(context, cloud) {
     assert.deepEqual(await first.call('GET', '/v1/home/revision'), { revision: 0 });
     assert.deepEqual((await first.call('GET', profile)).bots, []);
   });
-  let chat, plan;
-  await step('desktop moves its chat, memory and routine, then shuts down', async () => {
+  let chat, plan, event, previous;
+  await step('desktop moves its chat, memory, task and routines, then shuts down', async () => {
     await desktop.boot();
     const local = ApiClient.local(desktop.home);
     await local.call('PUT', keyPath, { value: 'test-only-local-key-012345' });
@@ -184,8 +191,12 @@ async function roundTrip(context, cloud) {
     await send(local, chat, 'Desknotes');
     await local.call('POST', '/v1/memories', { text: 'Friday workshop' });
     plan = await local.call('POST', '/v1/routines', { title: 'Daily notes', prompt: 'Summarize', schedule: { kind: 'interval', everySeconds: 86400 } });
+    event = await local.call('POST', '/v1/routines', { title: 'On delivery', prompt: 'Review', schedule: { kind: 'event', source: { kind: 'webhook' } } });
+    const path = '/v1/routines/' + event.id;
+    previous = await local.call('POST', path + '/run');
+    await until('the local run to finish', async () => (await local.call('GET', path + '/runs')).runs[0]?.outcome === 'completed');
     await local.call('PUT', '/v1/agents', { agents: [{ id: bot.id, name: bot.name, instructions: bot.instructions, sessionId: chat }] });
-    const move = { server: cloud.server, token, accountId: account.id, bots: [bot], byBot: { pip: chat }, botByRoutine: { [plan.id]: 'pip' } };
+    const move = { server: cloud.server, token, accountId: account.id, bots: [bot], byBot: { pip: chat }, botByRoutine: { [plan.id]: 'pip', [event.id]: 'pip' } };
     assert.deepEqual(await local.call('POST', '/v1/home/move', move), { ok: true });
     await assert.rejects(local.call('POST', '/v1/memories', { text: 'stale' }), /409/);
     assert.equal((await first.call('GET', profile)).byBot.pip, chat);
@@ -215,11 +226,26 @@ async function roundTrip(context, cloud) {
     assert.equal(await configured(api), true);
     assert.equal(saved.byBot.pip, chat);
     assert.equal(saved.botByRoutine[plan.id], 'pip');
+    assert.equal(saved.botByRoutine[event.id], 'pip');
+    assert.deepEqual(saved.bots[0].profile.tasks, [task]);
     assert.equal((await api.call('GET', '/v1/search?query=Desknotes')).total, 1);
     assert.equal((await api.call('GET', '/v1/memories')).memories[0].text, 'Friday workshop');
     await send(api, chat, 'Laptopnotes');
-    await api.call('PUT', profile, { revision: saved.revision, bots: [{ ...bot, name: 'Pip on the laptop' }] });
+    const updated = { ...bot.profile, tasks: [{ ...task, step: 'Send invitations', progress: 0.75 }] };
+    await api.call('PUT', profile, { revision: saved.revision, bots: [{ ...bot, name: 'Pip on the laptop', profile: updated }] });
     return api;
+  });
+  await step('the laptop sees event history, with its local-only trigger paused', async () => {
+    const path = '/v1/routines/' + event.id;
+    const moved = await second.call('GET', path);
+    assert.equal(moved.paused, true);
+    assert.equal(moved.nextRunAt, null);
+    assert.equal((await second.call('GET', path + '/runs')).runs[0].sessionId, previous.sessionId);
+    const baseUpdatedAt = moved.updatedAt;
+    await assert.rejects(second.call('PATCH', path, { baseUpdatedAt, paused: false }), /409.*event/i);
+    const timed = await second.call('PATCH', path, { baseUpdatedAt, schedule: plan.schedule, paused: false });
+    assert.ok(timed.nextRunAt);
+    await assert.rejects(first.call('PATCH', path, { baseUpdatedAt, paused: true }), /409/);
   });
   await step('a restart keeps the changes and refuses a stale edit', async () => {
     await box.agent.shutDown();
@@ -232,6 +258,8 @@ async function roundTrip(context, cloud) {
       return false;
     }));
     assert.equal(current.bots[0].name, 'Pip on the laptop');
+    assert.deepEqual(current.bots[0].profile.tasks, [{ ...task, step: 'Send invitations', progress: 0.75 }]);
+    assert.deepEqual((await back.call('GET', '/v1/routines/' + event.id)).schedule, plan.schedule);
     assert.equal(await configured(back), true);
     assert.equal(current.byBot.pip, chat);
     assert.equal((await back.call('GET', '/v1/search?query=Laptopnotes')).total, 1);

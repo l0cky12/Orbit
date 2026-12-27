@@ -6,6 +6,7 @@ import { appFlows } from '../verify/app-flows.mjs';
 import { boxesFlow } from '../verify/boxes-flow.mjs';
 import { byoBoxesFlow } from '../verify/byo-boxes-flow.mjs';
 import { cloudFlow } from '../verify/cloud-flow.mjs';
+import { homeFlow } from '../verify/home-flow.mjs';
 import { connectorsFlow } from '../verify/connectors-flow.mjs';
 import { slackFlow } from '../verify/slack-flow.mjs';
 import { daemonFlows } from '../verify/daemon-flows.mjs';
@@ -21,7 +22,7 @@ const spans = (text) => matches(text, /`([^`]+)`/g);
 
 const rows = read('docs/feature-map.md').split('\n').filter((line) => /^\| (?!Feature )/.test(line)).map((line) => line.split('|').slice(1, -1));
 const listed = new Set(rows.flatMap(([, reachedThrough]) => spans(reachedThrough)));
-const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, vaultFlow].map(({ name }) => name);
+const flows = [...daemonFlows, ...appFlows, connectorsFlow, boxesFlow, byoBoxesFlow, cloudFlow, homeFlow, pagesFlow, tailscaleFlow, questionCardsFlow, slackFlow, vaultFlow].map(({ name }) => name);
 
 const testExists = (file, name) => matches(read(file), /\bit(?:\.for[^'\n]*\))?\('(.+?)',/g).some((title) => title.includes(name));
 const checksExist = (file, names) => {
@@ -33,13 +34,14 @@ const commands = [
   { form: /^npx vitest run (test\/\S+\.test\.ts)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts) -t "([^"]+)"$/, exists: testExists },
   { form: /^ORBIT_PAGE=app\/dist\/index\.html node (tools\/visual\/interact\.mjs) (".+")$/, exists: checksExist },
-  { form: /^node (tools\/visual\/(?:saving|vault-form)\.mjs) (".+")$/, exists: checksExist },
+  { form: /^node (tools\/visual\/(?:saving|vault-form|home-settings)\.mjs) (".+")$/, exists: checksExist },
 ];
 
 const routesIn = (text) => matches(text, /'((?:GET|POST|PUT|PATCH|DELETE)',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' '));
 
 const shipped = {
-  'agentctl command': matches(/const USAGE = `([^`]+)`/.exec(read('src/cli.ts'))[1], /(?:^ {2}|\| )((?:cron |memory |skill )?[a-z]+)/gm).map((command) => `agentctl ${command}`),
+  'agentctl command': matches(/const USAGE = `([^`]+)`/.exec(read('src/cli.ts'))[1], /(?:^ {2}|\| )((?:cron |memory |skill |home )?[a-z]+)/gm).map((command) => `agentctl ${command}`),
+  'Home route': routesIn(read('src/home/profile.ts') + read('src/home/snapshot.ts')),
   'HTTP route': routesIn(read('src/http.ts') + read('src/pages/routes.ts')),
   'HTTP route of a card': globSync('src/cards/*/routes.ts', { cwd: root }).flatMap((file) => routesIn(read(file))),
   'HTTP stream': matches(read('src/http.ts'), /'(\/v1\/[^']*stream)'/g).map((path) => `GET ${path}`),

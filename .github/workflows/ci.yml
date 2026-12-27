@@ -102,7 +102,9 @@ jobs:
       # Debian, which a box host runs, has no such limit.
       - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       - run: npx vitest run test/boxes-live.test.ts
-      - run: npm run verify:live -- boxes
+      - run: npm run verify:live -- boxes home
+        env:
+          ORBIT_HOME_TEST_IMAGE: orbit-box:debian13
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
