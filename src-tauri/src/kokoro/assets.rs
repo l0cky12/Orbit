@@ -310,14 +310,27 @@ mod tests {
         fs::create_dir(root.join("real")).unwrap();
         fs::write(root.join("real/weights"), b"1234").unwrap();
         #[cfg(unix)]
-        use std::os::unix::fs::{symlink as symlink_dir, symlink as symlink_file};
+        let links_files = {
+            use std::os::unix::fs::symlink;
+            symlink(root.join("real"), root.join("alias")).unwrap();
+            symlink(root.join("real/weights"), root.join("fake")).unwrap();
+            true
+        };
+        // Any user of Windows can make a junction. A link to a file needs an administrator, which the Windows job in CI is.
         #[cfg(windows)]
-        use std::os::windows::fs::{symlink_dir, symlink_file};
-        symlink_dir(root.join("real"), root.join("alias")).unwrap();
-        symlink_file(root.join("real/weights"), root.join("fake")).unwrap();
+        let links_files = {
+            let link = std::process::Command::new("cmd.exe")
+                .args(["/d", "/c", "mklink", "/J"])
+                .args([root.join("alias"), root.join("real")])
+                .output();
+            assert!(link.unwrap().status.success());
+            std::os::windows::fs::symlink_file(root.join("real/weights"), root.join("fake")).is_ok()
+        };
         assert!(real_file(root, Path::new("real/weights"), 4));
         assert!(!real_file(root, Path::new("real/weights"), 5));
+        assert!(root.join("alias/weights").exists());
         assert!(!real_file(root, Path::new("alias/weights"), 4));
+        assert_eq!(root.join("fake").exists(), links_files);
         assert!(!real_file(root, Path::new("fake"), 4));
     }
 }

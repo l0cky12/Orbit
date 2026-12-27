@@ -188,10 +188,13 @@ fn protect_settings(bytes: &[u8], encrypt: bool) -> io::Result<Vec<u8>> {
 }
 
 fn write_selection(path: &Path, saved: &Saved) -> io::Result<()> {
-    let text = serde_json::to_string(saved)?;
+    write_settings(path, &serde_json::to_string(saved)?)
+}
+
+pub(crate) fn write_settings(path: &Path, text: &str) -> io::Result<()> {
     #[cfg(windows)]
-    let text = BASE64_STANDARD.encode(protect_settings(text.as_bytes(), true)?);
-    replace_file(path, &text)
+    let text = &BASE64_STANDARD.encode(protect_settings(text.as_bytes(), true)?);
+    replace_file(path, text)
 }
 
 fn read_selection(path: &Path) -> io::Result<Saved> {

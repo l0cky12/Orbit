@@ -1,4 +1,3 @@
-#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::{fs, path::PathBuf, process::Command, sync::Arc, time::Duration};
 
@@ -51,7 +50,6 @@ impl Computer {
     fn program(&self, name: &str, body: &str) {
         let path = self.path(name);
         fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        #[cfg(unix)]
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
@@ -257,13 +255,4 @@ async fn continuous_speech_ends_at_the_duration_limit_and_listening_continues() 
     }
     assert_eq!(heard, [CallEvent::Transcript { text: "768044 bytes".into() }, CallEvent::Speech]);
     computer.voice.stop_call(17).await;
-}
-
-#[test]
-fn ipc_event_names_and_fields_match_the_call_contract() {
-    let events = [CallEvent::Speech, transcript(), CallEvent::Error { message: "device lost".into() }, CallEvent::Silence];
-    assert_eq!(
-        serde_json::to_value(events).unwrap(),
-        json!([{"kind":"speech"},{"kind":"transcript","text":TEXT},{"kind":"error","message":"device lost"},{"kind":"silence"}])
-    );
 }

@@ -1019,7 +1019,7 @@ mod home_commands {
                 let home = json!({"generation":1,"target":{"Home":{"server":"https://orbit.test","device":{
                     "account":{"id":"test","email":"me@example.test"},"token":"test-token"
                 }}}});
-                crate::store::replace_file(&root.path().join("home.json"), &home.to_string()).unwrap();
+                crate::home::write_settings(&root.path().join("home.json"), &home.to_string()).unwrap();
                 let error = call("home_move_follow_ups", json!({})).unwrap_err();
                 assert!(error.as_str().unwrap().contains("only on the local installation"), "{error}");
                 std::fs::remove_file(root.path().join("home.json")).unwrap();
