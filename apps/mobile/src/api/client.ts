@@ -7,6 +7,7 @@ import type { Account } from './home';
 import { nonceFrom, proofOf } from './identity';
 import { Agents, Posted, RoomReply, Rooms, StoppedSubagent, Subagents } from '../rooms/schema';
 import { sseReader } from './sse';
+import { Goal, GoalDetail, Goals, type GoalDraft } from '../goals/schema';
 import { DraftCardAnswer, type Changes, type Draft } from '../cards/draft-send/schema';
 import { Decisions } from '../decisions/schema';
 
@@ -146,6 +147,11 @@ export class DaemonClient {
   stopSubagent = async (id: string) => (await this.#call(`/v1/subagents/${seg(id)}/stop`, StoppedSubagent, { method: 'POST', body: {} })).subagent;
 
   overview = () => this.#call('/v1/providers', Overview, { timeoutMs: OVERVIEW_MS });
+
+  goals = async () => (await this.#call('/v1/goals', Goals)).goals;
+  goal = (id: string) => this.#call(`/v1/goals/${seg(id)}`, GoalDetail);
+  trackGoal = (body: GoalDraft) => this.#call('/v1/goals', Goal, { method: 'POST', body });
+  closeGoal = (id: string, pauseSchedule: boolean) => this.#call(`/v1/goals/${seg(id)}/close`, Goal, { method: 'POST', body: { pauseSchedule } });
 
   routines = async () => (await this.#call('/v1/routines', Routines)).routines;
   routine = (id: string) => this.#call(`/v1/routines/${seg(id)}`, Routine);

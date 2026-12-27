@@ -21,6 +21,8 @@ import { CronScheduler } from './cron.js';
 import { lockHome, openDatabase } from './db.js';
 import { Engine } from './engine.js';
 import { EventLog } from './events.js';
+import { Goals } from './goals/goals.js';
+import { addGoalRoutes } from './goals/routes.js';
 import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
 import { SLACK_SETTINGS, SlackApps, type SlackSettings } from './connectors/slack/apps.js';
@@ -242,6 +244,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   addSlackRoutes(server, slack);
   addVaultRoutes(server, vaultStore);
   addPageRoutes(server, pages);
+  addGoalRoutes(server, new Goals({ db, engine, log, routines, secrets, owner: accountId ?? 'local' }));
   const calls = new Calls(loopback);
   addCallRoutes(server, { calls, log, token, logger });
   addProfileRoutes(server, profile);

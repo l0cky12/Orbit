@@ -1,0 +1,13 @@
+.goal-content { display: grid; gap: 12px; justify-items: start; overflow: auto; max-height: 72vh; padding: 2px; overflow-wrap: anywhere; }
+.goal-content h3, .goal-content h4, .goal-content p, .goal-content ol, .goal-content ul, .goal-content dl { margin: 0; }
+.goal-content a, .goal-content .link-button { text-align: left; }
+.goal-content li + li { margin-top: 8px; }
+.goal-content li time { display: inline; }
+.goal-content ol small { display: block; }
+.goal-content dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+.goal-content dd { margin: 0; }
+.goal-content form { display: grid; gap: 10px; width: min(100%, 560px); }
+.goal-content form button { justify-self: start; }
+.goal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.goal-page, .goal-source { width: 100%; }
+.goal-page .page-frame { width: 100%; height: 52vh; }

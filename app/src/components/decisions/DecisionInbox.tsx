@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { Decision } from "../../core/decisions";
+import type { Decision, DecisionTarget } from "../../core/decisions";
 import { isNative, shell, troubleOf } from "../../native/bridge";
 import { addEvents, emptyChat, type Chat } from "../../native/events";
 import { openDialog, toast } from "../../ui/overlay-state";
@@ -36,7 +36,7 @@ function sourceReader(sessionId: string) {
   };
 }
 
-function EventCard({ decision, refresh }: { decision: Decision; refresh(): Promise<void> }) {
+function EventCard({ decision, refresh }: { decision: Exclude<DecisionTarget, { kind: "draft" }>; refresh(): Promise<void> }) {
   const { sessionId, callId } = decision.source;
   const reader = useMemo(() => createPolled(sourceReader(sessionId), () => REFRESH_MS), [sessionId]);
   const chat = reader.useValue((value) => value);
@@ -79,6 +79,12 @@ function EventCard({ decision, refresh }: { decision: Decision; refresh(): Promi
   return <p role="status">This card is closed.</p>;
 }
 
+export function OriginalDecisionCard({ decision, refresh }: { decision: DecisionTarget; refresh(): Promise<void> }) {
+  return decision.kind === "draft"
+    ? <DraftSendCard id={decision.source.draftId} fallback={<p role="status">Loading original draft…</p>} />
+    : <EventCard decision={decision} refresh={refresh} />;
+}
+
 function Inbox() {
   const inbox = useMemo(() => createPolled(shell.decisionInbox, () => REFRESH_MS), []);
   const decisions = inbox.useValue((value) => value);
@@ -90,9 +96,7 @@ function Inbox() {
     <div className="decision-inbox">
       <button className="pill is-quiet" onClick={() => { select(null); void inbox.refresh(); }}>Back to inbox</button>
       <p>{selected.bot.name}</p>
-      {selected.kind === "draft" ? (
-        <DraftSendCard id={selected.source.draftId} fallback={<p role="status">Loading original draft…</p>} />
-      ) : <EventCard decision={selected} refresh={inbox.refresh} />}
+      <OriginalDecisionCard decision={selected} refresh={inbox.refresh} />
     </div>
   );
 
