@@ -25,6 +25,9 @@ export interface Routine {
   readonly when: string;
   readonly on: boolean;
   readonly event?: EventSchedule;
+  readonly changeAlerts?: boolean;
+  readonly comparisonValue?: string;
+  readonly nextRunAt?: string;
 }
 
 export const OUTCOMES = ["running", "waiting_approval", "completed", "stopped", "failed"] as const;
@@ -95,6 +98,8 @@ export interface Bot extends Look {
   readonly pinned?: boolean;
   readonly hidden?: boolean;
 }
+
+export type BotDraft = Look & Pick<Bot, "instructions">;
 
 export type BotPatch = Partial<
   Pick<Bot, "name" | "shape" | "color" | "about" | "instructions" | "selection" | "voice" | "language" | "apps" | "pinned" | "hidden" | "unread">
@@ -299,7 +304,7 @@ export interface Core {
 
   load(): Promise<void>;
   open(botId: string): void;
-  reset(): void;
+  reset(): void | Promise<void>;
 
   send(message: Send): void;
   /** Takes a Bot's id, or a routine run's to end that run. */
@@ -317,10 +322,10 @@ export interface Core {
   react(reaction: ItemRef & { emoji: string | null }): void;
   endVoiceChat(botId: string): void;
 
-  createBot(look: Look): string;
+  createBot(look: BotDraft): string;
   updateBot(change: { botId: string; patch: BotPatch }): void;
   moveBot(move: { botId: string; section: string }): void;
-  deleteBot(botId: string): void;
+  deleteBot(botId: string): void | Promise<void>;
   saveRoutine(change: { botId: string; routine: Omit<Routine, "id"> & { id?: string } }): string | Promise<string>;
   deleteRoutine(routine: { botId: string; routineId: string; baseUpdatedAt?: string | undefined }): void;
   /** Starts a run now. Does nothing while the routine's last run is still active. */

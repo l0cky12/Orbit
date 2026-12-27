@@ -31,6 +31,12 @@ const TokenAuth = z.strictObject({ type: z.literal('token'), header: HeaderName.
 const Client = z.looseObject({ client_id: z.string(), client_secret: z.string().optional() });
 const Tokens = z.looseObject({ access_token: z.string(), token_type: z.string(), expires_in: z.number().optional(), refresh_token: z.string().optional() });
 const Discovery = z.custom<OAuthDiscoveryState>((value) => z.looseObject({ authorizationServerUrl: z.string() }).safeParse(value).success);
+const GitHub = z.object({
+  broker: z.string(),
+  slug: z.string(),
+  installations: z.array(z.object({ id: z.int().positive(), owner: z.string(), organization: z.boolean(), selection: z.enum(['all', 'selected']) })),
+});
+export type GitHubGrant = z.infer<typeof GitHub>;
 const OAuth = z.strictObject({
   type: z.literal('oauth'),
   scope: z.string().optional(),
@@ -39,11 +45,12 @@ const OAuth = z.strictObject({
   client: Client.optional(),
   tokens: Tokens.optional(),
   account: z.string().optional(),
+  github: GitHub.optional(),
   expiresAt: z.number().optional(),
   discovery: Discovery.optional(),
 });
 export type OAuth = z.infer<typeof OAuth>;
-export type Grant = Pick<OAuth, 'account' | 'client' | 'tokens' | 'expiresAt' | 'discovery'>;
+export type Grant = Pick<OAuth, 'github' | 'account' | 'client' | 'tokens' | 'expiresAt' | 'discovery'>;
 export type TokenAuth = z.infer<typeof TokenAuth>;
 
 const ServerUrl = z.url({ protocol: /^https?$/ }).refine((text) => {

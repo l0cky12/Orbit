@@ -8,7 +8,7 @@ use std::{
 };
 
 use orbit_desktop::{
-    agentd::{ApiError, Client, Decision, ForkPoint, Launch, Link, Message, supervise},
+    agentd::{ApiError, Client, Decision, FollowUpAction, Launch, Link, Message, supervise},
     follow::{Update, follow, follow_run},
     library::downloads_folder,
     routines::{Listing, Outcome, Run},
@@ -302,39 +302,6 @@ async fn a_question_card_is_settled_in_the_chat_of_a_bot_and_in_a_run() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_fork_keeps_its_own_conversation_after_a_restart() {
-    let home = home();
-    let mut first = Shell::start(home.path(), Some(daemon()));
-    first.connected().await;
-    let mut chat = first.follow("pip");
-    first.client.send("pip", "Pip", &message("turn-1", "the code word is heron")).await.unwrap();
-    chat.until("turn_ended").await;
-    let at = ForkPoint::Text { seq: chat.until("assistant_message").await["seq"].as_u64().unwrap() };
-
-    assert!(matches!(first.client.fork("nobody", "fork", "Nobody (fork)", &at).await, Err(ApiError::Missing(_))));
-    let nothing = ForkPoint::Call { call_id: "nothing".to_owned(), started: false };
-    assert!(matches!(first.client.fork("pip", "fork", "Pip (fork)", &nothing).await, Err(ApiError::Missing(_))));
-    assert_eq!(first.client.sessions.get("fork"), None);
-
-    first.client.fork("pip", "fork", "Pip (fork)", &at).await.unwrap();
-    let source = first.client.sessions.get("pip").unwrap();
-    let last_seq = first.client.last_seq(&source).await.unwrap();
-    first.quit().await;
-
-    let mut second = Shell::start(home.path(), Some(daemon()));
-    second.connected().await;
-    second.client.send("fork", "Pip (fork)", &message("turn-2", "recall code word")).await.unwrap();
-    let mut fork = second.follow("fork");
-    while fork.kinds().iter().filter(|kind| **kind == "turn_ended").count() < 2 {
-        fork.next().await;
-    }
-    let answer = fork.events.iter().rfind(|event| event["kind"] == "assistant_message").unwrap();
-    assert_eq!(answer["content"][0]["text"], "the code word is heron");
-    assert_eq!(second.client.last_seq(&source).await.unwrap(), last_seq);
-    second.quit().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn each_bot_has_its_own_instructions_and_its_own_memory() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(daemon()));
@@ -395,6 +362,107 @@ async fn a_missing_daemon_is_reported() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn queued_messages_keep_their_bot_and_approval_until_the_owner_cancels() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    shell.connected().await;
+    shell.client.open_session("ada", "Ada").await.unwrap();
+    let write = r#"call write_file {"path":"ran","content":"fixture"}"#;
+    shell.client.send("pip", "Pip", &message("blocked", write)).await.unwrap();
+    let waiting = shell.follow("pip").until("waiting_approval").await;
+    let session = shell.client.sessions.get("pip").unwrap();
+    let token = fs::read_to_string(home.path().join("agentd/token")).unwrap();
+    let api = reqwest::Client::new();
+    let queued = json!({"id": "next", "text": "Count the seats"});
+    let next = FollowUpAction::Enqueue { id: "next".into(), text: "Count the seats".into(), selection: None };
+    let answer = shell.client.chat_follow_ups("pip", Some(&session), next).await.unwrap().unwrap();
+    assert_eq!(answer["messages"], json!([queued]));
+    assert!(matches!(shell.client.forget("pip").await, Err(ApiError::Queued(bot)) if bot == "pip"));
+    assert!(matches!(shell.client.forget_all(vec![]).await, Err(ApiError::Queued(bot)) if bot == "pip"));
+    assert!(shell.client.sessions.get("ada").is_some());
+    shell.quit().await;
+
+    let mut again = Shell::start(home.path(), Some(daemon()));
+    let url = again.connected().await;
+    assert_eq!(again.client.sessions.get("pip").as_ref(), Some(&session));
+    assert_eq!(again.follow("pip").until("waiting_approval").await["callId"], waiting["callId"]);
+    let path = format!("{url}/v1/sessions/{session}/follow-ups");
+    let held = again.client.chat_follow_ups("pip", None, FollowUpAction::Read).await.unwrap().unwrap();
+    assert_eq!(held, json!({"sessionId": session, "paused": true, "messages": [queued]}));
+    assert!(matches!(again.client.forget_all(vec![]).await, Err(ApiError::Queued(bot)) if bot == "pip"));
+    again.client.forget("ada").await.unwrap();
+    let cancel = FollowUpAction::Cancel { id: "next".into() };
+    let answer = again.client.chat_follow_ups("pip", Some(&session), cancel).await.unwrap().unwrap();
+    assert_eq!(answer["messages"], json!([]));
+    again.client.forget("pip").await.unwrap();
+    assert!(again.client.sessions.get("pip").is_none());
+    let late = api.post(&path).bearer_auth(token.trim()).json(&queued).send().await.unwrap();
+    assert_eq!(late.status(), 409);
+    assert!(!home.path().join("agentd/workspace/ran").exists());
+    again.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_local_save_does_not_close_the_queue_of_a_bot_that_stays_visible() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    let url = shell.connected().await;
+    shell.client.open_session("pip", "Pip").await.unwrap();
+    let session = shell.client.sessions.get("pip").unwrap();
+    let file = home.path().join("sessions.json");
+    let saved = fs::read(&file).unwrap();
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert!(matches!(shell.client.forget_all(vec![]).await, Err(ApiError::Storage(_))));
+    assert_eq!(shell.client.sessions.get("pip").as_deref(), Some(session.as_str()));
+    fs::remove_dir(&file).unwrap();
+    fs::write(file, saved).unwrap();
+    let token = fs::read_to_string(home.path().join("agentd/token")).unwrap();
+    let path = format!("{url}/v1/sessions/{session}/follow-ups");
+    let queued = json!({"id": "after-failed-save", "text": "Can still queue"});
+    let response = reqwest::Client::new().post(path).bearer_auth(token.trim()).json(&queued).send().await.unwrap();
+    assert_eq!(response.status(), 202);
+    shell.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupted_removal_reopens_only_the_saved_chats_after_restart() {
+    let home = home();
+    let mut shell = Shell::start(home.path(), Some(daemon()));
+    let url = shell.connected().await;
+    shell.client.open_session("pip", "Pip").await.unwrap();
+    let session = shell.client.sessions.get("pip").unwrap();
+    let file = home.path().join("sessions.json");
+    let mut saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let operation = "6a896c0f-2018-4b62-97d4-e97650942066";
+    saved["pendingRetirement"] = json!(operation);
+    fs::write(&file, saved.to_string()).unwrap();
+    let token = fs::read_to_string(home.path().join("agentd/token")).unwrap();
+    let api = reqwest::Client::new();
+    let body = json!({"sessionIds": [session], "operationId": operation});
+    let response = api.post(format!("{url}/v1/desktop/retire-queues")).bearer_auth(token.trim()).json(&body).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    shell.quit().await;
+
+    // The host committed, but Orbit never got the answer and still has Pip on disk.
+    let mut again = Shell::start(home.path(), Some(daemon()));
+    let url = again.connected().await;
+    let mut changes = again.client.sessions.watch();
+    timeout(SOON, async {
+        while fs::read_to_string(&file).unwrap().contains(operation) {
+            changes.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(again.client.sessions.get("pip").as_ref(), Some(&session));
+    let queued = json!({"id": "after-restart", "text": "Can still queue"});
+    let path = format!("{url}/v1/sessions/{session}/follow-ups");
+    assert_eq!(api.post(path).bearer_auth(token.trim()).json(&queued).send().await.unwrap().status(), 202);
+    again.quit().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn forgetting_a_bot_clears_its_conversation() {
     let home = home();
     let mut shell = Shell::start(home.path(), Some(daemon()));
@@ -422,7 +490,7 @@ async fn forgetting_a_bot_stops_its_work() {
     let (pip, quill) = (session("pip"), session("quill"));
 
     shell.client.forget("pip").await.unwrap();
-    shell.client.forget_all().await.unwrap();
+    shell.client.forget_all(vec![]).await.unwrap();
     for (bot, held) in [("pip", pip), ("quill", quill)] {
         assert_eq!(shell.client.sessions.get(bot), None);
         shell.client.sessions.set(bot, &held).unwrap();
@@ -432,7 +500,7 @@ async fn forgetting_a_bot_stops_its_work() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn work_that_was_forgotten_while_agentd_was_down_stops_later() {
+async fn offline_removal_keeps_the_chat_and_cleans_up_old_forgotten_work_later() {
     let home = home();
     let mut first = Shell::start(home.path(), Some(daemon()));
     first.connected().await;
@@ -443,7 +511,11 @@ async fn work_that_was_forgotten_while_agentd_was_down_stops_later() {
     first.quit().await;
 
     let down = Shell::start(home.path(), None);
-    down.client.forget("pip").await.unwrap();
+    assert!(matches!(down.client.forget("pip").await, Err(ApiError::Unreachable(_))));
+    assert!(matches!(down.client.forget_all(vec![]).await, Err(ApiError::Unreachable(_))));
+    assert_eq!(down.client.sessions.get("pip").as_ref(), Some(&held));
+    // Older desktops could have saved an offline deletion before this safeguard existed.
+    down.client.sessions.forget("pip").unwrap();
     down.quit().await;
 
     let mut second = Shell::start(home.path(), Some(daemon()));

@@ -37,11 +37,11 @@ export function scheduleText(schedule: SavedSchedule, zone = localZone()): strin
 }
 
 /** "in 5 min", "3 h ago", and a date for anything more than a week away. */
-export function relativeTime(at: number, now = Date.now()): string {
+export function relativeTime(at: number, now = Date.now(), maxRelativeDays = 7): string {
   const seconds = Math.round(Math.abs(at - now) / 1_000);
   if (seconds < 45) return at > now ? 'in a moment' : 'just now';
   const [count, unit] = seconds < 3_570 ? [Math.round(seconds / 60), 'min'] : seconds < 84_600 ? [Math.round(seconds / 3_600), 'h'] : [Math.round(seconds / 86_400), 'd'];
-  if (unit === 'd' && count > 7) return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (unit === 'd' && count > maxRelativeDays) return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   return at > now ? `in ${count} ${unit}` : `${count} ${unit} ago`;
 }
 

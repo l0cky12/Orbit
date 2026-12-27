@@ -164,8 +164,25 @@ export async function runMainWindow() {
     const { kind, bot, text, run } = news;
     const { notify, sound } = view.get().prefs;
     if (!notify || (document.hasFocus() && onScreen(news))) return;
+    const generation = kind === "finished" && run?.routine.changeAlerts ? run.alertGeneration : undefined;
+    const resultKey = run && generation ? `orbit-routine-alert-${run.routine.id}` : undefined;
+    if (resultKey && generation) {
+      try {
+        if (localStorage.getItem(resultKey) === generation) return;
+        localStorage.setItem(resultKey, generation);
+      } catch {
+        // The notification can still be sent when storage is unavailable.
+      }
+    }
     const title = TITLE[kind](run?.routine.title ?? bot.name);
     shell.notify({ threadId: run?.id ?? bot.id, title, body: text, sound }).catch((error: unknown) => {
+      if (resultKey) {
+        try {
+          if (localStorage.getItem(resultKey) === generation) localStorage.removeItem(resultKey);
+        } catch {
+          // The failed send is reported below even if storage is unavailable.
+        }
+      }
       if (!failed) toast(`Notifications do not work here. ${troubleOf(error)}`);
       failed = true;
     });

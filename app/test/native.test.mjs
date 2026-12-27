@@ -520,6 +520,26 @@ test("a Bot keeps its instructions, model and avatar after a restart", async () 
   assert.deepEqual(reopened.calls.at(-1)[1].selection, sonnet);
 });
 
+test("creating a Bot keeps the edited template without accepting its ID or permissions", async () => {
+  const { core, written } = await openCore();
+  const count = core.snapshot().bots.length;
+  const botId = core.createBot({
+    id: "editor", name: "Ada", shape: "clover", color: "green", instructions: "Check my dates.",
+    apps: { github: true }, selection: { provider: "other", model: "test" },
+  });
+  assert.notEqual(botId, "editor");
+  assert.equal(core.snapshot().bots.length, count + 1);
+  await settled();
+  const saved = parseWorld(JSON.parse(JSON.stringify(written.at(-1))));
+  const reopened = await openCore({ saved });
+  const bot = reopened.core.snapshot().bots.find(({ id }) => id === botId);
+  assert.deepEqual([bot.name, bot.shape, bot.color, bot.instructions], ["Ada", "clover", "green", "Check my dates."]);
+  assert.equal(bot.apps, undefined);
+  assert.equal(bot.selection, undefined);
+  reopened.core.send({ botId, text: "Review this." });
+  assert.equal(reopened.calls.at(-1)[1].instructions, 'The user calls you "Ada".\n\nCheck my dates.');
+});
+
 test("a Bot keeps a model that runs with an API key after a restart", async () => {
   const { core, bot, written } = await openCore();
   const selection = { provider: "openrouter", model: "z-ai/glm-5:free" };

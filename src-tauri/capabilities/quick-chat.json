@@ -25,6 +25,7 @@
     "allow-open-main",
     "allow-open-provider-settings",
     "allow-provider-overview",
+    "allow-review-draft-card",
     "allow-save-draft-card",
     "allow-send-draft-card",
     "allow-send-message",

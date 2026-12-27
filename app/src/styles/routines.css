@@ -10,6 +10,9 @@
 .dialog-routines .settings-page > h2 { padding: 31px 40px 4px 0; overflow-wrap: anywhere; }
 .dialog-routines .settings-page > h3 { padding: 26px 0 8px; }
 .routine-when { color: var(--text-soft); overflow-wrap: anywhere; }
+.routine-checks { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 12px 0; font-size: var(--small-size); }
+.routine-checks dt { color: var(--text-soft); }
+.routine-checks dd { min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .routine-paused { margin-top: 4px; color: var(--text-faint); font-size: var(--small-size); line-height: var(--small-line); }
 .routine-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 12px; }
 .routine-actions .pill { height: 32px; }
@@ -46,6 +49,8 @@
 
 .dialog-routine { width: 480px; }
 .dialog-routine form { max-height: calc(100vh - 100px); overflow-y: auto; scrollbar-width: none; }
+.routine-change-alerts { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.routine-change-alerts input { appearance: auto; accent-color: var(--accent); }
 .schedule-repeat, .schedule-days, .event-view { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--field-border); border-radius: 12px; background: var(--menu); }
 .schedule-days { margin-top: 12px; }
 :is(.schedule-repeat, .schedule-days, .event-view) label { position: relative; flex: 1 0 auto; padding: 0 8px; border-radius: 9px; color: var(--text-soft); font-size: var(--label-size); line-height: 29px; text-align: center; transition: background var(--time-hover); }

@@ -85,6 +85,18 @@ test("a time that cannot be read is not guessed", () => {
   }
 });
 
+test("shows the saved alert setting and edits it without changing the schedule", async () => {
+  const { bot, core, calls, list, routinesOf } = await openCore();
+  const nextRunAt = "2026-12-02T15:00:00.000Z";
+  list([routineOf({ botId: bot, changeAlerts: true, comparisonValue: "OK", nextRunAt })]);
+  const [shown] = routinesOf(bot);
+  assert.equal(shown.changeAlerts, true);
+  assert.equal(shown.comparisonValue, "OK");
+  assert.equal(shown.nextRunAt, nextRunAt);
+  await core.saveRoutine({ botId: bot, routine: { ...shown, changeAlerts: false } });
+  assert.deepEqual(calls, [["updateRoutine", "r1", { changeAlerts: false }]]);
+});
+
 test("an interval of zero is refused before it reaches agentd", async () => {
   const { bot, core, calls, list } = await openCore();
   list([routineOf({ botId: bot })]);
@@ -256,7 +268,7 @@ test("a finished run is read only when somebody looks at it", async () => {
 test("a deleted Bot takes its routines along, and Start over keeps only those without a Bot", async () => {
   const { bot, other, core, calls, list, routinesOf } = await openCore();
   list([routineOf({ botId: bot }), routineOf({ id: "r2", botId: other }), routineOf({ id: "r3" })], [runOf()]);
-  core.deleteBot(bot);
+  await core.deleteBot(bot);
   assert.deepEqual(routinesOf(other).map(({ id }) => id), ["r2", "r3"]);
   assert.deepEqual(calls, [["forgetBot", bot]]);
   core.reset();
@@ -269,20 +281,20 @@ test("a listing sent before agentd heard of a deleted Bot does not bring its rou
   const stale = (bot) => [[routineOf({ botId: bot })], [runOf()]];
   const { bot, other, core, list, routinesOf } = await openCore();
   list(...stale(bot));
-  core.deleteBot(bot);
+  await core.deleteBot(bot);
   list(...stale(bot));
   assert.deepEqual([routinesOf(other), core.snapshot().runs], [[], []]);
 
   let refuse;
   const failing = await openCore({ forgetBot: () => new Promise((_, reject) => (refuse = reject)) });
   failing.list(...stale(failing.bot));
-  failing.core.deleteBot(failing.bot);
+  const deleting = failing.core.deleteBot(failing.bot);
   failing.list(...stale(failing.bot));
   assert.deepEqual(failing.routinesOf(failing.other), []);
   refuse(new Error("no answer"));
-  await settled();
-  assert.deepEqual(failing.troubles, ["no answer"]);
-  assert.equal(failing.routinesOf(failing.other).length, 1, "a routine that agentd kept can still be stopped");
+  await assert.rejects(deleting, /no answer/);
+  assert.equal(failing.routinesOf(failing.bot).length, 1, "a routine that agentd kept stays with its Bot");
+  assert.deepEqual(failing.routinesOf(failing.other), []);
 });
 
 test("the browser still plays simulated runs of its own", async () => {

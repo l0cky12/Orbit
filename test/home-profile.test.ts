@@ -14,6 +14,24 @@ const bot = {
 };
 type Saved = { revision: number; bots: { id: string; name: string; sessionId: string; profile: unknown }[]; byBot: { bee: string }; botByRoutine: Record<string, string> };
 
+it('explains a paused queue separately from a revision conflict when removing a Home Bot', async ({ expect }) => {
+  const { api } = await startInProcess(makeHome());
+  const saved = await api.call<Saved>('PUT', path, { revision: 0, bots: [bot] });
+  const chat = new Session(api, saved.byBot.bee);
+  const queue = `/v1/sessions/${chat.id}/follow-ups`;
+  const waiting = await chat.send(call('write_file', { path: 'never.txt', content: 'test' }));
+  const next = { id: 'next', text: 'Check seats' };
+  await api.call('POST', queue, next);
+  await chat.decide(waiting.approvals[0]!.callId, 'deny');
+  await chat.settled();
+  const remove = () => api.call('PUT', path, { revision: saved.revision, bots: [] });
+  await expect(remove()).rejects.toThrow(/422.*queued messages/);
+  expect(await api.call('GET', path)).toEqual(saved);
+  expect(await api.call('GET', queue)).toMatchObject({ paused: true, messages: [next] });
+  await api.call('DELETE', queue + '/next');
+  expect(await remove()).toMatchObject({ bots: [] });
+});
+
 it('loads names, tasks and the same chat on another device without device permissions or drafts', async ({ expect }) => {
   const home = makeHome();
   const { api, daemon } = await startInProcess(home);
@@ -36,7 +54,7 @@ it('loads names, tasks and the same chat on another device without device permis
   expect(await second.call('GET', path)).toEqual(saved);
 });
 
-it('commits one concurrent edit and rolls back a bad fork without creating orphan chats', async ({ expect }) => {
+it('commits one concurrent edit and rolls back an invalid session mapping without creating orphan chats', async ({ expect }) => {
   const { api } = await startInProcess(makeHome());
   const { byBot } = await api.call<Saved>('PUT', path, { revision: 0, bots: [bot] });
   const saves = await Promise.allSettled(['First', 'Second'].map((name) => api.call('PUT', path, { revision: 1, bots: [{ ...bot, name }] })));
@@ -45,8 +63,8 @@ it('commits one concurrent edit and rolls back a bad fork without creating orpha
   const before = await api.call<Saved>('GET', path);
   expect(before).toMatchObject({ revision: 2, byBot });
   const chats = await api.call('GET', '/v1/sessions');
-  const fork = { ...bot, profile: null, id: 'fork', sessionId: 'missing' };
-  await expect(api.call('PUT', path, { revision: 2, bots: [bot, { ...bot, id: 'new', profile: null }, fork] })).rejects.toThrow(/session|chat/);
+  const invalid = { ...bot, profile: null, id: 'invalid', sessionId: 'missing' };
+  await expect(api.call('PUT', path, { revision: 2, bots: [bot, { ...bot, id: 'new', profile: null }, invalid] })).rejects.toThrow(/session|chat/);
   expect(await api.call('GET', '/v1/sessions')).toEqual(chats);
   await expect(api.call('PUT', path, { revision: 2, bots: [{ ...bot, sessionId: (await Session.create(api)).id }] })).rejects.toThrow(/409/);
   expect(await api.call('GET', path)).toEqual(before);

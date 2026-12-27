@@ -1,16 +1,16 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
-import type { Changes, Draft, DraftCard, GmailDraft, SlackDraft } from "../../../core/cards/draft-send";
+import type { Changes, Draft, DraftCard, DraftWorkspace, GmailDraft, SlackDraft } from "../../../core/cards/draft-send";
 import { useStore } from "../../../lib/store";
 import { AppLine, Fold, Spinner } from "../../chat/cards";
 import { Icon } from "../../Icon";
-import { draftOnScreen, sharedEditor, type DraftEditor, type Shown } from "./editor";
+import { draftOnScreen, reviewedSlack, sharedEditor, type DraftEditor, type Shown } from "./editor";
 import "./draft-send.css";
 
 const POLL_MS = 4_000;
 
 const SERVICES = {
   gmail: { app: "Gmail", icon: "mail", label: "Email draft", reply: "Replies in an existing conversation" },
-  slack: { app: "Slack", icon: "hash", label: "Slack draft", reply: "Replies in a thread" },
+  slack: { app: "Slack", icon: "hash", label: "Slack draft" },
 } as const;
 
 const recipientOf = (draft: Draft) => (draft.service === "gmail" ? draft.to : draft.target);
@@ -63,26 +63,52 @@ function GmailLines({ draft, disabled, onEdit }: FieldsProps<GmailDraft>) {
   );
 }
 
-const SlackLines = ({ draft, disabled, onEdit }: FieldsProps<SlackDraft>) => (
-  <Line label="To" value={draft.target} disabled={disabled} placeholder="#channel or @person" onChange={(target) => onEdit({ target })} />
+const workspaceOf = (draft: SlackDraft, workspaces: readonly DraftWorkspace[]) => workspaces.find(({ id, host }) => draft.workspace === id || draft.workspace === host)?.id ?? "";
+
+const SlackLines = ({ draft, workspaces, disabled, onEdit }: FieldsProps<SlackDraft> & { workspaces: readonly DraftWorkspace[] }) => (
+  <>
+    <label className="draft-send-line">
+      <span>Workspace</span>
+      <select value={workspaceOf(draft, workspaces)} disabled={disabled || workspaces.length === 0} onChange={({ target }) => onEdit({ workspace: target.value, ...(draft.workspace && { threadTs: "" }) })}>
+        <option value="" disabled>Choose a workspace</option>
+        {workspaces.map(({ id, name, host }) => <option key={id} value={id}>{name} ({host})</option>)}
+      </select>
+    </label>
+    <Line label="To" value={draft.target} disabled={disabled} placeholder="#channel or @person" onChange={(target) => onEdit({ target, threadTs: "" })} />
+  </>
 );
 
 const Said = ({ label, children }: { label: string; children: string }) => children !== "" && <p className="draft-lead"><span>{label}</span>{children}</p>;
 
-function SettledCard({ card: { draft, state, sentAt, unconfirmed } }: { card: DraftCard }) {
+const channelText = ({ name, id }: NonNullable<DraftCard["slackDelivery"]>["channel"]) => name.startsWith("@") || name === id ? name : `#${name}`;
+
+const SlackPlace = ({ workspace, channel }: NonNullable<DraftCard["slackDelivery"]>) => (
+  <>
+    <Said label="Workspace">{`${workspace.name} (${workspace.host})`}</Said>
+    <Said label="Channel">{channelText(channel)}</Said>
+  </>
+);
+
+const SlackLink = ({ url, check = false }: { url: string; check?: boolean }) => (
+  <a className="link-button" href={url} target="_blank" rel="noreferrer">{check ? "Check in Slack" : "View message in Slack"}</a>
+);
+
+function SettledCard({ card: { draft, state, sentAt, unconfirmed, slackDelivery } }: { card: DraftCard }) {
   const [open, setOpen] = useState(false);
   const { app, icon, label } = SERVICES[draft.service];
   const isSent = state === "sent";
   const outcome = isSent ? "Sent" : unconfirmed ? "Discarded, but it may have been sent" : "Discarded";
+  const recipient = slackDelivery ? `${slackDelivery.workspace.name} · ${channelText(slackDelivery.channel)}` : recipientOf(draft);
   return (
     <section className="card draft-send" data-state={state} aria-label={label}>
       <AppLine app={app} icon={icon}>
-        <span className="receipt-note">{`${outcome} · ${recipientOf(draft)}`}</span>
+        <span className="receipt-note">{`${outcome} · ${recipient}`}</span>
         {sentAt !== null && <time dateTime={sentAt}>{timeOf(sentAt)}</time>}
         <span className="receipt-mark" data-ok={isSent}>
           <Icon name={isSent ? "check" : "close"} size={12} />
         </span>
       </AppLine>
+      {slackDelivery && (isSent || unconfirmed) && <SlackLink url={slackDelivery.url} check={unconfirmed} />}
       <button className="link-button" data-action="draft-send-show" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? "Hide message" : "Show message"} <Icon name="chevronDown" size={13} />
       </button>
@@ -96,6 +122,7 @@ function SettledCard({ card: { draft, state, sentAt, unconfirmed } }: { card: Dr
               <Said label="Subject">{draft.subject}</Said>
             </>
           )}
+          {slackDelivery && <SlackPlace {...slackDelivery} />}
           <div className="draft-text">{draft.body}</div>
         </div>
       </Fold>
@@ -109,7 +136,7 @@ const keepPasteMenu = (event: MouseEvent) => {
 
 interface ViewProps extends Omit<Shown, "card"> {
   readonly card: DraftCard;
-  readonly editor: Pick<DraftEditor, "edit" | "flush" | "send" | "discard">;
+  readonly editor: Pick<DraftEditor, "edit" | "flush" | "review" | "send" | "discard">;
 }
 
 const FAILED = { note: "Not sent", action: "Send again" };
@@ -119,27 +146,36 @@ const PENDING = { note: "Draft", action: "Send" };
 export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProps) {
   if (isSettled(card)) return <SettledCard card={card} />;
   const draft = draftOnScreen(card, unsaved);
-  const { app, icon, label, reply } = SERVICES[draft.service];
+  const { app, icon, label } = SERVICES[draft.service];
   const isSending = card.state === "sending" || busy === "send";
+  const isSlack = draft.service === "slack";
+  const isUnconfirmed = isSlack && card.unconfirmed;
   const disabled = isSending || busy !== null;
-  const { note, action } = card.state !== "failed" ? PENDING : card.unconfirmed ? UNCONFIRMED : FAILED;
+  const locked = disabled || isUnconfirmed;
+  const workspaces = card.slackWorkspaces ?? [];
+  const reviewed = reviewedSlack(card, unsaved);
+  const needsReview = isSlack && !reviewed;
+  const canPost = !isSlack || workspaceOf(draft, workspaces) !== "";
+  const { note, action } = card.state !== "failed" ? { ...PENDING, note: reviewed ? "Ready to send" : PENDING.note } : card.unconfirmed ? UNCONFIRMED : FAILED;
   const problems = isSending ? [] : [...new Set([card.error, trouble?.text])].flatMap((text) => text ?? []);
-  const lines = { disabled, onEdit: editor.edit };
+  const lines = { disabled: locked, onEdit: editor.edit };
   return (
     <section className="card draft-send" data-state={isSending ? "sending" : card.state} aria-label={label} onBlur={editor.flush} onContextMenu={keepPasteMenu}>
       <AppLine app={app} icon={icon}>
         <span className="receipt-note">{isSending ? "Sending" : note}</span>
       </AppLine>
       <div className="draft-send-lines">
-        {draft.service === "gmail" ? <GmailLines draft={draft} {...lines} /> : <SlackLines draft={draft} {...lines} />}
+        {draft.service === "gmail" ? <GmailLines draft={draft} {...lines} /> : <SlackLines draft={draft} workspaces={workspaces} {...lines} />}
       </div>
-      {isReply(draft) && (
+      {reviewed && <div className="draft-send-destination"><SlackPlace {...reviewed} /></div>}
+      {isSlack && workspaces.length === 0 && !isUnconfirmed && <p className="draft-send-problem">Slack posting is unavailable. Connect a workspace in Connect apps.</p>}
+      {(isReply(draft) || reviewed) && (
         <p className="draft-send-reply">
           <Icon name="reply" size={13} />
-          {reply}
-          <button className="link-button" data-action="draft-send-new" disabled={disabled} onClick={() => editor.edit(draft.service === "gmail" ? { threadId: "" } : { threadTs: "" })}>
+          {draft.service === "gmail" ? SERVICES.gmail.reply : draft.threadTs ? `Replies in a thread (${draft.threadTs})` : "New message"}
+          {isReply(draft) && <button className="link-button" data-action="draft-send-new" disabled={locked} onClick={() => editor.edit(draft.service === "gmail" ? { threadId: "" } : { threadTs: "" })}>
             Remove reply
-          </button>
+          </button>}
         </p>
       )}
       <textarea
@@ -148,15 +184,23 @@ export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProp
         aria-label="Message"
         rows={Math.min(14, Math.max(4, draft.body.split("\n").length))}
         value={draft.body}
-        disabled={disabled}
+        disabled={locked}
         onChange={({ target }) => editor.edit({ body: target.value })}
       />
       {problems.map((text) => <p className="draft-send-problem" role="alert" key={text}>{text}</p>)}
       <footer className="card-actions">
         <button className="pill is-bare" data-action="draft-send-discard" disabled={disabled} onClick={() => void editor.discard()}>Discard</button>
-        <button className="pill is-solid" data-action="draft-send-send" disabled={disabled} onClick={() => void editor.send()}>
-          {isSending ? <><Spinner />Sending</> : action}
-        </button>
+        {isUnconfirmed && card.slackDelivery && <SlackLink url={card.slackDelivery.url} check />}
+        {isSlack && !isUnconfirmed && (
+          <button className="pill is-bare" data-action="draft-send-review" disabled={disabled || !canPost || !needsReview} onClick={() => void editor.review()}>
+            {busy === "review" ? <><Spinner />Reviewing</> : "Review"}
+          </button>
+        )}
+        {!isUnconfirmed && (
+          <button className="pill is-solid" data-action="draft-send-send" disabled={disabled || !canPost || needsReview} onClick={() => void editor.send()}>
+            {isSending ? <><Spinner />Sending</> : action}
+          </button>
+        )}
       </footer>
     </section>
   );

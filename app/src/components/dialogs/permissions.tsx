@@ -1,18 +1,16 @@
 import { useEffect, useState } from "react";
 import { fileTime } from "../../core/export";
-import { isNative, shell, troubleOf, type HistoryFormat, type ToolRule, type ToolRuleChoice } from "../../native/bridge";
+import { isSimulated, selectClient, shell, troubleOf, type HistoryFormat, type ToolRule, type ToolRuleChoice } from "../../native/bridge";
 import { saveFile } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
 import { Row, Section } from "./setting-rows";
 import { agentdRules, noteOf, RULE_CHOICES, ruleAfterPick, sampleRules, type RulesClient } from "./tool-rules";
 
-const isSimulated = !isNative && !new URLSearchParams(location.search).has("agentd");
-
-const client: RulesClient = isNative
-  ? { list: shell.listToolRules, set: shell.setToolRule, exportHistory: shell.exportApprovals }
-  : isSimulated
-    ? sampleRules()
-    : agentdRules();
+const client = selectClient<RulesClient>(
+  { list: shell.listToolRules, set: shell.setToolRule, exportHistory: shell.exportApprovals },
+  sampleRules,
+  agentdRules,
+);
 
 function RuleRow({ tool, busy, onPick }: { tool: ToolRule; busy: boolean; onPick: (tool: ToolRule, picked: ToolRuleChoice) => void }) {
   const current = tool.rule ?? tool.default;

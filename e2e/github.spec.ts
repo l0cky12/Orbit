@@ -98,3 +98,67 @@ for (const method of ["cli", "token"] as const) {
     expect(context.pages()).toHaveLength(1);
   });
 }
+
+test("GitHub App opens the broker once and shows personal and organization repository access", async ({ page, context }, info) => {
+  const url = "https://oauth.example.com/oauth/github/start?app_state=sample";
+  const setupUrl = "https://github.com/apps/orbit-example/installations/new";
+  const preset = { id: "github", label: "GitHub", githubApp: true, description: "Repositories", setupUrl, fields: [], cli: null };
+  const auth = { type: "oauth", signedIn: false };
+  const connector = {
+    name: "github", preset: "github", enabled: true, status: "needs_sign_in",
+    server: { type: "http", url: "https://api.githubcopilot.com/mcp/", auth },
+    tools: [], health: { checkedAt: null, toolErrors: [] },
+    login: null as null | { state: string; phase: string; url: string },
+  };
+  let added = false;
+  await context.route(url, (route) => route.fulfill({ body: "GitHub account picker" }));
+  await page.route("**/v1/**", (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/v1/google") return route.fulfill({ json: { services: [] } });
+    if (path === "/v1/slack") return route.fulfill({ json: { workspaces: [] } });
+    if (request.method() === "GET" && path === "/v1/connectors")
+      return route.fulfill({ json: { presets: [preset], connectors: added ? [connector] : [] } });
+    if (path === "/v1/connectors") added = true;
+    else if (path === "/v1/connectors/github/login") connector.login = { state: "pending", phase: "authorize", url };
+    else if (path === "/v1/connectors/github/login/cancel") connector.login = null;
+    else return route.fulfill({ status: 404 });
+    return route.fulfill({ json: { connector } });
+  });
+  await openApp(page, "/?demo&agentd");
+  await page.keyboard.press("Control+Shift+M");
+  const opened = context.waitForEvent("page");
+  await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+  const tab = await opened;
+  await expect(tab).toHaveURL(url);
+  expect(context.pages()).toHaveLength(2);
+  await tab.close();
+  const dialog = page.getByRole("dialog", { name: "GitHub", exact: true });
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  const retry = context.waitForEvent("page");
+  await dialog.getByRole("button", { name: "Sign in with GitHub" }).click();
+  const second = await retry;
+  await expect(second).toHaveURL(url);
+  await second.close();
+  connector.login = { state: "pending", phase: "install", url: setupUrl };
+  await expect(page.getByRole("link", { name: "Choose repositories" })).toHaveAttribute("href", setupUrl);
+  await dialog.screenshot({ path: info.outputPath("install.png") });
+  connector.login = null;
+  connector.status = "connected";
+  Object.assign(auth, { signedIn: true, account: "octocat", installations: [
+    { owner: "octocat", id: 12, organization: false, selection: "all" },
+    { owner: "octo-org", id: 14, organization: true, selection: "selected" },
+  ] });
+  await expect(dialog.getByText("Signed in as octocat")).toBeVisible();
+  await expect(dialog.getByText("All repositories", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Selected repositories", { exact: true })).toBeVisible();
+  const links = dialog.getByRole("link", { name: "Manage access" });
+  await expect(links.first()).toHaveAttribute("href", "https://github.com/settings/installations/12");
+  await expect(links.last()).toHaveAttribute("href", "https://github.com/organizations/octo-org/settings/installations/14");
+  await dialog.screenshot({ path: info.outputPath("access.png") });
+  const again = context.waitForEvent("page");
+  await dialog.getByRole("button", { name: "Sign in again" }).click();
+  await (await again).close();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog.getByText("Signed in as octocat")).toBeVisible();
+});

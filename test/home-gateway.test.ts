@@ -7,7 +7,7 @@ import { it, vi } from 'vitest';
 import { initHome, loadAccount } from '../src/home/account.js';
 import { startHomeGateway } from '../src/home/gateway.js';
 import { listen } from '../src/http.js';
-import { makeHome, onFileFinished, startInProcess, type Home } from './helpers.js';
+import { call as toolCall, makeHome, onFileFinished, Session, startInProcess, until, type Home } from './helpers.js';
 
 const email = 'owner@example.net';
 const password = 'a test password for home';
@@ -90,6 +90,46 @@ it('ends only the revoked stream, keeps the other device live and closes all on 
   const next = await start(home, daemon);
   expect((await call(next.url, first.token, '/v1/health')).status).toBe(401);
   expect((await call(next.url, second.token, '/v1/health')).status).toBe(200);
+});
+
+it('uses Home’s own GitHub connection for catalogs without exposing connector settings', async ({ expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  const { daemon } = await startInProcess(home);
+  const url = daemon.homeUrl!;
+  const { token } = await signIn(url);
+  expect((await call(url, token, '/v1/connectors')).status).toBe(404);
+  expect((await call(url, token, '/v1/routine-owners', 'POST')).status).toBe(404);
+  const response = await call(url, token, '/v1/skill-packs/refresh', 'POST');
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    catalogs: [], downloads: [], problems: [{ message: expect.stringContaining('Orbit Home') }],
+  });
+});
+
+it('holds queued text on sign-out until a device of the same account resumes it', async ({ expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  const { daemon, api } = await startInProcess(home);
+  const url = daemon.homeUrl!;
+  const first = await signIn(url);
+  const second = await signIn(url);
+  const session = await Session.create(api);
+  await session.send(toolCall('write_file', { path: 'before.txt', content: 'synthetic' }));
+  const path = `/v1/sessions/${session.id}/follow-ups`;
+  const message = { id: 'after-switch', text: 'After signing out' };
+  const post = (route: string, token: string, body: unknown) => fetch(url + route, {
+    method: 'POST', headers: { ...auth(token), 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  expect((await post(path, first.token, message)).status).toBe(202);
+  expect((await call(url, first.token, '/v1/home/session', 'DELETE')).status).toBe(200);
+  expect((await post(path + '/state', first.token, { paused: false })).status).toBe(401);
+  await session.decideNext('approve');
+  expect(await (await call(url, second.token, path)).json()).toMatchObject({ paused: true, messages: [message] });
+  expect((await session.events()).filter(({ kind }) => kind === 'turn_started')).toHaveLength(1);
+  expect((await post(path + '/state', second.token, { paused: false })).status).toBe(200);
+  await until('the same account to resume a follow-up', async () => (await session.events()).some((event) =>
+    event.kind === 'turn_started' && event.turnId === message.id));
 });
 
 it('limits sign-ins for the whole Home and hides whether the email exists', async ({ expect }) => {

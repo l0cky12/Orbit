@@ -12,7 +12,13 @@ export const pending = createStore<{ readonly files: Readonly<Record<string, rea
 /** The work that still adds files, for each Bot. */
 export const adding = new Map<string, Promise<void>>();
 
-export function dropPending() {
+export function dropPending(botId?: string) {
+  if (botId !== undefined) {
+    adding.delete(botId);
+    const { [botId]: _dropped, ...files } = pending.get().files;
+    pending.set({ files });
+    return;
+  }
   adding.clear();
   pending.set({ files: {}, resets: pending.get().resets + 1 });
 }

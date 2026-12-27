@@ -1,10 +1,9 @@
 import type { Connector, ConnectorTool, ServerView } from "../../core/connectors/types";
-import { troubleOf } from "../../native/bridge";
+import { isSimulated, troubleOf } from "../../native/bridge";
 import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
 import { ask, Field, textIn } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import { Switch } from "../Switch";
-import { isSimulated } from "./client";
 import { EnableSwitch } from "./EnableSwitch";
 import { HealthSection, reconnect } from "./Health";
 import { Secret } from "./Secret";
@@ -48,10 +47,16 @@ export function openGitHubPage() {
 
 function SignIn({ connector: { name, login, server, preset } }: { connector: Connector }) {
   const overview = useOverview();
+  const github = preset === "github" ? overview?.presets.find(({ id }) => id === preset) : undefined;
+  const installing = login?.phase === "install";
   if (login?.state === "pending")
     return (
       <div className="connector-sign-in">
-        {preset === "github" && !login.userCode ? <p>Waiting for a GitHub code…</p> : login.userCode ? (
+        {github?.githubApp ? (
+          <p>{installing
+            ? "Choose an account and all or selected repositories on GitHub. If your organization requires approval, ask an owner to approve the installation."
+            : "Sign in on GitHub. For a new installation, choose an account and which repositories Orbit can access."} Orbit updates automatically.</p>
+        ) : preset === "github" && !login.userCode ? <p>Waiting for a GitHub code…</p> : login.userCode ? (
           <p>Enter <strong>{login.userCode}</strong> on GitHub and approve access. Orbit updates automatically.</p>
         ) : (
           <p>Sign in on the page that opens. This window updates when you are done.</p>
@@ -59,14 +64,14 @@ function SignIn({ connector: { name, login, server, preset } }: { connector: Con
         <div className="connector-buttons">
           {login.url && (
             <a className="pill is-solid" href={login.url} target="_blank" rel="noreferrer" data-action="open-sign-in">
-              Open the sign-in page
+              {installing ? "Choose repositories" : "Open the sign-in page"}
             </a>
           )}
           <button className="pill is-quiet" onClick={() => changeOrTell((client) => client.cancelLogin(name))}>
             Cancel
           </button>
         </div>
-        {preset !== "github" && (
+        {(preset !== "github" || (github?.githubApp && !installing)) && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -80,18 +85,34 @@ function SignIn({ connector: { name, login, server, preset } }: { connector: Con
         )}
       </div>
     );
-  const signedIn = oauthOf(server)?.signedIn;
-  if (preset === "github" && overview?.presets.find(({ id }) => id === preset)?.cli) {
+  const { signedIn, installations } = oauthOf(server) ?? {};
+  if (github?.cli) {
     return <p>Browser sign-in is unavailable. To use the GitHub CLI or a personal access token, disconnect GitHub and connect it again.</p>;
   }
   return (
     <div className="connector-sign-in">
+      {installations && (
+        <>
+          <Section title="Repository access">
+            {installations.map(({ id, owner, selection, organization }) => (
+              <Row key={id} label={owner} note={selection === "all" ? "All repositories" : "Selected repositories"}>
+                <a className="pill is-quiet" target="_blank" rel="noreferrer"
+                  href={`https://github.com/${organization ? `organizations/${encodeURIComponent(owner)}/` : ""}settings/installations/${id}`}>
+                  Manage access
+                </a>
+              </Row>
+            ))}
+          </Section>
+          <p>Orbit can use repositories you and the app can both access. Public repositories remain readable.</p>
+          {github?.githubApp && <a className="pill is-quiet" href={github.setupUrl} target="_blank" rel="noreferrer">Add an account or organization</a>}
+        </>
+      )}
       {login?.error && <p className="connector-trouble" role="alert">{login.error}</p>}
       <button className={signedIn ? "pill is-quiet" : "pill is-solid"} data-action="sign-in" onClick={() => {
-        if (preset === "github") openGitHubPage();
+        if (preset === "github" && !github?.githubApp) openGitHubPage();
         changeOrTell((client) => client.startLogin(name));
       }}>
-        {signedIn ? "Sign in again" : "Sign in"}
+        {signedIn ? "Sign in again" : github?.githubApp ? "Sign in with GitHub" : "Sign in"}
       </button>
     </div>
   );

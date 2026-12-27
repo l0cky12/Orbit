@@ -256,7 +256,7 @@ export function openPreset(preset: Preset) {
     const current = connectorNow(preset.id);
     if (current) return openConnector(current.name);
     if (!preset.cli) {
-      openGitHubPage();
+      if (!preset.githubApp) openGitHubPage();
       return void addAndOpen({ preset: preset.id, values: {} }, false).catch((error: unknown) => toast(troubleOf(error)));
     }
   }

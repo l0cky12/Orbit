@@ -82,6 +82,7 @@ export interface SavedView {
   readonly tab: Tab;
   readonly sort: Sort;
   readonly drafts: Readonly<Record<string, string>>;
+  readonly followUpAttempts?: Readonly<Record<string, { id: string; sessionId: string; text: string }>>;
   readonly hiddenSuggestions: readonly string[];
   readonly prefs: Prefs;
 }
@@ -141,8 +142,8 @@ export const freshChat = {
 } satisfies Partial<View>;
 
 export const savedPart = ({
-  theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs,
-}: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs });
+  theme, compact, details, selected, tab, sort, drafts, followUpAttempts, hiddenSuggestions, prefs,
+}: View): SavedView => ({ theme, compact, details, selected, tab, sort, drafts, hiddenSuggestions, prefs, ...(followUpAttempts && { followUpAttempts }) });
 
 const parseDensity: Parse<Density> = (input, path) => (input === undefined ? firstView.prefs.density : oneOf(DENSITIES)(input, path));
 
@@ -173,4 +174,4 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     selector: oneOf(SELECTORS),
     telemetryId: text,
   }),
-}, {});
+}, { followUpAttempts: record(object({ id: text, sessionId: text, text }, {})) });
