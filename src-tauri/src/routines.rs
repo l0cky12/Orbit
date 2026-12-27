@@ -126,8 +126,10 @@ impl Client {
         let mut routines: Vec<Routine> = understood(answer["routines"].take())?;
         let forgotten = self.sessions.forgotten_routines();
         routines.retain(|routine| !forgotten.contains(&routine.id));
-        for routine in &mut routines {
-            routine.bot_id = self.sessions.bot_of(&routine.id);
+        if !self.sessions.is_home() {
+            for routine in &mut routines {
+                routine.bot_id = self.sessions.bot_of(&routine.id);
+            }
         }
         Ok((routines, answer["batchHistories"] == true))
     }
@@ -186,7 +188,12 @@ impl Client {
 
     pub async fn create_routine(&self, bot: &str, routine: &RoutineChange) -> Result<String, ApiError> {
         let _one_at_a_time = self.opening.lock().await;
-        let made: Routine = understood(self.call(Method::POST, "/v1/routines", Some(json!(routine))).await?)?;
+        let mut body = json!(routine);
+        if self.sessions.is_home() {
+            self.session_of(bot)?;
+            body["botId"] = json!(bot);
+        }
+        let made: Routine = understood(self.call(Method::POST, "/v1/routines", Some(body)).await?)?;
         if let Err(error) = self.sessions.set_routine(&made.id, bot) {
             self.call(Method::DELETE, &path_of(&["routines", &made.id]), None).await?;
             return Err(error.into());

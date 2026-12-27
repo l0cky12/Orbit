@@ -1,0 +1,357 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::{sync::watch, time::sleep};
+use url::Url;
+
+use crate::{
+    agentd::{self, ApiError, Client, Endpoint, Launch, Link, http_client},
+    providers::Selection,
+    store::{Documents, Sessions, replace_file},
+};
+
+const ANSWER_WITHIN: Duration = Duration::from_secs(10);
+const MOVE_WITHIN: Duration = Duration::from_secs(180);
+const CHANGED: &str = "Your bots changed on another device. Reload the saved version before trying again.";
+const RETRY_MOVE: &str = "Orbit could not confirm the move. Sign in again and choose to move your data again.";
+const BAD_SERVER: &str = "Enter the HTTPS address of your Orbit Home server without a path.";
+
+#[derive(Deserialize, Serialize)]
+pub struct Account {
+    id: String,
+    email: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Device {
+    account: Account,
+    token: String,
+}
+
+#[derive(Deserialize, Serialize)]
+enum Target {
+    Local,
+    Home { server: String, device: Device },
+}
+
+#[derive(Deserialize, Serialize)]
+struct Saved {
+    generation: u64,
+    target: Target,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Status<'a> {
+    Local,
+    Home { server: &'a str, account: &'a Account },
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileBot {
+    id: String,
+    name: String,
+    instructions: String,
+    selection: Option<Selection>,
+    profile: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    revision: u64,
+    bots: Vec<ProfileBot>,
+    by_bot: BTreeMap<String, String>,
+    bot_by_routine: BTreeMap<String, String>,
+}
+
+/// The running process keeps its original target. Only a restart reads a new selection.
+pub struct Connection {
+    file: PathBuf,
+    saved: Saved,
+    link: watch::Sender<Link>,
+    pub client: Arc<Client>,
+    pub documents: Documents,
+    pub data: PathBuf,
+    pub local_daemon: Option<PathBuf>,
+}
+
+fn origin(address: &str) -> Result<String, &'static str> {
+    let address = address.trim();
+    let (_, authority) = address.strip_suffix('/').unwrap_or(address).split_once("://").ok_or(BAD_SERVER)?;
+    if authority.contains(['/', '\\', '@', '?', '#']) || address.chars().any(char::is_control) {
+        return Err(BAD_SERVER);
+    }
+    let url = Url::parse(address).map_err(|_| BAD_SERVER)?;
+    if url.scheme() == "https" && url.has_host() && url.path() == "/" && url.query().is_none() && url.fragment().is_none() {
+        return Ok(url.origin().ascii_serialization());
+    }
+    if cfg!(debug_assertions)
+        && url.scheme() == "http"
+        && let Some(port) = authority.strip_prefix("127.0.0.1:").and_then(|value| value.parse::<u16>().ok())
+        && port != 0
+    {
+        return Ok(format!("http://127.0.0.1:{port}"));
+    }
+    Err(BAD_SERVER)
+}
+
+fn read_selection(path: &Path) -> io::Result<Saved> {
+    let metadata = match path.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Saved { generation: 0, target: Target::Local }),
+        result => result?,
+    };
+    if !metadata.is_file() || metadata.permissions().mode() & 0o077 != 0 {
+        return Err(io::Error::other("Orbit Home settings must be a private file."));
+    }
+    let saved: Saved = serde_json::from_slice(&fs::read(path)?).map_err(|_| io::Error::other("Orbit could not read the Home settings."))?;
+    if let Target::Home { server, device } = &saved.target
+        && (origin(server).as_ref().ok() != Some(server) || !device.valid())
+    {
+        return Err(io::Error::other("Orbit Home settings are invalid."));
+    }
+    Ok(saved)
+}
+
+impl Device {
+    fn valid(&self) -> bool {
+        !self.account.id.trim().is_empty()
+            && !self.account.email.trim().is_empty()
+            && !self.token.is_empty()
+            && self.token.bytes().all(|byte| byte.is_ascii_graphic())
+    }
+
+    fn endpoint(&self, server: &str) -> Endpoint {
+        Endpoint::for_home(server.to_owned(), self.token.clone())
+    }
+
+    async fn revoke(&self, server: &str) {
+        if let Ok(request) = self.endpoint(server).request(&http_client(), Method::DELETE, "/v1/home/session") {
+            let _ = request.timeout(Duration::from_secs(3)).send().await;
+        }
+    }
+}
+
+impl Connection {
+    pub fn open(root: PathBuf, local: PathBuf) -> io::Result<Self> {
+        let file = root.join("home.json");
+        let saved = read_selection(&file)?;
+        let (data, local_daemon) = match &saved.target {
+            Target::Local if saved.generation == 0 => (root, Some(local)),
+            Target::Local => {
+                // A successful move froze the old daemon and its matching desktop history.
+                let data = root.join(format!("local-{}", saved.generation));
+                let daemon = data.join("agentd");
+                fs::DirBuilder::new().recursive(true).mode(0o700).create(&daemon)?;
+                let config = daemon.join("config.json");
+                if !config.try_exists()? {
+                    replace_file(&config, r#"{"port":0}"#)?;
+                }
+                (data, Some(daemon))
+            }
+            Target::Home { server, device } => {
+                let digest = Sha256::digest(format!("{server}\0{}", device.account.id));
+                let key: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+                let data = root.join("homes").join(key);
+                fs::DirBuilder::new().recursive(true).mode(0o700).create(&data)?;
+                (data, None)
+            }
+        };
+        let documents = Documents::open(data.join("documents"))?;
+        let sessions = if local_daemon.is_some() { Sessions::open(data.join("sessions.json"))? } else { Sessions::home() };
+        let (link, linked) = watch::channel(Link::Connecting);
+        let client = Arc::new(Client::new(linked, sessions));
+        Ok(Self { file, saved, link, client, documents, data, local_daemon })
+    }
+
+    pub fn status(&self) -> Status<'_> {
+        match &self.saved.target {
+            Target::Local => Status::Local,
+            Target::Home { server, device } => Status::Home { server, account: &device.account },
+        }
+    }
+
+    pub async fn supervise(self: Arc<Self>, launch: Option<Launch>, mut quit: watch::Receiver<bool>) {
+        match &self.saved.target {
+            Target::Local => {
+                let home = self.local_daemon.clone().expect("local mode has an agentd directory");
+                agentd::supervise(home, launch, self.data.join("agentd.log"), self.link.clone(), quit).await;
+            }
+            Target::Home { server, device } => {
+                let endpoint = device.endpoint(server);
+                tokio::select! {
+                    _ = quit.wait_for(|quit| *quit) => {}
+                    () = self.watch_account(endpoint, &device.account.id) => {}
+                }
+            }
+        }
+    }
+
+    async fn watch_account(&self, endpoint: Endpoint, id: &str) {
+        #[derive(Deserialize)]
+        struct Identity {
+            account: Account,
+        }
+        let http = http_client();
+        loop {
+            let check = async {
+                let request = endpoint.request(&http, Method::GET, "/v1/home/account").map_err(ApiError::Unreachable)?;
+                let response = request.timeout(ANSWER_WITHIN).send().await?;
+                if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+                    return Err(ApiError::Refused("Sign out of Orbit Home and sign in again.".into()));
+                }
+                if !response.status().is_success() || response.json::<Identity>().await?.account.id != id {
+                    return Err(ApiError::Refused("Orbit Home could not verify this account.".into()));
+                }
+                Ok(())
+            };
+            let next = match check.await {
+                Ok(()) => Link::Connected(endpoint.clone()),
+                Err(error) => Link::Unavailable(error.into_message()),
+            };
+            let seconds = if matches!(next, Link::Connected(_)) { 15 } else { 3 };
+            self.link.send_if_modified(|current| {
+                if *current == next {
+                    return false;
+                }
+                *current = next;
+                true
+            });
+            sleep(Duration::from_secs(seconds)).await;
+        }
+    }
+
+    pub async fn login(&self, server: &str, email: &str, password: &str, move_data: bool, mut bots: Vec<ProfileBot>) -> Result<(), String> {
+        let _guard = self.client.opening.lock().await;
+        if self.local_daemon.is_none() || !matches!(read_selection(&self.file).map_err(|e| e.to_string())?.target, Target::Local) {
+            return Err("Sign out of Orbit Home before signing in again.".into());
+        }
+        let server = origin(server)?;
+        if move_data {
+            self.client.wait_for_start().await?;
+        }
+        let response = http_client()
+            .post(format!("{server}/v1/home/login"))
+            .timeout(ANSWER_WITHIN)
+            .json(&json!({ "email": email.trim(), "password": password }))
+            .send()
+            .await
+            .map_err(|_| "Orbit could not reach your Home server.")?;
+        if !response.status().is_success() {
+            return Err("Orbit Home could not sign you in. Check your server, email and password.".into());
+        }
+        let device =
+            response.json::<Device>().await.ok().filter(Device::valid).ok_or("Orbit Home returned an invalid sign-in response.")?;
+        if move_data {
+            for bot in &mut bots {
+                bot.session_id = self.client.sessions.get(&bot.id);
+            }
+            let mut body = self.client.sessions.move_snapshot();
+            body["server"] = json!(server);
+            body["token"] = json!(device.token);
+            body["accountId"] = json!(device.account.id);
+            body["bots"] = json!(bots);
+            let result = self.client.call_within(MOVE_WITHIN, Method::POST, "/v1/home/move", Some(body)).await;
+            if !matches!(result, Ok(ref answer) if answer["ok"] == true) {
+                device.revoke(&server).await;
+                return Err(RETRY_MOVE.into());
+            }
+        }
+        let generation = self.saved.generation + u64::from(move_data);
+        let next = Saved { generation, target: Target::Home { server, device } };
+        if let Err(error) = replace_file(&self.file, &json!(next).to_string()) {
+            if let Target::Home { server, device } = &next.target {
+                device.revoke(server).await;
+            }
+            return Err(if move_data { RETRY_MOVE.into() } else { format!("Orbit could not save the account. {error}") });
+        }
+        Ok(())
+    }
+
+    pub async fn logout(&self) -> Result<(), String> {
+        let Target::Home { server, device } = &self.saved.target else { return Err("This device is already signed out.".into()) };
+        let local = Saved { generation: self.saved.generation, target: Target::Local };
+        replace_file(&self.file, &json!(local).to_string()).map_err(|error| error.to_string())?;
+        device.revoke(server).await;
+        Ok(())
+    }
+}
+
+impl Client {
+    pub(crate) async fn read_profile(&self) -> Result<Profile, String> {
+        if !self.sessions.is_home() {
+            return Err("Sign in to Orbit Home first.".into());
+        }
+        self.wait_for_start().await?;
+        let answer = self.call(Method::GET, "/v1/home/profile", None).await.map_err(ApiError::into_message)?;
+        Profile::parse(answer)
+    }
+
+    pub async fn home_revision(&self) -> Result<u64, String> {
+        Ok(self.read_profile().await?.revision)
+    }
+
+    pub async fn home_profile(&self) -> Result<Profile, String> {
+        let _guard = self.opening.lock().await;
+        let profile = self.read_profile().await?;
+        profile.install(self);
+        Ok(profile)
+    }
+
+    pub async fn save_home_profile(&self, revision: u64, mut bots: Vec<ProfileBot>) -> Result<Profile, String> {
+        let _guard = self.opening.lock().await;
+        if !self.sessions.is_home() || self.sessions.revision() != Some(revision) {
+            return Err(CHANGED.into());
+        }
+        for bot in &mut bots {
+            bot.session_id = self.sessions.get(&bot.id);
+        }
+        let body = json!({ "revision": revision, "bots": bots });
+        let answer = self.call(Method::PUT, "/v1/home/profile", Some(body)).await.map_err(|error| match error {
+            ApiError::Busy(_) => CHANGED.to_owned(),
+            other => other.into_message(),
+        })?;
+        let profile = Profile::parse(answer)?;
+        profile.install(self);
+        Ok(profile)
+    }
+}
+
+impl Profile {
+    fn parse(answer: Value) -> Result<Self, String> {
+        let invalid = "Orbit Home returned an invalid profile.";
+        let profile: Self = serde_json::from_value(answer).map_err(|_| invalid)?;
+        let mut sessions = BTreeSet::new();
+        for bot in &profile.bots {
+            let session = profile.by_bot.get(&bot.id).ok_or(invalid)?;
+            if bot.id.is_empty()
+                || !agentd::valid_session(session)
+                || !sessions.insert(session)
+                || bot.session_id.as_ref().is_some_and(|id| id != session)
+            {
+                return Err(invalid.into());
+            }
+        }
+        if sessions.len() != profile.by_bot.len() {
+            return Err(invalid.into());
+        }
+        Ok(profile)
+    }
+
+    fn install(&self, client: &Client) {
+        client.sessions.install(self.revision, self.by_bot.clone(), self.bot_by_routine.clone());
+    }
+}
