@@ -3961,7 +3961,7 @@ function computerShell(report, agentd) {
 const CONNECTED = { state: "connected", url: "http://127.0.0.1:7717" };
 const UNAVAILABLE = { state: "unavailable", reason: "agentd stopped" };
 const textOf = (t, selector) => t.evaluate(`document.querySelector(${js(selector)}).innerText`);
-function reportShell(enabled, slow) {
+function reportShell(enabled, slow, unavailable) {
   const { invoke } = globalThis.__TAURI_INTERNALS__;
   globalThis.reports = [];
   globalThis.lookups = [];
@@ -3969,7 +3969,8 @@ function reportShell(enabled, slow) {
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
     if (slow && command === "collect_diagnostics") await new Promise((resolve) => { globalThis.finishChecks = resolve; });
     if (command === "bug_reporting_enabled") return enabled;
-    if (command === "installed_version") return "0.2.0";
+    if (command === "installed_version") return unavailable ? "" : "0.2.0";
+    if (command === "collect_diagnostics" && unavailable) throw { kind: "refused", message: "private path" };
     if (command === "submit_bug_report") {
       globalThis.reports.push(args.report);
       return globalThis.outcome;
@@ -3989,17 +3990,17 @@ async function openAbout(t) {
   await t.see(".dialog-about", "Report a bug");
 }
 
-async function openReport(t, enabled = true, slow = false) {
+async function openReport(t, { enabled = true, slow = false, unavailable = false } = {}) {
   const report = runningReport();
   report.log.entries.push({ level: "error", message: "personal conversation", error: "token=private" });
   await beforeLoad(t, `
     localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}');
-    (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(CONNECTED)}); (${reportShell})(${enabled}, ${slow});
+    (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(CONNECTED)}); (${reportShell})(${enabled}, ${slow}, ${unavailable});
   `);
   await t.open(installed);
   await openAbout(t);
   await t.act("report-bug");
-  await t.see(".dialog-report", slow ? "Checking this device" : "Recent errors: 1");
+  await t.see(".dialog-report", slow ? "Checking this device" : unavailable ? "Diagnostics are unavailable" : "Recent errors: 1");
 }
 
 const postReport = (t) => t.click('.dialog-report [type="submit"]');
@@ -4085,7 +4086,7 @@ check("bug report can be discarded after an error and a new report starts empty"
 });
 
 check("bug report sent before diagnostics finish never attaches them on retry", async (t) => {
-  await openReport(t, true, true);
+  await openReport(t, { slow: true });
   await fill(t, "description", "The window went blank");
   await t.evaluate('outcome = { status: "offline" }');
   await postReport(t);
@@ -4114,8 +4115,22 @@ check("bug report pending during a dialog close can only be posted once", async 
   equal(await t.evaluate("reports.length"), 1, "only one post");
 });
 
+check("bug report can be filed when diagnostics fail and a full disk cannot store the receipt", async (t) => {
+  await openReport(t, { unavailable: true });
+  equal(await has(t, '.dialog-report [role="switch"]'), false, "no details to include");
+  await t.evaluate('globalThis.refusesDocument = "bug-reports"');
+  await fill(t, "description", "My disk is full.");
+  await postReport(t);
+  await t.see(".dialog-report", "Save this link");
+  await t.see(".dialog-report", "Issue #42");
+  const posted = await t.evaluate("reports");
+  equal(posted, [{ id: posted[0].id, description: "My disk is full." }], "description only");
+  equal(await t.evaluate('localStorage.getItem("shell:bug-reports")'), null, "no saved receipt");
+  equal(await has(t, '.dialog-report [type="submit"]'), false, "no second submission");
+});
+
 check("bug report in an unconfigured build offers a manual copy without sending anything", async (t) => {
-  await openReport(t, false);
+  await openReport(t, { enabled: false });
   await t.see(".dialog-report", "Copy report");
   equal(await has(t, '.dialog-report [type="submit"]'), false, "no direct submission");
   await t.evaluate('navigator.clipboard.writeText = async (text) => clipboard.push(text)');
