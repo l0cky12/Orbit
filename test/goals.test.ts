@@ -1,5 +1,8 @@
+import { join } from 'node:path';
 import { it } from 'vitest';
 import type { ApiClient } from '../src/client.js';
+import { openDatabase } from '../src/db.js';
+import type { TurnStatus } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
 import type { Goal, GoalDetail } from '../src/goals/model.js';
 import { initHome } from '../src/home/account.js';
@@ -83,6 +86,72 @@ it('explicitly tracks a chat and keeps one open goal per source', async ({ expec
   expect(await api.call('GET', '/v1/decisions')).toMatchObject({ decisions: [approval] });
   await api.call('POST', `/v1/sessions/${session.id}/approvals/${approval.source.callId}`, { decision: 'deny' });
   expect(await api.call<GoalDetail>('GET', goalPath(first.id))).toMatchObject({ pending: [], suggestion: null });
+});
+
+it('selects the latest nonblank reply before each end even when events arrive out of order', async ({ expect }) => {
+  const home = makeHome();
+  const sessionId = 'imported-chat';
+  const db = openDatabase(join(home.path, 'agentd.sqlite'));
+  try {
+    const insert = db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');
+    let second = 0;
+    const add = (kind: string, fields: object) => {
+      const at = new Date(Date.UTC(2026, 0, 1, 0, 0, second++)).toISOString();
+      insert.run(sessionId, kind, JSON.stringify({ kind, ...fields }), at);
+      return at;
+    };
+    const start = (turnId: string) => add('turn_started', { turnId, text: 'Check the roster', context: '' });
+    const say = (turnId: string, ...parts: string[]) => add('assistant_message', {
+      turnId, content: parts.map((text) => ({ type: 'text', text })), stopReason: 'end_turn',
+      model: 'fake', usage: { contextTokens: 10, outputTokens: 3 },
+    });
+    const end = (turnId: string, status: TurnStatus = 'completed') => add('turn_ended', { turnId, status, reason: '' });
+    add('session_created', { title: 'Imported roster', origin: { kind: 'chat' } });
+
+    say('out-of-order', 'Reply before both end and start');
+    end('out-of-order');
+    say('out-of-order', 'Reply after end');
+    start('out-of-order');
+
+    say('before-start', '  Reply before start  ');
+    start('before-start');
+    say('before-start', '   ');
+    end('before-start');
+
+    say('duplicate-end', 'Older reply before start');
+    start('duplicate-end');
+    say('duplicate-end', 'Earlier reply');
+    end('duplicate-end');
+    say('duplicate-end', '   ', '  Latest reply\nSecond line  ', 'Second text part');
+    const at = end('duplicate-end');
+    say('duplicate-end', 'Reply after final end');
+
+    start('no-reply');
+    end('no-reply', 'cancelled');
+    say('tab-only', 'Earlier visible reply');
+    start('tab-only');
+    say('tab-only', '\t');
+    end('tab-only');
+    start('interrupted');
+    end('interrupted', 'failed');
+    start('unfinished');
+    say('unfinished', 'Unfinished reply');
+
+    const { api } = await startInProcess(home);
+    const goal = await api.call<Goal>('POST', '/v1/goals', { ...fields, source: { kind: 'chat', id: sessionId } });
+    const detail = await api.call<GoalDetail>('GET', goalPath(goal.id));
+    expect(detail.timeline.map(({ title, reference }) => ({ title, reference }))).toEqual([
+      ['interrupted', 'Check failed'],
+      ['tab-only', 'Check completed'],
+      ['no-reply', 'Check stopped'],
+      ['duplicate-end', 'Latest reply'],
+      ['before-start', 'Reply before start'],
+      ['out-of-order', 'Reply before both end and start'],
+    ].map(([turnId, title]) => ({ title, reference: { kind: 'session', sessionId, turnId } })));
+    expect(detail.lastChange).toMatchObject({ at, title: 'Latest reply', reference: { turnId: 'duplicate-end' } });
+  } finally {
+    db.close();
+  }
 });
 
 it('reopens the 17-to-19 seat goal after restart, follows original evidence and clears an external decision', async ({ expect }) => {
