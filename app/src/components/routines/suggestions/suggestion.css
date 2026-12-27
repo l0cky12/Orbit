@@ -2,7 +2,7 @@
   align-self: flex-start;
   display: flex;
   gap: 9px;
-  max-width: 100%;
+  max-width: calc(100% - 38px);
   margin: 8px 0 4px 38px;
   padding: 10px 12px;
   border: 1px solid var(--divider-details);
@@ -19,6 +19,7 @@
 
 .routine-suggestion-copy { min-width: 0; }
 .routine-suggestion-copy p { margin: 0; }
+.routine-suggestion-plan { color: var(--text); font-weight: var(--weight-medium); }
 .routine-suggestion-actions {
   display: flex;
   flex-wrap: wrap;

@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { troubleOf } from "../../../native/bridge";
 import type { RoutineOffer } from "../../../native/routine-offer";
 import type { ShownOffer } from "../../../native/routine-suggestions";
+import { whenText } from "../../../native/schedule";
 import { closeDialog, openDialog, toast } from "../../../ui/overlay-state";
 import { routineSuggestions } from "../../../ui/session";
 import { Icon } from "../../Icon";
@@ -14,10 +15,7 @@ const readOffer = () => routineSuggestions?.store.get().offer ?? null;
 const readWorking = () => routineSuggestions?.store.get().working ?? false;
 
 const SOURCE = { tasks: "Google Tasks", calendar: "Google Calendar" };
-const BENEFIT = {
-  tasks: "Get a rundown of your open tasks on a schedule.",
-  calendar: "Get a look at today's calendar on a schedule.",
-};
+const SUMMARY = { tasks: "Open task summary", calendar: "Calendar summary" };
 const REASON = {
   tasks: {
     starter: "You just checked your open tasks.",
@@ -25,7 +23,7 @@ const REASON = {
   },
   calendar: {
     starter: "You just checked today's calendar.",
-    repeat: "You checked today's calendar around this time on three days.",
+    repeat: "You checked your calendar around this time on three days.",
   },
 };
 
@@ -42,6 +40,7 @@ export function useChatRoutineOffer(botId: string) {
 }
 
 export function RoutineSuggestion({ shown }: { shown: ShownOffer }) {
+  const { offer } = shown;
   const working = useSyncExternalStore(subscribe, readWorking, () => false);
   const dismiss = () => routineSuggestions?.dismiss(shown).catch((error: unknown) => toast(troubleOf(error)));
   const review = () => {
@@ -53,10 +52,13 @@ export function RoutineSuggestion({ shown }: { shown: ShownOffer }) {
     });
   };
   return (
-    <div className="routine-suggestion" data-routine-suggestion={shown.offer.kind} role="group" aria-label="Routine suggestion">
+    <div className="routine-suggestion" data-routine-suggestion={offer.kind} role="group" aria-label="Routine suggestion">
       <Icon name="clock" size={17} />
       <div className="routine-suggestion-copy">
-        <p role="status">{BENEFIT[shown.offer.service]}</p>
+        <div role="status">
+          <p className="routine-suggestion-plan">{SUMMARY[offer.service]} · {whenText(offer.schedule)}</p>
+          {offer.kind === "repeat" && <p>{REASON[offer.service].repeat}</p>}
+        </div>
         <div className="routine-suggestion-actions">
           <button className="pill is-quiet" onClick={review} disabled={working}>Review routine</button>
           <button className="pill is-quiet" onClick={() => void dismiss()} disabled={working}>Dismiss</button>

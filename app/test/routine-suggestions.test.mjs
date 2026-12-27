@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { answers, openWindow } from "./shell.mjs";
 import { load } from "./vite.mjs";
 
@@ -247,4 +249,21 @@ test("the Tauri bridge serializes settings, lookup, dismissal and guarded creati
     ["dismiss_routine_suggestion", ref],
     ["create_suggested_routine", { ...ref, draft }],
   ]);
+});
+
+test("the chat offer shows the proposed time and explains repeats without exposing the account or prompt", async () => {
+  openWindow("");
+  const { RoutineSuggestion } = await load("/src/components/routines/suggestions/Suggestion.tsx");
+  const render = (change) => renderToStaticMarkup(createElement(RoutineSuggestion, { shown: { offer: { ...offer, ...change } } }));
+  const starter = render({ schedule: { ...schedule, expression: "0 9 * * 5" } });
+  assert.match(starter, /Fridays at 9:00 AM/);
+  assert.doesNotMatch(starter, /three days/);
+  const repeat = render({ kind: "repeat", service: "calendar", schedule: { ...schedule, expression: "30 8 * * 1-5" } });
+  assert.match(repeat, /Weekdays at 8:30 AM/);
+  assert.match(repeat, /checked your calendar around this time on three days/);
+  for (const row of [starter, repeat]) {
+    assert.ok(!row.includes(account) && !row.includes(offer.prompt));
+    assert.match(row, /Review routine/);
+    assert.match(row, /Dismiss/);
+  }
 });
