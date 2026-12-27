@@ -44,7 +44,7 @@ use crate::{
     triggers::{EventLog, TestResult},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{
-        self, Engine,
+        self, CallEvent, Engine,
         downloads::{self, Adopted},
         microphones::Microphone,
     },
@@ -144,6 +144,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         login_status,
         looking_at,
         multi_agent,
+        mute_voice_call,
         notify,
         open_main,
         open_page,
@@ -195,10 +196,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_install,
         start_login,
         start_microphone_test,
+        start_voice_call,
         stop_box,
         stop_cloud_box,
         stop_run,
         stop_turn,
+        stop_voice_call,
         submit_login_code,
         sync_desktop,
         synthesize_speech,
@@ -1136,4 +1139,26 @@ async fn finish_dictation(shell: State<'_, Shell>, id: u32) -> Answer<String> {
 #[tauri::command]
 fn cancel_dictation(shell: State<'_, Shell>, id: u32) {
     shell.voice.cancel(id);
+}
+
+#[tauri::command]
+async fn start_voice_call(
+    shell: State<'_, Shell>,
+    id: u32,
+    engine: Engine,
+    microphones: Vec<String>,
+    events: Channel<CallEvent>,
+) -> Answer {
+    shell.voice.start_call(id, engine, &microphones, move |event| events.send(event).is_ok()).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn stop_voice_call(shell: State<'_, Shell>, id: u32) -> Answer {
+    shell.voice.stop_call(id).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn mute_voice_call(shell: State<'_, Shell>, id: u32, muted: bool) {
+    shell.voice.mute_call(id, muted);
 }

@@ -1,0 +1,265 @@
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command, sync::Arc, time::Duration};
+
+use serde_json::json;
+use tempfile::TempDir;
+use tokio::{
+    fs::File,
+    io::AsyncWriteExt,
+    sync::{mpsc, watch},
+    time::{sleep, timeout},
+};
+
+use super::*;
+use crate::{
+    agentd::{Client, Link},
+    store::Sessions,
+    voice::downloads::Catalog,
+};
+
+const LIMIT: Duration = Duration::from_secs(4);
+const GAP: Duration = Duration::from_millis(120);
+const RECORDER: &str = "head -c 768 /dev/zero; exec cat \"$0.pcm\"";
+const TEXT: &str = "two words";
+
+struct Computer {
+    home: TempDir,
+    voice: Voice,
+}
+
+impl Computer {
+    fn new(transcriber: &str) -> Self {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path();
+        let (_, startup) = watch::channel(Link::Connecting);
+        let client = Arc::new(Client::new(startup, Sessions::open(path.join("sessions.json")).unwrap()));
+        let catalog: Catalog = serde_json::from_value(json!({"host":"","runtimes":{},"models":{}})).unwrap();
+        let voice = Voice::new(path.to_owned(), catalog, vec![path.to_owned()], client);
+        let computer = Self { home, voice };
+        computer.program("parec", RECORDER);
+        computer.program("whisper-cli", transcriber);
+        fs::write(computer.path("model.bin"), b"lmgg").unwrap();
+        assert!(Command::new("mkfifo").arg(computer.path("parec.pcm")).status().unwrap().success());
+        computer
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.home.path().join(name)
+    }
+
+    fn program(&self, name: &str, body: &str) {
+        let path = self.path(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn engine(&self) -> Engine {
+        Engine::File { program: String::new(), path: "model.bin".into() }
+    }
+
+    async fn call(&self) -> (File, mpsc::UnboundedReceiver<CallEvent>) {
+        let (send, receive) = mpsc::unbounded_channel();
+        self.voice.start_call(17, self.engine(), &[], move |event| send.send(event).is_ok()).await.unwrap();
+        let pcm = timeout(LIMIT, File::options().write(true).open(self.path("parec.pcm"))).await.unwrap().unwrap();
+        (pcm, receive)
+    }
+
+    async fn wait_for_file(&self, name: &str) {
+        timeout(LIMIT, async {
+            while !self.path(name).exists() {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+}
+
+fn voice_frames(frames: usize) -> Vec<u8> {
+    (0..frames * FRAME_BYTES / 2)
+        .flat_map(|sample| {
+            let sample = (3500.0 * (std::f64::consts::TAU * sample as f64 * 220.0 / 16000.0).sin()) as i16;
+            sample.to_le_bytes()
+        })
+        .collect()
+}
+
+async fn write(pcm: &mut File, sound: &[u8]) {
+    pcm.write_all(sound).await.unwrap();
+    pcm.flush().await.unwrap();
+}
+
+async fn next(events: &mut mpsc::UnboundedReceiver<CallEvent>) -> CallEvent {
+    timeout(LIMIT, events.recv()).await.unwrap().unwrap()
+}
+
+async fn quiet(events: &mut mpsc::UnboundedReceiver<CallEvent>) {
+    assert!(timeout(GAP, events.recv()).await.is_err());
+}
+
+fn transcript() -> CallEvent {
+    CallEvent::Transcript { text: TEXT.into() }
+}
+
+#[tokio::test]
+async fn speech_interrupts_while_recognition_is_busy_and_results_stay_ordered() {
+    let computer = Computer::new(
+        r#"if [ ! -f "$0.started" ]; then
+            [ "$(head -c 4)" = RIFF ] || exit 1
+            touch "$0.started"
+            while [ ! -f "$0.release" ]; do sleep .01; done
+            echo "first words"
+        else
+            echo "two words"
+        fi"#,
+    );
+    let (mut pcm, mut events) = computer.call().await;
+    let hiss: Vec<_> = [500_i16.to_le_bytes(), (-500_i16).to_le_bytes()].concat().repeat(FRAME_BYTES * 8 / 4);
+    write(&mut pcm, &hiss).await;
+    write(&mut pcm, &voice_frames(1)).await;
+    quiet(&mut events).await;
+    // Split a frame across reads, including a partial sample.
+    let utterance = voice_frames(9);
+    write(&mut pcm, &utterance[..5]).await;
+    write(&mut pcm, &utterance[5..]).await;
+    assert_eq!(next(&mut events).await, CallEvent::Speech);
+    write(&mut pcm, &vec![0; FRAME_BYTES * 23]).await;
+    quiet(&mut events).await;
+    assert!(!computer.path("whisper-cli.started").exists());
+    write(&mut pcm, &[0; FRAME_BYTES]).await;
+    computer.wait_for_file("whisper-cli.started").await;
+
+    write(&mut pcm, &utterance).await;
+    assert_eq!(next(&mut events).await, CallEvent::Speech);
+    write(&mut pcm, &vec![0; FRAME_BYTES * 24]).await;
+    fs::write(computer.path("whisper-cli.release"), []).unwrap();
+    assert_eq!(next(&mut events).await, CallEvent::Transcript { text: "first words".into() });
+    assert_eq!(next(&mut events).await, transcript());
+    computer.voice.stop_call(17).await;
+    assert_eq!(events.recv().await, None);
+}
+
+#[tokio::test]
+async fn mute_discards_audio_and_the_in_flight_transcription() {
+    let computer = Computer::new(
+        r#"if [ ! -f "$0.started" ]; then
+            printf '%s' "$$" > "$0.started"
+            exec sleep 60
+        fi
+        echo "two words""#,
+    );
+    let (mut pcm, mut events) = computer.call().await;
+    let utterance = voice_frames(8);
+    let pause = vec![0; FRAME_BYTES * 24];
+    write(&mut pcm, &utterance).await;
+    assert_eq!(next(&mut events).await, CallEvent::Speech);
+    write(&mut pcm, &pause).await;
+    computer.wait_for_file("whisper-cli.started").await;
+    let process = fs::read_to_string(computer.path("whisper-cli.started")).unwrap();
+
+    computer.voice.mute_call(17, true);
+    write(&mut pcm, &utterance).await;
+    write(&mut pcm, &pause).await;
+    quiet(&mut events).await;
+    timeout(LIMIT, async {
+        while fs::read_to_string(format!("/proc/{process}/stat")).is_ok_and(|stat| !stat.contains(") Z ")) {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    computer.voice.mute_call(17, false);
+    write(&mut pcm, &utterance).await;
+    assert_eq!(next(&mut events).await, CallEvent::Speech);
+    write(&mut pcm, &pause).await;
+    assert_eq!(next(&mut events).await, transcript());
+    computer.voice.stop_call(17).await;
+}
+
+#[tokio::test]
+async fn false_onset_and_empty_recognition_keep_the_call_open() {
+    let computer = Computer::new("echo '[BLANK_AUDIO]'");
+    let (mut pcm, mut events) = computer.call().await;
+    let pause = vec![0; FRAME_BYTES * 24];
+    for frames in [2, 8] {
+        write(&mut pcm, &voice_frames(frames)).await;
+        assert_eq!(next(&mut events).await, CallEvent::Speech);
+        write(&mut pcm, &pause).await;
+        assert_eq!(next(&mut events).await, CallEvent::Silence);
+    }
+    drop(pcm);
+    assert!(matches!(next(&mut events).await, CallEvent::Error { message } if message.contains("microphone stopped")));
+    assert_eq!(events.recv().await, None);
+}
+
+#[tokio::test]
+async fn the_call_lease_covers_dictation_tests_and_restart() {
+    let computer = Computer::new("echo 'two words'");
+    computer.voice.start_test(17, &[]).await.unwrap();
+    let refused = computer.voice.start_call(17, computer.engine(), &[], |_| true).await.unwrap_err();
+    assert!(refused.contains("already in use"));
+    computer.voice.cancel(17);
+
+    let (pcm, mut events) = computer.call().await;
+    assert!(computer.voice.start(17, computer.engine(), &[], |_| {}).await.is_err());
+    assert!(computer.voice.start_test(17, &[]).await.is_err());
+    computer.voice.cancel(17);
+    computer.voice.stop_call(18).await;
+    quiet(&mut events).await;
+    computer.voice.stop_call(17).await;
+    assert_eq!(events.recv().await, None);
+    drop(pcm);
+    computer.voice.start(17, computer.engine(), &[], |_| {}).await.unwrap();
+    computer.voice.cancel(17);
+}
+
+#[tokio::test]
+async fn recorder_permission_failure_rejects_start_and_releases_the_lease() {
+    let computer = Computer::new("echo 'two words'");
+    computer.program("parec", "echo 'Permission denied' >&2; exit 1");
+    let refused = computer.voice.start_call(17, computer.engine(), &[], |_| true).await.unwrap_err();
+    assert!(refused.contains("Permission denied"));
+    computer.program("parec", RECORDER);
+    let (_pcm, _) = computer.call().await;
+    computer.voice.stop_call(17).await;
+}
+
+#[tokio::test]
+async fn stop_while_the_recorder_is_opening_cancels_start() {
+    let computer = Computer::new("echo 'two words'");
+    computer.program("parec", "touch \"$0.starting\"; exec sleep 60");
+    let start = computer.voice.start_call(17, computer.engine(), &[], |_| panic!("a cancelled call sent an event"));
+    let stop = async {
+        computer.wait_for_file("parec.starting").await;
+        computer.voice.stop_call(17).await;
+    };
+    let (result, ()) = timeout(LIMIT, async { tokio::join!(start, stop) }).await.unwrap();
+    assert!(result.unwrap_err().contains("already ended"));
+    computer.program("parec", RECORDER);
+    let (_pcm, _) = computer.call().await;
+    computer.voice.stop_call(17).await;
+}
+
+#[tokio::test]
+async fn continuous_speech_ends_at_the_duration_limit_and_listening_continues() {
+    let computer = Computer::new(r#"printf '%s bytes\n' "$(wc -c)""#);
+    let (mut pcm, mut events) = computer.call().await;
+    let utterance = voice_frames(1002);
+    write(&mut pcm, &utterance).await;
+    assert_eq!(next(&mut events).await, CallEvent::Speech);
+    let mut heard = [next(&mut events).await, next(&mut events).await];
+    if heard[0] == CallEvent::Speech {
+        heard.swap(0, 1);
+    }
+    assert_eq!(heard, [CallEvent::Transcript { text: "768044 bytes".into() }, CallEvent::Speech]);
+    computer.voice.stop_call(17).await;
+}
+
+#[test]
+fn ipc_event_names_and_fields_match_the_call_contract() {
+    let events = [CallEvent::Speech, transcript(), CallEvent::Error { message: "device lost".into() }, CallEvent::Silence];
+    assert_eq!(
+        serde_json::to_value(events).unwrap(),
+        json!([{"kind":"speech"},{"kind":"transcript","text":TEXT},{"kind":"error","message":"device lost"},{"kind":"silence"}])
+    );
+}
