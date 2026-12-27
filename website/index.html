@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Orbit | Personal AI Bots for your Linux desktop</title>
+    <meta name="description" content="Give your Bots tasks, talk to them by voice and set up routines. Work with local files and approve commands in chat. Install Orbit on Arch Linux.">
+    <meta name="theme-color" content="#0e0e0e">
+    <meta name="color-scheme" content="dark">
+    <meta property="og:site_name" content="Orbit">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Orbit | Personal AI Bots for your Linux desktop">
+    <meta property="og:description" content="Talk to your Bots, ask about local files and schedule recurring tasks. You approve commands right in chat.">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Orbit’s colorful Bots around the words AI Bots for your Linux desktop.">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+    <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+    <style>@import "/src/style.css";</style>
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body id="top">
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="masthead">
+      <a class="brand" href="#top" aria-label="Orbit home"><svg aria-hidden="true" class="bot"><use href="/bots.svg#pip"/></svg>Orbit</a>
+      <nav aria-label="Main">
+        <a href="#examples">Meet the Bots</a>
+        <a href="#workflows">How it works</a>
+        <a href="#install">Install</a>
+      </nav>
+      <a class="github" href="https://github.com/l0cky12/Orbit" aria-label="Orbit on GitHub">
+        <svg aria-hidden="true" class="logo"><use href="/icons.svg#github"/></svg><span>GitHub</span>
+      </a>
+    </header>
+
+    <main id="main">
+      <div class="hero">
+        <div class="sky" aria-hidden="true">
+          <svg class="tracks" viewBox="0 0 1000 500" preserveAspectRatio="none">
+            <path d="M-124 224C-20 159 75 120 172 100C428 47 765 94 920 270S768 598 349 524"/>
+            <path d="M280 506C84 481 -18 386 80 280C225 123 587 64 820 105S1105 336 842 432"/>
+            <path d="M-56 454Q58 359 240 325T760 330Q916 356 1045 437"/>
+          </svg>
+          <svg class="tracks compact" viewBox="0 0 375 390" preserveAspectRatio="none">
+            <path d="M-55 115Q7 63 90 39T285 39Q350 59 425 131"/>
+            <path d="M-45 110Q63 50 185.6 58.5T430 145"/>
+          </svg>
+          <svg class="face juno" viewBox="0 0 100 100"><use href="/bots.svg#juno-body"/><use class="eyes" href="/bots.svg#eyes" x="50" y="47"/></svg>
+          <svg class="face quill" viewBox="0 0 100 100"><use href="/bots.svg#quill-body"/><use class="eyes" href="/bots.svg#eyes" x="50" y="47"/></svg>
+          <svg class="face tally" viewBox="0 0 100 100"><use href="/bots.svg#tally-body"/><use class="eyes" href="/bots.svg#eyes" x="50" y="45"/></svg>
+          <svg class="face sprocket" viewBox="0 0 100 100"><use href="/bots.svg#sprocket-body"/><use class="eyes" href="/bots.svg#eyes" x="50" y="47"/></svg>
+          <svg class="face fern" viewBox="0 0 100 100"><use href="/bots.svg#fern-body"/><use class="eyes" href="/bots.svg#eyes" x="50" y="47"/></svg>
+          <svg class="face marlow" viewBox="0 0 100 100"><use href="/bots.svg#marlow-body"/><use class="eyes" href="/bots.svg#eyes" x="49" y="47"/></svg>
+        </div>
+        <h1>AI Bots for your<br> Linux desktop.</h1>
+        <p>Ask about local files by voice or text. Give each Bot a job and a schedule.</p>
+        <div class="actions">
+          <a class="primary" href="#install"><svg aria-hidden="true" class="logo"><use href="/icons.svg#arch"/></svg>Install on Arch Linux</a>
+          <a class="explore" href="#examples">See it in action <svg aria-hidden="true" class="icon"><use href="/icons.svg#arrowDown"/></svg></a>
+        </div>
+      </div>
+
+      <section id="examples" class="examples frame" aria-label="Example conversations">
+        <div class="example-tools">
+          <p>Sample conversations</p>
+          <div class="choices" role="group" aria-label="Choose an example" aria-controls="example-screen" inert>
+            <button type="button" data-example="juno" aria-pressed="true"><svg aria-hidden="true" class="bot"><use href="/bots.svg#juno"/></svg>Plan a trip</button>
+            <button type="button" data-example="quill" aria-pressed="false"><svg aria-hidden="true" class="bot"><use href="/bots.svg#quill"/></svg>Read notes</button>
+            <button type="button" data-example="sprocket" aria-pressed="false"><svg aria-hidden="true" class="bot"><use href="/bots.svg#sprocket"/></svg>Check code</button>
+            <button type="button" data-example="tally" aria-pressed="false"><svg aria-hidden="true" class="bot"><use href="/bots.svg#tally"/></svg>Review bills</button>
+          </div>
+          <button class="enlarge" id="enlarge" type="button" aria-label="Enlarge example conversation" aria-haspopup="dialog" hidden>
+            <svg aria-hidden="true" class="icon"><use href="/icons.svg#expand"/></svg>Enlarge
+          </button>
+        </div>
+        <p class="sample-status visually-hidden" role="status" aria-atomic="true"></p>
+        <div class="screen" id="example-screen">
+          <label for="enlarge">
+            <picture>
+              <source media="(max-width: 640px)" width="364" height="624" srcset="/screens/juno-narrow.webp, /screens/juno-narrow@2x.webp 2x">
+              <source media="(max-width: 970px)" width="772" height="588" srcset="/screens/juno-rail.webp, /screens/juno-rail@2x.webp 2x">
+              <img src="/screens/juno-wide.webp" srcset="/screens/juno-wide@2x.webp 2x" width="1032" height="596" fetchpriority="high"
+                alt="Sample conversation in Orbit. Juno recommends the Meridian night train, leaving at 10:15 PM and arriving at 7:40 AM. Juno sets a Friday reminder to book tickets.">
+            </picture>
+          </label>
+          <p class="unavailable" hidden></p>
+        </div>
+        <dialog class="viewer" aria-label="Example conversation">
+          <div class="viewer-bar">
+            <p id="viewer-title"></p>
+            <button type="button" data-zoom aria-label="Zoom in">
+              <svg aria-hidden="true" class="icon"><use href="/icons.svg#plus"/></svg>
+            </button>
+            <form method="dialog"><button type="submit" aria-label="Close example" autofocus><svg aria-hidden="true" class="icon"><use href="/icons.svg#close"/></svg></button></form>
+          </div>
+          <div class="viewer-photo" role="region" aria-labelledby="viewer-title" tabindex="0"></div>
+        </dialog>
+      </section>
+
+      <section id="workflows" class="workflows frame" aria-labelledby="work-title" aria-describedby="work-instructions">
+        <h2 id="work-title">Put a Bot to work.</h2>
+        <p id="work-instructions" class="visually-hidden" hidden>Choose a task to change the example.</p>
+        <div class="story">
+          <div class="story-copy">
+            <h3><button type="button" aria-expanded="true" aria-controls="command-info command-demo" disabled>
+              <svg aria-hidden="true" class="icon"><use href="/icons.svg#terminal"/></svg>Approve a command<svg aria-hidden="true" class="icon"><use href="/icons.svg#chevronDown"/></svg>
+            </button></h3>
+            <p id="command-info">By default, Orbit asks before it writes a file or runs a command. Review the request in chat. If you approve, the command runs in a sandbox.</p>
+          </div>
+          <div class="stage" id="command-demo">
+            <div class="scene">
+              <div class="speaker"><svg aria-hidden="true" class="bot"><use href="/bots.svg#sprocket"/></svg>Sprocket</div>
+              <div class="approval">
+                <div class="tool-name"><svg aria-hidden="true" class="icon"><use href="/icons.svg#terminal"/></svg>Terminal</div>
+                <h4>Allow Sprocket to run a command?</h4>
+                <code>cargo test tides</code>
+                <details>
+                  <summary>Details <svg aria-hidden="true" class="icon"><use href="/icons.svg#chevronDown"/></svg></summary>
+                  Run the tide parser tests in the workspace.
+                </details>
+                <p class="rule"><svg aria-hidden="true" class="icon"><use href="/icons.svg#shield"/></svg>Asks every time</p>
+                <div class="decisions" hidden>
+                  <button type="button" value="deny">Deny</button>
+                  <button type="button" class="solid" value="allow">Allow</button>
+                </div>
+              </div>
+              <div class="receipt" hidden>
+                <p id="outcome"></p>
+                <button type="button" aria-describedby="outcome"><svg aria-hidden="true" class="icon"><use href="/icons.svg#refresh"/></svg>Try again</button>
+              </div>
+              <p class="demo-note">Example only. Nothing runs on this page.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="story">
+          <div class="story-copy">
+            <h3><button type="button" aria-expanded="true" aria-controls="routine-info routine-demo" disabled>
+              <svg aria-hidden="true" class="icon"><use href="/icons.svg#clock"/></svg>Schedule a recap<svg aria-hidden="true" class="icon"><use href="/icons.svg#chevronDown"/></svg>
+            </button></h3>
+            <p id="routine-info">Ask a Bot to check your workspace for new notes every Friday. For local routines, leave your computer on and keep Orbit or its background service running.</p>
+          </div>
+          <div class="stage" id="routine-demo">
+            <div class="scene">
+              <div class="speaker"><svg aria-hidden="true" class="bot"><use href="/bots.svg#quill"/></svg>Quill</div>
+              <p class="bubble ask">Every Friday at 9, catch me up on the design notes.</p>
+              <p class="event"><svg aria-hidden="true" class="icon"><use href="/icons.svg#clock"/></svg>Created routine <span>Weekly design recap</span></p>
+              <p class="time">Friday, 9:00 AM</p>
+              <p class="bubble">The team picked the lighthouse photo. You’ll need an A3 proof before the print shop closes today.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="story">
+          <div class="story-copy">
+            <h3><button type="button" aria-expanded="true" aria-controls="voice-info voice-demo" disabled>
+              <svg aria-hidden="true" class="icon"><use href="/icons.svg#voice"/></svg>Talk by voice<svg aria-hidden="true" class="icon"><use href="/icons.svg#chevronDown"/></svg>
+            </button></h3>
+            <p id="voice-info">Start a call in the same chat. Speak to interrupt, then pick up where you left off. A spoken “yes” can’t approve a command. Use the button in chat.</p>
+          </div>
+          <div class="stage" id="voice-demo">
+            <div class="scene">
+              <div class="speaker"><svg aria-hidden="true" class="bot"><use href="/bots.svg#juno"/></svg>Juno</div>
+              <p class="bubble ask">When does Maya’s train leave?</p>
+              <p class="bubble" id="transcript">Maya’s train leaves at 8:15 on Friday, March 12. Should I set an alarm?</p>
+              <audio controls preload="none" aria-label="Kokoro Heart voice sample" aria-describedby="transcript" src="/voice/kokoro-heart.mp3"></audio>
+              <button class="playback" type="button" aria-describedby="transcript" hidden>
+                <svg aria-hidden="true" class="icon"><use href="/icons.svg#play"/></svg><svg aria-hidden="true" class="icon"><use href="/icons.svg#pause"/></svg>
+                <span>Play reply</span>
+                <svg class="wave" viewBox="0 0 200 32" aria-hidden="true"><use href="/wave.svg#bars"/><use href="/wave.svg#bars"/></svg>
+                <time datetime="PT5S">0:05</time>
+              </button>
+              <p class="demo-note" role="status">Recorded with Kokoro Heart</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="models frame" aria-labelledby="models-title">
+        <h2 id="models-title">Choose a model for each Bot.</h2>
+        <ul aria-label="Example model choices">
+          <li>
+            <svg aria-hidden="true" class="bot"><use href="/bots.svg#tally"/></svg>
+            <span>Tally</span>
+            <span class="model"><img width="18" height="18" src="/providers/ollama.svg" alt="Ollama" loading="lazy">qwen2.5:0.5b</span>
+          </li>
+          <li>
+            <svg aria-hidden="true" class="bot"><use href="/bots.svg#juno"/></svg>
+            <span>Juno</span>
+            <span class="model"><img width="18" height="18" src="/providers/claude-color.svg" alt="Anthropic" loading="lazy">Claude Opus 5.6</span>
+          </li>
+          <li>
+            <svg aria-hidden="true" class="bot"><use href="/bots.svg#sprocket"/></svg>
+            <span>Sprocket</span>
+            <span class="model"><img width="18" height="18" src="/providers/openai.svg" alt="OpenAI" loading="lazy">GPT-6.3-Astra</span>
+          </li>
+        </ul>
+        <div class="privacy">
+          <div>
+            <h3>Keep it local</h3>
+            <p>Orbit saves chats on your computer by default. Choose a local Ollama model for on-device replies. For offline calls, download both speech models and turn on <em>Offline calls only</em>. Bots can’t use tools during these calls.</p>
+          </div>
+          <div>
+            <h3>Connect a provider</h3>
+            <p>Use a provider key or sign in with Claude Code or Codex. Hosted models receive your conversation, which can include earlier messages and file contents. Hosted speech services receive your audio or the text they read aloud.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="install" class="install" aria-labelledby="install-title">
+        <div class="frame install-layout">
+          <div class="install-heading">
+            <h2 id="install-title"><svg aria-hidden="true" class="logo"><use href="/icons.svg#arch"/></svg>Install on Arch Linux</h2>
+            <p>Build the latest source on x86_64. You’ll need sudo, internet access and about 8 GB of disk space. Start in an empty folder as a regular user.</p>
+            <a class="source" href="https://github.com/l0cky12/Orbit/blob/main/packaging/arch/PKGBUILD">View PKGBUILD <svg aria-hidden="true" class="icon"><use href="/icons.svg#external"/></svg></a>
+          </div>
+          <div class="steps">
+            <div class="command">
+              <div class="command-bar">
+                <span><svg aria-hidden="true" class="icon"><use href="/icons.svg#terminal"/></svg>Terminal</span>
+                <button type="button" hidden data-copy aria-label="Copy install commands">
+                  <svg aria-hidden="true" class="icon"><use href="/icons.svg#copy"/></svg><svg aria-hidden="true" class="icon"><use href="/icons.svg#check"/></svg><span>Copy</span>
+                </button>
+              </div>
+              <pre><code><span class="line">sudo pacman -S --needed <span>base-devel git &amp;&amp;</span></span>
+<span class="line">git clone https://github.com/<span>l0cky12/Orbit.git &amp;&amp;</span></span>
+<span class="line">cd Orbit/packaging/arch &amp;&amp;</span>
+makepkg -si</code></pre>
+              <span role="status"></span>
+            </div>
+            <p class="version">Tested <code>orbit-desktop <span id="package-version">0.2.0-1</span></code> at <a href="https://github.com/l0cky12/Orbit/commit/5170434c586c4553e2a66f03f8d1f7a1fd96e8b9" aria-label="View tested commit 5170434c on GitHub"><code>5170434c</code></a></p>
+            <p>Follow the prompts, then open Orbit from your app menu or run <code>orbit</code>. Connect a model or choose <em>Try the offline demo</em>.</p>
+            <details>
+              <summary>Quick Chat on Hyprland <svg aria-hidden="true" class="icon"><use href="/icons.svg#chevronDown"/></svg></summary>
+              <p>Run this command to open Quick Chat. Orbit’s example binds it to <kbd>Super</kbd> + <kbd>Space</kbd>.</p>
+              <div class="command">
+                <div class="command-bar">
+                  <span><svg aria-hidden="true" class="icon"><use href="/icons.svg#terminal"/></svg>Terminal</span>
+                  <button type="button" hidden data-copy aria-label="Copy Quick Chat command">
+                    <svg aria-hidden="true" class="icon"><use href="/icons.svg#copy"/></svg><svg aria-hidden="true" class="icon"><use href="/icons.svg#check"/></svg><span>Copy</span>
+                  </button>
+                </div>
+                <pre><code>orbit --quick-chat</code></pre>
+                <span role="status"></span>
+              </div>
+              <p>In a Hyprland session, open Orbit’s <em>Settings</em> and choose <em>General</em>. Under Hyprland, copy the example into <code>hyprland.lua</code>. If you use <code>hyprland.conf</code>, copy the key binding and add a rule to float and pin the window titled <em>Orbit Quick Chat</em>.</p>
+            </details>
+            <details>
+              <summary>Connect your first model <svg aria-hidden="true" class="icon"><use href="/icons.svg#chevronDown"/></svg></summary>
+              <p>Press <kbd>Ctrl</kbd> + <kbd>,</kbd> to open Settings, then choose Providers. Add an Anthropic API key or sign in with Claude Code or Codex. Those sign-ins require the matching CLI and a subscription.</p>
+              <p>For Ollama, install a local model and set it in <code>~/.agentd/config.json</code>. Then quit Orbit from the tray and reopen it.</p>
+              <a class="source" href="https://github.com/l0cky12/Orbit#start-your-first-chat">Model setup guide <svg aria-hidden="true" class="icon"><use href="/icons.svg#external"/></svg></a>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="frame">
+      <a class="brand" href="#top" aria-label="Orbit home"><svg aria-hidden="true" class="bot"><use href="/bots.svg#pip"/></svg>Orbit</a>
+      <nav aria-label="Resources">
+        <a href="https://github.com/l0cky12/Orbit/blob/main/docs/install.md#arch-linux">Install guide</a>
+        <a href="https://github.com/l0cky12/Orbit/blob/main/docs/troubleshooting.md">Troubleshooting</a>
+        <a href="https://github.com/l0cky12/Orbit">GitHub <svg aria-hidden="true" class="icon"><use href="/icons.svg#external"/></svg></a>
+      </nav>
+      <a class="back" href="#top" aria-label="Back to top"><svg aria-hidden="true" class="icon"><use href="/icons.svg#arrowUp"/></svg></a>
+    </footer>
+  </body>
+</html>
