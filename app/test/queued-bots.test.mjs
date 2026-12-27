@@ -14,7 +14,7 @@ answers.follow_routines = ({ updates }) => void (list = channel(updates));
 answers.follow = ({ updates }) => channel(updates)({ kind: "opening", lastSeq: 0 });
 
 const { core, native, saveNow, start, view } = await load("/src/ui/session.ts");
-const { deleteBot, selectBot, sendAgain, sendMessage, startOver, writeMessage } = await load("/src/ui/actions.ts");
+const { createBot, deleteBot, selectBot, sendAgain, sendMessage, startOver, writeMessage } = await load("/src/ui/actions.ts");
 const { pending } = await load("/src/core/attachments/pending.ts");
 const { overlays } = await load("/src/ui/overlay-state.ts");
 await start();
@@ -54,7 +54,7 @@ for (const reset of [false, true]) {
     const gate = Promise.withResolvers();
     const calls = [];
     answers.forget_bot = ({ botId }) => { calls.push(botId); return gate.promise; };
-    answers.reset_conversations = ({ botIds } = {}) => { calls.push(botIds); return gate.promise; };
+    answers.reset_conversations = ({ botIds }) => { calls.push(botIds); return gate.promise; };
     const run = () => reset ? startOver() : deleteBot(target);
     const changing = run();
     void run();
@@ -99,6 +99,20 @@ for (const reset of [false, true]) {
     assert.deepEqual(pending.get().files, reset ? {} : { [other]: [{ path: "two" }] });
   });
 }
+
+test("a Bot cannot be created and immediately lost while Start over is pending", async () => {
+  const gate = Promise.withResolvers();
+  answers.reset_conversations = () => gate.promise;
+  const look = { name: "Perry", color: "blue", shape: "crest" };
+  const resetting = startOver();
+  createBot(look);
+  const during = core.snapshot().bots.map(({ name }) => name);
+  gate.resolve();
+  await resetting;
+  assert.ok(!during.includes(look.name));
+  createBot(look);
+  assert.equal(core.snapshot().bots.find(({ id }) => id === view.get().selected)?.name, look.name);
+});
 
 test("a slow deletion keeps a newer chat selection and does not restore a late attachment", async () => {
   const { attachFiles } = await load("/src/components/chat/attachments.ts");

@@ -31,6 +31,7 @@ export function selectBot(botId: string) {
 }
 
 export function createBot(look: Look) {
+  if (chatChange.get().pending === "reset") return toast(checkingChats);
   selectBot(core.createBot(look));
 }
 
