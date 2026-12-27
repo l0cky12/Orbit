@@ -273,6 +273,22 @@ it.each([0, 64])('preserves exact redaction with %i other secrets', (count) => {
   });
 });
 
+it.each([
+  [11, undefined],
+  [16, 'fixture-only-value'],
+  [17, 'look-only-value'],
+] as const)('redacts the daemon token and provider key with %i clues', (_count, extra) => {
+  const token = '0123bcdef4567890'.repeat(4);
+  const key = 'sk-ant-fixture-only-0123456789abcdef'.repeat(2);
+  const extras = extra ? { EXTRA: extra } : {};
+  const secrets = new Secrets({ ANTHROPIC_API_KEY: key, ...extras }, { DAEMON_TOKEN: token });
+  const wrapped = Buffer.from(key).toString('hex').replace(/.{11}(?=.)/g, '$&\r\n');
+
+  expect(secrets.redact(`${key} 🦔 ${token}\n${wrapped}`))
+    .toBe('[redacted:ANTHROPIC_API_KEY] 🦔 [redacted:DAEMON_TOKEN]\n[redacted:ANTHROPIC_API_KEY]');
+  if (extra) expect(secrets.redact(`additional fixture value: ${extra}`)).toBe('additional fixture value: [redacted:EXTRA]');
+});
+
 it('redacts every one of many secrets, including one that contains another', ({ expect }) => {
   const values = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`S${index}`, `value-${index}-${'abcdefgh'.repeat(1 + (index % 5))}`]));
   const secrets = new Secrets({ INNER: 'inner-secret', OUTER: 'prefix inner-secret suffix', ...values });

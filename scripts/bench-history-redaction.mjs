@@ -1,5 +1,5 @@
 // Build both checkouts first. Use Node 24, an empty home, and an idle CPU.
-// taskset -c 5 env -i PATH="$PATH" HOME=/tmp/empty-home NODE_ENV=production node scripts/bench-history-redaction.mjs /baseline/dist /candidate/dist 5
+// taskset -c 5 env -i PATH="$PATH" HOME=/tmp/empty-home NODE_ENV=production node scripts/bench-history-redaction.mjs /baseline/dist /candidate/dist 5 key
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,13 +8,19 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-const [, , baseline, candidate, samples = '5'] = process.argv;
+const [, , baseline, candidate, samples = '5', fixture = 'token'] = process.argv;
 assert(baseline && candidate && Number.isInteger(Number(samples)) && Number(samples) > 0);
+assert(['token', 'key', 'many'].includes(fixture));
 const run = promisify(execFile);
 const id = 'synthetic-history';
 const prompt = Array.from({ length: 12 }, () => 'call list_files {"path":"."}').join('\n');
 const body = 'orbit-fixture-' + '0123456789abcdef'.repeat(46);
 const file = 'network-fixture.txt';
+const token = '0123bcdef4567890'.repeat(4);
+const values = fixture === 'token' ? {} : { ANTHROPIC_API_KEY: 'sk-ant-fixture-only-0123456789abcdef'.repeat(2) };
+if (fixture === 'many') {
+  for (let i = 0; i < 64; i++) values['EXTRA_' + i] = 'x' + (i + 50).toString(36) + '-fixture-unused/"🦔';
+}
 
 async function loadBuild(dir) {
   const modules = ['client', 'daemon', 'db', 'events', 'secrets'];
@@ -40,6 +46,8 @@ async function measure(dir, count) {
   let daemon;
   try {
     writeFileSync(join(home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, googleKeepAliveDays: 0 }));
+    writeFileSync(join(home, 'token'), token, { mode: 0o600 });
+    writeFileSync(join(home, 'secrets.json'), JSON.stringify(values), { mode: 0o600 });
     const log = new EventLog(db, new Secrets({}));
     log.append(id, [{ kind: 'session_created', title: 'Synthetic chat', origin: { kind: 'chat' } }, ...history(count)]);
     const cursor = log.read(id).at(-1).seq;
@@ -88,7 +96,7 @@ for (let round = 1; round <= Number(samples); round++) {
   if (round % 2 === 0) builds.reverse();
   for (const count of counts) {
     for (const [build, dir] of builds) {
-      const labels = { build, dir, round, count, action: 'warm-cli-tool-burst' };
+      const labels = { build, dir, round, count, fixture, action: 'warm-cli-tool-burst' };
       try {
         const result = await measure(dir, count);
         if (outputs.has(count)) assert.deepEqual(result.output, outputs.get(count));
