@@ -9,6 +9,7 @@ import { localLinks, pack, type Storage } from './snapshot.js';
 const MOVE = '/v1/home/move';
 const Identity = z.object({ account: Account });
 const Receipt = z.object({ operationId: z.uuid(), state: z.enum(['installed', 'cancelled']) });
+const ImportCapabilities = z.object({ changeAlerts: z.literal(true) });
 const credentials = { server: z.string().max(2048), token: DeviceToken, accountId: z.uuid() };
 type Departure = { operationId: string; accountId: string; server: string; payload: string | null };
 type Background = { settle(): Promise<void>; pause(): void; resume(): void };
@@ -66,7 +67,7 @@ export class Moves {
       } catch {
         throw new HttpError(400, 'Enter the HTTPS address of your Orbit Home.');
       }
-      this.#moving = this.#move(origin, token, accountId, background, (transfer) => pack(storage, local, transfer));
+      this.#moving = this.#move(origin, token, accountId, background, (transfer, changeAlerts) => pack(storage, local, transfer, changeAlerts));
       try {
         await this.#moving;
         return ok({ ok: true });
@@ -76,7 +77,7 @@ export class Moves {
     }]]);
   }
 
-  async #move(server: string, token: string, accountId: string, background: Background, prepare: (transfer: { operationId: string; accountId: string }) => string) {
+  async #move(server: string, token: string, accountId: string, background: Background, prepare: (transfer: { operationId: string; accountId: string }, changeAlerts: boolean) => string) {
     const db = this.#db;
     const previous = db.prepare<[], Departure>('SELECT * FROM home_departure').get();
     if (previous && (previous.server !== server || previous.accountId !== accountId)) throw new HttpError(409, 'Retry the move using the same server and account.');
@@ -107,8 +108,16 @@ export class Moves {
       try {
         await background.settle();
         this.#closing.signal.throwIfAborted();
+        let changeAlerts = false;
+        if (db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) {
+          const capabilities = await contact('import-capabilities', 15_000).catch((error: unknown) => {
+            if (error instanceof HttpError && error.status === 404) return null;
+            throw error;
+          });
+          changeAlerts = ImportCapabilities.safeParse(capabilities).success;
+        }
         payload = db.transaction(() => {
-          const text = prepare(transfer);
+          const text = prepare(transfer, changeAlerts);
           db.prepare('INSERT INTO home_departure VALUES (1, ?, ?, ?, ?)').run(transfer.operationId, accountId, server, text);
           return text;
         }).immediate();

@@ -90,6 +90,7 @@ export interface RoutineChange {
   readonly prompt?: string;
   readonly schedule?: Schedule;
   readonly paused?: boolean;
+  readonly changeAlerts?: boolean;
 }
 
 export interface AgentRoutine {
@@ -101,6 +102,9 @@ export interface AgentRoutine {
   readonly prompt: string;
   readonly schedule: Schedule;
   readonly paused: boolean;
+  readonly changeAlerts?: boolean;
+  readonly comparisonValue?: string;
+  readonly nextRunAt?: string;
 }
 
 export interface AgentRun {
@@ -113,6 +117,7 @@ export interface AgentRun {
   readonly trigger: NonNullable<RoutineRun["trigger"]>;
   readonly reason: string;
   readonly reply: string;
+  readonly alertGeneration?: string;
 }
 
 export interface Listing {

@@ -144,10 +144,12 @@ A server with a token or a sign-in must use `https`, unless it runs on this comp
 
 | Preset | Fields | Program | Server |
 |---|---|---|---|
-| `github` | `{}` for browser sign-in when the daemon has `ORBIT_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
+| `github` | `{}` for browser sign-in with `ORBIT_GITHUB_BROKER` and `ORBIT_GITHUB_APP_SLUG`, or device sign-in with `ORBIT_GITHUB_CLIENT_ID`, or `token` for a personal access token | `gh` | The server that GitHub hosts |
 | `google-workspace` | `service`, `clientId`, `clientSecret` | | The server that Google hosts for `gmail`, `drive`, or `calendar` |
 | `vercel` | `token`, an access token | `vercel` | The daemon, which reads the web API of Vercel |
 | `tailscale` | | | The daemon, with one device in each tailnet |
+
+The GitHub App preset has `githubApp: true`. During login, `login.phase` is `authorize` for the browser sign-in or `install` for repository selection. After approval, `server.auth.installations` lists the installation ID, owner, organization flag, and repository selection mode for each accessible installation. GitHub enforces the grant on each request. GitHub triggers use the Marketplace preset. A custom MCP server at the same address cannot supply credentials to triggers.
 
 For Vercel, the reply shows a `server` of the type `service`, which you cannot add in the `{name, server}` form. Its tools only read.
 For Tailscale, the `server` has the type `tailnet` and a list of `accounts`, each with an `id`, `login`, `tailnet`, `status`, and `error`. The first account is the default. The `status` is `off`, `signing_in`, `connecting`, `connected`, `needs_sign_in`, `needs_approval`, or `error`. You cannot add this server in the `{name, server}` form either.

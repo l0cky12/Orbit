@@ -48,7 +48,7 @@ it('hands off a pending approval, history and a scheduled run without overlappin
   const pending = new Session(desk.api, saved.byBot.kip);
   const action = call('write_file', { path: 'note.txt', content: 'approved on laptop' });
   expect((await pending.send(action)).status).toBe('waiting_approval');
-  const plan = await desk.api.call<Routine>('POST', '/v1/routines', { ...routine, botId: bot.id });
+  const plan = await desk.api.call<Routine>('POST', '/v1/routines', { ...routine, botId: bot.id, changeAlerts: true });
   await desk.api.call('POST', '/v1/memories', { text: 'The desk remembers Monday.' });
   await desk.api.call('DELETE', '/v1/home/session');
   await expect(pending.view()).rejects.toThrow('401');
@@ -73,6 +73,7 @@ it('hands off a pending approval, history and a scheduled run without overlappin
   expect((await new Session(back.api, saved.byBot.kip).events()).filter((event) => event.kind === 'tool_started')).toHaveLength(1);
   expect(await back.api.call('GET', '/v1/search?query=Followup')).toMatchObject({ total: 1 });
   expect(await back.api.call('GET', runs)).toMatchObject({ runs: [{ trigger: 'schedule', outcome: 'completed' }] });
+  expect(await back.api.call('GET', '/v1/routines/' + plan.id)).toMatchObject({ changeAlerts: true, comparisonValue: 'ok' });
 
   const other = await host();
   const separate = await device(other.server);
@@ -83,6 +84,7 @@ it('hands off a pending approval, history and a scheduled run without overlappin
   await expect(new Session(separate.api, saved.byBot.kip).view()).rejects.toThrow('404');
   expect(await separate.api.call('GET', '/v1/memories')).toEqual({ memories: [] });
   expect(await separate.api.call('GET', '/v1/routines')).toEqual({ routines: [] });
+  await expect(separate.api.call('GET', '/v1/routines/' + plan.id)).rejects.toThrow(/404/);
 });
 
 it('refuses edits, pauses and deletes based on an older copy of a routine', async ({ expect }) => {
@@ -145,14 +147,14 @@ it('keeps event routines and their history paused in Home until the owner choose
   const source = await startInProcess(makeHome());
   const shared = await host();
   const { credentials, api } = await device(shared.server);
-  const event = { ...routine, schedule: { kind: 'event', source: { kind: 'webhook' } } };
+  const event = { ...routine, changeAlerts: true, schedule: { kind: 'event', source: { kind: 'webhook' } } };
   const job = await source.api.call<Routine>('POST', '/v1/routines', event);
   const url = '/v1/routines/' + job.id;
   const run = await source.api.call<{ sessionId: string }>('POST', url + '/run');
   await new Session(source.api, run.sessionId).settled();
   await source.api.call('POST', move, { ...empty, ...credentials });
   expect(await source.api.call('GET', url)).toMatchObject({ paused: false });
-  expect(await api.call('GET', url)).toMatchObject({ schedule: event.schedule, paused: true, nextRunAt: null });
+  expect(await api.call('GET', url)).toMatchObject({ schedule: event.schedule, paused: true, nextRunAt: null, changeAlerts: true, comparisonValue: null });
   expect(await api.call('GET', url + '/runs')).toMatchObject({ runs: [{ sessionId: run.sessionId }] });
   await expect(api.call('POST', '/v1/routines', event)).rejects.toThrow(/409.*event/i);
   await expect(api.call('POST', url + '/hook-secret')).rejects.toThrow(/409.*event/i);
@@ -162,6 +164,26 @@ it('keeps event routines and their history paused in Home until the owner choose
   const timed = await api.call<Routine>('PATCH', url, { schedule: routine.schedule, paused: false });
   expect(timed.nextRunAt).toBeTruthy();
   await expect(api.call('PATCH', url, { schedule: event.schedule })).rejects.toThrow(/409.*event/i);
+});
+
+it('moves a routine to an older Home that cannot store the change-alert setting', async ({ expect }) => {
+  const source = await startInProcess(makeHome());
+  const shared = await host();
+  const { credentials, api } = await device(shared.server);
+  const plan = await source.api.call<Routine>('POST', '/v1/routines', { ...routine, changeAlerts: true });
+  const fetchOriginal = globalThis.fetch;
+  const importUrl = shared.server + '/v1/home/import';
+  const oldHome = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+    if (String(url) === importUrl + '-capabilities') return new Response(null, { status: 404 });
+    if (String(url) === importUrl && 'changeAlerts' in JSON.parse(String(options?.body))) return new Response(null, { status: 400 });
+    return fetchOriginal(url, options);
+  });
+  try {
+    expect(await source.api.call('POST', move, { ...empty, ...credentials })).toEqual({ ok: true });
+  } finally {
+    oldHome.mockRestore();
+  }
+  expect(await api.call('GET', `/v1/routines/${plan.id}`)).toMatchObject({ changeAlerts: false, title: routine.title });
 });
 
 it('recovers the original move after losing the acknowledgement and restarting both daemons', async ({ expect }) => {

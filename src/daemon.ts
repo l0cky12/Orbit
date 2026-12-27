@@ -220,7 +220,11 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const routines = new Routines({ db, engine, secrets, logger });
   const triggers = new Triggers({ db, routines, secrets });
   const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
-  const github = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, token: (signal) => connectors.githubToken(signal) });
+  let activeGitHub: GitHubApi | undefined;
+  const github = () => {
+    if (!activeGitHub?.current()) activeGitHub = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, ...connectors.githubSession() });
+    return activeGitHub;
+  };
   const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready });
   const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });

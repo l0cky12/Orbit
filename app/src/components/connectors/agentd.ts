@@ -14,7 +14,13 @@ export function agentdClient(send?: typeof fetch): ConnectorsClient {
     cliLogin: async (program) => (await call<{ login: CliLogin }>("GET", `/cli/${program}`)).login,
     reconnect: (name) => change("POST", `${at(name)}/reconnect`, {}),
     remove: async (name) => void (await call("DELETE", at(name))),
-    startLogin: (name, attempt, account) => change("POST", `${account === undefined ? at(name) : accountAt(name, account)}/login`, { attempt }),
+    async startLogin(name, attempt, account) {
+      const started = await change("POST", `${account === undefined ? at(name) : accountAt(name, account)}/login`, { attempt });
+      const { login } = started;
+      if (started.preset === "github" && login?.state === "pending" && login.phase === "authorize" && login.url?.startsWith("https://"))
+        window.open(login.url, "_blank", "noopener,noreferrer");
+      return started;
+    },
     finishLogin: (name, callbackUrl) => change("POST", `${at(name)}/login/code`, { callbackUrl }),
     cancelLogin: (name, attempt) => change("POST", `${at(name)}/login/cancel`, { attempt }),
     removeAccount: (name, account) => change("DELETE", accountAt(name, account)),

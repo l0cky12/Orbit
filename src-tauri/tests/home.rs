@@ -522,6 +522,7 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
         prompt: Some("Summarize".into()),
         schedule: Some(Schedule::Interval { every_seconds: 86400 }),
         paused: None,
+        change_alerts: Some(true),
     };
     let routine = original.client.create_routine("pip", &plan).await.unwrap();
     original.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
@@ -537,6 +538,7 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
     let listing = second.client.routines().await.unwrap();
     let opened = &listing.routines[0];
     assert_eq!(opened.bot_id.as_deref(), Some("pip"));
+    assert!(opened.change_alerts);
     let base = opened.updated_at.as_ref().unwrap();
     let change: RoutineChange = serde_json::from_value(json!({"baseUpdatedAt": base, "paused":true})).unwrap();
     second.client.update_routine(&routine, &change).await.unwrap();

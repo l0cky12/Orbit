@@ -54,6 +54,8 @@ pub struct RoutineChange {
     pub schedule: Option<Schedule>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paused: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change_alerts: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -68,6 +70,12 @@ pub struct Routine {
     pub prompt: String,
     pub schedule: Schedule,
     pub paused: bool,
+    #[serde(default)]
+    pub change_alerts: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comparison_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_run_at: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -101,6 +109,8 @@ pub struct Run {
     /// An agentd from before this field leaves it out.
     #[serde(default)]
     pub reply: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alert_generation: Option<String>,
 }
 
 /// Every routine that agentd has, and their latest runs with the newest first.

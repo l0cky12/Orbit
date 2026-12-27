@@ -45,8 +45,8 @@ function ConnectorRow({ connector, presets }: { connector: Connector; presets: r
 function PresetRow({ preset, connected }: { preset: Preset; connected: boolean }) {
   return (
     <Row label={preset.label} note={preset.description} lead={<Tile preset={preset.id} />}>
-      <button className="pill is-quiet" data-preset={preset.id} aria-label={`Connect ${preset.label}`} onClick={() => openPreset(preset)}>
-        {connected ? "Set up again" : "Connect"}
+      <button className="pill is-quiet" data-preset={preset.id} aria-label={preset.githubApp && !connected ? "Sign in with GitHub" : `Connect ${preset.label}`} onClick={() => openPreset(preset)}>
+        {connected ? "Set up again" : preset.githubApp ? "Sign in with GitHub" : "Connect"}
       </button>
     </Row>
   );
