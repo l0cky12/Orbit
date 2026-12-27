@@ -325,7 +325,7 @@ export class Engine {
   async #perform(sessionId: string, turn: Turn, events: AgentEvent[], step: Exclude<Step, { kind: 'idle' | 'wait_for_approval' }>, signal: AbortSignal, read: (value: ReadEvidence) => void): Promise<EventBody[]> {
     const { turnId, voiceCall, origin } = turn;
     if (isRestricted(origin) && (step.kind === 'start_segment' || step.kind === 'call_model')) {
-      return this.#withModel(turnId, signal, () => this.#restrictedTurn(turn, origin, events, signal, step.kind));
+      return this.#withModel(turnId, signal, () => this.#restrictedTurn(turn, origin, events, signal, step.kind), 'Google routine failed');
     }
     switch (step.kind) {
       case 'start_segment':
@@ -397,13 +397,13 @@ export class Engine {
     return this.#recordReply(events, turn, reply);
   }
 
-  async #withModel(turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>): Promise<EventBody[]> {
+  async #withModel(turnId: string, signal: AbortSignal, work: () => Promise<EventBody[]>, failure = 'model call failed'): Promise<EventBody[]> {
     try {
       return await untilAborted(signal, this.#ready().then(work));
     } catch (error) {
       return [
         ...(error instanceof RequestRejected ? [{ kind: 'request_rejected' as const, turnId }] : []),
-        { kind: 'turn_ended', turnId, status: 'failed', reason: `model call failed: ${errorMessage(error)}` },
+        { kind: 'turn_ended', turnId, status: 'failed', reason: `${failure}: ${errorMessage(error)}` },
       ];
     }
   }

@@ -356,7 +356,7 @@ it('keeps an ask approval ceiling and permits only the reviewed read at run time
   await api.call('DELETE', `/v1/google/tasks/accounts/${ANA.sub}`);
   await connect('tasks');
   const revoked = await run(routine);
-  expect((await revoked.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('account or source approval has changed') });
+  expect((await revoked.settled()).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('denied by your tool rule') });
   expect(google.requests).toHaveLength(count + 1);
 });
 
@@ -373,7 +373,9 @@ it('pauses after a lost Google grant and lets the owner review the same source w
   expect(await api.call('GET', access)).toMatchObject({ state: 'current', read: fixed });
   await api.call('DELETE', '/v1/google/tasks/accounts/' + ANA.sub);
   const blocked = await run(routine);
-  expect((await blocked.settled()).lastTurn?.status).toBe('failed');
+  const failed = (await blocked.settled()).lastTurn;
+  expect(failed).toMatchObject({ status: 'failed', reason: expect.stringContaining('account or source approval has changed') });
+  expect(failed?.reason).not.toContain('model call failed');
   expect(await api.call('GET', path)).toMatchObject({ paused: true, nextRunAt: null });
   expect(await api.call('GET', access)).toMatchObject({ state: 'unavailable' });
   await expect(api.call('PATCH', path, { paused: false })).rejects.toThrow(/account or source approval/);
@@ -416,7 +418,7 @@ it('never substitutes an account with the same address or restores access after 
   const { review } = await api.call<{ review: string }>('GET', access);
   await rule(TASKS, 'deny');
   await expect(api.call('POST', access, { review })).rejects.toThrow(/409/);
-  expect(await api.call('GET', access)).toMatchObject({ state: 'unavailable' });
+  expect(await api.call('GET', access)).toMatchObject({ state: 'unavailable', reason: expect.stringContaining('denied by your tool rule') });
   await rule(TASKS, 'ask');
   await api.call('PUT', SETTINGS, { enabled: false });
   const fresh = await api.call<{ review: string }>('GET', access);
