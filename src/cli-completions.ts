@@ -17,7 +17,7 @@ const COMMANDS: readonly Command[] = [
   { name: 'cron', subcommands: ['add', 'list', 'runs', 'remove'], flags: { '--timezone': 'text' } },
   { name: 'memory', subcommands: ['list', 'search', 'add', 'remove'], flags: { '--category': MEMORY_CATEGORIES, '--subject': 'text' } },
   { name: 'skill', subcommands: ['list', 'show', 'save', 'remove', 'pulled', 'refresh', 'review', 'approve', 'reject'] },
-  { name: 'home', subcommands: ['init', 'login', 'status', 'logout'] },
+  { name: 'home', subcommands: ['init', 'login', 'status', 'logout', 'restore'], flags: { '--server-retired': 'none' } },
   { name: 'doctor', flags: { '--json': 'none' } },
   { name: 'status', flags: { '--json': 'none' } },
   { name: 'logs', flags: { '--follow': 'none', '--lines': 'text', '--file': 'file' } },

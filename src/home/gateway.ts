@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { pipeline } from 'node:stream/promises';
 import { ApiClient } from '../client.js';
 import { listen } from '../http.js';
-import { loadAccount } from './account.js';
+import type { loadAccount } from './account.js';
 
 const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs']);
 const WORKSPACE = new Set([
@@ -70,8 +70,7 @@ async function forward(api: ApiClient, request: IncomingMessage, response: Serve
   await pipeline(upstream, response);
 }
 
-export async function startHomeGateway(home: string, daemon: { url: string; token: string }): Promise<null | { url: string; accountId: string; close(): void }> {
-  const owner = loadAccount(home);
+export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, daemon: { url: string; token: string }): Promise<null | { url: string; accountId: string; close(): void }> {
   if (!owner) return null;
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(daemon.url)) throw new Error('Orbit Home requires a loopback daemon.');
   const api = new ApiClient(daemon.url, daemon.token);

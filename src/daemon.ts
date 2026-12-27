@@ -25,7 +25,10 @@ import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
 import { SLACK_SETTINGS, SlackApps, type SlackSettings } from './connectors/slack/apps.js';
 import { addSlackRoutes } from './connectors/slack/routes.js';
+import { bindAccount } from './home/account.js';
 import { startHomeGateway } from './home/gateway.js';
+import { Moves } from './home/move.js';
+import { addImportRoutes } from './home/snapshot.js';
 import { addProfileRoutes, HomeProfile } from './home/profile.js';
 import { createApi, listen } from './http.js';
 import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
@@ -130,6 +133,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
 
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
+  const owner = bindAccount(config.home, db);
   const log = new EventLog(db, secrets);
   const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
@@ -220,7 +224,9 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
   const profile = new HomeProfile({ db, team, engine, secrets, selection: providers.selection });
-  const server = createApi({ cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const storage = { db, profile, log, secrets };
+  const moves = new Moves(db);
+  const server = createApi({ writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
   releases.push(() => void server.close());
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
@@ -232,16 +238,30 @@ async function start(config: Config, override: Override, releases: (() => void)[
   addCallRoutes(server, { calls, log, token, logger });
   addProfileRoutes(server, profile);
   const url = await listen(server, config.port);
-  const gateway = await startHomeGateway(config.home, { url, token });
-  if (gateway) releases.push(() => gateway.close());
+  const gateway = await startHomeGateway(owner, { url, token });
+  let started = false;
+  const resume = () => {
+    if (!started) {
+      connectors.start(url);
+      google.start(url);
+      slack.start(() => !moves.frozen);
+      engine.resume();
+      started = true;
+    }
+    team.start();
+  };
+  if (gateway) {
+    releases.push(() => gateway.close());
+    if (moves.frozen) throw new Error('This copy is paused after a move. It cannot host another Orbit Home.');
+    addImportRoutes(server, storage, gateway.accountId, () => notifications.skipImportedHistory());
+  } else {
+    moves.addRoutes(server, storage, { settle: () => pollers.settled(), pause: () => team.stop(), resume });
+  }
   addMultiAgentRoutes(server, team, providers.selection, () => !!gateway || profile.shared());
   writeEndpoint(config.home, url);
-  connectors.start(url);
-  google.start(url);
-  slack.start();
-  engine.resume();
-  team.start();
+  if (!moves.frozen) resume();
   const tick = () => {
+    if (moves.frozen) return;
     team.reconcile();
     for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers })) {
       try {
@@ -262,6 +282,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     config,
     async stop() {
       clearInterval(timer);
+      await moves.close();
       team.stop();
       calls.close();
       server.close();

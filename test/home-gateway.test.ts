@@ -4,7 +4,7 @@ import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { it, vi } from 'vitest';
-import { initHome } from '../src/home/account.js';
+import { initHome, loadAccount } from '../src/home/account.js';
 import { startHomeGateway } from '../src/home/gateway.js';
 import { listen } from '../src/http.js';
 import { makeHome, onFileFinished, startInProcess, type Home } from './helpers.js';
@@ -23,7 +23,7 @@ async function signIn(url: string) {
 }
 
 async function start(home: Home, daemon: { url: string; token: string }) {
-  const gateway = await startHomeGateway(home.path, daemon);
+  const gateway = await startHomeGateway(loadAccount(home.path), daemon);
   if (!gateway) throw new Error('gateway disabled');
   onFileFinished(async () => gateway.close());
   return gateway;
@@ -34,7 +34,7 @@ it('keeps accounts separate and persists only expiring device hashes across rest
   const b = makeHome();
   const { daemon } = await startInProcess(a);
   const other = await startInProcess(b);
-  expect(await startHomeGateway(a.path, daemon)).toBeNull();
+  expect(await startHomeGateway(loadAccount(a.path), daemon)).toBeNull();
   await initHome(a.path, email, password, 0);
   await initHome(b.path, email, password, 0);
   const first = await start(a, daemon);

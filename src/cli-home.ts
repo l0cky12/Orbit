@@ -1,7 +1,10 @@
-import { unlinkSync } from 'node:fs';
+import { existsSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { z } from 'zod';
+import { nextAfter, type CronPattern } from './cron.js';
+import { lockHome, openDatabase } from './db.js';
 import { Account, createPrivate, DeviceToken, homeOrigin, initHome, readSession, sessionPath } from './home/account.js';
 
 async function password(): Promise<string> {
@@ -35,8 +38,39 @@ async function contact(server: string, path: string, options: RequestInit): Prom
   });
 }
 
-export async function homeCommand(home: string, args: string[]): Promise<string> {
+function restoreLocal(home: string) {
+  const file = join(home, 'agentd.sqlite');
+  const missing = new Error('This directory has no paused Orbit Home move.');
+  if (!existsSync(file)) throw missing;
+  const lock = lockHome(home);
+  try {
+    const db = openDatabase(file);
+    try {
+      db.transaction(() => {
+        if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'home_departure'").get()
+          || !db.prepare('DELETE FROM home_departure').run().changes) throw missing;
+        // The retired server may already have run everything due since the move.
+        const now = new Date();
+        db.prepare('UPDATE routines SET paused = 1, next_run_at = NULL, updated_at = ?').run(now.toISOString());
+        const upcoming = db.prepare('UPDATE cron_jobs SET next_run_at = ? WHERE id = ?');
+        const jobs = db.prepare<[], CronPattern & { id: string }>('SELECT id, expression, timezone FROM cron_jobs WHERE next_run_at IS NOT NULL').all();
+        for (const job of jobs) upcoming.run(nextAfter(job, now), job.id);
+      }).immediate();
+    } finally {
+      db.close();
+    }
+  } finally {
+    lock.close();
+  }
+  return 'Restored the local copy as it was at the move. Routines are paused. Cron jobs start at their next future occurrence.';
+}
+
+export async function homeCommand(home: string, args: string[], serverRetired = false): Promise<string> {
   const [command, first, second] = args;
+  if (command === 'restore') {
+    if (args.length !== 1 || !serverRetired) throw new Error('Retire the server permanently before running agentctl home restore --server-retired.');
+    return restoreLocal(home);
+  }
   if (command === 'init') {
     if (!first || args.length > 3 || (second !== undefined && !/^\d{1,5}$/.test(second))) throw new Error('Usage: agentctl home init <email> [port]');
     const { account, port } = await initHome(home, first, await password(), second === undefined ? undefined : Number(second));
@@ -57,7 +91,7 @@ export async function homeCommand(home: string, args: string[]): Promise<string>
     createPrivate(home, sessionPath(home), { server, token: login.data.token });
     return `Signed in to ${server} as ${login.data.account.email}.`;
   }
-  if ((command !== 'status' && command !== 'logout') || args.length !== 1) throw new Error('Usage: agentctl home <init|login|status|logout>');
+  if ((command !== 'status' && command !== 'logout') || args.length !== 1) throw new Error('Usage: agentctl home <init|login|status|logout|restore>');
   if (!session) return 'Not signed in to Orbit Home.';
   const headers = { authorization: `Bearer ${session.token}` };
   if (command === 'status') {

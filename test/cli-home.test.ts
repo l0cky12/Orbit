@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { it } from 'vitest';
 import { ApiClient } from '../src/client.js';
+import { loadAccount } from '../src/home/account.js';
 import { startHomeGateway } from '../src/home/gateway.js';
 import { listen } from '../src/http.js';
 import { finished, makeHome, onFileFinished, runCli, startCli, startInProcess, type Home } from './helpers.js';
@@ -23,7 +24,7 @@ it('uses one private Home on two successive CLI devices while status and doctor 
   expect(init).toMatchObject({ code: 0, stderr: '' });
   expect(init.stdout).not.toContain(password);
   expect((await withPassword(host, 'init', 'other@example.net', '0')).code).toBe(1);
-  const gateway = await startHomeGateway(host.path, daemon);
+  const gateway = await startHomeGateway(loadAccount(host.path), daemon);
   if (!gateway) throw new Error('gateway disabled');
   onFileFinished(async () => gateway.close());
 

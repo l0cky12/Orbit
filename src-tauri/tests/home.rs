@@ -446,3 +446,114 @@ async fn a_second_install_reads_the_first_conversation_and_follows_its_events() 
     assert!(!requests.iter().any(|r| r.line == "POST /v1/sessions"));
     assert!(requests.iter().filter(|r| !r.line.ends_with("/login")).all(|r| r.authorization == format!("Bearer {DEVICE}")));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping() {
+    use orbit_desktop::{
+        agentd::Launch,
+        follow::follow_run,
+        memories::{Category, NewMemory},
+        routines::{RoutineChange, Schedule},
+    };
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+
+    fn prepare(root: &Path) {
+        let dir = root.join("agentd");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("config.json"), r#"{"port":0,"provider":{"kind":"fake"}}"#).unwrap();
+    }
+
+    async fn start(connection: &Arc<Connection>) -> watch::Sender<bool> {
+        let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
+        assert!(main.is_file(), "build agentd first with npm run build");
+        let (quit, quitting) = watch::channel(false);
+        tokio::spawn(connection.clone().supervise(Some(Launch::at(main)), quitting));
+        timeout(Duration::from_secs(20), connection.client.link().wait_for(|link| matches!(link, Link::Connected(_))))
+            .await
+            .unwrap()
+            .unwrap();
+        quit
+    }
+
+    async fn shut_down(quit: watch::Sender<bool>) {
+        quit.send_replace(true);
+        timeout(Duration::from_secs(10), quit.closed()).await.unwrap();
+    }
+
+    let host = tempfile::tempdir().unwrap();
+    let desktop = tempfile::tempdir().unwrap();
+    let laptop = tempfile::tempdir().unwrap();
+    prepare(host.path());
+    prepare(desktop.path());
+    let mut init = Command::new("node")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/cli.js"))
+        .args(["home", "init", EMAIL, "0"])
+        .env("AGENTD_HOME", host.path().join("agentd"))
+        .env("HOME", host.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    writeln!(init.stdin.take().unwrap(), "{PASSWORD}").unwrap();
+    assert!(init.wait().unwrap().success());
+    let host_quit = start(&open(host.path())).await;
+    let server = fs::read_to_string(host.path().join("agentd.log"))
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find_map(|entry| entry["homeUrl"].as_str().map(String::from))
+        .unwrap();
+
+    let original = open(desktop.path());
+    let quit = start(&original).await;
+    original.documents.save("local", "private settings").unwrap();
+    let message = |turn_id, text| Message { turn_id, text, selection: None, instructions: "Be brief." };
+    original.client.send("pip", "Pip", &message("first", "Desknotes")).await.unwrap();
+    let session = original.client.sessions.get("pip").unwrap();
+    timeout(Duration::from_secs(10), follow_run(&original.client, &session, |_| {})).await.unwrap();
+    let memory = NewMemory { text: "Meeting on Tuesday".to_owned(), category: Category::World, subject: None };
+    original.client.add_memory(&memory).await.unwrap();
+    let plan = RoutineChange {
+        title: Some("Summary".into()),
+        prompt: Some("Summarize".into()),
+        schedule: Some(Schedule::Interval { every_seconds: 86400 }),
+        paused: None,
+    };
+    let routine = original.client.create_routine("pip", &plan).await.unwrap();
+    original.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
+    shut_down(quit).await;
+    drop(original);
+
+    open(laptop.path()).login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap();
+    let second = open(laptop.path());
+    let quit = start(&second).await;
+    let received = json!(second.client.home_profile().await.unwrap());
+    assert_eq!(received["byBot"]["pip"], session);
+    assert_eq!(received["botByRoutine"][&routine], "pip");
+    assert_eq!(second.client.routines().await.unwrap().routines[0].bot_id.as_deref(), Some("pip"));
+    assert_eq!(second.client.memories("").await.unwrap()[0].text, memory.text);
+    assert_eq!(second.client.search_messages("Desknotes", &["pip".into()]).await.unwrap().total, 1);
+    assert!(second.documents.load().unwrap().is_empty());
+    second.client.send("pip", "Pip", &message("second", "Laptopnotes")).await.unwrap();
+    second.client.save_home_profile(1, bots(&["pip", "fern"])).await.unwrap();
+    shut_down(quit).await;
+    drop(second);
+
+    let back = open(desktop.path());
+    let quit = start(&back).await;
+    let latest = json!(back.client.home_profile().await.unwrap());
+    assert_eq!(latest["revision"], 2);
+    assert_eq!(latest["byBot"]["pip"], session);
+    assert!(latest["byBot"]["fern"].is_string());
+    assert_eq!(back.client.search_messages("Laptopnotes", &["pip".into()]).await.unwrap().total, 1);
+    assert!(!back.documents.load().unwrap().contains_key("local"));
+    back.logout().await.unwrap();
+    shut_down(quit).await;
+    let fresh = open(desktop.path());
+    assert_ne!(fresh.local_daemon, Some(desktop.path().join("agentd")));
+    assert!(fresh.documents.load().unwrap().is_empty());
+    shut_down(host_quit).await;
+}

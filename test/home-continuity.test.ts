@@ -1,10 +1,13 @@
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { it } from 'vitest';
+import { it, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
 import { createPrivate, initHome, sessionPath } from '../src/home/account.js';
+import type { RoomView } from '../src/multi-agent/rooms.js';
 import type { Routine } from '../src/routines/routines.js';
-import { call, makeHome, Session, startInProcess, until, type Home } from './helpers.js';
+import { enlist, quietRoom, readRoom } from './cast.js';
+import { call, makeHome, runCli, Session, startInProcess, until, type Home } from './helpers.js';
 
 const email = 'owner@example.com';
 const password = 'an isolated test account';
@@ -80,4 +83,193 @@ it('hands off a pending approval, history and a scheduled run without overlappin
   await expect(new Session(separate.api, saved.byBot.kip).view()).rejects.toThrow('404');
   expect(await separate.api.call('GET', '/v1/memories')).toEqual({ memories: [] });
   expect(await separate.api.call('GET', '/v1/routines')).toEqual({ routines: [] });
+});
+
+const move = '/v1/home/move';
+const empty = { bots: [], byBot: {}, botByRoutine: {} };
+
+it('recovers the original move after losing the acknowledgement and restarting both daemons', async ({ expect }) => {
+  const shared = await host();
+  const local = makeHome({}, { TEST_KEY: 'local-private-credential' });
+  const source = await startInProcess(local);
+  const chat = await Session.create(source.api);
+  await chat.send('Handoff conversation');
+  await source.api.call('POST', '/v1/memories', { text: 'The workshop starts Friday.' });
+  const plan = await source.api.call<Routine>('POST', '/v1/routines', routine);
+  await source.api.call('PUT', '/v1/agents', { agents: [{ id: bot.id, name: bot.name, instructions: bot.instructions, sessionId: chat.id }] });
+  const { credentials } = await device(shared.server);
+  const request = { ...credentials, bots: [bot], byBot: { kip: chat.id }, botByRoutine: { [plan.id]: 'kip' } };
+  const fetchOriginal = globalThis.fetch;
+  const uploads: string[] = [];
+  const network = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+    if (String(url).endsWith('/cancel')) throw new Error('offline');
+    const reply = await fetchOriginal(url, options);
+    if (!String(url).endsWith('/import')) return reply;
+    uploads.push(String(options?.body));
+    await reply.text();
+    throw new Error('offline after commit');
+  });
+  try {
+    await expect(source.api.call('POST', move, request)).rejects.toThrow(/retry|try again/i);
+  } finally {
+    network.mockRestore();
+  }
+  expect(uploads).toHaveLength(1);
+  for (const secret of [credentials.token, source.daemon.token, 'local-private-credential']) expect(uploads[0]).not.toContain(secret);
+  await expect(chat.post('not allowed')).rejects.toThrow('409');
+  await source.daemon.stop();
+  await shared.daemon.stop();
+  const settings = join(shared.home.path, 'home-account.json');
+  const port = Number(new URL(shared.server).port);
+  writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), port }));
+  setDue(local, plan.id);
+  setDue(shared.home, plan.id);
+  const restarted = await startInProcess(local);
+  const destination = await startInProcess(shared.home);
+  if (!destination.daemon.homeUrl) throw new Error('Home did not restart');
+  const arrived = await device(destination.daemon.homeUrl);
+  const history = '/v1/routines/' + plan.id + '/runs';
+  expect(await restarted.api.call('GET', history)).toEqual({ runs: [] });
+  expect(await arrived.api.call('GET', history)).toMatchObject({ runs: [{ trigger: 'schedule' }] });
+  await expect(restarted.api.call('POST', '/v1/memories', { text: 'stale client' })).rejects.toThrow('409');
+  await arrived.api.call('PUT', path, { revision: 1, bots: [{ ...bot, name: 'Edited after move' }] });
+  expect(await restarted.api.call('POST', move, { ...request, ...arrived.credentials })).toEqual({ ok: true });
+  expect(await arrived.api.call('GET', path)).toMatchObject({ revision: 2, bots: [{ name: 'Edited after move' }], byBot: request.byBot, botByRoutine: request.botByRoutine });
+  expect(await arrived.api.call('GET', '/v1/search?query=Handoff')).toMatchObject({ total: 1 });
+  expect(await arrived.api.call('GET', '/v1/memories')).toMatchObject({ memories: [{ text: 'The workshop starts Friday.' }] });
+  expect(await restarted.api.call('GET', '/v1/memories')).toMatchObject({ memories: [{ text: 'The workshop starts Friday.' }] });
+  await expect(restarted.api.call('POST', history.replace(/runs$/, 'run'))).rejects.toThrow('409');
+  await expect(arrived.api.call('POST', move, request)).rejects.toThrow('404');
+});
+
+it('keeps local work live when a move is refused, including a destination with data but no Bots', async ({ expect }) => {
+  const source = await startInProcess(makeHome());
+  const shared = await host();
+  const { credentials } = await device(shared.server);
+  const request = { ...credentials, ...empty, bots: [bot] };
+  const chat = await Session.create(source.api);
+  await chat.send(call('write_file', { path: 'review', content: 'test' }));
+  await expect(source.api.call('POST', move, request)).rejects.toThrow(/409.*work|approval/i);
+  await chat.decideNext('deny');
+  await expect(source.api.call('POST', move, { ...request, forgotten: [chat.id] })).rejects.toThrow(/409/);
+  await expect(source.api.call('POST', move, { ...request, accountId: crypto.randomUUID() })).rejects.toThrow(/account/);
+  await expect(source.api.call('POST', move, { ...request, server: 'http://insecure.example.com' })).rejects.toThrow(/HTTPS/);
+  await shared.api.call('POST', '/v1/memories', { text: 'Keep the old destination.' });
+  await expect(source.api.call('POST', move, request)).rejects.toThrow(/409.*empty/);
+  expect(await shared.api.call('GET', '/v1/memories')).toMatchObject({ memories: [{ text: 'Keep the old destination.' }] });
+  expect(await shared.api.call('GET', path)).toMatchObject({ revision: 0 });
+  expect((await chat.send('Still local')).status).toBe('idle');
+});
+
+it('refuses a different or missing account file even when a server database is restored elsewhere', async ({ expect }) => {
+  const a = await host();
+  const b = await host();
+  await a.api.call('POST', '/v1/memories', { text: 'Only A can see this.' });
+  await a.daemon.stop();
+  await b.daemon.stop();
+  const account = join(a.home.path, 'home-account.json');
+  const original = readFileSync(account);
+  writeFileSync(account, readFileSync(join(b.home.path, 'home-account.json')));
+  await expect(startInProcess(a.home)).rejects.toThrow(/account/);
+  unlinkSync(account);
+  await expect(startInProcess(a.home)).rejects.toThrow(/account/);
+  await expect(initHome(a.home.path, 'other@example.org', password, 0)).rejects.toThrow(/existing|empty|account/);
+  writeFileSync(account, original, { mode: 0o600 });
+  const restarted = await startInProcess(a.home);
+  expect(await restarted.api.call('GET', '/v1/memories')).toMatchObject({ memories: [{ text: 'Only A can see this.' }] });
+});
+
+it('restores the frozen original only with an explicit, stopped-server rollback and skips old occurrences', async ({ expect }) => {
+  const shared = await host();
+  const local = makeHome();
+  const source = await startInProcess(local);
+  const { credentials } = await device(shared.server);
+  await source.api.call('POST', '/v1/memories', { text: 'Still here.' });
+  const plan = await source.api.call<Routine>('POST', '/v1/routines', routine);
+  await source.api.call('POST', move, { ...empty, ...credentials });
+  const restore = () => runCli(local, 'home', 'restore', '--server-retired');
+  expect(await restore()).toMatchObject({ code: 1, stderr: expect.stringMatching(/running/) });
+  await shared.daemon.stop();
+  await source.daemon.stop();
+  setDue(local, plan.id);
+  expect(await runCli(local, 'home', 'restore')).toMatchObject({ code: 1, stderr: expect.stringMatching(/--server-retired/) });
+  expect(await restore()).toMatchObject({ code: 0, stdout: expect.stringMatching(/paused/) });
+  expect(await restore()).toMatchObject({ code: 1 });
+  const restored = await startInProcess(local);
+  expect(await restored.api.call('GET', '/v1/routines/' + plan.id)).toMatchObject({ paused: true, nextRunAt: null });
+  expect(await restored.api.call('GET', '/v1/routines/' + plan.id + '/runs')).toEqual({ runs: [] });
+  expect(await restored.api.call('GET', '/v1/memories')).toMatchObject({ memories: [{ text: 'Still here.' }] });
+  await restored.api.call('POST', '/v1/memories', { text: 'Working again.' });
+});
+
+it('rolls back bad rows and refuses a late copy of a cancelled transfer, then allows a new move', async ({ expect }) => {
+  const shared = await host();
+  const local = makeHome();
+  const { api } = await startInProcess(local);
+  const { credentials, api: remote } = await device(shared.server);
+  const request = { ...credentials, ...empty, bots: [bot] };
+  const chat = await Session.create(api);
+  await chat.send('History before the broken upload');
+  await api.call('POST', '/v1/memories', { text: 'Monday training' });
+  const original = globalThis.fetch;
+  let payload = '';
+  let status = 0;
+  const broken = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (!String(url).endsWith('/import')) return original(url, init);
+    payload = String(init?.body);
+    const transfer = JSON.parse(payload);
+    transfer.rows.memories.push(['invalid row']);
+    const response = await original(url, { ...init, body: JSON.stringify(transfer) });
+    status = response.status;
+    return response;
+  });
+  try {
+    await expect(api.call('POST', move, request)).rejects.toThrow(/cancelled/);
+  } finally {
+    broken.mockRestore();
+  }
+  expect(status).toBe(400);
+  const late = await remote.call('POST', '/v1/home/import', JSON.parse(payload));
+  expect(late).toMatchObject({ state: 'cancelled' });
+  expect(await remote.call('GET', '/v1/memories')).toEqual({ memories: [] });
+  expect(await remote.call('GET', '/v1/sessions')).toEqual({ sessions: [] });
+  expect(await remote.call('GET', path)).toMatchObject({ revision: 0 });
+  await api.call('POST', '/v1/memories', { text: 'Tuesday training' });
+  expect(await api.call('POST', move, request)).toEqual({ ok: true });
+  expect(await remote.call('GET', '/v1/memories')).toMatchObject({ memories: expect.arrayContaining([{ text: 'Monday training' }, { text: 'Tuesday training' }].map((row) => expect.objectContaining(row))) });
+  expect(await remote.call('GET', '/v1/search?query=History')).toMatchObject({ total: 1 });
+});
+
+it('moves the current room, scoped memory, and run history, leaving forgotten chats and workspace files behind', async ({ expect }) => {
+  const local = makeHome({}, { OLD_KEY: 'private-long-test-value' });
+  const source = await startInProcess(local);
+  const { api } = source;
+  const cast = await enlist(api, 'Pip', 'Fern');
+  const team = (await api.call<{ agents: { id: string; name: string; sessionId: string }[] }>('GET', '/v1/agents')).agents;
+  const byBot = Object.fromEntries(team.map(({ id, sessionId }) => [id, sessionId]));
+  const bots = team.map(({ id, name, sessionId }) => ({ ...bot, id, name, sessionId, instructions: 'Secret private-long-test-value' }));
+  const deleted = await Session.create(api);
+  await api.call('POST', '/v1/sessions/' + deleted.id + '/messages', { persona: { id: 'removed', instructions: '' }, text: 'Formerconversation' });
+  await deleted.settled();
+  const pip = cast.Pip!;
+  await api.call('POST', '/v1/sessions/' + pip.id + '/messages', { persona: { id: 'bot-pip', instructions: '' }, text: call('memory_write', { fact: 'Meeting every Monday' }) });
+  await pip.settled();
+  await pip.approveAll();
+  const { room } = await api.call<{ room: RoomView }>('POST', '/v1/rooms', { title: 'Team', members: Object.keys(byBot) });
+  await api.call('POST', '/v1/rooms/' + room.id + '/messages', { text: 'Monday agenda' });
+  const before = await quietRoom(api, room.id);
+  const job = await api.call<Routine>('POST', '/v1/routines', routine);
+  const run = await api.call<{ sessionId: string }>('POST', '/v1/routines/' + job.id + '/run', {});
+  await new Session(api, run.sessionId).settled();
+  writeFileSync(local.file('private.txt'), 'private-file');
+  const shared = await host();
+  const { credentials, api: remote } = await device(shared.server);
+  await api.call('POST', move, { ...credentials, bots, byBot, botByRoutine: { [job.id]: 'bot-pip' } });
+  expect(await readRoom(remote, room.id)).toMatchObject({ messages: before.messages, title: 'Team' });
+  expect(await remote.call('GET', '/v1/memories')).toMatchObject({ memories: [{ text: 'Meeting every Monday', scope: 'bot-pip' }] });
+  expect(await remote.call('GET', '/v1/routines/' + job.id + '/runs')).toMatchObject({ runs: [{ sessionId: run.sessionId, outcome: 'completed' }] });
+  expect(await remote.call('GET', '/v1/search?query=Formerconversation')).toMatchObject({ total: 0 });
+  expect(JSON.stringify(await remote.call('GET', path))).not.toContain('private-long-test-value');
+  expect(shared.home.read('private.txt')).toBeNull();
+  expect(local.read('private.txt')).toBe('private-file');
 });

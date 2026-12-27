@@ -66,6 +66,7 @@ export class SlackApps {
   /** By workspace, how many events were dropped since Slack last answered. */
   readonly #expired = new Map<string, number>();
   readonly #working = new Set<Promise<void>>();
+  #canRun = () => true;
   #stops: (() => void)[] = [];
   /** Stays until agentd stops, because a later delivery does not tell if the reply arrived. */
   #cutOff: string | null = null;
@@ -86,7 +87,8 @@ export class SlackApps {
     this.#isTaken = deps.isTaken;
   }
 
-  start(): void {
+  start(canRun = () => true): void {
+    this.#canRun = canRun;
     const every = (ms: number, work: () => void) => {
       const timer = setInterval(work, ms);
       this.#stops.push(() => clearInterval(timer));
@@ -343,7 +345,9 @@ export class SlackApps {
   }
 
   #startRuns(): void {
-    this.#work('a Slack event could not start its routine', async () => this.#triggers.tick());
+    this.#work('a Slack event could not start its routine', async () => {
+      if (this.#canRun()) this.#triggers.tick();
+    });
   }
 
   async #describe({ team, type, dedupeKey, channel, kind, sender, isBot, text, ts, thread }: SlackSignal, receivedAt: string): Promise<SlackTriggerEvent> {

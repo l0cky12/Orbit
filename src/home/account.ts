@@ -1,9 +1,11 @@
 import { hash, randomBytes, randomUUID, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import Database from 'better-sqlite3';
 import { z } from 'zod';
 import { writePrivateJson } from '../config.js';
+import type { Db } from '../db.js';
 
 const Email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 export const Account = z.object({ id: z.uuid(), email: Email });
@@ -38,11 +40,44 @@ const scryptAsync = promisify<string, Buffer, number, ScryptOptions, Buffer>(scr
 const derive = (password: string, salt: string) =>
   scryptAsync(password.normalize('NFKC'), Buffer.from(salt, 'hex'), 32, { N: 2 ** 17, r: 8, p: 1, maxmem: 160 * 1024 * 1024 });
 
+function hasRows(db: Db, table: string) {
+  return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table)
+    && !!db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get();
+}
+
+function requireEmpty(db: Db) {
+  const owned = ['home_owner', 'home_departure', 'home_profile', 'agents', 'events', 'memories', 'routines', 'cron_jobs', 'dictionary_words', 'rooms'];
+  if (owned.some((table) => hasRows(db, table))) throw new Error('Set up Orbit Home in an empty daemon directory. Do not replace an existing account.');
+}
+
+// The database can outlive its settings file or be restored from a backup.
+export function bindAccount(home: string, db: Db) {
+  const owner = loadAccount(home);
+  if (hasRows(db, 'home_owner')) {
+    const match = db.prepare('SELECT 1 FROM home_owner WHERE account_id = ?').get(owner?.account.id ?? '');
+    if (!match) throw new Error('Restore the original Orbit Home account file for this database.');
+  } else if (owner) {
+    requireEmpty(db);
+    db.exec('CREATE TABLE IF NOT EXISTS home_owner (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), account_id TEXT NOT NULL) STRICT');
+    db.prepare('INSERT INTO home_owner VALUES (1, ?)').run(owner.account.id);
+  }
+  return owner;
+}
+
 export async function initHome(home: string, email: string, password: string, port = 7721) {
   const address = Email.safeParse(email);
   if (!address.success) throw new Error('Enter a valid email address.');
   if (!Settings.shape.port.safeParse(port).success) throw new Error('Use a port between 0 and 65535.');
   if (password.length < 12 || password.length > 1024) throw new Error('Use a password between 12 and 1024 characters.');
+  const file = join(home, 'agentd.sqlite');
+  if (existsSync(file)) {
+    const db = new Database(file, { readonly: true });
+    try {
+      requireEmpty(db);
+    } finally {
+      db.close();
+    }
+  }
   const account = { id: randomUUID(), email: address.data };
   const salt = randomBytes(16).toString('hex');
   const passwordHash = (await derive(password, salt)).toString('hex');

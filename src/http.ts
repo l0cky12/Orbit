@@ -120,6 +120,7 @@ export type ApiDeps = {
   cron: CronScheduler;
   routines: Routines;
   hasBot: (id: string) => boolean;
+  writing: (method: string, url: string, handle: () => Promise<void>) => Promise<void>;
   memory: MemoryStore;
   dictionary: Dictionary;
   search: MessageSearch;
@@ -1013,7 +1014,7 @@ export function createApi(deps: ApiDeps): Server {
   }
 
   const server = createServer({ shouldUpgradeCallback: (incoming) => calledSession(incoming) !== null }, (incoming, response) => {
-    handle(incoming, response).catch((error: unknown) => {
+    deps.writing(incoming.method ?? '', incoming.url ?? '', () => handle(incoming, response)).catch((error: unknown) => {
       const known = toHttpError(error);
       if (!known) deps.logger.error('request failed', { method: incoming.method, path: incoming.url, error: errorMessage(error) });
       if (response.headersSent) response.destroy();
