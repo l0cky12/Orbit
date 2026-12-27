@@ -7,7 +7,7 @@ Use a local Bot on a Linux computer with Chrome or Chromium installed. The Bot j
 1. Ask the participants for permission to take notes. Tell them if you plan to use a model provider or let the Bot answer in chat.
 2. Open the Bot’s conversation in Orbit and choose **Add meeting**. In a narrow window, use the calendar button.
 3. Paste the full link, for example `https://meet.google.com/abc-defg-hij`. Orbit uses only the meeting code. For a nickname or a Calendar event, open the invitation and copy its Meet link.
-4. Choose how the Bot should join. As a guest, a Bot called Pip appears as **Pip (notes)**. Some hosts require a signed-in account. See [Google sign-in](#google-sign-in).
+4. Choose how the Bot should join. [Sign it in](#google-sign-in) with a Google account that the host has invited. Without an account, a Bot called Pip asks to join as **Pip (notes)**. Meet often turns these guests away.
 5. To take questions from participants, turn on **Reply in Meet chat**. Confirm permission and choose **Join meeting**. The host may need to admit the Bot. You can cancel while it waits.
 6. Look for **Taking notes** and check the latest words. **Waiting for the first caption** means the Bot has joined but has yet to receive speech. You can close the dialog and reopen it with **View meeting**.
 7. Choose **Leave meeting** when you finish. If the host ends the call for everyone, the Bot leaves on its own. Open **Add meeting** and select the time under **Past meetings** to read, copy or delete notes. **Show captions** lets you check the original words against the notes.
@@ -18,13 +18,18 @@ See the [join dialog](images/meet-join.png) and [live caption preview](images/me
 
 ## Google sign-in
 
-You can try guest access without configuring Google Cloud, Calendar or OAuth. The host’s [meeting access settings](https://support.google.com/meet/answer/9302870) decide who can enter. Hosts can turn off requests from people without an invitation. In that case Meet can refuse a guest Bot without showing the host a request.
+Give the Bot a Google account and have the host invite it. Google says Meet [automatically denies](https://support.google.com/meet/answer/9302870) signed-out visitors and note-taking bots that ask to join, so the host may never see a request. With the default access setting, an account invited through the Calendar event can join without asking.
 
-Connecting Google Calendar in Orbit does not sign the Bot in to Meet. For a restricted meeting, use a Google account set aside for the Bot. Give it a name that tells people it takes notes. Ask the organizer to invite that account. Using the same account as a participant can make it hard to tell who is speaking in chat.
+You don’t need Google Cloud, an API key or OAuth. Connecting Google Calendar in Orbit does not sign the Bot in to Meet.
 
-1. Choose **Sign in with Google**. Sign in directly in the Chrome window, then close it within ten minutes. Orbit never asks you to paste a password or cookies.
-2. Check **Use this Bot’s saved Google profile** before joining. Meet shows the name on that account. The chat command still uses the Bot’s Orbit name.
-3. If Google asks you to sign in again, choose **Open Google sign-in**. A saved Chrome profile can outlast a login. **Remove profile** deletes that local profile and keeps your notes.
+1. Create a Google account for the Bot. Give it a name that tells people it takes notes.
+2. In Orbit, choose **Add meeting**, then **Sign in with Google**. Sign in directly in the Chrome window, then close it within ten minutes. Orbit never asks you to paste a password or cookies.
+3. Add the account’s email address to the guests of the Calendar event, or ask the organizer to add it.
+4. Join the meeting. Orbit uses the saved profile unless you clear **Use this Bot’s saved Google profile**. Meet shows the name on the account. The chat command still uses the Bot’s Orbit name.
+
+If Google asks you to sign in again, choose **Open Google sign-in**. A saved Chrome profile can outlast a login. **Remove profile** deletes that local profile and keeps your notes.
+
+You can sign the Bot in with your own account instead. If you are already in the call, the Bot chooses **Join here too** and leaves your connection alone. The Bot ignores chat messages from its own account, so it won’t answer yours.
 
 Sign-in needs a graphical desktop and a full Chrome or Chromium installation. If the button is missing, check that the local daemon can open windows on that desktop. If you set `browser.path` in `~/.agentd/config.json`, point it at a full browser executable and restart Orbit.
 
@@ -45,14 +50,15 @@ Replies start off for each call. Local replies quote this call. Everyone in the 
 
 **Use the Bot’s model** is off by default. Turning it on sends caption text to the Bot’s configured provider for a summary. If replies are on, it also sends addressed questions and caption context as people ask. Long calls use selected excerpts. Your provider’s fees and retention policy apply. The model receives no Bot chat history or tools. Orbit saves the captions before it asks for a summary. Choose **Use saved excerpts** to stop waiting. Orbit also keeps the excerpts if the model fails or takes longer than three minutes. Check any names, deadlines and commitments against **Show captions** before you act on a summary.
 
-Orbit keeps notes and captions in the local daemon database, separate from your Bot’s chat and memory. Deleting a record in **Past meetings** removes both. Removing a Bot deletes its meeting history and saved Google profile. Orbit Home does not transfer meeting notes, captions or profiles. Existing database backups can retain older copies.
+Orbit keeps notes and captions in the local daemon database, separate from your Bot’s chat and memory. Deleting a record in **Past meetings** removes both. Removing a Bot or choosing **Start over** deletes the meeting history and saved Google profile. Orbit Home does not transfer meeting notes, captions or profiles. Existing database backups can retain older copies.
 
 ## Check a private test call
 
-Use a fresh Google Meet with a test account and no other guests. Join as the host in a separate browser. Turn on **Reply in Meet chat**, send a test Bot and admit it. Say “We agreed to release on Friday.” Check the words in **View meeting**. Send `@Pip what did we decide?` with the test Bot’s name and check for one reply. Leave, read the saved notes, delete the record and remove any test profile.
+Create a Calendar event with a Meet link and invite only the Bot’s account. Join as the host in your own browser. Turn on **Reply in Meet chat** and send a test Bot. Admit it if Meet asks. Say “We agreed to release on Friday.” Check the words in **View meeting**. Send `@Pip what did we decide?` with the test Bot’s name and check for one reply. Leave, read the saved notes, delete the record and remove any test profile.
 
 ## If the Bot cannot join or take notes
 
+- **Meet turned the Bot away**. Meet shows the same refusal for a wrong link, an account without an invitation and most guests. Check the link, then use an account that the host has invited. Orbit does not retry or disguise the Bot.
 - **Waiting for the host**. The Bot asks once and leaves after five minutes if nobody admits it. A host or Workspace administrator can refuse guests or restrict the call. Orbit respects that decision.
 - **No captions**. Check whether the host can turn on captions in Meet. The Bot leaves if it cannot enable them within 30 seconds. A silent room produces no notes. If people are speaking and the preview stays empty, leave and check the call’s caption language and availability.
 - **Chat unavailable**. The host can disable chat. Some versions of Meet use a different chat panel. The Bot can still take notes without chat. If several people ask questions at once, the Bot can hold three questions while it replies. Ask again if Orbit says it skipped a question.

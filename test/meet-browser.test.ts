@@ -460,6 +460,63 @@ describe.skipIf(!program)('a local Meet participant in sandboxed Chromium', () =
     expect(final).toMatchObject({ captions: [{ speaker: 'Jo', text: 'We agreed on Monday.' }] });
   });
 
+  it('chooses the guest step before entering its name, but never for a Bot that should be signed in', async ({ expect }) => {
+    const choice = `<h1>Sign in to join with your account</h1><button>Sign in with Google</button>
+      <button onclick='document.body.dataset.guest="yes"; document.body.innerHTML=${JSON.stringify(lobby).replaceAll("'", '&#39;')}'>Continue as guest</button>`;
+    const guest = await fixture(choice);
+    try {
+      await until('waiting for admission', async () => (await guest.read()).state === 'waiting');
+      expect(await guest.evaluate('document.body.dataset.name')).toBe('Sam (notes)');
+    } finally {
+      await guest.close();
+    }
+    const account = await fixture(choice, true);
+    try {
+      expect(await account.read()).toEqual({ state: 'login' });
+      expect(await account.evaluate('document.body.dataset.guest')).toBeUndefined();
+    } finally {
+      await account.close();
+    }
+  });
+
+  it.for(['button', 'menuitem'])('joins beside an account that is already in the call, using a %s, without taking the call over', async (role, { expect }) => {
+    const log = (name: string) => `document.body.dataset.log=(document.body.dataset.log||'')+'${name} '`;
+    const room = await fixture(`<button aria-label="Turn off microphone" onclick="${log('mute')}; this.remove()"></button>
+      <button onclick="${log('switch')}">Switch here</button>
+      <button onclick="${log('more')}; setTimeout(() => document.querySelector('#beside').hidden=false, 50)">Other ways to join</button>
+      <div role="${role}" id="beside" tabindex="0" hidden onclick="${log('beside')}; this.remove()">Join here too</div>`, true);
+    try {
+      await until('waiting for the call', async () => (await room.read()).state === 'waiting');
+      expect(await room.evaluate('document.body.dataset.log')).toBe('mute more beside ');
+    } finally {
+      await room.close();
+    }
+  });
+
+  it('leaves other ways to join alone on a normal lobby', async ({ expect }) => {
+    const room = await fixture('<button onclick="document.body.dataset.more=1">Other ways to join</button><button onclick="this.disabled=true">Join now</button>', true);
+    try {
+      expect(await room.read()).toEqual({ state: 'waiting' });
+      expect(await room.evaluate('document.body.dataset.more')).toBeUndefined();
+    } finally {
+      await room.close();
+    }
+  });
+
+  it.for([
+    // Copied from Meet on 2026-12-27 for a guest and a code that matches no meeting.
+    ['blocked', `<h1>You can't join this video call</h1><button>Return to home screen</button><button>Submit feedback</button>
+      <h2>Your meeting is safe</h2><p>No one can join a meeting unless invited or admitted by the host</p>`],
+    ['unsupported', '<h1>Your browser is not supported</h1>'],
+  ] as const)('reports a page that is %s', async ([state, html], { expect }) => {
+    const room = await fixture(html);
+    try {
+      expect(await room.read()).toEqual({ state });
+    } finally {
+      await room.close();
+    }
+  });
+
   it('withdraws a pending join request before closing Chrome', async ({ expect }) => {
     const room = await fixture(lobby + '<button onclick="document.body.dataset.clicked=\'cancelled\'">Cancel request</button>');
     try {

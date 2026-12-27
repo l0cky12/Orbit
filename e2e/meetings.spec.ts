@@ -106,7 +106,7 @@ test("start a local meeting, reopen it, leave and read or delete plain-text note
   expect(data.history).toEqual([]);
 });
 
-test("a saved profile and model both require an explicit choice", async ({ page }) => {
+test("a signed-in Bot joins with its account unless you choose guest, and the model stays off until you ask", async ({ page }) => {
   const { panel, data, joins, open, field, join, consent } = await setup(page);
   await open.click();
   await panel.getByRole("button", { name: "Sign in with Google" }).click();
@@ -118,7 +118,10 @@ test("a saved profile and model both require an explicit choice", async ({ page 
   data.hasProfile = true;
   const profile = panel.getByRole("checkbox", { name: /saved Google profile/ });
   await expect(profile).toBeVisible();
-  await expect(profile).not.toBeChecked();
+  await expect(profile).toBeChecked();
+  await expect(panel.getByText(/Joining with the Bot’s Google account/)).toBeVisible();
+  await profile.uncheck();
+  await expect(panel.getByText(/Meet often turns away guest note takers/)).toBeVisible();
   await profile.check();
   await panel.getByRole("switch", { name: "Use the Bot’s model" }).click();
   await expect(panel.getByText(/Sends captions to the Bot’s model provider/)).toBeVisible();

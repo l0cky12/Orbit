@@ -6,7 +6,7 @@ import { MEET_PAGE } from './page.js';
 
 export type Join = { code: string; name: string; signedIn: boolean; replies: boolean };
 export type Screen =
-  | { state: 'opening' | 'waiting' | 'denied' | 'blocked' | 'login' | 'invalid' | 'redirect' | 'gone' | 'ended' | 'removed' | 'reloaded' }
+  | { state: 'opening' | 'waiting' | 'denied' | 'blocked' | 'unsupported' | 'login' | 'invalid' | 'redirect' | 'gone' | 'ended' | 'removed' | 'reloaded' }
   | { state: 'live'; enabled: boolean; chat: boolean; captions: Caption[]; messages: string[]; overflow: boolean; shortcut: boolean };
 type FinalCaptions = { captions: Caption[]; overflow: boolean };
 export type MeetTab = {

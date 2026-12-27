@@ -32,9 +32,10 @@ export type Result = { notes: string; notice: string; summary: boolean };
 
 const STOP_REASON = {
   denied: 'Meet refused entry. Ask the host to allow this Bot or invite its Google account.',
-  blocked: 'Google Meet could not join the call in this browser. Check that Chrome is up to date and try signing in.',
+  blocked: 'Meet turned the Bot away. Check the link, then join with a Google account the host has invited.',
+  unsupported: 'Google Meet does not support this browser. Update Chrome and try again.',
   invalid: 'Meet could not find this meeting. Check the link or ask the host for a new one.',
-  login: 'This meeting needs a Google sign-in. Sign in with the Bot’s Google account and try again.',
+  login: 'The Bot is not signed in to Google. Sign it in, then join again.',
   redirect: 'Meet opened a different page. Check the link and the Bot’s Google account.',
   reloaded: 'The Meet page reloaded. Join again if the meeting is still running.',
   removed: 'The Bot was removed from the meeting.',
