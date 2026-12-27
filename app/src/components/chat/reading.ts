@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { firstSpeech, passagesOf } from "../../core/voice/read-aloud";
+import { isNative } from "../../native/bridge";
 import { speak, type Speaking } from "../../native/speaking";
 import { toast } from "../../ui/overlay-state";
 import { params } from "../../ui/params";
@@ -47,7 +48,7 @@ function silence() {
 }
 
 /** Quick Chat has no right to ask for hosted speech, and its window hides without an event for the page. */
-const chosenSpeech = ({ prefs } = view.get()) => (params.quick ? "off" : prefs.speech ?? firstSpeech);
+const chosenSpeech = ({ prefs, voiceChat } = view.get()) => (params.quick || voiceChat ? "off" : prefs.speech ?? firstSpeech(isNative));
 export const canReadAloud = (state = view.get()) => chosenSpeech(state) !== "off";
 
 export function stopReading() {

@@ -1,9 +1,13 @@
-export type HostedSpeech = "xai" | "gemini";
+export type HostedSpeech = "xai" | "gemini" | "elevenlabs" | "deepgram";
 
-export const SPEECH_PROVIDERS = ["off", "system", "xai", "gemini"] as const satisfies readonly ("off" | "system" | HostedSpeech)[];
+export const SPEECH_PROVIDERS = ["off", "system", "kokoro", "xai", "gemini", "elevenlabs", "deepgram"] as const;
 export type SpeechProvider = (typeof SPEECH_PROVIDERS)[number];
 
-export const firstSpeech: SpeechProvider = "system";
+export const firstSpeech = (native: boolean): SpeechProvider => native ? "kokoro" : "system";
+
+export const speechNames: Record<SpeechProvider, string> = {
+  off: "Off", system: "This computer", kokoro: "Kokoro", xai: "xAI", gemini: "Gemini", elevenlabs: "ElevenLabs", deepgram: "Deepgram",
+};
 
 export interface Passage {
   readonly start: number;

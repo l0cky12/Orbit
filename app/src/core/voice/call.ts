@@ -1,0 +1,177 @@
+import type { AgentEvent } from "../agent-event";
+import type { SpeechEngine } from "./config";
+import { passagesOf, type SpeechProvider } from "./read-aloud";
+
+export type CallMode = "offline" | "standard";
+export type CallInput =
+  | { kind: "speech" | "silence" }
+  | { kind: "transcript"; text: string }
+  | { kind: "error"; message: string };
+
+export function checkRoute(mode: CallMode, engine: SpeechEngine, speech: SpeechProvider) {
+  if (speech === "off") throw new Error("Choose a speech provider in Settings › Voice › Read aloud first.");
+  if (mode === "offline" && (engine.runtime !== "model" || speech !== "kokoro")) {
+    throw new Error("Offline calls need a downloaded recognition model and Kokoro. Check Settings › Voice.");
+  }
+}
+
+export function spokenSentences(markdown: string) {
+  const text = markdown.replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/!?\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/[*_`#>|]/g, "").trim();
+  return [...new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)]
+    .flatMap(({ segment }) => passagesOf(segment).map(({ start, end }) => segment.slice(start, end).trim()));
+}
+
+interface CallIO {
+  send(turnId: string, text: string): Promise<void>;
+  stop(turnId: string): Promise<void>;
+  play(sentences: readonly string[], ended: () => void): { stop(): void };
+  status(label: string): void;
+  fail(error: unknown): void;
+}
+
+interface Turn {
+  id: string;
+  started: boolean;
+  accepted: boolean;
+  interrupted: boolean;
+  stopping: boolean;
+  waiting: boolean;
+}
+
+/** Only a turn started by this call can speak or be stopped by the microphone. */
+export function conversation(io: CallIO) {
+  let turn: Turn | null = null;
+  let pending = "";
+  let closed = false;
+  let muted = false;
+  let lastSeq = -1;
+  let audio: { stop(): void } | null = null;
+  let generation = 0;
+  const queue: string[][] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const fail = (error: unknown) => {
+    if (!closed) io.fail(error);
+  };
+  function watchdog() {
+    clearTimeout(timer);
+    if (turn && !turn.waiting) {
+      timer = setTimeout(() => fail(new Error("The bot stopped responding. Check the conversation before trying again.")), 90_000);
+    }
+  }
+
+  function playNext() {
+    const sentences = queue.shift();
+    if (!sentences) {
+      if (!turn) io.status("Listening");
+      return;
+    }
+    const current = ++generation;
+    io.status("Speaking");
+    audio = io.play(sentences, () => {
+      if (closed || generation !== current) return;
+      audio = null;
+      playNext();
+    });
+  }
+
+  function silence() {
+    generation++;
+    queue.length = 0;
+    audio?.stop();
+    audio = null;
+  }
+
+  // Capture can win the race with both the POST response and the event stream.
+  function stopWhenAccepted(active: Turn) {
+    if (!active.interrupted || active.stopping || !(active.started || active.accepted)) return;
+    active.stopping = true;
+    void io.stop(active.id).catch((error: unknown) => {
+      if (turn === active) fail(error);
+    });
+  }
+
+  function interrupt() {
+    silence();
+    if (!turn || turn.waiting) return;
+    turn.interrupted = true;
+    stopWhenAccepted(turn);
+  }
+
+  function dispatch() {
+    if (closed || muted || turn || !pending) return;
+    const active: Turn = { id: crypto.randomUUID(), started: false, accepted: false, interrupted: false, stopping: false, waiting: false };
+    turn = active;
+    const text = pending;
+    pending = "";
+    io.status("Thinking");
+    watchdog();
+    io.send(active.id, text).then(() => {
+      if (turn !== active) return;
+      active.accepted = true;
+      stopWhenAccepted(active);
+    }, (error: unknown) => {
+      if (turn === active && !active.started) fail(error);
+    });
+  }
+
+  function event(value: AgentEvent) {
+    if (closed || !turn || value.seq <= lastSeq) return;
+    lastSeq = value.seq;
+    if (value.kind === "turn_started") {
+      if (turn.started && value.turnId !== turn.id) return fail(new Error("The conversation changed. Start a new call."));
+      if (value.turnId !== turn.id) return;
+      turn.started = true;
+      stopWhenAccepted(turn);
+    }
+    if (!turn.started) return;
+    if (value.kind === "waiting_approval" || (value.kind === "tool_call" && value.access === "needs_approval")) {
+      turn.waiting = true;
+      pending = "";
+      io.status("Review in chat");
+    } else if (value.kind === "approval_decided" || value.kind === "tool_result") {
+      turn.waiting = false;
+      io.status("Thinking");
+    } else if (!turn.interrupted && value.kind === "assistant_message") {
+      const sentences = value.content.flatMap((part) => part.type === "text" && part.text ? spokenSentences(part.text) : []);
+      if (sentences.length) queue.push(sentences);
+      if (!audio && queue.length) playNext();
+    } else if (value.kind === "turn_ended") {
+      const interrupted = turn.interrupted;
+      turn = null;
+      clearTimeout(timer);
+      if (value.status !== "completed") silence();
+      if (value.status === "failed" && !interrupted) return fail(new Error("The bot could not reply. Check the conversation."));
+      if (!audio) io.status("Listening");
+      dispatch();
+    }
+    watchdog();
+  }
+
+  return {
+    event,
+    input(input: CallInput) {
+      if (closed) return;
+      if (input.kind === "error") return fail(new Error(input.message));
+      if (muted || turn?.waiting) return;
+      if (input.kind === "speech") {
+        interrupt();
+        io.status("Hearing you");
+      } else if (input.kind === "transcript" && input.text.trim()) {
+        interrupt();
+        pending = [pending, input.text.trim()].filter(Boolean).join(" ");
+        dispatch();
+      } else if (!turn && !audio) io.status("Listening");
+    },
+    mute(value: boolean) {
+      muted = value;
+      if (muted) pending = "";
+    },
+    close() {
+      closed = true;
+      clearTimeout(timer);
+      pending = "";
+      interrupt();
+    },
+  };
+}

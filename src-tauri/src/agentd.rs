@@ -376,6 +376,13 @@ pub enum ForkPoint {
     Call { call_id: String, started: bool },
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceCall {
+    Standard,
+    Offline,
+}
+
 #[derive(Clone, Copy)]
 pub struct Message<'a> {
     pub turn_id: &'a str,
@@ -491,12 +498,19 @@ impl Client {
     }
 
     pub async fn send(&self, bot: &str, bot_name: &str, message: &Message<'_>) -> Result<(), ApiError> {
+        self.send_with_voice(bot, bot_name, message, None).await
+    }
+
+    pub async fn send_with_voice(&self, bot: &str, bot_name: &str, message: &Message<'_>, voice: Option<VoiceCall>) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
-        let body = message.body(bot);
+        let mut body = message.body(bot);
+        if let Some(mode) = voice {
+            body["voiceCall"] = json!(mode);
+        }
         let post = async |session: &str| {
             let path = format!("/v1/sessions/{session}/messages");
             match self.call(reqwest::Method::POST, &path, Some(body.clone())).await {
-                Err(ApiError::Unreachable(_)) => self.call(reqwest::Method::POST, &path, Some(body.clone())).await,
+                Err(ApiError::Unreachable(_)) if voice.is_none() => self.call(reqwest::Method::POST, &path, Some(body.clone())).await,
                 answer => answer,
             }
         };

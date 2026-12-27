@@ -211,6 +211,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         update_vault_entry,
         vault_code,
         vault_overview,
+        voice_preflight,
         voice_status,
     ]
 }
@@ -481,6 +482,16 @@ async fn open_session(shell: State<'_, Shell>, bot_id: String, bot_name: String)
 }
 
 #[tauri::command]
+async fn voice_preflight(shell: State<'_, Shell>, selection: Option<Selection>, voice_call: agentd::VoiceCall) -> Answer {
+    let mut body = serde_json::json!({ "voiceCall": voice_call });
+    if let Some(model) = selection {
+        body["selection"] = serde_json::json!(model);
+    }
+    shell.client.call(reqwest::Method::POST, "/v1/voice/preflight", Some(body)).await.map(drop)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn send_message(
     shell: State<'_, Shell>,
     bot_id: String,
@@ -489,9 +500,13 @@ async fn send_message(
     text: String,
     selection: Option<Selection>,
     instructions: String,
+    voice_call: Option<agentd::VoiceCall>,
 ) -> Answer {
     let message = Message { turn_id: &turn_id, text: &text, selection: selection.as_ref(), instructions: &instructions };
-    shell.client.send(&bot_id, &bot_name, &message).await
+    match voice_call {
+        Some(mode) => shell.client.send_with_voice(&bot_id, &bot_name, &message, Some(mode)).await,
+        None => shell.client.send(&bot_id, &bot_name, &message).await,
+    }
 }
 
 #[tauri::command]

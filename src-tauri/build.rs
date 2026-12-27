@@ -88,6 +88,7 @@ const COMMANDS: &[&str] = &[
     "login_status",
     "looking_at",
     "multi_agent",
+    "mute_voice_call",
     "notify",
     "open_main",
     "open_page",
@@ -139,10 +140,12 @@ const COMMANDS: &[&str] = &[
     "start_install",
     "start_login",
     "start_microphone_test",
+    "start_voice_call",
     "stop_box",
     "stop_cloud_box",
     "stop_run",
     "stop_turn",
+    "stop_voice_call",
     "submit_login_code",
     "sync_desktop",
     "synthesize_speech",
@@ -155,6 +158,7 @@ const COMMANDS: &[&str] = &[
     "update_vault_entry",
     "vault_code",
     "vault_overview",
+    "voice_preflight",
     "voice_status",
 ];
 

@@ -91,6 +91,7 @@
     "allow-load-skill",
     "allow-login-status",
     "allow-multi-agent",
+    "allow-mute-voice-call",
     "allow-notify",
     "allow-open-main",
     "allow-open-page",
@@ -140,10 +141,12 @@
     "allow-start-install",
     "allow-start-login",
     "allow-start-microphone-test",
+    "allow-start-voice-call",
     "allow-stop-box",
     "allow-stop-cloud-box",
     "allow-stop-run",
     "allow-stop-turn",
+    "allow-stop-voice-call",
     "allow-submit-login-code",
     "allow-sync-desktop",
     "allow-synthesize-speech",
@@ -156,6 +159,7 @@
     "allow-update-vault-entry",
     "allow-vault-code",
     "allow-vault-overview",
+    "allow-voice-preflight",
     "allow-voice-status"
   ]
 }
