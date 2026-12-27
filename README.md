@@ -57,6 +57,16 @@ To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
 
 If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 
+## Call a Bot
+
+In Settings > Voice, choose how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. Under Read aloud, download Kokoro Heart and press Preview. The same voice reads messages and speaks during calls.
+
+Open a Bot's chat and choose Start voice chat beside the microphone. Wait for Listening. Speak again to interrupt. Use the chat cards to approve or deny tools. A spoken “yes” cannot approve a tool. Use headphones if Orbit reports that echo cancellation is unavailable.
+
+For a fully local call, download both speech models, select an installed Ollama model on this computer and enable Offline calls only. Orbit disables tools for those turns and refuses a remote model. Offline mode applies to calls. It leaves dictation and manual playback settings alone. The transcript stays in the same conversation, so switching that chat to a hosted model later can send it the history.
+
+For hosted speech, [check the provider options and costs](prototypes/orbit-voice/providers.md). Recognition sends audio, playback sends reply text, and the Bot's model receives the conversation. [Compare voice samples and desktop measurements](prototypes/orbit-voice/README.md).
+
 ## Common questions
 
 **Where do my conversations go?** They stay in `~/.agentd` on your computer. `agentd` sends each conversation to the model service that you chose, because the model needs it to answer. With Ollama on the same computer, it does not leave the computer.

@@ -18,7 +18,7 @@ import {
   type UserBlock,
 } from './provider.js';
 
-type Options = { kind: 'openai' | 'xai' | 'openrouter' | 'ollama' | 'openai-compatible'; model: string; baseURL: string; effort?: string | undefined };
+type Options = { kind: 'openai' | 'xai' | 'openrouter' | 'ollama' | 'openai-compatible'; model: string; baseURL: string; effort?: string | undefined; direct?: true };
 
 const ReasoningDetail = z.looseObject({ type: z.string(), index: z.number().nullish(), text: z.string().nullish(), summary: z.string().nullish() });
 type ReasoningDetail = z.infer<typeof ReasoningDetail>;
@@ -124,7 +124,7 @@ export class OpenAICompatibleProvider implements Provider {
   }
 
   async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
-    const { model, baseURL } = this.#options;
+    const { model, baseURL, direct } = this.#options;
     const url = `${baseURL}/chat/completions`;
     const body = this.#body(request);
     const calls: PartialCall[] = [];
@@ -134,7 +134,7 @@ export class OpenAICompatibleProvider implements Provider {
     let finish: string | undefined;
     let usage: z.infer<typeof Chunk>['usage'];
     let answeredBy = model;
-    for await (const chunk of streamJson({ url, body, key: this.#key, authorize: (key) => ({ authorization: `Bearer ${key}` }), signal }, Chunk)) {
+    for await (const chunk of streamJson({ url, body, key: this.#key, authorize: (key) => ({ authorization: `Bearer ${key}` }), signal, ...(direct && { direct }) }, Chunk)) {
       const choice = chunk.choices?.[0];
       text += choice?.delta?.content ?? '';
       refusal += choice?.delta?.refusal ?? '';

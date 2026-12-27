@@ -1,0 +1,24 @@
+#!/usr/bin/python3
+import os, pathlib, sys, time
+
+home = pathlib.Path(os.environ["HOME"])
+(home / "capture").write_text(str(os.getpid()))
+try:
+    while True:
+        p = home / "next.pcm"
+        if p.exists():
+            data = p.read_bytes()
+            p.unlink()
+            with (home / "input.log").open("a") as log:
+                print("start", time.time(), len(data), file=log)
+            for i in range(0, len(data), 640):
+                sys.stdout.buffer.write(data[i : i + 640])
+                sys.stdout.buffer.flush()
+                time.sleep(0.02)
+            with (home / "input.log").open("a") as log:
+                print("end", time.time(), file=log)
+        sys.stdout.buffer.write(bytes(640))
+        sys.stdout.buffer.flush()
+        time.sleep(0.02)
+except BrokenPipeError:
+    os._exit(0)

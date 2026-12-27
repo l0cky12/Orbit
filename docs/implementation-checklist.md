@@ -57,7 +57,7 @@ The interface labels these as simulated or fictional.
 - Bot replies, which follow seven fixed scripts
 - Tasks and their progress
 - Results of approvals and drafts, because nothing is sent or bought
-- Voice chat, and dictation in the browser preview. Dictation is real in the desktop app
+- Voice chat and dictation in the browser preview. The desktop app supports both
 - The Bot's computer, which is a drawn screen
 - Files, images, and app connections
 - Sharing, because no invitation is sent
@@ -276,7 +276,7 @@ A stand-in is a small test program that answers in place of the real service.
 - Replies come from the provider that `agentd` is set up with. Orbit has no settings for it until milestone 4.
 - Routines are saved in the window only and cannot run, because the desktop app has no commands for the routines in `agentd`.
 - The Library, apps, and the computer view are still simulated.
-- The desktop app has no voice chat, and does not update itself. Those settings say so.
+- The desktop app does not update itself.
 - A release build needs `agentd` on the `PATH`, or its location in `ORBIT_AGENTD`. Milestone 6 packages both.
 - GTK 3 does not support the Wayland protocol for fractional scaling. The compositor scales the window, so text can look soft.
 - Some versions of the desktop portal refuse the Quick Chat shortcut until Orbit is installed with a desktop file. A key that runs `orbit --quick-chat` works without the portal.

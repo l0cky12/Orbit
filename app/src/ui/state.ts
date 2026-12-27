@@ -64,6 +64,7 @@ export interface Prefs {
   readonly dictionary?: readonly string[];
   readonly cleanup?: Cleanup;
   readonly speech?: SpeechProvider;
+  readonly offlineCalls?: boolean;
   /** The keys of the models that the picker leaves out. */
   readonly disabledModels?: readonly string[];
   readonly selector?: (typeof SELECTORS)[number];
@@ -100,6 +101,7 @@ export interface View extends SavedView {
   readonly replyTo: string | null;
   readonly recording: "simulated" | DictationPhase | "cleaning" | null;
   readonly voiceChat: boolean;
+  readonly callStatus: string;
   readonly voiceMuted: boolean;
   readonly reading: { readonly id: string; readonly paused: boolean; readonly started: boolean } | null;
 }
@@ -133,6 +135,7 @@ export const freshChat = {
   replyTo: null,
   recording: null,
   voiceChat: false,
+  callStatus: "",
   voiceMuted: false,
   reading: null,
 } satisfies Partial<View>;
@@ -165,6 +168,7 @@ export const parseView: Parse<SavedView> = object<SavedView>({
     dictionary: list(text),
     cleanup: parseCleanup,
     speech: oneOf(SPEECH_PROVIDERS),
+    offlineCalls: flag,
     disabledModels: list(text),
     selector: oneOf(SELECTORS),
     telemetryId: text,

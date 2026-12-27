@@ -47,6 +47,7 @@ export interface NativeOptions {
 }
 
 export interface NativeCore extends Mock {
+  onEvents(botId: string, receive: (event: AgentEvent) => void): () => void;
   isWaiting(botId: string): boolean;
   settleQuestionCard(card: { botId: string; callId: string; settlement: Settlement }): Promise<void>;
   setAgentd(state: AgentdState): void;
@@ -132,6 +133,7 @@ function forkPointOf(item: Item): ForkPoint {
 
 export function createNative({ shell, saved, onRefused, onArrived, onTrouble, onNews, onTurnEnded }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
+  const streams = new Map<string, (event: AgentEvent) => void>();
   const undelivered = new Set<string>();
   const forking = new Set<Bot>();
   const refused = new Map<string, { readonly message: Outgoing; readonly full: string }>();
@@ -214,6 +216,7 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
       case "events": {
         for (const event of update.events) if (event.kind === "turn_started") arrived(event.turnId);
         link.chat = addEvents(link.chat, update.events);
+        for (const event of update.events) streams.get(botId)?.(event);
         const { history } = link;
         if (update.events.some(({ kind }) => kind === "turn_ended")) {
           // Show files promptly even if replay stalls. Later chunks share one final workspace scan.
@@ -292,6 +295,12 @@ export function createNative({ shell, saved, onRefused, onArrived, onTrouble, on
   return {
     ...mock,
     snapshot: () => view,
+    onEvents(botId, receive) {
+      streams.set(botId, receive);
+      return () => {
+        if (streams.get(botId) === receive) streams.delete(botId);
+      };
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

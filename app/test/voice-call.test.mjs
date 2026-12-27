@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { load } from "./vite.mjs";
+
+const { conversation, checkRoute, spokenSentences } = await load("/src/core/voice/call.ts");
+const { firstSpeech } = await load("/src/core/voice/read-aloud.ts");
+const tick = () => new Promise(setImmediate);
+
+function fixture(t) {
+  const sent = [], stops = [], heard = [], failed = [];
+  const call = conversation({
+    send(id, text) {
+      const request = Promise.withResolvers();
+      sent.push({ id, text, ...request });
+      return request.promise;
+    },
+    async stop(id) { stops.push(id); },
+    play(sentences, ended) {
+      const clip = { sentences, ended, paused: false, pause() { this.paused = true; }, resume() { this.paused = false; }, stopped: false, stop() { this.stopped = true; } };
+      heard.push(clip);
+      return clip;
+    },
+    fail(error) { failed.push(error.message); call.close(); },
+    status() {},
+  });
+  t.after(call.close);
+  let seq = 0;
+  const event = (kind, data) => call.event({ kind, seq: ++seq, ...data });
+  const say = (text) => call.input({ kind: "transcript", text });
+  const start = (turnId = sent.at(-1).id) => event("turn_started", { turnId });
+  const answer = (text) => event("assistant_message", { content: [{ type: "thinking", text: "internal" }, { type: "text", text }] });
+  const end = (status = "completed") => event("turn_ended", { status });
+  return { call, sent, stops, heard, failed, event, say, start, answer, end };
+}
+
+test("offline calls reject external stages, unknown executables and system voices", () => {
+  assert.equal(firstSpeech(true), "kokoro");
+  assert.equal(firstSpeech(false), "system");
+  for (const runtime of ["server", "file", "cloud"]) assert.throws(() => checkRoute("offline", { runtime }, "kokoro"));
+  for (const output of ["system", "xai", "deepgram", "gemini", "elevenlabs", "off"]) assert.throws(() => checkRoute("offline", { runtime: "model" }, output));
+  checkRoute("offline", { runtime: "model" }, "kokoro");
+  checkRoute("standard", { runtime: "cloud" }, "deepgram");
+});
+
+test("speak short sentences without links, code blocks or markdown", () => {
+  assert.deepEqual(spokenSentences("**Good!** See [details](https://example.org).\n```sh\nrm file\n```"), ["Good!", "See details."]);
+  assert.deepEqual(spokenSentences("!!!"), []);
+});
+
+test("four hands-free turns, replay, barge-in, stale audio and hangup", (t) => {
+  const { call, say, start, answer, end, sent, heard, stops } = fixture(t);
+  say("My dog's name is Pepper.");
+  start("history"); answer("Old reply"); end();
+  start(); answer("I remember."); end();
+  assert.deepEqual(heard.map((a) => a.sentences), [["I remember."]]);
+  call.input({ kind: "speech" });
+  assert.ok(heard[0].paused);
+  say("What was her name?"); start(); answer("Pepper."); answer("Nice name."); end();
+  heard[0].ended();
+  assert.equal(heard.length, 2);
+  heard[1].ended();
+  assert.deepEqual(heard[2].sentences, ["Nice name."]);
+  say("What if it rains?"); start(); answer("Pack a towel.");
+  call.input({ kind: "speech" });
+  assert.ok(heard[3].paused);
+  say("What about her paws?");
+  assert.ok(heard[3].stopped);
+  assert.equal(sent.length, 3);
+  answer("Late"); end("cancelled");
+  assert.equal(sent.length, 4);
+  assert.deepEqual(stops, [sent[2].id]);
+  start(); answer("Dry them."); end();
+  assert.equal(heard.length, 5);
+  call.close(); say("gone"); answer("gone");
+  assert.ok(heard[4].stopped);
+  assert.equal(sent.length, 4);
+  assert.equal(new Set(sent.map((s) => s.id)).size, 4);
+});
+
+test("cancellation before acknowledgement targets just that request, even after hangup", async (t) => {
+  const { call, say, stops, sent } = fixture(t);
+  say("one"); call.input({ kind: "speech" }); call.close();
+  assert.deepEqual(stops, []);
+  sent[0].resolve(); await tick();
+  assert.deepEqual(stops, [sent[0].id]);
+});
+
+test("approval stays visible and spoken consent cannot grant it", (t) => {
+  const { call, say, start, event, sent, stops } = fixture(t);
+  say("Write a note"); start();
+  event("waiting_approval", { callId: "write" });
+  call.input({ kind: "speech" }); say("yes"); call.close();
+  assert.equal(sent.length, 1);
+  assert.deepEqual(stops, []);
+});
+
+test("silence, muted audio and device loss never send a transcript", (t) => {
+  const { call, say, sent, failed } = fixture(t);
+  call.input({ kind: "silence" }); say("  ");
+  call.mute(true); say("muted"); call.mute(false);
+  call.input({ kind: "error", message: "microphone disconnected" });
+  say("late");
+  assert.equal(sent.length, 0);
+  assert.deepEqual(failed, ["microphone disconnected"]);
+});
+
+test("a refused turn is never retried", async (t) => {
+  const { sent, say, failed } = fixture(t);
+  say("write once");
+  sent[0].reject(new Error("network lost")); await tick();
+  assert.deepEqual(failed, ["network lost"]);
+  assert.equal(sent.length, 1);
+});
+
+test("false starts preserve thinking, queued replies and current sound", (t) => {
+  const { call, say, start, answer, end, heard, stops } = fixture(t);
+  say("wait"); start();
+  call.input({ kind: "speech" });
+  answer("Still here."); end();
+  assert.equal(heard.length, 0);
+  call.input({ kind: "silence" });
+  assert.equal(heard.length, 1);
+  call.input({ kind: "speech" });
+  assert.ok(heard[0].paused);
+  call.input({ kind: "silence" });
+  assert.ok(!heard[0].paused && !heard[0].stopped);
+  assert.deepEqual(stops, []);
+});
+
+test("an unrelated tool result cannot release outstanding approvals", (t) => {
+  const { call, say, start, event, sent, stops } = fixture(t);
+  say("Do two things"); start();
+  for (const callId of ["a", "b"]) event("waiting_approval", { callId });
+  event("approval_decided", { callId: "a", decision: "deny" });
+  event("tool_result", { callId: "other" });
+  say("yes"); call.close();
+  assert.deepEqual(stops, []);
+  assert.equal(sent.length, 1);
+});

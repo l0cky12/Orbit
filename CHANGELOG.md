@@ -55,7 +55,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 - A priority list for your microphones, and a ten-second microphone test in the **Voice** settings
 - Your own dictionary and a shared one, which give names and terms their right spelling in a dictation
 - **Clean up transcripts** in the settings, which lets a model fix the punctuation, numbers, lists, and spoken corrections of a dictation. It is off until you turn it on, and it never sends the sound
-- **Play** beside **Copy** on a reply, which reads it aloud with a voice of this computer, xAI, or Gemini
+- **Play** beside **Copy** on a reply, which reads it aloud with Kokoro, a system voice, xAI, Gemini, ElevenLabs or Deepgram
+- Hands-free calls in a Bot’s chat, with interruptions, mute and a local-only option for installed Ollama models. Calls and Play share the voice under Settings > Voice > Read aloud
 - **Orbit Cloud** in the settings: sign in, choose a plan, see how many boxes it has left, and create, open, restart, and delete boxes that Orbit runs for you. It needs the address of an Orbit Cloud in `cloudUrl`, and there is no public one yet
 - Keyboard navigation: `?` opens the shortcut sheet, arrow keys move through the Bots, tabs, settings pages and saved facts, and F6 moves between panes ([#86])
 - **Boxes** in the settings: run Bots in Debian 13 desktops on your own Docker host or Proxmox VM, which keep working while your computer is off. `scripts/proxmox-box-host.sh` prepares the VM
@@ -141,7 +142,7 @@ These changes are not on `main`. Some of them may move to a later version.
 ### Known limitations
 
 - The app switches in **Manage** are examples only.
-- The desktop app has no voice chat, does not take attachments, and does not update itself.
+- The desktop app does not take attachments or update itself.
 - Orbit is not tested on a real Hyprland session yet.
 
 [1.0.0]: https://github.com/l0cky12/grok-bot-clone/commits/main

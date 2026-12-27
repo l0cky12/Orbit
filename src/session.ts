@@ -4,6 +4,7 @@ import type { AgentEvent, Decision, Persona, SessionOrigin, TurnStatus } from '.
 import { isToolUse, type AssistantBlock, type Message, type ToolSpec, type UserBlock } from './provider.js';
 import type { Scope } from './memory.js';
 import type { Selection } from './selection.js';
+import type { VoiceCall } from './voice/call-mode.js';
 
 type Approval = { decision: Decision; note: string };
 export type Call = {
@@ -16,7 +17,7 @@ export type Call = {
   started: boolean;
   finished: boolean;
 };
-export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean };
+export type Turn = { turnId: string; calls: Call[]; modelCalls: number; precededBy: number; selection: Selection | null; scope: Scope; origin: SessionOrigin; isAsking: boolean; voiceCall: VoiceCall | undefined };
 export type LastTurn = { turnId: string; status: TurnStatus; reason: string };
 
 export type SessionState = {
@@ -26,6 +27,7 @@ export type SessionState = {
   turn: Turn | null;
   lastTurn: LastTurn | null;
   segmentTools: string[] | null;
+  offlineSegment: boolean;
   contextTokens: number;
   memory: string | null;
   persona: Persona | null;
@@ -39,11 +41,11 @@ export type Step =
   | { kind: 'stop_at_limit' }
   | { kind: 'end_with_question' }
   | { kind: 'run_tool'; call: Call }
-  | { kind: 'record_denial'; call: Call; note: string }
+  | { kind: 'record_denial'; call: Call; reason: string }
   | { kind: 'record_interruption'; call: Call };
 
 export function fold(events: AgentEvent[]): SessionState {
-  const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, contextTokens: 0, memory: null, persona: null };
+  const state: SessionState = { title: '', origin: { kind: 'chat' }, selection: null, turn: null, lastTurn: null, segmentTools: null, offlineSegment: false, contextTokens: 0, memory: null, persona: null };
   const call = (callId: string) => {
     const found = state.turn?.calls.find((candidate) => candidate.callId === callId);
     if (!found) throw new Error(`event log refers to unknown call ${callId}`);
@@ -59,6 +61,7 @@ export function fold(events: AgentEvent[]): SessionState {
         break;
       case 'segment_started':
         state.segmentTools = event.tools.map((tool) => tool.name);
+        state.offlineSegment = event.offline === true;
         state.contextTokens = 0;
         state.memory = event.memory ?? null;
         break;
@@ -72,6 +75,7 @@ export function fold(events: AgentEvent[]): SessionState {
           isAsking: false,
           precededBy: previousSeq,
           selection: event.selection ?? state.selection,
+          voiceCall: event.voiceCall,
           scope: state.persona?.id ?? null,
           origin: state.origin,
         };
@@ -123,25 +127,29 @@ export function fold(events: AgentEvent[]): SessionState {
 }
 
 export const awaitingApproval = (turn: Turn | null) =>
-  (turn?.calls ?? []).filter((call) => call.access === 'needs_approval' && call.approval === null && !call.finished);
+  turn?.voiceCall === 'offline' ? [] : (turn?.calls ?? []).filter((call) => call.access === 'needs_approval' && call.approval === null && !call.finished);
+
+export const OFFLINE_TOOL_DENIAL = 'Not run: tools are unavailable in offline calls.';
 
 export function nextStep(state: SessionState, limits: { maxModelCallsPerTurn: number; compactAtTokens: number }, toolExists: (name: string) => boolean, expectedTools: readonly string[] = []): Step {
   const { turn, segmentTools } = state;
   if (!turn) return { kind: 'idle' };
+  const offline = turn.voiceCall === 'offline';
   const call = turn.calls.find((candidate) => !candidate.finished);
   if (call) {
+    if (offline) return { kind: 'record_denial', call, reason: OFFLINE_TOOL_DENIAL };
     if (call.access === 'safe') return { kind: 'run_tool', call };
     if (call.started) return { kind: 'record_interruption', call };
     if (call.approval === null) return { kind: 'wait_for_approval' };
-    if (call.approval.decision === 'deny') return { kind: 'record_denial', call, note: call.approval.note };
+    if (call.approval.decision === 'deny') return { kind: 'record_denial', call, reason: `The user denied this call.${call.approval.note ? ` They said: ${call.approval.note}` : ''}` };
     return { kind: 'run_tool', call };
   }
   if (turn.isAsking) return { kind: 'end_with_question' };
   if (turn.modelCalls >= limits.maxModelCallsPerTurn) return { kind: 'stop_at_limit' };
   if (!segmentTools) return { kind: 'start_segment', summarizeThrough: null };
-  const outdated = state.contextTokens >= limits.compactAtTokens || !segmentTools.every(toolExists);
+  const outdated = state.contextTokens >= limits.compactAtTokens || (!offline && !segmentTools.every(toolExists));
   if (turn.modelCalls === 0 && outdated) return { kind: 'start_segment', summarizeThrough: state.lastTurn ? turn.precededBy : null };
-  if (turn.modelCalls === 0 && !expectedTools.every((name) => segmentTools.includes(name))) return { kind: 'start_segment', summarizeThrough: null };
+  if (turn.modelCalls === 0 && !offline && (state.offlineSegment || !expectedTools.every((name) => segmentTools.includes(name)))) return { kind: 'start_segment', summarizeThrough: null };
   return { kind: 'call_model' };
 }
 

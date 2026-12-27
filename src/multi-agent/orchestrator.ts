@@ -145,7 +145,8 @@ export class Orchestrator {
   #wake(): void {
     const { engine, log, logger } = this.#deps;
     for (const sessionId of this.#inbox.sessionsToWake()) {
-      if (this.#turns.isRunning(sessionId)) continue;
+      // A queued turn can use a hosted provider and would receive the call transcript.
+      if (this.#turns.isRunning(sessionId) || this.#turns.lastStartedOffline(sessionId)) continue;
       log.transaction(() => {
         const item = this.#inbox.nextWake(sessionId);
         if (!item) return;

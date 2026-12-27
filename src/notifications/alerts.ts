@@ -63,6 +63,7 @@ export function alertFor(event: AgentEvent, readSession: () => readonly AgentEve
     case 'turn_ended': {
       if (event.status === 'cancelled') return null;
       const events = readSession();
+      if (events.some((other) => other.kind === 'turn_started' && other.turnId === event.turnId && other.voiceCall === 'offline')) return null;
       if (hasNoChat(events)) return null;
       const about = { kind: 'reply' as const, bot: botOf(events), sessionId, callId: null };
       if (event.status === 'failed') return { ...about, summary: 'A Bot could not finish', detail: shorten(`Could not finish: ${event.reason}`) };

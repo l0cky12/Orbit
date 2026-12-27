@@ -4211,11 +4211,11 @@ check("the Voice page still lists the models when the hardware cannot be read", 
   await t.evaluate(`voice.hardware = null; window.dispatchEvent(new Event("focus"))`);
   await t.see(OPEN_DIALOG, "The processor could not be read");
   equal(await t.evaluate(`document.querySelector('${useModel("turbo")}').disabled`), false, "a model that may fit");
-  equal((await textOf(t, OPEN_DIALOG)).includes("Recommended"), false, "a guess");
+  equal((await textOf(t, OPEN_DIALOG)).includes("Recommended for this device"), false, "a guess");
 });
 check("a cloud provider needs its key, and Dictate then sends the recording there", async (t) => {
   await desktopVoice(t);
-  for (const name of ["ElevenLabs", "OpenAI Whisper", "xAI"]) {
+  for (const name of ["ElevenLabs", "OpenAI", "xAI"]) {
     await pickVoice(t, "voiceEngine", name);
     await t.see(`${OPEN_DIALOG} h3`, name);
   }

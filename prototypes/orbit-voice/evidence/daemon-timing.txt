@@ -1,0 +1,9 @@
+0.00.580.054 I load_tensors: offloaded 37/37 layers to GPU
+0.19.589.382 I slot print_timing: id  0 | task 0 | prompt eval time =   12207.62 ms /  6224 tokens (    1.96 ms per token,   509.85 tokens per second)
+0.19.589.394 I slot print_timing: id  0 | task 0 |        eval time =    3521.59 ms /   176 tokens (   20.12 ms per token,    49.69 tokens per second)
+0.20.349.910 I slot print_timing: id  0 | task 180 | prompt eval time =     571.60 ms /    55 tokens (   10.39 ms per token,    96.22 tokens per second)
+0.20.349.966 I slot print_timing: id  0 | task 180 |        eval time =     146.34 ms /    11 tokens (   14.63 ms per token,    68.33 tokens per second)
+0.22.684.233 I slot print_timing: id  0 | task 192 | prompt eval time =      57.55 ms /    54 tokens (    1.07 ms per token,   938.36 tokens per second)
+0.22.684.236 I slot print_timing: id  0 | task 192 |        eval time =    2251.36 ms /   152 tokens (   14.91 ms per token,    67.07 tokens per second)
+0.24.214.375 I slot print_timing: id  0 | task 345 | prompt eval time =      60.02 ms /    60 tokens (    1.00 ms per token,   999.73 tokens per second)
+0.24.214.379 I slot print_timing: id  0 | task 345 |        eval time =    1432.00 ms /    98 tokens (   14.76 ms per token,    67.74 tokens per second)

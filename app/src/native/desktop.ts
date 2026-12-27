@@ -2,6 +2,7 @@ import { openSettings } from "../components/dialogs/settings";
 import { openRoutines } from "../components/routines/Routines";
 import { createStore, useStore } from "../lib/store";
 import { cancelDictation, selectBot } from "../ui/actions";
+import { hangUp } from "../ui/call";
 import { closeDialog, toast, topDialog } from "../ui/overlay-state";
 import { core, currentBot, native, onNews, view } from "../ui/session";
 import { isNative, shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
@@ -19,6 +20,10 @@ export async function refreshStatus() {
   const status = await shell.desktopStatus();
   if (mine !== asked) return;
   desktop.set({ status });
+  if (status.agentd.state === "unavailable" && view.get().voiceChat) {
+    hangUp();
+    toast("Call ended. Orbit lost its connection to the bot.");
+  }
   native?.setAgentd(status.agentd);
 }
 

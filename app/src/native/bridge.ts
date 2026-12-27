@@ -22,6 +22,7 @@ import type { ImportPreview, KeyTest, LoginCode, Saved, VaultCategory, VaultFiel
 import type { SpokenText } from "../core/voice/cleanup";
 import type { CloudProvider, SpeechEngine } from "../core/voice/config";
 import type { Microphone } from "../core/voice/microphones";
+import type { CallInput, CallMode } from "../core/voice/call";
 import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
@@ -268,7 +269,7 @@ export const shell = {
   follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => invoke<void>("follow", { botId, updates: channelTo(onUpdate) }),
   /** Gives a Bot its conversation in agentd, under the name it has now. A Bot that has one keeps it. */
   openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
-  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection }) =>
+  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode }) =>
     invoke<void>("send_message", message),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
@@ -330,6 +331,17 @@ export const shell = {
   addDictionaryWords: (words: readonly string[]) => invoke<string[]>("add_dictionary_words", { words }),
   removeDictionaryWord: (word: string) => invoke<void>("remove_dictionary_word", { word }),
   cleanTranscript: (spoken: SpokenText) => invoke<string>("clean_transcript", { spoken }),
+  prepareKokoro: () => invoke<void>("prepare_kokoro"),
+  kokoroInstalled: () => invoke<boolean>("kokoro_installed"),
+  installKokoro: (progress: (update: DownloadProgress) => void) => invoke<void>("install_kokoro", { progress: channelTo(progress) }),
+  cancelKokoro: () => invoke<void>("cancel_kokoro"),
+  removeKokoro: () => invoke<void>("remove_kokoro"),
+  speakKokoro: (text: string) => invoke<ArrayBuffer | number[]>("speak_kokoro", { text }).then(bytesOf),
+  voicePreflight: (voiceCall: CallMode, selection?: Selection) => invoke<void>("voice_preflight", { voiceCall, selection }),
+  startVoiceCall: (id: number, engine: SpeechEngine, microphones: readonly string[], input: (event: CallInput) => void) =>
+    invoke<boolean>("start_voice_call", { id, engine, microphones, events: channelTo(input) }),
+  stopVoiceCall: (id: number) => invoke<void>("stop_voice_call", { id }),
+  muteVoiceCall: (id: number, muted: boolean) => invoke<void>("mute_voice_call", { id, muted }),
   synthesizeSpeech: (provider: HostedSpeech, text: string) => invoke<ArrayBuffer | number[]>("synthesize_speech", { provider, text }).then(bytesOf),
 
   searchMessages: (query: string, botIds: readonly string[]) => invoke<FoundMessages>("search_messages", { query, botIds }),

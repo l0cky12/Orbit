@@ -1,0 +1,5 @@
+    lo:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0
+server peak MiB 2103.40625
+server peak MiB 992.3359375
+server peak MiB 973.65625
+    lo:  593640    3294    0    0    0     0          0         0   593640    3294    0    0    0     0       0          0
