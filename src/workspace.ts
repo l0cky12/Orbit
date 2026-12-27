@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { constants, lstatSync, realpathSync, type Stats } from 'node:fs';
+import { constants, lstatSync, readlinkSync, realpathSync, type Dirent, type Stats } from 'node:fs';
 import { lstat, mkdir, open, opendir, readdir, rename, rm, unlink, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isInside } from './config.js';
 import { errorMessage } from './logger.js';
-import { windowsDirectoryGuard } from './windows-storage.js';
+import { windowsFiles } from './windows-storage.js';
 
 const METADATA_BATCH = 4;
+const WINDOWS = process.platform === 'win32';
 const DIRECTORY = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
 export const hasCode = (error: unknown, code: string) => error instanceof Error && 'code' in error && error.code === code;
@@ -16,6 +17,7 @@ const isUnreadable = (error: unknown) => UNREADABLE.some((code) => hasCode(error
 
 export type WorkspaceFile = { path: string; size: number; modifiedAt: Date };
 export type WalkLimits = { entries: number; depth: number };
+type Entry = Pick<Dirent, 'name' | 'isDirectory' | 'isFile'>;
 
 /* A file system can hold times that a Date cannot. */
 const modifiedAt = ({ mtime }: Stats) => (Number.isNaN(mtime.getTime()) ? new Date(0) : mtime);
@@ -25,9 +27,18 @@ async function fileMetadata(target: string, path: string): Promise<WorkspaceFile
   return stats?.isFile() ? { path, size: stats.size, modifiedAt: modifiedAt(stats) } : null;
 }
 
+/* On Windows, lstat follows a junction whose target is missing, and finds nothing. */
+function isBrokenJunction(path: string): boolean {
+  try {
+    return readlinkSync(path) !== '';
+  } catch (error) {
+    return hasCode(error, 'EINVAL');
+  }
+}
+
 function exists(path: string): boolean {
   try {
-    return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+    return lstatSync(path, { throwIfNoEntry: false }) !== undefined || (WINDOWS && isBrokenJunction(path));
   } catch (error) {
     if (hasCode(error, 'ENAMETOOLONG')) return false;
     throw error;
@@ -76,6 +87,7 @@ export class Workspace {
       try {
         const stats = await file.stat();
         if (!stats.isFile()) throw new Error(`${path} is not a regular file`);
+        if (WINDOWS) await this.#checkOpened(file, path);
         return { file, size: stats.size, modifiedAt: modifiedAt(stats) };
       } catch (error) {
         await file.close();
@@ -93,7 +105,18 @@ export class Workspace {
     }
   }
 
+  /* Windows opened the path in one step, so a folder on it could have been a link for a moment. The helper never follows one. */
+  async #checkOpened(file: FileHandle, path: string) {
+    const { dev, ino } = await file.stat({ bigint: true });
+    const { volume, index } = await windowsFiles(this.root, { op: 'identity', path: this.#below(path) });
+    if (String(dev) !== volume || String(ino) !== index) throw new Error(`${path} is outside the workspace`);
+  }
+
   async list(path: string): Promise<string[]> {
+    if (WINDOWS) {
+      const { entries = [] } = await windowsFiles(this.root, { op: 'names', path: relative(this.root, this.resolve(path)) || '.', limit: -1 });
+      return entries.map(({ name, kind }) => (kind === 'folder' ? `${name}/` : name)).sort();
+    }
     return this.#inDirectory(this.resolve(path), false, async (at) => {
       const entries = await readdir(at('.'), { withFileTypes: true });
       return entries.map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name)).sort();
@@ -106,18 +129,9 @@ export class Workspace {
     const folders = [''];
     let seen = 0;
     let truncated = false;
-    await using guard = process.platform === 'win32' ? await windowsDirectoryGuard() : null;
     for (const folder of folders) {
-      if (guard) {
-        const paths = [this.root];
-        for (const part of folder.split(sep).filter(Boolean)) paths.push(join(paths.at(-1)!, part));
-        if (!(await guard.hold(paths))) {
-          if (!folder) throw new Error('Windows could not open the workspace');
-          continue;
-        }
-      }
       try {
-        await this.#inDirectory(join(this.root, folder), false, async (at) => {
+        await this.#inFolder(folder, limits.entries - seen + 1, async (entries, metadata) => {
           const pending: Promise<WorkspaceFile | null>[] = [];
           const flush = async () => {
             for (const file of await Promise.all(pending)) {
@@ -126,7 +140,7 @@ export class Workspace {
             pending.length = 0;
           };
           try {
-            for await (const entry of await opendir(at('.'))) {
+            for await (const entry of entries) {
               if (++seen > limits.entries) return;
               if (isHidden(entry.name)) continue;
               const path = join(folder, entry.name);
@@ -135,7 +149,7 @@ export class Workspace {
                 else truncated = true;
               }
               if (!entry.isFile()) continue;
-              pending.push(fileMetadata(at(entry.name), path.split(sep).join('/')));
+              pending.push(metadata(entry.name, path.split(sep).join('/')));
               if (pending.length === METADATA_BATCH) await flush();
             }
           } finally {
@@ -145,7 +159,7 @@ export class Workspace {
         });
       } catch (error) {
         const cause = error instanceof Error ? error.cause : null;
-        const locked = process.platform === 'win32' && (hasCode(error, 'EBUSY') || hasCode(error, 'EPERM'));
+        const locked = WINDOWS && (hasCode(error, 'EBUSY') || hasCode(error, 'EPERM'));
         if (folder === '' || (!isUnreadable(error) && !isUnreadable(cause) && !locked)) throw error;
       }
       if (seen > limits.entries) return { files, truncated: true };
@@ -153,7 +167,20 @@ export class Workspace {
     return { files, truncated };
   }
 
+  async #inFolder(folder: string, limit: number, work: (entries: AsyncIterable<Entry> | Entry[], metadata: (name: string, path: string) => Promise<WorkspaceFile | null>) => Promise<void>) {
+    if (!WINDOWS) return this.#inDirectory(join(this.root, folder), false, async (at) => work(await opendir(at('.')), (name, path) => fileMetadata(at(name), path)));
+    const { entries = [] } = await windowsFiles(this.root, { op: 'names', path: folder || '.', limit });
+    return work(
+      entries.map(({ name, kind }) => ({ name, isDirectory: () => kind === 'folder', isFile: () => kind === 'file' })),
+      async (_name, path) => {
+        const file = await windowsFiles(this.root, { op: 'metadata', path }).catch(() => null);
+        return file?.regular ? { path, size: file.size, modifiedAt: new Date(file.modifiedAt) } : null;
+      },
+    );
+  }
+
   async write(path: string, content: string | Uint8Array): Promise<void> {
+    if (WINDOWS) return void (await windowsFiles(this.root, { op: 'write', path: this.#below(path), content: Buffer.from(content).toString('base64') }));
     await this.#inParent(path, true, async (target, at, directory) => {
       const current = await lstat(target).catch(() => null);
       if (current && !current.isFile()) throw new Error(`${path} is not a regular file`);
@@ -176,6 +203,7 @@ export class Workspace {
   }
 
   async remove(path: string): Promise<void> {
+    if (WINDOWS) return void (await windowsFiles(this.root, { op: 'remove', path: this.#below(path) }));
     await this.#inParent(path, false, async (target, at, directory) => {
       const doomed = at(`.agentd-${randomUUID()}.tmp`);
       await rename(target, doomed);
@@ -185,11 +213,18 @@ export class Workspace {
   }
 
   async removeFile(path: string): Promise<void> {
+    if (WINDOWS) return void (await windowsFiles(this.root, { op: 'removeFile', path: this.#below(path) }));
     await this.#inParent(path, false, async (target, _at, directory) => {
       if (!(await lstat(target)).isFile()) throw new Error(`${path} is not a regular file`);
       await unlink(target);
       await directory?.sync();
     });
+  }
+
+  #below(path: string): string {
+    const target = this.resolve(path);
+    if (target === this.root) throw new Error(`${path} is not a regular file`);
+    return relative(this.root, target).split(sep).join('/');
   }
 
   async #inParent<T>(path: string, create: boolean, work: (target: string, at: (name: string) => string, directory: FileHandle | null) => Promise<T>): Promise<T> {
@@ -199,21 +234,8 @@ export class Workspace {
   }
 
   async #inDirectory<T>(target: string, create: boolean, work: (at: (name: string) => string, directory: FileHandle | null) => Promise<T>): Promise<T> {
+    if (WINDOWS) return work((name) => join(target, name), null);
     let path = this.root;
-    if (process.platform === 'win32') {
-      for (const name of relative(path, target).split(sep).filter(Boolean)) {
-        path = join(path, name);
-        if (create) {
-          await mkdir(path).catch((error: unknown) => {
-            if (!hasCode(error, 'EEXIST')) throw error;
-          });
-        }
-        if (!(await lstat(path)).isDirectory() || !isInside(this.root, realpathSync(path))) {
-          throw Object.assign(new Error(`${path} is not a workspace directory`), { code: 'ENOTDIR' });
-        }
-      }
-      return work((name) => join(path, name), null);
-    }
     let directory = await open(path, DIRECTORY);
     const opened = () => (process.platform === 'linux' ? `/proc/self/fd/${directory.fd}` : path);
     const at = (name: string) => `${opened()}/${name}`;

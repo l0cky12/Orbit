@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"os"
 	"path/filepath"
 	"unsafe"
@@ -59,58 +59,9 @@ func repairKeychain(directory string) error {
 	return nil
 }
 
-func holdDirectory(path string) (windows.Handle, error) {
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return 0, err
-	}
-	flags := uint32(windows.FILE_FLAG_BACKUP_SEMANTICS | windows.FILE_FLAG_OPEN_REPARSE_POINT)
-	h, err := windows.CreateFile(name, windows.FILE_LIST_DIRECTORY|windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, flags, 0)
-	if err != nil {
-		return 0, err
-	}
-	var info windows.ByHandleFileInformation
-	err = windows.GetFileInformationByHandle(h, &info)
-	if err != nil || info.FileAttributes&(windows.FILE_ATTRIBUTE_DIRECTORY|windows.FILE_ATTRIBUTE_REPARSE_POINT) != windows.FILE_ATTRIBUTE_DIRECTORY {
-		windows.CloseHandle(h)
-		return 0, private.ErrAccess
-	}
-	return h, nil
-}
-
-func holdDirectories() error {
-	in := json.NewDecoder(os.Stdin)
-	out := json.NewEncoder(os.Stdout)
-	var handles []windows.Handle
-	for {
-		var paths []string
-		err := in.Decode(&paths)
-		for _, h := range handles {
-			windows.CloseHandle(h)
-		}
-		handles = handles[:0]
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		for _, path := range paths {
-			h, err := holdDirectory(path)
-			if err != nil {
-				break
-			}
-			handles = append(handles, h)
-		}
-		if err := out.Encode(len(handles) == len(paths)); err != nil {
-			return err
-		}
-	}
-}
-
 func run() error {
-	if len(os.Args) == 2 && os.Args[1] == "hold-directories" {
-		return holdDirectories()
+	if len(os.Args) == 2 && os.Args[1] == "files" {
+		return serveFiles()
 	}
 	if len(os.Args) == 3 && os.Args[1] == "repair-keychain" {
 		return repairKeychain(os.Args[2])
@@ -175,6 +126,7 @@ func main() {
 		os.Exit(runInJob(os.Args[2:]))
 	}
 	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		if errors.Is(err, private.ErrAccess) {
 			os.Exit(2)
 		}
