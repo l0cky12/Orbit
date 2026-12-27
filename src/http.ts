@@ -49,7 +49,7 @@ import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transc
 import type { ToolRegistry } from './tools.js';
 import { CleanupRequest, cleanTranscript } from './voice/cleanup.js';
 import { WordRefused, Words, type Dictionary } from './voice/dictionary.js';
-import { speak, SpeechRequest } from './voice/speech.js';
+import { SpeechRequest } from './voice/speech.js';
 import { EventSchedule } from './triggers/event.js';
 import { MAX_HOOK_BYTES, type HookAnswer, type Hooks } from './triggers/hooks.js';
 import type { Pollers } from './triggers/pollers.js';
@@ -708,9 +708,9 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
       'POST',
       '/v1/voice/speech',
       async (request) => {
-        const asked = secrets.redactDeep(await request.body(SpeechRequest));
+        const { provider, text } = await request.body(SpeechRequest);
         try {
-          const samples = await speak(providers, asked, request.signal);
+          const samples = await speech.speak(providers, { provider, text: secrets.redact(text) }, request.signal);
           return { content: { size: samples.length, stream: Readable.from([samples]) } };
         } catch (error) {
           throw new HttpError(502, errorMessage(error));

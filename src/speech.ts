@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import type { ApiKeys, KeyOwner, KeyStatus } from './api-keys.js';
+import type { ApiKeys, FoundKey, KeyOwner, KeyStatus } from './api-keys.js';
+import type { Providers } from './providers.js';
+import { speak, type SpeechRequest } from './voice/speech.js';
 
 const MAX_SOUND_CHARS = 16_777_216;
 export const MAX_TRANSCRIPTION_BYTES = MAX_SOUND_CHARS + 1_024;
@@ -123,10 +125,22 @@ export class SpeechProviders {
     else this.#keys.save(apiKeyName, value);
   }
 
+  speak(providers: Providers, asked: z.infer<typeof SpeechRequest>, signal: AbortSignal): Promise<Buffer> {
+    const { provider } = asked;
+    const account =
+      provider === 'xai' || provider === 'gemini' ? providers.account(provider) : { baseURL: new URL(SERVICES[provider].url).origin, key: this.#keyFor(provider) };
+    return speak(account, asked, signal, this.#fetch);
+  }
+
+  #keyFor(id: SpeechProviderId): FoundKey {
+    const key = this.#keys.find(ownerOf(id));
+    if (!key) throw new Error(`${SERVICES[id].name} has no API key. Add one under Settings, Voice-to-Text.`);
+    return key;
+  }
+
   async transcribe({ provider, sound }: z.infer<typeof Transcription>, signal: AbortSignal): Promise<{ text: string }> {
     const { name, url, headers, body, answer } = SERVICES[provider];
-    const key = this.#keys.find(ownerOf(provider))?.value;
-    if (key === undefined) throw new Error(`${name} has no API key. Add one under Settings, Voice-to-Text.`);
+    const { value: key } = this.#keyFor(provider);
     const wav = new Blob([Buffer.from(sound, 'base64')], { type: 'audio/wav' });
     const late = AbortSignal.timeout(ANSWERS_WITHIN_MS);
     const lost = () => {

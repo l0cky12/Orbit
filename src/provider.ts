@@ -49,6 +49,7 @@ function failureFrom(host: string, key: ApiKey | undefined, status: number | und
   if (status === 401 || (status === 400 && BAD_KEY.test(message))) {
     return new Error(key ? `${host} rejected the API key in ${key.name}` : `${host} needs an API key: set apiKeyName in the provider config`);
   }
+  if (status === 402) return new Error(`${host} reported insufficient credits or requires payment`);
   const limited = `is limiting requests${retryAfter === null ? '' : `, retry after ${retryAfter}`}`;
   const failed = `failed ${status === undefined ? 'during its reply' : `with HTTP ${status}`}`;
   const text = `${host} ${status === 429 ? limited : failed}${message && `: ${message}`}`;
@@ -82,10 +83,10 @@ const lostIn =
     throw new Error(`${problem} ${new URL(url).host} (${NetworkError.safeParse(error).data?.cause.code ?? 'network error'})`);
   };
 
-async function send(request: ApiRequest, init: RequestInit): Promise<Response> {
+async function send(request: ApiRequest, init: RequestInit, requestFetch: typeof fetch = fetch): Promise<Response> {
   const { url, key, authorize, signal } = request;
   const headers = { 'content-type': 'application/json', ...(key && authorize(key.value)) };
-  const response = await fetch(url, { ...init, redirect: 'manual', headers, signal }).catch(lostIn(request, 'cannot reach'));
+  const response = await requestFetch(url, { ...init, redirect: 'manual', headers, signal }).catch(lostIn(request, 'cannot reach'));
   if (response.ok) return response;
   const text = await response.text().catch(lostIn(request, 'lost the connection to'));
   throw failureFrom(new URL(url).host, key, response.status, Failure.safeParse(parseJson(text)).data?.error.message, response.headers.get('retry-after'));
@@ -100,12 +101,12 @@ export async function getJson<T>(request: ApiRequest, schema: z.ZodType<T>): Pro
   return reply.data;
 }
 
-const post = ({ body, ...request }: JsonPost) => send(request, { method: 'POST', body: JSON.stringify(body) });
+const post = ({ body, ...request }: JsonPost, requestFetch?: typeof fetch) => send(request, { method: 'POST', body: JSON.stringify(body) }, requestFetch);
 
 export type Reply = { type: string; bytes: Buffer };
 
-export async function postJson(request: JsonPost, maxBytes: number): Promise<Reply> {
-  const { body, headers } = await post(request);
+export async function postJson(request: JsonPost, maxBytes: number, requestFetch: typeof fetch): Promise<Reply> {
+  const { body, headers } = await post(request, requestFetch);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of body ?? []) {
