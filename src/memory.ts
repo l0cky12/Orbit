@@ -39,8 +39,13 @@ export class MemoryStore {
   }
 
   list(reader: Reader = ALL_SCOPES): Memory[] {
-    const all = this.#db.prepare<[], Memory>(`SELECT ${COLUMNS} FROM memories ORDER BY id`).all();
-    return this.#secrets.redactDeep(reader === ALL_SCOPES ? all : all.filter((memory) => memory.scope === null || memory.scope === reader));
+    if (reader === ALL_SCOPES) {
+      return this.#secrets.redactDeep(this.#db.prepare<[], Memory>(`SELECT ${COLUMNS} FROM memories ORDER BY id`).all());
+    }
+    // SQLite binding replaces lone surrogates, which cannot match a decoded scope.
+    const scope = reader === null || /[\uD800-\uDFFF]/u.test(reader) ? null : reader;
+    const visible = this.#db.prepare<[Scope], Memory>(`SELECT ${COLUMNS} FROM memories WHERE scope IS NULL OR scope = ? ORDER BY id`).all(scope);
+    return this.#secrets.redactDeep(visible);
   }
 
   search({ query = '', category, subject }: MemoryFilter, reader: Reader): Memory[] {
