@@ -309,6 +309,8 @@ impl Connection {
                     _ => RETRY_MOVE.into(),
                 });
             }
+        } else {
+            self.pause_follow_ups().await;
         }
         let generation = self.saved.generation + u64::from(move_data);
         let next = Saved { generation, target: Target::Home { server, device } };
@@ -327,6 +329,10 @@ impl Connection {
         replace_file(&self.file, &json!(local).to_string()).map_err(|error| error.to_string())?;
         device.revoke(server).await;
         Ok(())
+    }
+
+    async fn pause_follow_ups(&self) {
+        let _ = self.client.call(Method::POST, "/v1/sessions/follow-ups/pause", None).await;
     }
 }
 

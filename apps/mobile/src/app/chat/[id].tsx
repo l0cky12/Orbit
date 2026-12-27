@@ -7,9 +7,11 @@ import { ActivitySheet } from '../../chat/ActivitySheet';
 import { Composer } from '../../chat/Composer';
 import { EntryRow, OutgoingRow } from '../../chat/EntryRow';
 import { draftStatus } from '../../chat/draft-status';
+import { FollowUpSheet } from '../../chat/FollowUpSheet';
 import { canSend } from '../../chat/message-actions';
 import { ModelSheet } from '../../chat/ModelSheet';
 import { useChat } from '../../chat/use-chat';
+import { useFollowUps } from '../../chat/use-follow-ups';
 import { useMessageMenu } from '../../chat/use-message-menu';
 import { providerGroups, selectionText } from '../../lib/models';
 import { PageSplit } from '../../pages/PageSplit';
@@ -54,7 +56,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const theme = useTheme();
   const { chat, state } = useChat(sessionId);
   const { overview, error: overviewError, load: loadOverview } = useOverview();
-  const [sheet, setSheet] = useState<'activity' | 'model' | null>(null);
+  const [sheet, setSheet] = useState<'activity' | 'model' | 'follow-ups' | null>(null);
   const key = state.sessionId ?? NEW_CHAT;
   /** What you typed is read from the phone's own copy, so that the text on screen is the text that is kept. */
   const { byChat: typed, saving: draftSaving } = useStore(connection.drafts.store);
@@ -72,6 +74,8 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
 
   const { reach } = useStore(connection.store);
   const isOffline = reach.status === 'offline';
+  const followUps = useFollowUps(state.sessionId, !isOffline);
+  const { queue } = followUps;
   useEffect(() => {
     if (!isOffline) chat.reconnect();
   }, [isOffline, chat]);
@@ -153,6 +157,10 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           </Pressable>
         )}
         <SessionSubagents sessionId={state.sessionId} />
+        {queue && (queue.paused || queue.messages.length > 0) && (
+          <Button label={`${queue.messages.length} queued${queue.paused ? ' · Paused' : ''}`} kind="soft" onPress={() => setSheet('follow-ups')} style={styles.queue} />
+        )}
+        {followUps.problem && sheet !== 'follow-ups' && <Label color="danger" accessibilityRole="alert" style={styles.queue}>{followUps.problem}</Label>}
         <Composer
           text={text}
           onChangeText={chat.type}
@@ -161,7 +169,9 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           model={selectionText(selection, overview && providerGroups(overview))}
           status={status}
           isStopping={stopping}
-          canSend={canSend(state)}
+          canSend={canSend(state) && !typed[key]?.followUpId && !followUps.busy}
+          sendingNext={followUps.busy}
+          onSendNext={queue && !isOffline && !outgoing && text.trim() && !typed[key]?.replaces ? () => void followUps.enqueue(selection) : undefined}
           onSend={(message) => {
             isNearEnd.current = true;
             void chat.send(message);
@@ -197,6 +207,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
       {notice !== null && <Toast text={notice} top={listTop} />}
 
       <ActivitySheet transcript={transcript} deciding={deciding} isStopping={stopping} isOpen={sheet === 'activity'} onClose={() => setSheet(null)} onDecide={decide} onStop={stop} />
+      {sheet === 'follow-ups' && <FollowUpSheet followUps={followUps} online={!isOffline} onClose={() => setSheet(null)} />}
       <ModelSheet
         overview={overview}
         error={overviewError}
@@ -224,4 +235,5 @@ const styles = StyleSheet.create({
   problem: { flexDirection: 'row', alignItems: 'center', gap: space.m, marginHorizontal: space.m, padding: space.m, borderRadius: 16, borderCurve: 'continuous' },
   problemText: { flex: 1 },
   again: { minHeight: 44 },
+  queue: { alignSelf: 'flex-start', marginHorizontal: space.m },
 });

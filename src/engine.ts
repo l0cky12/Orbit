@@ -99,11 +99,12 @@ export class Engine {
   readonly #limits: Limits;
   readonly #logger: Logger;
   readonly #ready: () => Promise<void>;
+  readonly #holdFollowUps: (sessionId: string) => void;
   readonly #running = new Map<string, Run>();
   #shuttingDown = false;
   #hooks: TurnHooks | null = null;
 
-  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void> }) {
+  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void>; holdFollowUps?: (sessionId: string) => void }) {
     this.#log = deps.log;
     this.#tools = deps.tools;
     this.#memory = deps.memory;
@@ -114,6 +115,7 @@ export class Engine {
     this.#limits = deps.limits;
     this.#logger = deps.logger;
     this.#ready = deps.ready ?? (async () => {});
+    this.#holdFollowUps = deps.holdFollowUps ?? (() => {});
   }
 
   use(hooks: TurnHooks): void {
@@ -138,6 +140,7 @@ export class Engine {
       const closed = this.#log.transaction(() => {
         const { turn } = fold(this.#log.read(sessionId));
         if (!turn || !awaitingApproval(turn).some((call) => call.callId === callId)) return false;
+        this.#holdFollowUps(sessionId);
         this.#log.append(sessionId, [{ kind: 'tool_result', turnId: turn.turnId, callId, status: 'denied', output: deniedByRule(tool) }]);
         return true;
       });
@@ -156,6 +159,7 @@ export class Engine {
     const result = this.#log.transaction((): StopResult => {
       const { turn } = fold(this.#log.read(sessionId));
       if (!turn || (turnId !== undefined && turnId !== turn.turnId)) return 'not_running';
+      this.#holdFollowUps(sessionId);
       this.#log.append(sessionId, [
         ...turn.calls
           .filter((call) => !call.finished)
@@ -219,6 +223,7 @@ export class Engine {
       if (events.some((event) => event.kind === 'tool_result' && event.callId === callId && event.status === 'cancelled')) return 'turn_stopped';
       const { turn } = fold(events);
       if (!turn || !awaitingApproval(turn).some((call) => call.callId === callId)) return 'unknown_call';
+      if (decision === 'deny') this.#holdFollowUps(sessionId);
       this.#log.append(sessionId, [{ kind: 'approval_decided', turnId: turn.turnId, callId, decision, note }]);
       return 'decided';
     });

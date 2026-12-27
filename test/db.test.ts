@@ -10,7 +10,7 @@ import { closeLater, makeHome, onFileFinished, root } from './helpers.js';
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 6;
+const CURRENT = 7;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
@@ -99,7 +99,7 @@ describe('an upgrade', () => {
     old.close();
 
     const db = closeLater(openDatabase(path));
-    expect(versionOf(db)).toBe(6);
+    expect(versionOf(db)).toBe(CURRENT);
     expect(db.prepare('SELECT word FROM dictionary_words').pluck().get()).toBe('Orbit');
     for (const table of ['trigger_events', 'trigger_seen', 'trigger_polls']) expect(db.prepare(`SELECT * FROM ${table}`).all()).toEqual([]);
   });
