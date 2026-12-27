@@ -8,11 +8,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { installCloud } from './cloud-flow.mjs';
-import { Agent, root, until } from './harness.mjs';
+import { Agent, listen, root, until } from './harness.mjs';
 
 const profile = '/v1/home/profile';
 const bot = { id: 'pip', name: 'Pip', instructions: 'Take notes.', selection: null, profile: null };
 const password = 'temporary orbit cloud account';
+const keyPath = '/v1/providers/openai/key';
+const testKey = 'test-only-cloud-key-012345';
+const configured = async (api) => (await api.call('GET', '/v1/providers')).api.find(({ provider }) => provider === 'openai').key.configured;
 
 async function container(home, url, env, image) {
   const { ApiClient } = await import('../../dist/client.js');
@@ -95,6 +98,13 @@ async function testCloud(context) {
       assert.equal((await fetch(url)).status, 200);
       assert.equal((await signIn(email)).status, 503);
     },
+    async ready(count) {
+      // Wait for the test host. Retrying passwords during a slow boot consumes the sign-in limit.
+      await until('the account boxes to be ready', () => {
+        if (failure) throw failure;
+        return boxes.size === count;
+      }, 45_000);
+    },
     async login(email) {
       return until('a verified box connection', async () => {
         if (failure) throw failure;
@@ -152,15 +162,24 @@ async function roundTrip(context, cloud) {
     await api.call('POST', path + '/messages', { text });
     await until('the fake provider to finish', async () => (await api.call('GET', path)).status === 'idle');
   };
-  await step('two test subscriptions each get a private workspace', () => Promise.all([cloud.enroll(email), cloud.enroll(other)]));
+  await step('two test subscriptions each get a private workspace', async () => {
+    await Promise.all([cloud.enroll(email), cloud.enroll(other)]);
+    await cloud.ready(2);
+  });
   const { account, token, api: first } = await step('a device connects through Cloud, the box bridge and agentd', () => device(desktop, email));
   assert.equal(cloud.boxes.size, 2);
   const box = cloud.boxes.get(account.id);
   await step('the dedicated box refuses ordinary relay and desktop access', () => privateBox(box));
+  await step('opening the account before moving leaves it empty', async () => {
+    assert.deepEqual(await first.call('GET', '/v1/home/revision'), { revision: 0 });
+    assert.deepEqual((await first.call('GET', profile)).bots, []);
+  });
   let chat, plan;
   await step('desktop moves its chat, memory and routine, then shuts down', async () => {
     await desktop.boot();
     const local = ApiClient.local(desktop.home);
+    await local.call('PUT', keyPath, { value: 'test-only-local-key-012345' });
+    assert.equal(await configured(local), true);
     chat = (await local.call('POST', '/v1/sessions', {})).id;
     await send(local, chat, 'Desknotes');
     await local.call('POST', '/v1/memories', { text: 'Friday workshop' });
@@ -171,6 +190,13 @@ async function roundTrip(context, cloud) {
     await assert.rejects(local.call('POST', '/v1/memories', { text: 'stale' }), /409/);
     assert.equal((await first.call('GET', profile)).byBot.pip, chat);
     await desktop.shutDown();
+  });
+  await step('a provider key stays local until the owner sets up a separate one on the box', async () => {
+    assert.equal(await configured(first), false);
+    const saved = await first.call('PUT', keyPath, { value: testKey });
+    assert.equal(saved.key.configured, true);
+    assert.equal(saved.models[0].id, 'gpt-5.5');
+    assert.equal(JSON.stringify(saved).includes(testKey), false);
   });
   const history = '/v1/routines/' + plan.id + '/runs';
   await step('the scheduled slot runs once with both clients off', async () => {
@@ -185,6 +211,8 @@ async function roundTrip(context, cloud) {
   const second = await step('a fresh laptop reads the same work and saves an edit', async () => {
     const { api } = await device(laptop, email);
     const saved = await api.call('GET', profile);
+    assert.deepEqual(await api.call('GET', '/v1/home/revision'), { revision: saved.revision });
+    assert.equal(await configured(api), true);
     assert.equal(saved.byBot.pip, chat);
     assert.equal(saved.botByRoutine[plan.id], 'pip');
     assert.equal((await api.call('GET', '/v1/search?query=Desknotes')).total, 1);
@@ -204,6 +232,7 @@ async function roundTrip(context, cloud) {
       return false;
     }));
     assert.equal(current.bots[0].name, 'Pip on the laptop');
+    assert.equal(await configured(back), true);
     assert.equal(current.byBot.pip, chat);
     assert.equal((await back.call('GET', '/v1/search?query=Laptopnotes')).total, 1);
     assert.equal((await back.call('GET', history)).runs.length, 1);
@@ -215,21 +244,33 @@ async function roundTrip(context, cloud) {
   });
   await step('another account sees no chat, bots, memory or routines', async () => {
     const { api } = await device(new Agent(context), other);
+    assert.equal(await configured(api), false);
     assert.deepEqual((await api.call('GET', profile)).bots, []);
     assert.deepEqual((await api.call('GET', '/v1/memories')).memories, []);
     assert.deepEqual((await api.call('GET', '/v1/routines')).routines, []);
     await assert.rejects(api.call('GET', '/v1/sessions/' + chat), /404/);
+  });
+  await step('the owner can remove the provider key', async () => {
+    await first.call('DELETE', keyPath);
+    assert.equal(await configured(first), false);
   });
 }
 
 export const homeFlow = {
   name: 'home',
   async run(context) {
-    const cloud = await testCloud(context);
+    const provider = await listen(async (req, res) => {
+      if (req.url !== '/v1/models' || req.headers.authorization !== 'Bearer ' + testKey) return res.writeHead(401).end();
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'gpt-5.5' }] }));
+    });
+    const config = { providers: [{ kind: 'openai', baseURL: provider.url + '/v1' }] };
+    let cloud;
     try {
-      await roundTrip(context, cloud);
+      cloud = await testCloud({ ...context, config });
+      await roundTrip({ ...context, config }, cloud);
     } finally {
-      await cloud.stop();
+      provider.close();
+      await cloud?.stop();
     }
   },
 };
