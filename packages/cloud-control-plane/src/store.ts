@@ -72,6 +72,7 @@ export class Store {
     this.#db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     this.#db.exec(SCHEMA);
     this.#atOnce(() => {
+      if (!this.#all('PRAGMA table_info(sessions)').some(({ name }) => name === 'renew_until')) this.#db.exec('ALTER TABLE sessions ADD COLUMN renew_until INTEGER');
       if (!this.#all('PRAGMA table_info(boxes)').some(({ name }) => name === 'home')) this.#db.exec(HOME_COLUMN);
       this.#db.exec(HOME_INDEX);
     });
@@ -136,14 +137,23 @@ export class Store {
     this.#run('UPDATE accounts SET stripe_customer_id = ? WHERE id = ?', customerId, accountId);
   }
 
-  addSession(tokenHash: string, accountId: string, expiresAt: number): void {
+  addSession(tokenHash: string, accountId: string, expiresAt: number, renewUntil: number | null = null): void {
     this.#run('DELETE FROM sessions WHERE expires_at <= ?', Date.now());
-    this.#run('INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, ?, ?)', tokenHash, accountId, expiresAt);
+    this.#run('INSERT INTO sessions (token_hash, account_id, expires_at, renew_until) VALUES (?, ?, ?, ?)', tokenHash, accountId, expiresAt, renewUntil);
   }
 
-  accountBySession(tokenHash: string): Account | null {
-    const row = this.#get('SELECT accounts.* FROM sessions JOIN accounts ON accounts.id = account_id WHERE token_hash = ? AND expires_at > ?', tokenHash, Date.now());
-    return Account.nullable().parse(row ?? null);
+  accountBySession(tokenHash: string, idleMs?: number): Account | null {
+    const now = Date.now();
+    const row = this.#get('SELECT accounts.*, expires_at, renew_until FROM sessions JOIN accounts ON accounts.id = account_id WHERE token_hash = ? AND expires_at > ?', tokenHash, now);
+    if (!row) return null;
+    // A device may check for changes every 15 seconds. Extend at most once an hour, never past the original deadline.
+    if (idleMs && typeof row.renew_until === 'number') {
+      const next = Math.min(now + idleMs, row.renew_until);
+      if (next - Number(row.expires_at) >= 3_600_000) {
+        this.#run('UPDATE sessions SET expires_at = ? WHERE token_hash = ? AND expires_at > ? AND expires_at < ?', next, tokenHash, now, next);
+      }
+    }
+    return Account.parse(row);
   }
 
   removeSession(tokenHash: string): void {

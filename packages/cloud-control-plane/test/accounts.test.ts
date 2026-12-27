@@ -2,12 +2,41 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { Accounts } from '../src/accounts.ts';
+import { Store } from '../src/store.ts';
 import { PASSWORD, start } from './harness.ts';
 
 const enter = (email: string, password = PASSWORD) => ({ email, password });
 
 describe('accounts', () => {
+  it('renews active Home devices but honours sign-out, 14 days of inactivity and the 90 day limit', () => {
+    const start = Date.now();
+    const day = (days: number) => vi.setSystemTime(start + days * 86_400_000);
+    vi.useFakeTimers({ now: start, toFake: ['Date'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const store = new Store(':memory:', 'fly');
+    onTestFinished(() => store.close());
+    const accounts = new Accounts(store);
+    const owner = store.addAccount('ada@example.com', 'hash')!;
+    const active = accounts.openHome(owner);
+    const idle = accounts.openHome(owner);
+    const removed = accounts.openHome(owner);
+    day(12);
+    expect(accounts.homeOf(active)).toEqual(owner);
+    expect(accounts.homeOf(removed)).toEqual(owner);
+    accounts.signOut(removed);
+    day(14);
+    expect(accounts.homeOf(idle)).toBeNull();
+    expect(accounts.homeOf(removed)).toBeNull();
+    for (const n of [15, 25, 35, 45, 55, 65, 75, 85, 89]) {
+      day(n);
+      expect(accounts.homeOf(active)).toEqual(owner);
+    }
+    day(90);
+    expect(accounts.homeOf(active)).toBeNull();
+  });
+
   it('sign up, sign in on a second device and sign out on one', async () => {
     const orbit = await start();
     const ada = await orbit.customer('Ada@Example.com');
