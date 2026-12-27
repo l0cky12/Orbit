@@ -95,9 +95,9 @@ it('selects the latest nonblank reply before each end even when events arrive ou
   try {
     const insert = db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');
     let second = 0;
-    const add = (kind: string, fields: object) => {
+    const add = (kind: string, fields: object, session = sessionId) => {
       const at = new Date(Date.UTC(2026, 0, 1, 0, 0, second++)).toISOString();
-      insert.run(sessionId, kind, JSON.stringify({ kind, ...fields }), at);
+      insert.run(session, kind, JSON.stringify({ kind, ...fields }), at);
       return at;
     };
     const start = (turnId: string) => add('turn_started', { turnId, text: 'Check the roster', context: '' });
@@ -126,8 +126,16 @@ it('selects the latest nonblank reply before each end even when events arrive ou
     const at = end('duplicate-end');
     say('duplicate-end', 'Reply after final end');
 
+    add('session_created', { title: 'Another roster', origin: { kind: 'chat' } }, 'another-chat');
+    add('assistant_message', {
+      turnId: 'no-reply', content: [{ type: 'text', text: 'Reply in a different chat' }], stopReason: 'end_turn',
+      model: 'fake', usage: { contextTokens: 10, outputTokens: 3 },
+    }, 'another-chat');
     start('no-reply');
     end('no-reply', 'cancelled');
+    start('late-only');
+    end('late-only');
+    say('late-only', 'Reply after end');
     say('tab-only', 'Earlier visible reply');
     start('tab-only');
     say('tab-only', '\t');
@@ -143,6 +151,7 @@ it('selects the latest nonblank reply before each end even when events arrive ou
     expect(detail.timeline.map(({ title, reference }) => ({ title, reference }))).toEqual([
       ['interrupted', 'Check failed'],
       ['tab-only', 'Check completed'],
+      ['late-only', 'Check completed'],
       ['no-reply', 'Check stopped'],
       ['duplicate-end', 'Latest reply'],
       ['before-start', 'Reply before start'],

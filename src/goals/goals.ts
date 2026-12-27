@@ -184,8 +184,9 @@ export class Goals {
         ended.created_at AS at, json_extract(ended.body, '$.status') AS status,
         COALESCE(
           ${checkReply('said.seq > started.seq AND said.seq < ended.seq')},
-          CASE WHEN EXISTS (
-            SELECT 1 FROM events WHERE session_id IN (SELECT value FROM json_each(@sessions)) AND kind = 'assistant_message'
+          CASE WHEN (ended.session_id, json_extract(ended.body, '$.turnId')) IN (
+            SELECT session_id, json_extract(body, '$.turnId') FROM events
+            WHERE session_id IN (SELECT value FROM json_each(@sessions)) AND kind = 'assistant_message'
           ) THEN ${checkReply('said.seq < min(started.seq, ended.seq)')} END
         ) AS reply
       FROM events ended
