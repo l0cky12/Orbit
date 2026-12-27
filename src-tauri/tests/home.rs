@@ -319,6 +319,33 @@ async fn home_asks_the_server_to_own_routines_and_reads_the_current_owner() {
     assert_eq!(asked.iter().find(|(line, _)| line == "POST /v1/routines").unwrap().1["botId"], "pip");
 }
 
+#[tokio::test]
+async fn a_read_access_review_keeps_the_fixed_source_and_only_posts_the_reviewed_version() {
+    let read = json!({
+        "service": "calendar", "account": EMAIL, "source": "primary", "limit": 10, "timezone": "Europe/Paris",
+        "tool": "mcp__orbit-calendar__list_events", "provider": "openai-compatible", "model": "scheduled", "approval": "ask"
+    });
+    let changed = json!({"updatedAt":"v1", "state":"changed", "read":read, "review":"reviewed"});
+    let current = json!({"updatedAt":"v2", "state":"current", "read":read});
+    let unavailable = json!({"updatedAt":"v3", "state":"unavailable", "reason":"Reconnect the same account."});
+    let replies = [changed.clone(), current.clone(), unavailable.clone()];
+    let daemon = Daemon::answering(move |line| match line {
+        "GET /v1/routines/r1/read-access" => (200, replies[0].clone()),
+        "POST /v1/routines/r1/read-access" => (200, replies[1].clone()),
+        "GET /v1/routines/r2/read-access" => (200, replies[2].clone()),
+        _ => (404, json!({"error":"Unknown route"})),
+    })
+    .await;
+
+    let client = &daemon.client;
+    assert_eq!(json!(client.routine_read_access("r1", None).await.unwrap()), changed);
+    assert_eq!(json!(client.routine_read_access("r1", Some("reviewed")).await.unwrap()), current);
+    assert_eq!(json!(client.routine_read_access("r2", None).await.unwrap()), unavailable);
+    assert_eq!(daemon.asked().len(), 3);
+    assert_eq!(daemon.asked()[1].1, json!({"review":"reviewed"}));
+    assert!(client.routine_suggestion_settings().await.unwrap().is_none());
+}
+
 async fn one_reply(reply: String) -> String {
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
