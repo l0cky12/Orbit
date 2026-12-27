@@ -6,7 +6,10 @@ import { cssVars } from "./Avatar";
 type Side = "sidebar" | "details";
 type Drag = { id: number; start: number; width: number };
 
-/** Each docked pane can use half the extra width. Leave at least 480px for chat. */
+// Split the 480px reserved for chat across the two halves of the window.
+// Details gets 20px more than the sidebar at the 1100px docking threshold.
+const reserve = { sidebar: 250, details: 230 };
+
 export function usePaneWidths() {
   const [width, setWidth] = useState(window.innerWidth);
   useEffect(() => {
@@ -14,19 +17,23 @@ export function usePaneWidths() {
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, []);
-  const extra = Math.max(0, Math.floor((width - 1100) / 2));
+  const half = Math.floor(Math.max(width, 1100) / 2);
   const sidebar = useView((v) => v.prefs.sidebarWidth);
   const details = useView((v) => v.prefs.detailsWidth);
   return {
-    sidebar: { side: "sidebar", saved: sidebar, initial: 280, max: Math.min(460, 300 + extra) },
-    details: { side: "details", saved: details, initial: params.layout === "wide" ? 320 : 300, max: Math.min(520, 320 + extra) },
+    sidebar: { side: "sidebar", saved: sidebar, initial: 280, max: Math.min(460, half - reserve.sidebar) },
+    details: { side: "details", saved: details, initial: params.layout === "wide" ? 320 : 300, max: Math.min(520, half - reserve.details) },
   } as const;
 }
 
 type Edge = { side: Side; saved: number | undefined; initial: number; max: number };
 const clamp = (size: number, max: number) => Math.min(max, Math.max(280, Math.round(size)));
 
-export const paneStyle = ({ side, saved, initial, max }: Edge) => cssVars({ [`--${side}-width`]: `${clamp(saved ?? initial, max)}px` });
+export const paneStyle = ({ side, saved, initial, max }: Edge) => ({
+  ...cssVars({ [`--${side}-width`]: `${clamp(saved ?? initial, max)}px` }),
+  // CSS constrains the first frame before the resize event and during the width transition.
+  maxWidth: `calc(50% - ${reserve[side]}px)`,
+});
 
 function clearOnUnmount(edge: HTMLDivElement | null) {
   const pane = edge?.parentElement;

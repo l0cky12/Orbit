@@ -118,6 +118,33 @@ test("the pane edges resize, survive reload, reset and disappear in drawers", as
   expect(await keys.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+test("chat keeps its minimum width throughout a window resize with both panes maximized", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  const left = page.getByRole("separator", { name: "Resize sidebar" });
+  const right = page.getByRole("separator", { name: "Resize details" });
+  await expect(left).toHaveAttribute("aria-valuemax", "460");
+  await left.press("End");
+  await right.press("End");
+  const chat = page.locator("#chat");
+  await expect(chat).toHaveCSS("width", "490px");
+  const measurements = await chat.evaluateHandle((element) => {
+    const widths: number[] = [];
+    const observer = new ResizeObserver(() => widths.push(element.getBoundingClientRect().width));
+    observer.observe(element);
+    return { widths, observer };
+  });
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect.poll(() => measurements.evaluate(({ widths }) => widths)).toContain(480);
+  await expect(left).toHaveAttribute("aria-valuemax", "300");
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await expect(chat).toHaveCSS("width", "490px");
+  const observed = await measurements.evaluate(({ widths, observer }) => {
+    observer.disconnect();
+    return widths;
+  });
+  expect(Math.min(...observed)).toBe(480);
+});
+
 test("Ctrl+Enter submits once from the header, never while editing another field", async ({ page }) => {
   const draft = page.locator("#composer-input");
   const message = "Orbit keyboard submission";
