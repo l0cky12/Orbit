@@ -1,4 +1,6 @@
-import type { PulledSkill, PulledSkillService, Skill, SkillReview, SkillService } from "./types";
+import type { MarketService } from "./packs";
+import { createSampleMarket } from "./sample-market";
+import type { PulledSkill, PulledSkillService, Skill, SkillSummary, SkillReview, SkillService } from "./types";
 
 const samples: readonly Skill[] = [
   {
@@ -61,9 +63,10 @@ const sampleInstalledLater: SamplePulled = {
 };
 
 /** The browser preview has no agentd, so its skills last until the page is closed. */
-export function createSampleSkills(): SkillService & PulledSkillService {
+export function createSampleSkills(): SkillService & PulledSkillService & MarketService {
+  const market = createSampleMarket();
   let obsidian = false;
-  const bundle = ["obsidian-markdown", "obsidian-bases", "json-canvas", "obsidian-cli", "obsidian-headless", "defuddle", "knap"]
+  const bundle: SkillSummary[] = ["obsidian-markdown", "obsidian-bases", "json-canvas", "obsidian-cli", "obsidian-headless", "defuddle", "knap"]
     .map((slug) => ({ slug, name: slug, description: "Obsidian skill", provider: "Obsidian" }));
   const pulled = new Map(samplePulled.map((skill) => [skill.id, skill]));
   const skills = new Map(samples.map((skill) => [skill.slug, skill]));
@@ -89,13 +92,18 @@ export function createSampleSkills(): SkillService & PulledSkillService {
     return skill;
   };
   return {
+    ...market,
     async setObsidianSkills(installed) {
       obsidian = installed;
     },
     listSkills: async () => ({
       ...(obsidian && { obsidian }),
-      skills: [...skills.values(), ...approved(), ...(obsidian ? bundle : [])]
-        .map(({ slug, name, description, provider }) => ({ slug, name, description, ...(provider && { provider }) }))
+      skills: [...skills.values(), ...approved(), ...(obsidian ? bundle : []), ...(await market.listSkillPacks()).downloads.flatMap(({ pack, repository, bots, skills: selected }) =>
+        pack.skills.filter(({ id }) => selected.includes(id) && !skills.has(`${pack.id}-${id}`)).map(({ id, name, description }) => ({
+          slug: `${pack.id}-${id}`, name, description, provider: pack.name, pack: { repository, id: pack.id, bots },
+        })),
+      )]
+        .map(({ slug, name, description, provider, pack }) => ({ slug, name, description, ...(provider && { provider }), ...(pack && { pack }) }))
         .sort((a, b) => a.slug.localeCompare(b.slug)),
       broken: [],
     }),

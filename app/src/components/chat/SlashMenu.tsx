@@ -2,7 +2,7 @@ import { useEffect, useState, type FocusEvent, type KeyboardEvent, type Syntheti
 import { findSkills } from "../../core/skills/pick";
 import type { SkillList } from "../../core/skills/types";
 import { focusComposer, writeMessage } from "../../ui/actions";
-import { skills, useSkills } from "../../ui/skills";
+import { skills, useBotSkills } from "../../ui/skills";
 import { Icon } from "../Icon";
 import { slashAt, withPicked, type Slash } from "./slash";
 
@@ -16,12 +16,12 @@ interface Typed extends Slash {
 
 function whyEmpty({ skills: usable, broken }: SkillList, query: string) {
   if (usable.length > 0) return `No skills match “${query}”.`;
-  if (broken.length > 0) return "None of your skills can be used. Settings shows what is wrong.";
-  return "There are no skills yet. You can write one in Settings.";
+  if (broken.length > 0) return "None of your skills can be used. Open Skills in Connect apps to check your files.";
+  return "There are no skills yet. Open Skills in Connect apps to add one for this bot.";
 }
 
 export function useSlashMenu(botId: string, draft: string) {
-  const { list, loading, trouble } = useSkills();
+  const { list, loading, trouble } = useBotSkills(botId);
   const [last, setLast] = useState<Typed | null>(null);
   const [marked, setMarked] = useState<string | null>(null);
   if (last && (last.botId !== botId || last.text !== draft)) setLast(null);
@@ -74,14 +74,14 @@ export function useSlashMenu(botId: string, draft: string) {
         if (last) track(currentTarget);
       },
     } as const,
-    menu: slash && { found, chosen: chosen?.slug, query: slash.query, isWaiting, mark: setMarked, pick, dismiss, onBlur },
+    menu: slash && { botId, found, chosen: chosen?.slug, query: slash.query, isWaiting, mark: setMarked, pick, dismiss, onBlur },
   };
 }
 
 type SlashMenuProps = NonNullable<ReturnType<typeof useSlashMenu>["menu"]>;
 
-export function SlashMenu({ found, chosen, query, isWaiting, mark, pick, dismiss, onBlur }: SlashMenuProps) {
-  const { list, trouble } = useSkills();
+export function SlashMenu({ botId, found, chosen, query, isWaiting, mark, pick, dismiss, onBlur }: SlashMenuProps) {
+  const { list, trouble } = useBotSkills(botId);
   useEffect(() => void skills.load(), []);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;

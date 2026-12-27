@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { matchesCatalog } from "../../core/skills/packs";
 import { pendingIn } from "../../core/skills/pulled";
 import type { PulledSkill, SkillDecision, SkillReview, SkillSummary } from "../../core/skills/types";
 import { troubleOf } from "../../native/bridge";
@@ -24,8 +25,10 @@ async function decide({ id, name }: PulledSkill, decision: SkillDecision, done: 
   return decided;
 }
 
-function hintOf(skill: PulledSkill, own: readonly SkillSummary[], all: readonly PulledSkill[]) {
-  if (own.some(({ slug }) => slug === skill.slug)) return `Your own ${skill.slug} skill is used instead. `;
+function hintOf(skill: PulledSkill, usable: readonly SkillSummary[], all: readonly PulledSkill[]) {
+  const match = usable.find(({ slug, provider, pack }) => slug === skill.slug && (!provider || pack));
+  if (match?.pack) return `${match.provider} takes priority for bots with access to that pack. `;
+  if (match) return `Your own ${skill.slug} skill is used instead. `;
   if (skill.state === "approved") return "";
   const other = all.find(({ slug, state }) => slug === skill.slug && state === "approved");
   if (other) return `Approve it to replace the ${skill.slug} skill from ${other.provider}. `;
@@ -38,19 +41,20 @@ export function PendingCount() {
 }
 
 interface PulledRowsProps {
+  readonly query: string;
   readonly title: string;
   readonly state: PulledSkill["state"];
   readonly onReview: (reviewed: Reviewed) => void;
 }
 
-export function PulledRows({ title, state, onReview }: PulledRowsProps) {
+export function PulledRows({ title, state, onReview, query }: PulledRowsProps) {
   const { list } = usePulledSkills();
   const usable = useSkills().list?.skills ?? [];
   const [opening, setOpening] = useState(false);
   const all = list?.skills ?? [];
-  const shown = all.filter((skill) => skill.state === state);
+  const shown = all.filter((skill) => skill.state === state &&
+    matchesCatalog(query, skill.slug, skill.name, skill.description, skill.provider, skill.folder));
   if (shown.length === 0) return null;
-  const own = usable.filter(({ provider }) => !provider);
 
   const review = async (pulled: PulledSkill) => {
     if (opening) return;
@@ -59,6 +63,7 @@ export function PulledRows({ title, state, onReview }: PulledRowsProps) {
       onReview({ pulled, review: await pulledSkills.read(pulled.id) });
     } catch (error) {
       toast(troubleOf(error));
+    } finally {
       setOpening(false);
     }
   };
@@ -74,9 +79,9 @@ export function PulledRows({ title, state, onReview }: PulledRowsProps) {
     <Section title={title}>
       {shown.map((skill) => {
         const { id, slug, name, description, provider, folder } = skill;
-        const isUsed = state === "approved" && !own.some((mine) => mine.slug === slug);
+        const isUsed = state === "approved" && usable.some((item) => item.slug === slug && item.provider === provider && !item.pack);
         return (
-          <Row key={id} label={name} note={`${hintOf(skill, own, all)}From ${provider}. ${description}`} source={folder}>
+          <Row key={id} label={name} note={`${hintOf(skill, usable, all)}From ${provider}. ${description}`} source={folder}>
             <div className="skill-actions">
               <button
                 className={state === "pending" ? "pill is-solid" : "pill is-quiet"}
@@ -109,7 +114,7 @@ export function PulledReview({ pulled, review, onClose }: Reviewed & { onClose: 
   useEffect(() => root.current?.querySelector("textarea")?.focus(), []);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || busy) return;
-    /* Escape goes back to the list first. Without this, the browser closes all of Settings. */
+    /* Return to the row that opened the review. */
     event.preventDefault();
     onClose();
   };

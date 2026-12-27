@@ -5,7 +5,7 @@ import type { SavedWorld } from "./saved";
 import { greet, replyTo, replyToAnswer, type Script, type Turn } from "./script";
 import { clock, firstLine } from "./text";
 import type {
-  Bot, Conversation, Core, Item, ItemRef, LibraryItem, Look, NewItem, RoutineRun, Status, World,
+  Bot, BotDraft, Conversation, Core, Item, ItemRef, LibraryItem, NewItem, RoutineRun, Status, World,
 } from "./types";
 
 type Of<K extends Item["kind"]> = Extract<Item, { kind: K }>;
@@ -65,8 +65,8 @@ export interface SavedCopy {
   write(world: SavedWorld): void;
 }
 
-export const freshBot = (id: string, { name, shape, color }: Look): Bot => ({
-  id, name, shape, color, preview: "", about: "", routines: [], tasks: [],
+export const freshBot = (id: string, { name, shape, color, instructions }: BotDraft): Bot => ({
+  id, name, shape, color, ...(instructions && { instructions }), preview: "", about: "", routines: [], tasks: [],
   suggestions: [{ icon: "clock", label: "Create a routine" }], computer: { state: "asleep" },
   voice: { name: voices[0].name, speed: 1 }, language: "Auto-detect",
 });

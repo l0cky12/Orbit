@@ -67,6 +67,9 @@ import { Routines } from './routines/routines.js';
 import { MessageSearch } from './search.js';
 import { Secrets } from './secrets.js';
 import { fold } from './session.js';
+import { MarketCatalogs } from './skills/market-catalog.js';
+import { addMarketRoutes } from './skills/market-routes.js';
+import { SkillPacks } from './skills/skill-packs.js';
 import { AvailableSkills } from './skills/available-skills.js';
 import { PulledSkillStore } from './skills/pulled-skills.js';
 import { SkillStore } from './skills/skills.js';
@@ -147,7 +150,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const skills = new SkillStore(config.home, secrets);
   const pulledSkills = new PulledSkillStore(db, skillProviders, secrets, config.outputLimitBytes);
   void pulledSkills.pull();
-  const availableSkills = new AvailableSkills(skills, pulledSkills);
   const callsOf = (id: string) => fold(log.read(id)).turn?.calls ?? [];
   const mcp = new McpServers({
     config,
@@ -191,6 +193,13 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const workspace = new Workspace(config.workspace);
   const policy = new ToolPolicy(config.home);
   const pages = { pages: new PageStore(db, secrets), renderer: new PageRenderer(secrets), findRelay: () => relayUrl(token) };
+  let activeGitHub: GitHubApi | undefined;
+  const github = () => {
+    if (!activeGitHub?.current()) activeGitHub = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, ...connectors.githubSession() });
+    return activeGitHub;
+  };
+  const packs = new SkillPacks(db, new MarketCatalogs(github, config.skillCatalogs, { home: !!accountId }), secrets);
+  const availableSkills = new AvailableSkills(skills, pulledSkills, packs);
   const builtIn = builtInTools({ config, workspace, secrets, memory, skills, availableSkills, canRunCommands: problem === null });
   const tools = new ToolRegistry([...builtIn, askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const dictionary = new Dictionary(db, secrets);
@@ -220,11 +229,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const routines = new Routines({ db, engine, secrets, logger });
   const triggers = new Triggers({ db, routines, secrets });
   const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
-  let activeGitHub: GitHubApi | undefined;
-  const github = () => {
-    if (!activeGitHub?.current()) activeGitHub = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, ...connectors.githubSession() });
-    return activeGitHub;
-  };
   const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready });
   const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });
@@ -248,6 +252,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addNotificationRoutes(server, notifications);
+  addMarketRoutes(server, packs, (id) => !!team.roster.get(id));
   addSlackRoutes(server, slack);
   addVaultRoutes(server, vaultStore);
   addPageRoutes(server, pages);

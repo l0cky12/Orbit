@@ -1,7 +1,7 @@
 import { flushSync } from "react-dom";
 import { dropPending } from "../core/attachments/pending";
 import type { ExportFile } from "../core/export";
-import type { Look, Routine } from "../core/types";
+import type { BotDraft, Routine } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
 import { isWaiting } from "../core/routines";
 import { speechEngine } from "../core/voice/config";
@@ -30,7 +30,7 @@ export function selectBot(botId: string) {
   core.open(botId);
 }
 
-export function createBot(look: Look) {
+export function createBot(look: BotDraft) {
   if (chatChange.get().pending === "reset") return toast(checkingChats);
   selectBot(core.createBot(look));
 }

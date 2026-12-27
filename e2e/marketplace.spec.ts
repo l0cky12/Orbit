@@ -31,7 +31,9 @@ test("search, filter and open a skill or a custom connector", async ({ page }) =
   await dialog.getByRole("button", { name: "All", exact: true }).click();
   await search.fill("meeting notes");
   await dialog.getByRole("button", { name: "Open Meeting notes" }).click();
-  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Edit Meeting notes" })).toBeFocused();
+  await expect(dialog.locator('[data-category="Skills"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
 });
 
 test("connect and remove a simulated account, then start a bot from a template", async ({ page }) => {
@@ -44,11 +46,67 @@ test("connect and remove a simulated account, then start a bot from a template",
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(dialog.getByText("No connected apps yet.")).toBeVisible();
   await dialog.getByRole("button", { name: "Bot templates" }).click();
+  await dialog.getByRole("button", { name: "Review Copy editor template" }).click();
+  const draft = page.getByRole("dialog", { name: "Create new Bot" });
+  await expect(draft.getByLabel("Name")).toHaveValue("Copy editor");
+  await expect(draft.getByLabel("Instructions")).toHaveValue(/Preserve facts/);
+  await draft.getByRole("button", { name: "Cancel" }).click();
+  await dialog.getByRole("button", { name: "Start blank" }).click();
   await page.getByRole("menuitem", { name: "Blue nova" }).click();
-  await expect(page.getByRole("dialog", { name: "Create new Bot" })).toBeVisible();
+  await expect(draft.getByLabel("Name")).toHaveValue("");
   await page.keyboard.press("Escape");
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+test("a catalog category can show just skills or both skills and templates", async ({ page }) => {
+  const dialog = await marketplace(page);
+  await dialog.locator('[data-category="Skills"]').click();
+  await dialog.getByRole("button", { name: "All categories" }).click();
+  await page.getByRole("menuitemradio", { name: "Writing" }).click();
+  await expect(dialog.getByRole("button", { name: "Download Humanizer" })).toBeVisible();
+  await expect(dialog.locator("[data-pack]")).toHaveCount(1);
+  await expect(dialog.locator("[data-template]")).toHaveCount(0);
+
+  await dialog.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Writing" }).click();
+  await expect(dialog.getByRole("button", { name: "Download Humanizer" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Review Copy editor template" })).toBeVisible();
+  await expect(dialog.locator("[data-pack]")).toHaveCount(1);
+  await expect(dialog.locator("[data-template]")).toHaveCount(1);
+});
+
+test("search, preview, approve a subset and remove a skill pack", async ({ page }) => {
+  const dialog = await marketplace(page);
+  const search = dialog.getByRole("searchbox");
+  await search.fill("P-Stack");
+  await dialog.locator('[data-category="Skills"]').click();
+  await expect(search).toHaveValue("P-Stack");
+  const open = dialog.getByRole("button", { name: "Download P-Stack" });
+  await open.click();
+  const pack = page.getByRole("dialog", { name: "P-Stack" });
+  await expect(pack.getByRole("checkbox", { name: "All skills" })).toBeChecked();
+  await expect(pack.getByRole("checkbox", { name: "All bots" })).toBeChecked();
+  await pack.getByRole("button", { name: "Preview Sharpen" }).click();
+  await expect(pack.locator("pre")).toContainText("Sample instructions for Sharpen");
+  await page.keyboard.press("Escape");
+  await open.click();
+  const approve = pack.getByRole("button", { name: "Approve & download" });
+  await pack.getByRole("checkbox", { name: "All skills" }).uncheck();
+  await expect(approve).toBeDisabled();
+  await pack.getByRole("checkbox", { name: "Sharpen" }).check();
+  await pack.getByRole("checkbox", { name: "All bots" }).uncheck();
+  await expect(approve).toBeDisabled();
+  await pack.locator("[data-pack-bot]").first().check();
+  await expect(pack.getByRole("status")).toContainText("1 skill for 1 bot");
+  await approve.click();
+  await dialog.getByRole("button", { name: "Manage P-Stack" }).click();
+  await expect(pack.locator("[data-pack-bot]:checked")).toHaveCount(1);
+  await expect(pack.locator("[data-pack-skill]:checked")).toHaveCount(1);
+  await expect(pack.getByRole("checkbox", { name: "Sharpen" })).toBeChecked();
+  await pack.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("dialog", { name: "Remove P-Stack?" }).getByRole("button", { name: "Remove" }).click();
+  await expect(open).toBeVisible();
 });
 
 for (const width of [390, 1280, 1766, 2048]) {
@@ -98,11 +156,10 @@ for (const [theme, width] of [["light", 390], ["dark", 1280]] as const) {
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("7 skills installed");
     await row.getByRole("button", { name: "Manage Obsidian" }).click();
-    const settings = page.getByRole("dialog", { name: "Settings" });
-    await expect(settings.getByText("obsidian-markdown", { exact: true })).toBeVisible();
-    await settings.getByRole("button", { name: "Remove Obsidian" }).click();
-    await expect(settings.getByText("obsidian-markdown", { exact: true })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(install).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
+    await expect(dialog.getByText("obsidian-markdown", { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Remove Obsidian" }).click();
+    await expect(dialog.getByText("obsidian-markdown", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Install Obsidian" })).toBeVisible();
   });
 }

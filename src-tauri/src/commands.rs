@@ -36,11 +36,12 @@ use crate::{
     point_and_chat::{self, Question, Region},
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
+    reports::{self, IssueStatus, Sent},
     routines::{Listing, RoutineChange, Run, Schedule},
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
     shortcut::Shortcut,
-    skills::{PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
+    skills::{PackAction, PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText},
     slack::SlackOverview,
     speech::SpeechProvider,
     spoken::{PlaybackProvider, Transcript},
@@ -60,6 +61,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         act_in_browser,
         act_on_cloud,
+        act_on_skill_packs,
         add_connector,
         add_dictionary_words,
         add_memory,
@@ -71,6 +73,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         attach_box_host,
         back_up_vault,
         box_overview,
+        bug_report_status,
+        bug_reporting_enabled,
         byo_clouds,
         cancel_connector_login,
         cancel_dictation,
@@ -225,6 +229,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         stop_run,
         stop_turn,
         stop_voice_call,
+        submit_bug_report,
         submit_login_code,
         sync_desktop,
         synthesize_speech,
@@ -509,6 +514,7 @@ client_commands! {
     provider_overview() -> Answer<Overview> => providers();
     save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
     delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);
+    act_on_skill_packs(action: PackAction) -> Answer<Value> => act_on_skill_packs(action);
     set_obsidian_skills(installed: bool) -> Answer => set_obsidian_skills(installed);
     list_skills() -> Answer<SkillList> => skills();
     load_skill(slug: String) -> Answer<Skill> => skill(&slug);
@@ -780,6 +786,21 @@ async fn set_open_at_login(shell: State<'_, Shell>, on: bool) -> Answer {
 #[tauri::command]
 fn installed_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
+}
+
+#[tauri::command]
+fn bug_reporting_enabled() -> bool {
+    reports::is_enabled()
+}
+
+#[tauri::command]
+async fn submit_bug_report(report: Value) -> Sent {
+    reports::submit(report).await
+}
+
+#[tauri::command]
+async fn bug_report_status(number: u64) -> IssueStatus {
+    reports::status(number).await
 }
 
 #[tauri::command]

@@ -31,6 +31,7 @@ const checksExist = (file, names) => {
 };
 const commands = [
   { form: /^npm run verify:live -- (\S+)$/, exists: (flow) => flows.includes(flow) },
+  { form: /^node --test (app\/test\/[\w-]+\.test\.mjs)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts)$/, exists: (file) => existsSync(join(root, file)) },
   { form: /^npx vitest run (test\/\S+\.test\.ts) -t "([^"]+)"$/, exists: testExists },
   { form: /^ORBIT_PAGE=app\/dist\/index\.html node (tools\/visual\/interact\.mjs) (".+")$/, exists: checksExist },
@@ -42,7 +43,7 @@ const routesIn = (text) => matches(text, /'((?:GET|POST|PUT|PATCH|DELETE)',\s*'\
 const shipped = {
   'agentctl command': matches(/const USAGE = `([^`]+)`/.exec(read('src/cli.ts'))[1], /(?:^ {2}|\| )((?:cron |memory |skill |home )?[a-z]+)/gm).map((command) => `agentctl ${command}`),
   'Home route': routesIn(read('src/home/profile.ts') + read('src/home/snapshot.ts')),
-  'HTTP route': routesIn(read('src/http.ts') + read('src/pages/routes.ts')),
+  'HTTP route': routesIn(read('src/http.ts') + read('src/pages/routes.ts') + read('src/skills/market-routes.ts')),
   'HTTP route of a card': globSync('src/cards/*/routes.ts', { cwd: root }).flatMap((file) => routesIn(read(file))),
   'HTTP stream': matches(read('src/http.ts'), /'(\/v1\/[^']*stream)'/g).map((path) => `GET ${path}`),
   'multi-agent route': matches(read('src/multi-agent/routes.ts'), /'([A-Z]+',\s*'\/v1\/[^']+)'/g).map((route) => route.replace(/',\s*'/, ' ')),

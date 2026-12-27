@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxConnection, BoxHost, NewHost } from "../core/boxes/types";
 import type { BrowserRequest, BrowserView, SiteLogin, SiteLogins } from "../core/browser/types";
+import type { BugReport, IssueState, Submission } from "../core/bug-report";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
@@ -16,6 +17,7 @@ import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Settlement } from "../core/question-card";
+import type { Market, MarketService, PackChange } from "../core/skills/packs";
 import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineRun } from "../core/types";
@@ -347,6 +349,9 @@ export const shell = {
   setToolRule: (name: string, rule: ToolRuleChoice | null) => invoke<void>("set_tool_rule", { name, rule }),
   exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),
 
+  bugReportingEnabled: () => invoke<boolean>("bug_reporting_enabled"),
+  submitBugReport: (report: BugReport) => invoke<Submission>("submit_bug_report", { report }),
+  bugReportStatus: (number: number) => invoke<IssueState>("bug_report_status", { number }),
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
 
   installedVersion: () => invoke<string>("installed_version"),
@@ -395,6 +400,11 @@ export const shell = {
   exportPage: (pageId: string, version: number, format: PageFormat) => invoke<PageFile>("export_page", { pageId, version, format }),
   sharePage: (pageId: string, isShared: boolean) => invoke<PageShare | null>("share_page", { pageId, isShared }),
 
+  listSkillPacks: () => invoke<Market>("act_on_skill_packs", { action: { kind: "list" } }),
+  refreshSkillPacks: () => invoke<Market>("act_on_skill_packs", { action: { kind: "refresh" } }),
+  previewSkill: (request: Parameters<MarketService["previewSkill"]>[0]) =>
+    invoke<{ source: string }>("act_on_skill_packs", { action: { kind: "preview", ...request } }),
+  changeSkillPack: (action: PackChange) => invoke<Market>("act_on_skill_packs", { action }),
   setObsidianSkills: (installed: boolean) => invoke<void>("set_obsidian_skills", { installed }),
   listSkills: () => invoke<SkillList>("list_skills"),
   loadSkill: (slug: string) => invoke<Skill>("load_skill", { slug }),

@@ -102,10 +102,20 @@ test.describe("Orbit accessibility", () => {
     const providers = await runAxe(page, "settings-providers");
     expect(providers.filter((violation) => violation.impact === "critical")).toEqual([]);
 
-    await page.locator('.settings-nav [data-page="skills"]').click();
+    await expect(page.locator('.settings-nav [data-page="skills"]')).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+Shift+M");
+    await expect(page.getByRole("dialog", { name: "Connect apps" })).toBeVisible();
+    await page.locator('[data-category="Skills"]').click();
     await expect(page.locator('.skills [data-skill="weekly-report"]')).toBeVisible();
-    const skills = await runAxe(page, "settings-skills");
+    const skills = await runAxe(page, "connect-apps-skills");
     expect(skills.filter((violation) => violation.impact === "critical")).toEqual([]);
+
+    await page.getByRole("button", { name: "Download P-Stack" }).click();
+    await expect(page.getByRole("checkbox", { name: "All skills" })).toBeChecked();
+    const pack = await runAxe(page, "skill-pack");
+    expect(pack.filter((violation) => violation.impact === "critical")).toEqual([]);
+    await page.keyboard.press("Escape");
 
     await page.keyboard.press("Escape");
     await page.locator('[data-action="composer-menu"]').click();
