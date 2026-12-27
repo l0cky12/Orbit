@@ -6,7 +6,7 @@ import { upgradeVoice } from "./upgrade";
 export const CLOUD_PROVIDERS = ["deepgram", "elevenlabs", "openai", "xai"] as const;
 export type CloudProvider = (typeof CLOUD_PROVIDERS)[number];
 export const CLOUD_NAMES: Readonly<Record<CloudProvider, string>> = {
-  deepgram: "Deepgram", elevenlabs: "ElevenLabs", openai: "OpenAI Whisper", xai: "xAI Grok",
+  deepgram: "Deepgram", elevenlabs: "ElevenLabs", openai: "OpenAI", xai: "xAI Grok",
 };
 export const cloudNameOf = (voice: VoiceConfig | undefined) => (voice && voice.engine !== "local" ? CLOUD_NAMES[voice.engine] : null);
 

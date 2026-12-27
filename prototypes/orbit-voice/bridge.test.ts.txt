@@ -1,0 +1,45 @@
+// Run only inside the disposable Orbit export described in README.md.
+import { readFileSync } from 'node:fs';
+import { it, expect } from 'vitest';
+import { FakeProvider } from '../src/fake.js';
+import { call, makeHome, startInProcess, Session } from './helpers.js';
+import { startServer } from './model-server.js';
+import { loopback } from '../src/live-call/loopback.js';
+
+it('the current native audio transport only echoes the caller', () => {
+  const sent = Buffer.from([4, 0, 9, 0]);
+  const received: Buffer[] = [];
+  const line = loopback('lab', {say: pcm => received.push(pcm)});
+  line.hear(sent);
+  line.hangUp();
+  expect(received).toEqual([sent]);
+});
+
+it('routes a recorded transcript through the same bot, then a mock speech endpoint, and respects a denial', async () => {
+  const first = JSON.parse(readFileSync('test/dialogue.jsonl','utf8').split('\n')[0]!);
+  const model = new FakeProvider();
+  const pcm = readFileSync('test/fixture.wav').subarray(44);
+  const server = await startServer(res => { res.writeHead(200, {'content-type':'audio/pcm'}).end(pcm); });
+  const home = makeHome({providers:[{kind:'xai',baseURL:server.url}]},{XAI_API_KEY:'test-voice-fixture-only'});
+  const {api,daemon} = await startInProcess(home,model);
+  const session = await Session.create(api);
+  const persona = {id:'lab',instructions:'You are a friendly dog walker.'};
+  await api.call('POST', '/v1/sessions/'+session.id+'/messages', {text:first.heard,persona});
+  await session.settled();
+  await session.send('recall Pepper');
+  const reply=await session.reply();
+  expect(reply).toContain('Pepper');
+  expect(model.requests.at(-1)?.system).toContain(persona.instructions);
+  const response = await fetch(daemon.url+'/v1/voice/speech', {
+    method:'POST',headers:{authorization:'Bearer '+daemon.token,'content-type':'application/json'},
+    body:JSON.stringify({provider:'xai',text:reply})
+  });
+  expect(response.ok).toBe(true);
+  expect(Buffer.from(await response.arrayBuffer())).toEqual(pcm);
+  expect(server.received.map(request=>request.body.text)).toEqual([reply]);
+  const view=await session.send(call('write_file',{path:'walk.txt',content:'test'}));
+  expect(view.status).toBe('waiting_approval');
+  await session.decideNext('deny');
+  expect(home.read('walk.txt')).toBeNull();
+  expect(server.received).toHaveLength(1);
+});

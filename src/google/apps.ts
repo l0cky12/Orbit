@@ -9,7 +9,7 @@ import { ConnectorProblem } from '../mcp/connectors.js';
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from '../mcp/fetch.js';
 import { checkBeforeSend, type McpServers } from '../mcp.js';
 import { MIN_SECRET_LENGTH, type Secrets } from '../secrets.js';
-import { GoogleAccounts, type GoogleAccount } from './accounts.js';
+import { GoogleAccounts, LoginService, requestedServices, type GoogleAccount } from './accounts.js';
 import { AccountId, describeEnd, GoogleOAuth, GoogleRefusal, GrantEnded, randomText, type GoogleUrls, type OAuthClient } from './oauth.js';
 import { labelOf, scopesOf, serverNameOf, SERVICES, ServiceId } from './services.js';
 import { TOOLS, type Google } from './tools.js';
@@ -22,14 +22,13 @@ const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_REFUSAL_LENGTH = 300;
 export const CALLBACK_PATH = '/callback';
 
-
-export const StartGoogleLogin = z.strictObject({ service: ServiceId, account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
-export const GmailDefault = z.strictObject({ account: AccountId });
+export const StartGoogleLogin = z.strictObject({ service: LoginService, account: AccountId.optional(), attempt: z.string().min(1).max(100).optional() });
+export const GoogleDefault = z.strictObject({ account: AccountId });
 
 const ApiRefusal = z.object({ error: z.object({ message: z.string() }) });
 
 type Step = { state: string; verifier: string; url: string; isLast: boolean };
-type Login = { attempt: string | undefined; service: ServiceId; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
+type Login = { attempt: string | undefined; service: LoginService; account: string | null; expiresAt: number; step: Step | null; error: string | null; isSaving: boolean };
 
 const NOT_SET_UP = 'Google is not set up on this computer; see docs/connectors.md';
 const LOGIN_EXPIRED = 'The sign-in took too long. Start it again.';
@@ -108,7 +107,7 @@ export class GoogleApps {
       services: ServiceId.options.map((id) => ({
         id,
         label: SERVICES[id].label,
-        configured: this.#configured(id),
+        configured: this.#google !== null,
         description: SERVICES[id].description,
         accounts: (accounts?.using(id) ?? []).map(({ id: account, email, ended }) => ({ id: account, email, problem: ended === null ? null : describeEnd(ended) })),
       })),
@@ -116,20 +115,15 @@ export class GoogleApps {
     };
   }
 
-  #configured(service: ServiceId): boolean {
-    return this.#google !== null && (service === 'gmail' || this.#google.oauth.packagedId === null);
-  }
-
   startLogin({ service, account, attempt }: z.infer<typeof StartGoogleLogin>) {
     const { accounts } = this.#ready();
-    if (!this.#configured(service)) throw new ConnectorProblem('conflict', NOT_SET_UP);
     if (this.#login?.isSaving || this.#loginView()?.state === 'pending') throw new ConnectorProblem('conflict', 'Finish or cancel the current Google sign-in first.');
     const known = account === undefined ? undefined : accounts.get(account);
     if (account !== undefined && !known) throw new ConnectorProblem('missing', 'there is no such Google account');
     this.#login = { attempt, service, account: known?.id ?? null, expiresAt: Date.now() + LOGIN_TIMEOUT_MS, step: null, error: null, isSaving: false };
     this.#login.step = this.#step({
-      scopes: scopesOf([...(known?.services ?? []), service]),
-      consent: known ? known.ended !== null : accounts.isEmpty,
+      scopes: scopesOf([...(known?.services ?? []), ...requestedServices(service)]),
+      consent: service === 'all' || (known ? known.ended !== null : accounts.isEmpty),
       loginHint: known?.email ?? null,
       isLast: false,
     });
@@ -181,8 +175,8 @@ export class GoogleApps {
     return this.#requests(account, signal);
   }
 
-  setGmailDefault(account: string) {
-    if (!this.#ready().accounts.setGmailDefault(account)) throw new ConnectorProblem('missing', 'there is no such Gmail account');
+  setDefault(service: ServiceId, account: string) {
+    if (!this.#ready().accounts.setDefault(service, account)) throw new ConnectorProblem('missing', `there is no such ${labelOf(service)} account`);
     this.#offerTools();
     return this.overview();
   }
@@ -252,7 +246,7 @@ export class GoogleApps {
   #serve(service: ServiceId, offered: GoogleAccount[]): Transport {
     const mcp = new McpServer({ name: serverNameOf(service), version: '0.1.0' });
     const emails = offered.map(({ email }) => email);
-    const hint = service === 'gmail' ? `Use ${emails[0]} by default unless the user specifies another Gmail account.` : 'The Google account to use';
+    const hint = `Use ${emails[0]} by default unless the user specifies another ${labelOf(service)} account.`;
     const account = z.enum(emails).describe(hint);
     for (const { name, description, readOnly, input, run } of TOOLS[service]) {
       mcp.registerTool(name, { description, inputSchema: input.extend({ account }), annotations: { readOnlyHint: readOnly } }, async ({ account: email, ...values }, { signal }) => {

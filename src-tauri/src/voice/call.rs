@@ -1,0 +1,244 @@
+use std::{
+    collections::VecDeque,
+    future::{Future, pending},
+    pin::Pin,
+    sync::{Mutex, Weak},
+};
+
+use serde::Serialize;
+use tokio::sync::{oneshot, watch};
+
+use super::{
+    Answer, Engine, Recognizer, Session, Stage, Voice,
+    microphones::{Input, open_input},
+};
+
+mod speech;
+use speech::{Detection, Detector, FRAME_BYTES};
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum CallEvent {
+    Speech,
+    Transcript { text: String },
+    Error { message: String },
+    Silence,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Listening,
+    Muted,
+    Stopped,
+}
+
+#[derive(Clone, Copy)]
+struct Capture {
+    mode: Mode,
+    revision: u64,
+}
+
+pub(super) struct CallControl(watch::Sender<Capture>);
+
+impl CallControl {
+    fn change(&self, mode: Mode) {
+        self.0.send_if_modified(|capture| {
+            if capture.mode == mode || capture.mode == Mode::Stopped {
+                return false;
+            }
+            capture.mode = mode;
+            capture.revision += 1;
+            true
+        });
+    }
+
+    pub(super) fn stop(&self) {
+        self.change(Mode::Stopped);
+    }
+}
+
+struct Lease {
+    session: Weak<Mutex<Option<Session>>>,
+    id: u32,
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        if let Some(session) = self.session.upgrade() {
+            let mut slot = session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            slot.take_if(|current| current.id == self.id && matches!(current.stage, Stage::Call(_)));
+        }
+    }
+}
+
+impl Voice {
+    pub async fn start_call(
+        &self,
+        id: u32,
+        engine: Engine,
+        microphones: &[String],
+        mut send: impl FnMut(CallEvent) -> bool + Send + 'static,
+    ) -> Answer<bool> {
+        let (control, mut capture) = watch::channel(Capture { mode: Mode::Listening, revision: 0 });
+        let recognizer;
+        {
+            let mut session = self.lock();
+            if session.is_some() {
+                return Err("The microphone is already in use in Orbit".into());
+            }
+            recognizer = self.recognizer(&engine)?;
+            *session = Some(Session { id, stage: Stage::Call(CallControl(control)) });
+        }
+        let lease = Lease { session: std::sync::Arc::downgrade(&self.session), id };
+        let (mut ready, opening) = oneshot::channel();
+        let search = self.search.clone();
+        let microphones = microphones.to_vec();
+        tokio::spawn(async move {
+            let open = async {
+                recognizer.ready().await?;
+                open_input(&search, &microphones, true).await
+            };
+            let input = tokio::select! {
+                biased;
+                _ = capture.wait_for(|capture| capture.mode == Mode::Stopped) => Err(ended()),
+                _ = ready.closed() => Err(ended()),
+                input = open => input,
+            };
+            match input {
+                Ok(mut input) => {
+                    if ready.send(Ok(input.echo_cancelled())).is_ok() {
+                        let result = listen(&mut input, &recognizer, &mut capture, &mut send).await;
+                        drop(input);
+                        if let Err(message) = result {
+                            let latest = capture.borrow();
+                            if latest.mode != Mode::Stopped {
+                                send(CallEvent::Error { message });
+                            }
+                        }
+                    }
+                    drop(lease);
+                }
+                Err(reason) => {
+                    drop(lease);
+                    let _ = ready.send(Err(reason));
+                }
+            }
+        });
+        opening.await.map_err(|_| ended())?
+    }
+
+    pub async fn stop_call(&self, id: u32) {
+        let updates = self.call_control(id, |control| {
+            control.stop();
+            control.0.clone()
+        });
+        if let Some(updates) = updates {
+            updates.closed().await;
+        }
+    }
+
+    pub fn mute_call(&self, id: u32, muted: bool) {
+        self.call_control(id, |control| control.change(if muted { Mode::Muted } else { Mode::Listening }));
+    }
+
+    fn call_control<T>(&self, id: u32, use_control: impl FnOnce(&CallControl) -> T) -> Option<T> {
+        let session = self.lock();
+        let Session { id: current, stage: Stage::Call(control) } = session.as_ref()? else { return None };
+        (*current == id).then(|| use_control(control))
+    }
+}
+
+const WAITING_UTTERANCES: usize = 2;
+type Transcribing<'a> = Pin<Box<dyn Future<Output = Answer<String>> + Send + 'a>>;
+
+async fn listen(
+    input: &mut Input,
+    recognizer: &Recognizer,
+    capture: &mut watch::Receiver<Capture>,
+    send: &mut (impl FnMut(CallEvent) -> bool + Send),
+) -> Answer {
+    let mut detector = Detector::default();
+    let mut queue = VecDeque::<Option<Vec<u8>>>::new();
+    let mut transcribing: Option<Transcribing<'_>> = None;
+    let mut frame = [0; FRAME_BYTES];
+    let mut filled = 0;
+    let mut discard_frame = false;
+    let mut current = *capture.borrow_and_update();
+    loop {
+        if current.mode == Mode::Stopped {
+            return Ok(());
+        }
+        if transcribing.is_none()
+            && let Some(utterance) = queue.pop_front()
+        {
+            transcribing = Some(Box::pin(async move {
+                match utterance {
+                    Some(sound) => recognizer.transcribe(&sound).await,
+                    None => Ok(String::new()),
+                }
+            }));
+        }
+        let transcript = async {
+            match &mut transcribing {
+                Some(work) => work.await,
+                None => pending().await,
+            }
+        };
+        let event = tokio::select! {
+            biased;
+            changed = capture.changed() => {
+                changed.map_err(|_| ended())?;
+                current = *capture.borrow_and_update();
+                detector = Detector::default();
+                queue.clear();
+                transcribing = None;
+                discard_frame = filled > 0;
+                continue;
+            }
+            text = transcript => {
+                transcribing = None;
+                if capture.borrow().revision != current.revision {
+                    continue;
+                }
+                match text? {
+                    text if text.is_empty() => Some(CallEvent::Silence),
+                    text => Some(CallEvent::Transcript { text }),
+                }
+            }
+            read = input.read(&mut frame[filled..]) => {
+                filled += read?;
+                if filled < FRAME_BYTES {
+                    continue;
+                }
+                filled = 0;
+                if std::mem::take(&mut discard_frame) || current.mode == Mode::Muted {
+                    continue;
+                }
+                match detector.frame(&frame) {
+                    Some(Detection::Started) => Some(CallEvent::Speech),
+                    Some(Detection::Ended(utterance)) => {
+                        if queue.len() == WAITING_UTTERANCES {
+                            return Err("Speech recognition could not keep up with the call".into());
+                        }
+                        queue.push_back(utterance);
+                        None
+                    }
+                    None => None,
+                }
+            }
+        };
+        if let Some(event) = event {
+            let latest = capture.borrow();
+            if latest.revision == current.revision && !send(event) {
+                return Ok(());
+            }
+        }
+    }
+}
+
+fn ended() -> String {
+    "This voice call has already ended".into()
+}

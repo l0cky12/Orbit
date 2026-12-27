@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelRequest, Provider } from '../src/provider.js';
 import { makeHome, startInProcess } from './helpers.js';
@@ -107,12 +107,28 @@ describe('hosted speech', () => {
   const samples = Buffer.from([1, 0, 2, 0]);
   const homeOf = (provider: object, key: Record<string, string>) => makeHome({ provider: { kind: 'fake' }, providers: [provider] }, key);
 
+  const mockSpeech = async (answer: (request: Request) => Response, keys: Record<string, string> = {}) => {
+    const asked: Request[] = [];
+    const speechFetch: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+      asked.push(request);
+      return answer(request);
+    };
+    const { daemon, api } = await startInProcess(makeHome({}, keys), new FakeProvider(), { speechFetch });
+    const ask = (provider: string, text = 'Hello.') => download(daemon.url, daemon.token, { provider, text });
+    return { api, ask, asked };
+  };
+
   it('asks xAI for raw samples and passes them on', async ({ expect }) => {
     const server = await startServer(audio(samples));
     const { daemon } = await startInProcess(homeOf({ kind: 'xai', baseURL: server.url }, { XAI_API_KEY: 'xai-test-key-123' }));
     const response = await download(daemon.url, daemon.token, { provider: 'xai', text: 'Hello.' });
     expect(Buffer.from(await response.arrayBuffer())).toEqual(samples);
-    expect(server.received).toMatchObject([{ url: '/v1/tts', headers: { authorization: 'Bearer xai-test-key-123' }, body: { text: 'Hello.', output_format: { codec: 'pcm', sample_rate: 24_000 } } }]);
+    expect(server.received).toMatchObject([{
+      url: '/v1/tts',
+      headers: { authorization: 'Bearer xai-test-key-123' },
+      body: { text: 'Hello.', voice_id: 'eve', language: 'auto', output_format: { codec: 'pcm', sample_rate: 24_000 } },
+    }]);
   });
 
   it('does not pass an error page on as samples', async ({ expect }) => {
@@ -129,12 +145,115 @@ describe('hosted speech', () => {
   });
 
   it('reads the samples out of a Gemini reply', async ({ expect }) => {
-    const reply = { steps: [{ type: 'thought' }, { type: 'model_output', content: [{ type: 'audio', data: samples.toString('base64') }] }] };
-    const server = await startServer(failing(200, reply));
-    const { daemon } = await startInProcess(homeOf({ kind: 'gemini', baseURL: server.url }, { GEMINI_API_KEY: 'gemini-test-key-123' }));
-    const response = await download(daemon.url, daemon.token, { provider: 'gemini', text: 'Hello.' });
+    const reply = { steps: [{ type: 'thought' }, { type: 'model_output', content: [{ type: 'audio', mime_type: 'audio/l16', data: samples.toString('base64') }] }] };
+    const { ask, asked } = await mockSpeech(() => Response.json(reply), { GEMINI_API_KEY: 'gemini-test-key-123' });
+    const response = await ask('gemini');
     expect(Buffer.from(await response.arrayBuffer())).toEqual(samples);
-    expect(server.received).toMatchObject([{ url: '/v1/interactions', headers: { 'x-goog-api-key': 'gemini-test-key-123' }, body: { store: false, input: [{ content: [{ text: 'Hello.' }] }] } }]);
+    expect(asked).toHaveLength(1);
+    const [request] = asked as [Request];
+    expect(request.url).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
+    expect(request.headers.get('x-goog-api-key')).toBe('gemini-test-key-123');
+    expect(await request.json()).toEqual({
+      model: 'gemini-3.8-flash-tts',
+      store: false,
+      input: [{ type: 'user_input', content: [{ type: 'text', text: 'Hello.' }] }],
+      response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24_000 },
+      generation_config: { speech_config: [{ voice: 'Kore' }] },
+    });
+  });
+
+  it.for([
+    {
+      provider: 'elevenlabs',
+      url: 'https://api.elevenlabs.io/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb/stream?output_format=pcm_24000',
+      authHeader: 'xi-api-key',
+      prefix: '',
+      contentType: 'application/octet-stream',
+      body: { text: 'Hello.', model_id: 'eleven_flash_v2_5' },
+    },
+    {
+      provider: 'deepgram',
+      url: 'https://api.deepgram.com/v1/speak?model=aura-2-thalia-en&encoding=linear16&sample_rate=24000&container=none',
+      authHeader: 'authorization',
+      prefix: 'Token ',
+      contentType: 'audio/l16;rate=24000',
+      body: { text: 'Hello.' },
+    },
+  ])('returns headerless PCM from $provider using a key saved for speech', async ({ provider, url, authHeader, prefix, contentType, body }, { expect }) => {
+    const key = `test-${provider}-key`;
+    const { api, ask, asked } = await mockSpeech(() => new Response(samples, { headers: { 'content-type': contentType } }));
+    const save = await api.call('PUT', `/v1/speech-providers/${provider}/key`, { value: key });
+    expect(JSON.stringify(save)).not.toContain(key);
+    const response = await ask(provider);
+    expect(response.status).toBe(200);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(samples);
+    expect(asked).toHaveLength(1);
+    const [request] = asked as [Request];
+    expect(request).toMatchObject({ url, method: 'POST', redirect: 'manual' });
+    expect(request.headers.get(authHeader)).toBe(prefix + key);
+    expect(await request.json()).toEqual(body);
+    await api.call('DELETE', `/v1/speech-providers/${provider}/key`);
+    expect((await ask(provider)).status).toBe(502);
+    expect(asked).toHaveLength(1);
+  });
+
+  it.for([
+    [401, 'rejected the API key'],
+    [402, 'insufficient credits'],
+    [429, 'is limiting requests'],
+    [307, 'failed with HTTP 307'],
+  ] as const)('reports HTTP %i and redacts credentials', async ([status, complaint], { expect }) => {
+    const key = 'eleven-test-key-123';
+    const { ask, asked } = await mockSpeech(
+      () => Response.json({ error: { message: `key ${key}` } }, { status, headers: { 'retry-after': key, location: 'https://elsewhere.invalid/' } }),
+      { ELEVENLABS_API_KEY: key },
+    );
+    const response = await ask('elevenlabs', `Hello, ${key}.`);
+    expect(response.status).toBe(502);
+    const result = await response.text();
+    expect(result).toContain(complaint);
+    expect(result).not.toContain(key);
+    expect(asked).toHaveLength(1);
+    const [request] = asked as [Request];
+    expect(request.redirect).toBe('manual');
+    expect(await request.json()).toMatchObject({ text: 'Hello, [redacted:ELEVENLABS_API_KEY].' });
+  });
+
+  it('cuts off an audio response that stalls after sending samples', async ({ expect, onTestFinished }) => {
+    const deadline = new AbortController();
+    const { ask, asked } = await mockSpeech((request) => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(samples);
+        request.signal.addEventListener('abort', () => controller.error(request.signal.reason), { once: true });
+      },
+      pull() {
+        deadline.abort(new Error('local test deadline'));
+      },
+    }), { headers: { 'content-type': 'audio/l16;rate=24000' } }), { DEEPGRAM_API_KEY: 'deepgram-test-key' });
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => ms === 60_000 ? deadline.signal : timeout(ms));
+    onTestFinished(() => spy.mockRestore());
+    const response = await ask('deepgram');
+    expect(response.status).toBe(502);
+    expect(await response.text()).toContain('did not answer in time');
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.signal.aborted).toBe(true);
+  });
+
+  it.for([
+    ['a mislabeled WAV container', 'application/octet-stream', Buffer.from('RIFF0000WAVEfmt ')],
+    ['an incomplete sample', 'audio/l16;rate=24000', Buffer.from([1])],
+  ] as const)('refuses %s instead of passing it off as PCM', async ([, contentType, bytes], { expect }) => {
+    const { ask } = await mockSpeech(() => new Response(bytes, { headers: { 'content-type': contentType } }), { DEEPGRAM_API_KEY: 'deepgram-test-key' });
+    const response = await ask('deepgram');
+    expect(response.status).toBe(502);
+    expect(await response.text()).toContain('sent a malformed reply');
+  });
+
+  it('rejects an unsupported playback provider without using its transcription key', async ({ expect }) => {
+    const { ask, asked } = await mockSpeech(() => new Response(samples), { OPENAI_API_KEY: 'openai-test-key' });
+    expect((await ask('openai')).status).toBe(400);
+    expect(asked).toEqual([]);
   });
 
   it('says what is wrong when the key is missing, the reply has no audio, or the server refuses', async ({ expect }) => {

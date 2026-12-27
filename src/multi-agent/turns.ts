@@ -39,6 +39,13 @@ export class Turns {
     return latest?.kind === 'turn_started' ? latest.turnId : null;
   }
 
+  lastStartedOffline(sessionId: string): boolean {
+    return this.#db
+      .prepare<[string], string>(`SELECT json_extract(body, '$.voiceCall') FROM events WHERE session_id = ? AND kind = 'turn_started' ORDER BY seq DESC LIMIT 1`)
+      .pluck()
+      .get(sessionId) === 'offline';
+  }
+
   /** How the last turn of a session ended, or null while it runs or before there is one. */
   lastOutcome(sessionId: string): Outcome | null {
     const latest = this.#latest(sessionId);

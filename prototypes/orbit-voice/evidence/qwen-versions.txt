@@ -1,0 +1,7 @@
+accelerate==1.12.0
+numpy==2.2.6
+qwen-tts==0.1.1
+soundfile==0.14.0
+torch==2.9.1
+torchaudio==2.9.1
+transformers==4.57.3

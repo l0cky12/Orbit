@@ -11,9 +11,10 @@ import { allowedByRule, approvalReason, deniedByRule } from './policy.js';
 import { isToolUse, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
 import type { Secrets } from './secrets.js';
 import type { Selection } from './selection.js';
-import { awaitingApproval, buildConversation, fold, nextStep, shortTranscript, type Call, type LastTurn, type SessionState, type Step, type Turn } from './session.js';
+import { awaitingApproval, buildConversation, fold, nextStep, OFFLINE_TOOL_DENIAL, shortTranscript, type Call, type LastTurn, type SessionState, type Step, type Turn } from './session.js';
 import { NO_SKILLS, renderCatalog, type SkillSource } from './skills/skills.js';
 import type { ToolOutput, ToolRegistry } from './tools.js';
+import { OFFLINE_NO_TOOLS, SPOKEN_REPLY, type VoiceCall } from './voice/call-mode.js';
 
 export type Limits = { maxModelCallsPerTurn: number; compactAtTokens: number; outputLimitBytes: number };
 export type PendingApproval = { sessionId: string; callId: string; tool: string; input: unknown; reason: string };
@@ -27,7 +28,7 @@ export type SessionView = {
   lastSeq: number;
   approvals: PendingApproval[];
 };
-export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session' | 'other_bot';
+export type PostResult = 'started' | 'duplicate' | 'busy' | 'unknown_session' | 'other_bot' | 'offline_requires_chat';
 export type DecideResult = 'decided' | 'already_decided' | 'conflict' | 'turn_stopped' | 'unknown_call';
 export type StopResult = 'stopped' | 'not_running';
 
@@ -42,7 +43,7 @@ export type TurnHooks = {
   interject(sessionId: string, turnId: string): string | null;
 };
 
-type ProviderChoice = { resolve(selection: Selection | null): Provider };
+type ProviderChoice = { resolve(selection: Selection | null, voiceCall?: VoiceCall): Provider };
 type Run = { controller: AbortController; done: Promise<void> };
 
 const INTERRUPTED = 'The daemon stopped while this was running, so it may or may not have taken effect. It was not run again. Check the current state before you retry.';
@@ -175,21 +176,23 @@ export class Engine {
     return sessionId;
   }
 
-  post(sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, given?: Persona, card?: SettledCard): PostResult {
+  post(sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, given?: Persona, card?: SettledCard, voiceCall?: VoiceCall): PostResult {
     const result = this.#log.transaction((): PostResult => {
       const events = this.#log.read(sessionId);
       if (events.length === 0) return 'unknown_session';
       if (events.some((event) => event.kind === 'turn_started' && event.turnId === turnId)) return 'duplicate';
       const state = fold(events);
       if (state.turn) return 'busy';
+      const offline = voiceCall === 'offline';
+      if (offline && state.origin.kind !== 'chat') return 'offline_requires_chat';
       const persona = given ?? (state.persona ? undefined : this.#hooks?.personaOf(sessionId));
       if (persona && state.persona && persona.id !== state.persona.id) return 'other_bot';
       const memory = this.#memory.section((persona ?? state.persona)?.id ?? null);
       const changed = state.segmentTools !== null && memory !== state.memory;
       const newPersona = persona !== undefined && !isDeepStrictEqual(persona, state.persona);
-      const { context = [], from } = this.#hooks?.open(sessionId, turnId) ?? {};
+      const { context = [], from } = (offline ? undefined : this.#hooks?.open(sessionId, turnId)) ?? {};
       this.#log.append(sessionId, [
-        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...context].join('\n\n'), selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card }) },
+        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...context].join('\n\n'), selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card }), ...(voiceCall && { voiceCall }) },
       ]);
       return 'started';
     });
@@ -252,7 +255,7 @@ export class Engine {
         const state = fold(events);
         const step = this.#nextStep(sessionId, state);
         if (!state.turn || step.kind === 'idle' || step.kind === 'wait_for_approval') break;
-        if (step.kind === 'call_model' && this.#interject(sessionId, state.turn.turnId)) continue;
+        if (step.kind === 'call_model' && state.turn.voiceCall !== 'offline' && this.#interject(sessionId, state.turn.turnId)) continue;
         const bodies = await this.#perform(sessionId, state.turn, events, step, signal);
         if (signal.aborted) break;
         this.#log.append(sessionId, bodies);
@@ -275,13 +278,17 @@ export class Engine {
   }
 
   async #perform(sessionId: string, turn: Turn, events: AgentEvent[], step: Exclude<Step, { kind: 'idle' | 'wait_for_approval' }>, signal: AbortSignal): Promise<EventBody[]> {
-    const { turnId } = turn;
+    const { turnId, voiceCall } = turn;
     switch (step.kind) {
       case 'start_segment':
         return this.#withModel(turnId, signal, () => this.#startSegment(events, turn, step.summarizeThrough, signal));
       case 'call_model':
         return this.#withModel(turnId, signal, async () => {
-          const reply = await this.#attachments.complete(this.#providers.resolve(turn.selection), { ...buildConversation(events), allowTools: true }, signal);
+          const provider = this.#providers.resolve(turn.selection, voiceCall);
+          const conversation = buildConversation(events);
+          const offline = voiceCall === 'offline';
+          const system = [conversation.system, ...(voiceCall ? [SPOKEN_REPLY] : []), ...(offline ? [OFFLINE_NO_TOOLS] : [])].join('\n\n');
+          const reply = await this.#attachments.complete(provider, { ...conversation, system, tools: offline ? [] : conversation.tools, allowTools: !offline }, signal);
           return this.#recordReply(events, turn, reply);
         });
       case 'stop_at_limit':
@@ -289,7 +296,7 @@ export class Engine {
       case 'end_with_question':
         return [{ kind: 'turn_ended', turnId, status: 'completed', reason: '' }];
       case 'record_denial':
-        return finishCall(turnId, step.call, 'denied', `The user denied this call.${step.note ? ` They said: ${step.note}` : ''}`);
+        return finishCall(turnId, step.call, 'denied', step.reason);
       case 'record_interruption':
         return finishCall(turnId, step.call, 'interrupted', INTERRUPTED);
       case 'run_tool':
@@ -310,9 +317,10 @@ export class Engine {
     }
   }
 
-  async #startSegment(events: AgentEvent[], { selection, scope, origin }: Turn, summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
+  async #startSegment(events: AgentEvent[], { selection, scope, origin, voiceCall }: Turn, summarizeThrough: number | null, signal: AbortSignal): Promise<EventBody[]> {
     const kept = events.findLast((event) => event.kind === 'segment_started')?.summary ?? null;
-    const summary = summarizeThrough === null ? kept : { text: await this.#summarize(this.#providers.resolve(selection), events, origin, summarizeThrough, signal), through: summarizeThrough };
+    const summary = summarizeThrough === null ? kept : { text: await this.#summarize(this.#providers.resolve(selection, voiceCall), events, origin, summarizeThrough, signal), through: summarizeThrough };
+    if (voiceCall === 'offline') return [{ kind: 'segment_started', system: blankSystemPrompt(origin), tools: [], summary, memory: this.#memory.section(scope), offline: true }];
     const tools = await this.#tools.specs();
     const skills = await renderCatalog(this.#skills);
     return [{ kind: 'segment_started', system: systemPrompt(skills, this.#secrets.names, origin), tools, summary, memory: this.#memory.section(scope) }];
@@ -358,8 +366,11 @@ export class Engine {
   }
 
   /* A rule's decision is an approval_decided with no waiting_approval before it, or a rejected call that ends denied. src/approvals-audit.ts reads them that way. */
-  #admitCall({ turnId, scope, origin }: Turn, block: ToolUseBlock): EventBody[] {
+  #admitCall({ turnId, scope, origin, voiceCall }: Turn, block: ToolUseBlock): EventBody[] {
     const call = { kind: 'tool_call' as const, turnId, callId: block.id, tool: block.name, input: block.input };
+    if (voiceCall === 'offline') {
+      return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: OFFLINE_TOOL_DENIAL }];
+    }
     const secretNames = this.#secrets.mentionedIn(block.input);
     const { tool, rule } = this.#tools.gate(block.name, origin);
     if (rule === 'deny') {

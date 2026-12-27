@@ -14,6 +14,7 @@ pub mod google;
 pub mod hardware;
 pub mod home;
 mod hyprland;
+pub mod kokoro;
 pub mod library;
 pub mod link_preview;
 pub mod memories;
@@ -67,6 +68,7 @@ use crate::{
     autostart::Autostart,
     desktop::{Action, Desktop},
     hyprland::Hyprland,
+    kokoro::Kokoro,
     notify::Notifier,
     point_and_chat::PointAndChat,
     shortcut::Shortcut,
@@ -99,6 +101,7 @@ struct Shell {
     hyprland: Option<Hyprland>,
     point_and_chat: PointAndChat,
     voice: Voice,
+    kokoro: Kokoro,
     follows: Mutex<Follows>,
     in_quick_chat: Mutex<Option<String>>,
 }
@@ -118,6 +121,9 @@ impl Supervisor {
 }
 
 pub fn run() {
+    if kokoro::worker_requested() {
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
             let action = asked_for(arguments).unwrap_or(Action::Main(None));
@@ -158,7 +164,8 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     }
     let app_id = app.config().identifier.clone();
     let env = app.env();
-    let program = autostart::program(tauri::utils::platform::current_exe()?, env.appimage, env.appdir);
+    let executable = tauri::utils::platform::current_exe()?;
+    let program = autostart::program(executable.clone(), env.appimage, env.appdir);
     let autostart = Autostart::new(&app.path().config_dir()?, &app_id, program);
     if let Err(error) = autostart.follow_update() {
         eprintln!("orbit: {error}");
@@ -206,6 +213,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
         hyprland,
         point_and_chat: PointAndChat::default(),
         voice,
+        kokoro: Kokoro::new(data.join("kokoro-heart"), executable),
         follows: Mutex::default(),
         in_quick_chat: Mutex::default(),
     });

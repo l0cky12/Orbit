@@ -30,6 +30,8 @@ pub struct Transcript {
 pub enum PlaybackProvider {
     Xai,
     Gemini,
+    Elevenlabs,
+    Deepgram,
 }
 
 impl Client {

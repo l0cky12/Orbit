@@ -1,0 +1,23 @@
+#!/bin/bash
+set -eu
+export LAB=$HOME/.cache/orbit-call-lab
+export MODEL_CACHE=$HOME/.cache/voice-cleanup-lab
+export DESK=$PWD/prototypes/orbit-voice/desktop
+export OLLAMA_BIN=${OLLAMA_BIN:-$(command -v ollama)}
+export SCENARIO=${1:-parakeet-v3}
+mkdir -p "$LAB/desk"
+export REPO=$PWD
+export HOME=$(mktemp -d "$LAB/desk/test-XXXXXX")
+echo "$HOME" >"$LAB/desk/latest"
+mkdir -m700 "$HOME"/{run,bin,conf,cache}
+export XDG_DATA_HOME=$HOME/data XDG_RUNTIME_DIR=$HOME/run XDG_CONFIG_HOME=$HOME/conf XDG_CACHE_HOME=$HOME/cache XDG_STATE_HOME=$HOME/state PIPEWIRE_RUNTIME_DIR=$HOME/run AGENTD_HOME=$HOME/agentd ORBIT_AGENTD=$REPO/dist/main.js GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1
+unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS PULSE_SERVER PIPEWIRE_REMOTE
+cp "$DESK/recorder" "$HOME/bin/parec"
+ln -s /usr/bin/false "$HOME/bin/pactl"
+ln -s /usr/bin/false "$HOME/bin/arecord"
+ln -s /usr/bin/false "$HOME/bin/pw-record"
+ln -s /usr/bin/false "$HOME/bin/pw-dump"
+ln -s "$(command -v node)" "$HOME/bin/node"
+python "$DESK/setup.py"
+cp -a "$LAB/desk/kokoro-heart" "$HOME/data/io.github.l0cky12.Orbit/"
+exec unshare -Urn bash -ec 'ip link set lo up; exec xvfb-run -a --server-args="-screen 0 1400x900x24" dbus-run-session -- bash "$DESK/start" 2>"$HOME/dbus.log"'

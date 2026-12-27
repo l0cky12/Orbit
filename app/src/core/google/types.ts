@@ -1,4 +1,5 @@
-export type GoogleServiceId = "gmail" | "calendar" | "sheets" | "docs" | "sites";
+export type GoogleServiceId = "gmail" | "calendar" | "sheets" | "docs" | "sites" | "drive" | "tasks" | "slides" | "contacts";
+export type GoogleLoginTarget = GoogleServiceId | "all";
 
 export interface GoogleAccount {
   readonly id: string;
@@ -17,7 +18,7 @@ export interface GoogleService {
 
 export interface GoogleLogin {
   readonly attempt?: string | null;
-  readonly service: GoogleServiceId;
+  readonly service: GoogleLoginTarget;
   readonly account: string | null;
   readonly state: "pending" | "failed";
   readonly url: string | null;

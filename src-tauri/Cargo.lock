@@ -2449,6 +2449,7 @@ dependencies = [
  "bzip2",
  "futures-util",
  "ksni",
+ "libloading",
  "reqwest",
  "rustix",
  "serde",

@@ -1,0 +1,65 @@
+set -eu
+export XDG_CONFIG_HOME=$HOME/run/conf
+mkdir -p "$XDG_CONFIG_HOME/wireplumber/wireplumber.conf.d" "$XDG_CONFIG_HOME/pipewire/pipewire.conf.d"
+echo 'wireplumber.profiles = { main = { hardware.audio = disabled hardware.bluetooth = disabled hardware.video-capture = disabled } }' >"$XDG_CONFIG_HOME/wireplumber/wireplumber.conf.d/none.conf"
+cat >"$XDG_CONFIG_HOME/pipewire/pipewire.conf.d/speaker.conf" <<'EOF'
+context.properties = { module.x11.bell = false module.jackdbus-detect = false module.portal = false module.rt = false }
+context.objects = [
+  { factory = adapter args = { factory.name = support.null-audio-sink node.name = test-output node.description = "Test Output" media.class = Audio/Sink priority.session = 2000 audio.position = [ FL FR ] object.linger = true } }
+]
+EOF
+pipewire >"$HOME/pipewire.log" 2>&1 & pw=$!
+sleep .4
+wireplumber >"$HOME/wp.log" 2>&1 & wp=$!
+pipewire-pulse >"$HOME/pulse.log" 2>&1 & pp=$!
+sleep .8
+export PULSE_SERVER=unix:$HOME/run/pulse/native
+[[ $(pactl list short sources | cut -f2) == test-output.monitor ]] || exit 1
+ip -brief link
+function run_orbit() {
+ PATH="$HOME/bin" "$REPO/src-tauri/target/debug/orbit" >"$HOME/app.log" 2>&1 & app=$!
+}
+function shot() { import -window root "$HOME/$1.png"; }
+function click() { xdotool mousemove "$1" "$2" click 1; }
+function feed() { ffmpeg -loglevel error -i "$LAB/question$1.wav" -ac 1 -ar 16000 -f s16le "$HOME/input.pcm"; mv "$HOME/input.pcm" "$HOME/next.pcm"; }
+if [[ $SCENARIO == approval || $SCENARIO == interrupt ]]; then
+  node "$DESK/approve.mjs" >"$HOME/approval.log" &
+else
+  export OLLAMA_NO_CLOUD=1
+  "$OLLAMA_BIN" serve >"$HOME/oll.log" 2>&1 &
+  sleep 1
+  echo "FROM $MODEL_CACHE/llm/qwen3-4b.gguf" >"$HOME/Modelfile"
+  "$OLLAMA_BIN" create orbitq -f "$HOME/Modelfile" >"$HOME/import.log" 2>&1
+fi
+/usr/bin/parec --device=test-output.monitor --format=s16le --rate=24000 --channels=1 --latency-msec=20 --raw | python "$DESK/monitor.py" >"$HOME/times" &
+trap 'kill $(jobs -pr) 2>/dev/null || true' EXIT
+run_orbit
+sleep 5
+shot initial
+echo "READY $HOME"
+click 1142 781
+sleep 3
+shot call
+case "$SCENARIO" in
+  approval)
+    click 732 484
+    feed 1
+    sleep 12
+    shot decision
+    click 830 370
+    sleep 4
+    shot denied
+    grep -q '"denied":true' "$HOME/approval.log"
+    [[ -z $(find "$HOME" -name walk.txt) ]]
+    ;;
+  interrupt)
+    click 732 484
+    python "$DESK/interruptions.py" >"$HOME/cuts.jsonl"
+    ;;
+  *)
+    python "$DESK/measure.py" 0 1 2 3 > "$HOME/call.jsonl"
+    ;;
+esac
+click 1142 781
+sleep .5
+shot ended

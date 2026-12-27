@@ -93,7 +93,7 @@ function VoicePanel({ botId }: { botId: string }) {
           </button>
         ))}
       </div>
-      <p>Voices are placeholders. No audio plays yet.</p>
+      <p>Names here are placeholders. Choose the playback voice in Settings › Voice › Read aloud.</p>
     </div>
   );
 }

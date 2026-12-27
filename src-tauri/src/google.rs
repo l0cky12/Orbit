@@ -79,8 +79,8 @@ impl Client {
         understood(self.call(Method::POST, "/v1/google/login/cancel", Some(body)).await?)
     }
 
-    pub async fn set_gmail_default(&self, account: &str) -> Result<GoogleOverview, ApiError> {
-        understood(self.call(Method::PUT, "/v1/google/gmail/default", Some(json!({ "account": account }))).await?)
+    pub async fn set_google_default(&self, service: &str, account: &str) -> Result<GoogleOverview, ApiError> {
+        understood(self.call(Method::PUT, &path_of(&["google", service, "default"]), Some(json!({ "account": account }))).await?)
     }
 
     pub async fn remove_google_account(&self, service: &str, account: &str) -> Result<(), ApiError> {

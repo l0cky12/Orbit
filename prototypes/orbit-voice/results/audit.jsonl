@@ -1,0 +1,15 @@
+{"engine": "qwen3-tts-0.6b", "line": 0, "expected": "Sure. What do you have in mind?", "heard": "Sure. What do you have in mind?"}
+{"engine": "piper", "line": 0, "expected": "Sure. What do you have in mind?", "heard": "Sure. What do you have in mind?"}
+{"engine": "kokoro", "line": 0, "expected": "Sure. What do you have in mind?", "heard": "Sure, what do you have in mind?"}
+{"engine": "qwen3-tts-0.6b", "line": 1, "expected": "Oh, that's a relief! I was starting to worry we'd missed the train.", "heard": "Oh, that's a relief. I was starting to worry we'd miss the train."}
+{"engine": "piper", "line": 1, "expected": "Oh, that's a relief! I was starting to worry we'd missed the train.", "heard": "Oh that's a relief. I was starting to worry we'd miss the train."}
+{"engine": "kokoro", "line": 1, "expected": "Oh, that's a relief! I was starting to worry we'd missed the train.", "heard": "Oh, that's a relief. I was starting to worry we'd miss the train."}
+{"engine": "qwen3-tts-0.6b", "line": 2, "expected": "Maya's train leaves at 8:15 on Friday, March 12. Should I set an alarm?", "heard": "Maya's train leaves at 815 on Friday, March 12. Should I set an alarm?"}
+{"engine": "piper", "line": 2, "expected": "Maya's train leaves at 8:15 on Friday, March 12. Should I set an alarm?", "heard": "May's train leaves at eight fifteen on Friday, march twelfth. Should I set an alarm?"}
+{"engine": "kokoro", "line": 2, "expected": "Maya's train leaves at 8:15 on Friday, March 12. Should I set an alarm?", "heard": "Maya's train leaves at 8.15 on Friday, March 12. Should I set an alarm?"}
+{"engine": "qwen3-tts-0.6b", "line": 3, "expected": "The API key stays on your computer. You can change it in Settings.", "heard": "The API key stays on your computer. You can change it in settings."}
+{"engine": "piper", "line": 3, "expected": "The API key stays on your computer. You can change it in Settings.", "heard": "The IPE key stays on your computer. You can change it in settings."}
+{"engine": "kokoro", "line": 3, "expected": "The API key stays on your computer. You can change it in Settings.", "heard": "The API key stays on your computer. You can change it in settings."}
+{"engine": "qwen3-tts-0.6b", "line": 4, "expected": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"engine": "piper", "line": 4, "expected": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "heard": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me."}
+{"engine": "kokoro", "line": 4, "expected": "Give me a second. I think I know what happened. The microphone picked up my voice and sent it right back to me.", "heard": "Give me a second, I think I know what happened. The microphone picked up my voice and sent it right back to me."}

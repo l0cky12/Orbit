@@ -46,7 +46,7 @@ use crate::{
     triggers::{EventLog, TestResult},
     updater::{self, Offer, Problem, Progress, ReleaseChannel},
     voice::{
-        self, Engine,
+        self, CallEvent, Engine,
         downloads::{self, Adopted},
         microphones::Microphone,
     },
@@ -76,6 +76,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         cancel_download,
         cancel_google_login,
         cancel_install,
+        cancel_kokoro,
         cancel_login,
         capture_again,
         captured_picture,
@@ -135,9 +136,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         home_revision,
         home_status,
         import_to_vault,
+        install_kokoro,
         install_status,
         install_update,
         installed_version,
+        kokoro_installed,
+        prepare_kokoro,
         list_dictionary,
         list_library_files,
         list_memories,
@@ -152,6 +156,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         login_status,
         looking_at,
         multi_agent,
+        mute_voice_call,
         notify,
         open_main,
         open_page,
@@ -168,6 +173,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_dictionary_word,
         remove_document,
         remove_google_account,
+        remove_kokoro,
         remove_slack_trigger,
         remove_slack_workspace,
         reset_conversations,
@@ -187,7 +193,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         search_messages,
         send_draft_card,
         send_message,
-        set_gmail_default,
+        set_google_default,
         set_open_at_login,
         set_slack_delivery,
         set_tool_rule,
@@ -196,6 +202,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         show_point_and_chat,
         show_quick_chat,
         slack_overview,
+        speak_kokoro,
         speech_providers,
         start_box,
         start_cloud_box,
@@ -205,10 +212,12 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         start_install,
         start_login,
         start_microphone_test,
+        start_voice_call,
         stop_box,
         stop_cloud_box,
         stop_run,
         stop_turn,
+        stop_voice_call,
         submit_login_code,
         sync_desktop,
         synthesize_speech,
@@ -221,6 +230,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         update_vault_entry,
         vault_code,
         vault_overview,
+        voice_preflight,
         voice_status,
     ]
 }
@@ -533,6 +543,16 @@ async fn open_session(shell: State<'_, Shell>, bot_id: String, bot_name: String)
 }
 
 #[tauri::command]
+async fn voice_preflight(shell: State<'_, Shell>, selection: Option<Selection>, voice_call: agentd::VoiceCall) -> Answer {
+    let mut body = serde_json::json!({ "voiceCall": voice_call });
+    if let Some(model) = selection {
+        body["selection"] = serde_json::json!(model);
+    }
+    shell.client.call(reqwest::Method::POST, "/v1/voice/preflight", Some(body)).await.map(drop)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn send_message(
     shell: State<'_, Shell>,
     bot_id: String,
@@ -541,9 +561,13 @@ async fn send_message(
     text: String,
     selection: Option<Selection>,
     instructions: String,
+    voice_call: Option<agentd::VoiceCall>,
 ) -> Answer {
     let message = Message { turn_id: &turn_id, text: &text, selection: selection.as_ref(), instructions: &instructions };
-    shell.client.send(&bot_id, &bot_name, &message).await
+    match voice_call {
+        Some(mode) => shell.client.send_with_voice(&bot_id, &bot_name, &message, Some(mode)).await,
+        None => shell.client.send(&bot_id, &bot_name, &message).await,
+    }
 }
 
 #[tauri::command]
@@ -830,8 +854,8 @@ async fn cancel_google_login(shell: State<'_, Shell>, attempt: Option<String>) -
 }
 
 #[tauri::command]
-async fn set_gmail_default(shell: State<'_, Shell>, account: String) -> Answer<GoogleOverview> {
-    shell.client.set_gmail_default(&account).await
+async fn set_google_default(shell: State<'_, Shell>, service: String, account: String) -> Answer<GoogleOverview> {
+    shell.client.set_google_default(&service, &account).await
 }
 
 #[tauri::command]
@@ -1127,6 +1151,36 @@ fn cancel_download(shell: State<'_, Shell>) {
 }
 
 #[tauri::command]
+fn kokoro_installed(shell: State<'_, Shell>) -> bool {
+    shell.kokoro.installed()
+}
+
+#[tauri::command]
+async fn prepare_kokoro(shell: State<'_, Shell>) -> Answer {
+    shell.kokoro.prepare().await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn install_kokoro(shell: State<'_, Shell>, progress: Channel<downloads::Progress>) -> Answer {
+    shell.kokoro.install(|step| drop(progress.send(step))).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+fn cancel_kokoro(shell: State<'_, Shell>) {
+    shell.kokoro.cancel();
+}
+
+#[tauri::command]
+async fn remove_kokoro(shell: State<'_, Shell>) -> Answer {
+    shell.kokoro.remove().await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn speak_kokoro(shell: State<'_, Shell>, text: String) -> Answer<Response> {
+    shell.kokoro.speak(&text).await.map(Response::new).map_err(ApiError::Refused)
+}
+
+#[tauri::command]
 async fn adopt_model(shell: State<'_, Shell>, path: String) -> Answer<Adopted> {
     shell.voice.downloads.adopt(&path).await.map_err(ApiError::Refused)
 }
@@ -1180,6 +1234,28 @@ async fn finish_dictation(shell: State<'_, Shell>, id: u32) -> Answer<String> {
 #[tauri::command]
 fn cancel_dictation(shell: State<'_, Shell>, id: u32) {
     shell.voice.cancel(id);
+}
+
+#[tauri::command]
+async fn start_voice_call(
+    shell: State<'_, Shell>,
+    id: u32,
+    engine: Engine,
+    microphones: Vec<String>,
+    events: Channel<CallEvent>,
+) -> Answer<bool> {
+    shell.voice.start_call(id, engine, &microphones, move |event| events.send(event).is_ok()).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn stop_voice_call(shell: State<'_, Shell>, id: u32) -> Answer {
+    shell.voice.stop_call(id).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn mute_voice_call(shell: State<'_, Shell>, id: u32, muted: bool) {
+    shell.voice.mute_call(id, muted);
 }
 
 #[cfg(test)]

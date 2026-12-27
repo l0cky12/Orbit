@@ -1,4 +1,4 @@
-import { useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, type FormEvent, type KeyboardEvent } from "react";
 import type { Bot } from "../../core/types";
 import { cloudNameOf } from "../../core/voice/config";
 import { cx } from "../../lib/cx";
@@ -7,6 +7,7 @@ import { dictationLevels } from "../../native/dictation";
 import {
   cancelDictation, endVoiceChat, finishDictation, startDictation, startVoiceChat, toggleMute, writeMessage,
 } from "../../ui/actions";
+import { hangUp } from "../../ui/call";
 import { useItems, useView, view } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { Icon } from "../Icon";
@@ -44,6 +45,7 @@ export function Composer({ bot, mode }: { bot: Bot; mode: ComposerMode }) {
   const draft = useView((v) => v.drafts[bot.id] ?? "");
   const wordWrap = useView((v) => v.prefs.wordWrap);
   const muted = useView((v) => v.voiceMuted);
+  useEffect(() => hangUp, [bot.id]);
   const files = usePending(bot.id);
   useFileDrop(bot.id);
   useLayoutEffect(fitComposer);
@@ -168,18 +170,21 @@ const DictationControls = () => {
   );
 };
 
-const VoiceChat = ({ bot, muted }: { bot: Bot; muted: boolean }) => (
-  <>
-    <span className="voice-face">
-      <Avatar bot={bot} size="28px" state={muted ? "idle" : "speaking"} />
-    </span>
-    <Wave />
-    <small className="composer-note">Simulated voice chat</small>
-    <button type="button" className="composer-button" data-action="voice-mute" aria-pressed={muted} aria-label="Mute" onClick={toggleMute}>
-      <Icon name="mic" size={17} />
-    </button>
-    <button type="button" className="composer-button is-end" data-action="voice-end" aria-label="End voice chat" onClick={endVoiceChat}>
-      <Icon name="close" size={15} />
-    </button>
-  </>
-);
+const VoiceChat = ({ bot, muted }: { bot: Bot; muted: boolean }) => {
+  const status = useView((v) => v.callStatus);
+  return (
+    <>
+      <span className="voice-face">
+        <Avatar bot={bot} size="28px" state={muted ? "idle" : "speaking"} />
+      </span>
+      <Wave />
+      <small className="composer-note" role="status">{muted ? "Muted" : status || "Simulated voice chat"}</small>
+      <button type="button" className="composer-button" data-action="voice-mute" disabled={status === "Connecting"} aria-pressed={muted} aria-label="Mute" onClick={toggleMute}>
+        <Icon name="mic" size={17} />
+      </button>
+      <button type="button" className="composer-button is-end" data-action="voice-end" aria-label="End voice chat" onClick={endVoiceChat}>
+        <Icon name="close" size={15} />
+      </button>
+    </>
+  );
+};

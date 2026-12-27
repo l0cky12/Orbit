@@ -113,9 +113,9 @@ function bufferOf(context: AudioContext, pcm: ArrayBuffer): AudioBuffer {
   return buffer;
 }
 
-const play = (context: AudioContext, buffer: AudioBuffer) =>
+const play = (context: AudioContext, buffer: AudioBuffer, speed: number) =>
   new Promise<void>((resolve) => {
-    const source = new AudioBufferSourceNode(context, { buffer });
+    const source = new AudioBufferSourceNode(context, { buffer, playbackRate: speed });
     source.connect(context.destination);
     source.onended = () => resolve();
     source.start();
@@ -123,7 +123,7 @@ const play = (context: AudioContext, buffer: AudioBuffer) =>
 
 const START_MS = 3_000;
 
-function speakHosted(provider: HostedSpeech, passages: readonly string[], { onPassage, onEnd, onTrouble }: SpeakingEvents): Speaking {
+function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[], speed: number, { onPassage, onEnd, onTrouble }: SpeakingEvents): Speaking {
   const context = new AudioContext();
   let isOver = false;
   const hold = createHold();
@@ -131,7 +131,7 @@ function speakHosted(provider: HostedSpeech, passages: readonly string[], { onPa
 
   const ask = (index: number) => {
     const text = passages[index];
-    return text === undefined ? null : shell.synthesizeSpeech(provider, text).then((pcm) => ({ pcm }), (error: unknown) => ({ error }));
+    return text === undefined ? null : (provider === "kokoro" ? shell.speakKokoro(text) : shell.synthesizeSpeech(provider, text)).then((pcm) => ({ pcm }), (error: unknown) => ({ error }));
   };
 
   async function run() {
@@ -145,7 +145,7 @@ function speakHosted(provider: HostedSpeech, passages: readonly string[], { onPa
       if ("error" in answer) throw answer.error;
       next = ask(index + 1);
       onPassage(index);
-      await play(context, bufferOf(context, answer.pcm));
+      await play(context, bufferOf(context, answer.pcm), speed);
     }
   }
 
@@ -173,4 +173,4 @@ function speakHosted(provider: HostedSpeech, passages: readonly string[], { onPa
 }
 
 export const speak = (provider: Exclude<SpeechProvider, "off">, passages: readonly string[], speed: number, events: SpeakingEvents): Speaking =>
-  provider === "system" ? speakHere(passages, speed, events) : speakHosted(provider, passages, events);
+  provider === "system" ? speakHere(passages, speed, events) : speakPcm(provider, passages, speed, events);

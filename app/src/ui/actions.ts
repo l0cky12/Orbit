@@ -8,6 +8,7 @@ import { speechEngine } from "../core/voice/config";
 import { shell, troubleOf } from "../native/bridge";
 import { cancelActiveRecording, dictate, type Dictation } from "../native/dictation";
 import { closeRoom } from "../components/multi-agent/state";
+import { hangUp, muteCall, offerCall } from "./call";
 import { build } from "./build";
 import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
@@ -142,7 +143,6 @@ export function stepFind(by: 1 | -1) {
 }
 
 const SPOKEN = "Could you put together a short plan for the launch week?";
-const NO_VOICE = "Voice is not available in the desktop app yet";
 let dictation: Dictation | null = null;
 
 async function writeSpoken(botId: string, transcript: string) {
@@ -168,6 +168,7 @@ function dictateFromMicrophone() {
 }
 
 export function startDictation() {
+  if (view.get().voiceChat) return toast("End the call before dictating");
   prepareSpoken();
   if (!build.localVoice) view.set({ recording: "simulated" });
   else if (params.quick) toast("Dictate in the main Orbit window");
@@ -185,11 +186,23 @@ export function finishDictation() {
 }
 
 export function startVoiceChat() {
-  if (!build.voice) toast(NO_VOICE);
-  else view.set({ voiceChat: true, voiceMuted: false });
+  if (build.simulated) return view.set({ voiceChat: true, voiceMuted: false });
+  if (params.quick || params.point) return toast("Call in the main Orbit window");
+  const bot = currentBot();
+  if (!bot || !canSendAgain(bot.id) || isInterviewing(bot.id)) return toast("Finish the current conversation step first");
+  if (view.get().prefs.offlineCalls) return offerCall(bot);
+  onceModelIsKnown(bot.id, () => {
+    const current = currentBot();
+    if (!document.hidden && current?.id === bot.id && canSendAgain(bot.id)) offerCall(current);
+  });
 }
-export const toggleMute = () => view.set({ voiceMuted: !view.get().voiceMuted });
+export function toggleMute() {
+  const muted = !view.get().voiceMuted;
+  if (build.simulated) view.set({ voiceMuted: muted });
+  else muteCall(muted);
+}
 export function endVoiceChat() {
+  if (!build.simulated) return hangUp();
   const bot = currentBot();
   view.set({ voiceChat: false });
   if (bot) core.endVoiceChat(bot.id);

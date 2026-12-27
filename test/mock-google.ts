@@ -54,7 +54,11 @@ export class MockGoogle {
 
   get urls(): GoogleUrls {
     const at = (path: string) => `${this.#origin}/${path}`;
-    return { authorize: at('authorize'), token: at('token'), revoke: at('revoke'), gmail: at('gmail'), calendar: at('calendar'), sheets: at('sheets'), docs: at('docs'), drive: at('drive') };
+    return {
+      authorize: at('authorize'), token: at('token'), revoke: at('revoke'),
+      gmail: at('gmail'), calendar: at('calendar'), sheets: at('sheets'), docs: at('docs'), drive: at('drive'),
+      tasks: at('tasks'), slides: at('slides'), people: at('people'),
+    };
   }
 
   dropAccessTokens(): void {
