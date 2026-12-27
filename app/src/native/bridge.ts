@@ -67,9 +67,6 @@ export type FollowUpdate =
   | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
   | { readonly kind: "cleared" };
 
-/** A text message has an event number. A tool call has its id, and is shown again when it starts after an approval. */
-export type ForkPoint = { readonly seq: number } | { readonly callId: string; readonly started: boolean };
-
 export type TimedSchedule =
   | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
   | { readonly kind: "interval"; readonly everySeconds: number };
@@ -292,7 +289,6 @@ export const shell = {
   deleteSiteLogin: (site: string) => invoke<void>("delete_site_login", { site }),
 
   settleQuestionCard: (card: { id: string; isRun: boolean; callId: string; settlement: Settlement }) => invoke<void>("settle_question_card", card),
-  forkBot: (fork: { botId: string; forkId: string; title: string; at: ForkPoint }) => invoke<void>("fork_bot", fork),
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
   resetConversations: () => invoke<void>("reset_conversations"),
   /** `isRun` says that `conversation` is a routine run. Without it, that is a Bot. */

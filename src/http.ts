@@ -26,7 +26,6 @@ import { InvalidSchedule, type CronScheduler } from './cron.js';
 import type { Engine } from './engine.js';
 import type { AgentEvent, EventLog } from './events.js';
 import { Category, FactText, Subject } from './facts.js';
-import { forkSession } from './fork.js';
 import { CALLBACK_PATH, GoogleDefault, StartGoogleLogin, type GoogleApps } from './google/apps.js';
 import { ServiceId } from './google/services.js';
 import { LibraryError, type FileContent, type Library } from './library.js';
@@ -66,10 +65,6 @@ const KEEP_ALIVE_MS = 60_000;
 const VOICE_PREFLIGHT_MS = 15_000;
 
 const StopTurn = z.strictObject({ turnId: z.string().min(1).max(100).optional() });
-const ForkSession = z.strictObject({
-  title: z.string().max(200),
-  at: z.union([z.strictObject({ seq: z.number().int().positive() }), z.strictObject({ callId: z.string().min(1).max(200), started: z.boolean() })]),
-});
 const StartLogin = z.strictObject({ method: z.enum(['browser', 'device']).default('browser') });
 const SubmitCode = z.strictObject({ code: z.string().regex(/^[\x21-\x7e]{1,4000}$/, 'must be one line without spaces') });
 const SaveKey = z.strictObject({ value: ApiKeyValue });
@@ -360,20 +355,6 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
         if (result === 'offline_requires_chat') throw new HttpError(400, 'Start an offline call in a Bot chat.');
         return ok({ result }, 202);
-      },
-    ],
-    [
-      'POST',
-      '/v1/sessions/:id/fork',
-      async (request) => {
-        const { title, at } = await request.body(ForkSession);
-        await request.canStoreText();
-        const result = forkSession(log, param(request, 'id'), at, title);
-        if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
-        if (result === 'unknown_message') throw new HttpError(404, 'there is no such message in this session');
-        if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
-        if (result === 'started_by_event') throw new HttpError(409, 'a run that an event started cannot be forked');
-        return ok(engine.view(result.sessionId), 201);
       },
     ],
     [

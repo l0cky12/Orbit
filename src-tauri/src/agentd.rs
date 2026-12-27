@@ -377,14 +377,6 @@ pub enum Decision {
     Deny,
 }
 
-/// A text message has an event number. A tool call has its id, and is shown again when it starts after an approval.
-#[derive(Deserialize, Serialize)]
-#[serde(untagged, rename_all_fields = "camelCase")]
-pub enum ForkPoint {
-    Text { seq: u64 },
-    Call { call_id: String, started: bool },
-}
-
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VoiceCall {
@@ -493,27 +485,10 @@ impl Client {
         if self.sessions.is_home() {
             return Err(ApiError::Missing("Save this bot to Orbit Home before opening a conversation.".into()));
         }
-        self.start_session(bot, "/v1/sessions", json!({ "title": short_title(title) })).await
-    }
-
-    async fn start_session(&self, bot: &str, path: &str, body: Value) -> Result<String, ApiError> {
-        let made = self.call(reqwest::Method::POST, path, Some(body)).await?;
+        let made = self.call(reqwest::Method::POST, "/v1/sessions", Some(json!({ "title": short_title(title) }))).await?;
         let session = made["id"].as_str().ok_or_else(|| ApiError::Refused("agentd returned a session without an id".to_owned()))?;
-        if self.sessions.is_home() && (!valid_session(session) || self.sessions.has_session(session)) {
-            return Err(ApiError::Refused("Orbit Home did not return a new conversation.".into()));
-        }
         self.sessions.set(bot, session)?;
         Ok(session.to_owned())
-    }
-
-    /// Gives the Bot `fork` a copy of the conversation of `bot` that ends at one message.
-    pub async fn fork(&self, bot: &str, fork: &str, title: &str, at: &ForkPoint) -> Result<(), ApiError> {
-        let _one_at_a_time = self.opening.lock().await;
-        if self.sessions.is_home() && self.sessions.get(fork).is_some() {
-            return Err(ApiError::Refused("This bot already has a conversation.".into()));
-        }
-        let path = path_of(&["sessions", &self.session_of(bot)?, "fork"]);
-        self.start_session(fork, &path, json!({ "title": short_title(title), "at": at })).await.map(drop)
     }
 
     pub async fn open_session(&self, bot: &str, bot_name: &str) -> Result<(), ApiError> {
