@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
@@ -7,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { afterAll, expect } from 'vitest';
+import { afterAll, aroundEach, expect, type TestContext } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { startDaemon, type Override } from '../src/daemon.js';
 import type { Db } from '../src/db.js';
@@ -26,6 +27,15 @@ export const onFileFinished = (cleanup: () => Promise<unknown>) => void cleanups
 afterAll(async () => {
   for (const cleanup of cleanups) await cleanup();
 });
+
+const currentTest = new AsyncLocalStorage<TestContext>();
+if (process.platform === 'win32') aroundEach((run, context) => currentTest.run(context, run));
+
+function stopWithTest(stop: () => Promise<void>) {
+  const test = currentTest.getStore();
+  if (test) test.onTestFinished(stop);
+  else onFileFinished(stop);
+}
 
 export function allowOtherReaders(path: string, mode = 0o644) {
   if (process.platform === 'win32') execFileSync('icacls.exe', [path, '/grant', '*S-1-1-0:R']);
@@ -163,7 +173,7 @@ export async function spawnDaemon(home: Home, options: { entry?: string; env?: R
     else child.kill(signal);
     await exited;
   };
-  onFileFinished(() => kill());
+  stopWithTest(() => kill());
   await until('the daemon to start', async () => {
     if (child.exitCode !== null || child.signalCode !== null) {
       await outputRead;
@@ -229,6 +239,6 @@ export const uniqueNap = () => `300.${process.pid}${String(naps++).padStart(4, '
 
 export async function startInProcess(home: Home, provider: Provider = new FakeProvider(), override: Override = {}) {
   const daemon = await startDaemon(home.path, { provider, openVault: () => openKeychain({ home: home.path, backend: 'encrypted-file' }), ...override });
-  onFileFinished(() => daemon.stop().catch(() => {}));
+  stopWithTest(() => daemon.stop().catch(() => {}));
   return { daemon, api: new ApiClient(daemon.url, daemon.token) };
 }

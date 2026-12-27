@@ -132,20 +132,21 @@ describe.concurrent('a daemon killed from outside', () => {
     expect(linesIn(home, 'effects.log')).toBe(1);
   });
 
-  it('leaves an MCP server that ignores its end, and the next daemon kills it', async ({ expect }) => {
+  it('leaves no stubborn MCP server running by the next startup', async ({ expect }) => {
     const stubborn = { command: process.execPath, args: mcpArgs('-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1_000)"), timeoutMs: 60_000 };
     const home = makeHome({ mcpServers: { stubborn } });
     const first = await spawnDaemon(home);
     await (await Session.create(first.api)).post('hello');
-    const [left] = await until('the server to start', () => mcpProcesses(home).length > 0 && mcpProcesses(home));
+    const left = await until('the server to start', () => mcpProcesses(home)[0]);
     if (windows) onFileFinished(async () => {
-      if (left && mcpProcesses(home).includes(left)) process.kill(left, 'SIGKILL');
+      if (mcpProcesses(home).includes(left)) process.kill(left, 'SIGKILL');
     });
     await first.kill();
-    expect(mcpProcesses(home)).toEqual([left]);
+    if (windows) await until('the server to exit with the daemon', () => !mcpProcesses(home).includes(left));
+    expect(mcpProcesses(home)).toEqual(windows ? [] : [left]);
 
     const second = await spawnDaemon(home);
-    expect(second.log.join('\n')).toContain('killed processes left by an earlier run');
+    expect(second.log.some((line) => line.includes('killed processes left by an earlier run'))).toBe(!windows);
     expect(mcpProcesses(home)).not.toContain(left);
   });
 

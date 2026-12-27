@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { isProgram } from '../cli-runner.js';
 import { chromiumProfile } from '../config.js';
+import { errorMessage, type Logger } from '../logger.js';
 import { kill, ownerEnv } from '../process.js';
 import { connectCdp, type Cdp } from './cdp.js';
 import { startPublicProxy } from './proxy.js';
@@ -42,12 +44,15 @@ const flags = (profile: string, proxy: string) => [
   '--mute-audio',
 ];
 
-export type ChromiumOptions = { program: string; args: string[]; home: string; isAllowed: (address: string) => boolean };
+export type ChromiumOptions = { program: string; args: string[]; home: string; logger: Logger; isAllowed: (address: string) => boolean };
 export type Chromium = Pick<Cdp, 'send' | 'onEvent'> & { exited: Promise<void>; close(): Promise<void> };
 
-export async function launchChromium({ program, args, home, isAllowed }: ChromiumOptions): Promise<Chromium> {
+export const removeChromiumProfile = (home: string) =>
+  rm(chromiumProfile(home), { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 8 : 3 });
+
+export async function launchChromium({ program, args, home, logger, isAllowed }: ChromiumOptions): Promise<Chromium> {
   const profile = chromiumProfile(home);
-  rmSync(profile, { recursive: true, force: true });
+  await removeChromiumProfile(home);
   mkdirSync(profile, { mode: 0o700 });
   const proxy = await startPublicProxy(isAllowed);
   const child = spawn(program, [...args, ...flags(profile, proxy.url)], {
@@ -67,16 +72,18 @@ export async function launchChromium({ program, args, home, isAllowed }: Chromiu
     if (process.platform === 'win32') child.kill('SIGKILL');
     else if (child.pid !== undefined) kill(-child.pid);
   };
-  const exited = new Promise<void>((resolve) => {
-    const finish = (reason: string) => {
-      proxy.close();
-      rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
-      cdp.fail(new Error(reason));
-      resolve();
-    };
-    child.once('error', (error) => finish(`Chromium could not start: ${error.message}`));
-    if (process.platform !== 'win32') child.once('exit', killAll);
-    child.once('close', () => finish(`Chromium stopped. ${reasonIn(stderr)}`));
+  if (process.platform !== 'win32') child.once('exit', killAll);
+  const exited = new Promise<Error>((resolve) => {
+    child.once('error', (error) => resolve(new Error(`Chromium could not start: ${error.message}`)));
+    child.once('close', () => resolve(new Error(`Chromium stopped. ${reasonIn(stderr)}`)));
+  }).then(async (reason) => {
+    proxy.close();
+    cdp.fail(reason);
+    try {
+      await removeChromiumProfile(home);
+    } catch (error) {
+      logger.error('could not remove the Chromium profile', { error: errorMessage(error) });
+    }
   });
 
   return {

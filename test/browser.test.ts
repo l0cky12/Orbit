@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -404,6 +405,17 @@ describe('what the browser needs', () => {
     const { session, profile } = await startBrokenBrowser(answering("{ error: { code: -32000, message: 'no more contexts' } }"));
     await session.settled();
     expect((await session.results()).at(-1)).toMatchObject({ status: 'error', output: expect.stringContaining('no more contexts') });
+    expect(existsSync(profile)).toBe(false);
+  });
+
+  it('waits for a Chromium helper to release the profile after the browser exits', async ({ expect }) => {
+    const { session, profile } = await startBrokenBrowser("setInterval(() => { if (require('node:fs').existsSync('done')) process.exit() }, 20)");
+    await until('the browser profile', () => existsSync(profile));
+    const helper = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 1800)'], { cwd: profile, windowsHide: true });
+    await once(helper.stdout, 'data');
+    writeFileSync(join(profile, 'done'), '');
+    await session.settled();
+    expect((await session.results()).at(-1)).toMatchObject({ status: 'error', output: expect.stringContaining('Chromium stopped') });
     expect(existsSync(profile)).toBe(false);
   });
 
