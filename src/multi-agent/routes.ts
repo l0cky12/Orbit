@@ -26,7 +26,7 @@ const answeringRefusals = ([method, path, handle]: Route): Route => [
   },
 ];
 
-function routes(team: Orchestrator, selection: z.ZodType<Selection>): Route[] {
+function routes(team: Orchestrator, selection: z.ZodType<Selection>, shared: () => boolean): Route[] {
   const SyncAgents = z.strictObject({
     agents: z.array(z.strictObject({ id: Id, name: z.string().trim().min(1).max(200), instructions: z.string().max(4_000), selection: selection.nullable().default(null), sessionId: Id })).max(200),
   });
@@ -38,7 +38,9 @@ function routes(team: Orchestrator, selection: z.ZodType<Selection>): Route[] {
       '/v1/agents',
       async (request) => {
         await request.canStoreText();
-        team.syncRoster((await request.body(SyncAgents)).agents);
+        const { agents: replacement } = await request.body(SyncAgents);
+        if (shared()) throw new HttpError(409, 'Save Bots through the Orbit Home profile so another device cannot overwrite them.');
+        team.syncRoster(replacement);
         return agents();
       },
     ],
@@ -110,4 +112,5 @@ function routes(team: Orchestrator, selection: z.ZodType<Selection>): Route[] {
   ];
 }
 
-export const addMultiAgentRoutes = (server: Server, team: Orchestrator, selection: z.ZodType<Selection>) => addRoutes(server, routes(team, selection).map(answeringRefusals));
+export const addMultiAgentRoutes = (server: Server, team: Orchestrator, selection: z.ZodType<Selection>, shared: () => boolean) =>
+  addRoutes(server, routes(team, selection, shared).map(answeringRefusals));

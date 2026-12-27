@@ -81,7 +81,7 @@ const cronPattern = {
 };
 const DecideSkill = z.strictObject({ decision: z.enum(['approve', 'reject']) });
 const CreateCronJob = z.strictObject({ ...cronPattern, prompt: z.string().min(1) });
-const CreateRoutine = z.strictObject({
+export const RoutineFields = z.strictObject({
   title: z.string().trim().min(1).max(200),
   prompt: z.string().trim().min(1),
   schedule: z.discriminatedUnion('kind', [
@@ -91,7 +91,8 @@ const CreateRoutine = z.strictObject({
   ]),
 });
 const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
-const UpdateRoutine = CreateRoutine.partial().extend({ paused: z.boolean().optional() });
+const CreateRoutine = RoutineFields.extend({ botId: z.string().min(1).max(200).optional() });
+const UpdateRoutine = RoutineFields.partial().extend({ paused: z.boolean().optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
 const AddMemory = z.strictObject({ text: FactText, category: Category.optional(), subject: Subject.optional() });
 const FindMemories = z.object({ query: z.string().max(500).optional(), category: Category.optional(), subject: Subject.optional() });
@@ -118,6 +119,7 @@ export type ApiDeps = {
   log: EventLog;
   cron: CronScheduler;
   routines: Routines;
+  hasBot: (id: string) => boolean;
   memory: MemoryStore;
   dictionary: Dictionary;
   search: MessageSearch;
@@ -241,7 +243,7 @@ const INSTALL_REFUSALS: Record<InstallRefusal, [number, string]> = {
 
 const PROBLEM_STATUS: Record<ConnectorProblem['kind'], number> = { missing: 404, conflict: 409, invalid: 400, unreachable: 502 };
 
-function routes({ cloud, engine, providers, log, cron, routines, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
+function routes({ cloud, engine, providers, log, cron, routines, hasBot, memory, dictionary, search, skills, availableSkills, pulledSkills, library, attachments, browser, siteLogins, connectors, google, tools, policy, secrets, linkPreviews, speech, byoBoxes, boxHosts, triggers, hooks, pollers, publicUrl, approvalRefusal }: ApiDeps): Route[] {
   const { logins, installs } = providers;
   const selection = providers.selection.optional();
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
@@ -572,7 +574,15 @@ function routes({ cloud, engine, providers, log, cron, routines, memory, diction
       '/v1/routines',
       ({ url }) => ok({ routines: routines.list(), ...(url.searchParams.get('capabilities') === '1' && { batchHistories: true }) }),
     ],
-    ['POST', '/v1/routines', async (request) => ok(routines.create(await request.body(CreateRoutine)), 201)],
+    [
+      'POST',
+      '/v1/routines',
+      async (request) => {
+        const routine = await request.body(CreateRoutine);
+        if (routine.botId && !hasBot(routine.botId)) throw new HttpError(404, 'there is no such Bot');
+        return ok(routines.create(routine), 201);
+      },
+    ],
     ['GET', '/v1/routines/:id', (request) => ok(known(routines.get(param(request, 'id'))))],
     [
       'PATCH',

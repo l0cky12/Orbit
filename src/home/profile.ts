@@ -1,0 +1,122 @@
+import type { Server } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import type { Db } from '../db.js';
+import type { Engine } from '../engine.js';
+import { addRoutes, HttpError, ok } from '../http.js';
+import type { Orchestrator } from '../multi-agent/orchestrator.js';
+import type { Agent } from '../multi-agent/roster.js';
+import { Refused } from '../multi-agent/schema.js';
+import type { Secrets } from '../secrets.js';
+import type { Selection } from '../selection.js';
+
+export const Id = z.string().min(1).max(200).refine((id) => !Object.hasOwn(Object.prototype, id));
+const Name = z.string().trim().min(1).max(200);
+const Instructions = z.string().max(4000);
+const MAX_PROFILE_BYTES = 8 * 1024 * 1024;
+
+function botSchema(selection: z.ZodType<Selection>) {
+  const preferences = z.object({
+    shape: z.enum(['pebble', 'clover', 'trefoil', 'petal', 'ripple', 'tile', 'gem', 'drop', 'bean', 'crest', 'nova', 'drift', 'kite']),
+    color: z.enum(['white', 'brown', 'red', 'orange', 'amber', 'green', 'teal', 'blue', 'purple', 'pink', 'grey']),
+    about: z.string(),
+    language: z.string(),
+    voice: z.object({ name: z.string(), speed: z.number() }),
+    tasks: z.array(z.object({ title: z.string(), step: z.string(), progress: z.number() })),
+    suggestions: z.array(z.object({ icon: z.string(), label: z.string() })),
+    instructions: Instructions.optional(),
+    selection: selection.optional(),
+    section: z.string().optional(),
+    primary: z.boolean().optional(),
+    shared: z.boolean().optional(),
+    pinned: z.boolean().optional(),
+    hidden: z.boolean().optional(),
+  });
+  return z.strictObject({ id: Id, name: Name, instructions: Instructions, selection: selection.nullable(), profile: preferences.nullable(), sessionId: Id.optional() });
+}
+
+type Bot = z.infer<ReturnType<typeof botSchema>>;
+type Preferences = Bot['profile'];
+type Row = { revision: number; preferences: string };
+type Deps = { db: Db; team: Orchestrator; engine: Engine; secrets: Secrets; selection: z.ZodType<Selection> };
+
+export class HomeProfile {
+  readonly bots;
+  readonly #deps: Deps;
+
+  constructor(deps: Deps) {
+    this.#deps = deps;
+    this.bots = z.array(botSchema(deps.selection)).max(200);
+    deps.db.exec(`
+      CREATE TABLE IF NOT EXISTS home_profile (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        revision INTEGER NOT NULL,
+        preferences TEXT NOT NULL
+      ) STRICT;
+    `);
+  }
+
+  shared(): boolean {
+    return !!this.#deps.db.prepare('SELECT 1 FROM home_profile').get();
+  }
+
+  read() {
+    const { db, team, secrets } = this.#deps;
+    const row = db.prepare<[], Row>('SELECT revision, preferences FROM home_profile').get();
+    const preferences: Record<string, Preferences> = row ? JSON.parse(row.preferences) : {};
+    const bots = team.roster.list().map((agent) => {
+      const saved = Object.hasOwn(preferences, agent.id) ? preferences[agent.id] : null;
+      const profile = saved ? { ...secrets.redactDeep(saved), id: agent.id, name: agent.name, preview: '', routines: [], computer: { state: 'asleep' } } : null;
+      return { ...agent, profile };
+    });
+    const owners = db.prepare<[], { routine_id: string; bot_id: string }>('SELECT routine_id, bot_id FROM routine_owners').all();
+    return {
+      revision: row?.revision ?? (bots.length ? 1 : 0),
+      bots,
+      byBot: Object.fromEntries(bots.map(({ id, sessionId }) => [id, sessionId])),
+      botByRoutine: Object.fromEntries(owners.map(({ routine_id, bot_id }) => [routine_id, bot_id])),
+    };
+  }
+
+  save(revision: number, requested: Bot[]) {
+    const { db, team, engine, secrets } = this.#deps;
+    return db.transaction(() => {
+      const current = this.read();
+      const bots = secrets.redactDeep(requested);
+      const withSessions = bots.map((bot) => ({ ...bot, sessionId: bot.sessionId ?? current.byBot[bot.id] }));
+      if (current.revision > 0 && isDeepStrictEqual(withSessions, this.bots.parse(current.bots))) return current;
+      if (revision !== current.revision) throw new HttpError(409, 'The Bot list changed on another device. Reload it before saving.');
+      for (const old of current.bots) {
+        if (bots.some((bot) => bot.id === old.id)) continue;
+        if (Object.values(current.botByRoutine).includes(old.id)) throw new HttpError(409, 'Remove the routines for this Bot first.');
+        if (engine.view(old.sessionId)?.status !== 'idle') throw new HttpError(409, 'Stop this Bot’s current work before removing it.');
+      }
+      const roster: Agent[] = withSessions.map(({ id, name, instructions, selection, sessionId }) => {
+        if (current.byBot[id] && current.byBot[id] !== sessionId) throw new HttpError(409, 'This Bot already has a different chat.');
+        if (sessionId && !current.byBot[id] && engine.view(sessionId)?.origin.kind !== 'chat') throw new HttpError(400, 'No such chat session.');
+        return { id, name, instructions, selection, sessionId: sessionId ?? engine.createSession(name) };
+      });
+      try {
+        team.syncRoster(roster);
+      } catch (error) {
+        if (error instanceof Refused) throw new HttpError(error.kind === 'conflict' ? 409 : 400, error.message);
+        throw error;
+      }
+      const preferences = Object.fromEntries(bots.map(({ id, profile }) => [id, profile]));
+      db.prepare('INSERT OR REPLACE INTO home_profile (singleton, revision, preferences) VALUES (1, ?, ?)').run(revision + 1, JSON.stringify(preferences));
+      return this.read();
+    }).immediate();
+  }
+}
+
+export function addProfileRoutes(server: Server, profile: HomeProfile) {
+  const Update = z.strictObject({ revision: z.int().nonnegative(), bots: profile.bots });
+  addRoutes(server, [
+    ['GET', '/v1/home/profile', () => ok(profile.read())],
+    ['PUT', '/v1/home/profile', async (request) => {
+      const { revision, bots } = await request.body(Update, MAX_PROFILE_BYTES);
+      await request.canStoreText();
+      return ok(profile.save(revision, bots));
+    }],
+  ]);
+}
