@@ -35,13 +35,14 @@ import { errorMessage, type Logger } from './logger.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
+import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { findCliTool, type Providers } from './providers.js';
 import type { RoutineRun, Routines } from './routines/routines.js';
 import type { MessageSearch } from './search.js';
 import type { Secrets } from './secrets.js';
-import { SkillDraft, SkillError, SkillText } from './skills/skill-file.js';
+import { SkillDraft, SkillError, SkillSlug, SkillText } from './skills/skill-file.js';
 import type { PulledSkillStore } from './skills/pulled-skills.js';
 import type { SkillSource, SkillStore } from './skills/skills.js';
 import { MAX_TRANSCRIPTION_BYTES, SpeechProviderId, type SpeechProviders, Transcription } from './speech.js';
@@ -90,6 +91,7 @@ export const RoutineFields = z.strictObject({
 });
 const HistoryIds = z.array(z.string().min(1)).min(1).max(16);
 const CreateRoutine = RoutineFields.extend({ botId: z.string().min(1).max(200).optional() });
+const RoutineOwners = z.array(z.strictObject({ routineId: z.uuid(), botId: z.string().min(1).max(200) })).min(1).max(200);
 const UpdateRoutine = RoutineFields.partial().extend({ paused: z.boolean().optional(), baseUpdatedAt: z.string().min(1).optional() });
 const Cursor = z.coerce.number().int().nonnegative().default(0);
 const AddMemory = z.strictObject({ text: FactText, category: Category.optional(), subject: Subject.optional() });
@@ -133,7 +135,7 @@ export type ApiDeps = {
   /** Rejects while the saved secrets cannot be read, because a message that repeats one would be stored as it is. */
   ready?: () => Promise<void>;
   approvalRefusal?: (sessionId: string, callId: string) => string | null;
-  decisions: () => ReturnType<typeof import('./decision-inbox.js').decisionInbox>;
+  decisions: ReturnType<typeof import('./decision-inbox.js').decisionInbox>;
   connectors: Connectors;
   google: GoogleApps;
   slack: SlackApps;
@@ -159,6 +161,11 @@ export type Route = [method: string, path: string, handle: (request: Request) =>
 export const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const filePath = (request: Request) => FilePath.parse(Object.fromEntries(request.url.searchParams)).path;
 export const param = (request: Request, name: string) => request.params[name] ?? '';
+const knownParam = <T extends z.ZodType>(request: Request, name: string, schema: T, refusal: string): z.infer<T> => {
+  const parsed = schema.safeParse(param(request, name));
+  if (!parsed.success) throw new HttpError(404, refusal);
+  return parsed.data;
+};
 
 const BrowserAction = z.strictObject({ page: z.string().max(200).nullable(), action: PersonAction });
 
@@ -167,6 +174,20 @@ const orRefuse = <Result>(work: Promise<Result>): Promise<Result> =>
   work.catch((error: unknown) => {
     throw new HttpError(409, errorMessage(error));
   });
+
+/** A provider or service that fails is a bad gateway. The thunk lets a refusal while choosing the provider count too. */
+async function orBadGateway<Result>(work: () => Result | Promise<Result>): Promise<Result> {
+  try {
+    return await work();
+  } catch (error) {
+    throw new HttpError(502, errorMessage(error));
+  }
+}
+
+const removedAfter = async (work: Promise<unknown>) => {
+  await work;
+  return ok({ removed: true });
+};
 
 async function readBytes(incoming: IncomingMessage, maxBytes: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -250,6 +271,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
   const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional(), voiceCall: VoiceCall.optional() });
   const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
+  const Plan = Observation.extend({ selection });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
   const VoicePreflight = z.strictObject({ selection, voiceCall: VoiceCall });
   const CleanUp = CleanupRequest.extend({ selection, voiceCall: VoiceCall.optional() });
@@ -258,21 +280,9 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
     return tool;
   };
-  const cloudOf = (request: Request) => {
-    const cloud = CloudId.safeParse(param(request, 'cloud'));
-    if (!cloud.success) throw new HttpError(404, 'Orbit does not know this cloud');
-    return cloud.data;
-  };
-  const connectorProgram = (request: Request) => {
-    const program = CliProgram.safeParse(param(request, 'program'));
-    if (!program.success) throw new HttpError(404, 'connectors do not use this program');
-    return program.data;
-  };
-  const googleService = (request: Request) => {
-    const service = ServiceId.safeParse(param(request, 'service'));
-    if (!service.success) throw new HttpError(404, 'there is no such Google service');
-    return service.data;
-  };
+  const cloudOf = (request: Request) => knownParam(request, 'cloud', CloudId, 'Orbit does not know this cloud');
+  const connectorProgram = (request: Request) => knownParam(request, 'program', CliProgram, 'connectors do not use this program');
+  const googleService = (request: Request) => knownParam(request, 'service', ServiceId, 'there is no such Google service');
   const changingSecrets = async <T>(change: () => T | Promise<T>): Promise<T> => {
     try {
       return await change();
@@ -350,11 +360,14 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       '/v1/sessions/:id/messages',
       async (request) => {
         const message = await request.body(PostMessage);
+        // In the query, because an older Orbit Home refuses a body with a field it does not know.
+        const skill = SkillSlug.safeParse(request.url.searchParams.get('skill'));
         await request.canStoreText();
-        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall);
+        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
         if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
+        if (result === 'restricted_run') throw new HttpError(409, 'Start a Bot chat to send a new message after this routine.');
         if (result === 'offline_requires_chat') throw new HttpError(400, 'Start an offline call in a Bot chat.');
         return ok({ result }, 202);
       },
@@ -389,7 +402,8 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return ok(settled);
       },
     ],
-    ['GET', '/v1/decisions', () => ok({ decisions: decisions() })],
+    ['GET', '/v1/decisions', () => ok({ decisions: decisions.list() })],
+    ['GET', '/v1/decision-counts', () => ok({ counts: decisions.counts() })],
     ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
     [
       'POST',
@@ -543,14 +557,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/start', async (request) => ok({ box: await boxProvider(request).startBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/stop', async (request) => ok({ box: await boxProvider(request).stopBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/connect', async (request) => ok({ connection: await boxProvider(request).connectUrl(boxName(request)) })],
-    [
-      'DELETE',
-      '/v1/boxes/hosts/:host/boxes/:box',
-      async (request) => {
-        await boxProvider(request).destroyBox(boxName(request));
-        return ok({ removed: true });
-      },
-    ],
+    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box', (request) => removedAfter(boxProvider(request).destroyBox(boxName(request)))],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
     [
       'POST',
@@ -569,7 +576,16 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     [
       'GET',
       '/v1/routines',
-      ({ url }) => ok({ routines: routines.list(), ...(url.searchParams.get('capabilities') === '1' && { batchHistories: true }) }),
+      ({ url }) => ok({ routines: routines.list(), ...(url.searchParams.get('capabilities') === '1' && { batchHistories: true, restoreOwners: !home }) }),
+    ],
+    [
+      'POST',
+      '/v1/routine-owners',
+      async (request) => {
+        if (home) throw new HttpError(409, 'Orbit Home already manages routine owners.');
+        const owners = await request.body(RoutineOwners);
+        return ok({ restored: routines.restoreOwners(owners.filter(({ botId }) => hasBot(botId))) });
+      },
     ],
     [
       'POST',
@@ -651,14 +667,18 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
     [
       'POST',
+      '/v1/computer-use/plan',
+      async (request) => {
+        const { selection: chosen, ...frame } = await request.body(Plan, MAX_QUESTION_BYTES);
+        return ok(await orBadGateway(() => propose(providers.resolve(chosen ?? null), frame, request.signal)));
+      },
+    ],
+    [
+      'POST',
       '/v1/point-and-chat',
       async (request) => {
         const { selection: chosen, ...asked } = await request.body(AskAboutScreen, MAX_QUESTION_BYTES);
-        try {
-          return ok(await askAboutScreen(providers.resolve(chosen ?? null), asked, request.signal));
-        } catch (error) {
-          throw new HttpError(502, errorMessage(error));
-        }
+        return ok(await orBadGateway(() => askAboutScreen(providers.resolve(chosen ?? null), asked, request.signal)));
       },
     ],
     ['GET', '/v1/speech-providers', () => ok({ providers: speech.overview() })],
@@ -669,11 +689,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       '/v1/transcriptions',
       async (request) => {
         const asked = await request.body(Transcription, MAX_TRANSCRIPTION_BYTES);
-        try {
-          return ok(await speech.transcribe(asked, request.signal));
-        } catch (error) {
-          throw new HttpError(502, errorMessage(error));
-        }
+        return ok(await orBadGateway(() => speech.transcribe(asked, request.signal)));
       },
     ],
     ['GET', '/v1/link-preview', async (request) => ok(await linkPreviews.preview(request.url.searchParams.get('url') ?? ''))],
@@ -684,14 +700,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     ['POST', '/v1/byo-boxes/:cloud/boxes/:box/start', async (request) => ok({ box: await (await byoBoxes.provider(cloudOf(request))).startBox(param(request, 'box')) })],
     ['POST', '/v1/byo-boxes/:cloud/boxes/:box/stop', async (request) => ok({ box: await (await byoBoxes.provider(cloudOf(request))).stopBox(param(request, 'box')) })],
     ['POST', '/v1/byo-boxes/:cloud/boxes/:box/connect', async (request) => ok({ connection: await (await byoBoxes.provider(cloudOf(request))).connectUrl(param(request, 'box')) })],
-    [
-      'DELETE',
-      '/v1/byo-boxes/:cloud/boxes/:box',
-      async (request) => {
-        await byoBoxes.destroy(cloudOf(request), param(request, 'box'));
-        return ok({ removed: true });
-      },
-    ],
+    ['DELETE', '/v1/byo-boxes/:cloud/boxes/:box', (request) => removedAfter(byoBoxes.destroy(cloudOf(request), param(request, 'box')))],
     [
       'GET',
       '/v1/search',
@@ -751,12 +760,8 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       '/v1/voice/speech',
       async (request) => {
         const { provider, text } = await request.body(SpeechRequest);
-        try {
-          const samples = await speech.speak(providers, { provider, text: secrets.redact(text) }, request.signal);
-          return { content: { size: samples.length, stream: Readable.from([samples]) } };
-        } catch (error) {
-          throw new HttpError(502, errorMessage(error));
-        }
+        const samples = await orBadGateway(() => speech.speak(providers, { provider, text: secrets.redact(text) }, request.signal));
+        return { content: { size: samples.length, stream: Readable.from([samples]) } };
       },
     ],
     ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams)), ALL_SCOPES) })],
@@ -769,7 +774,12 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       },
     ],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
-    ['GET', '/v1/skills', async () => ok(await availableSkills.list())],
+    ['PUT', '/v1/skill-bundles/obsidian', async (request) => {
+      const { installed } = await request.body(z.strictObject({ installed: z.boolean() }));
+      await skills.setObsidian(installed);
+      return ok({ installed });
+    }],
+    ['GET', '/v1/skills', async ({ url }) => ok(await availableSkills.list(url.searchParams.get('allBots') === '1' ? ALL_SCOPES : url.searchParams.get('botId')))],
     [
       'POST',
       '/v1/skills',
@@ -778,7 +788,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return ok(await skills.save(slug, text, { mustBeNew: true }), 201);
       },
     ],
-    ['GET', '/v1/skills/:slug', async (request) => ok((await availableSkills.load(param(request, 'slug'))).skill)],
+    ['GET', '/v1/skills/:slug', async (request) => ok((await availableSkills.load(param(request, 'slug'), request.url.searchParams.get('botId'))).skill)],
     ['PUT', '/v1/skills/:slug', async (request) => ok(await skills.save(param(request, 'slug'), await request.body(SkillText)))],
     ['DELETE', '/v1/skills/:slug', async (request) => removed(await skills.remove(param(request, 'slug')), 'skill')],
     ['GET', '/v1/pulled-skills', async () => ok(await pulledSkills.overview())],
@@ -811,14 +821,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     ['GET', '/v1/library', async () => ok(await library.list())],
     ['GET', '/v1/library/preview', async (request) => ok(await library.preview(filePath(request)))],
     ['GET', '/v1/library/content', async (request) => ({ content: await library.content(filePath(request)) })],
-    [
-      'DELETE',
-      '/v1/library',
-      async (request) => {
-        await library.remove(filePath(request));
-        return ok({ removed: true });
-      },
-    ],
+    ['DELETE', '/v1/library', (request) => removedAfter(library.remove(filePath(request)))],
   ];
 }
 

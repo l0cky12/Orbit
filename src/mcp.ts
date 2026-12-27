@@ -42,6 +42,7 @@ type Permit = { tool: string; connection: Connection | null; refusal: string | n
 export type ListedTool = { name: string; description: string; readOnly: boolean };
 
 export type McpServer = {
+  owner?: object;
   timeoutMs: number;
   connectTimeoutMs: number;
   isSafe(tool: string): boolean;
@@ -168,11 +169,16 @@ export class McpServers {
     }
   }
 
+  ownedBy(name: string, owner: object): boolean {
+    return this.#entries.get(name)?.server.owner === owner;
+  }
+
   find(name: string): Tool | null {
     const [, serverName = '', toolName = ''] = TOOL_NAME.exec(name) ?? [];
     const entry = this.#entries.get(serverName);
     if (!entry) return null;
     return {
+      ...(entry.server.owner && { owner: entry.server.owner }),
       access: entry.server.isSafe(toolName) ? 'safe' : 'needs_approval',
       approvalReason: `calls ${toolName} on the MCP server ${serverName}`,
       check: (input) => void Arguments.parse(input),
@@ -186,6 +192,7 @@ export class McpServers {
           if (wasApproved && connection.client.transport?.sessionId !== undefined) connection.listing = null;
           const { outputSchemas } = await beforeDeadline(entry.server.connectTimeoutMs, entry.closing.signal, (ready) => this.#currentListing(entry, connection, ready));
           const check = () => {
+            context.beforeSend?.();
             if (wasApproved) return;
             if (!entry.server.isSafe(toolName)) throw new Error(NO_LONGER_SAFE);
             if (permit.refusal !== null) throw new Error(permit.refusal);

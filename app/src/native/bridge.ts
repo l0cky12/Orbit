@@ -3,11 +3,12 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { BoxConnection, BoxHost, NewHost } from "../core/boxes/types";
 import type { BrowserRequest, BrowserView, SiteLogin, SiteLogins } from "../core/browser/types";
+import type { BugReport, IssueState, Submission } from "../core/bug-report";
 import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
-import type { Decision as InboxDecision } from "../core/decisions";
+import type { Decision as InboxDecision, DecisionCount } from "../core/decisions";
 import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
@@ -16,6 +17,7 @@ import type { Memory, NewMemory } from "../core/memories/types";
 import type { PageFile, PageFormat, PageShare, PageView } from "../core/pages";
 import type { ApiProvider, Cli, Install, KeyStatus, Login, LoginMethod, Overview, Selection } from "../core/providers/types";
 import type { Settlement } from "../core/question-card";
+import type { Market, MarketService, PackChange } from "../core/skills/packs";
 import type { PulledSkills, Skill, SkillDecision, SkillList, SkillReview, SkillText } from "../core/skills/types";
 import type { EventLog, EventSchedule, TestResult } from "../core/triggers/types";
 import type { RoutineRun } from "../core/types";
@@ -30,12 +32,20 @@ import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
+import type { OfferRef, RoutineOffer, RoutineReadAccess, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
 export const isNative = isTauri() && !isDemo;
+export const isSimulated = !isNative && !params.agentd;
+
+export function selectClient<T>(desktop: T, sample: () => T, agentd: () => T): T {
+  if (isNative) return desktop;
+  return isSimulated ? sample() : agentd();
+}
 
 export type ChatFollowUps = { sessionId: string; paused: boolean; messages: { id: string; text: string }[] };
+export type MoveFollowUp = { sessionId: string; id: string; position: string; revision: string; text: string };
 export type FollowUpAction =
   | { kind: "read" }
   | { kind: "enqueue"; id: string; text: string; selection?: Selection }
@@ -73,8 +83,14 @@ export type FoundMessages = {
 
 export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
-  | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
+  | { readonly kind: "events"; readonly events: readonly AgentEvent[]; readonly live?: LiveEvents }
+  | { readonly kind: "disconnected" }
   | { readonly kind: "cleared" };
+
+export interface LiveEvents {
+  readonly sessionId: string;
+  readonly after: number;
+}
 
 export type TimedSchedule =
   | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
@@ -93,6 +109,7 @@ export interface RoutineChange {
 export interface AgentRoutine {
   readonly id: string;
   readonly updatedAt?: string;
+  readonly restrictedRead?: boolean;
   /** Null for a routine that was made outside Orbit. */
   readonly botId: string | null;
   readonly title: string;
@@ -277,6 +294,9 @@ export function listenForFiles(over: (at: Point | null) => void, drop: (drop: Fi
 
 export const shell = {
   homeStatus: () => invoke<HomeStatus>("home_status", {}),
+  homeMoveFollowUps: () => invoke<{ messages: MoveFollowUp[] }>("home_move_follow_ups", {}),
+  cancelMoveFollowUp: ({ position, revision }: Pick<MoveFollowUp, "position" | "revision">) =>
+    invoke<{ messages: MoveFollowUp[] }>("home_move_follow_ups", { cancel: { position, revision } }),
   homeLogin: (details: LoginDetails) => invoke<void>("home_login", { ...details }),
   homeLogout: () => invoke<void>("home_logout", {}),
   homeRestart: () => invoke<void>("home_restart", {}),
@@ -291,7 +311,7 @@ export const shell = {
   follow: (botId: string, onUpdate: (update: FollowUpdate) => void) => invoke<void>("follow", { botId, updates: channelTo(onUpdate) }),
   /** Gives a Bot its conversation in agentd, under the name it has now. A Bot that has one keeps it. */
   openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
-  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode }) =>
+  sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode; skill?: string }) =>
     invoke<void>("send_message", message),
   chatFollowUps: (botId: string, action: FollowUpAction, sessionId?: string) =>
     invoke<ChatFollowUps | null>("chat_follow_ups", { botId, action, sessionId }),
@@ -306,7 +326,7 @@ export const shell = {
 
   settleQuestionCard: (card: { id: string; isRun: boolean; callId: string; settlement: Settlement }) => invoke<void>("settle_question_card", card),
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
-  resetConversations: () => invoke<void>("reset_conversations"),
+  resetConversations: (botIds: string[]) => invoke<void>("reset_conversations", { botIds }),
   /** `isRun` says that `conversation` is a routine run. Without it, that is a Bot. */
   answerVaultForm: (answer: { conversation: string; isRun: boolean; callId: string; values: Readonly<Record<string, string>> | null }) =>
     invoke<void>("answer_vault_form", answer),
@@ -315,12 +335,22 @@ export const shell = {
   followRun: (sessionId: string, onUpdate: (update: FollowUpdate) => void) =>
     invoke<void>("follow_run", { sessionId, updates: channelTo(onUpdate) }),
   createRoutine: (botId: string, routine: RoutineChange) => invoke<string>("create_routine", { botId, routine }),
+  routineSuggestionSettings: () => invoke<SuggestionSettings | null>("routine_suggestion_settings"),
+  setRoutineSuggestionSettings: (enabled: boolean, resetDismissals?: boolean) =>
+    invoke<SuggestionSettings>("set_routine_suggestion_settings", { enabled, resetDismissals }),
+  suggestRoutine: (turn: SuggestionTurn) => invoke<RoutineOffer | null>("suggest_routine", { ...turn }),
+  dismissRoutineSuggestion: (offer: OfferRef) => invoke<void>("dismiss_routine_suggestion", { ...offer }),
+  createSuggestedRoutine: (offer: OfferRef, draft: SuggestionDraft) =>
+    invoke<string>("create_suggested_routine", { ...offer, draft }),
+  routineReadAccess: (routineId: string, review?: string) =>
+    invoke<RoutineReadAccess>("routine_read_access", { routineId, ...(review !== undefined && { review }) }),
   updateRoutine: (routineId: string, change: RoutineChange) => invoke<void>("update_routine", { routineId, change }),
   deleteRoutine: (routineId: string, baseUpdatedAt?: string) => invoke<void>("delete_routine", { routineId, baseUpdatedAt }),
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
   stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
   decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),
   decisionInbox: async () => (await invoke<{ decisions: InboxDecision[] }>("decision_inbox")).decisions,
+  decisionCounts: async () => (await invoke<{ counts?: DecisionCount[] }>("decision_inbox", { countsOnly: true }))?.counts ?? [],
   decisionEvents: async (sessionId: string, after: number) => (await invoke<{ events: AgentEvent[] }>("decision_events", { sessionId, after })).events,
   triggerEvents: (routineId: string) => invoke<EventLog>("trigger_events", { routineId }),
   rotateHookSecret: (routineId: string) => invoke<string>("rotate_hook_secret", { routineId }),
@@ -341,6 +371,9 @@ export const shell = {
   setToolRule: (name: string, rule: ToolRuleChoice | null) => invoke<void>("set_tool_rule", { name, rule }),
   exportApprovals: (format: HistoryFormat) => invoke<string>("export_approvals", { format }),
 
+  bugReportingEnabled: () => invoke<boolean>("bug_reporting_enabled"),
+  submitBugReport: (report: BugReport) => invoke<Submission>("submit_bug_report", { report }),
+  bugReportStatus: (number: number) => invoke<IssueState>("bug_report_status", { number }),
   collectDiagnostics: () => invoke<string>("collect_diagnostics"),
 
   installedVersion: () => invoke<string>("installed_version"),
@@ -389,6 +422,12 @@ export const shell = {
   exportPage: (pageId: string, version: number, format: PageFormat) => invoke<PageFile>("export_page", { pageId, version, format }),
   sharePage: (pageId: string, isShared: boolean) => invoke<PageShare | null>("share_page", { pageId, isShared }),
 
+  listSkillPacks: () => invoke<Market>("act_on_skill_packs", { action: { kind: "list" } }),
+  refreshSkillPacks: () => invoke<Market>("act_on_skill_packs", { action: { kind: "refresh" } }),
+  previewSkill: (request: Parameters<MarketService["previewSkill"]>[0]) =>
+    invoke<{ source: string }>("act_on_skill_packs", { action: { kind: "preview", ...request } }),
+  changeSkillPack: (action: PackChange) => invoke<Market>("act_on_skill_packs", { action }),
+  setObsidianSkills: (installed: boolean) => invoke<void>("set_obsidian_skills", { installed }),
   listSkills: () => invoke<SkillList>("list_skills"),
   loadSkill: (slug: string) => invoke<Skill>("load_skill", { slug }),
   createSkill: (slug: string, text: SkillText) => invoke<Skill>("create_skill", { slug, text }),
@@ -488,6 +527,7 @@ export const shell = {
 
   capturedRegion: () => invoke<Region | null>("captured_region"),
   capturedPicture: () => invoke<ArrayBuffer>("captured_picture"),
+  startComputerUse: (draft: string, selection: Selection) => invoke<string>("start_computer_use", { draft, selection }),
   showPointAndChat: () => invoke<void>("show_point_and_chat"),
   askAboutScreen: (question: { question: string; image: { mediaType: string; data: string }; selection?: Selection }) =>
     invoke<unknown>("ask_about_screen", { question }),

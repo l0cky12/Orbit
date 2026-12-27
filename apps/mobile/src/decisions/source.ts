@@ -1,11 +1,11 @@
 import type { Entry } from '../state/transcript';
-import type { Decision } from './schema';
+import type { DecisionTarget } from './schema';
 
 export type CardFocus =
   | { kind: 'approval' | 'question'; callId: string }
   | { kind: 'draft'; draftId: string };
 
-export function cardParams(decision: Decision) {
+export function cardParams(decision: DecisionTarget) {
   const { sessionId, callId } = decision.source;
   return { id: sessionId, decision: decision.kind, callId, ...(decision.kind === 'draft' && { draftId: decision.source.draftId }) };
 }

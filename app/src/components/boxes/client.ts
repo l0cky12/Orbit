@@ -1,5 +1,5 @@
 import type { BoxConnection, BoxHost, NewHost } from "../../core/boxes/types";
-import { isNative, shell } from "../../native/bridge";
+import { selectClient, shell } from "../../native/bridge";
 import { agentdClient } from "./agentd";
 import { sampleClient } from "./sample";
 
@@ -14,8 +14,6 @@ export interface BoxesClient {
   connect(host: string, box: string): Promise<BoxConnection>;
 }
 
-export const isSimulated = !isNative && !new URLSearchParams(location.search).has("agentd");
-
 const desktopClient: BoxesClient = {
   overview: shell.boxOverview,
   attach: shell.attachBoxHost,
@@ -27,9 +25,4 @@ const desktopClient: BoxesClient = {
   connect: shell.connectBox,
 };
 
-function chooseClient(): BoxesClient {
-  if (isNative) return desktopClient;
-  return isSimulated ? sampleClient() : agentdClient();
-}
-
-export const client = chooseClient();
+export const client = selectClient<BoxesClient>(desktopClient, sampleClient, agentdClient);

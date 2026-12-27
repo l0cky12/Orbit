@@ -1,6 +1,7 @@
 import type { MouseEvent } from "react";
 import type { Bot, Item } from "../../core/types";
 import { firstLine } from "../../core/text";
+import type { ShownOffer } from "../../native/routine-suggestions";
 import { copyText } from "../../ui/actions";
 import { useChatItems } from "../../ui/interview";
 import { useStatus, useView, useWorld, view } from "../../ui/session";
@@ -11,6 +12,7 @@ import { RoomPane } from "../multi-agent/RoomPane";
 import { useTeam } from "../multi-agent/state";
 import { Workers } from "../multi-agent/Workers";
 import { SetupBars, useSetup } from "../onboarding/SetupBars";
+import { RoutineSuggestion, useChatRoutineOffer } from "../routines/suggestions/Suggestion";
 import { closePage, useViewer } from "../pages/state";
 import { Composer, type ComposerMode } from "./Composer";
 import { Find } from "./Find";
@@ -34,12 +36,14 @@ function copyCode({ target }: MouseEvent) {
   void copyText(target.closest(".code")?.querySelector("code")?.textContent ?? "", "Copied code");
 }
 
-export function Transcript({ bot, items }: { bot: Bot; items: readonly Item[] }) {
+export function Transcript({ bot, items, offer }: { bot: Bot; items: readonly Item[]; offer?: ShownOffer | null }) {
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
   return (
     <div className="chat-scroll" id={SCROLLER_ID} tabIndex={-1}>
       <div className="chat-column" id="messages" role="log" aria-live="off" aria-label="Conversation" onClick={copyCode}>
-        {ready ? <Messages botId={bot.id} items={items} key={bot.id} /> : <Loading label="Loading conversation" bot={bot} />}
+        {ready ? <Messages botId={bot.id} items={items} key={bot.id}
+          after={offer ? { itemId: offer.replyId, content: <RoutineSuggestion shown={offer} /> } : undefined}
+        /> : <Loading label="Loading conversation" bot={bot} />}
       </div>
     </div>
   );
@@ -48,6 +52,7 @@ export function Transcript({ bot, items }: { bot: Bot; items: readonly Item[] })
 function BotChat({ bot }: { bot: Bot }) {
   const fill = useFill(bot);
   const items = useChatItems(bot.id);
+  const offer = useChatRoutineOffer(bot.id);
   const ready = useWorld((world) => world.conversations[bot.id]?.phase === "ready");
   const status = useStatus(bot.id);
   const mode = useView((v): ComposerMode => (v.voiceChat ? "voice" : v.recording ? "dictate" : "idle"));
@@ -58,7 +63,7 @@ function BotChat({ bot }: { bot: Bot }) {
   const lastReply = pageId && items.findLast((item) => item.kind === "text" && item.from === "bot");
   const excerpt = lastReply ? firstLine(lastReply) : "";
 
-  useScrolling({ botId: bot.id, items, ready, status, dockKey: `${mode} ${target?.id} ${setup.noProvider} ${setup.question !== null}` });
+  useScrolling({ botId: bot.id, items, ready, status, dockKey: `${mode} ${target?.id} ${setup.noProvider} ${setup.question !== null} ${offer?.offer.id}` });
   const matches = useMatches(items);
   useReading();
 
@@ -66,7 +71,7 @@ function BotChat({ bot }: { bot: Bot }) {
     <main className="chat" id="chat" style={fill}>
       <Head bot={bot} />
       <Find matches={matches} />
-      <Transcript bot={bot} items={items} />
+      <Transcript bot={bot} items={items} offer={offer} />
       <div className="dock" id="dock">
         {pageId && (
           <button className="page-return" onClick={closePage} aria-label="Return to chat">

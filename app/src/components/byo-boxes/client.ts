@@ -1,6 +1,6 @@
 import type { ByoBoxesClient, Cloud, CloudBoxConnection } from "../../core/byo-boxes";
 import { agentdCall } from "../../native/agentd-call";
-import { isNative, shell } from "../../native/bridge";
+import { selectClient, shell } from "../../native/bridge";
 import { sampleClient } from "./sample";
 
 const desktopClient: ByoBoxesClient = {
@@ -30,11 +30,4 @@ export function agentdClient(send?: typeof fetch): ByoBoxesClient {
   };
 }
 
-export const isSimulated = !isNative && !new URLSearchParams(location.search).has("agentd");
-
-function chooseClient(): ByoBoxesClient {
-  if (isNative) return desktopClient;
-  return isSimulated ? sampleClient() : agentdClient();
-}
-
-export const client = chooseClient();
+export const client = selectClient<ByoBoxesClient>(desktopClient, sampleClient, agentdClient);

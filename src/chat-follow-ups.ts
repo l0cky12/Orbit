@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import type { Db } from './db.js';
 import type { Engine } from './engine.js';
 import type { EventLog } from './events.js';
@@ -29,10 +30,55 @@ export function addFollowUpTables(db: Db): void {
 
 type Message = { id: string; text: string; selection?: Selection | undefined };
 type Pending = { id: string; text: string; selection: string | null };
+type ReviewRow = Pending & { sessionId: string; position: string };
+type ReviewTarget = Pick<ReviewRow, 'position'> & { revision: string };
 
 export class ChatFollowUps {
   constructor(private readonly db: Db, private readonly owner: string, private readonly secrets: Secrets) {
     this.pauseAll();
+  }
+
+  readonly #reviewKey = randomBytes(32);
+
+  #reviewRevision(row: ReviewRow): string {
+    return createHmac('sha256', this.#reviewKey)
+      .update(JSON.stringify([row.position, row.sessionId, row.id, row.text, row.selection]))
+      .digest('hex');
+  }
+
+  // Never move a database with pending text. Only this owner's messages can be
+  // shown or cancelled by the local desktop.
+  moveBlocker(): 'review' | 'unavailable' | null {
+    const waiting = this.db.prepare<[string], { mine: number | null }>(`
+      SELECT MAX(owner = ?) AS mine FROM chat_follow_ups WHERE text IS NOT NULL
+    `).get(this.owner);
+    if (waiting?.mine === 1) return 'review';
+    return waiting?.mine === 0 ? 'unavailable' : null;
+  }
+
+  reviewForMove() {
+    const rows = this.db.prepare<[string], ReviewRow>(`
+      SELECT session_id AS sessionId, id, text, selection, CAST(position AS TEXT) AS position
+      FROM chat_follow_ups WHERE owner = ? AND text IS NOT NULL ORDER BY chat_follow_ups.position
+    `).all(this.owner);
+    return {
+      messages: rows.map((row) => ({
+        sessionId: this.secrets.redact(row.sessionId), id: this.secrets.redact(row.id), text: this.secrets.redact(row.text),
+        position: row.position, revision: this.#reviewRevision(row),
+      })),
+    };
+  }
+
+  cancelForMove({ position, revision }: ReviewTarget): boolean {
+    return this.db.transaction(() => {
+      const row = this.db.prepare<[string, string], ReviewRow>(`
+        SELECT session_id AS sessionId, id, text, selection, CAST(position AS TEXT) AS position
+        FROM chat_follow_ups WHERE owner = ? AND position = ? AND text IS NOT NULL
+      `).get(this.owner, position);
+      if (!row || this.#reviewRevision(row) !== revision) return false;
+      this.cancel(row.sessionId, row.id);
+      return true;
+    }).immediate();
   }
 
   view(sessionId: string) {
@@ -45,13 +91,41 @@ export class ChatFollowUps {
     return { sessionId, paused: queue?.paused === 1, messages: this.secrets.redactDeep(messages) };
   }
 
-  enqueue(sessionId: string, { id, text, selection }: Message): void {
-    this.db.transaction(() => {
+  // A second client may still have the old session ID after the desktop drops its mapping.
+  // Close all the requested queues together, or leave every chat usable.
+  retire(sessionIds: string[], operationId: string | null = null): string | null {
+    if (!sessionIds.length) return null;
+    return this.db.transaction(() => {
+      const ids = JSON.stringify(sessionIds);
+      const pending = this.db.prepare<[string, string], { session_id: string }>(`
+        SELECT session_id FROM chat_follow_ups
+        WHERE owner = ? AND text IS NOT NULL AND session_id IN (SELECT value FROM json_each(?))
+        ORDER BY position LIMIT 1
+      `).get(this.owner, ids);
+      if (pending) return pending.session_id;
+      // Roster removal is final. A delayed desktop rollback must not undo it.
+      this.db.prepare(`
+        INSERT INTO retired_chat_queues (owner, session_id, operation_id)
+        SELECT ?, value, ? FROM json_each(?) WHERE true
+        ON CONFLICT (owner, session_id) DO UPDATE SET operation_id = NULL WHERE excluded.operation_id IS NULL
+      `).run(this.owner, operationId, ids);
+      return null;
+    }).immediate();
+  }
+
+  restore(operationId: string): void {
+    this.db.prepare('DELETE FROM retired_chat_queues WHERE owner = ? AND operation_id = ?').run(this.owner, operationId);
+  }
+
+  enqueue(sessionId: string, { id, text, selection }: Message): boolean {
+    return this.db.transaction(() => {
+      if (this.db.prepare('SELECT 1 FROM retired_chat_queues WHERE owner = ? AND session_id = ?').get(this.owner, sessionId)) return false;
       this.db.prepare('INSERT OR IGNORE INTO chat_follow_up_queues VALUES (?, ?, 0)').run(this.owner, sessionId);
       this.db.prepare(`
         INSERT INTO chat_follow_ups (owner, session_id, id, text, selection) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT (owner, session_id, id) DO NOTHING
       `).run(this.owner, sessionId, id, this.secrets.redact(text), selection ? JSON.stringify(this.secrets.redactDeep(selection)) : null);
+      return true;
     }).immediate();
   }
 

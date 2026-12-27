@@ -14,6 +14,24 @@ const bot = {
 };
 type Saved = { revision: number; bots: { id: string; name: string; sessionId: string; profile: unknown }[]; byBot: { bee: string }; botByRoutine: Record<string, string> };
 
+it('explains a paused queue separately from a revision conflict when removing a Home Bot', async ({ expect }) => {
+  const { api } = await startInProcess(makeHome());
+  const saved = await api.call<Saved>('PUT', path, { revision: 0, bots: [bot] });
+  const chat = new Session(api, saved.byBot.bee);
+  const queue = `/v1/sessions/${chat.id}/follow-ups`;
+  const waiting = await chat.send(call('write_file', { path: 'never.txt', content: 'test' }));
+  const next = { id: 'next', text: 'Check seats' };
+  await api.call('POST', queue, next);
+  await chat.decide(waiting.approvals[0]!.callId, 'deny');
+  await chat.settled();
+  const remove = () => api.call('PUT', path, { revision: saved.revision, bots: [] });
+  await expect(remove()).rejects.toThrow(/422.*queued messages/);
+  expect(await api.call('GET', path)).toEqual(saved);
+  expect(await api.call('GET', queue)).toMatchObject({ paused: true, messages: [next] });
+  await api.call('DELETE', queue + '/next');
+  expect(await remove()).toMatchObject({ bots: [] });
+});
+
 it('loads names, tasks and the same chat on another device without device permissions or drafts', async ({ expect }) => {
   const home = makeHome();
   const { api, daemon } = await startInProcess(home);

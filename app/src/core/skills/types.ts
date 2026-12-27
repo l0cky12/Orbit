@@ -10,6 +10,7 @@ export interface SkillSummary {
   readonly description: string;
   /** The program that an approved pulled skill comes from. The user's own skills have none. */
   readonly provider?: string;
+  readonly pack?: { readonly repository: string; readonly id: string; readonly bots: readonly string[] | null };
 }
 
 export interface Skill extends SkillSummary, SkillText {
@@ -23,11 +24,13 @@ export interface BrokenSkill {
 }
 
 export interface SkillList {
+  readonly obsidian?: boolean;
   readonly skills: readonly SkillSummary[];
   readonly broken: readonly BrokenSkill[];
 }
 
 export interface SkillService {
+  setObsidianSkills(installed: boolean): Promise<void>;
   listSkills(): Promise<SkillList>;
   loadSkill(slug: string): Promise<Skill>;
   createSkill(slug: string, text: SkillText): Promise<Skill>;

@@ -17,14 +17,20 @@ const unsafe = [];
 let cached;
 let listing;
 let blockWrite;
+let queued = false;
 Object.assign(answers, {
   home_status: () => ({ kind: "home", server: "https://orbit.test", account: { id: "me", email: "me@example.com" } }),
   home_profile: () => remote,
   home_revision: () => remote.revision,
+  chat_follow_ups: ({ botId, action }) => {
+    assert.equal(action.kind, "read");
+    return { sessionId: "session-" + botId, paused: true, messages: queued ? [{ id: "next", text: "Count seats" }] : [] };
+  },
   save_home_profile: async ({ revision, bots }) => {
     writes.push({ revision, bots });
     await blockWrite;
     if (revision !== remote.revision) throw "Bots changed on another device.";
+    if (queued) throw "Resume or cancel queued messages in the original chat before removing its Bot.";
     return remote = profile(revision + 1, bots);
   },
   save_document: ({ key, text }) => { if (key === "orbit") cached = JSON.parse(text).value; },
@@ -84,13 +90,31 @@ test("a fresh installation opens the existing home, including bots without deskt
   assert.doesNotMatch(JSON.stringify(writes), /private|Calendar|Wake up|unread|chief-of-staff/);
   assert.equal(cached.draftRevision, undefined);
 
-  deleteBot(id);
+  queued = true;
+  await deleteBot(id);
+  await settled();
+  assert.deepEqual(core.snapshot().bots.map(({ name }) => name), ["Ada", "Josephine"]);
+  assert.equal(home.status.get().state, "saved");
+  assert.equal(cached.draftRevision, undefined);
+  const { overlays } = await load("/src/ui/overlay-state.ts");
+  assert.equal(overlays.get().dialogs.at(-1).title, "Josephine has queued messages");
+  overlays.set({ dialogs: [] });
+  queued = false;
+  const removing = Promise.withResolvers();
+  blockWrite = removing.promise;
+  const pendingDelete = deleteBot(id);
+  assert.equal(core.snapshot().bots.some((bot) => bot.id === id), true);
+  core.updateBot({ botId: "ada", patch: { name: "Ada while waiting" } });
+  removing.resolve();
+  await pendingDelete;
   core.reset();
   await settled();
   assert.deepEqual(remote.bots.map(({ id }) => id), ["ada"]);
+  assert.equal(remote.bots[0].name, "Ada while waiting");
   assert.deepEqual(unsafe, []);
 
-  remote = profile(11, [{ ...legacy, name: "Ada on laptop" }]);
+  assert.equal(remote.revision, 11);
+  remote = profile(12, [{ ...legacy, name: "Ada on laptop" }]);
   core.updateBot({ botId: "ada", patch: { name: "Ada on desktop" } });
   await settled();
   assert.equal(home.status.get().state, "conflict");
@@ -101,23 +125,23 @@ test("a fresh installation opens the existing home, including bots without deskt
   assert.equal(remote.bots[0].name, "Ada on laptop");
   assert.equal(core.snapshot().bots[0].name, "Ada on desktop");
   assert.equal(cached.world.bots[0].name, "Ada on desktop");
-  assert.equal(cached.draftRevision, 10);
+  assert.equal(cached.draftRevision, 11);
   const restored = createHomeSync({ homeProfile: () => remote }, () => {}, () => {}, {
     revision: cached.draftRevision, bots: cached.world.bots,
   });
   await restored.refresh();
   assert.equal(restored.status.get().state, "conflict");
-  assert.equal(restored.draftRevision(), 10);
+  assert.equal(restored.draftRevision(), 11);
   await home.refresh(true);
   await settled();
   assert.equal(core.snapshot().bots[0].name, "Ada on laptop");
   assert.equal(core.snapshot().bots[0].routines[0].id, "wake");
   assert.equal(view.get().drafts.ada, "private draft");
   assert.equal(cached.draftRevision, undefined);
-  remote = profile(12, [{ ...legacy, name: "Updated" }]);
+  remote = profile(13, [{ ...legacy, name: "Updated" }]);
   await focus(true);
   assert.equal(core.snapshot().bots[0].name, "Updated");
-  remote = profile(13, [{ ...legacy, name: "Updated without refocusing" }]);
+  remote = profile(14, [{ ...legacy, name: "Updated without refocusing" }]);
   document.hidden = true;
   t.mock.timers.tick(15_000);
   await settled();
@@ -133,6 +157,76 @@ test("a fresh installation opens the existing home, including bots without deskt
   assert.equal(core.snapshot().bots[0].name, "Updated without refocusing");
   assert.equal(view.get().drafts.ada, "private draft");
   assert.equal(writes.length, count);
+});
+
+test("a queued message cannot hide a stale or unreachable Home profile", async () => {
+  for (const state of ["conflict", "offline", "saved"]) {
+    const rejection = state === "offline" ? "Offline" : "Bots changed on another device.";
+    const sync = createHomeSync({
+      homeProfile: async () => profile(4, [legacy]),
+      homeRevision: async () => {
+        if (state === "offline") throw new Error("Offline");
+        return state === "conflict" ? 5 : 4;
+      },
+      chatFollowUps: async () => ({ sessionId: "session-ada", paused: true, messages: [{ id: "next", text: "Count seats" }] }),
+      saveHomeProfile: async () => { throw new Error(rejection); },
+    }, () => {}, () => {});
+    await sync.refresh();
+    let removed = false;
+    const attempt = sync.removeBot("ada", () => { removed = true; });
+    // Home can also refuse a still-active turn with a 409 at the same revision.
+    await assert.rejects(attempt, state === "saved" ? { kind: "queued", message: "ada" } : { message: rejection });
+    assert.equal(sync.status.get().state, state);
+    assert.equal(removed, false);
+    assert.equal(sync.knows("ada"), true);
+  }
+});
+
+test("an offline revision check after a refused removal lets the owner retry edits without removing the Bot", async () => {
+  const calls = [];
+  let bots;
+  const sync = createHomeSync({
+    homeProfile: async () => profile(4, [legacy]),
+    homeRevision: async () => { throw new Error("Offline"); },
+    chatFollowUps: async () => assert.fail("cannot check a chat until the revision is known"),
+    saveHomeProfile: async (revision, next) => {
+      calls.push([revision, next.map((bot) => bot.name)]);
+      if (!next.length) throw new Error("Your bots changed on another device.");
+      return profile(revision + 1, next);
+    },
+  }, (loaded) => { bots = loaded; }, () => {});
+  await sync.refresh();
+  await assert.rejects(sync.removeBot("ada", () => assert.fail("removed a Bot while offline")), /Offline/);
+  assert.equal(sync.status.get().state, "offline");
+  assert.equal(sync.knows("ada"), true);
+  sync.edit([{ ...bots[0], name: "Still here" }]);
+  assert.equal(sync.status.get().unsaved, true);
+  await sync.retry();
+  assert.deepEqual(calls, [[4, []], [4, ["Still here"]]]);
+  assert.equal(sync.status.get().state, "saved");
+  assert.equal(sync.status.get().unsaved, false);
+});
+
+test("a busy Home Bot with no queued messages leaves subsequent edits free to save", async () => {
+  const calls = [];
+  let bots;
+  const sync = createHomeSync({
+    homeProfile: async () => profile(4, [legacy]),
+    homeRevision: async () => 4,
+    chatFollowUps: async () => ({ sessionId: "session-ada", paused: false, messages: [] }),
+    saveHomeProfile: async (revision, next) => {
+      calls.push([revision, next.map((bot) => bot.name)]);
+      if (!next.length) throw new Error("Your bots changed on another device.");
+      return profile(revision + 1, next);
+    },
+  }, (loaded) => { bots = loaded; }, () => {});
+  await sync.refresh();
+  await assert.rejects(sync.removeBot("ada", () => assert.fail("removed a busy Bot")), /current work.*routines/);
+  assert.equal(sync.status.get().state, "saved");
+  sync.edit([{ ...bots[0], name: "New name" }]);
+  await settled();
+  assert.deepEqual(calls, [[4, []], [4, ["New name"]]]);
+  assert.equal(sync.status.get().unsaved, false);
 });
 
 test("joining an empty Home leaves it available for a move until someone creates a bot", async () => {

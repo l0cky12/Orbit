@@ -106,6 +106,8 @@ export class HomeProfile {
       try {
         team.syncRoster(roster);
       } catch (error) {
+        // The desktop treats a 409 as a possible revision conflict. Preserve the queue instructions.
+        if (error instanceof Refused && error.kind === 'queued') throw new HttpError(422, error.message);
         if (error instanceof Refused) throw new HttpError(error.kind === 'conflict' ? 409 : 400, error.message);
         throw error;
       }

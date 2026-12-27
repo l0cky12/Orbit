@@ -237,4 +237,15 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 orbit
 
 ## Report a problem
 
-If this page does not help, [open a bug report](https://github.com/l0cky12/grok-bot-clone/issues/new?template=bug_report.yml). To add diagnostics, open **Settings**, **General**, and choose **Copy Redacted Diagnostics**. Read the text before you post it. Remove secrets, tokens, and API keys from everything that you attach. For a security problem, follow the [security policy](../SECURITY.md) instead.
+For security problems, follow the [security policy](../SECURITY.md). Anyone can read a public issue, including earlier versions after an edit.
+
+1. Open the account menu and choose **More**, **About Orbit**, then **Report a bug**.
+2. Describe what you did and what happened. Remove personal details, passwords and keys.
+3. Review the technical details below the description. Turn off **Include diagnostics** to send only your description.
+4. Choose **Post public issue**. Orbit posts through a GitHub App. You do not need a GitHub account.
+
+Open **My reports** in **About Orbit** to see your last 20 issue numbers for this profile on this device. Select an issue to read the discussion, or choose **Check status** to ask GitHub whether the issue is open or closed.
+
+If Orbit cannot confirm delivery, leave the description and diagnostics unchanged. Wait a minute and try again. Orbit checks for the original issue. You can close and reopen the dialog to retry while Orbit is running. **Discard report** or quitting Orbit clears the failed attempt. Use **Find this report** before starting over, since a new report can create a duplicate.
+
+If you see **Copy report**, this build has no [reporting service](../infra/report-worker/README.md). Copy the text, choose **Open GitHub**, sign in and paste it into a new issue. If Orbit will not open, use the [GitHub bug report form](https://github.com/l0cky12/Orbit/issues/new?template=bug_report.yml).

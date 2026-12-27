@@ -31,7 +31,7 @@ function deleteCopy({ path, file }: SavedFile) {
 type Chosen = readonly (ChosenFile | Promise<ChosenFile>)[];
 
 async function addFiles(botId: string, chosen: Chosen, resets: number) {
-  const isReset = () => pending.get().resets !== resets;
+  const isReset = () => pending.get().resets !== resets || !adding.has(botId);
   const problems: string[] = [];
   for await (const file of chosen) {
     if (pendingFor(botId).length >= MAX_FILES) {

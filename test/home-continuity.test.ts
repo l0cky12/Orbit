@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
 import { createPrivate, initHome, sessionPath } from '../src/home/account.js';
@@ -141,6 +142,107 @@ it('refuses moving until queued follow-ups have been sent or cancelled', async (
   const starts = (await new Session(api, chat.id).events()).flatMap((event) => event.kind === 'turn_started' ? [event.turnId] : []);
   expect(starts.filter((id) => id === sent.id)).toEqual([sent.id]);
   expect(starts).not.toContain(cancelled.id);
+});
+
+const recovery = move + '/follow-ups';
+type ReviewedMessage = { sessionId: string; id: string; text: string; position: string; revision: string };
+
+// An older install can have a queue without a Bot mapping or even a chat history.
+function seedQueue(local: Home, owner: string, sessionId: string, text: string) {
+  const db = openDatabase(join(local.path, 'agentd.sqlite'));
+  try {
+    db.prepare('INSERT INTO chat_follow_up_queues VALUES (?, ?, 0)').run(owner, sessionId);
+    return String(db.prepare(
+      'INSERT INTO chat_follow_ups (owner, session_id, id, text) VALUES (?, ?, ?, ?)',
+    ).run(owner, sessionId, 'same', text).lastInsertRowid);
+  } finally {
+    db.close();
+  }
+}
+
+it('keeps foreign messages private and refuses a cancellation reviewed before restart', async () => {
+  const local = makeHome();
+  const hidden = randomUUID();
+  seedQueue(local, 'local', hidden, 'Mine');
+  const foreign = seedQueue(local, 'foreign', randomUUID(), 'Foreign message');
+  const first = await startInProcess(local);
+  const review = (api: ApiClient) => api.call<{ messages: ReviewedMessage[] }>('GET', recovery);
+  const previous = await review(first.api);
+  expect(previous.messages).toMatchObject([{ sessionId: hidden, text: 'Mine' }]);
+  await first.daemon.stop();
+  const { api } = await startInProcess(local);
+  const cancel = ({ position, revision }: ReviewedMessage) => api.call('POST', recovery + '/cancel', { position, revision });
+  await expect(cancel(previous.messages[0]!)).rejects.toThrow(/409/);
+  const { messages } = await review(api);
+  expect(messages).toMatchObject([{ sessionId: hidden, text: 'Mine' }]);
+  await expect(cancel({ ...messages[0]!, position: foreign })).rejects.toThrow(/409/);
+  await cancel(messages[0]!);
+  expect(await review(api)).toEqual({ messages: [] });
+  const { credentials } = await device((await host()).server);
+  await expect(api.call('POST', move, { ...empty, ...credentials })).rejects.toThrow(/409.*queued messages outside the current profile/);
+  const check = openDatabase(join(local.path, 'agentd.sqlite'));
+  try {
+    expect(check.prepare('SELECT owner, text FROM chat_follow_ups WHERE text IS NOT NULL').all()).toEqual([
+      { owner: 'foreign', text: 'Foreign message' },
+    ]);
+  } finally {
+    check.close();
+  }
+});
+
+it.each([false, true])('recovers a hidden queue after restart (reachable queue: %s)', async (reachable) => {
+  const privateValue = 'synthetic-secret-from-a-legacy-queue';
+  const local = makeHome({}, { TEST_KEY: privateValue });
+  const first = await startInProcess(local);
+  const old = randomUUID();
+  const current = await Session.create(first.api);
+  const queue = (id: string) => `/v1/sessions/${id}/follow-ups`;
+  const approval = call('write_file', { path: 'pending.txt', content: 'synthetic' });
+  await first.api.call('PUT', '/v1/agents', { agents: [{ id: bot.id, name: bot.name, instructions: bot.instructions, sessionId: current.id }] });
+  const pending = (await current.send(approval)).approvals;
+  await first.daemon.stop();
+  seedQueue(local, 'local', old, 'Hidden message ' + privateValue);
+  if (reachable) seedQueue(local, 'local', current.id, 'Reachable message');
+
+  const source = await startInProcess(local);
+  const shared = await host();
+  const { credentials, api } = await device(shared.server);
+  const retry = () => source.api.call('POST', move, { ...empty, ...credentials, bots: [bot], byBot: { kip: current.id } });
+  await expect(retry()).rejects.toThrow(/409.*queued/i);
+  expect(await api.call('GET', path)).toMatchObject({ revision: 0, bots: [] });
+  await expect(api.call('GET', recovery)).rejects.toThrow(/404/);
+  const review = () => source.api.call<{ messages: ReviewedMessage[] }>('GET', recovery);
+  const { messages } = await review();
+  expect(messages).toMatchObject([
+    { sessionId: old, id: 'same', text: 'Hidden message [redacted:TEST_KEY]' },
+    ...(reachable ? [{ sessionId: current.id, id: 'same', text: 'Reachable message' }] : []),
+  ]);
+  const cancel = ({ position, revision }: ReviewedMessage) => source.api.call('POST', recovery + '/cancel', { position, revision });
+  const hidden = messages[0]!;
+  await expect(api.call('POST', recovery + '/cancel', { position: hidden.position, revision: hidden.revision })).rejects.toThrow(/404/);
+  await expect(source.api.call('GET', queue(old))).rejects.toThrow(/404/);
+  if (reachable) {
+    expect(await source.api.call('GET', queue(current.id))).toMatchObject({ paused: true });
+    await source.api.call('PATCH', queue(current.id) + '/same', { text: 'Edited message' });
+    await expect(cancel(messages[1]!)).rejects.toThrow(/409/);
+  }
+  await cancel(hidden);
+  await expect(cancel(hidden)).rejects.toThrow(/409/);
+  expect((await review()).messages).toMatchObject(reachable ? [{ sessionId: current.id, id: 'same', text: 'Edited message' }] : []);
+  if (reachable) {
+    await expect(retry()).rejects.toThrow(/409.*queued/);
+    await cancel((await review()).messages[0]!);
+  }
+  expect((await new Session(source.api, current.id).view()).approvals).toEqual(pending);
+  const chat = new Session(source.api, current.id);
+  await expect(retry()).rejects.toThrow(/409.*pending approvals/);
+  expect((await chat.view()).approvals).toEqual(pending);
+  await chat.decideNext('deny');
+  expect((await chat.events()).some((event) => event.kind === 'turn_started' && event.turnId === 'same')).toBe(false);
+  expect(await retry()).toEqual({ ok: true });
+  expect((await new Session(api, current.id).view()).approvals).toEqual([]);
+  expect(await review()).toEqual({ messages: [] });
+  expect((await new Session(api, current.id).events()).some((event) => event.kind === 'turn_started' && event.turnId === 'same')).toBe(false);
 });
 
 it('keeps event routines and their history paused in Home until the owner chooses a schedule', async ({ expect }) => {

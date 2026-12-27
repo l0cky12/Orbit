@@ -7,6 +7,8 @@ import { BoxImage } from './boxes/byo-image.js';
 import { ModelName } from './selection.js';
 import { windowsPrivateStorage } from './windows-storage.js';
 
+export const CatalogRepository = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/(?!\.{1,2}$)[a-zA-Z0-9_.-]{1,100}$/);
+
 const McpServerConfig = z.strictObject({
   command: z.string().min(1),
   args: z.array(z.string()).default([]),
@@ -88,6 +90,7 @@ const ConfigFile = z.strictObject({
   tailscaleControlUrl: z.url({ protocol: /^https?$/ }).optional(),
   mcpServers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), McpServerConfig).default({}),
   cloudUrl: ApiBase.optional(),
+  skillCatalogs: z.array(CatalogRepository).max(8).optional(),
 });
 
 export type Config = Omit<z.infer<typeof ConfigFile>, 'workspace'> & { home: string; workspace: string };

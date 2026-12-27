@@ -79,6 +79,7 @@ type Deps = { db: Db; events: EventLog; routines: Routines; workspaces: Workspac
 export function planDelivery(sessionId: string, { db, events, routines, workspaces }: Deps): void {
   const [created] = events.read(sessionId, 0, 1);
   if (created?.kind !== 'session_created' || (created.origin.kind !== 'cron' && !(created.origin.kind === 'trigger' && created.origin.source === 'slack'))) return;
+  if (routines.isRestricted(created.origin.jobId)) return;
   const routine = routines.get(created.origin.jobId);
   const target = routine && deliveryTarget(routine.prompt, workspaces);
   if (!target) return;

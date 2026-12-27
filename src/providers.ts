@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto';
 import { AnthropicProvider } from './anthropic.js';
 import { noKey, type ApiKeys, type FoundKey, type KeyStatus } from './api-keys.js';
 import { ApiModels, NOT_READ, type ModelList } from './api-models.js';
@@ -83,6 +84,22 @@ export class Providers {
     const config = this.#configs.find(({ kind }) => kind === selection.provider);
     if (!config) throw new Error(`the provider ${selection.provider} is no longer configured`);
     return withChoice(config, selection);
+  }
+
+  /** Scheduled routines use the daemon default. Reading this route never queries provider models. */
+  routineRoute(): { provider: string; model: string; fingerprint: string } | null {
+    const config = this.#config;
+    if (config.kind === 'fake') return { provider: 'fake', model: 'fake', fingerprint: 'fake' };
+    if (!isApiProvider(config) || !config.model) return null;
+    try {
+      const key = this.#keys.find(config);
+      if (config.kind === 'anthropic' && !key) return null;
+      this.resolve(null);
+      const fingerprint = hash('sha256', JSON.stringify([config, key?.value, config.kind === 'anthropic' ? process.env.ANTHROPIC_BASE_URL : null]));
+      return { provider: config.kind, model: config.model, fingerprint };
+    } catch {
+      return null;
+    }
   }
 
   async overview(): Promise<Overview> {

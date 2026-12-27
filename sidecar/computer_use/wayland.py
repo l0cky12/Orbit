@@ -1,0 +1,495 @@
+"""Consent-based desktop control for Wayland (Hyprland first).
+
+    w = Wayland(None)
+    img = w.capture()                       # PIL RGB, every monitor
+    w.perform({"kind": "click", "x": 0.5, "y": 0.5})
+    w.interrupted()                         # None | 'stop' | 'pause'
+    w.reset()                               # clear 'pause' after an explicit resume
+    w.close()
+
+Everything goes through protocols any same-user client may use
+(wlr-screencopy, wlr-virtual-pointer, virtual-keyboard); there is no uinput,
+no root, no XWayland. A backend that cannot arm an emergency stop refuses to
+start. See WAYLAND.md for setup and limitations.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from PIL import Image
+
+from . import wl_guard
+from .wl_capture import Capturer, Layout
+from .wl_guard import HyprIPC, HyprlandStop, IdleWatcher, StopChannel
+from .wl_input import BTN_LEFT, BTN_RIGHT, MAX_SCROLL_TICKS, Keyboard, Pointer
+from .wl_keys import resolve_key
+from .wl_wire import (
+    Connection,
+    WaylandDisconnected,
+    WaylandError,
+    WaylandProtocolError,
+    WaylandUnsupported,
+)
+
+__all__ = [
+    "InvalidAction",
+    "Wayland",
+    "WaylandDisconnected",
+    "WaylandError",
+    "WaylandInterrupted",
+    "WaylandOptions",
+    "WaylandUnsupported",
+    "diagnose",
+]
+
+REQUIRED_GLOBALS = (
+    "wl_seat",
+    "wl_shm",
+    "wl_output",
+    "zxdg_output_manager_v1",
+    "zwlr_screencopy_manager_v1",
+    "zwlr_virtual_pointer_manager_v1",
+    "zwp_virtual_keyboard_manager_v1",
+    "ext_idle_notifier_v1",
+)
+ACTION_KINDS = ("move", "click", "doubleClick", "rightClick", "drag", "scroll", "type", "key")
+CURSOR_TOLERANCE = 2.0  # px between where we put the cursor and where the compositor says it is
+DRIFT_TOLERANCE = 4.0  # px of movement we did not make that counts as a human
+GRACE_S = 0.03  # input arriving this soon after our last event is treated as ours
+
+
+class WaylandInterrupted(WaylandError):
+    """The emergency stop fired or a person touched the input devices."""
+
+    def __init__(self, reason: str, detail: str = ""):
+        self.reason = reason
+        super().__init__(f"{reason}: {detail}" if detail else reason)
+
+
+class InvalidAction(WaylandError, ValueError):
+    """The action dict is malformed. Nothing was sent to the compositor."""
+
+
+@dataclass(frozen=True)
+class WaylandOptions:
+    # Injected emergency-stop channel (tests, or a different compositor's shortcut).
+    # None means "arm Hyprland's global shortcut, and refuse to start if that fails".
+    stop_channel: StopChannel | None = None
+    # Injected Hyprland IPC. None means "detect from the environment".
+    ipc: HyprIPC | None = None
+    detect_ipc: bool = True
+    socket_path: str | None = None  # Wayland socket override; default WAYLAND_DISPLAY
+    idle_timeout_ms: int = 100
+    settle_slack_s: float = 0.4
+
+
+class Wayland:
+    def __init__(self, window: str | None = None, *, options: WaylandOptions | None = None):
+        if window is not None:
+            raise WaylandUnsupported(
+                f"cannot target window {window!r}: Wayland gives no way to confine input to one window "
+                "(input goes to whatever is focused, and the pointer is global), so only whole-desktop "
+                "control is offered. Pass window=None."
+            )
+        opts = options or WaylandOptions()
+        self._opts = opts
+        self._thread = threading.get_ident()
+        self._closed = False
+        self._stop = False
+        self._pause = False
+        self._acting = False
+        self._grace_until = 0.0
+        self._first_move = False
+        self._pause_reason = ""
+        self._parts: list[Any] = []
+
+        self.conn = Connection(opts.socket_path)
+        try:
+            self._setup(opts)
+        except BaseException:
+            self._teardown()
+            raise
+
+    # -- construction ------------------------------------------------------
+
+    def _setup(self, opts: WaylandOptions) -> None:
+        conn = self.conn
+        missing = [g for g in REQUIRED_GLOBALS if not conn.has_global(g)]
+        if missing:
+            raise WaylandUnsupported(
+                "this compositor lacks required protocols: " + ", ".join(missing)
+                + ". Desktop control needs wlroots-style screencopy and virtual input (Hyprland has them)."
+            )
+        self._ipc = opts.ipc or (HyprIPC.detect() if opts.detect_ipc else None)
+        # Emergency stop first: nothing else is set up if it cannot be armed.
+        self._stopper = opts.stop_channel or HyprlandStop(conn, self._ipc)
+        self._parts.append(self._stopper)
+        seat = conn.bind("wl_seat", max_version=7)
+        self._idle = IdleWatcher(conn, seat, opts.idle_timeout_ms, self._on_resumed)
+        self._parts.append(self._idle)
+        self._capturer = Capturer(conn)
+        self._parts.append(self._capturer)
+        self._pointer = Pointer(conn, seat, self._sleep, self._tick)
+        self._pointer.on_moved = self._after_move
+        self._pointer.before_press = self._before_press
+        self._parts.append(self._pointer)
+        self._keyboard = Keyboard(conn, seat, self._sleep, self._tick)
+        self._parts.append(self._keyboard)
+        self._seat = seat
+        conn.roundtrip()
+        # Let the idle clock start so the first action sees a quiet desktop.
+        conn.wait_until(lambda: self._idle.idle, opts.idle_timeout_ms / 1000 + 0.2)
+
+    # -- public API --------------------------------------------------------
+
+    def capture(self) -> Image.Image:
+        self._enter()
+        if self._stop:
+            raise WaylandInterrupted("stop")
+        try:
+            img = self._capturer.capture()
+        except (WaylandDisconnected, WaylandProtocolError) as e:
+            self._lost(e)
+        self._check()
+        return img
+
+    def perform(self, action: dict) -> None:
+        self._enter()
+        plan = self._parse(action)
+        self._ready()
+        try:
+            layout = self._capturer.layout()
+            self._typing = plan[0] in ("type", "key")
+            if self._typing and self._ipc:
+                # Refuse a protected window before even changing the seat's keymap.
+                # _tick rechecks focus before each press.
+                self._ipc.guard_input()
+                self._pointer.pos = self._cursor()
+            self._acting, self._first_move = True, True
+            try:
+                self._run(plan, layout)
+            finally:
+                self._finish_burst()
+        except (WaylandDisconnected, WaylandProtocolError) as e:
+            self._lost(e)
+        self._settle()
+
+    def interrupted(self) -> str | None:
+        self._enter()
+        if self._closed:
+            return "stop"
+        self._pump()
+        if self._stop:
+            return "stop"
+        return "pause" if self._pause else None
+
+    def reset(self) -> None:
+        """Clear 'pause' after the person explicitly resumed. 'stop' is final."""
+        self._enter()
+        if self._closed:
+            return
+        self._pump()
+        self._pause = False
+        self._pause_reason = ""
+
+    def close(self) -> None:
+        self._enter()
+        if self._closed:
+            return
+        self._stop = True
+        self._teardown()
+
+    @property
+    def pause_reason(self) -> str:
+        return self._pause_reason
+
+    # -- guard state -------------------------------------------------------
+
+    def _enter(self) -> None:
+        if threading.get_ident() != self._thread:
+            raise WaylandError("Wayland must be used from the thread that created it")
+
+    def _latch_pause(self, why: str) -> None:
+        if not self._pause:
+            self._pause, self._pause_reason = True, why
+
+    def _on_resumed(self) -> None:
+        # Input after the desktop had gone quiet, outside our own bursts: a person.
+        if not self._acting and time.monotonic() >= self._grace_until:
+            self._latch_pause("keyboard or mouse used by someone else")
+
+    def _lost(self, err: Exception) -> None:
+        self._stop = True
+        raise WaylandInterrupted("stop", f"compositor connection lost ({err})") from err
+
+    def _pump(self) -> None:
+        if self._closed:
+            return
+        try:
+            self.conn.dispatch(0)
+        except (WaylandDisconnected, WaylandProtocolError) as e:
+            self._lost(e)
+        if self._stopper.triggered:
+            self._stop = True
+
+    def _check(self) -> None:
+        self._pump()
+        if self._stop:
+            raise WaylandInterrupted("stop", "emergency stop")
+
+        if self._pause:
+            raise WaylandInterrupted("pause", self._pause_reason)
+
+    def _tick(self):
+        self._check()
+        self._before_press()
+        if self._typing and self._ipc:
+            self._ipc.guard_input()
+
+    def _sleep(self, seconds: float) -> None:
+        deadline = time.monotonic() + seconds
+        while True:
+            self._check()
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            self.conn.dispatch(min(left, 0.02))
+
+    def _wait_idle(self, limit: float) -> bool:
+        self.conn.wait_until(
+            lambda: self._idle.idle or self._pause or self._stop or self._stopper.triggered, limit
+        )
+        self._pump()
+        return self._idle.idle and not self._pause and not self._stop
+
+    def _ready(self) -> None:
+        """Pre-flight: no stop, no pause, and the desktop is quiet."""
+        self._pump()
+        if self._stop:
+            raise WaylandInterrupted("stop")
+        if self._pause:
+            raise WaylandInterrupted("pause", self._pause_reason)
+        if not self._wait_idle(self._opts.idle_timeout_ms / 1000 + self._opts.settle_slack_s):
+            if self._stop:
+                raise WaylandInterrupted("stop")
+            self._latch_pause(self._pause_reason or "input devices are not quiet")
+            raise WaylandInterrupted("pause", self._pause_reason)
+
+    def _quiet(self) -> None:
+        """Mid-action listening window: stop injecting and check nobody else is typing."""
+        self.conn.roundtrip()
+        self._acting = False
+        try:
+            ok = self._wait_idle(self._opts.idle_timeout_ms / 1000 + self._opts.settle_slack_s)
+        finally:
+            self._acting = True
+        if self._stop:
+            raise WaylandInterrupted("stop")
+        if not ok:
+            self._latch_pause(self._pause_reason or "input devices are not quiet")
+            raise WaylandInterrupted("pause", self._pause_reason)
+
+    def _finish_burst(self) -> None:
+        """Always runs: let go of everything we hold, then let the compositor catch up."""
+        self._acting = True
+        try:
+            self._pointer.release_all()
+            self._keyboard.release_all()
+            self.conn.roundtrip(2.0)
+        except (WaylandDisconnected, WaylandProtocolError) as e:
+            self._stop = True
+            self._acting = False
+            raise WaylandInterrupted("stop", f"compositor connection lost ({e})") from e
+        finally:
+            self._grace_until = time.monotonic() + GRACE_S
+            self._acting = False
+
+    def _settle(self) -> None:
+        """After an action the desktop must go quiet again; if it never does, someone is using it."""
+        if self._wait_idle(self._opts.idle_timeout_ms / 1000 + self._opts.settle_slack_s):
+            return
+        if not self._stop and not self._pause:
+            self._latch_pause("input devices did not go quiet after the action")
+
+    # -- cursor verification (Hyprland IPC) ---------------------------------
+
+    def _cursor(self) -> tuple[float, float]:
+        return self._ipc.cursor_pos()
+
+    def _after_move(self, gx: int, gy: int) -> None:
+        if self._ipc is None:
+            return
+        self.conn.roundtrip()
+        x, y = self._cursor()
+        if abs(x - gx) <= CURSOR_TOLERANCE and abs(y - gy) <= CURSOR_TOLERANCE:
+            self._first_move = False
+            return
+        if self._first_move:
+            # The first placement of an action may need the compositor's own mapping.
+            self._first_move = False
+            self._ipc.move_cursor(gx, gy)
+            x, y = self._cursor()
+            if abs(x - gx) <= CURSOR_TOLERANCE and abs(y - gy) <= CURSOR_TOLERANCE:
+                return
+            raise WaylandError(f"cursor would not go to ({gx}, {gy}); the compositor put it at ({x:.0f}, {y:.0f})")
+        self._latch_pause(f"mouse moved by someone else (cursor at {x:.0f},{y:.0f}, expected {gx},{gy})")
+        raise WaylandInterrupted("pause", self._pause_reason)
+
+    def _before_press(self) -> None:
+        pos = self._pointer.pos
+        if self._ipc is None or pos is None:
+            return
+        self._check()
+        x, y = self._cursor()
+        if not self._typing:
+            self._ipc.guard_input(x, y)
+        if abs(x - pos[0]) > DRIFT_TOLERANCE or abs(y - pos[1]) > DRIFT_TOLERANCE:
+            self._latch_pause(f"mouse moved by someone else (cursor at {x:.0f},{y:.0f}, expected {pos[0]},{pos[1]})")
+            raise WaylandInterrupted("pause", self._pause_reason)
+
+    # -- actions -----------------------------------------------------------
+
+    @staticmethod
+    def _unit(action: dict, key: str) -> float:
+        v = action.get(key)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0.0 <= v <= 1.0:
+            raise InvalidAction(f"{key} must be a number between 0 and 1, got {v!r}")
+        return float(v)
+
+    def _parse(self, action: dict) -> tuple:
+        """Validate everything up front so a bad action sends no input at all."""
+        if not isinstance(action, dict):
+            raise InvalidAction("action must be a dict")
+        kind = action.get("kind")
+        if kind not in ACTION_KINDS:
+            raise InvalidAction(f"unknown action kind {kind!r}; expected one of {', '.join(ACTION_KINDS)}")
+        if kind in ("move", "click", "doubleClick", "rightClick"):
+            return kind, (self._unit(action, "x"), self._unit(action, "y"))
+        if kind == "drag":
+            return kind, (self._unit(action, "x"), self._unit(action, "y")), (
+                self._unit(action, "toX"), self._unit(action, "toY"))
+        if kind == "scroll":
+            dy = action.get("dy")
+            if isinstance(dy, bool) or not isinstance(dy, (int, float)) or not math.isfinite(dy):
+                raise InvalidAction(f"dy must be a number, got {dy!r}")
+            ticks = int(round(dy))
+            if ticks == 0 or abs(ticks) > MAX_SCROLL_TICKS:
+                raise InvalidAction(f"dy must round to between 1 and {MAX_SCROLL_TICKS} ticks (signed), got {dy!r}")
+            return kind, (self._unit(action, "x"), self._unit(action, "y")), ticks
+        if kind == "type":
+            text = action.get("text")
+            if not isinstance(text, str):
+                raise InvalidAction("type needs a string 'text'")
+            from .wl_input import MAX_TYPE_CHARS
+            from .wl_keys import char_key
+
+            if len(text) > MAX_TYPE_CHARS:
+                raise InvalidAction(f"text is {len(text)} characters; the limit per action is {MAX_TYPE_CHARS}")
+            try:
+                for c in text:
+                    char_key(c)
+            except WaylandError as e:
+                raise InvalidAction(str(e)) from e
+            return kind, text
+        keys = action.get("keys")
+        if not isinstance(keys, list) or not keys or not all(isinstance(k, str) and k for k in keys):
+            raise InvalidAction("key needs a non-empty list of key names, e.g. ['Control', 'a']")
+        try:
+            return kind, [resolve_key(k) for k in keys]
+        except WaylandError as e:
+            raise InvalidAction(str(e)) from e
+
+    def _run(self, plan: tuple, layout: Layout) -> None:
+        kind = plan[0]
+        if self._ipc and not self._typing:
+            self._ipc.guard_input(*layout.locate(*plan[1]))
+            if kind == "drag":
+                self._ipc.guard_input(*layout.locate(*plan[2]))
+        if kind in ("move", "click", "doubleClick", "rightClick"):
+            gx, gy = layout.locate(*plan[1])
+            self._pointer.move(layout, gx, gy)
+            if kind == "move":
+                return
+            self._sleep(0.02)
+            if kind == "click":
+                self._pointer.click(BTN_LEFT)
+            elif kind == "rightClick":
+                self._pointer.click(BTN_RIGHT)
+            else:
+                self._pointer.double_click()
+        elif kind == "drag":
+            start, end = layout.locate(*plan[1]), layout.locate(*plan[2])
+            self._pointer.drag(layout, start, end)
+        elif kind == "scroll":
+            gx, gy = layout.locate(*plan[1])
+            self._pointer.move(layout, gx, gy)
+            self._sleep(0.02)
+            self._pointer.scroll(plan[2])
+        elif kind == "type":
+            self._keyboard.type_text(plan[1], self._quiet)
+        else:
+            self._keyboard.chord(plan[1])
+
+    # -- teardown ----------------------------------------------------------
+
+    def _teardown(self) -> None:
+        self._closed = True
+        self._acting = True
+        for part in reversed(self._parts):
+            try:
+                part.destroy() if hasattr(part, "destroy") else part.close()
+            except Exception:  # best effort: never leave a half-closed backend
+                pass
+        try:
+            self.conn.roundtrip(1.0)
+        except WaylandError:
+            pass
+        self.conn.close()
+        self._parts = []
+
+
+def diagnose() -> list[tuple[str, bool, str]]:
+    """Read-only setup check: (name, ok, detail). Sends no input."""
+    from . import wl_portal
+
+    rows: list[tuple[str, bool, str]] = []
+    try:
+        conn = Connection()
+    except WaylandError as e:
+        return [("wayland socket", False, str(e))]
+    rows.append(("wayland socket", True, "connected"))
+    for g in REQUIRED_GLOBALS:
+        rows.append((f"protocol {g}", conn.has_global(g), ""))
+    ipc = HyprIPC.detect()
+    rows.append(("Hyprland IPC", ipc is not None, ipc.path if ipc else "HYPRLAND_INSTANCE_SIGNATURE not set or socket missing"))
+    try:
+        stopper = HyprlandStop(conn, ipc)
+        rows.append(("emergency stop", True, stopper.description))
+    except WaylandError as e:
+        rows.append(("emergency stop", False, str(e)))
+    conn.close()
+    report = wl_portal.probe()
+    rows.append(("portal ScreenCast", report.offers("screencast"), "probe only; not used by this backend"))
+    rows.append((
+        "portal RemoteDesktop", report.offers("remote_desktop"),
+        "needed for portal-based input; not used by this backend",
+    ))
+    return rows
+
+
+def main() -> int:
+    rows = diagnose()
+    for name, ok, detail in rows:
+        print(f"[{'ok' if ok else '--'}] {name}{': ' + detail if detail else ''}")
+    print(f"\nEmergency stop bind: {wl_guard.SUGGESTED_BIND}")
+    required_ok = all(ok for name, ok, _ in rows if not name.startswith("portal"))
+    return 0 if required_ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

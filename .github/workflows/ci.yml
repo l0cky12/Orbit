@@ -13,6 +13,61 @@ permissions:
   contents: read
 
 jobs:
+  computer-use:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --yes python3-gi python3-pil python3-xlib python3-pytest gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base xvfb xauth xdotool x11-utils x11-xserver-utils openbox sway
+      - run: xvfb-run -a /usr/bin/python3 -m pytest -q sidecar/computer_use/tests
+        env:
+          ORBIT_TEST_XVFB: '1'
+          PYTHONPATH: sidecar:sidecar/computer_use
+
+  desktop-reports:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.1
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm --prefix app ci && npm --prefix app run build
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libgtk-3-dev librsvg2-dev libwebkit2gtk-4.1-dev
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --test reports
+
+  report-worker:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/report-worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: infra/report-worker/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
   test:
     strategy:
       fail-fast: false

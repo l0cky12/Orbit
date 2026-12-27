@@ -2505,6 +2505,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "uuid",
  "windows-sys 0.61.2",
  "winreg",
  "zbus 6.8.0",

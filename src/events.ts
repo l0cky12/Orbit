@@ -8,10 +8,13 @@ import type { VoiceCall } from './voice/call-mode.js';
 
 export type SessionOrigin =
   | { kind: 'chat' }
-  | { kind: 'cron'; jobId: string; scheduledFor: string }
-  | { kind: 'trigger'; jobId: string; source: string; receivedAt: string }
+  | { kind: 'cron'; jobId: string; scheduledFor: string; botId?: string; restrictedRead?: true }
+  | { kind: 'trigger'; jobId: string; source: string; receivedAt: string; botId?: string }
   | { kind: 'room'; roomId: string }
   | { kind: 'subagent'; parentSessionId: string };
+export type RestrictedOrigin = Extract<SessionOrigin, { kind: 'cron' }> & { restrictedRead: true };
+export const isRestricted = (origin: SessionOrigin): origin is RestrictedOrigin => origin.kind === 'cron' && origin.restrictedRead === true;
+
 /** Who wrote the text of a turn, when it was not the user. */
 export type TurnSource = { kind: 'teammate'; id: string; name: string } | { kind: 'subagent'; id: string; title: string; status: 'completed' | 'failed' | 'stopped' };
 export type Decision = 'approve' | 'deny';
@@ -21,15 +24,15 @@ export type Persona = { id: string; instructions: string };
 
 export type EventBody =
   | { kind: 'session_created'; title: string; origin: SessionOrigin; selection?: Selection | undefined }
-  | { kind: 'segment_started'; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; memory?: string; offline?: true }
-  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall }
+  | { kind: 'segment_started'; packRevision?: string; system: string; tools: ToolSpec[]; summary: { text: string; through: number } | null; memory?: string; offline?: true }
+  | { kind: 'turn_started'; turnId: string; text: string; context: string; memory?: string; selection?: Selection | undefined; persona?: Persona; card?: SettledCard; from?: TurnSource; voiceCall?: VoiceCall; userStarted?: true; assisted?: true }
   | { kind: 'turn_steered'; turnId: string; text: string }
   | { kind: 'assistant_message'; turnId: string; content: AssistantBlock[]; stopReason: StopReason; usage: Usage; model: string }
   | { kind: 'tool_call'; turnId: string; callId: string; tool: string; input: unknown; access: 'safe' | 'needs_approval' | 'rejected' }
   | { kind: 'waiting_approval'; turnId: string; callId: string; reason: string }
   | { kind: 'approval_decided'; turnId: string; callId: string; decision: Decision; note: string }
   | { kind: 'tool_started'; turnId: string; callId: string }
-  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string }
+  | { kind: 'tool_result'; turnId: string; callId: string; status: ToolStatus; output: string; packRevision?: string }
   | { kind: 'request_rejected'; turnId: string }
   | { kind: 'turn_ended'; turnId: string; status: TurnStatus; reason: string };
 
@@ -59,12 +62,15 @@ export class EventLog {
   readonly #db: Db;
   readonly #secrets: Secrets;
   readonly #viewRows;
+  readonly #restrictedRun;
   readonly #listeners = new Set<(sessionId: string) => void>();
 
   constructor(db: Db, secrets: Secrets) {
     this.#db = db;
     this.#secrets = secrets;
-    db.exec(`CREATE INDEX IF NOT EXISTS question_calls_by_session ON events (session_id) WHERE seq > 0 AND ${QUESTION_CALL}`);
+    this.#restrictedRun = db.prepare<[string], { jobId: string; scheduledFor: string }>(`
+      SELECT run.routine_id AS jobId, COALESCE(run.scheduled_for, run.started_at) AS scheduledFor
+      FROM routine_runs AS run JOIN routine_read_bindings USING (routine_id) WHERE run.session_id = ?`);
     this.#viewRows = db.prepare<{ id: string }, Row & { kind: string }>(`
       SELECT seq, session_id, kind, body, created_at FROM events
       WHERE seq = (SELECT MIN(seq) FROM events WHERE session_id = @id AND seq > 0)
@@ -165,12 +171,6 @@ export class EventLog {
     return this.#load(rows);
   }
 
-  questionSessionIds(): string[] {
-    return this.#db.prepare<[], { session_id: string }>(`
-      SELECT DISTINCT session_id FROM events WHERE seq > 0 AND ${QUESTION_CALL}
-    `).all().map(({ session_id }) => session_id);
-  }
-
   /** Return the newest events in chronological order, with the same live redaction as read(). */
   readNewest(sessionId: string, limit: number): AgentEvent[] {
     const rows = this.#db
@@ -182,7 +182,17 @@ export class EventLog {
   #load(rows: Row[]): AgentEvent[] {
     const stored = rows.map(toEvent);
     const clean = this.#secrets.redactDeep(stored);
-    return isDeepStrictEqual(clean, stored) ? stored : clean.map(withoutThinking);
+    const events = isDeepStrictEqual(clean, stored) ? stored : clean.map(withoutThinking);
+    return events.map((event) => this.#withRestriction(event));
+  }
+
+  // Redaction also rewrites keys, so a saved secret can spell the marker of a restricted run. Its limits come from the reviewed binding instead.
+  #withRestriction(event: AgentEvent): AgentEvent {
+    if (event.kind !== 'session_created' || event.origin?.kind === 'chat') return event;
+    const run = this.#restrictedRun.get(event.sessionId);
+    if (!run) return event;
+    const botId = event.origin?.kind === 'cron' ? event.origin.botId : undefined;
+    return { ...event, origin: { kind: 'cron', ...run, ...(botId && { botId }), restrictedRead: true } };
   }
 
   recentSessionIds(limit: number): string[] {

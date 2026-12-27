@@ -143,6 +143,7 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let local = Daemon::answering(|line| match line {
+        "POST /v1/desktop/retire-queues" => (200, json!({"status":"retired"})),
         "POST /v1/home/move" => (200, json!({"ok":false})),
         _ => (404, json!({})),
     })
@@ -176,12 +177,17 @@ async fn the_local_daemon_moves_the_saved_maps_and_only_a_confirmed_move_retires
     retry.client.sessions.stopped("retired").unwrap();
     retry.client.sessions.routine_deleted("r1").unwrap();
     retry.login(&server, EMAIL, PASSWORD, true, bots(&["pip"])).await.unwrap();
-    assert_eq!(local.asked().len(), 1);
+    assert_eq!(local.asked().len(), 2);
+    let (route, retirement) = &local.asked()[0];
+    assert_eq!(route, "POST /v1/desktop/retire-queues");
+    assert_eq!(retirement["sessionIds"], json!(["retired"]));
+    assert!(retirement["operationId"].is_string());
     assert_eq!(frozen.asked().len(), 1);
     let mut pip = bot("pip");
     pip["sessionId"] = json!("s0");
     for (daemon, forgotten, routines) in [(&local, json!(["retired"]), json!(["r1"])), (&frozen, json!([]), json!([]))] {
-        let request = &daemon.requests.lock().unwrap()[0];
+        let requests = daemon.requests.lock().unwrap();
+        let request = requests.last().unwrap();
         assert_eq!(request.line, "POST /v1/home/move");
         assert_eq!(request.authorization, format!("Bearer {TOKEN}"));
         assert_eq!(
@@ -263,11 +269,11 @@ async fn only_an_explicit_read_or_a_successful_save_switches_conversations() {
     assert_eq!(json!(client.home_profile().await.unwrap()), profile(1, &[("pip", "s1")]));
     assert_eq!(client.home_revision().await.unwrap(), 2);
     assert_eq!(client.sessions.get("pip").as_deref(), Some("s1"));
-    let message = Message { turn_id: "turn", text: "hello", selection: None, instructions: "" };
+    let message = Message { turn_id: "turn", text: "hello", selection: None, instructions: "", skill: None };
     assert!(client.open_session("new", "New").await.is_err());
     assert!(client.send("new", "New", &message).await.is_err());
     assert!(matches!(client.send("pip", "Pip", &message).await, Err(ApiError::Missing(_))));
-    assert!(client.forget_all().await.is_err());
+    assert!(client.forget_all(vec![]).await.is_err());
     assert!(client.forget("pip").await.is_err());
     assert!(client.multi_agent(Action::SyncAgents { bots: vec![] }).await.is_err());
     let error = client.save_home_profile(1, bots(&["pip"])).await.err().unwrap();
@@ -316,6 +322,46 @@ async fn home_asks_the_server_to_own_routines_and_reads_the_current_owner() {
     assert_eq!(home.client.routines().await.unwrap().routines[0].bot_id.as_deref(), Some("other"));
     let asked = gateway.asked();
     assert_eq!(asked.iter().find(|(line, _)| line == "POST /v1/routines").unwrap().1["botId"], "pip");
+}
+
+#[tokio::test]
+async fn an_older_home_without_counts_only_gets_the_full_inbox_request_when_opened() {
+    let home = Daemon::answering(|line| match line {
+        "GET /v1/decisions" => (200, json!({"decisions":[{"reason":"Answer a question"}]})),
+        _ => (404, json!({"error":"No such Home endpoint."})),
+    })
+    .await;
+
+    assert_eq!(home.client.decision_inbox(true).await.unwrap(), json!({"counts":[]}));
+    assert_eq!(home.asked(), [("GET /v1/decision-counts".into(), Value::Null)]);
+    assert_eq!(home.client.decision_inbox(false).await.unwrap()["decisions"][0]["reason"], "Answer a question");
+}
+
+#[tokio::test]
+async fn a_read_access_review_keeps_the_fixed_source_and_only_posts_the_reviewed_version() {
+    let read = json!({
+        "service": "calendar", "account": EMAIL, "source": "primary", "limit": 10, "timezone": "Europe/Paris",
+        "tool": "mcp__orbit-calendar__list_events", "provider": "openai-compatible", "model": "scheduled", "approval": "ask"
+    });
+    let changed = json!({"updatedAt":"v1", "state":"changed", "read":read, "review":"reviewed"});
+    let current = json!({"updatedAt":"v2", "state":"current", "read":read});
+    let unavailable = json!({"updatedAt":"v3", "state":"unavailable", "reason":"Reconnect the same account."});
+    let replies = [changed.clone(), current.clone(), unavailable.clone()];
+    let daemon = Daemon::answering(move |line| match line {
+        "GET /v1/routines/r1/read-access" => (200, replies[0].clone()),
+        "POST /v1/routines/r1/read-access" => (200, replies[1].clone()),
+        "GET /v1/routines/r2/read-access" => (200, replies[2].clone()),
+        _ => (404, json!({"error":"Unknown route"})),
+    })
+    .await;
+
+    let client = &daemon.client;
+    assert_eq!(json!(client.routine_read_access("r1", None).await.unwrap()), changed);
+    assert_eq!(json!(client.routine_read_access("r1", Some("reviewed")).await.unwrap()), current);
+    assert_eq!(json!(client.routine_read_access("r2", None).await.unwrap()), unavailable);
+    assert_eq!(daemon.asked().len(), 3);
+    assert_eq!(daemon.asked()[1].1, json!({"review":"reviewed"}));
+    assert!(client.routine_suggestion_settings().await.unwrap().is_none());
 }
 
 async fn one_reply(reply: String) -> String {
@@ -448,14 +494,63 @@ async fn a_second_install_reads_the_first_conversation_and_follows_its_events() 
         .await
     });
     let updates = timeout(Duration::from_secs(5), async { [read.recv().await, read.recv().await] }).await.unwrap();
+    assert_eq!(updates[0], Some(Update::Opening { last_seq: 1 }));
     assert_eq!(
-        updates,
-        [Some(Update::Opening { last_seq: 1 }), Some(Update::Events { events: vec![json!({"seq":1,"text":"first message"})] })]
+        json!(updates[1]),
+        json!({
+            "kind": "events",
+            "events": [{"seq": 1, "text": "first message"}],
+            "live": {"sessionId": "shared", "after": 1},
+        })
     );
     stream.abort();
     let requests = gateway.requests.lock().unwrap();
     assert!(!requests.iter().any(|r| r.line == "POST /v1/sessions"));
     assert!(requests.iter().filter(|r| !r.line.ends_with("/login")).all(|r| r.authorization == format!("Bearer {DEVICE}")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn local_move_review_reaches_the_real_daemon_and_cancels_only_the_selected_message() {
+    use orbit_desktop::agentd::Launch;
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("agentd");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("config.json"), r#"{"port":0,"provider":{"kind":"fake"}}"#).unwrap();
+    let local = open(root.path());
+    let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
+    let (quit, quitting) = watch::channel(false);
+    let host = tokio::spawn(local.clone().supervise(Some(Launch::at(main)), quitting));
+    let mut link = local.client.link();
+    timeout(Duration::from_secs(20), link.wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
+    let url = match &*link.borrow() {
+        Link::Connected(endpoint) => endpoint.url.clone(),
+        _ => panic!("the daemon is offline"),
+    };
+    let token = fs::read_to_string(folder.join("token")).unwrap();
+    let api = reqwest::Client::new();
+    let post = |path: &str| api.post(format!("{url}{path}")).bearer_auth(token.trim());
+    // This chat has no desktop mapping, as on an older installation after a reset.
+    let chat: Value = post("/v1/sessions").json(&json!({})).send().await.unwrap().json().await.unwrap();
+    let id = chat["id"].as_str().unwrap();
+    let message = json!({"text":r#"call write_file {"path":"never","content":"test"}"#,"turnId":"blocked"});
+    post(&format!("/v1/sessions/{id}/messages")).json(&message).send().await.unwrap().error_for_status().unwrap();
+    for text in ["first", "second"] {
+        let follow_up = json!({"id": text, "text": text});
+        post(&format!("/v1/sessions/{id}/follow-ups")).json(&follow_up).send().await.unwrap().error_for_status().unwrap();
+    }
+    let list = local.move_follow_ups(None).await.unwrap();
+    let first = &list["messages"][0];
+    assert_eq!(first["sessionId"], id);
+    assert_eq!(first["text"], "first");
+    let target = json!({"position": first["position"], "revision": first["revision"]});
+    let remaining = local.move_follow_ups(Some(serde_json::from_value(target.clone()).unwrap())).await.unwrap();
+    assert_eq!(remaining["messages"], json!([list["messages"][1]]));
+    assert_eq!(remaining["messages"][0]["text"], "second");
+    assert!(local.move_follow_ups(Some(serde_json::from_value(target).unwrap())).await.unwrap_err().contains("changed"));
+    assert_eq!(local.move_follow_ups(None).await.unwrap(), remaining);
+    assert!(!folder.join("workspace/never").exists());
+    quit.send_replace(true);
+    timeout(Duration::from_secs(10), host).await.unwrap().unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -521,7 +616,7 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
     let original = open(desktop.path());
     let quit = start(&original).await;
     original.documents.save("local", "private settings").unwrap();
-    let message = |turn_id, text| Message { turn_id, text, selection: None, instructions: "Be brief." };
+    let message = |turn_id, text| Message { turn_id, text, selection: None, instructions: "Be brief.", skill: None };
     original.client.send("pip", "Pip", &message("first", "Desknotes")).await.unwrap();
     let session = original.client.sessions.get("pip").unwrap();
     timeout(Duration::from_secs(10), follow_run(&original.client, &session, |_| {})).await.unwrap();

@@ -67,6 +67,7 @@ export class GoogleApps {
   readonly #google: { oauth: GoogleOAuth; accounts: GoogleAccounts } | null;
   readonly #closing = new AbortController();
   readonly #offered = new Map<ServiceId, string>();
+  #disconnected: ((service: ServiceId, id: string) => void) | undefined;
   #timers: NodeJS.Timeout[] = [];
   #login: Login | null = null;
   #origin = '';
@@ -84,7 +85,7 @@ export class GoogleApps {
       return;
     }
     const oauth = new GoogleOAuth(client, urls, this.#closing.signal);
-    this.#google = { oauth, accounts: new GoogleAccounts({ home: config.home, oauth, openVault, secrets, log }) };
+    this.#google = { oauth, accounts: new GoogleAccounts({ home: config.home, oauth, openVault, secrets, log, changed: (before, after) => this.#accountChanged(before, after) }) };
   }
 
   start(origin: string): void {
@@ -169,6 +170,27 @@ export class GoogleApps {
     }
   }
 
+  connection(service: ServiceId, email: string) {
+    if (!this.#mcp.ownedBy(serverNameOf(service), this)) return null;
+    const accounts = this.#google?.accounts.using(service);
+    const preferred = accounts?.[0];
+    const account = accounts?.find((each) => each.email === email);
+    const generation = account?.connections?.[service];
+    return account?.ended === null && generation && preferred ? { id: account.id, generation, preferred: preferred.id } : null;
+  }
+
+  onDisconnected(listener: (service: ServiceId, id: string) => void): void {
+    this.#disconnected = listener;
+  }
+
+  #accountChanged(before: GoogleAccount, after: GoogleAccount | undefined): void {
+    for (const service of before.services) {
+      if (before.ended === null && (after?.ended !== null || before.connections?.[service] !== after.connections?.[service])) {
+        this.#disconnected?.(service, before.id);
+      }
+    }
+  }
+
   requestsFor(service: ServiceId, id: string, signal: AbortSignal): Google {
     const account = this.#ready().accounts.using(service).find((each) => each.id === id);
     if (!account) throw new Error(`this account is not connected to ${labelOf(service)}; add it in Settings > Connectors`);
@@ -238,7 +260,7 @@ export class GoogleApps {
         continue;
       }
       if (accounts.length === 0) this.#mcp.remove(name);
-      else this.#mcp.replace(name, { timeoutMs: CALL_TIMEOUT_MS, connectTimeoutMs: CONNECT_TIMEOUT_MS, isSafe: () => false, open: () => this.#serve(service, accounts) });
+      else this.#mcp.replace(name, { timeoutMs: CALL_TIMEOUT_MS, connectTimeoutMs: CONNECT_TIMEOUT_MS, isSafe: () => false, owner: this, open: () => this.#serve(service, accounts) });
     }
   }
 

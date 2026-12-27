@@ -59,6 +59,12 @@ To use OpenAI, xAI, Gemini, OpenRouter, or Ollama:
 
 If the chat does not answer, see [Troubleshooting](docs/troubleshooting.md).
 
+## Control a local Linux desktop
+
+Choose a vision model, type a task in a draft and select **Computer Use** from the composer menu.
+Choose one shared Chrome tab, one compatible X11 window or the full desktop. Review the proposed input
+before each step. [Setup, privacy and test recording](docs/computer-use/README.md)
+
 ## Call a Bot
 
 In Settings > Voice, choose how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. Under Read aloud, download Kokoro Heart and press Preview. The same voice reads messages and speaks during calls.

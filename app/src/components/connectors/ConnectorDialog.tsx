@@ -1,10 +1,9 @@
 import type { Connector, ConnectorTool, ServerView } from "../../core/connectors/types";
-import { troubleOf } from "../../native/bridge";
+import { isSimulated, troubleOf } from "../../native/bridge";
 import { closeDialog, openDialog, toast } from "../../ui/overlay-state";
 import { ask, Field, textIn } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import { Switch } from "../Switch";
-import { isSimulated } from "./client";
 import { EnableSwitch } from "./EnableSwitch";
 import { HealthSection, reconnect } from "./Health";
 import { Secret } from "./Secret";

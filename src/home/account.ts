@@ -49,7 +49,10 @@ function hasRows(db: Db, table: string) {
 }
 
 function requireEmpty(db: Db) {
-  const owned = ['home_owner', 'home_departure', 'home_profile', 'agents', 'events', 'memories', 'routines', 'cron_jobs', 'dictionary_words', 'rooms'];
+  const owned = [
+    'home_owner', 'home_departure', 'home_profile', 'agents', 'events', 'memories', 'routines', 'cron_jobs', 'dictionary_words', 'rooms',
+    'skill_pack_downloads', 'skill_pack_sources',
+  ];
   if (owned.some((table) => hasRows(db, table))) throw new Error('Set up Orbit Home in an empty daemon directory. Do not replace an existing account.');
 }
 

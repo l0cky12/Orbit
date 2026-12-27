@@ -6,6 +6,7 @@ import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js'
 import { factKey } from './facts.js';
 import { errorMessage } from './logger.js';
 import { indexMessages } from './search.js';
+import { addSuggestionTables } from './routines/suggestion-tables.js';
 import { recordTriggerEvents } from './triggers/tables.js';
 import { windowsPrivateStorage } from './windows-storage.js';
 
@@ -145,6 +146,17 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
     if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'routine_alerts' AND type = 'table'").get()) addRoutineAlerts(db);
     addFollowUpTables(db);
   },
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS retired_chat_queues (
+        owner TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        operation_id TEXT,
+        PRIMARY KEY (owner, session_id)
+      ) STRICT;
+    `);
+  },
+  addSuggestionTables,
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));

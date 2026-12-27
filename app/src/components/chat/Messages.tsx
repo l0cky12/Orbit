@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type MouseEvent } from "react";
+import { Fragment, type ReactNode, memo, useMemo, useState, type MouseEvent } from "react";
 import { splitMessage } from "../../core/attachments/files";
 import { isInterviewLine } from "../../core/interview";
 import { mayContainUrl, vouchedUrls } from "../../core/links";
@@ -60,7 +60,11 @@ function gapBefore(item: Item, prev: Item | undefined) {
   return isFlat(item) && isFlat(prev) && !signed ? "tight" : "stack";
 }
 
-export const Messages = memo(function Messages({ botId, items }: { botId: string; items: readonly Item[] }) {
+export const Messages = memo(function Messages({ botId, items, after }: {
+  botId: string;
+  items: readonly Item[];
+  after?: { itemId: string; content: ReactNode } | undefined;
+}) {
   const quiet = useCapture((capture) => capture.quiet);
   const [known] = useState(() => new Set([SIMULATED.id, ...items.map(({ id }) => id)]));
   // Filter before computing gaps, but keep the full evidence for link previews.
@@ -73,7 +77,10 @@ export const Messages = memo(function Messages({ botId, items }: { botId: string
   return (
     <VouchedUrls value={vouched}>
       {list.map((item, i) => (
-        <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} key={item.id} />
+        <Fragment key={item.id}>
+          <Entry item={item} gap={gapBefore(item, list[i - 1])} isNew={!known.has(item.id)} botId={botId} />
+          {after?.itemId === item.id && after.content}
+        </Fragment>
       ))}
     </VouchedUrls>
   );

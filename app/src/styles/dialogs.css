@@ -242,7 +242,20 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .dialog-about .avatar { margin: 0 auto 14px; }
 .dialog-about h2 { font-size: var(--title-size); font-weight: var(--weight-medium); letter-spacing: var(--title-track); }
 .dialog-about p { color: var(--text-soft); }
-.dialog-about .pill { margin: 16px 0; height: 32px; }
+.dialog-about .about-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0; }
+.dialog-about .pill { height: 32px; padding: 0 12px; }
+.dialog-report { width: 460px; }
+.report-content { max-height: calc(100vh - 88px); overflow-y: auto; padding: 0 22px 20px; }
+.report-content p { margin-top: 10px; color: var(--text-soft); }
+.report-content .field > span { padding-left: 0; color: var(--text); }
+.report-content a { color: var(--accent); }
+.report-content a.pill { text-decoration: none; }
+.report-content fieldset { margin: 16px 0 0; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 12px; }
+.report-content fieldset > div, .report-content li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.report-content fieldset p { font-size: var(--label-size); line-height: var(--label-line); overflow-wrap: anywhere; }
+.report-content [role="alert"] { color: var(--danger); }
+.report-content li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hairline); flex-wrap: wrap; }
+.report-content li .pill { height: 30px; }
 
 .dialog-palette { top: 136px; bottom: auto; width: var(--palette-width); border-color: var(--menu-border); background: var(--menu); }
 .palette-field { display: flex; align-items: center; gap: 13.4px; height: 51px; padding: 0 15.6px; }
@@ -284,6 +297,13 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .home-settings [role="alert"] { color: var(--danger); }
 .home-move { display: flex; align-items: center; gap: 9px; padding: 12px 14px 6px; }
 .home-move input { appearance: auto; margin: 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent); }
+.home-review-button { margin: 0 14px 12px; }
+.home-move-review { padding: 12px 14px; }
+.home-move-review p { margin-inline: 0; }
+.home-move-review ul { padding: 0; margin: 0; list-style: none; }
+.home-move-review li { border-top: 1px solid var(--dialog-border); padding: 12px 0; }
+.home-move-review .pill { margin: 0 8px 6px 0; }
+.home-queued-text { white-space: pre-wrap; }
 .home-settings .setting-card p { margin-bottom: 12px; font-size: var(--label-size); }
 .home-progress { padding: 24px; text-align: center; }
 .home-progress[open] { display: grid; justify-items: center; gap: 12px; }

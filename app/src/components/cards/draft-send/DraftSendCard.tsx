@@ -144,12 +144,16 @@ const UNCONFIRMED = { note: "Not confirmed", action: "Send anyway" };
 const PENDING = { note: "Draft", action: "Send" };
 
 export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProps) {
+  const [checked, setChecked] = useState<Pick<DraftCard, "id" | "revision">>();
   if (isSettled(card)) return <SettledCard card={card} />;
   const draft = draftOnScreen(card, unsaved);
   const { app, icon, label } = SERVICES[draft.service];
   const isSending = card.state === "sending" || busy === "send";
   const isSlack = draft.service === "slack";
   const isUnconfirmed = isSlack && card.unconfirmed;
+  const checkSent = draft.service === "gmail" && card.unconfirmed;
+  const saved = Object.keys(unsaved).length === 0;
+  const checkedSent = saved && checked?.id === card.id && checked.revision === card.revision;
   const disabled = isSending || busy !== null;
   const locked = disabled || isUnconfirmed;
   const workspaces = card.slackWorkspaces ?? [];
@@ -188,6 +192,17 @@ export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProp
         onChange={({ target }) => editor.edit({ body: target.value })}
       />
       {problems.map((text) => <p className="draft-send-problem" role="alert" key={text}>{text}</p>)}
+      {checkSent && !isSending && (
+        <div className="draft-send-check">
+          <strong>Check Sent</strong>
+          <p>Look in the Sent folder of the Gmail account you used. If you find this message, discard the draft to avoid sending it twice.</p>
+          <label>
+            <input type="checkbox" checked={checkedSent} disabled={disabled || !saved}
+              onChange={(event) => setChecked(event.target.checked ? { id: card.id, revision: card.revision } : undefined)} />
+            I checked Sent. The message is missing.
+          </label>
+        </div>
+      )}
       <footer className="card-actions">
         <button className="pill is-bare" data-action="draft-send-discard" disabled={disabled} onClick={() => void editor.discard()}>Discard</button>
         {isUnconfirmed && card.slackDelivery && <SlackLink url={card.slackDelivery.url} check />}
@@ -196,8 +211,8 @@ export function DraftSendView({ card, unsaved, busy, trouble, editor }: ViewProp
             {busy === "review" ? <><Spinner />Reviewing</> : "Review"}
           </button>
         )}
-        {!isUnconfirmed && (
-          <button className="pill is-solid" data-action="draft-send-send" disabled={disabled || !canPost || needsReview} onClick={() => void editor.send()}>
+        {!isUnconfirmed && (!checkSent || checkedSent) && (
+          <button className="pill is-solid" data-action="draft-send-send" disabled={disabled || !canPost || needsReview} onClick={() => void editor.send(checked?.revision)}>
             {isSending ? <><Spinner />Sending</> : action}
           </button>
         )}

@@ -49,8 +49,8 @@ export class GitHubApi {
     this.current = deps.current;
   }
 
-  async get<T>(path: string, schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
-    const known = this.#answers.get(path);
+  async get<T>(path: string, schema: z.ZodType<T>, signal: AbortSignal, { cache = true } = {}): Promise<T> {
+    const known = cache && this.#answers.get(path);
     const headers = {
       accept: 'application/vnd.github+json',
       'user-agent': 'orbit-agentd',
@@ -67,7 +67,7 @@ export class GitHubApi {
     const parsed = schema.safeParse(answer);
     if (!parsed.success) throw new Error('GitHub answered in a form that Orbit does not know');
     const etag = response.headers.get('etag');
-    if (etag !== null) this.#answers.set(path, { etag, value: parsed.data });
+    if (cache && etag !== null) this.#answers.set(path, { etag, value: parsed.data });
     return parsed.data;
   }
 }

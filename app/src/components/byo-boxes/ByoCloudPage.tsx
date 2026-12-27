@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { costOf, hasToken, type BoxState, type Cloud, type CloudBox } from "../../core/byo-boxes";
-import { troubleOf } from "../../native/bridge";
+import { isSimulated, troubleOf } from "../../native/bridge";
 import { toast } from "../../ui/overlay-state";
 import { ask, textIn } from "../dialogs/form";
 import { Fact, Row, Section } from "../dialogs/setting-rows";
 import { openConnection, openCreateBox, readable } from "./box-dialogs";
 import "./byo-boxes.css";
-import { client, isSimulated } from "./client";
+import { client } from "./client";
 import { change, refresh, useClouds, usePolling, useTrouble } from "./state";
 
 const STATES: Readonly<Record<BoxState, string>> = { starting: "Starting", running: "Running", stopping: "Stopping", stopped: "Stopped", unhealthy: "Needs attention" };
