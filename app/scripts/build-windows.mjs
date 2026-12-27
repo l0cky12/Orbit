@@ -14,4 +14,4 @@ copyFileSync(process.execPath, "artifacts/bundle/node.exe");
 for (const file of ["package.json", "package-lock.json"]) copyFileSync(file, `${daemon}/${file}`);
 execSync("npm ci --omit=dev --no-fund --no-audit", { cwd: daemon, stdio: "inherit" });
 rmSync(`${daemon}/dist`, { recursive: true, force: true });
-cpSync("dist", `${daemon}/dist`, { recursive: true });
+cpSync("dist", `${daemon}/dist`, { recursive: true, filter: (path) => !path.endsWith(".exe~") });

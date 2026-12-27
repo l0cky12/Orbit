@@ -16,9 +16,9 @@ const PROGRAM = { file: process.execPath, args: [fileURLToPath(new URL('./fake-t
 const ANN: Person = { login: 'ann@example.com', tailnet: 'ann.ts.net' };
 const BO: Person = { login: 'bo@example.com', tailnet: 'bo.ts.net' };
 
-async function start(home = makeHome(), program = PROGRAM) {
+async function start(home = makeHome(), program = PROGRAM, openPage?: (url: string) => Promise<void>) {
   const opened: string[] = [];
-  const daemon = await startDaemon(home.path, { provider: new FakeProvider(), tailnet: { program, openPage: (url) => void opened.push(url) } });
+  const daemon = await startDaemon(home.path, { provider: new FakeProvider(), tailnet: { program, openPage: openPage ?? ((url) => void opened.push(url)) } });
   onFileFinished(() => daemon.stop().catch(() => {}));
   const api = new ApiClient(daemon.url, daemon.token);
   const request = async (method: string, path: string, body?: unknown) => (await api.call<{ connector: View }>(method, `/v1/connectors${path}`, body)).connector;
@@ -92,6 +92,15 @@ describe.concurrent('the first Tailscale account', () => {
     const [{ args, env } = {}] = notes(home);
     expect(args).toEqual(['--dir', join(home.path, 'tailscale', ids[0] ?? ''), '--hostname', expect.stringMatching(/^orbit-[a-z0-9-]*[a-z0-9]$/)]);
     expect((env as string[]).filter((name) => name.startsWith('TS_'))).toEqual([]);
+  });
+
+  it('reports a browser launch failure instead of announcing an open sign-in page', async ({ expect }) => {
+    const started = await start(makeHome(), PROGRAM, async () => {
+      throw new Error('No browser is available');
+    });
+    await add(started);
+    await expect(started.request('POST', '/tailscale/login')).rejects.toThrow('No browser is available');
+    expect(await started.view()).toMatchObject({ login: { state: 'failed', error: 'No browser is available' } });
   });
 
   it('leaves nothing behind when the person cancels', async ({ expect }) => {

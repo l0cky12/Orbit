@@ -125,27 +125,34 @@ describe.concurrent('the library API', () => {
     expect((await grown.arrayBuffer()).byteLength).toBe(60_000_000);
   });
 
-  it('lists and previews a file with a time that no date can hold', async ({ expect }) => {
+  it('lists and previews files with extreme modification times', async ({ expect }) => {
     const { list, preview } = await start((home) => {
       for (const name of ['far.txt', 'near.txt']) writeFileSync(home.file(name), name);
-      execFileSync('touch', ['-d', '@9000000000000', home.file('far.txt')]);
+      if (process.platform === 'win32') utimesSync(home.file('far.txt'), 1_000, 0xffff_ffff);
+      else execFileSync('touch', ['-d', '@9000000000000', home.file('far.txt')]);
     });
     expect((await list()).files.map(({ path }) => path).toSorted()).toEqual(['far.txt', 'near.txt']);
-    expect((await preview('far.txt')).preview).toMatchObject({ text: 'far.txt' });
+    const far = await preview('far.txt');
+    expect(far.preview).toMatchObject({ text: 'far.txt' });
+    if (process.platform === 'win32') expect(far.file.modifiedAt).toBe('2106-02-07T06:28:15.000Z');
   });
 
-  it('leaves out a name that is not UTF-8, because its path would lead to another file', async ({ expect }) => {
+  it('leaves out a name that cannot round-trip through Unicode', async ({ expect }) => {
     const { list } = await start((home) => {
       writeFileSync(home.file('plain.txt'), 'plain');
-      writeFileSync(Buffer.concat([Buffer.from(home.file('bad')), Buffer.from([0xff])]), 'bad');
+      const bad = process.platform === 'win32' ? home.file('bad\ud800') : Buffer.concat([Buffer.from(home.file('bad')), Buffer.from([0xff])]);
+      writeFileSync(bad, 'bad');
     });
     expect((await list()).files.map(({ path }) => path)).toEqual(['plain.txt']);
   });
 
   it('does not delete what is not a regular file', async ({ expect }) => {
-    const { home, remove } = await start((home) => void execFileSync('mkfifo', [home.file('pipe')]));
-    await expect(remove('pipe')).rejects.toThrow('pipe is not a regular file');
-    expect(existsSync(home.file('pipe'))).toBe(true);
+    const { home, remove } = await start((home) => {
+      if (process.platform === 'win32') mkdirSync(home.file('special'));
+      else execFileSync('mkfifo', [home.file('special')]);
+    });
+    await expect(remove('special')).rejects.toThrow('special is not a regular file');
+    expect(existsSync(home.file('special'))).toBe(true);
   });
 
   it('deletes one file and nothing else', async ({ expect }) => {
@@ -231,7 +238,10 @@ describe('the workspace file walk', () => {
     const result = await workspace.files({ entries: 15, depth: 1 }, (name) => {
       seen.push(name);
       if (seen.length === 2 || seen.length === 5) unlinkSync(home.file(name));
-      if (seen.length === 5) symlinkSync(home.file(seen[0]!), home.file(name));
+      if (seen.length === 5) {
+        if (process.platform === 'win32') symlinkSync(home.path, home.file(name), 'junction');
+        else symlinkSync(home.file(seen[0]!), home.file(name));
+      }
       return seen.length === 7;
     });
     expect(seen).toHaveLength(15);

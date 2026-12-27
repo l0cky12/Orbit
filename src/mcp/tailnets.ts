@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
@@ -18,13 +19,15 @@ const SIGN_IN_TIMEOUT_MS = 15 * 60_000;
 const SIGN_OUT_TIMEOUT_MS = 10_000;
 const ENDED = 'this sign-in was cancelled or is over; start it again';
 
+type OpenPage = (url: string, signal: AbortSignal) => void | Promise<void>;
+
 type SignIn = { id: string; attempt: string; ending: AbortController; error: string | null };
 
 export type TailnetsDeps = {
   config: Config;
   log: Logger;
   program?: Pick<NodeCommand, 'file' | 'args'> | undefined;
-  openPage?: ((url: string) => void) | undefined;
+  openPage?: OpenPage | undefined;
   accounts(): TailnetAccount[];
   save(accounts: TailnetAccount[]): void;
   /** Runs when an account is removed, or its device starts again or reports a state other than an error. */
@@ -45,10 +48,25 @@ function problemOf(account: TailnetAccount, state: NodeState): Error {
 
 /** Shows a page to the person at this computer. The browser outlives the daemon, so it gets no owner marker. */
 function openInBrowser(workspace: string, log: Logger) {
-  return (url: string) => {
+  return async (url: string, signal: AbortSignal) => {
+    if (process.platform === 'win32') {
+      const root = process.env.SystemRoot;
+      if (!root) throw new Error('Windows SystemRoot is missing');
+      const powershell = join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      const command = '$url = $env:ORBIT_SIGN_IN_URL; Remove-Item Env:ORBIT_SIGN_IN_URL; Start-Process -FilePath $url -ErrorAction Stop';
+      const shell = spawn(powershell, ['-NoProfile', '-NonInteractive', '-Command', command], {
+        env: { ...process.env, ORBIT_SIGN_IN_URL: url },
+        windowsHide: true,
+        stdio: 'ignore',
+        signal,
+      });
+      const [code] = await once(shell, 'exit');
+      if (code !== 0) throw new Error('Windows could not open the Tailscale sign-in page. Check your default browser.');
+      return;
+    }
     const opener = spawn('xdg-open', [url], { detached: true, stdio: 'ignore', env: { ...process.env, PATH: serverEnv(workspace).PATH } });
     const failed = (reason: string) => log.error('no browser opened for the Tailscale sign-in', { reason });
-    opener.once('error', (error) => failed(error.message));
+    await once(opener, 'spawn');
     opener.once('exit', (code) => {
       if (code) failed(`xdg-open ended with code ${code}`);
     });
@@ -61,7 +79,7 @@ export class Tailnets {
   readonly #config: Config;
   readonly #log: Logger;
   readonly #program: Pick<NodeCommand, 'file' | 'args'>;
-  readonly #openPage: (url: string) => void;
+  readonly #openPage: OpenPage;
   readonly #deps: Pick<TailnetsDeps, 'accounts' | 'save' | 'changed'>;
   readonly #folder: string;
   readonly #nodes = new Map<string, TailnetNode>();
@@ -152,7 +170,8 @@ export class Tailnets {
       if (state.status !== 'needs_sign_in' || state.url === null) return this.#endSignIn(signIn);
       if (!isPrivateUrl(state.url)) throw new Error('Tailscale gave a sign-in page without https');
       signal.throwIfAborted();
-      this.#openPage(state.url);
+      await this.#openPage(state.url, signal);
+      if (this.#signIn !== signIn) return;
     } catch (error) {
       this.#failSignIn(signIn, errorMessage(error));
       throw error;

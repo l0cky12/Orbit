@@ -287,6 +287,22 @@ mod tests {
         assert!(!data.path().join("model/link").exists());
     }
 
+    #[tokio::test]
+    async fn cancellation_before_the_first_byte_removes_the_staging_directory() {
+        let data = tempfile::tempdir().unwrap();
+        let runtime =
+            Runtime { source: &Source { folder: "fixture", url: "https://example.invalid/runtime", bytes: 1, sha256: "" }, libraries: &[] };
+        let (cancel, cancelled) = watch::channel(false);
+        let result = install(&data.path().join("kokoro"), runtime, cancelled, |progress| {
+            assert_eq!(progress.done, 0);
+            assert_eq!(progress.total, MODEL.bytes + 1);
+            cancel.send_replace(true);
+        })
+        .await;
+        assert_eq!(result.unwrap_err(), CANCELLED);
+        assert!(data.path().read_dir().unwrap().next().is_none());
+    }
+
     #[test]
     fn installed_file_checks_do_not_follow_links() {
         let data = tempfile::tempdir().unwrap();

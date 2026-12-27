@@ -1,7 +1,3 @@
-#[cfg(unix)]
-use std::os::unix::fs::symlink;
-#[cfg(windows)]
-use std::os::windows::fs::symlink_dir as symlink;
 use std::{fs, path::PathBuf};
 
 use orbit_desktop::kokoro::Kokoro;
@@ -15,18 +11,31 @@ async fn cancelled_install_leaves_no_files_and_missing_model_refuses_synthesis()
     let data = tempfile::tempdir().unwrap();
     let kokoro = Kokoro::new(data.path().join("kokoro"), executable());
     assert!(!kokoro.installed());
-    assert!(kokoro.speak("Stay local.").await.unwrap_err().contains("Install Kokoro Heart"));
+    let unavailable = "The Kokoro runtime is only available on Linux.";
+    let reason = kokoro.speak("Stay local.").await.unwrap_err();
+    if cfg!(target_os = "linux") {
+        assert!(reason.contains("Install Kokoro Heart"));
+    } else {
+        assert_eq!(reason, unavailable);
+    }
     assert!(kokoro.speak("   ").await.unwrap_err().contains("valid text"));
     assert!(kokoro.speak("zero\0byte").await.unwrap_err().contains("valid text"));
 
+    let mut started = false;
     let result = kokoro
         .install(|progress| {
+            started = true;
             assert_eq!(progress.done, 0);
             assert!(progress.total > 0);
             kokoro.cancel();
         })
         .await;
-    assert!(result.unwrap_err().contains("cancelled"));
+    assert_eq!(started, cfg!(target_os = "linux"));
+    if started {
+        assert!(result.unwrap_err().contains("cancelled"));
+    } else {
+        assert_eq!(result.unwrap_err(), unavailable);
+    }
     assert!(!kokoro.installed());
     assert!(data.path().read_dir().unwrap().next().is_none());
 }
@@ -38,7 +47,20 @@ async fn removing_kokoro_never_follows_a_link_outside_the_installation() {
     let other_files = elsewhere.path().join("keep");
     fs::write(&other_files, "another voice").unwrap();
     let folder = data.path().join("kokoro");
-    symlink(elsewhere.path(), &folder).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(elsewhere.path(), &folder).unwrap();
+    #[cfg(windows)]
+    {
+        let linked = std::process::Command::new("node")
+            .args(["-e", "require('node:fs').symlinkSync(process.argv[1], process.argv[2], 'junction')"])
+            .arg(elsewhere.path())
+            .arg(&folder)
+            .status()
+            .unwrap();
+        assert!(linked.success());
+    }
+    assert!(fs::symlink_metadata(&folder).unwrap().is_symlink());
+    assert_eq!(fs::read_to_string(folder.join("keep")).unwrap(), "another voice");
     let kokoro = Kokoro::new(folder.clone(), executable());
     assert!(!kokoro.installed());
     kokoro.remove().await.unwrap();
