@@ -543,6 +543,12 @@ it('refuses every word that saved events are built from', async ({ expect }) => 
   expect(accepted).toEqual([]);
 });
 
+it('protects optional fields that identify manual requests and limited routine runs', ({ expect }) => {
+  for (const value of ['userStarted', 'assisted', 'restrictedRead']) {
+    expect(() => savedFrom(VaultForm.parse(KEY), { api_key: value }, { sessionId: 's', callId: 'c' }, [])).toThrow(/too common a word/);
+  }
+});
+
 it('refuses a secret that hides in an id in another encoding', ({ expect }) => {
   const callId = `call_${Buffer.from(API_KEY).toString('hex')}`;
   expect(() => savedFrom(VaultForm.parse(KEY), { api_key: API_KEY }, { sessionId: 's', callId }, [])).toThrow(/too common a word/);

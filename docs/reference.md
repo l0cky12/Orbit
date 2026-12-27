@@ -420,6 +420,8 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/sessions/:id/call` | | A WebSocket for a voice call. See [Calls](#calls). |
 | `GET /v1/calls` | | `{calls}`, the running calls, each with its `sessionId` and `startedAt` |
 | `GET /v1/approvals` | | `{approvals}` |
+| `GET /v1/decision-counts` | | `{counts}` groups pending decisions by `botId` or `routineId`. Each group has a `count`. The desktop filters groups against its visible Bots. |
+| `GET /v1/decisions` | | `{decisions}` lists pending approvals, questions and drafts with references to their original cards. |
 | `GET /v1/sessions/:id/question-cards` | | `{cards}` |
 | `POST /v1/sessions/:id/question-cards/:callId` | `{state: "answered", answers}` or `{state: "dismissed"}` | `{result, card}`, where `result` is `settled` or `already_settled` |
 | `POST /v1/sessions/:id/approvals/:callId` | `{decision, note?}` | `{result}`, which is `decided` or `already_decided` |
@@ -441,6 +443,13 @@ Bodies and replies are JSON, except where the table says otherwise. An error rep
 | `GET /v1/routines` | Optional `?capabilities=1` | `{routines}`. With capabilities requested, `batchHistories` and `restoreOwners` indicate support for batch histories and restoring local owners. |
 | `POST /v1/routines` | `{title, prompt, schedule, botId?}` | 201 and the routine |
 | `POST /v1/routine-owners` | An array of 1 to 200 `{routineId, botId}` pairs | Desktop only. Returns `{restored}`. Skips missing routines, unknown Bots and routines that already have an owner. |
+| `GET /v1/routines/suggestions/settings` | | `{enabled}`. Suggestions default to off. |
+| `PUT /v1/routines/suggestions/settings` | `{enabled, resetDismissals?}` | `{enabled}` |
+| `POST /v1/sessions/:id/routine-suggestions` | `{botId, turnId, timezone}` | `{suggestion}` with a draft for an eligible read, or `null` for the suggestion. |
+| `POST /v1/sessions/:id/routine-suggestions/:offerId/dismiss` | `{}` | `{dismissed: true}` |
+| `POST /v1/sessions/:id/routine-suggestions/:offerId/create` | `{botId, title, prompt, schedule, changeAlerts?}` | 201 and the timed routine with `restrictedRead: true` |
+| `GET /v1/routines/:id/read-access` | | `{updatedAt, state, read?, review?, reason?}`. The state is `current`, `changed` or `unavailable`. |
+| `POST /v1/routines/:id/read-access` | `{review}` from the latest access check | Updates access for the same Google account and source. The routine stays paused until you resume it. |
 | `GET /v1/routines/:id` | | The routine |
 | `PATCH /v1/routines/:id` | `{title?, prompt?, schedule?, paused?}` | The routine |
 | `DELETE /v1/routines/:id` | | `{removed}` |
@@ -639,6 +648,12 @@ Positions are fractions of the image, from 0 to 1, so they fit at every display 
 A `color` is `accent`, `red`, `orange`, `amber`, `green`, `teal`, `blue`, `purple`, or `pink`.
 A part of a model is a `box`, `sphere`, `cylinder`, `cone`, `pyramid`, or `torus` with a `size` and a `position`, or a `mesh` with `vertices`, `edges`, and `faces`.
 
+### Decision reminders
+
+When you return to Orbit on desktop, the sidebar shows one count for visible Bots and their routines. Select the count to open the list, then choose a decision to review its original card. You can snooze the count for an hour. The shield button still opens the full inbox, including decisions for archived Bots.
+
+If Gmail could not confirm a send, check the Sent folder for that account. Discard the draft if the message is there. Orbit asks you to confirm the message is missing before you can retry on desktop. Opening the reminder never sends a message.
+
 ### Routines
 
 A routine sends its `prompt` to a new session each time it runs. Its `schedule` has one of three shapes:
@@ -654,6 +669,16 @@ Deleting a routine stops its active run and deletes its history. The sessions of
 
 A run has an `outcome` of `running`, `waiting_approval`, `completed`, `stopped`, or `failed`.
 A run asks for approval like any other session. To stop a run, send its `id` as the `turnId` to `POST /v1/sessions/:id/stop`, with the run's `sessionId` in the path.
+
+#### Routine suggestions
+
+In the main desktop window, go to Settings > General > Routines and turn on Suggest routines. Try asking “Show my open tasks” or “What's on my calendar today?” after connecting Google. When the Bot completes a single matching read, Orbit can offer a Friday task review or a weekday agenda. Review the schedule, upcoming runs, instructions, Google account, permitted read and scheduled model before saving. A suggestion expires after ten minutes.
+
+Orbit can also suggest the time you usually check. It looks for three checks within a 90-minute band on consecutive days, consecutive weekdays or the same weekday in three consecutive weeks. The checks must use the same Bot, account, source and time zone. Orbit offers at most one draft per Google account per local day. It skips matching saved and paused routines.
+
+The daemon uses a 21-day window of read metadata. It makes no extra Google or model request to find a pattern. Turning suggestions off clears that history and open offers. Saved routines keep running. Use Reset dismissals to allow previously dismissed suggestions again.
+
+Scheduled reads need a supported API provider. Each run can use the provider's paid model and may wait for approval. Editing the instructions cannot add tools or change the Google source. If Orbit pauses a routine after a connection or model change, open the routine editor, review the access details, choose Update access, then Resume. A move to [Orbit Home](orbit-home.md) keeps the history but leaves Google access on the original device.
 
 ### Triggers
 

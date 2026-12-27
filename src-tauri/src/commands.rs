@@ -37,6 +37,7 @@ use crate::{
     policies::{HistoryFormat, Rule, ToolRule},
     providers::{ApiProvider, Cli, Install, Login, LoginMethod, Overview, Selection},
     reports::{self, IssueStatus, Sent},
+    routine_suggestions::{Offer as RoutineOffer, ReadAccess, Settings as SuggestionSettings, SuggestionDraft},
     routines::{Listing, RoutineChange, Run, Schedule},
     search::Found,
     settings_vault::{ImportPreview, KeyTest, LoginCode, Saved, VaultOverview},
@@ -99,6 +100,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         create_box,
         create_cloud_box,
         create_routine,
+        create_suggested_routine,
         create_skill,
         decide,
         decide_pulled_skill,
@@ -110,6 +112,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         delete_memory,
         delete_provider_key,
         delete_routine,
+        dismiss_routine_suggestion,
         delete_site_login,
         delete_skill,
         delete_speech_key,
@@ -188,6 +191,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         reset_conversations,
         restore_vault,
         rotate_hook_secret,
+        routine_read_access,
+        routine_suggestion_settings,
         run_routine,
         save_attachment,
         save_cloud_token,
@@ -204,6 +209,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         send_draft_card,
         send_message,
         chat_follow_ups,
+        set_routine_suggestion_settings,
         set_google_default,
         set_obsidian_skills,
         set_open_at_login,
@@ -238,6 +244,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         test_trigger,
         test_vault_key,
         trigger_events,
+        suggest_routine,
         update_connector,
         update_routine,
         update_slack_trigger,
@@ -421,6 +428,16 @@ async fn follow_run(window: WebviewWindow, shell: State<'_, Shell>, session_id: 
 
 client_commands! {
     create_routine(bot_id: String, routine: RoutineChange) -> Answer<String> => create_routine(&bot_id, &routine);
+    routine_read_access(routine_id: String, review: Option<String>) -> Answer<ReadAccess> => routine_read_access(&routine_id, review.as_deref());
+    routine_suggestion_settings() -> Answer<Option<SuggestionSettings>> => routine_suggestion_settings();
+    set_routine_suggestion_settings(enabled: bool, reset_dismissals: Option<bool>) -> Answer<SuggestionSettings> =>
+        set_routine_suggestion_settings(enabled, reset_dismissals.unwrap_or(false));
+    suggest_routine(bot_id: String, session_id: String, turn_id: String, timezone: String) -> Answer<Option<RoutineOffer>> =>
+        suggest_routine(&bot_id, &session_id, &turn_id, &timezone);
+    dismiss_routine_suggestion(bot_id: String, session_id: String, offer_id: String) -> Answer =>
+        dismiss_routine_suggestion(&bot_id, &session_id, &offer_id);
+    create_suggested_routine(bot_id: String, session_id: String, offer_id: String, draft: SuggestionDraft) -> Answer<String> =>
+        create_suggested_routine(&bot_id, &session_id, &offer_id, &draft);
     update_routine(routine_id: String, change: RoutineChange) -> Answer => update_routine(&routine_id, &change);
     delete_routine(routine_id: String, base_updated_at: Option<String>) -> Answer =>
         delete_routine(&routine_id, base_updated_at.as_deref());
@@ -454,7 +471,7 @@ client_commands! {
     open_page(page_id: String, version: Option<u32>, theme: Theme) -> Answer<Page> => page(&page_id, version, theme);
     export_page(page_id: String, version: u32, format: Format) -> Answer<PageFile> => export_page(&page_id, version, format);
     share_page(page_id: String, is_shared: bool) -> Answer<Option<Share>> => share_page(&page_id, is_shared);
-    decision_inbox() -> Answer<Value> => call(reqwest::Method::GET, "/v1/decisions", None);
+    decision_inbox(counts_only: Option<bool>) -> Answer<Value> => decision_inbox(counts_only.unwrap_or_default());
 }
 
 #[tauri::command]

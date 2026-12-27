@@ -172,7 +172,7 @@ async fn a_waiting_send_and_a_stale_roster_cannot_recreate_a_removed_chat() {
         let client = &daemon.client;
         let roster = || action(bots(&["pip", "chief-of-staff"]));
         client.multi_agent(roster()).await.unwrap();
-        let message = Message { turn_id: "late", text: "Not in a hidden chat", selection: None, instructions: "" };
+        let message = Message { turn_id: "late", text: "Not in a hidden chat", selection: None, instructions: "", skill: None };
         let next = FollowUpAction::Enqueue { id: "next".into(), text: "Wait".into(), selection: None };
         let (removal, sent, synced, queued) = tokio::join!(
             biased;

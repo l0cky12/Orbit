@@ -1,9 +1,13 @@
-import { useMemo, useState } from "react";
-import type { Decision, DecisionTarget } from "../../core/decisions";
+import { useEffect, useMemo, useState } from "react";
+import { decisionOwners, type Decision, type DecisionTarget, type DecisionView } from "../../core/decisions";
+import { useStore } from "../../lib/store";
 import { isNative, shell, troubleOf } from "../../native/bridge";
+import { decisionReminders } from "../../native/decision-reminders";
 import { addEvents, emptyChat, type Chat } from "../../native/events";
+import { focusComposer } from "../../ui/actions";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { createPolled } from "../../ui/polled";
+import { useWorld } from "../../ui/session";
 import { DraftSendCard } from "../cards/draft-send/DraftSendCard";
 import { VaultFormCard } from "../cards/vault-form/VaultFormCard";
 import { ApprovalCard } from "../chat/cards";
@@ -13,6 +17,18 @@ import "./decisions.css";
 
 const REFRESH_MS = 4_000;
 const ago = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+const identity = (item: Decision) => JSON.stringify([item.kind, item.source.sessionId, item.source.callId, item.kind === "draft" && item.source.draftId]);
+const countLabel = (count: number) => count === 1 ? "1 pending decision" : `${count} pending decisions`;
+
+function useOwners(view: DecisionView) {
+  const bots = useWorld((world) => world.bots);
+  return useMemo(() => decisionOwners(bots, view), [bots, view]);
+}
+
+function useCount() {
+  const groups = useStore(decisionReminders.store, (state) => state.counts);
+  return useOwners("reminder").count(groups);
+}
 
 function ageOf(at: string) {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60_000));
@@ -85,14 +101,36 @@ export function OriginalDecisionCard({ decision, refresh }: { decision: Decision
     : <EventCard decision={decision} refresh={refresh} />;
 }
 
-function Inbox() {
+function Inbox({ view }: { view: DecisionView }) {
+  const owners = useOwners(view);
   const inbox = useMemo(() => createPolled(shell.decisionInbox, () => REFRESH_MS), []);
-  const decisions = inbox.useValue((value) => value);
+  const decisions = inbox.useValue((value) => value)?.filter(owners.includes);
   const trouble = inbox.useTrouble();
   inbox.usePolling();
   const [selected, select] = useState<Decision | null>(null);
+  const [checking, setChecking] = useState(false);
+  const snoozed = useStore(decisionReminders.store, (state) => state.snoozed);
+  useEffect(() => () => decisionReminders.refresh(), []);
 
-  if (selected) return (
+  const review = async (item: Decision) => {
+    setChecking(true);
+    try {
+      const latest = await shell.decisionInbox();
+      inbox.show(latest);
+      const current = latest.find((candidate) => identity(candidate) === identity(item));
+      if (current && owners.includes(current)) select(current);
+      else {
+        decisionReminders.refresh();
+        toast("This decision is no longer pending.");
+      }
+    } catch (error) {
+      toast(troubleOf(error));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  if (selected && owners.includes(selected)) return (
     <div className="decision-inbox">
       <button className="pill is-quiet" onClick={() => { select(null); void inbox.refresh(); }}>Back to inbox</button>
       <p>{selected.bot.name}</p>
@@ -103,13 +141,14 @@ function Inbox() {
   return (
     <div className="decision-inbox">
       {trouble && <p role="status">{decisions ? "Decision list may be out of date. Orbit will try again." : "Decision list unavailable. Orbit will try again."}</p>}
-      {!trouble && decisions === null && <p role="status">Loading decisions…</p>}
+      {!trouble && !decisions && <p role="status">Loading decisions…</p>}
       {!trouble && decisions?.length === 0 && <p role="status">No pending decisions</p>}
+      {snoozed && <button className="pill is-quiet" onClick={decisionReminders.reset}>Show reminders again</button>}
       {decisions && decisions.length > 0 && (
         <ul>
           {decisions.map((decision) => (
-            <li key={JSON.stringify([decision.kind, decision.source.sessionId, decision.source.callId])}>
-              <button className="setting-card" onClick={() => select(decision)}>
+            <li key={identity(decision)}>
+              <button className="setting-card" disabled={checking} onClick={() => void review(decision)}>
                 <strong>{decision.reason}</strong>
                 <span>{decision.bot.name} · <time dateTime={decision.openedAt} title={new Date(decision.openedAt).toLocaleString()}>{ageOf(decision.openedAt)}</time></span>
               </button>
@@ -121,10 +160,36 @@ function Inbox() {
   );
 }
 
+function openInbox(view: DecisionView) {
+  openDialog({ title: "Decision inbox", className: "dialog-decisions", body: <Inbox view={view} /> });
+}
+
+export function DecisionReminder() {
+  const count = useCount();
+  if (!count) return null;
+  return (
+    <div className="decision-reminder">
+      <button onClick={() => openInbox("reminder")} data-action="review-decisions">
+        <Icon name="shield" size={16} />
+        <span>{countLabel(count)}</span>
+      </button>
+      <button aria-label="Snooze decisions for one hour" title="Snooze decisions for one hour" onClick={() => {
+        decisionReminders.snooze();
+        focusComposer();
+        toast("Decision reminders snoozed for one hour.");
+      }}>
+        <Icon name="clock" size={16} />
+      </button>
+    </div>
+  );
+}
+
 export function DecisionInboxButton({ compact = false }: { compact?: boolean }) {
+  const count = useCount();
   return isNative && (
-    <button className={compact ? "rail-button" : "round"} data-action="decision-inbox" aria-label="Decision inbox" title="Decision inbox" onClick={() => openDialog({ title: "Decision inbox", body: <Inbox /> })}>
+    <button className={compact ? "rail-button" : "round"} data-action="decision-inbox" aria-label={compact && count ? `Decision inbox, ${countLabel(count)}` : "Decision inbox"} title="Decision inbox" onClick={() => openInbox("inbox")}>
       <Icon name="shield" size={18} />
+      {compact && count > 0 && <span className="unread-count">{count > 99 ? "99+" : count}</span>}
     </button>
   );
 }

@@ -61,6 +61,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | List calls that wait | `agentctl approvals`, `GET /v1/approvals` | `npm run verify:live -- approvals` |
 | Find pending approvals, questions and drafts across chats | Decision inbox on desktop and iPhone, `GET /v1/decisions` | `npx vitest run test/decision-inbox.test.ts` |
+| Count pending decisions for visible Bots and their routines on return | Desktop sidebar, `GET /v1/decision-counts` | `npx vitest run test/decision-inbox.test.ts -t "groups completed runs by routine"` |
 | Approve a call | `agentctl approve`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |
@@ -254,7 +255,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Remove a skill | `agentctl skill remove`, `DELETE /v1/skills/:slug` | `npm run verify:live -- skills` |
 | Create a skill without replacing one | `POST /v1/skills` | `npx vitest run test/skills.test.ts -t "creates, reads, replaces and deletes a skill"` |
 | A new session knows each skill, and reads one when it needs it | `skill_load` | `npm run verify:live -- skills` |
-| A skill picked in a menu is read before the first model call | `POST /v1/sessions/:id/messages?skill=` | `npx vitest run test/token-use.test.ts -t "a skill that the user picks"` |
+| A skill picked in a menu is read before the first model call | `POST /v1/sessions/:id/messages?skill=` | `npx vitest run test/token-use.test.ts -t "is in the first request, whole and once"` |
 | Find the skills of every CLI provider at startup, and enable none | `GET /v1/pulled-skills`, `agentctl skill pulled` | `npx vitest run test/provider-skills.test.ts -t "pulls the skills of every CLI provider at startup"` |
 | Find new provider skills while the daemon runs | `agentctl skill refresh`, `POST /v1/pulled-skills/refresh` | `npm run verify:live -- skills` |
 | Read a provider skill before you decide | `agentctl skill review`, `GET /v1/pulled-skills/:id` | `npx vitest run test/provider-skills.test.ts -t "shows everything a bot can read"` |
@@ -281,6 +282,10 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | Create a routine on a cron or interval schedule | `POST /v1/routines` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "counts an interval from the planned time, so late ticks do not make it drift"` |
+| Turn suggestions on or off and reset dismissals | Settings, General, Suggest routines, `GET /v1/routines/suggestions/settings`, `PUT /v1/routines/suggestions/settings` | `npx vitest run test/routine-suggestions.test.ts -t "offers a timed starter only after consent"` |
+| Review or dismiss a starter or a repeat suggestion after a Google read | `POST /v1/sessions/:id/routine-suggestions`, `POST /v1/sessions/:id/routine-suggestions/:offerId/dismiss` | `npx vitest run test/routine-suggestions.test.ts -t "uses three local days for repeats"` |
+| Create a timed routine limited to the reviewed read | `POST /v1/sessions/:id/routine-suggestions/:offerId/create` | `npx vitest run test/routine-suggestions.test.ts -t "requires the exact offer"` |
+| Review access again after a Google connection or model change | `GET /v1/routines/:id/read-access`, `POST /v1/routines/:id/read-access` | `npx vitest run test/routine-suggestions.test.ts -t "pauses after a lost Google grant"` |
 | List and read routines | `GET /v1/routines`, `GET /v1/routines/:id` | `npm run verify:live -- routines` |
 | Change, pause or resume a routine | `PATCH /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "does not run while paused, and plans from now when resumed"` |
 | Delete a routine and stop its active run | `DELETE /v1/routines/:id` | `npm run verify:live -- routines`, `npx vitest run test/routines.test.ts -t "stops the active run and its commands when the routine is deleted"` |

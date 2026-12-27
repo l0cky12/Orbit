@@ -15,7 +15,7 @@ const CALL: &str = r##"call draft_external_message {"slack":{"target":"#team","b
 async fn made_card(client: &Client, bot: &str) -> String {
     let made = Mutex::new(None);
     let look = follow(client, bot, |update| {
-        let Update::Events { events } = update else { return };
+        let Update::Events { events, .. } = update else { return };
         let output = events.iter().find(|event| event["kind"] == "tool_result").and_then(|event| event["output"].as_str());
         if let Some(output) = output {
             let answer: Value = serde_json::from_str(output).unwrap();
@@ -50,7 +50,7 @@ async fn a_draft_card_is_edited_sent_and_discarded_through_agentd() {
     timeout(SOON, linked.clone().wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
     let client = Client::new(linked, Sessions::open(home.path().join("sessions.json")).unwrap());
 
-    client.send("juno", "Juno", &Message { turn_id: "turn-1", text: CALL, selection: None, instructions: "" }).await.unwrap();
+    client.send("juno", "Juno", &Message { turn_id: "turn-1", text: CALL, selection: None, instructions: "", skill: None }).await.unwrap();
     let id = made_card(&client, "juno").await;
     let card = client.draft_card(&id).await.unwrap();
     assert_eq!((card.state, card.revision), (DraftState::Pending, 0));

@@ -8,7 +8,7 @@ import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
-import type { Decision as InboxDecision } from "../core/decisions";
+import type { Decision as InboxDecision, DecisionCount } from "../core/decisions";
 import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
@@ -32,6 +32,7 @@ import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
+import type { OfferRef, RoutineOffer, RoutineReadAccess, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
@@ -82,8 +83,14 @@ export type FoundMessages = {
 
 export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
-  | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
+  | { readonly kind: "events"; readonly events: readonly AgentEvent[]; readonly live?: LiveEvents }
+  | { readonly kind: "disconnected" }
   | { readonly kind: "cleared" };
+
+export interface LiveEvents {
+  readonly sessionId: string;
+  readonly after: number;
+}
 
 export type TimedSchedule =
   | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
@@ -102,6 +109,7 @@ export interface RoutineChange {
 export interface AgentRoutine {
   readonly id: string;
   readonly updatedAt?: string;
+  readonly restrictedRead?: boolean;
   /** Null for a routine that was made outside Orbit. */
   readonly botId: string | null;
   readonly title: string;
@@ -327,12 +335,22 @@ export const shell = {
   followRun: (sessionId: string, onUpdate: (update: FollowUpdate) => void) =>
     invoke<void>("follow_run", { sessionId, updates: channelTo(onUpdate) }),
   createRoutine: (botId: string, routine: RoutineChange) => invoke<string>("create_routine", { botId, routine }),
+  routineSuggestionSettings: () => invoke<SuggestionSettings | null>("routine_suggestion_settings"),
+  setRoutineSuggestionSettings: (enabled: boolean, resetDismissals?: boolean) =>
+    invoke<SuggestionSettings>("set_routine_suggestion_settings", { enabled, resetDismissals }),
+  suggestRoutine: (turn: SuggestionTurn) => invoke<RoutineOffer | null>("suggest_routine", { ...turn }),
+  dismissRoutineSuggestion: (offer: OfferRef) => invoke<void>("dismiss_routine_suggestion", { ...offer }),
+  createSuggestedRoutine: (offer: OfferRef, draft: SuggestionDraft) =>
+    invoke<string>("create_suggested_routine", { ...offer, draft }),
+  routineReadAccess: (routineId: string, review?: string) =>
+    invoke<RoutineReadAccess>("routine_read_access", { routineId, ...(review !== undefined && { review }) }),
   updateRoutine: (routineId: string, change: RoutineChange) => invoke<void>("update_routine", { routineId, change }),
   deleteRoutine: (routineId: string, baseUpdatedAt?: string) => invoke<void>("delete_routine", { routineId, baseUpdatedAt }),
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
   stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
   decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),
   decisionInbox: async () => (await invoke<{ decisions: InboxDecision[] }>("decision_inbox")).decisions,
+  decisionCounts: async () => (await invoke<{ counts?: DecisionCount[] }>("decision_inbox", { countsOnly: true }))?.counts ?? [],
   decisionEvents: async (sessionId: string, after: number) => (await invoke<{ events: AgentEvent[] }>("decision_events", { sessionId, after })).events,
   triggerEvents: (routineId: string) => invoke<EventLog>("trigger_events", { routineId }),
   rotateHookSecret: (routineId: string) => invoke<string>("rotate_hook_secret", { routineId }),

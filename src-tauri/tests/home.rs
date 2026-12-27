@@ -264,7 +264,7 @@ async fn only_an_explicit_read_or_a_successful_save_switches_conversations() {
     assert_eq!(json!(client.home_profile().await.unwrap()), profile(1, &[("pip", "s1")]));
     assert_eq!(client.home_revision().await.unwrap(), 2);
     assert_eq!(client.sessions.get("pip").as_deref(), Some("s1"));
-    let message = Message { turn_id: "turn", text: "hello", selection: None, instructions: "" };
+    let message = Message { turn_id: "turn", text: "hello", selection: None, instructions: "", skill: None };
     assert!(client.open_session("new", "New").await.is_err());
     assert!(client.send("new", "New", &message).await.is_err());
     assert!(matches!(client.send("pip", "Pip", &message).await, Err(ApiError::Missing(_))));
@@ -317,6 +317,46 @@ async fn home_asks_the_server_to_own_routines_and_reads_the_current_owner() {
     assert_eq!(home.client.routines().await.unwrap().routines[0].bot_id.as_deref(), Some("other"));
     let asked = gateway.asked();
     assert_eq!(asked.iter().find(|(line, _)| line == "POST /v1/routines").unwrap().1["botId"], "pip");
+}
+
+#[tokio::test]
+async fn an_older_home_without_counts_only_gets_the_full_inbox_request_when_opened() {
+    let home = Daemon::answering(|line| match line {
+        "GET /v1/decisions" => (200, json!({"decisions":[{"reason":"Answer a question"}]})),
+        _ => (404, json!({"error":"No such Home endpoint."})),
+    })
+    .await;
+
+    assert_eq!(home.client.decision_inbox(true).await.unwrap(), json!({"counts":[]}));
+    assert_eq!(home.asked(), [("GET /v1/decision-counts".into(), Value::Null)]);
+    assert_eq!(home.client.decision_inbox(false).await.unwrap()["decisions"][0]["reason"], "Answer a question");
+}
+
+#[tokio::test]
+async fn a_read_access_review_keeps_the_fixed_source_and_only_posts_the_reviewed_version() {
+    let read = json!({
+        "service": "calendar", "account": EMAIL, "source": "primary", "limit": 10, "timezone": "Europe/Paris",
+        "tool": "mcp__orbit-calendar__list_events", "provider": "openai-compatible", "model": "scheduled", "approval": "ask"
+    });
+    let changed = json!({"updatedAt":"v1", "state":"changed", "read":read, "review":"reviewed"});
+    let current = json!({"updatedAt":"v2", "state":"current", "read":read});
+    let unavailable = json!({"updatedAt":"v3", "state":"unavailable", "reason":"Reconnect the same account."});
+    let replies = [changed.clone(), current.clone(), unavailable.clone()];
+    let daemon = Daemon::answering(move |line| match line {
+        "GET /v1/routines/r1/read-access" => (200, replies[0].clone()),
+        "POST /v1/routines/r1/read-access" => (200, replies[1].clone()),
+        "GET /v1/routines/r2/read-access" => (200, replies[2].clone()),
+        _ => (404, json!({"error":"Unknown route"})),
+    })
+    .await;
+
+    let client = &daemon.client;
+    assert_eq!(json!(client.routine_read_access("r1", None).await.unwrap()), changed);
+    assert_eq!(json!(client.routine_read_access("r1", Some("reviewed")).await.unwrap()), current);
+    assert_eq!(json!(client.routine_read_access("r2", None).await.unwrap()), unavailable);
+    assert_eq!(daemon.asked().len(), 3);
+    assert_eq!(daemon.asked()[1].1, json!({"review":"reviewed"}));
+    assert!(client.routine_suggestion_settings().await.unwrap().is_none());
 }
 
 async fn one_reply(reply: String) -> String {
@@ -439,9 +479,14 @@ async fn a_second_install_reads_the_first_conversation_and_follows_its_events() 
         .await
     });
     let updates = timeout(Duration::from_secs(5), async { [read.recv().await, read.recv().await] }).await.unwrap();
+    assert_eq!(updates[0], Some(Update::Opening { last_seq: 1 }));
     assert_eq!(
-        updates,
-        [Some(Update::Opening { last_seq: 1 }), Some(Update::Events { events: vec![json!({"seq":1,"text":"first message"})] })]
+        json!(updates[1]),
+        json!({
+            "kind": "events",
+            "events": [{"seq": 1, "text": "first message"}],
+            "live": {"sessionId": "shared", "after": 1},
+        })
     );
     stream.abort();
     let requests = gateway.requests.lock().unwrap();
@@ -556,7 +601,7 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
     let original = open(desktop.path());
     let quit = start(&original).await;
     original.documents.save("local", "private settings").unwrap();
-    let message = |turn_id, text| Message { turn_id, text, selection: None, instructions: "Be brief." };
+    let message = |turn_id, text| Message { turn_id, text, selection: None, instructions: "Be brief.", skill: None };
     original.client.send("pip", "Pip", &message("first", "Desknotes")).await.unwrap();
     let session = original.client.sessions.get("pip").unwrap();
     timeout(Duration::from_secs(10), follow_run(&original.client, &session, |_| {})).await.unwrap();

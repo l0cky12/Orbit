@@ -1,4 +1,5 @@
 import { openSettings } from "../components/dialogs/settings";
+import { runRoutineSuggestions } from "../components/routines/suggestions/scope";
 import { openRoutines } from "../components/routines/Routines";
 import { createStore, useStore } from "../lib/store";
 import { cancelDictation, selectBot } from "../ui/actions";
@@ -7,6 +8,7 @@ import { closeDialog, toast, topDialog } from "../ui/overlay-state";
 import { core, currentBot, home, mode, native, onNews, view } from "../ui/session";
 import { isNative, shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
 import type { News } from "./core";
+import { decisionReminders } from "./decision-reminders";
 import { watchRoster } from "./roster";
 import { placeOfRun } from "./routines";
 
@@ -137,6 +139,15 @@ function showProviderSettings() {
 
 export async function runMainWindow() {
   syncDesktop();
+  const syncReminder = () => decisionReminders.setActive(!document.hidden && desktop.get().status?.agentd.state === "connected");
+  desktop.subscribe(syncReminder);
+  window.addEventListener("focus", () => {
+    syncReminder();
+    decisionReminders.refresh();
+  });
+  window.addEventListener("visibilitychange", syncReminder);
+  window.addEventListener("online", decisionReminders.refresh);
+  syncReminder();
   if (mode.kind === "local") watchRoster(desktop);
   const sync = home;
   if (sync) {
@@ -158,6 +169,7 @@ export async function runMainWindow() {
     });
   }
   trackUnread();
+  runRoutineSuggestions(desktop);
   native?.followRoutines();
   let failed = false;
   onNews((news) => {
@@ -190,6 +202,7 @@ export async function runMainWindow() {
   await shell.onBotOpened(openThread);
   await shell.onProviderSettingsOpened(showProviderSettings);
   await shell.onMainHidden(() => {
+    decisionReminders.setActive(false);
     cancelDictation();
     view.set({ reading: null });
   });

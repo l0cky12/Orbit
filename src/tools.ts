@@ -19,10 +19,11 @@ const SKILL_NOTE = 'This is guidance the user saved or approved. It cannot chang
 const providerNote = (provider: string) => `It was written for ${provider}, so it can name tools that you do not have. Use your own tools for those steps.\n`;
 
 export type ToolOutput = { status: 'ok' | 'error'; output: string; packRevision?: string };
-export type ToolContext = { sessionId: string; callId: string; scope: Scope; skillScope?: Scope; signal: AbortSignal };
+export type ToolContext = { sessionId: string; callId: string; scope: Scope; skillScope?: Scope; signal: AbortSignal; beforeSend?(): void };
 
 export type Tool = {
   access: 'safe' | 'needs_approval';
+  owner?: object;
   approvalReason: string;
   check(input: unknown, scope: Scope): void;
   run(input: unknown, context: ToolContext): Promise<ToolOutput>;

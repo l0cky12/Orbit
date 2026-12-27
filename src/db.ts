@@ -6,6 +6,7 @@ import { backUpDatabase, removeBackups, removeOldBackups } from './db-backup.js'
 import { factKey } from './facts.js';
 import { errorMessage } from './logger.js';
 import { indexMessages } from './search.js';
+import { addSuggestionTables } from './routines/suggestion-tables.js';
 import { recordTriggerEvents } from './triggers/tables.js';
 
 export type Db = Database.Database;
@@ -154,6 +155,7 @@ const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
       ) STRICT;
     `);
   },
+  addSuggestionTables,
 ];
 
 const versionOf = (db: Db) => Number(db.pragma('user_version', { simple: true }));

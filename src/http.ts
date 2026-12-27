@@ -135,7 +135,7 @@ export type ApiDeps = {
   /** Rejects while the saved secrets cannot be read, because a message that repeats one would be stored as it is. */
   ready?: () => Promise<void>;
   approvalRefusal?: (sessionId: string, callId: string) => string | null;
-  decisions: () => ReturnType<typeof import('./decision-inbox.js').decisionInbox>;
+  decisions: ReturnType<typeof import('./decision-inbox.js').decisionInbox>;
   connectors: Connectors;
   google: GoogleApps;
   slack: SlackApps;
@@ -363,10 +363,11 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         // In the query, because an older Orbit Home refuses a body with a field it does not know.
         const skill = SkillSlug.safeParse(request.url.searchParams.get('skill'));
         await request.canStoreText();
-        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined);
+        const result = engine.post(param(request, 'id'), message.text, message.turnId, message.selection, message.persona, undefined, message.voiceCall, skill.success ? skill.data : undefined, 'user');
         if (result === 'unknown_session') throw new HttpError(404, 'there is no such session');
         if (result === 'busy') throw new HttpError(409, 'the session is still working on the last message');
         if (result === 'other_bot') throw new HttpError(409, 'this session belongs to another Bot');
+        if (result === 'restricted_run') throw new HttpError(409, 'Start a Bot chat to send a new message after this routine.');
         if (result === 'offline_requires_chat') throw new HttpError(400, 'Start an offline call in a Bot chat.');
         return ok({ result }, 202);
       },
@@ -401,7 +402,8 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return ok(settled);
       },
     ],
-    ['GET', '/v1/decisions', () => ok({ decisions: decisions() })],
+    ['GET', '/v1/decisions', () => ok({ decisions: decisions.list() })],
+    ['GET', '/v1/decision-counts', () => ok({ counts: decisions.counts() })],
     ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
     [
       'POST',

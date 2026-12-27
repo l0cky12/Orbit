@@ -483,6 +483,17 @@ impl Client {
         accepted(request.send().await?).await
     }
 
+    pub async fn decision_inbox(&self, counts_only: bool) -> Result<Value, ApiError> {
+        if !counts_only {
+            return self.call(reqwest::Method::GET, "/v1/decisions", None).await;
+        }
+        // Older Home servers ignore query parameters on the inbox. A separate path keeps focus reads private.
+        match self.call(reqwest::Method::GET, "/v1/decision-counts", None).await {
+            Err(ApiError::Missing(_)) => Ok(json!({ "counts": [] })),
+            result => result,
+        }
+    }
+
     pub(crate) async fn plan_on_device(&self, observation: Value) -> Result<Value, ApiError> {
         let endpoint = self.endpoint()?;
         if endpoint.local_port.is_none() {
