@@ -227,6 +227,27 @@ it('keeps the starter available when the read tool is unavailable at offer time'
   expect(await offer(await read())).toMatchObject({ kind: 'starter', service: 'tasks' });
 });
 
+it('expires a Calendar approval at local midnight without reading the next day or blaming a tool rule', async ({ expect }) => {
+  clock('2030-03-10T15:00:00Z');
+  const { reader, google, connect, read, offer, save, run, optIn } = await rig();
+  await connect('calendar');
+  await optIn();
+  reader.calls = () => [toolCall(CALENDAR, {
+    account: ANA.email, calendarId: EVENT_SOURCE, from: '2030-03-10T05:00:00Z', until: '2030-03-11T04:00:00Z',
+  })];
+  const suggestion = (await offer(await read(randomUUID(), ASK_CALENDAR), 'America/New_York'))!;
+  const routine = await save(suggestion);
+  const chat = await run(routine);
+  expect((await chat.settled()).status).toBe('waiting_approval');
+  clock('2030-03-11T04:00:01Z');
+  expect((await chat.decideNext('approve')).lastTurn).toMatchObject({ status: 'failed', reason: expect.stringContaining('midnight') });
+  expect(google.requests).toHaveLength(1);
+  expect(reader.restricted).toHaveLength(0);
+  const next = await run(routine);
+  expect((await next.settled()).approvals).toMatchObject([{ input: { from: '2030-03-11T04:00:00.000Z' } }]);
+  expect((await next.decideNext('approve')).lastTurn?.status).toBe('completed');
+});
+
 it('uses three local days for repeats, preserves dismissals until reset and skips a paused match', async ({ expect }) => {
   clock('2030-01-03T13:10:00Z');
   const { api, session, connect, read, offer, optIn, save } = await rig();

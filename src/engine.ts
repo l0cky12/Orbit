@@ -7,7 +7,7 @@ import { isRestricted, type AgentEvent, type Decision, type EventBody, type Even
 import { errorMessage, type Logger } from './logger.js';
 import type { MemoryStore, Scope } from './memory.js';
 import { renderText } from './output.js';
-import { allowedByRule, approvalReason, deniedByRule } from './policy.js';
+import { allowedByRule, approvalReason, deniedByRule, type Gated } from './policy.js';
 import { isToolUse, RequestRejected, type AssistantBlock, type Message, type ModelReply, type Provider, type ToolUseBlock } from './provider.js';
 import type { ReadEvidence, RoutineSuggestions } from './routines/suggestions.js';
 import type { Secrets } from './secrets.js';
@@ -467,11 +467,11 @@ export class Engine {
       return [{ ...call, access: 'rejected' }, { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: OFFLINE_TOOL_DENIAL }];
     }
     const secretNames = this.#secrets.mentionedIn(block.input);
-    const { tool, rule } = this.#gate(block.name, block.input, origin);
+    const { tool, rule, denial } = this.#gate(block.name, block.input, origin);
     if (rule === 'deny') {
       return [
         { ...call, access: 'rejected' },
-        { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: deniedByRule(block.name) },
+        { kind: 'tool_result', turnId, callId: block.id, status: 'denied', output: denial ?? deniedByRule(block.name) },
       ];
     }
     try {
@@ -499,7 +499,7 @@ export class Engine {
     }
   }
 
-  #gate(name: string, input: unknown, origin: SessionOrigin) {
+  #gate(name: string, input: unknown, origin: SessionOrigin): Gated & { denial?: string } {
     return isRestricted(origin) ? this.#suggestions?.gate(origin, name, input) ?? { tool: null, rule: 'deny' as const } : this.#tools.gate(name, origin);
   }
 
@@ -507,8 +507,8 @@ export class Engine {
     const { turnId, scope, origin } = turn;
     const problem = this.#restrictedProblem(origin);
     if (problem) return finishCall(turnId, call, 'denied', problem);
-    const { tool, rule } = this.#gate(call.tool, call.input, origin);
-    if (rule === 'deny') return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'denied', deniedByRule(call.tool));
+    const { tool, rule, denial } = this.#gate(call.tool, call.input, origin);
+    if (rule === 'deny') return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'denied', denial ?? deniedByRule(call.tool));
     const allowedByARule = call.access === 'needs_approval' && call.approvalReason === '';
     if ((call.access === 'safe' && (tool?.access === 'needs_approval' || rule === 'ask')) || (allowedByARule && rule !== 'allow')) {
       return call.started ? finishCall(turnId, call, 'interrupted', INTERRUPTED) : finishCall(turnId, call, 'error', NOW_NEEDS_APPROVAL);
@@ -523,7 +523,7 @@ export class Engine {
       const read = names.length === 0 ? this.#suggestions?.started(tool, call, turn) : null;
       const beforeSend = isRestricted(origin) ? () => {
         const live = this.#gate(call.tool, call.input, origin);
-        if (!live.tool || live.rule === 'deny') throw new Error('The approved Google read is no longer available.');
+        if (!live.tool || live.rule === 'deny') throw new Error(live.denial ?? 'The approved Google read is no longer available.');
         if (allowedByARule && live.rule !== 'allow') throw new Error(NOW_NEEDS_APPROVAL);
       } : undefined;
       result = await tool.run(input, { sessionId, callId: call.callId, scope, skillScope: skillScope(scope, origin), signal, ...(beforeSend && { beforeSend }) }).then(

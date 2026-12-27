@@ -255,9 +255,16 @@ export class RoutineSuggestions {
     return { name: readToolName(read.service), input: readInput(read, read.timezone, now) };
   }
 
-  gate(origin: RestrictedOrigin, name: string, input: unknown, now = Date.now()): Gated {
+  gate(origin: RestrictedOrigin, name: string, input: unknown, now = Date.now()): Gated & { denial?: string } {
     const read = this.bound(origin);
-    if (name !== readToolName(read.service) || !isDeepStrictEqual(input, readInput(read, read.timezone, now))) return { tool: null, rule: 'deny' };
+    if (name !== readToolName(read.service) || !isDeepStrictEqual(input, readInput(read, read.timezone, now))) {
+      const range = readRequest(name, input)?.range;
+      const expired = range && localSlot(range.from, read.timezone).day < localSlot(now, read.timezone).day;
+      const denial = expired
+        ? 'The date on this Calendar request expired at midnight. Choose Run now to check today’s calendar.'
+        : 'This request does not match the Google read you reviewed.';
+      return { tool: null, rule: 'deny', denial };
+    }
     const tool = this.#tools.find(name);
     if (tool?.owner !== this.#google) return { tool: null, rule: 'deny' };
     return { tool, rule: read.approval === 'allow' && this.#approval(read.service) === 'allow' ? 'allow' : 'ask' };
