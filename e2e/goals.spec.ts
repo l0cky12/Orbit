@@ -127,9 +127,12 @@ test("reopens a tracked goal and opens the pinned Page and original draft", asyn
 
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "Toggle sidebar", exact: true }).click();
+  // Both buttons are visible during the rail transition.
+  const decisionInbox = page.getByRole("button", { name: "Decision inbox", exact: true });
+  await expect(decisionInbox).toHaveCount(1);
   await expect.poll(async () => {
     const scroll = await page.locator("#sidebar .sidebar-scroll").boundingBox();
-    const inbox = await page.getByRole("button", { name: "Decision inbox", exact: true }).boundingBox();
+    const inbox = await decisionInbox.boundingBox();
     return scroll !== null && inbox !== null && scroll.y + scroll.height <= inbox.y;
   }).toBe(true);
 });

@@ -17,11 +17,27 @@ import { params } from "./params";
 import { core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, startView, view } from "./session";
 import { dropSpoken, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
+import { Visits } from "./visits";
 import { voiceOf } from "./voice";
 
 const patchDrafts = (botId: string, text: string): Pick<View, "drafts"> => ({ drafts: { ...view.get().drafts, [botId]: text } });
 
+const visits = new Visits();
+
 export function selectBot(botId: string) {
+  const current = currentBot();
+  if (current && current.id !== botId) visits.leave(current.id);
+  openBot(botId);
+}
+
+export function revisit(by: -1 | 1) {
+  const current = currentBot();
+  if (!current) return;
+  const target = visits.step(by, current.id, new Set(core.snapshot().bots.map((bot) => bot.id)));
+  if (target) openBot(target);
+}
+
+function openBot(botId: string) {
   closeRoom();
   cancelDictation();
   view.set({ ...freshChat, selected: botId });
@@ -54,6 +70,7 @@ export function deleteBot(botId: string) {
 
 export function startOver() {
   if (home) return;
+  visits.clear();
   cancelDictation();
   view.set({ ...startView, ...freshChat });
   dropPending();

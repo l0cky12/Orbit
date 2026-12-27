@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isSimulated } from "../../native/bridge";
-import { openMenu } from "../../ui/overlay-state";
+import { closeDialog, menuOpen, openMenu } from "../../ui/overlay-state";
 import { pulledSkills, skills, useSkills } from "../../ui/skills";
 import type { SkillSummary } from "../../core/skills/types";
 import { matchesCatalog } from "../../core/skills/packs";
@@ -168,6 +168,13 @@ export function ConnectorsPage({ initial, skill }: Props) {
         <label>
           <Icon name="search" size={22} />
           <input ref={input} type="search" placeholder="Search across apps and skills" aria-label="Search apps"
+            onKeyDown={(event) => {
+              // WebKit consumes Escape even when a search field is empty.
+              if (event.key !== "Escape" || event.nativeEvent.isComposing || menuOpen()) return;
+              event.preventDefault();
+              if (query) setQuery("");
+              else if (!event.repeat) closeDialog();
+            }}
             value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
         <BotTemplates selected={category === "Bot templates"} onSelect={() => select(category === "Bot templates" ? "All" : "Bot templates")} />

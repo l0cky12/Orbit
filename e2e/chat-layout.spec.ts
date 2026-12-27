@@ -37,7 +37,7 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
     el.append(nested);
   });
   await expect(details).not.toHaveCSS("display", "none");
-  await expect(chat).not.toHaveCSS("min-width", "340px");
+  await expect(chat).toBeVisible();
   await page.locator("#messages .page-panel").evaluate((el) => el.remove());
   await chat.evaluate((el) => el.classList.add("room-pane"));
   await expect(details).toHaveCSS("display", "none");
@@ -50,9 +50,13 @@ test("room and page layout rules follow the active pane", async ({ page }) => {
   });
   await expect(details).not.toHaveCSS("display", "none");
   await expect(selected).not.toHaveCSS("background-color", transparent);
-  await expect(chat).toHaveCSS("min-width", "340px");
+  // Pages cover the window, with the composer floating over them.
+  await expect(chat).toBeHidden();
+  await expect(details).toBeHidden();
+  await expect(page.locator("#composer-input")).toBeVisible();
+  await expect(page.locator(".page-panel")).toHaveCSS("width", "1440px");
   await page.locator(".page-panel").evaluate((el) => el.remove());
-  await expect(chat).not.toHaveCSS("min-width", "340px");
+  await expect(chat).toBeVisible();
 });
 
 test("the composer hides horizontal overflow and remembers word wrap", async ({ page }) => {
