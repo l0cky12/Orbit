@@ -9,7 +9,7 @@ export interface SavedDocument<T> {
 
 export type DocumentStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export const nowhere = { read: () => null, write: (_value: unknown) => true };
+export const nowhere = { read: () => null, write: () => true };
 
 export function openDocument<T>({ storage, key, version, parse, onTrouble, serialize = (value, version) => JSON.stringify({ version, value }) }: {
   /** A function, because a browser that blocks storage throws on the first mention of `localStorage`. */
