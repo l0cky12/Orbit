@@ -93,6 +93,52 @@ test.describe("Orbit search", () => {
     await expect.poll(() => currentMatchText(page)).toBe("WINDOWS");
   });
 
+  test("Find in chat ignores previews and tracks searchable containers", async ({ page }) => {
+    await openApp(page, "/?demo&bot=marlow");
+    await page.keyboard.press("Control+f");
+    const input = page.getByRole("textbox", { name: "Find in chat" });
+    const count = page.locator("#find-count");
+    await input.fill("windows");
+    await expect(count).toHaveText("1/3");
+
+    const message = page.locator(".msg.from-user", { hasText: "Mostly shop windows" });
+    const paragraph = message.locator("p");
+    const keptHighlights = await paragraph.evaluate((element) => {
+      const highlights = CSS.highlights.get("find");
+      const preview = document.createElement("a");
+      preview.className = "link-card";
+      preview.innerHTML = '<span class="link-card-title">Windows preview</span>';
+      element.parentElement?.after(preview);
+      element.classList.add("preview-ready");
+      return new Promise((resolve) => requestAnimationFrame(() => resolve(CSS.highlights.get("find") === highlights)));
+    });
+    expect(keptHighlights).toBe(true);
+
+    await paragraph.evaluate((element) => element.parentElement?.classList.remove("bubble"));
+    await expect(count).toHaveText("1/2");
+    await paragraph.evaluate((element) => element.parentElement?.classList.add("bubble"));
+    await expect(count).toHaveText("1/3");
+
+    await input.press("Enter");
+    await expect(count).toHaveText("2/3");
+    await paragraph.evaluate((element) => {
+      const bubble = element.parentElement;
+      bubble?.remove();
+      bubble?.classList.remove("bubble");
+    });
+    await expect(count).toHaveText("2/2");
+    await expect.poll(() => page.evaluate(() => {
+      const range = CSS.highlights.get("find-current")?.values().next().value;
+      return range?.startContainer.parentElement?.closest(".option-label")?.textContent;
+    })).toBe("A3 for windows");
+
+    await page.locator('#sidebar [data-key="sprocket"]').first().click();
+    await expect(input).toBeHidden();
+    await expect.poll(() => page.evaluate(() =>
+      CSS.highlights.has("find") || CSS.highlights.has("find-current"),
+    )).toBe(false);
+  });
+
   test("sidebar Search jumps to a message in another conversation", async ({ page }) => {
     await openApp(page, "/?demo&bot=marlow");
     await page.getByRole("button", { name: "Search", exact: true }).click();

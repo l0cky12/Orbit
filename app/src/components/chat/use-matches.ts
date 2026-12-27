@@ -6,7 +6,8 @@ import type { View } from "../../ui/state";
 import { highlight, rangeIn, textNodes } from "./highlight";
 import { scroller } from "./scrolling";
 
-const SEARCHED = ".bubble, .card-title, .option-label";
+const SEARCHED_CLASSES = ["bubble", "card-title", "option-label"];
+const SEARCHED = SEARCHED_CLASSES.map((name) => `.${name}`).join(", ");
 const COVERED = { top: 120, bottom: 130 };
 
 /* "İ" is the only letter that an ignore-case search does not match with its small letter. */
@@ -18,6 +19,19 @@ function search(root: Element, query: string): Range[] {
     node.parentElement?.closest(SEARCHED)
       ? Array.from(plainI(node.data).matchAll(literal), (match) => rangeIn(node, match.index, match[0].length))
       : [],
+  );
+}
+
+function changesSearch({ type, target, oldValue, addedNodes, removedNodes }: MutationRecord) {
+  if (type === "attributes" && target instanceof Element) {
+    const hadSearchClass = (oldValue ?? "").split(/[ \t\n\f\r]+/).some((name) => SEARCHED_CLASSES.includes(name));
+    return target.matches(SEARCHED) !== hadSearchClass;
+  }
+
+  const element = target instanceof Element ? target : target.parentElement;
+  if (element?.closest(SEARCHED)) return true;
+  return type === "childList" && [...addedNodes, ...removedNodes].some(
+    (node) => node instanceof Element && (node.matches(SEARCHED) || node.querySelector(SEARCHED) !== null),
   );
 }
 
@@ -69,12 +83,20 @@ export function useMatches(items: readonly Item[]): Matches {
       }
     };
 
-    const observer = new MutationObserver(() => update(true));
-    observer.observe(el, { subtree: true, childList: true, characterData: true, attributeFilter: ["class"] });
+    const observer = new MutationObserver((records) => {
+      if (records.some(changesSearch)) update(true);
+    });
+    observer.observe(el, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributeFilter: ["class"],
+      attributeOldValue: true,
+    });
     select.current = (next) => {
       selected = next;
       // An item commit can change the transcript before the observer runs.
-      update(observer.takeRecords().length > 0);
+      update(observer.takeRecords().some(changesSearch));
     };
 
     return () => {
