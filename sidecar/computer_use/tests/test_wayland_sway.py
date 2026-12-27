@@ -1,0 +1,342 @@
+"""Behavior of the Wayland backend against a real wlroots compositor (headless sway).
+
+A 'human' is simulated by a second virtual pointer on its own connection.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+import unittest
+
+from test_wayland_harness import OUT0, OUT1, SwayCase  # noqa: F401  (also sets sys.path)
+
+from computer_use.wayland import (
+    InvalidAction,
+    Wayland,
+    WaylandError,
+    WaylandInterrupted,
+    WaylandOptions,
+    WaylandUnsupported,
+)
+from computer_use.wl_guard import StopChannel
+
+TOTAL_W, TOTAL_H = 2080, 720
+LEFT_BTN, RIGHT_BTN = 0x110, 0x111
+
+
+class Human:
+    """Someone physically moving a mouse, as the compositor sees it."""
+
+    def __init__(self, sway):
+        self.conn = sway.connect()
+        seat = self.conn.bind("wl_seat", 5)
+        mgr = self.conn.bind("zwlr_virtual_pointer_manager_v1", 2)
+        self.dev = mgr.create_virtual_pointer(seat)
+        self.conn.roundtrip()
+
+    def close(self) -> None:
+        self.dev.destroy()
+        self.conn.roundtrip()
+        self.conn.close()
+
+    def nudge(self, dx: float = 3.0) -> None:
+        self.dev.motion(int(time.monotonic() * 1000) & 0x7FFFFFFF, dx, 0.0)
+        self.dev.frame()
+        self.conn.roundtrip()
+
+
+class WaylandCase(SwayCase):
+    def options(self, stop=None, **kw):
+        return WaylandOptions(stop_channel=stop, detect_ipc=False, socket_path=self.sway.socket, **kw)
+
+    def setUp(self) -> None:
+        self.stop = StopChannel()
+        self.w = Wayland(None, options=self.options(self.stop))
+        self.addCleanup(self.w.close)
+        self.drain()
+
+    def global_target(self, nx: float, ny: float) -> tuple[int, int]:
+        return int(nx * TOTAL_W), int(ny * TOTAL_H)
+
+
+class CaptureTests(WaylandCase):
+    def test_capture_spans_both_monitors_and_leaves_gap_black(self):
+        img = self.w.capture()
+        self.assertEqual(img.size, (TOTAL_W, TOTAL_H))
+        self.assertEqual(img.mode, "RGB")
+        self.assertEqual(img.getpixel((100, 100)), (255, 0, 0))
+        self.assertEqual(img.getpixel((1279, 719)), (255, 0, 0))
+        self.assertEqual(img.getpixel((1300, 100)), (0, 0, 255))
+        self.assertEqual(img.getpixel((2079, 599)), (0, 0, 255))
+        self.assertEqual(img.getpixel((1500, 650)), (0, 0, 0))  # below monitor 2: nothing there
+
+    def test_window_argument_is_refused(self):
+        with self.assertRaises(WaylandUnsupported) as cm:
+            Wayland("Terminal", options=self.options(self.stop))
+        self.assertIn("not", str(cm.exception).lower())
+
+    def test_refuses_to_start_without_an_emergency_stop(self):
+        with self.assertRaises(WaylandUnsupported) as cm:
+            Wayland(None, options=self.options())
+        self.assertIn("emergency stop", str(cm.exception))
+
+
+class PointerTests(WaylandCase):
+    def assertPointerAt(self, probe: int, sx: float, sy: float):
+        pos = [e for e in self.events(probe) if e[0] in ("enter", "motion")]
+        self.assertTrue(pos, "pointer never reached the window")
+        self.assertAlmostEqual(pos[-1][1], sx, delta=1.5)
+        self.assertAlmostEqual(pos[-1][2], sy, delta=1.5)
+
+    def test_click_on_first_monitor(self):
+        self.w.perform({"kind": "click", "x": 0.25, "y": 0.5})
+        gx, gy = self.global_target(0.25, 0.5)
+        self.assertPointerAt(0, gx, gy)
+        self.assertEqual([e[1:] for e in self.events(0, "button")], [(LEFT_BTN, 1), (LEFT_BTN, 0)])
+
+    def test_click_on_second_monitor_uses_desktop_coordinates(self):
+        self.w.perform({"kind": "click", "x": 0.9, "y": 0.5})
+        gx, gy = self.global_target(0.9, 0.5)
+        self.assertPointerAt(1, gx - OUT1[0], gy)
+        self.assertEqual([e[1:] for e in self.events(1, "button")], [(LEFT_BTN, 1), (LEFT_BTN, 0)])
+        self.assertEqual(self.events(0, "button"), [])
+
+    def test_click_in_gap_between_monitors_is_refused(self):
+        with self.assertRaises(WaylandError) as cm:
+            self.w.perform({"kind": "click", "x": 0.9, "y": 0.95})
+        self.assertIn("gap", str(cm.exception))
+        self.assertEqual(self.events(0, "button") + self.events(1, "button"), [])
+        self.assertIsNone(self.w.interrupted())
+
+    def test_right_and_double_click(self):
+        self.w.perform({"kind": "rightClick", "x": 0.1, "y": 0.1})
+        self.assertEqual([e[1:] for e in self.events(0, "button")], [(RIGHT_BTN, 1), (RIGHT_BTN, 0)])
+        self.drain()
+        self.w.perform({"kind": "doubleClick", "x": 0.1, "y": 0.1})
+        self.assertEqual([e[1:] for e in self.events(0, "button")], [(LEFT_BTN, 1), (LEFT_BTN, 0)] * 2)
+
+    def test_move_does_not_press_anything(self):
+        self.w.perform({"kind": "move", "x": 0.5, "y": 0.5})
+        self.assertPointerAt(0, *self.global_target(0.5, 0.5))
+        self.assertEqual(self.events(0, "button"), [])
+
+    def test_drag_presses_moves_and_releases(self):
+        self.w.perform({"kind": "drag", "x": 0.1, "y": 0.1, "toX": 0.4, "toY": 0.6})
+        evs = self.events(0)
+        kinds = [e[0] for e in evs]
+        down = kinds.index("button")
+        self.assertEqual(evs[down][1:], (LEFT_BTN, 1))
+        self.assertEqual(evs[-1][1:], (LEFT_BTN, 0))
+        moves_while_held = [e for e in evs[down:] if e[0] == "motion"]
+        self.assertGreaterEqual(len(moves_while_held), 3)
+        tx, ty = self.global_target(0.4, 0.6)
+        self.assertAlmostEqual(moves_while_held[-1][1], tx, delta=1.5)
+        self.assertAlmostEqual(moves_while_held[-1][2], ty, delta=1.5)
+
+    def test_scroll_down_is_positive_and_up_is_negative(self):
+        self.w.perform({"kind": "scroll", "x": 0.3, "y": 0.3, "dy": 3})
+        axis = [e[2] for e in self.events(0, "axis")]
+        self.assertEqual(len(axis), 3)
+        self.assertTrue(all(v > 0 for v in axis))
+        self.drain()
+        self.w.perform({"kind": "scroll", "x": 0.3, "y": 0.3, "dy": -2})
+        self.assertTrue(all(e[2] < 0 for e in self.events(0, "axis")))
+        self.assertEqual(len(self.events(0, "axis")), 2)
+
+
+class KeyboardTests(WaylandCase):
+    def setUp(self):
+        super().setUp()
+        self.focus(0)
+        self.drain()
+
+    def keys(self):
+        return [e for e in self.events(0, "key")]
+
+    def test_ctrl_a_chord_has_control_active_for_a_and_releases_everything(self):
+        self.w.perform({"kind": "key", "keys": ["Control", "a"]})
+        keys = self.keys()
+        self.assertEqual([(k[1], k[3]) for k in keys if k[1] in ("a", "Control_L")].count(("a", 1)), 1)
+        a_down = next(k for k in keys if k[1] == "a" and k[3] == 1)
+        self.assertTrue(a_down[4] & 0x4, "Control was not active when 'a' went down")
+        downs = [k[1] for k in keys if k[3] == 1]
+        ups = [k[1] for k in keys if k[3] == 0]
+        self.assertCountEqual(downs, ups)
+        mods = [e[1] for e in self.events(0, "mods")]
+        self.assertEqual(mods[-1], 0)
+
+    def test_named_key(self):
+        self.w.perform({"kind": "key", "keys": ["Return"]})
+        self.assertEqual([(k[1], k[3]) for k in self.keys()], [("Return", 1), ("Return", 0)])
+
+    def test_type_produces_exact_text_including_non_latin(self):
+        text = "Hi there, é € 日本 😀 ok"
+        self.w.perform({"kind": "type", "text": text})
+        got = "".join(k[2] for k in self.keys() if k[3] == 1)
+        self.assertEqual(got, text)
+        self.assertEqual(len([k for k in self.keys() if k[3] == 1]), len([k for k in self.keys() if k[3] == 0]))
+
+    def test_newline_and_tab_become_keys(self):
+        self.w.perform({"kind": "type", "text": "a\tb\n"})
+        names = [k[1] for k in self.keys() if k[3] == 1]
+        self.assertEqual(names, ["a", "Tab", "b", "Return"])
+
+    def test_no_keymap_error_events(self):
+        self.w.perform({"kind": "type", "text": "x" * 120})
+        self.assertEqual(self.events(0, "badkeymap"), [])
+        self.assertEqual(self.events(0, "key-nokeymap"), [])
+
+
+class InvalidActionTests(WaylandCase):
+    def test_bad_actions_send_nothing(self):
+        bad = [
+            {"kind": "click", "x": 1.5, "y": 0.5},
+            {"kind": "click", "x": float("nan"), "y": 0.5},
+            {"kind": "click", "y": 0.5},
+            {"kind": "scroll", "x": 0.5, "y": 0.5, "dy": 0},
+            {"kind": "scroll", "x": 0.5, "y": 0.5, "dy": 10_000},
+            {"kind": "key", "keys": []},
+            {"kind": "key", "keys": ["NotARealKeyName"]},
+            {"kind": "key", "keys": ["Caps_Lock"]},
+            {"kind": "type", "text": 5},
+            {"kind": "type", "text": "x" * 6000},
+            {"kind": "type", "text": "bell\x07"},
+            {"kind": "teleport"},
+            {},
+        ]
+        for action in bad:
+            with self.subTest(action=action):
+                with self.assertRaises(InvalidAction):
+                    self.w.perform(action)
+        self.assertEqual(self.events(0) + self.events(1), [])
+        self.assertIsNone(self.w.interrupted())
+
+
+class EmergencyStopTests(WaylandCase):
+    def test_stop_before_action_blocks_it(self):
+        self.stop.triggered = True
+        self.assertEqual(self.w.interrupted(), "stop")
+        with self.assertRaises(WaylandInterrupted) as cm:
+            self.w.perform({"kind": "click", "x": 0.5, "y": 0.5})
+        self.assertEqual(cm.exception.reason, "stop")
+        self.assertEqual(self.events(0, "button"), [])
+        with self.assertRaises(WaylandInterrupted):
+            self.w.capture()
+
+    def test_stop_cannot_be_reset(self):
+        self.stop.triggered = True
+        self.assertEqual(self.w.interrupted(), "stop")
+        self.w.reset()
+        self.assertEqual(self.w.interrupted(), "stop")
+
+    def test_stop_during_typing_aborts_and_releases_keys(self):
+        self.focus(0)
+        self.drain()
+        threading.Timer(0.3, lambda: setattr(self.stop, "triggered", True)).start()
+        t0 = time.monotonic()
+        with self.assertRaises(WaylandInterrupted) as cm:
+            self.w.perform({"kind": "type", "text": "abcdefghij" * 400})
+        self.assertEqual(cm.exception.reason, "stop")
+        self.assertLess(time.monotonic() - t0, 2.0)
+        keys = self.events(0, "key")
+        self.assertGreater(len([k for k in keys if k[3] == 1]), 0)
+        self.assertEqual(len([k for k in keys if k[3] == 1]), len([k for k in keys if k[3] == 0]))
+        self.assertEqual(self.events(0, "mods")[-1][1] if self.events(0, "mods") else 0, 0)
+        self.assertEqual(self.w.interrupted(), "stop")
+
+    def test_stop_during_drag_releases_button(self):
+        threading.Timer(0.25, lambda: setattr(self.stop, "triggered", True)).start()
+        with self.assertRaises(WaylandInterrupted):
+            self.w.perform({"kind": "drag", "x": 0.0, "y": 0.0, "toX": 0.55, "toY": 0.8})
+        buttons = [e[2] for e in self.events(0, "button")]
+        self.assertEqual(buttons, [1, 0])
+
+    def test_stop_during_idle_thinking_is_reported(self):
+        self.assertIsNone(self.w.interrupted())
+        self.stop.triggered = True
+        self.assertEqual(self.w.interrupted(), "stop")
+
+    def test_close_reports_stop_and_is_idempotent(self):
+        self.w.close()
+        self.w.close()
+        self.assertEqual(self.w.interrupted(), "stop")
+        with self.assertRaises(WaylandInterrupted):
+            self.w.perform({"kind": "move", "x": 0.5, "y": 0.5})
+
+
+class PhysicalInterventionTests(WaylandCase):
+    def setUp(self):
+        super().setUp()
+        self.human = Human(self.sway)
+        self.addCleanup(self.human.close)
+        time.sleep(0.4)  # desktop quiet
+
+    def test_quiet_desktop_reports_nothing(self):
+        time.sleep(0.3)
+        self.assertIsNone(self.w.interrupted())
+
+    def test_human_input_while_thinking_pauses(self):
+        time.sleep(0.3)
+        self.human.nudge()
+        self.assertEqual(self.w.interrupted(), "pause")
+        self.assertIn("someone else", self.w.pause_reason)
+        with self.assertRaises(WaylandInterrupted) as cm:
+            self.w.perform({"kind": "click", "x": 0.5, "y": 0.5})
+        self.assertEqual(cm.exception.reason, "pause")
+        self.assertEqual(self.events(0, "button"), [])
+
+    def test_reset_resumes_after_the_person_stops(self):
+        time.sleep(0.3)
+        self.human.nudge()
+        self.assertEqual(self.w.interrupted(), "pause")
+        self.w.reset()
+        self.assertIsNone(self.w.interrupted())
+        self.w.perform({"kind": "click", "x": 0.5, "y": 0.5})
+        self.assertEqual(len(self.events(0, "button")), 2)
+
+    def test_pause_is_sticky_until_reset(self):
+        time.sleep(0.3)
+        self.human.nudge()
+        time.sleep(0.4)
+        self.assertEqual(self.w.interrupted(), "pause")
+        self.assertEqual(self.w.interrupted(), "pause")
+
+    def test_stop_outranks_pause(self):
+        time.sleep(0.3)
+        self.human.nudge()
+        self.stop.triggered = True
+        self.assertEqual(self.w.interrupted(), "stop")
+
+    def test_own_actions_do_not_cause_a_pause(self):
+        for _ in range(3):
+            self.w.perform({"kind": "click", "x": 0.4, "y": 0.4})
+            self.assertIsNone(self.w.interrupted())
+        self.w.perform({"kind": "type", "text": "no false alarm"})
+        self.assertIsNone(self.w.interrupted())
+
+    def test_human_typing_during_long_text_pauses_between_chunks(self):
+        stop = threading.Event()
+
+        def interfere():
+            time.sleep(0.25)
+            while not stop.is_set():
+                self.human.nudge(1.0)
+                time.sleep(0.02)
+
+        t = threading.Thread(target=interfere, daemon=True)
+        t.start()
+        try:
+            with self.assertRaises(WaylandInterrupted) as cm:
+                self.w.perform({"kind": "type", "text": "z" * 400})
+        finally:
+            stop.set()
+            t.join()
+        self.assertEqual(cm.exception.reason, "pause")
+        keys = self.events(0, "key")
+        self.assertEqual(len([k for k in keys if k[3] == 1]), len([k for k in keys if k[3] == 0]))
+        self.assertEqual(self.w.interrupted(), "pause")
+
+
+if __name__ == "__main__":
+    unittest.main()
