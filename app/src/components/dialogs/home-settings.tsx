@@ -1,57 +1,139 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "../../lib/store";
 import { shell, troubleOf } from "../../native/bridge";
-import { profileOf } from "../../native/home";
-import { core, home, mode, saveNow } from "../../ui/session";
+import { domainOf, draftsOnDevice, managedCloud, profileOf, syncWords } from "../../native/home";
+import { core, home, mode, saveNow, useView, useWorld } from "../../ui/session";
 import { ask, Field, textIn } from "./form";
 import { Row, Section } from "./setting-rows";
-
-const labels = {
-  loading: "Checking Orbit Home…",
-  pending: "Saving bot changes…",
-  saved: "Bots saved to Orbit Home",
-  offline: "Orbit Home is offline",
-  conflict: "Bots changed on another device",
-};
+import type { SettingsPage } from "./settings";
 
 type Sync = NonNullable<typeof home>;
 
+/** True once `active` has lasted `ms`, so a save that finishes at once never flashes a banner. */
+function useAfter(ms: number, active: boolean) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!active) return setLate(false);
+    const timer = setTimeout(() => setLate(true), ms);
+    return () => clearTimeout(timer);
+  }, [active, ms]);
+  return active && late;
+}
+
 export function HomeNotice({ sync, open }: { sync: Sync; open: () => void }) {
-  const { state } = useStore(sync.status, (s) => s);
-  if (state !== "offline" && state !== "conflict") return null;
+  const status = useStore(sync.status, (s) => s);
+  const { state, unsaved } = status;
+  const slow = useAfter(1500, state === "pending");
+  if (state === "pending") {
+    return slow ? <div className="home-notice" role="status">Saving bot changes…</div> : null;
+  }
+  if (state !== "offline" && state !== "unsent" && state !== "conflict") return null;
+  const { label } = syncWords(status);
   return (
     <div className="home-notice" role="alert">
-      <button onClick={open}>{labels[state]}. {sync.draftRevision() !== undefined && "Bot edits are on this device only. "}Open settings</button>
+      <button onClick={open}>
+        {label}. {unsaved && state === "conflict" && "Your changes are on this device only. "}Open settings
+      </button>
+      {state !== "conflict" && (
+        <button onClick={() => void sync.retry()}>{state === "unsent" ? "Save now" : "Try again"}</button>
+      )}
     </div>
   );
 }
 
 function BotStatus({ sync }: { sync: Sync }) {
-  const { state, error } = useStore(sync.status, (s) => s);
-  const conflict = state === "conflict";
+  const status = useStore(sync.status, (s) => s);
+  const { state, unsaved } = status;
+  const { label, note } = syncWords(status);
   const reload = () => ask({
     title: "Reload saved bots?",
-    text: "This discards bot edits on this device and loads the version in Orbit Home. Message drafts stay on this device.",
+    text: "This discards bot changes on this device and loads the version in Orbit Home. Message drafts stay on this device.",
     confirm: "Reload saved bots",
     danger: true,
     onSubmit: () => void sync.refresh(true),
   });
+  const waiting = state === "pending" || state === "loading";
   return (
-    <Row label={<span role="status">{labels[state]}</span>} note={
-      <>
-        {!conflict && error}
-        {sync.draftRevision() !== undefined && state !== "pending" && " Your bot edits are on this device only."}
-      </>
-    }>
-      {(conflict || (state === "offline" && sync.draftRevision() !== undefined)) && (
-        <button className="pill" onClick={reload}>Reload saved bots</button>
-      )}
-      {!conflict && (
-        <button className="pill" disabled={state === "pending" || state === "loading"} onClick={() => void sync.retry()}>
-          {state === "offline" ? "Try again" : "Refresh"}
+    <Row label={<span role="status">{label}</span>} note={note}>
+      {unsaved && state !== "pending" && <button className="pill" onClick={reload}>Reload saved bots</button>}
+      {state !== "conflict" && (
+        <button className="pill" disabled={waiting} onClick={() => void sync.retry()}>
+          {state === "unsent" ? "Save now" : state === "offline" ? "Try again" : "Refresh"}
         </button>
       )}
     </Row>
+  );
+}
+
+function Drafts() {
+  const drafts = useView((v) => v.drafts);
+  const bots = useWorld((world) => world.bots);
+  const count = draftsOnDevice(drafts, bots);
+  return (
+    <Row
+      label={<span role="status">{count === 0 ? "No message drafts" : count === 1 ? "1 message draft" : `${count} message drafts`}</span>}
+      note={count === 0
+        ? "A message you start writing is kept on this device until you send it."
+        : "Kept on this device only. Orbit Home does not receive a draft until you send it."}
+    />
+  );
+}
+
+/** Orbit Home runs on a box that belongs to an Orbit Cloud plan, so that plan is the one thing to explain before signing in. */
+const PLAN = "Orbit Home is a shared workspace powered by Orbit Cloud. It needs an Orbit Cloud plan and runs on one box from that plan.";
+
+function Connected({ sync, signOut }: { sync: Sync; signOut: () => void }) {
+  if (mode.kind !== "home") return null;
+  const confirm = () => ask({
+    title: "Sign out on this device?",
+    text: "Orbit will restart in local mode. Your bots stay in Orbit Home."
+      + (sync.status.get().unsaved ? " Bot changes that have not saved to Orbit Home will not appear in local mode." : "")
+      + " Message drafts and unsaved bot changes stay on this device for this account, and come back when you sign in to it again."
+      + " If you moved this installation, Orbit keeps the old backup inactive and starts a new local workspace.",
+    confirm: "Sign out and restart",
+    onSubmit: signOut,
+  });
+  return (
+    <>
+      <Section title="Orbit Home">
+        <Row label={mode.account.email} note={`Orbit Cloud, ${domainOf(mode.server)}`}>
+          <button className="pill" onClick={confirm}>Sign out</button>
+        </Row>
+      </Section>
+      <Section title="On this device">
+        <BotStatus sync={sync} />
+        <Drafts />
+      </Section>
+      <p>{PLAN} Conversations and routines run there. Sign in with the same email on your other devices to see the same bots and chats.</p>
+    </>
+  );
+}
+
+/** The Orbit Cloud page while signed in to Orbit Home. It shows no plan or billing controls, because they cannot be changed from here. */
+export function HomeCloud({ go }: { go: (page: SettingsPage) => void }) {
+  if (mode.kind !== "home") return null;
+  return (
+    <div className="home-settings">
+      <Section title="Orbit Cloud">
+        <Row label="Orbit Home is on" note={`${mode.account.email} on ${domainOf(mode.server)}`}>
+          <button className="pill" data-action="open-home" onClick={() => go("home")}>Orbit Home settings</button>
+        </Row>
+      </Section>
+      <p>{PLAN} Plan and billing cannot be changed while you are signed in to Orbit Home. Sign out of Orbit Home to manage them in local mode.</p>
+    </div>
+  );
+}
+
+/** Shown under the Orbit Cloud plan and boxes of a local Orbit, so the plan page leads to the shared workspace. */
+export function SharedWorkspaceLink({ go }: { go: (page: SettingsPage) => void }) {
+  return (
+    <div className="home-settings home-link">
+      <Section title="Orbit Home">
+        <Row label="Shared workspace" note="Use the same bots and chats on every device. It runs on one box from your Orbit Cloud plan.">
+          <button className="pill" data-action="open-home" onClick={() => go("home")}>Sign in to Orbit Home</button>
+        </Row>
+      </Section>
+    </div>
   );
 }
 
@@ -61,6 +143,7 @@ export function HomeSettings() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [restartError, setRestartError] = useState("");
+  const cloud = managedCloud(mode);
 
   async function restart() {
     setRestartError("");
@@ -80,45 +163,35 @@ export function HomeSettings() {
       if ((!home || home.loaded()) && !(await saveNow())) throw new Error("Orbit could not save changes on this device. Try again.");
       if (form) {
         await shell.homeLogin({
-          server: textIn(form, "server").trim(), email: textIn(form, "email").trim(), password: textIn(form, "password"),
+          server: cloud?.address ?? textIn(form, "server").trim(), email: textIn(form, "email").trim(), password: textIn(form, "password"),
           move, bots: move ? core.snapshot().bots.map(profileOf) : [],
         });
       } else await shell.homeLogout();
       await restart();
     } catch (reason) {
-      const hint = move ? " To retry, sign in to the same account with the move option selected." : "";
-      setError(troubleOf(reason) + hint);
+      setError(troubleOf(reason));
       setBusy("");
     }
   }
 
   return (
     <div className="home-settings">
-      {mode.kind === "home" && home ? (
+      {mode.kind === "home" && home ? <Connected sync={home} signOut={() => void change()} /> : (
         <>
-          <Section title="Private home">
-            <Row label={mode.account.email} note={mode.server}>
-              <button className="pill" onClick={() => ask({
-                title: "Sign out on this device?",
-                text: "Orbit will restart in local mode. Your bots stay in Orbit Home. If you moved this installation, Orbit keeps the old backup inactive and starts a new local workspace.",
-                confirm: "Sign out and restart",
-                onSubmit: () => void change(),
-              })}>Sign out</button>
-            </Row>
-            <BotStatus sync={home} />
-          </Section>
-          <p>Use this server and email on your other device. Conversations and routines run in Orbit Home. Message drafts stay on each device.</p>
-        </>
-      ) : (
-        <>
-          <p>Sign in to your private server to use the same bots and chats on another device. Set up a model provider on the server first.</p>
+          <p>{PLAN} Use the same bots and chats on every device you sign in on. Your box needs a model provider set up before bots can answer.</p>
           <form onSubmit={(event) => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
             if (password.current) password.current.value = "";
             void change(form);
           }}>
-            <Field required label="Server address" name="server" type="url" placeholder="https://home.example.com" />
+            {cloud ? (
+              <Section>
+                <Row label="Orbit Cloud" note={`You will sign in to ${cloud.domain}. Use your Orbit Cloud email and password.`} />
+              </Section>
+            ) : (
+              <Field required label="Orbit Cloud service address" name="server" type="url" placeholder="https://" />
+            )}
             <Field required label="Email" name="email" type="email" autoComplete="username" />
             <Field ref={password} required label="Password" name="password" type="password" autoComplete="off" />
             <Section>
@@ -127,7 +200,7 @@ export function HomeSettings() {
                 Move this installation to an empty Orbit Home
               </label>
               <p>{move
-                ? "Finish active chats first. Orbit sends bots, chats, memories, rooms, routine schedules, run history and completed task records to this server. The local copy stays offline as a backup. Files, drafts, permissions and provider secrets stay here."
+                ? "Finish active chats first. Orbit sends bots, chats, memories, rooms, routine schedules, run history and completed task records to Orbit Home. The local copy stays offline as a backup. Files, drafts, permissions and provider secrets stay here."
                 : "Leave this off to join an existing home. Your local bots and chats stay separate."}</p>
             </Section>
             <button className="pill is-solid" type="submit" disabled={!!busy}>{move ? "Sign in, move and restart" : "Sign in and restart"}</button>

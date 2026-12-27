@@ -3,7 +3,7 @@ import { account } from "../../core/sample";
 import type { Bot } from "../../core/types";
 import { selectBot, toggleSidebar } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
-import { core, mode, useCurrentBot, useLayout, useMood, useStatus, useWorld } from "../../ui/session";
+import { core, home, mode, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
 import { openApps } from "../dialogs/apps";
 import { openCreateBot } from "../dialogs/bot-dialogs";
@@ -62,6 +62,8 @@ function Pin({ bot, selected, index }: EntryProps & { index: number }) {
 function Row({ bot, selected, compact }: EntryProps & { compact: boolean }) {
   const mood = useMood(bot);
   const status = useStatus(bot.id);
+  // In a shared home, the row says which text only this device has.
+  const draft = useView((v) => (home ? v.drafts[bot.id]?.trim() : "") ?? "");
   return (
     <button
       className="row avatar-host"
@@ -82,7 +84,7 @@ function Row({ bot, selected, compact }: EntryProps & { compact: boolean }) {
           {bot.shared && <Icon name="people" size={14} />}
         </span>
         <span className="row-preview">
-          {status ? <span className="shimmer">{status.label}</span> : bot.preview || "No messages yet"}
+          {status ? <span className="shimmer">{status.label}</span> : draft ? <><b className="row-draft">Draft on this device:</b> {draft}</> : bot.preview || "No messages yet"}
         </span>
       </span>
       {bot.unread && <i className="unread" aria-label="Unread" />}

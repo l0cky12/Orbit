@@ -8,8 +8,28 @@ import { troubleOf, type Shell } from "./bridge";
 import { instructionsOf } from "./core";
 
 export type HomeStatus =
-  | { kind: "local" }
+  /** `cloudUrl` is the managed Orbit Cloud address of this build. Builds without one let the person enter an address. */
+  | { kind: "local"; cloudUrl?: string }
   | { kind: "home"; server: string; account: { id: string; email: string } };
+
+/** The managed address and its domain, or nothing when this build has none or the address is not a web address. */
+export function managedCloud(status: { readonly kind: string; readonly cloudUrl?: unknown }): { address: string; domain: string } | undefined {
+  if (status.kind !== "local" || typeof status.cloudUrl !== "string") return undefined;
+  try {
+    const { protocol, host, origin } = new URL(status.cloudUrl.trim());
+    return (protocol === "https:" || protocol === "http:") && host ? { address: origin, domain: host } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const domainOf = (address: string): string => {
+  try {
+    return new URL(address).host || address;
+  } catch {
+    return address;
+  }
+};
 
 export interface ProfileBot {
   id: string;
@@ -62,7 +82,46 @@ function botsOf({ revision, bots, byBot }: Profile): readonly Bot[] {
   });
 }
 
-type State = "loading" | "saved" | "pending" | "offline" | "conflict";
+/** `unsent` is a device copy from before a restart, which Orbit has not tried to save yet. */
+type State = "loading" | "saved" | "pending" | "offline" | "unsent" | "conflict";
+interface SyncStatus {
+  readonly state: State;
+  readonly error: string;
+  /** Bot changes that exist on this device and not in Orbit Home. */
+  readonly unsaved: boolean;
+}
+
+/** What to tell the person about their bots. It never says a change saved before Orbit Home confirmed it. */
+export function syncWords({ state, error, unsaved }: SyncStatus): { label: string; note: string } {
+  const kept = "Your bot changes are kept on this device.";
+  switch (state) {
+    case "loading":
+      return { label: "Checking Orbit Home…", note: unsaved ? kept : "" };
+    case "pending":
+      return { label: "Saving bot changes…", note: "They are not in Orbit Home until this finishes." };
+    case "saved":
+      return { label: "Bots saved to Orbit Home", note: "" };
+    case "unsent":
+      return {
+        label: "Bot changes have not saved to Orbit Home",
+        note: "Orbit kept them on this device since it last closed. Save them, or reload the saved bots to discard them.",
+      };
+    case "conflict":
+      return {
+        label: "Bots changed on another device",
+        note: unsaved ? "Your changes on this device have not saved. Reload the saved bots to discard them." : "",
+      };
+    case "offline":
+      return unsaved
+        ? { label: "Bot changes are only on this device", note: `${error ? error + " " : ""}They have not saved to Orbit Home.`.trim() }
+        : { label: "Orbit Home is offline", note: error };
+  }
+}
+
+/** Only drafts for bots that still exist count, because a bot that was removed elsewhere leaves its text behind. */
+export const draftsOnDevice = (drafts: Readonly<Record<string, string>>, bots: readonly { id: string }[]): number =>
+  bots.filter(({ id }) => (drafts[id] ?? "").trim() !== "").length;
+
 type HomeApi = Pick<Shell, "homeProfile" | "homeRevision" | "saveHomeProfile">;
 function snapshot(bots: readonly Bot[]) {
   const profiles = bots.map(profileOf);
@@ -75,22 +134,25 @@ export function createHomeSync(
   saved: () => void,
   draft?: { revision: number; bots: readonly Bot[] },
 ) {
-  const status = createStore<{ state: State; error: string }>({ state: "loading", error: "" });
+  const status = createStore<SyncStatus>({ state: "loading", error: "", unsaved: draft !== undefined });
   let current: Profile | undefined;
   let baseline = "";
   let local = snapshot([]);
   let draftBase = draft?.revision;
   let busy = false;
   const dirty = () => current !== undefined && local.text !== baseline;
+  // Before the first read, a copy restored from the last session is the only place those changes exist.
+  const held = () => dirty() || draft !== undefined;
+  const show = (patch: Partial<Pick<SyncStatus, "state" | "error">>) => status.set({ ...patch, unsaved: held() });
   const failed = (error: unknown) => {
     const message = troubleOf(error);
-    status.set({ state: /changed on another device/i.test(message) ? "conflict" : "offline", error: message });
+    show({ state: /changed on another device/i.test(message) ? "conflict" : "offline", error: message });
   };
 
   async function write() {
     if (!current || busy || !dirty() || status.get().state === "conflict") return;
     busy = true;
-    status.set({ state: "pending", error: "" });
+    show({ state: "pending", error: "" });
     try {
       while (dirty()) {
         const sent = local;
@@ -99,7 +161,7 @@ export function createHomeSync(
         baseline = sent.text;
         saved();
       }
-      status.set({ state: "saved" });
+      show({ state: "saved" });
     } catch (error) {
       failed(error);
     } finally {
@@ -115,11 +177,11 @@ export function createHomeSync(
     const previous = local;
     try {
       if (current && !discard && await api.homeRevision() === current.revision) {
-        status.set({ state: "saved", error: "" });
+        show({ state: "saved", error: "" });
         return;
       }
       if (previous !== local) throw new Error("Bots changed on another device.");
-      status.set({ state: "loading", error: "" });
+      show({ state: "loading", error: "" });
       let profile = await api.homeProfile();
       if (profile.revision === 0 && profile.bots.length === 0 && !draft) {
         profile = await api.saveHomeProfile(0, [profileOf(CHIEF_OF_STAFF)]);
@@ -136,8 +198,8 @@ export function createHomeSync(
       apply(shown, replaced);
       if (draftBase !== undefined && dirty()) {
         if (draftBase !== current.revision) throw new Error("Bots changed on another device.");
-        status.set({ state: "offline", error: "This device has bot edits that Orbit Home has not saved." });
-      } else status.set({ state: "saved" });
+        show({ state: "unsent", error: "" });
+      } else show({ state: "saved", error: "" });
     } catch (error) {
       failed(error);
     } finally {
@@ -149,7 +211,7 @@ export function createHomeSync(
   return {
     status, refresh,
     offline(error: string) {
-      if (status.get().state === "saved") status.set({ state: "offline", error });
+      if (status.get().state === "saved") show({ state: "offline", error });
     },
     loaded: () => current !== undefined,
     knows: (id: string) => !!current && Object.hasOwn(current.byBot, id),
@@ -160,7 +222,7 @@ export function createHomeSync(
       if (next.text === local.text) return;
       local = next;
       if (status.get().state === "saved") void write();
-      else if (status.get().state === "offline") status.set({ state: "offline" });
+      else show({});
     },
     retry: () => dirty() ? write() : refresh(),
   };

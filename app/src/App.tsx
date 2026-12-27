@@ -53,13 +53,21 @@ function Empty() {
 }
 
 function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
-  const state = useStore(sync.status, (s) => s.state);
+  const { state, unsaved } = useStore(sync.status, (s) => s);
+  const writing = useView((v) => Object.values(v.drafts).some((text) => text.trim() !== ""));
   return (
     <div className="loading home-empty">
       {state === "loading" ? <Loading label="Opening Orbit Home" /> : (
         <>
           <p>{sync.loaded() ? "No bots in this home" : "Orbit could not load your bots."}</p>
+          {!sync.loaded() && (unsaved || writing) && (
+            <p role="status">
+              {unsaved && "Bot changes from your last session are kept on this device and will show when Orbit Home opens. "}
+              {writing && "Message drafts are kept on this device too."}
+            </p>
+          )}
           {state === "saved" && <button className="pill is-solid" onClick={() => openCreateBot()}>Create a bot</button>}
+          {state === "offline" && <button className="pill is-solid" onClick={() => void sync.retry()}>Try again</button>}
           <button className="pill" onClick={() => openSettings("home")}>Orbit Home settings</button>
         </>
       )}

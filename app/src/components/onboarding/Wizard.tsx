@@ -93,7 +93,7 @@ function Connect({ onNext }: { onNext: () => void }) {
         <>
           <ul className="setting-card">
             <ConfiguredEntry overview={overview} onUse={use} />
-            {overview.cli.map((cli) => <CliEntry cli={cli} overview={overview} onUse={use} key={cli.provider} />)}
+            {(mode.kind === "home" ? [] : overview.cli).map((cli) => <CliEntry cli={cli} overview={overview} onUse={use} key={cli.provider} />)}
           </ul>
           <details className="onboarding-key">
             <summary>Use an API key instead</summary>
@@ -186,7 +186,10 @@ export function Wizard({ onDemo, onDone }: { onDemo: () => void; onDone: () => v
         <h2 ref={heading} tabIndex={-1}>{title}</h2>
         <p>{text}</p>
         {step === "connect" && build.desktopSettings && mode.kind === "local" && (
-          <button className="link-button" onClick={() => openSettings("home")}>Sign in to Orbit Home</button>
+          <p>
+            Already have an Orbit Cloud plan? <button className="link-button" onClick={() => openSettings("home")}>Sign in to Orbit Home</button> to
+            use a shared workspace on all your devices.
+          </p>
         )}
       </header>
       <div className="onboarding-body scrolls">

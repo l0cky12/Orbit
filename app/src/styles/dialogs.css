@@ -291,4 +291,7 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
 .home-window > .app { min-height: 0; }
 .home-empty { height: 100%; padding: 16px; text-align: center; overflow-wrap: anywhere; }
 .home-notice { background: var(--surface); border-bottom: 1px solid var(--panel-border); text-align: center; }
+.home-notice { display: flex; flex-wrap: wrap; justify-content: center; font-size: var(--label-size); }
 .home-notice button { padding: 8px 16px; font-size: var(--label-size); text-decoration: underline; }
+.home-link { margin-top: 16px; }
+.row-draft { color: var(--accent); font-weight: 600; }

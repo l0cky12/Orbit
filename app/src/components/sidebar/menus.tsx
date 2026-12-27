@@ -92,7 +92,7 @@ export function openAccountMenu(anchor: Anchor) {
       "-",
       { label: "Theme", icon: "moon", sub: THEMES.map(themeEntry) },
       build.desktopSettings
-        ? { label: mode.kind === "home" ? "Orbit Home" : "Sign in to Orbit Home", icon: "globe", run: () => openSettings("home") }
+        ? { label: mode.kind === "home" ? "Orbit Home settings" : "Sign in to Orbit Home", icon: "globe", run: () => openSettings("home") }
         : { label: "Sign out", icon: "close", run: () => toast("There is no account to sign out of. This profile is fictional.") },
     ],
     { side: "above", width: 212 },

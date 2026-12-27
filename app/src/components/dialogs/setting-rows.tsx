@@ -18,7 +18,7 @@ interface RowProps {
   note?: ReactNode;
   source?: string;
   lead?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
 }
 export const Row = ({ label, note, source, lead, children }: RowProps) => (
   <div className="setting-row">
