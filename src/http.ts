@@ -36,6 +36,7 @@ import { errorMessage, type Logger } from './logger.js';
 import { CliProgram } from './mcp/cli-accounts.js';
 import { AddConnector, ConnectorProblem, UpdateConnector, type Connectors } from './mcp/connectors.js';
 import { ALL_SCOPES, MemoryRefused, type MemoryStore } from './memory.js';
+import { Observation, propose } from './computer-use.js';
 import { askAboutScreen, MAX_QUESTION_BYTES, ScreenQuestion } from './point-and-chat/ask.js';
 import { allowRefusal, Rule, ToolName, toolRules, type ToolPolicy } from './policy.js';
 import { findCliTool, type Providers } from './providers.js';
@@ -253,6 +254,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
   const CreateSession = z.strictObject({ title: z.string().max(200).default(''), selection });
   const PostMessage = z.strictObject({ text: z.string().min(1), turnId: z.string().min(1).max(100).optional(), selection, persona: Persona.optional(), voiceCall: VoiceCall.optional() });
   const NewAttachment = z.strictObject({ name: z.string().max(1_000), data: z.base64().min(1).max(MAX_FILE_CHARS) });
+  const Plan = Observation.extend({ selection });
   const AskAboutScreen = ScreenQuestion.extend({ selection });
   const VoicePreflight = z.strictObject({ selection, voiceCall: VoiceCall });
   const CleanUp = CleanupRequest.extend({ selection, voiceCall: VoiceCall.optional() });
@@ -665,6 +667,18 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       },
     ],
     ['GET', '/v1/routines/:id/runs', (request) => ok({ runs: routines.runs(known(routines.get(param(request, 'id'))).id) })],
+    [
+      'POST',
+      '/v1/computer-use/plan',
+      async (request) => {
+        const { selection: chosen, ...frame } = await request.body(Plan, MAX_QUESTION_BYTES);
+        try {
+          return ok(await propose(providers.resolve(chosen ?? null), frame, request.signal));
+        } catch (error) {
+          throw new HttpError(502, errorMessage(error));
+        }
+      },
+    ],
     [
       'POST',
       '/v1/point-and-chat',
