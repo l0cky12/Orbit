@@ -378,7 +378,7 @@ async fn queued_messages_keep_their_bot_and_approval_until_the_owner_cancels() {
     let answer = shell.client.chat_follow_ups("pip", Some(&session), next).await.unwrap().unwrap();
     assert_eq!(answer["messages"], json!([queued]));
     assert!(matches!(shell.client.forget("pip").await, Err(ApiError::Queued(bot)) if bot == "pip"));
-    assert!(matches!(shell.client.forget_all().await, Err(ApiError::Queued(bot)) if bot == "pip"));
+    assert!(matches!(shell.client.forget_all(vec![]).await, Err(ApiError::Queued(bot)) if bot == "pip"));
     assert!(shell.client.sessions.get("ada").is_some());
     shell.quit().await;
 
@@ -389,7 +389,7 @@ async fn queued_messages_keep_their_bot_and_approval_until_the_owner_cancels() {
     let path = format!("{url}/v1/sessions/{session}/follow-ups");
     let held = again.client.chat_follow_ups("pip", None, FollowUpAction::Read).await.unwrap().unwrap();
     assert_eq!(held, json!({"sessionId": session, "paused": true, "messages": [queued]}));
-    assert!(matches!(again.client.forget_all().await, Err(ApiError::Queued(bot)) if bot == "pip"));
+    assert!(matches!(again.client.forget_all(vec![]).await, Err(ApiError::Queued(bot)) if bot == "pip"));
     again.client.forget("ada").await.unwrap();
     let cancel = FollowUpAction::Cancel { id: "next".into() };
     let answer = again.client.chat_follow_ups("pip", Some(&session), cancel).await.unwrap().unwrap();
@@ -413,7 +413,7 @@ async fn a_failed_local_save_does_not_close_the_queue_of_a_bot_that_stays_visibl
     let saved = fs::read(&file).unwrap();
     fs::remove_file(&file).unwrap();
     fs::create_dir(&file).unwrap();
-    assert!(matches!(shell.client.forget_all().await, Err(ApiError::Storage(_))));
+    assert!(matches!(shell.client.forget_all(vec![]).await, Err(ApiError::Storage(_))));
     assert_eq!(shell.client.sessions.get("pip").as_deref(), Some(session.as_str()));
     fs::remove_dir(&file).unwrap();
     fs::write(file, saved).unwrap();
@@ -490,7 +490,7 @@ async fn forgetting_a_bot_stops_its_work() {
     let (pip, quill) = (session("pip"), session("quill"));
 
     shell.client.forget("pip").await.unwrap();
-    shell.client.forget_all().await.unwrap();
+    shell.client.forget_all(vec![]).await.unwrap();
     for (bot, held) in [("pip", pip), ("quill", quill)] {
         assert_eq!(shell.client.sessions.get(bot), None);
         shell.client.sessions.set(bot, &held).unwrap();
@@ -512,7 +512,7 @@ async fn offline_removal_keeps_the_chat_and_cleans_up_old_forgotten_work_later()
 
     let down = Shell::start(home.path(), None);
     assert!(matches!(down.client.forget("pip").await, Err(ApiError::Unreachable(_))));
-    assert!(matches!(down.client.forget_all().await, Err(ApiError::Unreachable(_))));
+    assert!(matches!(down.client.forget_all(vec![]).await, Err(ApiError::Unreachable(_))));
     assert_eq!(down.client.sessions.get("pip").as_ref(), Some(&held));
     // Older desktops could have saved an offline deletion before this safeguard existed.
     down.client.sessions.forget("pip").unwrap();

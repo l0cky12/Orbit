@@ -184,9 +184,11 @@ impl Sessions {
         })
     }
 
-    pub fn forget_all(&self) -> io::Result<()> {
+    pub fn forget_all(&self, bot_ids: Vec<String>) -> io::Result<()> {
         self.update(|held| {
             held.pending_retirement = None;
+            // Quick Chat may already show a Bot that has yet to open its first session.
+            held.removed_bots.extend(bot_ids);
             held.removed_bots.extend(held.by_bot.keys().cloned());
             // Start over reuses only the primary Bot ID in freshWorld().
             held.removed_bots.remove("chief-of-staff");
@@ -282,7 +284,7 @@ mod tests {
         let sessions = Sessions::open(path).unwrap();
         assert_eq!(["r1", "r2", "r3", "r4"].map(|routine| sessions.bot_of(routine)), [None, Some("marlow".to_owned()), None, None]);
         assert_eq!(sessions.forgotten_routines(), BTreeSet::from(["r1".to_owned()]));
-        sessions.forget_all().unwrap();
+        sessions.forget_all(vec![]).unwrap();
         assert_eq!(sessions.bot_of("r2"), None);
         assert_eq!(sessions.forgotten_routines(), BTreeSet::from(["r1".to_owned(), "r2".to_owned()]));
     }

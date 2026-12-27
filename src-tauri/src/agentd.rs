@@ -701,13 +701,13 @@ impl Client {
         Ok(())
     }
 
-    pub async fn forget_all(&self) -> Result<(), ApiError> {
+    pub async fn forget_all(&self, bot_ids: Vec<String>) -> Result<(), ApiError> {
         if self.sessions.is_home() {
             return Err(ApiError::Refused("Start over is unavailable while connected to Orbit Home.".into()));
         }
         let _one_at_a_time = self.opening.lock().await;
         self.retire_queues(None).await?;
-        self.sessions.forget_all()?;
+        self.sessions.forget_all(bot_ids)?;
         self.routines_changed.notify_one();
         Ok(())
     }

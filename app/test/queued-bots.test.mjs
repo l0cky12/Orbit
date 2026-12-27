@@ -49,11 +49,12 @@ for (const reset of [false, true]) {
     });
     const before = state();
     assert.deepEqual(before.routines, ["news"]);
+    const ids = core.snapshot().bots.map(({ id }) => id);
 
     const gate = Promise.withResolvers();
     const calls = [];
     answers.forget_bot = ({ botId }) => { calls.push(botId); return gate.promise; };
-    answers.reset_conversations = () => { calls.push("all"); return gate.promise; };
+    answers.reset_conversations = ({ botIds } = {}) => { calls.push(botIds); return gate.promise; };
     const run = () => reset ? startOver() : deleteBot(target);
     const changing = run();
     void run();
@@ -67,7 +68,7 @@ for (const reset of [false, true]) {
     await settled();
     assert.deepEqual(waiting, before);
     assert.deepEqual(state(), before);
-    assert.deepEqual(calls, [reset ? "all" : target]);
+    assert.deepEqual(calls, [reset ? ids : target]);
     const dialog = overlays.get().dialogs.at(-1);
     assert.equal(dialog.title, "Sam has queued messages");
     assert.match(dialog.body.props.text, /Cancel message/);
@@ -78,6 +79,7 @@ for (const reset of [false, true]) {
     overlays.set({ dialogs: [] });
 
     answers.forget_bot = answers.reset_conversations = () => { throw new Error("Orbit is offline"); };
+    if (reset) view.set({ recording: "simulated" });
     const beforeFailure = view.get();
     await run();
     assert.equal(overlays.get().toast.text, "Orbit is offline");
@@ -87,6 +89,7 @@ for (const reset of [false, true]) {
     answers.forget_bot = answers.reset_conversations = () => {};
     await run();
     await settled();
+    if (reset) assert.equal(view.get().recording, null);
     const { world, view: stored } = JSON.parse(saved).value;
     assert.equal(world.bots.some(({ id }) => id === target), false);
     assert.equal(stored.selected, reset ? "chief-of-staff" : other);

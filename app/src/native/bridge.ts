@@ -306,7 +306,7 @@ export const shell = {
 
   settleQuestionCard: (card: { id: string; isRun: boolean; callId: string; settlement: Settlement }) => invoke<void>("settle_question_card", card),
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
-  resetConversations: () => invoke<void>("reset_conversations"),
+  resetConversations: (botIds: string[]) => invoke<void>("reset_conversations", { botIds }),
   /** `isRun` says that `conversation` is a routine run. Without it, that is a Bot. */
   answerVaultForm: (answer: { conversation: string; isRun: boolean; callId: string; values: Readonly<Record<string, string>> | null }) =>
     invoke<void>("answer_vault_form", answer),

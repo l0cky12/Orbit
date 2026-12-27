@@ -1031,8 +1031,8 @@ async fn forget_bot(shell: State<'_, Shell>, bot_id: String) -> Answer {
 }
 
 #[tauri::command]
-async fn reset_conversations(shell: State<'_, Shell>) -> Answer {
-    shell.client.forget_all().await
+async fn reset_conversations(shell: State<'_, Shell>, bot_ids: Vec<String>) -> Answer {
+    shell.client.forget_all(bot_ids).await
 }
 
 #[tauri::command]

@@ -63,10 +63,8 @@ async function changeChats(pending: ChatChange, change: () => void | Promise<voi
   if (chatChange.get().pending) return toast(checkingChats);
   chatChange.set({ pending });
   try {
-    if (pending === "reset") {
-      waitingActs.clear();
-      cancelDictation();
-    } else waitingActs.delete(pending.botId);
+    if (pending === "reset") waitingActs.clear();
+    else waitingActs.delete(pending.botId);
     const result = change();
     if (result) await result;
   } catch (error) {
@@ -95,6 +93,7 @@ export function deleteBot(botId: string) {
 export function startOver() {
   if (home) return;
   return changeChats("reset", () => core.reset(), () => {
+    cancelDictation();
     view.set({ ...startView, ...freshChat, followUpAttempts: {} });
     dropPending();
     core.open(startView.selected);

@@ -268,7 +268,7 @@ async fn only_an_explicit_read_or_a_successful_save_switches_conversations() {
     assert!(client.open_session("new", "New").await.is_err());
     assert!(client.send("new", "New", &message).await.is_err());
     assert!(matches!(client.send("pip", "Pip", &message).await, Err(ApiError::Missing(_))));
-    assert!(client.forget_all().await.is_err());
+    assert!(client.forget_all(vec![]).await.is_err());
     assert!(client.forget("pip").await.is_err());
     assert!(client.multi_agent(Action::SyncAgents { bots: vec![] }).await.is_err());
     let error = client.save_home_profile(1, bots(&["pip"])).await.err().unwrap();

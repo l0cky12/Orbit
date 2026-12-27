@@ -131,7 +131,7 @@ async fn an_unknown_queue_answer_keeps_the_chat_and_routines() {
         client.sessions.set("pip", "s1").unwrap();
         client.sessions.set_routine("r1", "pip").unwrap();
         assert!(matches!(client.forget("pip").await, Err(ApiError::Refused(_))));
-        assert!(matches!(client.forget_all().await, Err(ApiError::Refused(_))));
+        assert!(matches!(client.forget_all(vec![]).await, Err(ApiError::Refused(_))));
         assert_eq!(client.sessions.get("pip").as_deref(), Some("s1"));
         assert_eq!(client.sessions.bot_of("r1").as_deref(), Some("pip"));
         assert!(client.sessions.forgotten().is_empty());
@@ -176,7 +176,7 @@ async fn a_waiting_send_and_a_stale_roster_cannot_recreate_a_removed_chat() {
         let next = FollowUpAction::Enqueue { id: "next".into(), text: "Wait".into(), selection: None };
         let (removal, sent, synced, queued) = tokio::join!(
             biased;
-            async { if reset { client.forget_all().await } else { client.forget("pip").await } },
+            async { if reset { client.forget_all(vec!["new-bot".into()]).await } else { client.forget("pip").await } },
             client.send("pip", "Pip", &message),
             client.multi_agent(roster()),
             client.chat_follow_ups("pip", Some("s1"), next),
@@ -186,6 +186,10 @@ async fn a_waiting_send_and_a_stale_roster_cannot_recreate_a_removed_chat() {
         assert!(matches!(synced, Err(ApiError::Missing(_))));
         assert!(matches!(queued, Err(ApiError::Missing(_))));
         assert_eq!(client.sessions.get("pip"), None);
+        if reset {
+            let first_send = client.send("new-bot", "New Bot", &message).await;
+            assert!(matches!(first_send, Err(ApiError::Missing(_))));
+        }
         assert_eq!(daemon.asked().len(), 4);
         client.multi_agent(action(bots(&["chief-of-staff"]))).await.unwrap();
         assert_eq!(client.sessions.get("chief-of-staff").as_deref(), Some(if reset { "s3" } else { "s2" }));

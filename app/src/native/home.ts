@@ -240,7 +240,7 @@ export function createHomeSync(
           const queue = await api.chatFollowUps(id, { kind: "read" }).catch(() => null);
           show({ state: "saved" });
           if (queue?.messages.length) throw Object.assign(new Error(id), { kind: "queued" });
-          if (changedElsewhere.test(message)) throw new Error("Wait for this Bot to finish its current work or stop it before trying again.");
+          if (changedElsewhere.test(message)) throw new Error("Finish or stop this Bot’s current work and remove any routines before trying again.");
           throw error;
         }
         failed(error);

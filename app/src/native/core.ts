@@ -299,7 +299,7 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
     },
     reset() {
       if (hasSession) return;
-      return shell.resetConversations().then(() => {
+      return shell.resetConversations(view.bots.map(({ id }) => id)).then(() => {
         undelivered.clear();
         refused.clear();
         links.clear();

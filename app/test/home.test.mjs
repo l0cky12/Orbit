@@ -221,7 +221,7 @@ test("a busy Home Bot with no queued messages leaves subsequent edits free to sa
     },
   }, (loaded) => { bots = loaded; }, () => {});
   await sync.refresh();
-  await assert.rejects(sync.removeBot("ada", () => assert.fail("removed a busy Bot")), /current work/);
+  await assert.rejects(sync.removeBot("ada", () => assert.fail("removed a busy Bot")), /current work.*routines/);
   assert.equal(sync.status.get().state, "saved");
   sync.edit([{ ...bots[0], name: "New name" }]);
   await settled();
