@@ -4003,6 +4003,11 @@ async function openReport(t, { enabled = true, slow = false, unavailable = false
   await t.see(".dialog-report", slow ? "Checking this device" : unavailable ? "Diagnostics are unavailable" : "Recent errors: 1");
 }
 
+async function reopenReport(t) {
+  await t.until('!document.querySelector(".dialog-report")');
+  await t.act("report-bug");
+}
+
 const postReport = (t) => t.click('.dialog-report [type="submit"]');
 check("bug report previews safe details, posts once and keeps only an issue number through a reload", async (t) => {
   await openReport(t);
@@ -4059,8 +4064,7 @@ check("bug report survives closing after an uncertain post and keeps the same id
   await t.see(".dialog-report [role=alert]", "Find this report");
   const original = await t.evaluate("reports[0]");
   await t.key("Escape");
-  await t.gone(".dialog-report");
-  await t.act("report-bug");
+  await reopenReport(t);
   await t.see(".dialog-report", "Discard report");
   await t.until('document.querySelector(".dialog-report [role=switch]")');
   equal(await t.evaluate('document.querySelector(".dialog-report [role=switch]").getAttribute("aria-checked")'), "false", "still opted out");
@@ -4078,8 +4082,7 @@ check("bug report can be discarded after an error and a new report starts empty"
   await postReport(t);
   await t.see(".dialog-report", "Discard report");
   await t.click('.dialog-report .dialog-actions [type="button"]');
-  await t.gone(".dialog-report");
-  await t.act("report-bug");
+  await reopenReport(t);
   await t.see(".dialog-report", "Recent errors: 1");
   equal(await t.evaluate('document.querySelector(".dialog-report textarea").value'), "", "discarded text");
   equal(await t.evaluate("reports.length"), 1, "no automatic retry");
@@ -4106,8 +4109,7 @@ check("bug report pending during a dialog close can only be posted once", async 
   await postReport(t);
   await t.see(".dialog-report", "Posting…");
   await t.key("Escape");
-  await t.gone(".dialog-report");
-  await t.act("report-bug");
+  await reopenReport(t);
   await t.see(".dialog-report", "Posting…");
   equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "pending post blocked");
   await t.evaluate('finishPost({ status: "sent", number: 42 })');
