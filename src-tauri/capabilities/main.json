@@ -46,6 +46,8 @@
     "allow-decide",
     "allow-decide-pulled-skill",
     "allow-decide-run",
+    "allow-decision-events",
+    "allow-decision-inbox",
     "allow-delete-cloud-token",
     "allow-delete-library-file",
     "allow-delete-memory",

@@ -40,6 +40,8 @@ const COMMANDS: &[&str] = &[
     "decide",
     "decide_pulled_skill",
     "decide_run",
+    "decision_events",
+    "decision_inbox",
     "delete_cloud_token",
     "delete_library_file",
     "delete_memory",

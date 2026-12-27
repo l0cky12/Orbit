@@ -59,6 +59,13 @@ export class Orchestrator {
     this.#unsubscribe = null;
   }
 
+  decisionBot(sessionId: string): Agent | null {
+    const registered = this.roster.ofSession(sessionId);
+    if (registered) return registered;
+    const id = this.#turns.personaOf(sessionId);
+    return id === null ? null : this.roster.get(id);
+  }
+
   syncRoster(agents: Agent[]): Agent[] {
     const { log } = this.#deps;
     log.transaction(() => {

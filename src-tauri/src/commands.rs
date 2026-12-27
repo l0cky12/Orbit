@@ -98,6 +98,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         decide,
         decide_pulled_skill,
         decide_run,
+        decision_events,
+        decision_inbox,
         delete_cloud_token,
         delete_library_file,
         delete_memory,
@@ -484,6 +486,17 @@ async fn export_page(shell: State<'_, Shell>, page_id: String, version: u32, for
 #[tauri::command]
 async fn share_page(shell: State<'_, Shell>, page_id: String, is_shared: bool) -> Answer<Option<Share>> {
     shell.client.share_page(&page_id, is_shared).await
+}
+
+#[tauri::command]
+async fn decision_inbox(shell: State<'_, Shell>) -> Answer<Value> {
+    shell.client.call(reqwest::Method::GET, "/v1/decisions", None).await
+}
+
+#[tauri::command]
+async fn decision_events(shell: State<'_, Shell>, session_id: String, after: u64) -> Answer<Value> {
+    let path = agentd::path_of(&["sessions", &session_id, "events"]);
+    shell.client.call(reqwest::Method::GET, &format!("{path}?after={after}"), None).await
 }
 
 #[tauri::command]
