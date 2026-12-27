@@ -4215,7 +4215,7 @@ check("the Voice page still lists the models when the hardware cannot be read", 
 });
 check("a cloud provider needs its key, and Dictate then sends the recording there", async (t) => {
   await desktopVoice(t);
-  for (const name of ["ElevenLabs", "OpenAI Whisper", "xAI"]) {
+  for (const name of ["ElevenLabs", "OpenAI", "xAI"]) {
     await pickVoice(t, "voiceEngine", name);
     await t.see(`${OPEN_DIALOG} h3`, name);
   }
