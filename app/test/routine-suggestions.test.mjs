@@ -37,7 +37,7 @@ function setup(answers = {}) {
   let visible = true;
   let dismissed = false;
   const suggestions = createRoutineSuggestions({
-    routineSuggestionSettings: async () => ({ enabled }),
+    routineSuggestionSettings: answers.settings ?? (async () => ({ enabled })),
     setRoutineSuggestionSettings: async (next, reset) => {
       enabled = next;
       if (reset) dismissed = false;
@@ -166,6 +166,34 @@ test("a foreground read that finishes while away is considered once on return, a
     suggestions.setBot("bot");
     await flush();
     assert.deepEqual(calls.map(([name]) => name), active ? ["suggest"] : []);
+    assert.equal(suggestions.store.get().offer?.replyId, active ? "t14" : undefined);
+  }
+});
+
+test("a failed focus check waits for fresh consent before asking about a recent reply", async () => {
+  for (const active of [true, false]) {
+    let settings = { enabled: true };
+    async function readSettings() {
+      if (!settings) throw new Error("Unavailable");
+      return settings;
+    }
+    const { suggestions, calls, show } = setup({ settings: readSettings });
+    await suggestions.refresh();
+    suggestions.sent("bot", "turn");
+    show(false);
+    emit(suggestions, events("turn"));
+    settings = null;
+    show(true);
+    await suggestions.refresh();
+    suggestions.setBot("bot", false);
+    suggestions.setBot("bot");
+    await flush();
+    assert.deepEqual(calls, []);
+    assert.equal(suggestions.store.get().offer, null);
+    settings = { enabled: active };
+    await suggestions.refresh();
+    await flush();
+    assert.equal(calls.length, active ? 1 : 0);
     assert.equal(suggestions.store.get().offer?.replyId, active ? "t14" : undefined);
   }
 });

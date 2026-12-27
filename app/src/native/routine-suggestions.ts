@@ -71,6 +71,7 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
 
   async function considerPending() {
     if (!pending || pending.read.botId !== bot || reading || lookup || !inChat || !chatIsVisible()) return;
+    if (!store.get().settings) return;
     const { read, expires } = pending;
     const { botId, sessionId, turnId, timezone, replyId } = read;
     pending = undefined;
@@ -102,8 +103,10 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
       },
       (settingsError: unknown) => {
         if (store.get().changing) return;
-        invalidate();
-        store.set({ settings: undefined, settingsError });
+        // Keep only the pending reply IDs. The daemon checks consent again before offering a draft.
+        available = null;
+        lookup = undefined;
+        store.set({ settings: undefined, settingsError, offer: null });
       },
     ).finally(() => {
       reading = undefined;
