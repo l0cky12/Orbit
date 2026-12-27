@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { Alert, StyleSheet } from 'react-native';
-import { problemText } from '../api/client';
+import { StyleSheet } from 'react-native';
 import type { Skill } from '../api/schema';
 import { draftOf, folderOf, isChanged, isComplete, saveDraft, type Draft } from '../lib/skills';
 import { useClient } from '../state/app';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
-import { haptics } from '../ui/haptics';
+import { confirmDiscard, useSave } from '../ui/editing';
 import { Label } from '../ui/Label';
 import { Sheet } from '../ui/Sheet';
 
@@ -16,31 +15,14 @@ type Props = { skill: Skill | null; onClose: () => void; onSaved: (skill: Skill)
 export function SkillEditor({ skill, onClose, onSaved }: Props) {
   const client = useClient();
   const [draft, setDraft] = useState(() => draftOf(skill));
-  const [isSaving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { isSaving, problem, save } = useSave();
   const change = (part: Partial<Draft>) => setDraft((before) => ({ ...before, ...part }));
   const hasChanges = isChanged(draft, skill);
 
-  const save = async () => {
-    setSaving(true);
-    setProblem(null);
-    try {
-      const saved = await saveDraft(client, draft, skill);
-      haptics.good();
-      onSaved(saved);
-    } catch (error) {
-      haptics.bad();
-      setProblem(problemText(error));
-      setSaving(false);
-    }
-  };
   const close = () => {
     if (isSaving) return;
     if (!hasChanges) return onClose();
-    Alert.alert('Discard your changes?', 'What you typed is not saved.', [
-      { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: onClose },
-    ]);
+    confirmDiscard(onClose);
   };
 
   return (
@@ -83,7 +65,7 @@ export function SkillEditor({ skill, onClose, onSaved }: Props) {
           {problem}
         </Label>
       )}
-      <Button label="Save skill" disabled={!hasChanges || !isComplete(draft)} isBusy={isSaving} onPress={() => void save()} />
+      <Button label="Save skill" disabled={!hasChanges || !isComplete(draft)} isBusy={isSaving} onPress={() => void save(() => saveDraft(client, draft, skill), onSaved)} />
     </Sheet>
   );
 }

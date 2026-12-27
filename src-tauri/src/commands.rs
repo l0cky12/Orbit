@@ -339,24 +339,23 @@ async fn follow_browser(window: WebviewWindow, shell: State<'_, Shell>, bot_id: 
     Ok(())
 }
 
-#[tauri::command]
-async fn act_in_browser(shell: State<'_, Shell>, bot_id: String, page: Option<String>, action: BrowserAction) -> Answer {
-    shell.client.act_in_browser(&bot_id, page.as_deref(), &action).await
+macro_rules! client_commands {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $result:ty => $method:ident($($value:expr),*);)*) => {
+        $(
+            #[tauri::command]
+            async fn $name(shell: State<'_, Shell>, $($arg: $ty),*) -> $result {
+                shell.client.$method($($value),*).await
+            }
+        )*
+    };
 }
 
-#[tauri::command]
-async fn list_site_logins(shell: State<'_, Shell>) -> Answer<SiteLogins> {
-    shell.client.site_logins().await
-}
-
-#[tauri::command]
-async fn save_site_login(shell: State<'_, Shell>, site: String, username: String, password: String) -> Answer {
-    shell.client.save_site_login(&site, &username, &password).await
-}
-
-#[tauri::command]
-async fn delete_site_login(shell: State<'_, Shell>, site: String) -> Answer {
-    shell.client.delete_site_login(&site).await
+client_commands! {
+    act_in_browser(bot_id: String, page: Option<String>, action: BrowserAction) -> Answer =>
+        act_in_browser(&bot_id, page.as_deref(), &action);
+    list_site_logins() -> Answer<SiteLogins> => site_logins();
+    save_site_login(site: String, username: String, password: String) -> Answer => save_site_login(&site, &username, &password);
+    delete_site_login(site: String) -> Answer => delete_site_login(&site);
 }
 
 #[derive(Deserialize)]
@@ -401,74 +400,23 @@ async fn follow_run(window: WebviewWindow, shell: State<'_, Shell>, session_id: 
     Ok(())
 }
 
-#[tauri::command]
-async fn create_routine(shell: State<'_, Shell>, bot_id: String, routine: RoutineChange) -> Answer<String> {
-    shell.client.create_routine(&bot_id, &routine).await
-}
-
-#[tauri::command]
-async fn update_routine(shell: State<'_, Shell>, routine_id: String, change: RoutineChange) -> Answer {
-    shell.client.update_routine(&routine_id, &change).await
-}
-
-#[tauri::command]
-async fn delete_routine(shell: State<'_, Shell>, routine_id: String, base_updated_at: Option<String>) -> Answer {
-    shell.client.delete_routine(&routine_id, base_updated_at.as_deref()).await
-}
-
-#[tauri::command]
-async fn run_routine(shell: State<'_, Shell>, routine_id: String) -> Answer<Run> {
-    shell.client.run_routine(&routine_id).await
-}
-
-#[tauri::command]
-async fn trigger_events(shell: State<'_, Shell>, routine_id: String) -> Answer<EventLog> {
-    shell.client.trigger_events(&routine_id).await
-}
-
-#[tauri::command]
-async fn rotate_hook_secret(shell: State<'_, Shell>, routine_id: String) -> Answer<String> {
-    shell.client.rotate_hook_secret(&routine_id).await
-}
-
-#[tauri::command]
-async fn test_trigger(shell: State<'_, Shell>, schedule: Schedule, routine_id: Option<String>) -> Answer<Vec<TestResult>> {
-    shell.client.test_trigger(&schedule, routine_id.as_deref()).await
-}
-
-#[tauri::command]
-async fn list_memories(shell: State<'_, Shell>, query: String) -> Answer<Vec<Memory>> {
-    shell.client.memories(&query).await
-}
-
-#[tauri::command]
-async fn add_memory(shell: State<'_, Shell>, memory: NewMemory) -> Answer<Memory> {
-    shell.client.add_memory(&memory).await
-}
-
-#[tauri::command]
-async fn delete_memory(shell: State<'_, Shell>, memory_id: u64) -> Answer {
-    shell.client.delete_memory(memory_id).await
-}
-
-#[tauri::command]
-async fn list_dictionary(shell: State<'_, Shell>) -> Answer<Vec<String>> {
-    shell.client.dictionary().await
-}
-
-#[tauri::command]
-async fn add_dictionary_words(shell: State<'_, Shell>, words: Vec<String>) -> Answer<Vec<String>> {
-    shell.client.add_words(&words).await
-}
-
-#[tauri::command]
-async fn remove_dictionary_word(shell: State<'_, Shell>, word: String) -> Answer {
-    shell.client.remove_word(&word).await
-}
-
-#[tauri::command]
-async fn clean_transcript(shell: State<'_, Shell>, spoken: Transcript) -> Answer<String> {
-    shell.client.clean_transcript(&spoken).await
+client_commands! {
+    create_routine(bot_id: String, routine: RoutineChange) -> Answer<String> => create_routine(&bot_id, &routine);
+    update_routine(routine_id: String, change: RoutineChange) -> Answer => update_routine(&routine_id, &change);
+    delete_routine(routine_id: String, base_updated_at: Option<String>) -> Answer =>
+        delete_routine(&routine_id, base_updated_at.as_deref());
+    run_routine(routine_id: String) -> Answer<Run> => run_routine(&routine_id);
+    trigger_events(routine_id: String) -> Answer<EventLog> => trigger_events(&routine_id);
+    rotate_hook_secret(routine_id: String) -> Answer<String> => rotate_hook_secret(&routine_id);
+    test_trigger(schedule: Schedule, routine_id: Option<String>) -> Answer<Vec<TestResult>> =>
+        test_trigger(&schedule, routine_id.as_deref());
+    list_memories(query: String) -> Answer<Vec<Memory>> => memories(&query);
+    add_memory(memory: NewMemory) -> Answer<Memory> => add_memory(&memory);
+    delete_memory(memory_id: u64) -> Answer => delete_memory(memory_id);
+    list_dictionary() -> Answer<Vec<String>> => dictionary();
+    add_dictionary_words(words: Vec<String>) -> Answer<Vec<String>> => add_words(&words);
+    remove_dictionary_word(word: String) -> Answer => remove_word(&word);
+    clean_transcript(spoken: Transcript) -> Answer<String> => clean_transcript(&spoken);
 }
 
 #[tauri::command]
@@ -476,59 +424,18 @@ async fn synthesize_speech(shell: State<'_, Shell>, provider: PlaybackProvider, 
     shell.client.speech(provider, &text).await.map(Response::new)
 }
 
-#[tauri::command]
-async fn search_messages(shell: State<'_, Shell>, query: String, bot_ids: Vec<String>) -> Answer<Found> {
-    shell.client.search_messages(&query, &bot_ids).await
-}
-
-#[tauri::command]
-async fn list_tool_rules(shell: State<'_, Shell>) -> Answer<Vec<ToolRule>> {
-    shell.client.tool_rules().await
-}
-
-#[tauri::command]
-async fn set_tool_rule(shell: State<'_, Shell>, name: String, rule: Option<Rule>) -> Answer {
-    shell.client.set_tool_rule(&name, rule).await
-}
-
-#[tauri::command]
-async fn export_approvals(shell: State<'_, Shell>, format: HistoryFormat) -> Answer<String> {
-    shell.client.export_approvals(format).await
-}
-
-#[tauri::command]
-async fn list_library_files(shell: State<'_, Shell>) -> Answer<LibraryFiles> {
-    shell.client.library_files().await
-}
-
-#[tauri::command]
-async fn preview_library_file(shell: State<'_, Shell>, path: String) -> Answer<FilePreview> {
-    shell.client.preview_library_file(&path).await
-}
-
-#[tauri::command]
-async fn preview_link(shell: State<'_, Shell>, url: String) -> Answer<PreviewAnswer> {
-    shell.client.link_preview(&url).await
-}
-
-#[tauri::command]
-async fn open_page(shell: State<'_, Shell>, page_id: String, version: Option<u32>, theme: Theme) -> Answer<Page> {
-    shell.client.page(&page_id, version, theme).await
-}
-
-#[tauri::command]
-async fn export_page(shell: State<'_, Shell>, page_id: String, version: u32, format: Format) -> Answer<PageFile> {
-    shell.client.export_page(&page_id, version, format).await
-}
-
-#[tauri::command]
-async fn share_page(shell: State<'_, Shell>, page_id: String, is_shared: bool) -> Answer<Option<Share>> {
-    shell.client.share_page(&page_id, is_shared).await
-}
-
-#[tauri::command]
-async fn decision_inbox(shell: State<'_, Shell>) -> Answer<Value> {
-    shell.client.call(reqwest::Method::GET, "/v1/decisions", None).await
+client_commands! {
+    search_messages(query: String, bot_ids: Vec<String>) -> Answer<Found> => search_messages(&query, &bot_ids);
+    list_tool_rules() -> Answer<Vec<ToolRule>> => tool_rules();
+    set_tool_rule(name: String, rule: Option<Rule>) -> Answer => set_tool_rule(&name, rule);
+    export_approvals(format: HistoryFormat) -> Answer<String> => export_approvals(format);
+    list_library_files() -> Answer<LibraryFiles> => library_files();
+    preview_library_file(path: String) -> Answer<FilePreview> => preview_library_file(&path);
+    preview_link(url: String) -> Answer<PreviewAnswer> => link_preview(&url);
+    open_page(page_id: String, version: Option<u32>, theme: Theme) -> Answer<Page> => page(&page_id, version, theme);
+    export_page(page_id: String, version: u32, format: Format) -> Answer<PageFile> => export_page(&page_id, version, format);
+    share_page(page_id: String, is_shared: bool) -> Answer<Option<Share>> => share_page(&page_id, is_shared);
+    decision_inbox() -> Answer<Value> => call(reqwest::Method::GET, "/v1/decisions", None);
 }
 
 #[tauri::command]
@@ -537,29 +444,12 @@ async fn decision_events(shell: State<'_, Shell>, session_id: String, after: u64
     shell.client.call(reqwest::Method::GET, &format!("{path}?after={after}"), None).await
 }
 
-#[tauri::command]
-async fn draft_card(shell: State<'_, Shell>, id: String) -> Answer<DraftCard> {
-    shell.client.draft_card(&id).await
-}
-
-#[tauri::command]
-async fn save_draft_card(shell: State<'_, Shell>, id: String, changes: BTreeMap<String, String>) -> Answer<DraftCard> {
-    shell.client.save_draft_card(&id, &changes).await
-}
-
-#[tauri::command]
-async fn review_draft_card(shell: State<'_, Shell>, id: String, draft: Draft, revision: u64) -> Answer<DraftCard> {
-    shell.client.review_draft_card(&id, &draft, revision).await
-}
-
-#[tauri::command]
-async fn send_draft_card(shell: State<'_, Shell>, id: String, draft: Draft, revision: u64) -> Answer<DraftCard> {
-    shell.client.send_draft_card(&id, &draft, revision).await
-}
-
-#[tauri::command]
-async fn discard_draft_card(shell: State<'_, Shell>, id: String) -> Answer<DraftCard> {
-    shell.client.discard_draft_card(&id).await
+client_commands! {
+    draft_card(id: String) -> Answer<DraftCard> => draft_card(&id);
+    save_draft_card(id: String, changes: BTreeMap<String, String>) -> Answer<DraftCard> => save_draft_card(&id, &changes);
+    review_draft_card(id: String, draft: Draft, revision: u64) -> Answer<DraftCard> => review_draft_card(&id, &draft, revision);
+    send_draft_card(id: String, draft: Draft, revision: u64) -> Answer<DraftCard> => send_draft_card(&id, &draft, revision);
+    discard_draft_card(id: String) -> Answer<DraftCard> => discard_draft_card(&id);
 }
 
 #[tauri::command]
@@ -568,34 +458,13 @@ async fn save_library_file(app: AppHandle, shell: State<'_, Shell>, path: String
     shell.client.save_library_file(&path, &downloads).await
 }
 
-#[tauri::command]
-async fn save_attachment(shell: State<'_, Shell>, name: String, data: String) -> Answer<String> {
-    shell.client.save_attachment(&name, &data).await
-}
-
-#[tauri::command]
-async fn delete_library_file(shell: State<'_, Shell>, path: String) -> Answer {
-    shell.client.delete_library_file(&path).await
-}
-
-#[tauri::command]
-async fn stop_run(shell: State<'_, Shell>, session_id: String, turn_id: String) -> Answer {
-    shell.client.stop_run(&session_id, &turn_id).await
-}
-
-#[tauri::command]
-async fn decide_run(shell: State<'_, Shell>, session_id: String, call_id: String, allow: bool) -> Answer {
-    shell.client.decide_run(&session_id, &call_id, decision(allow)).await
-}
-
-#[tauri::command]
-async fn multi_agent(shell: State<'_, Shell>, action: TeamAction) -> Answer<Value> {
-    shell.client.multi_agent(action).await
-}
-
-#[tauri::command]
-async fn open_session(shell: State<'_, Shell>, bot_id: String, bot_name: String) -> Answer {
-    shell.client.open_session(&bot_id, &bot_name).await
+client_commands! {
+    save_attachment(name: String, data: String) -> Answer<String> => save_attachment(&name, &data);
+    delete_library_file(path: String) -> Answer => delete_library_file(&path);
+    stop_run(session_id: String, turn_id: String) -> Answer => stop_run(&session_id, &turn_id);
+    decide_run(session_id: String, call_id: String, allow: bool) -> Answer => decide_run(&session_id, &call_id, decision(allow));
+    multi_agent(action: TeamAction) -> Answer<Value> => multi_agent(action);
+    open_session(bot_id: String, bot_name: String) -> Answer => open_session(&bot_id, &bot_name);
 }
 
 #[tauri::command]
@@ -675,114 +544,29 @@ async fn chat_follow_ups(
     shell.client.call(method, &target, body).await.map(Some)
 }
 
-#[tauri::command]
-async fn provider_overview(shell: State<'_, Shell>) -> Answer<Overview> {
-    shell.client.providers().await
-}
-
-#[tauri::command]
-async fn save_provider_key(shell: State<'_, Shell>, provider: String, value: String) -> Answer<ApiProvider> {
-    shell.client.save_key(&provider, &value).await
-}
-
-#[tauri::command]
-async fn delete_provider_key(shell: State<'_, Shell>, provider: String) -> Answer<ApiProvider> {
-    shell.client.delete_key(&provider).await
-}
-
-#[tauri::command]
-async fn set_obsidian_skills(shell: State<'_, Shell>, installed: bool) -> Answer {
-    shell.client.set_obsidian_skills(installed).await
-}
-
-#[tauri::command]
-async fn list_skills(shell: State<'_, Shell>) -> Answer<SkillList> {
-    shell.client.skills().await
-}
-
-#[tauri::command]
-async fn load_skill(shell: State<'_, Shell>, slug: String) -> Answer<Skill> {
-    shell.client.skill(&slug).await
-}
-
-#[tauri::command]
-async fn create_skill(shell: State<'_, Shell>, slug: String, text: SkillText) -> Answer<Skill> {
-    shell.client.create_skill(&slug, &text).await
-}
-
-#[tauri::command]
-async fn save_skill(shell: State<'_, Shell>, slug: String, text: SkillText) -> Answer<Skill> {
-    shell.client.save_skill(&slug, &text).await
-}
-
-#[tauri::command]
-async fn delete_skill(shell: State<'_, Shell>, slug: String) -> Answer {
-    shell.client.delete_skill(&slug).await
-}
-
-#[tauri::command]
-async fn list_pulled_skills(shell: State<'_, Shell>) -> Answer<PulledSkills> {
-    shell.client.pulled_skills().await
-}
-
-#[tauri::command]
-async fn refresh_pulled_skills(shell: State<'_, Shell>) -> Answer<PulledSkills> {
-    shell.client.refresh_pulled_skills().await
-}
-
-#[tauri::command]
-async fn load_pulled_skill(shell: State<'_, Shell>, id: String) -> Answer<SkillReview> {
-    shell.client.pulled_skill(&id).await
-}
-
-#[tauri::command]
-async fn decide_pulled_skill(shell: State<'_, Shell>, id: String, decision: SkillDecision) -> Answer<PulledSkills> {
-    shell.client.decide_pulled_skill(&id, decision).await
-}
-
-#[tauri::command]
-async fn box_overview(shell: State<'_, Shell>) -> Answer<Vec<BoxHost>> {
-    shell.client.box_hosts().await
-}
-
-#[tauri::command]
-async fn attach_box_host(shell: State<'_, Shell>, host: Value) -> Answer {
-    shell.client.attach_box_host(host).await
-}
-
-#[tauri::command]
-async fn detach_box_host(shell: State<'_, Shell>, name: String) -> Answer {
-    shell.client.detach_box_host(&name).await
-}
-
-#[tauri::command]
-async fn create_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
-    shell.client.create_box(&host, &name).await
-}
-
-#[tauri::command]
-async fn start_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
-    shell.client.start_box(&host, &name).await
-}
-
-#[tauri::command]
-async fn stop_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
-    shell.client.stop_box(&host, &name).await
-}
-
-#[tauri::command]
-async fn destroy_box(shell: State<'_, Shell>, host: String, name: String) -> Answer {
-    shell.client.destroy_box(&host, &name).await
-}
-
-#[tauri::command]
-async fn connect_box(shell: State<'_, Shell>, host: String, name: String) -> Answer<BoxConnection> {
-    shell.client.connect_box(&host, &name).await
-}
-
-#[tauri::command]
-async fn cloud_view(shell: State<'_, Shell>) -> Answer<CloudView> {
-    shell.client.cloud().await
+client_commands! {
+    provider_overview() -> Answer<Overview> => providers();
+    save_provider_key(provider: String, value: String) -> Answer<ApiProvider> => save_key(&provider, &value);
+    delete_provider_key(provider: String) -> Answer<ApiProvider> => delete_key(&provider);
+    set_obsidian_skills(installed: bool) -> Answer => set_obsidian_skills(installed);
+    list_skills() -> Answer<SkillList> => skills();
+    load_skill(slug: String) -> Answer<Skill> => skill(&slug);
+    create_skill(slug: String, text: SkillText) -> Answer<Skill> => create_skill(&slug, &text);
+    save_skill(slug: String, text: SkillText) -> Answer<Skill> => save_skill(&slug, &text);
+    delete_skill(slug: String) -> Answer => delete_skill(&slug);
+    list_pulled_skills() -> Answer<PulledSkills> => pulled_skills();
+    refresh_pulled_skills() -> Answer<PulledSkills> => refresh_pulled_skills();
+    load_pulled_skill(id: String) -> Answer<SkillReview> => pulled_skill(&id);
+    decide_pulled_skill(id: String, decision: SkillDecision) -> Answer<PulledSkills> => decide_pulled_skill(&id, decision);
+    box_overview() -> Answer<Vec<BoxHost>> => box_hosts();
+    attach_box_host(host: Value) -> Answer => attach_box_host(host);
+    detach_box_host(name: String) -> Answer => detach_box_host(&name);
+    create_box(host: String, name: String) -> Answer => create_box(&host, &name);
+    start_box(host: String, name: String) -> Answer => start_box(&host, &name);
+    stop_box(host: String, name: String) -> Answer => stop_box(&host, &name);
+    destroy_box(host: String, name: String) -> Answer => destroy_box(&host, &name);
+    connect_box(host: String, name: String) -> Answer<BoxConnection> => connect_box(&host, &name);
+    cloud_view() -> Answer<CloudView> => cloud();
 }
 
 #[tauri::command]
@@ -794,44 +578,15 @@ async fn act_on_cloud(shell: State<'_, Shell>, action: Value) -> Answer<CloudVie
     Ok(answer.view)
 }
 
-#[tauri::command]
-async fn connector_overview(shell: State<'_, Shell>) -> Answer<ConnectorOverview> {
-    shell.client.connectors().await
-}
-
-#[tauri::command]
-async fn connector_cli_login(shell: State<'_, Shell>, program: String) -> Answer<CliSignIn> {
-    shell.client.connector_cli_login(&program).await
-}
-
-#[tauri::command]
-async fn add_connector(shell: State<'_, Shell>, connector: Value) -> Answer<Connector> {
-    shell.client.add_connector(connector).await
-}
-
-#[tauri::command]
-async fn update_connector(shell: State<'_, Shell>, name: String, change: Value) -> Answer<Connector> {
-    shell.client.update_connector(&name, change).await
-}
-
-#[tauri::command]
-async fn remove_connector(shell: State<'_, Shell>, name: String) -> Answer {
-    shell.client.remove_connector(&name).await
-}
-
-#[tauri::command]
-async fn remove_connector_account(shell: State<'_, Shell>, name: String, account: String) -> Answer<Connector> {
-    shell.client.remove_connector_account(&name, &account).await
-}
-
-#[tauri::command]
-async fn reconnect_connector(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
-    shell.client.reconnect_connector(&name).await
-}
-
-#[tauri::command]
-async fn check_connector(shell: State<'_, Shell>, name: String) -> Answer<Connector> {
-    shell.client.check_connector(&name).await
+client_commands! {
+    connector_overview() -> Answer<ConnectorOverview> => connectors();
+    connector_cli_login(program: String) -> Answer<CliSignIn> => connector_cli_login(&program);
+    add_connector(connector: Value) -> Answer<Connector> => add_connector(connector);
+    update_connector(name: String, change: Value) -> Answer<Connector> => update_connector(&name, change);
+    remove_connector(name: String) -> Answer => remove_connector(&name);
+    remove_connector_account(name: String, account: String) -> Answer<Connector> => remove_connector_account(&name, &account);
+    reconnect_connector(name: String) -> Answer<Connector> => reconnect_connector(&name);
+    check_connector(name: String) -> Answer<Connector> => check_connector(&name);
 }
 
 #[tauri::command]
@@ -848,109 +603,28 @@ async fn start_connector_login(
     Ok(started)
 }
 
-#[tauri::command]
-async fn finish_connector_login(shell: State<'_, Shell>, name: String, callback_url: String) -> Answer<Connector> {
-    shell.client.finish_connector_login(&name, &callback_url).await
-}
-
-#[tauri::command]
-async fn cancel_connector_login(shell: State<'_, Shell>, name: String, attempt: Option<String>) -> Answer<Connector> {
-    shell.client.cancel_connector_login(&name, attempt.as_deref()).await
-}
-
-#[tauri::command]
-async fn byo_clouds(shell: State<'_, Shell>) -> Answer<Vec<Cloud>> {
-    shell.client.byo_clouds().await
-}
-
-#[tauri::command]
-async fn save_cloud_token(shell: State<'_, Shell>, cloud: String, value: String) -> Answer {
-    shell.client.save_cloud_token(&cloud, &value).await
-}
-
-#[tauri::command]
-async fn delete_cloud_token(shell: State<'_, Shell>, cloud: String) -> Answer {
-    shell.client.delete_cloud_token(&cloud).await
-}
-
-#[tauri::command]
-async fn create_cloud_box(shell: State<'_, Shell>, cloud: String, spec: Value) -> Answer {
-    shell.client.create_cloud_box(&cloud, spec).await
-}
-
-#[tauri::command]
-async fn start_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer {
-    shell.client.start_cloud_box(&cloud, &name).await
-}
-
-#[tauri::command]
-async fn stop_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer {
-    shell.client.stop_cloud_box(&cloud, &name).await
-}
-
-#[tauri::command]
-async fn destroy_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer {
-    shell.client.destroy_cloud_box(&cloud, &name).await
-}
-
-#[tauri::command]
-async fn connect_cloud_box(shell: State<'_, Shell>, cloud: String, name: String) -> Answer<CloudBoxConnection> {
-    shell.client.connect_cloud_box(&cloud, &name).await
-}
-
-#[tauri::command]
-async fn vault_overview(shell: State<'_, Shell>) -> Answer<VaultOverview> {
-    shell.client.vault().await
-}
-
-#[tauri::command]
-async fn add_vault_entry(shell: State<'_, Shell>, entry: Value) -> Answer {
-    shell.client.add_vault_entry(entry).await
-}
-
-#[tauri::command]
-async fn update_vault_entry(shell: State<'_, Shell>, id: String, change: Value) -> Answer {
-    shell.client.update_vault_entry(&id, change).await
-}
-
-#[tauri::command]
-async fn delete_vault_entry(shell: State<'_, Shell>, id: String) -> Answer {
-    shell.client.delete_vault_entry(&id).await
-}
-
-#[tauri::command]
-async fn test_vault_key(shell: State<'_, Shell>, id: String) -> Answer<KeyTest> {
-    shell.client.test_vault_key(&id).await
-}
-
-#[tauri::command]
-async fn vault_code(shell: State<'_, Shell>, id: String) -> Answer<LoginCode> {
-    shell.client.vault_code(&id).await
-}
-
-#[tauri::command]
-async fn preview_vault_import(shell: State<'_, Shell>, text: String) -> Answer<ImportPreview> {
-    shell.client.preview_vault_import(&text).await
-}
-
-#[tauri::command]
-async fn import_to_vault(shell: State<'_, Shell>, text: String, rows: Vec<u32>, replace: Vec<u32>) -> Answer<Saved> {
-    shell.client.import_to_vault(&text, &rows, &replace).await
-}
-
-#[tauri::command]
-async fn back_up_vault(shell: State<'_, Shell>, passphrase: String) -> Answer<String> {
-    shell.client.back_up_vault(&passphrase).await
-}
-
-#[tauri::command]
-async fn restore_vault(shell: State<'_, Shell>, bundle: String, passphrase: String) -> Answer<Saved> {
-    shell.client.restore_vault(&bundle, &passphrase).await
-}
-
-#[tauri::command]
-async fn google_overview(shell: State<'_, Shell>) -> Answer<GoogleOverview> {
-    shell.client.google().await
+client_commands! {
+    finish_connector_login(name: String, callback_url: String) -> Answer<Connector> => finish_connector_login(&name, &callback_url);
+    cancel_connector_login(name: String, attempt: Option<String>) -> Answer<Connector> => cancel_connector_login(&name, attempt.as_deref());
+    byo_clouds() -> Answer<Vec<Cloud>> => byo_clouds();
+    save_cloud_token(cloud: String, value: String) -> Answer => save_cloud_token(&cloud, &value);
+    delete_cloud_token(cloud: String) -> Answer => delete_cloud_token(&cloud);
+    create_cloud_box(cloud: String, spec: Value) -> Answer => create_cloud_box(&cloud, spec);
+    start_cloud_box(cloud: String, name: String) -> Answer => start_cloud_box(&cloud, &name);
+    stop_cloud_box(cloud: String, name: String) -> Answer => stop_cloud_box(&cloud, &name);
+    destroy_cloud_box(cloud: String, name: String) -> Answer => destroy_cloud_box(&cloud, &name);
+    connect_cloud_box(cloud: String, name: String) -> Answer<CloudBoxConnection> => connect_cloud_box(&cloud, &name);
+    vault_overview() -> Answer<VaultOverview> => vault();
+    add_vault_entry(entry: Value) -> Answer => add_vault_entry(entry);
+    update_vault_entry(id: String, change: Value) -> Answer => update_vault_entry(&id, change);
+    delete_vault_entry(id: String) -> Answer => delete_vault_entry(&id);
+    test_vault_key(id: String) -> Answer<KeyTest> => test_vault_key(&id);
+    vault_code(id: String) -> Answer<LoginCode> => vault_code(&id);
+    preview_vault_import(text: String) -> Answer<ImportPreview> => preview_vault_import(&text);
+    import_to_vault(text: String, rows: Vec<u32>, replace: Vec<u32>) -> Answer<Saved> => import_to_vault(&text, &rows, &replace);
+    back_up_vault(passphrase: String) -> Answer<String> => back_up_vault(&passphrase);
+    restore_vault(bundle: String, passphrase: String) -> Answer<Saved> => restore_vault(&bundle, &passphrase);
+    google_overview() -> Answer<GoogleOverview> => google();
 }
 
 #[tauri::command]
@@ -962,89 +636,24 @@ async fn start_google_login(shell: State<'_, Shell>, service: String, account: O
     Ok(started)
 }
 
-#[tauri::command]
-async fn cancel_google_login(shell: State<'_, Shell>, attempt: Option<String>) -> Answer<GoogleOverview> {
-    shell.client.cancel_google_login(attempt.as_deref()).await
-}
-
-#[tauri::command]
-async fn set_google_default(shell: State<'_, Shell>, service: String, account: String) -> Answer<GoogleOverview> {
-    shell.client.set_google_default(&service, &account).await
-}
-
-#[tauri::command]
-async fn remove_google_account(shell: State<'_, Shell>, service: String, account: String) -> Answer {
-    shell.client.remove_google_account(&service, &account).await
-}
-
-#[tauri::command]
-async fn slack_overview(shell: State<'_, Shell>) -> Answer<SlackOverview> {
-    shell.client.slack().await
-}
-
-#[tauri::command]
-async fn connect_slack(shell: State<'_, Shell>, workspace: Value) -> Answer {
-    shell.client.connect_slack(workspace).await
-}
-
-#[tauri::command]
-async fn remove_slack_workspace(shell: State<'_, Shell>, workspace: String) -> Answer {
-    shell.client.remove_slack_workspace(&workspace).await
-}
-
-#[tauri::command]
-async fn set_slack_delivery(shell: State<'_, Shell>, workspace: String, channels: Vec<String>) -> Answer {
-    shell.client.set_slack_delivery(&workspace, &channels).await
-}
-
-#[tauri::command]
-async fn add_slack_trigger(shell: State<'_, Shell>, trigger: Value) -> Answer {
-    shell.client.add_slack_trigger(trigger).await
-}
-
-#[tauri::command]
-async fn update_slack_trigger(shell: State<'_, Shell>, id: String, change: Value) -> Answer {
-    shell.client.update_slack_trigger(&id, change).await
-}
-
-#[tauri::command]
-async fn remove_slack_trigger(shell: State<'_, Shell>, id: String) -> Answer {
-    shell.client.remove_slack_trigger(&id).await
-}
-
-#[tauri::command]
-async fn login_status(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Login>> {
-    shell.client.login(provider).await
-}
-
-#[tauri::command]
-async fn start_login(shell: State<'_, Shell>, provider: Cli, method: LoginMethod) -> Answer<Option<Login>> {
-    shell.client.start_login(provider, method).await
-}
-
-#[tauri::command]
-async fn submit_login_code(shell: State<'_, Shell>, provider: Cli, code: String) -> Answer<Option<Login>> {
-    shell.client.submit_login_code(provider, &code).await
-}
-
-#[tauri::command]
-async fn cancel_login(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Login>> {
-    shell.client.cancel_login(provider).await
-}
-
-#[tauri::command]
-async fn install_status(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Install>> {
-    shell.client.install(provider).await
-}
-
-#[tauri::command]
-async fn start_install(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Install>> {
-    shell.client.start_install(provider).await
-}
-
-#[tauri::command]
-async fn cancel_install(shell: State<'_, Shell>, provider: Cli) -> Answer<Option<Install>> {
-    shell.client.cancel_install(provider).await
+client_commands! {
+    cancel_google_login(attempt: Option<String>) -> Answer<GoogleOverview> => cancel_google_login(attempt.as_deref());
+    set_google_default(service: String, account: String) -> Answer<GoogleOverview> => set_google_default(&service, &account);
+    remove_google_account(service: String, account: String) -> Answer => remove_google_account(&service, &account);
+    slack_overview() -> Answer<SlackOverview> => slack();
+    connect_slack(workspace: Value) -> Answer => connect_slack(workspace);
+    remove_slack_workspace(workspace: String) -> Answer => remove_slack_workspace(&workspace);
+    set_slack_delivery(workspace: String, channels: Vec<String>) -> Answer => set_slack_delivery(&workspace, &channels);
+    add_slack_trigger(trigger: Value) -> Answer => add_slack_trigger(trigger);
+    update_slack_trigger(id: String, change: Value) -> Answer => update_slack_trigger(&id, change);
+    remove_slack_trigger(id: String) -> Answer => remove_slack_trigger(&id);
+    login_status(provider: Cli) -> Answer<Option<Login>> => login(provider);
+    start_login(provider: Cli, method: LoginMethod) -> Answer<Option<Login>> => start_login(provider, method);
+    submit_login_code(provider: Cli, code: String) -> Answer<Option<Login>> => submit_login_code(provider, &code);
+    cancel_login(provider: Cli) -> Answer<Option<Login>> => cancel_login(provider);
+    install_status(provider: Cli) -> Answer<Option<Install>> => install(provider);
+    start_install(provider: Cli) -> Answer<Option<Install>> => start_install(provider);
+    cancel_install(provider: Cli) -> Answer<Option<Install>> => cancel_install(provider);
 }
 
 #[tauri::command]
@@ -1055,29 +664,13 @@ async fn collect_diagnostics(shell: State<'_, Shell>, connection: State<'_, Arc<
     launch.diagnostics(local, &connection.data.join("agentd.log")).await
 }
 
-#[tauri::command]
-async fn stop_turn(shell: State<'_, Shell>, bot_id: String, turn_id: String) -> Answer {
-    shell.client.stop(&bot_id, &turn_id).await
-}
-
-#[tauri::command]
-async fn decide(shell: State<'_, Shell>, bot_id: String, call_id: String, allow: bool) -> Answer {
-    shell.client.decide(&bot_id, &call_id, decision(allow)).await
-}
-
-#[tauri::command]
-async fn settle_question_card(shell: State<'_, Shell>, id: String, is_run: bool, call_id: String, settlement: Value) -> Answer {
-    shell.client.settle_question_card(&id, is_run, &call_id, settlement).await
-}
-
-#[tauri::command]
-async fn forget_bot(shell: State<'_, Shell>, bot_id: String) -> Answer {
-    shell.client.forget(&bot_id).await
-}
-
-#[tauri::command]
-async fn reset_conversations(shell: State<'_, Shell>) -> Answer {
-    shell.client.forget_all().await
+client_commands! {
+    stop_turn(bot_id: String, turn_id: String) -> Answer => stop(&bot_id, &turn_id);
+    decide(bot_id: String, call_id: String, allow: bool) -> Answer => decide(&bot_id, &call_id, decision(allow));
+    settle_question_card(id: String, is_run: bool, call_id: String, settlement: Value) -> Answer =>
+        settle_question_card(&id, is_run, &call_id, settlement);
+    forget_bot(bot_id: String) -> Answer => forget(&bot_id);
+    reset_conversations() -> Answer => forget_all();
 }
 
 #[tauri::command]
@@ -1294,19 +887,10 @@ async fn adopt_model(shell: State<'_, Shell>, path: String) -> Answer<Adopted> {
     shell.voice.downloads.adopt(&path).await.map_err(ApiError::Refused)
 }
 
-#[tauri::command]
-async fn speech_providers(shell: State<'_, Shell>) -> Answer<Vec<SpeechProvider>> {
-    shell.client.speech_providers().await
-}
-
-#[tauri::command]
-async fn save_speech_key(shell: State<'_, Shell>, provider: String, value: String) -> Answer<SpeechProvider> {
-    shell.client.save_speech_key(&provider, &value).await
-}
-
-#[tauri::command]
-async fn delete_speech_key(shell: State<'_, Shell>, provider: String) -> Answer<SpeechProvider> {
-    shell.client.delete_speech_key(&provider).await
+client_commands! {
+    speech_providers() -> Answer<Vec<SpeechProvider>> => speech_providers();
+    save_speech_key(provider: String, value: String) -> Answer<SpeechProvider> => save_speech_key(&provider, &value);
+    delete_speech_key(provider: String) -> Answer<SpeechProvider> => delete_speech_key(&provider);
 }
 
 #[tauri::command]

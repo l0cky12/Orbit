@@ -34,6 +34,12 @@ import type { TeamAction } from "./roster";
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
 export const isNative = isTauri() && !isDemo;
+export const isSimulated = !isNative && !params.agentd;
+
+export function selectClient<T>(desktop: T, sample: () => T, agentd: () => T): T {
+  if (isNative) return desktop;
+  return isSimulated ? sample() : agentd();
+}
 
 export type ChatFollowUps = { sessionId: string; paused: boolean; messages: { id: string; text: string }[] };
 export type FollowUpAction =
