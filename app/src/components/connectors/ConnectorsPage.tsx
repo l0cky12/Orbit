@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { isSimulated } from "../../native/bridge";
 import { openMenu } from "../../ui/overlay-state";
 import { skills, useSkills } from "../../ui/skills";
 import { openSettings } from "../dialogs/settings";
@@ -10,7 +11,6 @@ import { Icon } from "../Icon";
 import { Row } from "../dialogs/setting-rows";
 import "./connectors.css";
 import "./marketplace.css";
-import { isSimulated } from "./client";
 import { openConnector } from "./ConnectorDialog";
 import { EnableSwitch } from "./EnableSwitch";
 import { openCustom, openPreset } from "./ConnectorForm";

@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { isSimulated } from "../../native/bridge";
 import type { Box, BoxHost } from "../../core/boxes/types";
 import { closeDialog } from "../../ui/overlay-state";
 import { ask } from "../dialogs/form";
 import { Row, Section } from "../dialogs/setting-rows";
 import "./boxes.css";
-import { isSimulated, type BoxesClient } from "./client";
+import type { BoxesClient } from "./client";
 import { openConnect } from "./ConnectDialog";
 import { openAttachLocal, openAttachRemote, openCreateBox } from "./HostForms";
 import { changeOrTell, useHosts, usePolling, useTrouble } from "./state";

@@ -11,6 +11,7 @@ export const params = {
   selector: query.get("selector"),
   frozen: query.has("freeze"),
   demo: query.has("demo"),
+  agentd: query.has("agentd"),
   onboarding: query.has("onboarding"),
   slow: Number.isFinite(ms) && ms > 0 ? ms : 0,
 } as const;
