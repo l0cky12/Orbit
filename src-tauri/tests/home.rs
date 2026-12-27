@@ -320,6 +320,19 @@ async fn home_asks_the_server_to_own_routines_and_reads_the_current_owner() {
 }
 
 #[tokio::test]
+async fn an_older_home_without_counts_only_gets_the_full_inbox_request_when_opened() {
+    let home = Daemon::answering(|line| match line {
+        "GET /v1/decisions" => (200, json!({"decisions":[{"reason":"Answer a question"}]})),
+        _ => (404, json!({"error":"No such Home endpoint."})),
+    })
+    .await;
+
+    assert_eq!(home.client.decision_inbox(true).await.unwrap(), json!({"counts":[]}));
+    assert_eq!(home.asked(), [("GET /v1/decision-counts".into(), Value::Null)]);
+    assert_eq!(home.client.decision_inbox(false).await.unwrap()["decisions"][0]["reason"], "Answer a question");
+}
+
+#[tokio::test]
 async fn a_read_access_review_keeps_the_fixed_source_and_only_posts_the_reviewed_version() {
     let read = json!({
         "service": "calendar", "account": EMAIL, "source": "primary", "limit": 10, "timezone": "Europe/Paris",

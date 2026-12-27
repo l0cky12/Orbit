@@ -398,7 +398,8 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
         return ok(settled);
       },
     ],
-    ['GET', '/v1/decisions', ({ url }) => ok(url.searchParams.get('counts') === '1' ? { counts: decisions.counts() } : { decisions: decisions.list() })],
+    ['GET', '/v1/decisions', () => ok({ decisions: decisions.list() })],
+    ['GET', '/v1/decision-counts', () => ok({ counts: decisions.counts() })],
     ['GET', '/v1/approvals', () => ok({ approvals: engine.pendingApprovals() })],
     [
       'POST',

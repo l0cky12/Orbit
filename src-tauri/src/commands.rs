@@ -470,16 +470,7 @@ client_commands! {
     open_page(page_id: String, version: Option<u32>, theme: Theme) -> Answer<Page> => page(&page_id, version, theme);
     export_page(page_id: String, version: u32, format: Format) -> Answer<PageFile> => export_page(&page_id, version, format);
     share_page(page_id: String, is_shared: bool) -> Answer<Option<Share>> => share_page(&page_id, is_shared);
-}
-
-#[tauri::command]
-async fn decision_inbox(shell: State<'_, Shell>, counts_only: Option<bool>) -> Answer<Value> {
-    if counts_only == Some(true) {
-        // Older daemons ignore the query and return the full inbox. Keep those details out of the reminder.
-        let mut answer = shell.client.call(reqwest::Method::GET, "/v1/decisions?counts=1", None).await?;
-        return Ok(serde_json::json!({ "counts": answer.get_mut("counts").map(Value::take) }));
-    }
-    shell.client.call(reqwest::Method::GET, "/v1/decisions", None).await
+    decision_inbox(counts_only: Option<bool>) -> Answer<Value> => decision_inbox(counts_only.unwrap_or_default());
 }
 
 #[tauri::command]

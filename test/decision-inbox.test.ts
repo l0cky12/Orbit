@@ -35,7 +35,7 @@ function homeDevice(url: string, token: string): Reader {
   };
 }
 
-const counts = (api: Reader) => api.call('GET', '/v1/decisions?counts=1');
+const counts = (api: Reader) => api.call('GET', '/v1/decision-counts');
 const inbox = async (api: Reader) => (await api.call<{ decisions: Decision[] }>('GET', '/v1/decisions')).decisions;
 
 async function signIn(url: string) {
@@ -73,8 +73,10 @@ it('finds all three decisions after 100 newer chats, and reconciles existing Hom
   const url = daemon.homeUrl!;
   const { token } = await signIn(url);
   const device = homeDevice(url, token);
-  expect((await fetch(`${url}/v1/decisions`)).status).toBe(401);
-  expect((await fetch(`${url}/v1/decisions`, { method: 'POST', headers: { authorization: `Bearer ${token}` } })).status).toBe(404);
+  for (const path of ['/v1/decisions', '/v1/decision-counts']) {
+    expect((await fetch(url + path)).status).toBe(401);
+    expect((await fetch(url + path, { method: 'POST', headers: { authorization: `Bearer ${token}` } })).status).toBe(404);
+  }
   const initial = await inbox(device);
   expect(initial).toHaveLength(3);
   expect(await counts(device)).toEqual({ counts: [] });

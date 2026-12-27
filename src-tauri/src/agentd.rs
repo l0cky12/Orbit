@@ -481,6 +481,17 @@ impl Client {
         accepted(request.send().await?).await
     }
 
+    pub async fn decision_inbox(&self, counts_only: bool) -> Result<Value, ApiError> {
+        if !counts_only {
+            return self.call(reqwest::Method::GET, "/v1/decisions", None).await;
+        }
+        // Older Home servers ignore query parameters on the inbox. A separate path keeps focus reads private.
+        match self.call(reqwest::Method::GET, "/v1/decision-counts", None).await {
+            Err(ApiError::Missing(_)) => Ok(json!({ "counts": [] })),
+            result => result,
+        }
+    }
+
     pub async fn last_seq(&self, session: &str) -> Result<u64, ApiError> {
         let view = self.call(reqwest::Method::GET, &path_of(&["sessions", session]), None).await?;
         Ok(view["lastSeq"].as_u64().unwrap_or(0))
