@@ -3,8 +3,9 @@ import { account } from "../../core/sample";
 import type { Bot } from "../../core/types";
 import { selectBot, toggleSidebar } from "../../ui/actions";
 import { toast } from "../../ui/overlay-state";
-import { core, useCurrentBot, useLayout, useMood, useStatus, useWorld } from "../../ui/session";
+import { core, home, mode, useCurrentBot, useLayout, useMood, useStatus, useView, useWorld } from "../../ui/session";
 import { Avatar, cssVars } from "../Avatar";
+import { DecisionInboxButton } from "../decisions/DecisionInbox";
 import { openApps } from "../dialogs/apps";
 import { openCreateBot } from "../dialogs/bot-dialogs";
 import { openPalette } from "../dialogs/palette";
@@ -62,6 +63,8 @@ function Pin({ bot, selected, index }: EntryProps & { index: number }) {
 function Row({ bot, selected, compact }: EntryProps & { compact: boolean }) {
   const mood = useMood(bot);
   const status = useStatus(bot.id);
+  // In a shared home, the row says which text only this device has.
+  const draft = useView((v) => (home ? v.drafts[bot.id]?.trim() : "") ?? "");
   return (
     <button
       className="row avatar-host"
@@ -82,7 +85,7 @@ function Row({ bot, selected, compact }: EntryProps & { compact: boolean }) {
           {bot.shared && <Icon name="people" size={14} />}
         </span>
         <span className="row-preview">
-          {status ? <span className="shimmer">{status.label}</span> : bot.preview || "No messages yet"}
+          {status ? <span className="shimmer">{status.label}</span> : draft ? <><b className="row-draft">Draft on this device:</b> {draft}</> : bot.preview || "No messages yet"}
         </span>
       </span>
       {bot.unread && <i className="unread" aria-label="Unread" />}
@@ -177,6 +180,7 @@ export const Sidebar = () => (
     <Toggle />
     <div className="sidebar-top">
       <div className="only-full">
+        <DecisionInboxButton />
         <button className="round" data-action="open-palette" aria-label="Search" data-tip="Search  Ctrl K" data-tip-end="" onClick={openPalette}>
           <Icon name="search" size={18} />
         </button>
@@ -188,6 +192,7 @@ export const Sidebar = () => (
     <Bots />
     <div className="sidebar-foot">
       <div className="only-compact">
+        <DecisionInboxButton compact />
         <button className="rail-button" data-action="create-bot" aria-label="Create Bot" onClick={() => openCreateBot()}>
           <Icon name="plus" size={20} />
         </button>
@@ -198,11 +203,11 @@ export const Sidebar = () => (
       <button
         className="account"
         data-action="account-menu"
-        aria-label={`Account menu, ${account.name}`}
+        aria-label={`Account menu, ${mode.kind === "home" ? mode.account.email : account.name}`}
         aria-haspopup="menu"
         onClick={(event) => openAccountMenu(event.currentTarget)}
       >
-        <span>{account.initials}</span>
+        <span>{mode.kind === "home" ? mode.account.email.slice(0, 2).toUpperCase() : account.initials}</span>
       </button>
       <div className="only-full">
         <button className="pill connect" data-action="open-apps" onClick={openApps}>

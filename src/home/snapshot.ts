@@ -1,0 +1,223 @@
+import type { Server } from 'node:http';
+import { z } from 'zod';
+import { Draft } from '../cards/draft-send/draft.js';
+import { nextAfter } from '../cron.js';
+import type { Db } from '../db.js';
+import type { EventLog } from '../events.js';
+import { addRoutes, HttpError, ok, RoutineFields } from '../http.js';
+import type { Secrets } from '../secrets.js';
+import { fold } from '../session.js';
+import { Id, type HomeProfile } from './profile.js';
+
+const MAX_BYTES = 128 * 1024 * 1024;
+const tooLarge = () => new HttpError(413, 'This workspace exceeds the 128 MiB move limit. Your local data is unchanged.');
+
+// Only these columns travel. The receiver never takes table names, SQL or a SQLite file from a client.
+const columns = {
+  events: 'seq,session_id,kind,body,created_at',
+  memories: 'id,text,session_id,call_id,created_at,category,subject,updated_at,fact_key,scope',
+  dictionary_words: 'word_key,word',
+  cron_jobs: 'id,expression,timezone,prompt,next_run_at,created_at',
+  cron_runs: 'job_id,scheduled_for,fired_at,session_id',
+  routines: 'id,title,prompt,schedule,paused,next_run_at,created_at,updated_at',
+  routine_runs: 'id,routine_id,trigger,scheduled_for,started_at,session_id',
+  trigger_events: 'id,routine_id,source,type,payload,received_at,outcome,reason,session_id',
+  trigger_seen: 'routine_id,dedupe_key,seen_at',
+  trigger_polls: 'routine_id,cursor',
+  agent_chains: 'id,hops,spawns',
+  agent_inbox: 'seq,id,dedupe_key,ref,session_id,kind,source,text,wakes,chain_id,state,turn_id,created_at',
+  subagents: 'id,parent_session,call_id,session_id,title,chain_id,status,stopping,result,created_at,finished_at',
+  rooms: 'id,title,created_at',
+  room_members: 'room_id,agent_id,session_id,position,seen_seq',
+  room_messages: 'seq,id,room_id,kind,author_id,author_name,text,chain_id,created_at',
+  page_revisions: 'page_id,version,title,content,session_id,call_id,created_at',
+  draft_cards: 'id,session_id,call_id,draft,state,revision,error,unconfirmed,sent_at,created_at,updated_at',
+};
+type Table = keyof typeof columns;
+const tables = Object.keys(columns) as Table[];
+const Row = z.array(z.union([z.string(), z.int(), z.null()])).max(16);
+type Row = z.infer<typeof Row>;
+const MessageBody = z.looseObject({ content: z.array(z.looseObject({ type: z.enum(['text', 'tool_use', 'thinking', 'redacted_thinking']) })) });
+const Rows = z.record(z.enum(tables), z.array(Row));
+const Transfer = z.strictObject({ operationId: z.uuid(), accountId: z.uuid() });
+const Links = z.record(Id, Id);
+export type Storage = { db: Db; profile: HomeProfile; log: EventLog; secrets: Secrets };
+export const localLinks = (profile: HomeProfile) => z.strictObject({
+  bots: profile.bots, byBot: Links, botByRoutine: Links,
+  forgotten: z.array(Id).default([]), forgottenRoutines: z.array(Id).default([]),
+});
+type Local = z.infer<ReturnType<typeof localLinks>>;
+const snapshot = (profile: HomeProfile) => Transfer.extend({
+  version: z.literal(1), bots: profile.bots, botByRoutine: Links, rows: Rows, changeAlerts: z.array(Id).optional(),
+});
+type Snapshot = z.infer<ReturnType<typeof snapshot>>;
+
+function assertIdle({ db, log }: Pick<Storage, 'db' | 'log'>) {
+  if (log.sessionsWithOpenTurn().length
+    || db.prepare("SELECT 1 FROM agent_inbox WHERE state = 'running' OR (state = 'waiting' AND wakes = 1)").get()
+    || db.prepare("SELECT 1 FROM subagents WHERE status = 'running'").get()
+    || db.prepare("SELECT 1 FROM draft_cards WHERE state = 'sending'").get()) {
+    throw new HttpError(409, 'Finish or stop current work and answer pending approvals before moving.');
+  }
+}
+
+function retiredChats(db: Db, kept: Set<string>) {
+  const retired = new Set<string>();
+  const named = db.prepare<[], { session_id: string }>(`
+    SELECT DISTINCT e.session_id FROM events e JOIN events c ON c.session_id = e.session_id AND c.kind = 'session_created'
+    WHERE e.kind = 'turn_started' AND json_extract(e.body, '$.persona.id') IS NOT NULL AND json_extract(c.body, '$.origin.kind') = 'chat'
+  `);
+  for (const { session_id } of named.iterate()) if (!kept.has(session_id)) retired.add(session_id);
+  for (const worker of db.prepare<[], { session_id: string; parent_session: string }>('SELECT session_id, parent_session FROM subagents ORDER BY rowid').iterate()) {
+    if (retired.has(worker.parent_session)) retired.add(worker.session_id);
+  }
+  return retired;
+}
+
+function cleanRow(secrets: Secrets, table: Table, row: Row): Row {
+  if (row.length !== columns[table].split(',').length) throw new HttpError(400, 'A row in this move has the wrong number of fields.');
+  if (table === 'events' && row[2] === 'assistant_message') {
+    const message = MessageBody.parse(JSON.parse(String(row[3])));
+    // Provider-specific reasoning and signatures belong to the original model.
+    message.content = message.content.filter(({ type }) => type === 'text' || type === 'tool_use');
+    for (const block of message.content) delete block.signature;
+    row[3] = JSON.stringify(message);
+  }
+  return secrets.redactDeep(row);
+}
+
+export function pack(storage: Storage, local: Local, transfer: z.infer<typeof Transfer>, includeChangeAlerts: boolean): string {
+  const { db, secrets, profile } = storage;
+  assertIdle(storage);
+  if (local.forgotten.length || local.forgottenRoutines.length) throw new HttpError(409, 'Wait for Orbit to finish removing old Bots and routines, then try again.');
+  const current = profile.read();
+  const bots = local.bots.map((bot) => {
+    const sessionId = local.byBot[bot.id] ?? current.byBot[bot.id];
+    if (bot.sessionId && bot.sessionId !== sessionId) throw new HttpError(409, 'The chat list changed. Reopen Orbit before moving.');
+    return { ...bot, sessionId };
+  });
+  const botIds = new Set(bots.map(({ id }) => id));
+  if (Object.keys(local.byBot).some((id) => !botIds.has(id))) throw new HttpError(409, 'The Bot list changed. Reopen Orbit before moving.');
+  const retired = retiredChats(db, new Set(bots.flatMap(({ sessionId }) => sessionId ?? [])));
+  const rows = Rows.parse(Object.fromEntries(tables.map((table) => [table, []])));
+  let bytes = 0;
+  for (const table of tables) {
+    const fields = columns[table].split(',');
+    const session = fields.indexOf('session_id');
+    const query = db.prepare(`SELECT ${columns[table]} FROM ${table}`).raw();
+    for (const raw of query.iterate() as Iterable<Row>) {
+      if (table === 'memories') {
+        if (raw[9] != null && !botIds.has(String(raw[9]))) continue;
+      } else if (session >= 0 && retired.has(String(raw[session]))) continue;
+      const row = cleanRow(secrets, table, raw);
+      bytes += Buffer.byteLength(JSON.stringify(row));
+      if (bytes > MAX_BYTES) throw tooLarge();
+      rows[table].push(row);
+    }
+  }
+  const botByRoutine = { ...current.botByRoutine, ...local.botByRoutine };
+  const changeAlerts = includeChangeAlerts ? db.prepare<[], { routine_id: string }>('SELECT routine_id FROM routine_alerts').all().map(({ routine_id }) => routine_id) : [];
+  const payload: Snapshot = { version: 1, ...transfer, bots: secrets.redactDeep(bots), botByRoutine, rows, ...(changeAlerts.length && { changeAlerts }) };
+  const text = JSON.stringify(payload);
+  if (Buffer.byteLength(text) > MAX_BYTES) throw tooLarge();
+  return text;
+}
+
+function checkHistory({ db, log }: Storage) {
+  assertIdle({ db, log });
+  const sessions = db.prepare<[], { session_id: string }>('SELECT DISTINCT session_id FROM events');
+  for (const { session_id } of sessions.iterate()) {
+    const events = log.read(session_id);
+    if (events[0]?.kind !== 'session_created' || events.filter(({ kind }) => kind === 'session_created').length !== 1 || fold(events).turn) {
+      throw new HttpError(400, 'A conversation in the move is incomplete.');
+    }
+  }
+  const invalid = db.prepare(`
+    SELECT 1 FROM events WHERE seq <= 0 OR json_extract(body, '$.kind') IS NOT kind
+      OR kind NOT IN ('session_created', 'segment_started', 'turn_started', 'turn_steered', 'assistant_message', 'tool_call',
+        'waiting_approval', 'approval_decided', 'tool_started', 'tool_result', 'request_rejected', 'turn_ended')
+    UNION ALL SELECT 1 FROM routines WHERE paused NOT IN (0, 1) OR (paused = 1 AND next_run_at IS NOT NULL)
+    UNION ALL SELECT 1 FROM routine_runs WHERE trigger NOT IN ('manual', 'schedule', 'event')
+    UNION ALL SELECT 1 FROM routine_runs WHERE scheduled_for IS NOT NULL GROUP BY routine_id, scheduled_for HAVING count(*) > 1
+    UNION ALL SELECT 1 FROM cron_runs c WHERE NOT EXISTS (SELECT 1 FROM events WHERE session_id = c.session_id)
+    UNION ALL SELECT 1 FROM routine_runs r WHERE NOT EXISTS (SELECT 1 FROM routines WHERE id = r.routine_id)
+    UNION ALL SELECT 1 FROM routine_runs r WHERE NOT EXISTS (SELECT 1 FROM events WHERE session_id = r.session_id)
+    UNION ALL SELECT 1 FROM room_messages m WHERE NOT EXISTS (SELECT 1 FROM rooms WHERE id = m.room_id)
+    UNION ALL SELECT 1 FROM room_members m WHERE NOT EXISTS (SELECT 1 FROM rooms WHERE id = m.room_id)
+    UNION ALL SELECT 1 FROM room_members m WHERE NOT EXISTS (SELECT 1 FROM events WHERE session_id = m.session_id)
+    LIMIT 1`).get();
+  if (invalid) throw new HttpError(400, 'The move contains incomplete work history.');
+  for (const { draft } of db.prepare<[], { draft: string }>('SELECT draft FROM draft_cards').iterate()) Draft.parse(JSON.parse(draft));
+  for (const job of db.prepare<[], { expression: string; timezone: string }>('SELECT expression, timezone FROM cron_jobs').iterate()) nextAfter(job, new Date());
+  const routines = db.prepare<[], { title: string; prompt: string; schedule: string; next_run_at: string | null }>('SELECT title, prompt, schedule, next_run_at FROM routines');
+  for (const { title, prompt, schedule, next_run_at } of routines.iterate()) {
+    const parsed = RoutineFields.parse({ title, prompt, schedule: JSON.parse(schedule) });
+    if (parsed.schedule.kind === 'cron') nextAfter(parsed.schedule, new Date());
+    if (next_run_at !== null && (parsed.schedule.kind === 'event' || new Date(next_run_at).toISOString() !== next_run_at)) throw new HttpError(400, 'Invalid routine time.');
+  }
+}
+
+function install(storage: Storage, incoming: Snapshot) {
+  const { db, profile, secrets } = storage;
+  if (profile.shared() || profile.read().revision !== 0 || tables.some((table) => db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get())) {
+    throw new HttpError(409, 'Move to an empty Orbit Home. This account already has saved work.');
+  }
+  for (const table of tables) {
+    const names = columns[table];
+    const insert = db.prepare(`INSERT INTO ${table} (${names}) VALUES (${names.split(',').map(() => '?').join(',')})`);
+    for (const row of incoming.rows[table]) insert.run(...cleanRow(secrets, table, row));
+  }
+  checkHistory(storage);
+  const enableAlerts = db.prepare('INSERT INTO routine_alerts (routine_id) VALUES (?)');
+  for (const id of new Set(incoming.changeAlerts)) enableAlerts.run(id);
+  // Event history travels, but the source device keeps the connectors and webhook secrets.
+  db.prepare("UPDATE routines SET paused = 1 WHERE json_extract(schedule, '$.kind') = 'event'").run();
+  const ids = new Set(incoming.bots.map(({ id }) => id));
+  for (const { agent } of db.prepare<[], { agent: string }>('SELECT DISTINCT agent_id AS agent FROM room_members').iterate()) {
+    if (!ids.has(agent)) throw new HttpError(400, 'A room has no matching Bot.');
+  }
+  const assign = db.prepare('INSERT INTO routine_owners (routine_id, bot_id) VALUES (?, ?)');
+  for (const [routine, bot] of Object.entries(incoming.botByRoutine)) {
+    if (!db.prepare('SELECT 1 FROM routines WHERE id = ?').get(routine)) continue;
+    if (!ids.has(bot)) throw new HttpError(400, 'A routine has no matching Bot.');
+    assign.run(routine, bot);
+  }
+  profile.save(0, incoming.bots);
+}
+
+export function addImportRoutes(server: Server, storage: Storage, accountId: string, afterImport: () => void) {
+  const { db, profile } = storage;
+  const Snapshot = snapshot(profile);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS home_receipts (
+      operation_id TEXT PRIMARY KEY,
+      state TEXT NOT NULL CHECK (state IN ('installed', 'cancelled'))
+    ) STRICT;
+  `);
+  const commit = db.transaction(({ accountId: target, operationId }: z.infer<typeof Transfer>, incoming?: Snapshot) => {
+    if (target !== accountId) throw new HttpError(409, 'This move belongs to another account.');
+    const found = db.prepare<[string], { state: string }>('SELECT state FROM home_receipts WHERE operation_id = ?').get(operationId);
+    if (found) return { receipt: { operationId, state: found.state }, imported: false };
+    const state = incoming ? 'installed' : 'cancelled';
+    if (incoming) install(storage, incoming);
+    db.prepare('INSERT INTO home_receipts (operation_id, state) VALUES (?, ?)').run(operationId, state);
+    return { receipt: { operationId, state }, imported: !!incoming };
+  });
+  addRoutes(server, [
+    ['GET', '/v1/home/import-capabilities', () => ok({ changeAlerts: true })],
+    ['POST', '/v1/home/import', async (request) => {
+      const incoming = await request.body(Snapshot, MAX_BYTES);
+      await request.canStoreText();
+      let result;
+      try {
+        result = commit.immediate(incoming, incoming);
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(400, 'The move contains invalid or incompatible data. Nothing was imported.');
+      }
+      if (result.imported) afterImport();
+      return ok(result.receipt);
+    }],
+    ['POST', '/v1/home/cancel', async (request) => ok(commit.immediate(await request.body(Transfer)).receipt)],
+  ]);
+}

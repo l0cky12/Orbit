@@ -45,6 +45,14 @@ it.for([
 const brief = { title: 'Morning brief', prompt: 'say hello', schedule: everyFiveMinutes };
 
 describe('the routine clock', () => {
+  it('distinguishes edits within the same millisecond and across a clock correction', ({ expect }) => {
+    const { routines } = makeClockRig();
+    const first = routines.create(brief, at('10:00:00'));
+    const next = routines.update(first.id, { paused: true }, at('10:00:00'));
+    const last = routines.update(first.id, { title: 'Changed' }, at('09:59:59'));
+    expect(new Set([first.updatedAt, next?.updatedAt, last?.updatedAt]).size).toBe(3);
+  });
+
   it('runs a cron slot once, however often it ticks and whoever ticks', async ({ expect }) => {
     const { routines, open, latest, slots } = makeClockRig();
     const routine = routines.create(brief, at('10:02:00'));
@@ -83,10 +91,12 @@ describe('the routine clock', () => {
 
   it('does not run while paused, and plans from now when resumed', ({ expect }) => {
     const { routines, slots } = makeClockRig();
-    const { id } = routines.create({ ...brief, schedule: everyTenMinutes }, at('10:00:00'));
+    const { id } = routines.create({ ...brief, schedule: everyTenMinutes, changeAlerts: true }, at('10:00:00'));
     const paused = routines.update(id, { paused: true }, at('10:01:00'));
     expect(paused).toMatchObject({ paused: true, nextRunAt: null });
     routines.tick(at('12:00:00'));
+    expect(routines.runNow(id, at('12:00:00'), { runId: 'slack-check', text: 'New message', receivedAt: at('12:00:00').toISOString() })).toBeNull();
+    expect(routines.runs(id)).toEqual([]);
     const resumed = routines.update(id, { paused: false }, at('12:03:00'));
     expect(resumed).toMatchObject({ paused: false, nextRunAt: '2030-01-01T12:13:00.000Z' });
     routines.tick(at('12:03:01'));
@@ -213,6 +223,7 @@ describe('the routine clock', () => {
     const { stopTurn } = engine;
     engine.stopTurn = async (sessionId, turnId) => {
       const result = await stopTurn.call(engine, sessionId, turnId);
+      expect(routines.update(routine.id, { title: 'Too late' })).toBeNull();
       routines.tick(at('10:10:00'));
       expect(routines.runNow(routine.id)).toBe('active');
       expect(slots(routine)).toEqual(['2030-01-01T10:05:00.000Z']);
@@ -259,7 +270,7 @@ describe.concurrent('the routines API', () => {
     const empty = await create(api, 'empty');
     const db = openDatabase(join(home.path, 'agentd.sqlite'));
     try {
-      const insert = db.prepare("INSERT INTO routine_runs VALUES (?, ?, 'manual', NULL, ?, ?)");
+      const insert = db.prepare("INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (?, ?, 'manual', NULL, ?, ?)");
       db.transaction(() => {
         for (let i = 0; i < 101; i++) {
           for (const { id } of [first, second]) insert.run(id + i, id, first.createdAt, id + i);

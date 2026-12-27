@@ -169,3 +169,23 @@ async fn github_shows_only_the_public_code() {
     assert_eq!(shown["login"]["userCode"], "ABCD-EFGH");
     assert!(!shown.to_string().contains(TOKEN));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn github_app_opens_the_broker_and_keeps_only_public_installation_details() {
+    let page = "https://broker.example/oauth/github/start";
+    let daemon = Daemon::answering(move |_| {
+        let mut pending = signing_in_at(page);
+        pending["preset"] = json!("github");
+        pending["login"]["phase"] = json!("authorize");
+        pending["server"]["auth"]["installations"] = json!([{
+            "owner": "orbit", "organization": true, "id": 43, "selection": "selected", "token": TOKEN
+        }]);
+        (202, json!({ "connector": pending }))
+    })
+    .await;
+    let started = daemon.client.start_connector_login("github", None, None).await.unwrap();
+    assert_eq!(started.github_sign_in_url(), Some(page));
+    let shown = serde_json::to_value(started).unwrap();
+    assert_eq!(shown["server"]["auth"]["installations"][0]["selection"], "selected");
+    assert!(!shown.to_string().contains(TOKEN));
+}

@@ -5,10 +5,10 @@ import * as SecureStore from 'expo-secure-store';
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import type { DaemonClient } from '../api/client';
-import { Selection } from '../api/schema';
+import { forgetIntents } from '../intents/files';
+import { alerts } from '../notifications/phone';
 import { createChats } from './chat';
 import { createConnection, type Vault } from './connection';
-import { createStore } from './store';
 
 const options: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
@@ -18,24 +18,24 @@ const vault: Vault = {
   remove: (key) => SecureStore.deleteItemAsync(key, options),
 };
 
-export const connection = createConnection({ vault, fetch: (url, init) => fetch(url, init), randomBytes: getRandomBytes });
-export const chats = createChats(connection.unsent);
+export const connection = createConnection({
+  vault,
+  fetch: (url, init) => fetch(url, init),
+  randomBytes: getRandomBytes,
+  async resetDevice() {
+    await alerts.disconnect();
+    forgetIntents();
+  },
+});
 
-/** The model that new chats start with. */
-const CHOICE = 'orbit.choice';
-export const lastChoice = createStore<{ selection: Selection | null }>({ selection: null });
+const chatCache = new WeakMap<DaemonClient, ReturnType<typeof createChats>>();
 
-export function rememberChoice(selection: Selection | null) {
-  lastChoice.set({ selection });
-  void (selection ? vault.write(CHOICE, JSON.stringify(selection)) : vault.remove(CHOICE)).catch(() => {});
-}
-
-async function restoreChoice() {
-  try {
-    lastChoice.set({ selection: Selection.nullable().parse(JSON.parse((await vault.read(CHOICE)) ?? 'null')) });
-  } catch {
-    rememberChoice(null);
-  }
+export function chatsFor(client: DaemonClient) {
+  const cached = chatCache.get(client);
+  if (cached) return cached;
+  const chats = createChats(connection.unsent, connection.drafts);
+  chatCache.set(client, chats);
+  return chats;
 }
 
 /** Only the connection itself, so that screens do not render again on every check of whether the computer answers. */
@@ -44,7 +44,7 @@ const useCurrent = () => useSyncExternalStore(connection.store.subscribe, curren
 
 export function useConnection() {
   useEffect(() => {
-    void Promise.all([connection.restore(), restoreChoice()]);
+    void connection.restore();
     const front = AppState.addEventListener('change', (next) => {
       if (next === 'active') connection.resume();
       if (next === 'background') connection.pause();

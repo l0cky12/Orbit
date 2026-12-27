@@ -7,6 +7,7 @@ import type { BoxSpec, Cloud, CloudBoxConnection } from "../core/byo-boxes";
 import type { CloudAction, CloudView } from "../core/cloud/types";
 import type { CliLogin, CliProgram, Connector, ConnectorChange, NewConnector, Overview as ConnectorOverview } from "../core/connectors/types";
 import type { Changes, Draft, DraftCard } from "../core/cards/draft-send";
+import type { Decision as InboxDecision } from "../core/decisions";
 import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId } from "../core/google/types";
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../core/slack/types";
 import type { FilePreview, LibraryFiles } from "../core/library/types";
@@ -27,11 +28,20 @@ import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
+import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
 export const isNative = isTauri() && !isDemo;
+
+export type ChatFollowUps = { sessionId: string; paused: boolean; messages: { id: string; text: string }[] };
+export type FollowUpAction =
+  | { kind: "read" }
+  | { kind: "enqueue"; id: string; text: string; selection?: Selection }
+  | { kind: "edit"; id: string; text: string }
+  | { kind: "cancel"; id: string }
+  | { kind: "setPaused"; paused: boolean };
 
 export const QUICK_LAYOUTS = ["palette", "panel", "card", "strip"] as const;
 export type QuickLayout = (typeof QUICK_LAYOUTS)[number];
@@ -66,29 +76,32 @@ export type FollowUpdate =
   | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
   | { readonly kind: "cleared" };
 
-/** A text message has an event number. A tool call has its id, and is shown again when it starts after an approval. */
-export type ForkPoint = { readonly seq: number } | { readonly callId: string; readonly started: boolean };
-
 export type TimedSchedule =
   | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
   | { readonly kind: "interval"; readonly everySeconds: number };
 export type Schedule = TimedSchedule | EventSchedule;
 
 export interface RoutineChange {
+  readonly baseUpdatedAt?: string;
   readonly title?: string;
   readonly prompt?: string;
   readonly schedule?: Schedule;
   readonly paused?: boolean;
+  readonly changeAlerts?: boolean;
 }
 
 export interface AgentRoutine {
   readonly id: string;
+  readonly updatedAt?: string;
   /** Null for a routine that was made outside Orbit. */
   readonly botId: string | null;
   readonly title: string;
   readonly prompt: string;
   readonly schedule: Schedule;
   readonly paused: boolean;
+  readonly changeAlerts?: boolean;
+  readonly comparisonValue?: string;
+  readonly nextRunAt?: string;
 }
 
 export interface AgentRun {
@@ -101,6 +114,7 @@ export interface AgentRun {
   readonly trigger: NonNullable<RoutineRun["trigger"]>;
   readonly reason: string;
   readonly reply: string;
+  readonly alertGeneration?: string;
 }
 
 export interface Listing {
@@ -262,6 +276,14 @@ export function listenForFiles(over: (at: Point | null) => void, drop: (drop: Fi
 }
 
 export const shell = {
+  homeStatus: () => invoke<HomeStatus>("home_status", {}),
+  homeLogin: (details: LoginDetails) => invoke<void>("home_login", { ...details }),
+  homeLogout: () => invoke<void>("home_logout", {}),
+  homeRestart: () => invoke<void>("home_restart", {}),
+  homeProfile: () => invoke<Profile>("home_profile", {}),
+  homeRevision: () => invoke<number>("home_revision", {}),
+  saveHomeProfile: (revision: number, bots: readonly ProfileBot[]) => invoke<Profile>("save_home_profile", { revision, bots }),
+
   loadDocuments: () => invoke<Record<string, string>>("load_documents"),
   saveDocument: (key: string, text: string) => invoke<void>("save_document", { key, text }),
   removeDocument: (key: string) => invoke<void>("remove_document", { key }),
@@ -271,6 +293,8 @@ export const shell = {
   openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
   sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode }) =>
     invoke<void>("send_message", message),
+  chatFollowUps: (botId: string, action: FollowUpAction, sessionId?: string) =>
+    invoke<ChatFollowUps | null>("chat_follow_ups", { botId, action, sessionId }),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
   followBrowser: (botId: string | null, onView: (view: BrowserView) => void) =>
@@ -281,7 +305,6 @@ export const shell = {
   deleteSiteLogin: (site: string) => invoke<void>("delete_site_login", { site }),
 
   settleQuestionCard: (card: { id: string; isRun: boolean; callId: string; settlement: Settlement }) => invoke<void>("settle_question_card", card),
-  forkBot: (fork: { botId: string; forkId: string; title: string; at: ForkPoint }) => invoke<void>("fork_bot", fork),
   forgetBot: (botId: string) => invoke<void>("forget_bot", { botId }),
   resetConversations: () => invoke<void>("reset_conversations"),
   /** `isRun` says that `conversation` is a routine run. Without it, that is a Bot. */
@@ -293,10 +316,12 @@ export const shell = {
     invoke<void>("follow_run", { sessionId, updates: channelTo(onUpdate) }),
   createRoutine: (botId: string, routine: RoutineChange) => invoke<string>("create_routine", { botId, routine }),
   updateRoutine: (routineId: string, change: RoutineChange) => invoke<void>("update_routine", { routineId, change }),
-  deleteRoutine: (routineId: string) => invoke<void>("delete_routine", { routineId }),
+  deleteRoutine: (routineId: string, baseUpdatedAt?: string) => invoke<void>("delete_routine", { routineId, baseUpdatedAt }),
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
   stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
   decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),
+  decisionInbox: async () => (await invoke<{ decisions: InboxDecision[] }>("decision_inbox")).decisions,
+  decisionEvents: async (sessionId: string, after: number) => (await invoke<{ events: AgentEvent[] }>("decision_events", { sessionId, after })).events,
   triggerEvents: (routineId: string) => invoke<EventLog>("trigger_events", { routineId }),
   rotateHookSecret: (routineId: string) => invoke<string>("rotate_hook_secret", { routineId }),
   testTrigger: (schedule: EventSchedule, routineId?: string) => invoke<TestResult[]>("test_trigger", { schedule, routineId }),
@@ -348,6 +373,7 @@ export const shell = {
 
   draftCard: (id: string) => invoke<DraftCard>("draft_card", { id }),
   saveDraftCard: (id: string, changes: Changes) => invoke<DraftCard>("save_draft_card", { id, changes }),
+  reviewDraftCard: (id: string, draft: Draft, revision: number) => invoke<DraftCard>("review_draft_card", { id, draft, revision }),
   sendDraftCard: (id: string, draft: Draft, revision: number) => invoke<DraftCard>("send_draft_card", { id, draft, revision }),
   discardDraftCard: (id: string) => invoke<DraftCard>("discard_draft_card", { id }),
 

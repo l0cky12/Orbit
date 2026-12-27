@@ -3,7 +3,7 @@ import type { CloudAction, CloudView } from "../../core/cloud/types";
 import { createStore, useStore } from "../../lib/store";
 import { troubleOf } from "../../native/bridge";
 import { client } from "./client";
-import { isChanging } from "./words";
+import { isChanging, RESERVED } from "./words";
 
 const BUSY_POLL_MS = 2_000;
 const IDLE_POLL_MS = 15_000;
@@ -29,8 +29,16 @@ export async function refresh(): Promise<void> {
   if (before === actions) shown.set(answer);
 }
 
+/** The box that Orbit Home runs on stays out of reach of Open and Delete, whatever asks. */
+function isReserved(action: CloudAction): boolean {
+  const { view } = shown.get();
+  return (action.kind === "open_box" || action.kind === "delete_box") && view?.state === "signed_in"
+    && view.account.boxes.some(({ id, isHome }) => id === action.id && isHome === true);
+}
+
 export async function act(action: CloudAction): Promise<void> {
   if (shown.get().busy) return;
+  if (isReserved(action)) return shown.set({ trouble: RESERVED });
   actions++;
   shown.set({ busy: action.kind, trouble: null });
   try {

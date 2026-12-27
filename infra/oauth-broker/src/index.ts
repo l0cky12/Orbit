@@ -42,7 +42,7 @@ async function start({ env, provider, params, ip }: Call): Promise<Response> {
     response_type: 'code',
     client_id: clientId,
     redirect_uri: callbackUrl(env, provider),
-    scope: scopes.join(scopeSeparator),
+    ...(scopes.length && { scope: scopes.join(scopeSeparator) }),
     state: await signState({ ...flow, challenge }, provider, readStateKey(env)),
     code_challenge: challenge,
     code_challenge_method: 'S256',

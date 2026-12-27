@@ -156,7 +156,7 @@ export function providerConfigs({ provider, providers }: Config): ProviderConfig
   return [...new Map([...builtIn, ...providers, provider].map((config) => [config.kind, config])).values()];
 }
 
-function assertPrivate(path: string) {
+export function assertPrivate(path: string) {
   if (process.platform === 'win32') return windowsPrivateStorage([path], { action: 'check' });
   if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${path} is readable by other users; run: chmod 600 ${path}`);
 }

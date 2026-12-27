@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { SettledCard } from './cards/question/card.js';
+import { ASK_QUESTION, type SettledCard } from './cards/question/card.js';
 import type { Db } from './db.js';
 import type { AssistantBlock, StopReason, ToolSpec, Usage } from './provider.js';
 import type { Secrets } from './secrets.js';
@@ -37,6 +37,8 @@ export type AgentEvent = EventBody & { seq: number; sessionId: string; at: strin
 
 type Row = { seq: number; session_id: string; body: string; created_at: string };
 
+const QUESTION_CALL = `kind = 'tool_call' AND json_extract(body, '$.tool') = '${ASK_QUESTION}'`;
+
 const toEvent = (row: Row): AgentEvent => ({ ...(JSON.parse(row.body) as EventBody), seq: row.seq, sessionId: row.session_id, at: row.created_at });
 
 function withoutThinking(event: AgentEvent): AgentEvent {
@@ -62,6 +64,7 @@ export class EventLog {
   constructor(db: Db, secrets: Secrets) {
     this.#db = db;
     this.#secrets = secrets;
+    db.exec(`CREATE INDEX IF NOT EXISTS question_calls_by_session ON events (session_id) WHERE seq > 0 AND ${QUESTION_CALL}`);
     this.#viewRows = db.prepare<{ id: string }, Row & { kind: string }>(`
       SELECT seq, session_id, kind, body, created_at FROM events
       WHERE seq = (SELECT MIN(seq) FROM events WHERE session_id = @id AND seq > 0)
@@ -147,6 +150,25 @@ export class EventLog {
       yield* this.#load(rows);
       after = last.seq;
     }
+  }
+
+  readForQuestionCards(sessionId: string): AgentEvent[] {
+    // Call IDs can match after live redaction even when their stored values differ.
+    const rows = this.#db.prepare<[string], Row>(`
+      SELECT seq, session_id, body, created_at FROM events
+      WHERE session_id = ? AND seq > 0 AND (
+        (${QUESTION_CALL})
+        OR (kind = 'tool_result' AND json_extract(body, '$.status') = 'ok')
+        OR (kind = 'turn_started' AND json_extract(body, '$.card') IS NOT NULL)
+      )
+      ORDER BY seq`).all(sessionId);
+    return this.#load(rows);
+  }
+
+  questionSessionIds(): string[] {
+    return this.#db.prepare<[], { session_id: string }>(`
+      SELECT DISTINCT session_id FROM events WHERE seq > 0 AND ${QUESTION_CALL}
+    `).all().map(({ session_id }) => session_id);
   }
 
   /** Return the newest events in chronological order, with the same live redaction as read(). */

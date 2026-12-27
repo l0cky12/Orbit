@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { createBackup, renderBackup, renderRestore, restore } from './cli-backup.js';
 import { completionScript } from './cli-completions.js';
 import { readStatus, renderDoctor, renderStatus, runDoctor } from './cli-health.js';
+import { homeCommand } from './cli-home.js';
 import { findLogFile, readLogLines } from './cli-logs.js';
 import { ApiClient } from './client.js';
 import { defaultHome } from './config.js';
@@ -37,6 +38,10 @@ const USAGE = `Usage: agentctl <command>
   skill review <id>                    print a provider skill before you decide
   skill approve <id> | skill reject <id>
                                        let every Bot use a provider skill, or not
+  home init <email> [port]             set up a private Home on this host
+  home login <server> <email>          sign in using the prompt or standard input
+  home status | home logout            check or end this device's session
+  home restore --server-retired        reopen the paused original after retiring the server
   doctor [--json]                      check the setup, and print a fix for each problem
   status [--json]                      show whether the daemon runs, and what it holds
   logs [--follow] [--lines <n>] [--file <path>]
@@ -96,8 +101,8 @@ const sessionPath = (sessionId: string) => `/v1/sessions/${encodeURIComponent(se
 const getSession = (api: ApiClient, sessionId: string) => api.call<SessionView>('GET', sessionPath(sessionId));
 
 async function follow(api: ApiClient, sessionId: string, after: number): Promise<void> {
-  const before = await getSession(api, sessionId);
-  if (before.status !== 'running' && before.lastSeq <= after) return;
+  let session = await getSession(api, sessionId);
+  if (session.status !== 'running' && session.lastSeq <= after) return;
   const stop = new AbortController();
   for await (const event of api.events(sessionId, after, stop.signal)) {
     const line = describe(event);
@@ -106,7 +111,8 @@ async function follow(api: ApiClient, sessionId: string, after: number): Promise
       if (event.status === 'failed') process.exitCode = 1;
       break;
     }
-    const session = await getSession(api, sessionId);
+    if (event.seq < session.lastSeq) continue;
+    session = await getSession(api, sessionId);
     if (session.status === 'waiting_approval' && session.lastSeq === event.seq) break;
   }
   stop.abort();
@@ -249,6 +255,7 @@ const OPTIONS = {
   lines: { type: 'string', default: '100' },
   file: { type: 'string' },
   'dry-run': { type: 'boolean', default: false },
+  'server-retired': { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h' },
 } as const;
 
@@ -264,6 +271,7 @@ function lineCount(text: string): number {
 const report = (json: boolean, value: unknown, text: string) => print(json ? JSON.stringify(value, null, 2) : text);
 
 const WITHOUT_DAEMON = new Map<string, WithoutDaemon>([
+  ['home', async (home, args, values) => print(await homeCommand(home, args, values['server-retired']))],
   [
     'doctor',
     async (home, _, { json }) => {
@@ -309,6 +317,7 @@ try {
   const [command = '', ...rest] = positionals;
   const home = defaultHome();
   const withoutDaemon = WITHOUT_DAEMON.get(command);
+  if (values['server-retired'] && (command !== 'home' || rest[0] !== 'restore')) throw new Error('only agentctl home restore takes --server-retired');
   if (values['dry-run'] && command !== 'restore') throw new Error('only agentctl restore takes --dry-run');
   if (values.help) process.stdout.write(USAGE);
   else if (withoutDaemon) await withoutDaemon(home, rest, values);

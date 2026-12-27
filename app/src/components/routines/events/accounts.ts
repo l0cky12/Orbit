@@ -2,8 +2,8 @@ import { useGoogle } from "../../connectors/google/state";
 import type { EventDraft } from "./event-draft";
 
 /** The accounts that Gmail has, as the Google section of Settings lists them. */
-export function useGmailAccounts() {
-  const { overview } = useGoogle();
+export function useGmailAccounts(active: boolean) {
+  const { overview } = useGoogle(active);
   return overview?.services.find(({ id }) => id === "gmail")?.accounts ?? [];
 }
 

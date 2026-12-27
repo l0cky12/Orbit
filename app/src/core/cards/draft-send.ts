@@ -11,6 +11,7 @@ export interface GmailDraft {
 
 export interface SlackDraft {
   readonly service: "slack";
+  readonly workspace?: string;
   readonly target: string;
   readonly threadTs: string;
   readonly body: string;
@@ -18,6 +19,8 @@ export interface SlackDraft {
 
 export type Draft = GmailDraft | SlackDraft;
 export type Changes = Partial<Omit<GmailDraft & Omit<SlackDraft, "service">, "service">>;
+
+export type DraftWorkspace = { readonly id: string; readonly name: string; readonly host: string };
 
 export interface DraftCard {
   readonly id: string;
@@ -27,6 +30,13 @@ export interface DraftCard {
   readonly error: string | null;
   readonly unconfirmed: boolean;
   readonly sentAt: string | null;
+  readonly slackWorkspaces?: readonly DraftWorkspace[];
+  readonly slackDelivery?: {
+    readonly workspace: DraftWorkspace;
+    readonly channel: { readonly id: string; readonly name: string };
+    readonly messageTs: string | null;
+    readonly url: string;
+  };
 }
 
 export const isOpen = ({ state }: DraftCard) => state === "pending" || state === "failed";

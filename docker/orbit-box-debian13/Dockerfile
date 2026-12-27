@@ -11,9 +11,10 @@ RUN mkdir /opt/novnc && tar -xzf /tmp/novnc.tar.gz -C /opt/novnc --strip-compone
 COPY scripts/build-go.mjs ./scripts/
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
-COPY scripts/package-gmail.mjs ./scripts/
+COPY scripts/package-gmail.mjs scripts/package-github.mjs ./scripts/
 RUN npm run build && npm prune --omit=dev && chmod +x dist/cli.js
 COPY apps/mobile/relay ./apps/mobile/relay
+COPY packages/cloud-control-plane/src/connect-token.ts ./packages/cloud-control-plane/src/
 COPY docker/orbit-box-debian13 ./docker/orbit-box-debian13
 
 FROM node:24.24.0-trixie-slim

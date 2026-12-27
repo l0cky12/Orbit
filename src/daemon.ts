@@ -14,6 +14,8 @@ import { vaultFormRoutes } from './cards/vault-form/routes.js';
 import { vaultFormTool } from './cards/vault-form/tool.js';
 import { isUnfinished, VaultForms } from './cards/vault-form/vault-forms.js';
 import { Vault } from './cards/vault-form/vault.js';
+import { addChatFollowUpRoutes } from './chat-follow-up-routes.js';
+import { ChatFollowUps } from './chat-follow-ups.js';
 import { OrbitCloud } from './cloud/cloud.js';
 import { loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
@@ -24,6 +26,11 @@ import { GoogleApps } from './google/apps.js';
 import { CLIENT_ID_NAME, CLIENT_SECRET_NAME, findClient, GOOGLE_URLS, type GoogleUrls } from './google/oauth.js';
 import { SLACK_SETTINGS, SlackApps, type SlackSettings } from './connectors/slack/apps.js';
 import { addSlackRoutes } from './connectors/slack/routes.js';
+import { bindAccount } from './home/account.js';
+import { startHomeGateway } from './home/gateway.js';
+import { Moves } from './home/move.js';
+import { addImportRoutes } from './home/snapshot.js';
+import { addProfileRoutes, HomeProfile } from './home/profile.js';
 import { createApi, listen } from './http.js';
 import { sharedKeychain, type Keychain, type KeychainKind } from './keychain.js';
 import { Library } from './library.js';
@@ -72,15 +79,17 @@ import { Triggers } from './triggers/triggers.js';
 import { Workspace } from './workspace.js';
 import { Dictionary } from './voice/dictionary.js';
 import { DraftCards } from './cards/draft-send/cards.js';
-import { sendWithGmail, slackNotConnected } from './cards/draft-send/connectors.js';
+import { sendWithGmail, sendWithSlack } from './cards/draft-send/connectors.js';
+import { decisionInbox } from './decision-inbox.js';
 import { draftCardRoutes } from './cards/draft-send/routes.js';
 import { draftTool } from './cards/draft-send/tool.js';
 
 const CRON_TICK_MS = 1_000;
 
-export type Daemon = { url: string; token: string; config: Config; stop(): Promise<void> };
+export type Daemon = { url: string; homeUrl: string | null; token: string; config: Config; stop(): Promise<void> };
 
 export type Override = {
+  managedAccountId?: string;
   provider?: Provider;
   presets?: Preset[];
   cliFolders?: string[];
@@ -128,6 +137,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
 
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
+  const owner = bindAccount(config.home, db, override.managedAccountId);
+  const accountId = override.managedAccountId ?? owner?.account.id;
   const log = new EventLog(db, secrets);
   const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
@@ -182,8 +193,6 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const tools = new ToolRegistry([...builtIn, askQuestionTool(), ...pageTools({ ...pages, outputLimitBytes: config.outputLimitBytes })], mcp, policy);
   const dictionary = new Dictionary(db, secrets);
   const providers = new Providers(config.provider, configs, keys, cliRunner, override.provider);
-  const draftCards = new DraftCards({ db, secrets, connectors: { gmail: sendWithGmail(google), slack: slackNotConnected } });
-  tools.add([draftTool(draftCards.create.bind(draftCards), secrets)]);
   await removeChromiumProfile(config.home);
   const program = findChromium(config.browser.path);
   if (program === null) logger.info('the browser tools are off, because there is no Chromium', { path: config.browser.path ?? 'PATH' });
@@ -192,7 +201,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const siteLogins = new SiteLogins(openVault, secrets);
   if (browser) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
   tools.add([vaultFormTool(vault), vaultListTool(vaultStore, config.outputLimitBytes, secrets)]);
-  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready });
+  const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
+  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   const team = new Orchestrator({ db, log, engine, tools, secrets, logger, outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
@@ -208,17 +218,30 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const routines = new Routines({ db, engine, secrets, logger });
   const triggers = new Triggers({ db, routines, secrets });
   const hooks = new Hooks({ routines, triggers, secrets, openVault, logger });
-  const github = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, token: (signal) => connectors.githubToken(signal) });
+  let activeGitHub: GitHubApi | undefined;
+  const github = () => {
+    if (!activeGitHub?.current()) activeGitHub = new GitHubApi({ url: override.githubUrl ?? GITHUB_API, ...connectors.githubSession() });
+    return activeGitHub;
+  };
   const pollers = new Pollers({ db, routines, triggers, google, github, secrets, logger, ready });
   const publicUrl = config.publicUrl?.replace(/\/+$/, '') ?? null;
   const slack = new SlackApps({ home: config.home, routines, events: log, mcp, secrets, log: logger, settings: SLACK_SETTINGS, openVault, isTaken, ...override.slack });
+  const draftCards = new DraftCards({ db, secrets, connectors: { gmail: sendWithGmail(google), slack: sendWithSlack(slack) } });
+  tools.add([draftTool(draftCards.create.bind(draftCards), secrets)]);
 
   const byoBoxes = new ByoBoxes({ image: config.byoBoxImage, secrets, openKeychain: openVault });
   const cloud = new OrbitCloud({ url: config.cloudUrl, secrets, openKeychain: openVault });
   const boxHosts = new BoxHosts(config.home);
   releases.push(() => boxHosts.close());
-  const server = createApi({ cloud, engine, providers, log, cron, routines, memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, ready });
+  const profile = new HomeProfile({ db, team, engine, secrets, selection: providers.selection });
+  const storage = { db, profile, log, secrets };
+  const moves = new Moves(db);
+  const decisions = () => decisionInbox({ log, drafts: draftCards, botOf: (id) => team.decisionBot(id) });
+  const server = createApi({ home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, decisions, ready });
   releases.push(() => void server.close());
+  const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
+  releases.push(dispatch.close);
+  addChatFollowUpRoutes(server, { engine, queue: followUps, selection: providers.selection, kick: dispatch.kick });
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addNotificationRoutes(server, notifications);
@@ -227,15 +250,32 @@ async function start(config: Config, override: Override, releases: (() => void)[
   addPageRoutes(server, pages);
   const calls = new Calls(loopback);
   addCallRoutes(server, { calls, log, token, logger });
+  addProfileRoutes(server, profile);
   const url = await listen(server, config.port);
+  const gateway = await startHomeGateway(owner, { url, token });
+  let started = false;
+  const resume = () => {
+    if (!started) {
+      connectors.start(url);
+      google.start(url);
+      slack.start(() => !moves.frozen);
+      engine.resume();
+      started = true;
+    }
+    team.start();
+  };
+  if (gateway) releases.push(() => gateway.close());
+  if (accountId) {
+    if (moves.frozen) throw new Error('This copy is paused after a move. It cannot host another Orbit Home.');
+    addImportRoutes(server, storage, accountId, () => notifications.skipImportedHistory());
+  } else {
+    moves.addRoutes(server, storage, { settle: () => pollers.settled(), pause: () => { followUps.pauseAll(); team.stop(); }, resume });
+  }
+  addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared());
   writeEndpoint(config.home, url);
-  connectors.start(url);
-  google.start(url);
-  slack.start();
-  engine.resume();
-  addMultiAgentRoutes(server, team, providers.selection);
-  team.start();
+  if (!moves.frozen) resume();
   const tick = () => {
+    if (moves.frozen) return;
     team.reconcile();
     for (const [name, scheduler] of Object.entries({ cron, routines, triggers: pollers })) {
       try {
@@ -247,14 +287,17 @@ async function start(config: Config, override: Override, releases: (() => void)[
   };
   tick();
   const timer = setInterval(tick, CRON_TICK_MS);
-  logger.info('daemon started', { url, workspace: config.workspace });
+  logger.info('daemon started', { url, workspace: config.workspace, ...(gateway && { homeUrl: gateway.url }) });
 
   return {
     url,
+    homeUrl: gateway?.url ?? null,
     token,
     config,
     async stop() {
       clearInterval(timer);
+      dispatch.close();
+      await moves.close();
       team.stop();
       calls.close();
       server.close();

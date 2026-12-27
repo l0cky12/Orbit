@@ -18,6 +18,7 @@ const CAUGHT_UP_BYTES = 16_000;
 type Message = { seq: number; id: string; kind: 'user' | 'agent' | 'note'; authorId: string | null; authorName: string; text: string; chainId: string; at: string };
 type ShownMessage = Omit<Message, 'chainId'> & { requestId?: string };
 type Member = Agent & { seat: string; seenSeq: number };
+type SummaryMember = Pick<Member, 'id' | 'name' | 'seat'>;
 type RoomRow = { id: string; title: string; createdAt: string };
 type MemberView = { id: string; name: string; sessionId: string; turnId?: string; status: SessionView['status'] };
 export type RoomSummary = RoomRow & { members: MemberView[]; lastMessage: ShownMessage | null };
@@ -72,7 +73,20 @@ export class Rooms {
   }
 
   list(): RoomSummary[] {
-    return this.#deps.db.prepare<[], RoomRow>('SELECT id, title, created_at AS createdAt FROM rooms ORDER BY created_at, rowid').all().map((room) => this.#summary(room));
+    const { db, secrets } = this.#deps;
+    const rooms = db.prepare<[], RoomRow>('SELECT id, title, created_at AS createdAt FROM rooms ORDER BY created_at, rowid').all();
+    const members = db.prepare<[], SummaryMember & { roomId: string }>(`
+      SELECT room_members.room_id AS roomId, agents.id, agents.name, room_members.session_id AS seat
+      FROM room_members JOIN agents ON agents.id = room_members.agent_id
+      ORDER BY room_members.room_id, room_members.position, room_members.agent_id`).all();
+    const byRoom = new Map<string, SummaryMember[]>();
+    for (const { roomId, id, name, seat } of members) {
+      const member = { id: secrets.redact(id), name: secrets.redact(name), seat };
+      const roomMembers = byRoom.get(roomId);
+      if (roomMembers) roomMembers.push(member);
+      else byRoom.set(roomId, [member]);
+    }
+    return rooms.map((room) => this.#summary(room, byRoom.get(room.id) ?? []));
   }
 
   view(id: string): RoomView {
@@ -232,10 +246,10 @@ export class Rooms {
       });
   }
 
-  #summary(room: RoomRow): RoomSummary {
+  #summary(room: RoomRow, seats: readonly SummaryMember[] = this.#members(room.id)): RoomSummary {
     const { db, engine, inbox, secrets } = this.#deps;
     const last = db.prepare<[string], Message>(`SELECT ${MESSAGE} FROM room_messages WHERE room_id = ? ORDER BY seq DESC LIMIT 1`).get(room.id);
-    const members = this.#members(room.id).map(({ id, name, seat }): MemberView => {
+    const members = seats.map(({ id, name, seat }): MemberView => {
       const status = engine.view(seat)?.status ?? 'idle';
       const turnId = status === 'idle' ? null : this.#deps.turns.currentTurn(seat);
       return { id, name, sessionId: seat, ...(turnId && { turnId }), status: status === 'idle' && inbox.isWaiting(seat) ? 'running' : status };

@@ -1,10 +1,14 @@
 import { z } from 'zod';
 import { AgentEvent, EventsPage, Health, Library, LibraryPreview, Memories, Memory, Overview, Routine, Routines, Run, Runs, Session, Sessions, Skill, SkillList, type RoutineDraft, type Selection, type Settlement, type SkillText } from './schema';
 import { PageFile, PageShare, PageView, type PageFormat } from '../pages/schema';
+import { parseHomeAddress } from './address';
+import { describeCloudFailure, type CloudCode } from './cloud';
+import type { Account } from './home';
 import { nonceFrom, proofOf } from './identity';
 import { Agents, Posted, RoomReply, Rooms, StoppedSubagent, Subagents } from '../rooms/schema';
 import { sseReader } from './sse';
 import { DraftCardAnswer, type Changes, type Draft } from '../cards/draft-send/schema';
+import { Decisions } from '../decisions/schema';
 
 const REQUEST_MS = 15_000;
 /** agentd asks each CLI for its status and its models, which can take a while. */
@@ -23,11 +27,14 @@ export type DaemonProblem = 'unreachable' | 'unproven' | 'refused' | 'unsupporte
 export class DaemonError extends Error {
   readonly problem: DaemonProblem;
   readonly status: number | undefined;
-  constructor(problem: DaemonProblem, message: string, status?: number) {
+  /** Set when Orbit Cloud named the failure with a code that this app knows. */
+  readonly code: CloudCode | undefined;
+  constructor(problem: DaemonProblem, message: string, status?: number, code?: CloudCode) {
     super(message);
     this.name = 'DaemonError';
     this.problem = problem;
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -47,9 +54,20 @@ type Call = { method?: string; body?: unknown; timeoutMs?: number };
 const Failure = z.object({ error: z.string() });
 const NO_ENDPOINT = 'there is no such endpoint';
 const seg = encodeURIComponent;
+const FollowUps = z.object({
+  sessionId: z.string(),
+  paused: z.boolean(),
+  messages: z.array(z.object({ id: z.string(), text: z.string() })),
+});
+export type FollowUps = z.infer<typeof FollowUps>;
 
-async function failureOf(reply: Reply): Promise<DaemonError> {
+/** Orbit Cloud passes on the words of whatever answered, so a signed-in client shows fixed text for each failure and never the words it was sent. */
+async function failureOf(reply: Reply, isCloud = false): Promise<DaemonError> {
   const said = Failure.safeParse(await reply.json().catch(() => null)).data?.error;
+  if (isCloud) {
+    const { problem, message, code } = describeCloudFailure(reply.status, said);
+    return new DaemonError(problem, message, reply.status, code);
+  }
   if (reply.status === 401) return new DaemonError('refused', 'Orbit refused the token. Copy it again from the computer.', 401);
   if (reply.status === 404 && said === NO_ENDPOINT) return new DaemonError('unsupported', 'This version of Orbit on your computer does not have this yet.', 404);
   return new DaemonError('rejected', said ?? `Orbit answered with error ${reply.status}.`, reply.status);
@@ -76,16 +94,22 @@ function deadline(outer: AbortSignal | undefined) {
 }
 
 export type Network = { fetch: Fetch; randomBytes: (count: number) => Uint8Array };
-export type DaemonOptions = Network & { url: string; token: string };
+export type DaemonOptions = Network & { url: string; token: string; account?: Account };
 
 export class DaemonClient {
   readonly url: string;
+  readonly account: Account | undefined;
   readonly #token: string;
   readonly #fetch: Fetch;
   readonly #randomBytes: Network['randomBytes'];
 
-  constructor({ url, token, fetch, randomBytes }: DaemonOptions) {
+  constructor({ url, token, account, fetch, randomBytes }: DaemonOptions) {
+    if (account) {
+      const home = parseHomeAddress(url);
+      if (!home.ok || home.url !== url) throw new DaemonError('rejected', 'Invalid Orbit Cloud address.');
+    }
     this.url = url;
+    this.account = account;
     this.#token = token;
     this.#fetch = fetch;
     this.#randomBytes = randomBytes;
@@ -97,10 +121,30 @@ export class DaemonClient {
   health = () => this.#call('/v1/health', Health, { timeoutMs: 8_000 });
 
   sessions = async () => (await this.#call('/v1/sessions', Sessions)).sessions;
+  decisions = async () => {
+    try {
+      return (await this.#call('/v1/decisions', Decisions)).decisions;
+    } catch (error) {
+      // Old daemons and Home gateways use different text for the missing endpoint.
+      if (error instanceof DaemonError && error.status === 404) return null;
+      throw error;
+    }
+  };
   session = (id: string) => this.#call(`/v1/sessions/${seg(id)}`, Session);
   createSession = (title: string) => this.#call('/v1/sessions', Session, { method: 'POST', body: { title } });
   post = (id: string, message: { text: string; turnId: string; selection?: Selection | undefined }) =>
     this.#call(`/v1/sessions/${seg(id)}/messages`, z.object({ result: z.enum(['started', 'duplicate']) }), { method: 'POST', body: message });
+  followUps = (id: string) => this.#call(`/v1/sessions/${seg(id)}/follow-ups`, FollowUps);
+  enqueueFollowUp = (id: string, message: { id: string; text: string; selection?: Selection | undefined }) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups`, FollowUps, { method: 'POST', body: message });
+  editFollowUp = (id: string, messageId: string, text: string) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups/${seg(messageId)}`, FollowUps, { method: 'PATCH', body: { text } });
+  cancelFollowUp = (id: string, messageId: string) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups/${seg(messageId)}`, FollowUps, { method: 'DELETE' });
+  setFollowUpsPaused = (id: string, paused: boolean) =>
+    this.#call(`/v1/sessions/${seg(id)}/follow-ups/state`, FollowUps, { method: 'POST', body: { paused } });
+  pauseFollowUps = () =>
+    this.#call('/v1/sessions/follow-ups/pause', z.object({ paused: z.literal(true) }), { method: 'POST', timeoutMs: 4000 });
   stop = (id: string, turnId: string) =>
     this.#call(`/v1/sessions/${seg(id)}/stop`, z.object({ result: z.enum(['stopped', 'not_running']) }), { method: 'POST', body: { turnId } });
   decide = (id: string, callId: string, decision: 'approve' | 'deny') =>
@@ -122,7 +166,7 @@ export class DaemonClient {
 
   routines = async () => (await this.#call('/v1/routines', Routines)).routines;
   routine = (id: string) => this.#call(`/v1/routines/${seg(id)}`, Routine);
-  pauseRoutine = (id: string, paused: boolean) => this.#call(`/v1/routines/${seg(id)}`, Routine, { method: 'PATCH', body: { paused } });
+  pauseRoutine = (id: string, paused: boolean, baseUpdatedAt?: string) => this.updateRoutine(id, { paused, baseUpdatedAt });
   runRoutine = (id: string) => this.#call(`/v1/routines/${seg(id)}/run`, Run, { method: 'POST', body: {} });
   runs = async (id: string) => (await this.#call(`/v1/routines/${seg(id)}/runs`, Runs)).runs;
 
@@ -139,13 +183,19 @@ export class DaemonClient {
 
   draftCard = async (id: string) => (await this.#call(`/v1/draft-cards/${seg(id)}`, DraftCardAnswer)).card;
   saveDraftCard = async (id: string, changes: Changes) => (await this.#call(`/v1/draft-cards/${seg(id)}`, DraftCardAnswer, { method: 'PATCH', body: { changes } })).card;
+  reviewDraftCard = async (id: string, draft: Draft, revision: number) =>
+    (await this.#call(`/v1/draft-cards/${seg(id)}/review`, DraftCardAnswer, { method: 'POST', body: { draft, revision }, timeoutMs: SEND_DRAFT_MS })).card;
   sendDraftCard = async (id: string, draft: Draft, revision: number) =>
     (await this.#call(`/v1/draft-cards/${seg(id)}/send`, DraftCardAnswer, { method: 'POST', body: { draft, revision }, timeoutMs: SEND_DRAFT_MS })).card;
   discardDraftCard = async (id: string) => (await this.#call(`/v1/draft-cards/${seg(id)}/discard`, DraftCardAnswer, { method: 'POST', body: {} })).card;
 
   createRoutine = (routine: RoutineDraft) => this.#call('/v1/routines', Routine, { method: 'POST', body: routine });
-  updateRoutine = (id: string, change: Partial<RoutineDraft>) => this.#call(`/v1/routines/${seg(id)}`, Routine, { method: 'PATCH', body: change });
-  removeRoutine = (id: string) => this.#call(`/v1/routines/${seg(id)}`, z.unknown(), { method: 'DELETE' });
+  updateRoutine = (id: string, { baseUpdatedAt, ...change }: Partial<RoutineDraft> & { paused?: boolean; baseUpdatedAt?: string | undefined }) =>
+    this.#call(`/v1/routines/${seg(id)}`, Routine, { method: 'PATCH', body: { ...change, ...(this.account && { baseUpdatedAt }) } });
+  removeRoutine = (id: string, baseUpdatedAt?: string) => {
+    const version = this.account && baseUpdatedAt ? `?baseUpdatedAt=${seg(baseUpdatedAt)}` : '';
+    return this.#call(`/v1/routines/${seg(id)}${version}`, z.unknown(), { method: 'DELETE' });
+  };
 
   library = () => this.#call('/v1/library', Library);
   previewFile = (path: string) => this.#call(`/v1/library/preview?path=${seg(path)}`, LibraryPreview, { timeoutMs: PREVIEW_MS });
@@ -230,9 +280,14 @@ export class DaemonClient {
   }
 
   async #send(path: string, init: SafeInit): Promise<Reply> {
-    if (this.url.startsWith('http:')) await this.#checkIdentity(init.signal);
-    const reply = await this.#request(path, { ...init, headers: { ...init.headers, authorization: `Bearer ${this.#token}` } });
-    if (!reply.ok) throw await failureOf(reply);
+    if (this.url.startsWith('http:') && !this.account) await this.#checkIdentity(init.signal);
+    const headers = { ...init.headers, authorization: `Bearer ${this.#token}`, ...(this.account && { 'cache-control': 'no-cache, no-store' }) };
+    const reply = await this.#request(path, { ...init, headers });
+    if (this.account && reply.status === 401) throw new DaemonError('refused', 'Your Orbit Cloud session ended. Sign out in Settings and sign in again. Messages you have not sent stay on this iPhone.', 401);
+    if (reply.status === 409 && path.startsWith('/v1/routines/') && (init.method === 'PATCH' || init.method === 'DELETE')) {
+      throw new DaemonError('rejected', 'This routine changed on another device. Reopen it to see the latest version.', 409);
+    }
+    if (!reply.ok) throw await failureOf(reply, this.account !== undefined);
     return reply;
   }
 
@@ -257,6 +312,7 @@ export class DaemonClient {
     try {
       return await work;
     } catch {
+      if (this.account) throw new DaemonError('unreachable', 'Cannot reach Orbit Cloud. Check your internet connection.');
       throw new DaemonError('unreachable', `Cannot reach Orbit at ${this.url}. Check that Tailscale is on, and that the computer and the Orbit relay are running.`);
     }
   }

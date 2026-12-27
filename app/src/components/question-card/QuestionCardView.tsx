@@ -9,6 +9,7 @@ import "./question-card.css";
 interface CardProps {
   readonly botId: string;
   readonly card: QuestionCard;
+  readonly source?: { busy: boolean; settle(settlement: Settlement): Promise<void> };
 }
 
 const CUSTOM_LIMIT = 2000;
@@ -20,14 +21,17 @@ const Row = ({ at, children }: { at: number; children: ReactNode }) => (
   </>
 );
 
-export const QuestionCardView = ({ botId, card }: CardProps) =>
-  card.settlement ? <Settled card={card} dismissed={card.settlement.state === "dismissed"} /> : <Open botId={botId} card={card} />;
+export const QuestionCardView = (props: CardProps) => {
+  const { card } = props;
+  return card.settlement ? <Settled card={card} dismissed={card.settlement.state === "dismissed"} /> : <Open {...props} />;
+};
 
-function Open({ botId, card: { callId, questions } }: CardProps) {
+function Open({ botId, card: { callId, questions }, source }: CardProps) {
   const key = `${botId} ${callId}`;
   const draft = useDraft(key);
   const [sending, setSending] = useState(false);
-  const busy = useStatus(botId) !== undefined || sending;
+  const status = useStatus(botId);
+  const busy = (source?.busy ?? (status !== undefined)) || sending;
   const title = useRef<HTMLHeadingElement>(null);
   const shownStep = useRef(draft.step);
   useEffect(() => {
@@ -49,7 +53,8 @@ function Open({ botId, card: { callId, questions } }: CardProps) {
   const settle = async (settlement: Settlement) => {
     setSending(true);
     try {
-      await native?.settleQuestionCard({ botId, callId, settlement });
+      if (source) await source.settle(settlement);
+      else await native?.settleQuestionCard({ botId, callId, settlement });
     } catch (error) {
       setSending(false);
       toast(troubleOf(error));

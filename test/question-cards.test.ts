@@ -1,8 +1,12 @@
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Answer, QuestionCard, Settlement } from '../src/cards/question/card.js';
+import { openDatabase } from '../src/db.js';
+import { EventLog } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
 import type { ToolRuleView } from '../src/policy.js';
+import { Secrets } from '../src/secrets.js';
 import { call, makeHome, Session, startInProcess } from './helpers.js';
 
 const database = {
@@ -130,6 +134,7 @@ describe('settling', () => {
   it('does not know a card of another session', async () => {
     const { card } = await ask([database]);
     const other = await Session.create(api);
+    expect(await cardsOf(other)).toEqual([]);
     await expect(api.call('POST', `/v1/sessions/${other.id}/question-cards/${card.callId}`, { state: 'dismissed' })).rejects.toThrow('no such question card');
   });
 
@@ -162,23 +167,6 @@ describe('settling', () => {
   });
 });
 
-it('opens the card again in a fork from it, and keeps the answer in a fork from a later message', async () => {
-  const { session, card, answer } = await ask([database]);
-  await answer({ questionId: 'database', optionIds: ['postgres'] });
-  await session.settled();
-  const reply = (await session.events()).findLast((event) => event.kind === 'assistant_message');
-  const fork = async (at: unknown) => new Session(api, (await api.call<{ id: string }>('POST', `/v1/sessions/${session.id}/fork`, { title: 'Fork', at })).id);
-  const again = await fork({ callId: card.callId, started: false });
-  const later = await fork({ seq: reply?.seq });
-  expect(await cardsOf(again)).toMatchObject([{ state: 'pending' }]);
-  expect(await cardsOf(later)).toMatchObject([{ state: 'answered', answers: [{ optionIds: ['postgres'] }] }]);
-
-  await api.call('POST', `/v1/sessions/${again.id}/question-cards/${card.callId}`, { state: 'answered', answers: [{ questionId: 'database', optionIds: ['sqlite'] }] });
-  await again.settled();
-  expect(heard()).toContain('I picked: "SQLite"');
-  expect(await cardsOf(session)).toMatchObject([{ answers: [{ optionIds: ['postgres'] }] }]);
-});
-
 it('keeps pending, answered and dismissed cards after agentd restarts', async () => {
   const kept = makeHome();
   const first = await startInProcess(kept);
@@ -200,4 +188,58 @@ it('keeps pending, answered and dismissed cards after agentd restarts', async ()
   if (!card) throw new Error('there is no card');
   expect(await again.call('POST', `/v1/sessions/${reopened.id}/question-cards/${card.callId}`, settled(card))).toMatchObject({ result: 'already_settled' });
   expect(await turnsOf(reopened)).toHaveLength(2);
+});
+
+it('replays stored cards and uses the first matching asking turn after live redaction', async () => {
+  const secret = 'synthetic-id-for-card-tests';
+  const encoded = Buffer.from(secret).toString('hex');
+  const redacted = '[redacted:ID]';
+  const stored = makeHome({}, { ID: secret });
+  const db = openDatabase(join(stored.path, 'agentd.sqlite'));
+  const log = new EventLog(db, new Secrets({}));
+  const selection = { provider: 'fake', model: 'first-model' };
+  try {
+    log.append('source', [
+      { kind: 'session_created', title: 'Source', origin: { kind: 'chat' } },
+      { kind: 'turn_started', turnId: redacted, text: 'First', context: '', selection },
+      { kind: 'turn_ended', turnId: redacted, status: 'completed', reason: '' },
+      { kind: 'turn_started', turnId: secret, text: 'Ask', context: '', selection: { provider: 'fake', model: 'asking-model' } },
+      { kind: 'tool_call', turnId: secret, callId: secret, tool: 'ask_question', input: { questions: [{ ...database, prompt: `Choose for ${secret}` }] }, access: 'safe' },
+      { kind: 'tool_call', turnId: secret, callId: 'first-card', tool: 'ask_question', input: { questions: [database] }, access: 'safe' },
+      { kind: 'tool_call', turnId: secret, callId: 'invalid', tool: 'ask_question', input: { questions: [database, database] }, access: 'safe' },
+      { kind: 'tool_call', turnId: secret, callId: 'failed', tool: 'ask_question', input: { questions: [database] }, access: 'safe' },
+      { kind: 'tool_result', turnId: secret, callId: 'first-card', status: 'ok', output: '' },
+      { kind: 'tool_result', turnId: secret, callId: redacted, status: 'ok', output: '' },
+      { kind: 'tool_result', turnId: secret, callId: encoded, status: 'ok', output: '' },
+      { kind: 'tool_result', turnId: secret, callId: 'invalid', status: 'ok', output: '' },
+      { kind: 'tool_result', turnId: secret, callId: 'failed', status: 'error', output: '' },
+      { kind: 'turn_ended', turnId: secret, status: 'completed', reason: '' },
+      { kind: 'turn_started', turnId: 'dismissed', text: 'Dismissed', context: '', card: { callId: 'first-card', state: 'dismissed' } },
+      { kind: 'turn_ended', turnId: 'dismissed', status: 'completed', reason: '' },
+    ]);
+  } finally {
+    db.close();
+  }
+  const { api: client } = await startInProcess(stored);
+  const session = new Session(client, 'source');
+  const question = { ...database, select: 'single', allowCustom: false, options: database.options.map((option) => ({ ...option, style: option.style ?? 'default' })) };
+  const pending = {
+    callId: redacted, turnId: redacted, state: 'pending',
+    questions: [{ ...question, prompt: `Choose for ${redacted}` }],
+  };
+  const first = {
+    callId: 'first-card', turnId: redacted, state: 'dismissed',
+    questions: [question],
+  };
+  expect(await cardsOf(session, client)).toEqual([first, pending]);
+  const path = `/v1/sessions/${session.id}/question-cards/${encodeURIComponent(redacted)}`;
+  const card = { ...pending, state: 'answered', answers: [{ questionId: 'database', optionIds: ['sqlite'] }] };
+  const answer = { state: card.state, answers: card.answers };
+  expect(await client.call('POST', path, answer)).toEqual({ result: 'settled', card });
+  await session.settled();
+  expect(await client.call('POST', path, { state: 'dismissed' })).toEqual({ result: 'already_settled', card });
+  expect(await cardsOf(session, client)).toEqual([first, card]);
+  const turns = await turnsOf(session);
+  expect(turns).toHaveLength(4);
+  expect(turns.at(-1)).toMatchObject({ selection, card: { ...answer, callId: redacted } });
 });

@@ -1,8 +1,8 @@
 import { activeRun } from "../../core/routines";
 import type { Bot, Routine, Suggestion } from "../../core/types";
-import { sendMessage } from "../../ui/actions";
+import { sendMessage, toggleRoutine } from "../../ui/actions";
 import { useCapture } from "../../ui/capture";
-import { core, useView, useWorld, view } from "../../ui/session";
+import { mode, useView, useWorld, view } from "../../ui/session";
 import { cssVars } from "../Avatar";
 import { askRoutine, openManage } from "../dialogs/bot-dialogs";
 import { openComputer } from "../dialogs/computer";
@@ -39,6 +39,7 @@ function Tasks({ bot }: { bot: Bot }) {
 
 function RoutineRow({ bot, routine }: { bot: Bot; routine: Routine }) {
   const run = useWorld((world) => activeRun(world.runs, routine.id));
+  const localTrigger = mode.kind === "home" && !!routine.event;
   return (
     <div className="routine" data-routine={routine.id}>
       <Icon name="clock" size={16} />
@@ -49,14 +50,14 @@ function RoutineRow({ bot, routine }: { bot: Bot; routine: Routine }) {
         onClick={() => (run ? openRoutines(bot.id, routine.id) : askRoutine(bot.id, routine))}
       >
         <b>{routine.title}</b>
-        <small>{run ? outcomeLabels[run.outcome] : routine.when}</small>
+        <small>{run ? outcomeLabels[run.outcome] : localTrigger ? "Paused · Event trigger" : routine.when}</small>
       </button>
-      <Switch
+      {!localTrigger && <Switch
         on={routine.on}
         label={routine.title}
-        onToggle={() => core.saveRoutine({ botId: bot.id, routine: { ...routine, on: !routine.on } })}
+        onToggle={() => void toggleRoutine(bot.id, routine)}
         data={{ "data-action": "toggle-routine", "data-routine": routine.id }}
-      />
+      />}
     </div>
   );
 }

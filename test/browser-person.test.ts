@@ -3,12 +3,55 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, it } from 'vitest';
 import type { BrowserView } from '../src/browser/browser.js';
+import type { Chromium } from '../src/browser/chromium.js';
+import { Page } from '../src/browser/page.js';
 import type { Daemon } from '../src/daemon.js';
 import { FakeProvider } from '../src/fake.js';
 import { chromiumsOf, control, isTestSite, MARLOW, PIP, program, run, startBrowsing } from './browsing.js';
 import { call, expectPrivateFile, makeHome, onFileFinished, Session, startInProcess, until } from './helpers.js';
 
 const PASSWORD = 'correct "horse" battery';
+
+it('rejects input after Chromium confirms navigation and before the new document arrives', async ({ expect }) => {
+  const sent: string[] = [];
+  let navigate: () => object = () => ({ loaderId: 'next' });
+  const chromium: Chromium = {
+    async send<Result>(method: string) {
+      sent.push(method);
+      return (method === 'Page.navigate' ? navigate() : {}) as Result;
+    },
+    onEvent() {},
+    exited: new Promise(() => {}),
+    async close() {},
+  };
+  const page = new Page(chromium, 'tab', 'session');
+  const signal = new AbortController().signal;
+  const enter = (seen: string) => page.perform({ kind: 'key', key: 'Enter' }, () => page.id === seen, signal);
+  const before = page.id;
+  await page.open('https://example.com/', signal);
+  page.receive({ method: 'Page.frameNavigated', params: { frame: { id: 'child' } } });
+  await expect(enter(before)).rejects.toThrow('the browser shows another page now');
+  expect(sent).not.toContain('Input.dispatchKeyEvent');
+
+  page.receive({ method: 'Page.frameNavigated', params: { frame: { id: 'tab', loaderId: 'next' } } });
+  await expect(enter(before)).rejects.toThrow('the browser shows another page now');
+  const current = page.id;
+  await enter(current);
+  navigate = () => ({});
+  await page.open('https://example.com/#section', signal);
+  await enter(current);
+  navigate = () => ({ loaderId: 'file', isDownload: true });
+  await page.open('https://example.com/file', signal);
+  await enter(current);
+
+  navigate = () => {
+    page.receive({ method: 'Page.frameNavigated', params: { frame: { id: 'tab', loaderId: 'early' } } });
+    return { loaderId: 'early' };
+  };
+  await page.open('https://example.com/early', signal);
+  await enter(page.id);
+  expect(sent).toContain('Input.dispatchKeyEvent');
+});
 
 function watch({ url, token }: Daemon, bot = PIP.id) {
   const stop = new AbortController();

@@ -1,11 +1,12 @@
-import { createPublicKey, randomUUID, type KeyObject } from 'node:crypto';
+import { createPublicKey, hash, randomUUID, type KeyObject } from 'node:crypto';
 import { calculateJwkThumbprint, exportJWK, jwtVerify, SignJWT, type JSONWebKeySet, type JWTVerifyGetKey } from 'jose';
 
 const ALGORITHM = 'EdDSA';
 export const CONNECT_SECONDS = 120;
 const CLOCK_TOLERANCE_SECONDS = 5;
 
-const audienceOf = (boxId: string) => `orbit-box:${boxId}`;
+const audienceOf = (boxId: string, route?: string) =>
+  route === undefined ? `orbit-box:${boxId}` : `orbit-home:${boxId}:${hash('sha256', route)}`;
 
 export interface ConnectToken {
   readonly token: string;
@@ -14,7 +15,7 @@ export interface ConnectToken {
 
 export interface ConnectTokens {
   readonly jwks: JSONWebKeySet;
-  sign(accountId: string, boxId: string): Promise<ConnectToken>;
+  sign(accountId: string, boxId: string, route?: string): Promise<ConnectToken>;
 }
 
 export async function connectTokens(key: KeyObject, issuer: string): Promise<ConnectTokens> {
@@ -22,13 +23,13 @@ export async function connectTokens(key: KeyObject, issuer: string): Promise<Con
   const kid = await calculateJwkThumbprint(jwk);
   return {
     jwks: { keys: [{ ...jwk, kid, alg: ALGORITHM, use: 'sig' }] },
-    async sign(accountId, boxId) {
+    async sign(accountId, boxId, route) {
       const issuedAt = Math.floor(Date.now() / 1000);
       const expiresAt = issuedAt + CONNECT_SECONDS;
       const token = await new SignJWT()
         .setProtectedHeader({ alg: ALGORITHM, kid })
         .setIssuer(issuer)
-        .setAudience(audienceOf(boxId))
+        .setAudience(audienceOf(boxId, route))
         .setSubject(accountId)
         .setJti(randomUUID())
         .setIssuedAt(issuedAt)
@@ -42,11 +43,11 @@ export async function connectTokens(key: KeyObject, issuer: string): Promise<Con
 export function connectVerifier({ keys, issuer, boxId }: { keys: JWTVerifyGetKey; issuer: string; boxId: string }) {
   const used = new Map<string, number>();
   const startedAt = Math.floor(Date.now() / 1000);
-  return async (token: string): Promise<{ accountId: string }> => {
+  return async (token: string, route?: string): Promise<{ accountId: string }> => {
     const { payload } = await jwtVerify(token, keys, {
       algorithms: [ALGORITHM],
       issuer,
-      audience: audienceOf(boxId),
+      audience: audienceOf(boxId, route),
       requiredClaims: ['sub', 'jti', 'exp', 'iat'],
       maxTokenAge: CONNECT_SECONDS,
       clockTolerance: CLOCK_TOLERANCE_SECONDS,

@@ -1,10 +1,11 @@
 use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
-use serde::Serialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, State, WebviewWindow, Wry, async_runtime,
     ipc::{Channel, Invoke, Response},
@@ -12,7 +13,7 @@ use tauri::{
 
 use crate::{
     Followed, Shell,
-    agentd::{self, ApiError, Decision, ForkPoint, Link, Message},
+    agentd::{self, ApiError, Decision, Link, Message},
     boxes::{BoxConnection, BoxHost},
     browser::{BrowserAction, BrowserView, SiteLogins},
     byo_boxes::{Cloud, CloudBoxConnection},
@@ -23,6 +24,7 @@ use crate::{
     follow::{Update, follow as follow_bot, follow_run as follow_one_run},
     google::GoogleOverview,
     hardware::{self, Hardware},
+    home::{Connection, Profile, ProfileBot},
     library::{FilePreview, LibraryFiles, downloads_folder},
     link_preview::PreviewAnswer,
     memories::{Memory, NewMemory},
@@ -95,6 +97,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         decide,
         decide_pulled_skill,
         decide_run,
+        decision_events,
+        decision_inbox,
         delete_cloud_token,
         delete_library_file,
         delete_memory,
@@ -123,9 +127,14 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         follow_routines,
         follow_run,
         forget_bot,
-        fork_bot,
         google_overview,
         hide_quick_chat,
+        home_login,
+        home_logout,
+        home_profile,
+        home_restart,
+        home_revision,
+        home_status,
         import_to_vault,
         install_kokoro,
         install_status,
@@ -175,6 +184,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         save_cloud_token,
         save_document,
         save_draft_card,
+        review_draft_card,
+        save_home_profile,
         save_library_file,
         save_provider_key,
         save_site_login,
@@ -183,6 +194,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         search_messages,
         send_draft_card,
         send_message,
+        chat_follow_ups,
         set_google_default,
         set_open_at_login,
         set_slack_delivery,
@@ -226,18 +238,60 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
 }
 
 #[tauri::command]
-async fn load_documents(shell: State<'_, Shell>) -> Answer<BTreeMap<String, String>> {
-    Ok(shell.documents.load()?)
+fn home_status(connection: State<'_, Arc<Connection>>) -> Value {
+    json!(connection.status())
 }
 
 #[tauri::command]
-async fn save_document(shell: State<'_, Shell>, key: String, text: String) -> Answer {
-    Ok(shell.documents.save(&key, &text)?)
+async fn home_login(
+    connection: State<'_, Arc<Connection>>,
+    server: String,
+    email: String,
+    password: String,
+    r#move: bool,
+    bots: Vec<ProfileBot>,
+) -> Result<(), String> {
+    connection.login(&server, &email, &password, r#move, bots).await
 }
 
 #[tauri::command]
-async fn remove_document(shell: State<'_, Shell>, key: String) -> Answer {
-    Ok(shell.documents.remove(&key)?)
+async fn home_logout(connection: State<'_, Arc<Connection>>) -> Result<(), String> {
+    connection.logout().await
+}
+
+#[tauri::command]
+fn home_restart(app: AppHandle) {
+    app.request_restart();
+}
+
+#[tauri::command]
+async fn home_profile(window: WebviewWindow, connection: State<'_, Arc<Connection>>) -> Result<Profile, String> {
+    if window.label() == windows::MAIN { connection.client.home_profile().await } else { connection.client.read_profile().await }
+}
+
+#[tauri::command]
+async fn home_revision(connection: State<'_, Arc<Connection>>) -> Result<u64, String> {
+    connection.client.home_revision().await
+}
+
+#[tauri::command]
+async fn save_home_profile(connection: State<'_, Arc<Connection>>, revision: u64, bots: Vec<ProfileBot>) -> Result<Profile, String> {
+    connection.client.save_home_profile(revision, bots).await
+}
+
+#[tauri::command]
+async fn load_documents(connection: State<'_, Arc<Connection>>) -> Answer<BTreeMap<String, String>> {
+    Ok(connection.documents.load()?)
+}
+
+#[tauri::command]
+async fn save_document(connection: State<'_, Arc<Connection>>, key: String, text: String) -> Answer {
+    Ok(connection.documents.save(&key, &text)?)
+}
+
+#[tauri::command]
+async fn remove_document(connection: State<'_, Arc<Connection>>, key: String) -> Answer {
+    Ok(connection.documents.remove(&key)?)
 }
 
 fn begin(window: &WebviewWindow, shell: &Shell, followed: Followed, work: impl Future<Output = ()> + Send + 'static) {
@@ -320,8 +374,8 @@ async fn update_routine(shell: State<'_, Shell>, routine_id: String, change: Rou
 }
 
 #[tauri::command]
-async fn delete_routine(shell: State<'_, Shell>, routine_id: String) -> Answer {
-    shell.client.delete_routine(&routine_id).await
+async fn delete_routine(shell: State<'_, Shell>, routine_id: String, base_updated_at: Option<String>) -> Answer {
+    shell.client.delete_routine(&routine_id, base_updated_at.as_deref()).await
 }
 
 #[tauri::command]
@@ -435,6 +489,17 @@ async fn share_page(shell: State<'_, Shell>, page_id: String, is_shared: bool) -
 }
 
 #[tauri::command]
+async fn decision_inbox(shell: State<'_, Shell>) -> Answer<Value> {
+    shell.client.call(reqwest::Method::GET, "/v1/decisions", None).await
+}
+
+#[tauri::command]
+async fn decision_events(shell: State<'_, Shell>, session_id: String, after: u64) -> Answer<Value> {
+    let path = agentd::path_of(&["sessions", &session_id, "events"]);
+    shell.client.call(reqwest::Method::GET, &format!("{path}?after={after}"), None).await
+}
+
+#[tauri::command]
 async fn draft_card(shell: State<'_, Shell>, id: String) -> Answer<DraftCard> {
     shell.client.draft_card(&id).await
 }
@@ -442,6 +507,11 @@ async fn draft_card(shell: State<'_, Shell>, id: String) -> Answer<DraftCard> {
 #[tauri::command]
 async fn save_draft_card(shell: State<'_, Shell>, id: String, changes: BTreeMap<String, String>) -> Answer<DraftCard> {
     shell.client.save_draft_card(&id, &changes).await
+}
+
+#[tauri::command]
+async fn review_draft_card(shell: State<'_, Shell>, id: String, draft: Draft, revision: u64) -> Answer<DraftCard> {
+    shell.client.review_draft_card(&id, &draft, revision).await
 }
 
 #[tauri::command]
@@ -516,6 +586,55 @@ async fn send_message(
         Some(mode) => shell.client.send_with_voice(&bot_id, &bot_name, &message, Some(mode)).await,
         None => shell.client.send(&bot_id, &bot_name, &message).await,
     }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum FollowUpAction {
+    Read,
+    Enqueue { id: String, text: String, selection: Option<Selection> },
+    Edit { id: String, text: String },
+    Cancel { id: String },
+    SetPaused { paused: bool },
+}
+
+#[tauri::command]
+async fn chat_follow_ups(
+    shell: State<'_, Shell>,
+    bot_id: String,
+    session_id: Option<String>,
+    action: FollowUpAction,
+) -> Answer<Option<Value>> {
+    use reqwest::Method;
+    let Some(session) = shell.client.sessions.get(&bot_id) else {
+        return if matches!(action, FollowUpAction::Read) {
+            Ok(None)
+        } else {
+            Err(ApiError::Missing("This Bot has no conversation yet.".into()))
+        };
+    };
+    if !matches!(action, FollowUpAction::Read) && session_id.as_deref() != Some(session.as_str()) {
+        return Err(ApiError::Refused("This conversation changed. Open it again to see its queue.".into()));
+    }
+    let path = |tail: Option<&str>| {
+        let mut parts = vec!["sessions", session.as_str(), "follow-ups"];
+        parts.extend(tail);
+        agentd::path_of(&parts)
+    };
+    let (method, target, body) = match action {
+        FollowUpAction::Read => (Method::GET, path(None), None),
+        FollowUpAction::Enqueue { id, text, selection } => {
+            let mut body = json!({ "id": id, "text": text });
+            if let Some(selection) = selection {
+                body["selection"] = json!(selection);
+            }
+            (Method::POST, path(None), Some(body))
+        }
+        FollowUpAction::Edit { id, text } => (Method::PATCH, path(Some(&id)), Some(json!({ "text": text }))),
+        FollowUpAction::Cancel { id } => (Method::DELETE, path(Some(&id)), None),
+        FollowUpAction::SetPaused { paused } => (Method::POST, path(Some("state")), Some(json!({ "paused": paused }))),
+    };
+    shell.client.call(method, &target, body).await.map(Some)
 }
 
 #[tauri::command]
@@ -679,7 +798,11 @@ async fn start_connector_login(
     attempt: Option<String>,
     account: Option<String>,
 ) -> Answer<Connector> {
-    shell.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await
+    let started = shell.client.start_connector_login(&name, attempt.as_deref(), account.as_deref()).await?;
+    if let Some(page) = started.github_sign_in_url() {
+        windows::open_sign_in(page);
+    }
+    Ok(started)
 }
 
 #[tauri::command]
@@ -882,9 +1005,11 @@ async fn cancel_install(shell: State<'_, Shell>, provider: Cli) -> Answer<Option
 }
 
 #[tauri::command]
-async fn collect_diagnostics(shell: State<'_, Shell>) -> Answer<String> {
+async fn collect_diagnostics(shell: State<'_, Shell>, connection: State<'_, Arc<Connection>>) -> Answer<String> {
+    let local =
+        connection.local_daemon.as_ref().ok_or_else(|| ApiError::Refused("Local diagnostics are unavailable in Orbit Home.".into()))?;
     let launch = shell.launch.as_ref().ok_or_else(|| ApiError::Unreachable("agentd was not found on this computer".to_owned()))?;
-    launch.diagnostics(&agentd::home(), &shell.log).await
+    launch.diagnostics(local, &connection.data.join("agentd.log")).await
 }
 
 #[tauri::command]
@@ -900,11 +1025,6 @@ async fn decide(shell: State<'_, Shell>, bot_id: String, call_id: String, allow:
 #[tauri::command]
 async fn settle_question_card(shell: State<'_, Shell>, id: String, is_run: bool, call_id: String, settlement: Value) -> Answer {
     shell.client.settle_question_card(&id, is_run, &call_id, settlement).await
-}
-
-#[tauri::command]
-async fn fork_bot(shell: State<'_, Shell>, bot_id: String, fork_id: String, title: String, at: ForkPoint) -> Answer {
-    shell.client.fork(&bot_id, &fork_id, &title, &at).await
 }
 
 #[tauri::command]
@@ -1210,4 +1330,49 @@ async fn stop_voice_call(shell: State<'_, Shell>, id: u32) -> Answer {
 #[tauri::command]
 fn mute_voice_call(shell: State<'_, Shell>, id: u32, muted: bool) {
     shell.voice.mute_call(id, muted);
+}
+
+#[cfg(test)]
+mod home_commands {
+    use super::*;
+    use tauri::{
+        WebviewWindowBuilder,
+        ipc::{CallbackFn, InvokeBody},
+        test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder},
+        webview::InvokeRequest,
+    };
+
+    #[test]
+    fn main_can_submit_the_move_flag_and_other_windows_cannot_sign_in() {
+        let root = tempfile::tempdir().unwrap();
+        let connection = Connection::open(root.path().into(), root.path().join("agentd")).unwrap();
+        let app = mock_builder()
+            .manage(Arc::new(connection))
+            .invoke_handler(tauri::generate_handler![home_status, home_login])
+            .build(tauri::generate_context!())
+            .unwrap();
+        for label in ["main", "quick-chat", "point-and-chat"] {
+            let window = WebviewWindowBuilder::<MockRuntime, _>::new(&app, label, Default::default()).build().unwrap();
+            let call = |command: &str, args: Value| {
+                get_ipc_response(
+                    &window,
+                    InvokeRequest {
+                        cmd: command.into(),
+                        callback: CallbackFn(0),
+                        error: CallbackFn(1),
+                        url: "tauri://localhost".parse().unwrap(),
+                        body: InvokeBody::Json(args),
+                        headers: Default::default(),
+                        invoke_key: INVOKE_KEY.to_owned(),
+                    },
+                )
+            };
+            let status: Value = call("home_status", json!({})).unwrap().deserialize().unwrap();
+            assert_eq!(status, json!({"kind":"local"}));
+            let args = json!({"server":"file:///invalid","email":"me@example.test","password":"test","move":true,"bots":[]});
+            let error = call("home_login", args).unwrap_err();
+            let expected = if label == "main" { "HTTPS" } else { "not allowed" };
+            assert!(error.as_str().unwrap().contains(expected), "{error}");
+        }
+    }
 }

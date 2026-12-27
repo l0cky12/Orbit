@@ -14,6 +14,17 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 ## Daemon
 
+### Orbit Home
+
+| Feature | Reached through | Check |
+|---|---|---|
+| Continue work on a second installation with the first one off | Settings, Orbit Home, `POST /v1/home/login`, `GET /v1/home/account`, `DELETE /v1/home/session` | `npm run verify:live -- home` |
+| Sign in or out on a headless computer, or initialize a private test host | `agentctl home login`, `agentctl home status`, `agentctl home logout`, `agentctl home init` | `npx vitest run test/cli-home.test.ts` |
+| Load bots and tasks, check for changes and protect newer edits | `GET /v1/home/revision`, `GET /v1/home/profile`, `PUT /v1/home/profile` | `npx vitest run test/home-profile.test.ts` |
+| Move once, recover an interrupted move and restore a retired Home's local copy | `POST /v1/home/move`, `GET /v1/home/import-capabilities`, `POST /v1/home/import`, `POST /v1/home/cancel`, `agentctl home restore` | `npx vitest run test/home-continuity.test.ts` |
+| Keep unsaved changes on this device | Settings, Orbit Home, On this device | `node tools/visual/home-settings.mjs "bot changes and drafts stay visible"` |
+| Keep a conflicting routine edit open | Routines, Edit | `node tools/visual/home-settings.mjs "a refused edit stays in the routine form"` |
+
 ### Sessions and turns
 
 | Feature | Reached through | Check |
@@ -23,7 +34,6 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | List sessions and read one | `agentctl sessions`, `GET /v1/sessions`, `GET /v1/sessions/:id` | `npm run verify:live -- sessions` |
 | Send a message and follow the turn | `agentctl send`, `POST /v1/sessions/:id/messages` | `npm run verify:live -- sessions` |
 | A repeated request starts one turn | `POST /v1/sessions/:id/messages` | `npx vitest run test/daemon.test.ts -t "starts a turn once when a client repeats its request"` |
-| Fork a session at a message | `POST /v1/sessions/:id/fork` | `npx vitest run test/fork.test.ts` |
 | A Bot's own instructions in its system prompt | `persona` in `POST /v1/sessions/:id/messages` | `npx vitest run test/personas.test.ts -t "give two Bots different system prompts"` |
 | A Bot knows the name that the user gave it | `instructionsOf` in `app/src/native/core.ts` | `node tools/visual/saving.mjs "a new Orbit has one Bot"` |
 | Read the event history | `GET /v1/sessions/:id/events` | `npm run verify:live -- sessions` |
@@ -49,6 +59,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | Feature | Reached through | Check |
 |---|---|---|
 | List calls that wait | `agentctl approvals`, `GET /v1/approvals` | `npm run verify:live -- approvals` |
+| Find pending approvals, questions and drafts across chats | Decision inbox on desktop and iPhone, `GET /v1/decisions` | `npx vitest run test/decision-inbox.test.ts` |
 | Approve a call | `agentctl approve`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Deny a call with a note | `agentctl deny`, `POST /v1/sessions/:id/approvals/:callId` | `npm run verify:live -- approvals` |
 | Two clients approve, the call runs once | `POST /v1/sessions/:id/approvals/:callId` | `npx vitest run test/approval-gate.test.ts -t "runs a call once when two clients approve it at the same time"` |
@@ -282,7 +293,6 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 | See each event and why it did or did not start a run | `GET /v1/routines/:id/events` | `npm run verify:live -- triggers` |
 | Test a filter on samples and recent events | `POST /v1/triggers/test` | `npm run verify:live -- triggers`, `npx vitest run test/triggers.test.ts -t "dry-runs a filter against recent events and samples, and records nothing"` |
 | A run that an event started asks before every write, command and connector call | `GET /v1/approvals` | `npm run verify:live -- triggers`, `npx vitest run test/trigger-hooks.test.ts -t "asks before a command, although a rule allows that command everywhere else"` |
-| Refuse to fork a run that an event started | `POST /v1/sessions/:id/fork` | `npx vitest run test/trigger-hooks.test.ts -t "cannot be forked into a chat"` |
 | Skip a slot while the last run is active | `agentd` | `npx vitest run test/routines.test.ts -t "skips a slot while the last run is still active, and runs the next one after it"` |
 
 ### Notifications
@@ -356,6 +366,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 |---|---|---|
 | A tool drafts an email or a Slack message and never sends it | `draft_external_message`, `GET /v1/draft-cards/:id` | `npx vitest run test/draft-send.test.ts -t "makes a Gmail draft card and sends nothing"`, `npx vitest run test/draft-send.test.ts -t "makes a Slack draft card and sends nothing"` |
 | Send a draft with the edits of the user | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "sends what the user edited, from the connected account, and keeps it after a restart"` |
+| Review the Slack destination and keep a receipt for the edited message | `POST /v1/draft-cards/:id/review`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "posts the reviewed edit once to the selected workspace and keeps the receipt"` |
 | A draft is sent once, however often Send is asked for | `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "calls the connector once for a double click, a repeated request and a second client"` |
 | Two devices keep each other's edits, and an outdated Send sends nothing | `PATCH /v1/draft-cards/:id`, `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "keeps the edits of two devices, and sends nothing that the user did not see"` |
 | A send that fails says why, and one that a crash stopped is not repeated | `POST /v1/draft-cards/:id/send` | `npx vitest run test/draft-send.test.ts -t "says that Gmail or Slack is not connected, and sends after the user connects it"`, `npx vitest run test/draft-send.test.ts -t "does not send again after a crash, and says that it does not know"` |
@@ -468,7 +479,6 @@ Run it with `npm run test:e2e:install && npm run test:e2e`.
 | Reply to or copy a message | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "right-click on a message opens reply, copy and read aloud"` |
 | Copy a message as Markdown | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Copy as Markdown copies the source of a message"` |
 | Send a message again, or ask for a new reply | Message menu | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "Send again" "Ask again"` |
-| Fork a conversation from a message | Message menu | `node tools/visual/saving.mjs "a fork ends at the chosen message, goes on alone and survives a reload" "a fork waits for the turn to end"` |
 | React to a message | Message menu | `node tools/visual/saving.mjs "a reaction survives a reload, and so does taking it back"` |
 | Find in the conversation | Ctrl F | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "find counts matches, steps through them and closes"` |
 | Dictate a message | Ctrl D | `ORBIT_PAGE=app/dist/index.html node tools/visual/interact.mjs "dictation puts words in the composer"` |

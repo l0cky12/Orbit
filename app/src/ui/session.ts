@@ -1,15 +1,16 @@
 import { useSyncExternalStore } from "react";
 import { CHIEF_OF_STAFF, freshWorld } from "../core/fresh";
 import { createMock, type Mock, type SavedCopy } from "../core/mock";
-import { parseWorld, type SavedWorld } from "../core/saved";
+import { parseCachedWorld, parseWorld, type SavedWorld } from "../core/saved";
 import type { Bot, Item, Mood, Status, World } from "../core/types";
 import { newAnnouncements } from "../core/text";
-import { object } from "../lib/parse";
-import { nowhere, openDocument, type StorageTrouble } from "../lib/storage";
+import { number, object } from "../lib/parse";
+import { openDocument, type StorageTrouble } from "../lib/storage";
 import { createStore, useStore } from "../lib/store";
 import { isNative, shell, troubleOf } from "../native/bridge";
 import { createNative, type News, withoutMessage } from "../native/core";
-import { openShellStorage } from "../native/documents";
+import { isMainWindow, openShellStorage } from "../native/documents";
+import { createHomeSync, type HomeStatus } from "../native/home";
 import { announce, toast } from "./overlay-state";
 import { params, showsSample } from "./params";
 import { firstView, freshChat, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
@@ -28,7 +29,42 @@ export const onTrouble = (trouble: StorageTrouble) => {
 interface Saved {
   world?: SavedWorld;
   view: SavedView;
+  draftRevision?: number;
 }
+
+let encodedWorld: { world: SavedWorld; text: string } | undefined;
+let worldExposed = false;
+
+/** The inspector hands out live data that callers can keep and mutate. */
+export function exposeWorldData<T>(value: T): T {
+  worldExposed = true;
+  encodedWorld = undefined;
+  return value;
+}
+
+function serializeBrowserOrbit(value: Saved, version: number) {
+  if (worldExposed) return JSON.stringify({ version, value });
+  const { world, view } = value;
+  if (world !== encodedWorld?.world) {
+    encodedWorld = world && { world, text: JSON.stringify(world) };
+  }
+  const worldField = encodedWorld ? `"world":${encodedWorld.text},` : "";
+  return `{"version":${version},"value":{${worldField}"view":${JSON.stringify(view)}}}`;
+}
+
+async function readMode(): Promise<HomeStatus | { kind: "error"; message: string }> {
+  if (!isNative) return { kind: "local" };
+  try {
+    const status = await shell.homeStatus();
+    if (status.kind === "local" || status.kind === "home") return status;
+    throw new Error("Unknown Orbit Home status.");
+  } catch (error) {
+    return { kind: "error", message: troubleOf(error) };
+  }
+}
+
+export const mode = await readMode();
+const shared = mode.kind === "home";
 
 const shellStorage = isNative ? await openShellStorage(() => onTrouble("unsaved")) : null;
 
@@ -36,23 +72,48 @@ export const uiStorage = () => shellStorage ?? localStorage;
 /** The desktop app writes to disk after `setItem` returns, so a write that must not get lost waits for this. */
 export const savedToDisk = async (key: string) => shellStorage?.settled(key) ?? true;
 
-const orbit = params.frozen
-  ? nowhere
+const orbit = params.frozen || mode.kind === "error"
+  ? null
   : openDocument<Saved>({
       storage: uiStorage,
       key: "orbit",
       version: 1,
-      parse: object<Saved>({ view: parseView }, { world: parseWorld }),
+      parse: object<Saved>({ view: parseView }, { world: shared ? parseCachedWorld : parseWorld, draftRevision: number }),
       onTrouble,
+      ...(!isNative && { serialize: serializeBrowserOrbit }),
     });
-const saved = orbit.read();
-export const hadSavedData = saved !== null;
+const saved = orbit?.read() ?? null;
+export const hadSavedData = shared || saved !== null;
 
-let world = saved?.world ?? (showsSample ? undefined : freshWorld());
+const ownsProfile = shared && isMainWindow && params.point === null;
+let world = ownsProfile || mode.kind === "error" || (shared && !saved?.world)
+  ? { ...(saved?.world ?? freshWorld()), bots: [] }
+  : saved?.world ?? (showsSample ? undefined : freshWorld());
+
+export const home = ownsProfile ? createHomeSync(shell, (bots, replaced) => {
+  const device = new Map((core.snapshot().bots.length ? core.snapshot().bots : saved?.world?.bots ?? []).map((bot) => [bot.id, bot]));
+  native?.adopt({
+    bots: bots.map((bot) => {
+      const local = device.get(bot.id);
+      return { ...bot, ...(local?.apps && { apps: local.apps }), ...(local?.unread && { unread: true }) };
+    }),
+    apps: core.snapshot().apps,
+  }, replaced);
+  const bot = currentBot();
+  if (bot) {
+    if (bot.id !== view.get().selected || replaced.includes(bot.id)) view.set({ ...freshChat, selected: bot.id });
+    core.open(bot.id);
+  }
+}, () => {
+  native?.followAll();
+  save();
+}, saved?.world && saved.draftRevision !== undefined ? { bots: saved.world.bots, revision: saved.draftRevision } : undefined) : null;
+
 const savedCopy: SavedCopy = {
   read: () => world,
   write(next) {
     world = next;
+    home?.edit(next.bots);
     save();
   },
 };
@@ -77,6 +138,7 @@ export const native = isNative
   ? createNative({
       shell,
       saved: savedCopy,
+      ...(shared && { hasSession: (id: string) => home?.knows(id) ?? true }),
       onRefused({ botId, text, replyTo }, error) {
         const { replyTo: newer } = view.get();
         view.set({
@@ -114,26 +176,26 @@ export const view = createStore<View>({
   selected: params.bot ?? savedView.selected,
 });
 
-const content = (): Saved => ({ ...(world && { world }), view: savedPart(view.get()) });
-let lastSaved = JSON.stringify(content());
+function content(): Saved {
+  const draftRevision = home?.draftRevision();
+  return { ...(world && { world }), view: savedPart(view.get()), ...(draftRevision !== undefined && { draftRevision }) };
+}
+export const saveViewToDisk = async () => Boolean(orbit?.write(content())) && await savedToDisk("orbit");
+orbit?.markCurrent(content());
 let saving = false;
 function save() {
-  if (saving) return;
+  if (!orbit || saving || (home && !home.loaded())) return;
   saving = true;
   queueMicrotask(() => {
     saving = false;
-    const next = content();
-    const text = JSON.stringify(next);
-    if (text !== lastSaved && orbit.write(next)) lastSaved = text;
+    orbit.writeIfChanged(content());
   });
 }
 view.subscribe(save);
 
 /** Writes the Bots list even when it did not change, because the disk can have refused the same list before. */
 export async function saveNow() {
-  const next = content();
-  if (!orbit.write(next)) return false;
-  lastSaved = JSON.stringify(next);
+  if (orbit && !orbit.write(content())) return false;
   return savedToDisk("orbit");
 }
 
@@ -142,7 +204,7 @@ if (selector) view.set({ prefs: { ...view.get().prefs, selector } });
 
 export async function refreshSaved() {
   await shellStorage?.refresh();
-  const next = orbit.read();
+  const next = orbit?.read();
   if (!next) return;
   if (next.world) {
     world = next.world;
@@ -247,9 +309,10 @@ export async function start() {
   announceReplies();
   for (const size of Object.values(sizes)) size.subscribe(() => view.set({ drawer: null }));
   await core.load();
+  if (home) return home.refresh();
   const bot = currentBot();
   if (!bot) return;
   view.set({ selected: bot.id });
-  lastSaved = JSON.stringify(content());
+  orbit?.markCurrent(content());
   core.open(bot.id);
 }

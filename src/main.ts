@@ -5,7 +5,8 @@ import { collectDiagnostics } from './diagnostics.js';
 import { errorMessage } from './logger.js';
 
 async function runDaemon() {
-  const daemon = await startDaemon(defaultHome());
+  const managedAccountId = process.env.ORBIT_HOME_ACCOUNT_ID;
+  const daemon = await startDaemon(defaultHome(), managedAccountId === undefined ? {} : { managedAccountId });
   let stopping = false;
   const stop = () => {
     if (stopping) return;

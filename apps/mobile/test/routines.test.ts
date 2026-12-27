@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { Routines, Runs, type Routine, type RoutineDraft, type Schedule } from '../src/api/schema';
-import { nextRunText, scheduleText } from '../src/lib/when';
+import { nextRunText, routineControls, scheduleText } from '../src/lib/when';
 import { draftOf, isChanged, isComplete, isScheduleChanged, saveDraft } from '../src/routines/edit';
 import { chooseRepeat, newSchedule, scheduleDraftOf, typeCron, writeSchedule, type ScheduleDraft } from '../src/routines/schedule-draft';
 import { previewOf } from '../src/routines/schedule-preview';
@@ -158,6 +158,17 @@ test('an edit sends only what changed', async () => {
   ]);
 });
 
+test('edits change-only alerts independently of the schedule', async () => {
+  const client = fakeClient();
+  const draft = { ...draftOf(routine), changeAlerts: true };
+  expect(isChanged(draft, routine)).toBe(true);
+  const enabled = await saveDraft(client, draft, routine);
+  const [loaded] = Routines.parse({ routines: [{ ...enabled, comparisonValue: 'OK' }] }).routines;
+  expect(loaded).toMatchObject({ changeAlerts: true, comparisonValue: 'OK' });
+  await saveDraft(client, { ...draftOf(enabled), changeAlerts: false }, enabled);
+  expect(client.updateRoutine.mock.calls).toEqual([['r1', { changeAlerts: true }], ['r1', { changeAlerts: false }]]);
+});
+
 test('another way to write the same schedule is not a change', () => {
   const { when } = draftOf(routine);
   expect(isScheduleChanged({ ...when, count: '120', unit: 'minute' }, routine)).toBe(false);
@@ -170,6 +181,18 @@ test('a schedule that cannot be written is not sent', async () => {
   const { when } = draftOf(routine);
   await expect(saveDraft(client, { ...draftOf(routine), when: { ...when, count: '0' } }, routine)).rejects.toThrow('whole number');
   expect(client.updateRoutine).not.toHaveBeenCalled();
+});
+
+test('only a Home event routine hides the schedule switch and explains how to run it', () => {
+  const schedule = { kind: 'event', source: { kind: 'webhook', signing: 'standard' }, filter: [], cooldownSeconds: 0, maxRunsPerHour: 10 };
+  const [moved] = Routines.parse({ routines: [{ ...routine, paused: true, schedule, nextRunAt: null }] }).routines;
+  if (!moved) throw new Error('no routine');
+  expect(routineControls(moved, true)).toEqual({
+    canToggle: false,
+    status: 'Paused. Event triggers stay on the original computer. You can still use Run now.',
+  });
+  expect(routineControls(moved, false)).toEqual({ canToggle: true, status: 'Paused' });
+  expect(routineControls({ ...routine, paused: true }, true)).toEqual({ canToggle: true, status: 'Paused' });
 });
 
 test('shows a routine that starts on events, and saves its text without touching the events', async () => {

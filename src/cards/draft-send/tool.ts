@@ -22,8 +22,9 @@ const Input = z
       .optional(),
     slack: z
       .strictObject({
+        workspace: z.string().optional().describe('The Slack workspace ID or host, such as example.slack.com'),
         target: z.string().min(1).describe('A channel such as #team, a person such as @ana, or their Slack ID'),
-        threadTs: z.string().optional().describe('The ts of the message whose thread to reply in'),
+        threadTs: z.string().optional().describe('The ts of the first message in the Slack thread'),
         body: z.string().min(1),
       })
       .optional(),

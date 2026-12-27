@@ -34,6 +34,7 @@ function setup(hasOpenCall = () => false) {
     await connectors.close();
     await mcp.close();
   });
+  vi.stubEnv('ORBIT_GITHUB_BROKER', undefined);
   vi.stubEnv('ORBIT_GITHUB_CLIENT_ID', 'orbit-test');
   connectors.add({ preset: 'github', values: {} });
   return { connectors, home };
@@ -78,7 +79,9 @@ it('verifies the device grant before using it for GitHub REST and MCP', async ({
   expect(authorization).toBe(`Bearer ${token}`);
   expect(connectors.view('github')).toMatchObject({ login: null, server: { auth: { signedIn: true, account: 'octocat' } } });
   expect(JSON.stringify(connectors.overview())).not.toContain(token);
-  expect(await connectors.githubToken(new AbortController().signal)).toBe(token);
+  authorization = null;
+  await connectors.githubSession().send('https://api.github.com/user');
+  expect(authorization).toBe('Bearer ' + token);
   const saved = new ConnectorStore(home.path);
   expect(saved.get('github')?.server).toMatchObject({ auth: { account: 'octocat', tokens: { access_token: token } } });
   saved.close();
@@ -90,7 +93,7 @@ it.for(['access_denied', 'expired_token', 'timeout'])('ends GitHub sign-in on %s
   await connectors.startLogin('github');
   await until('failed sign-in', () => connectors.view('github').login?.state === 'failed');
   expect(connectors.view('github').login).toMatchObject({ url: null, error: expect.stringMatching(/denied|expired|too long/) });
-  await expect(connectors.githubToken(new AbortController().signal)).rejects.toThrow('not connected');
+  expect(() => connectors.githubSession()).toThrow('not connected');
 });
 
 it('ignores a replaced approval and cancels only the current attempt', async ({ expect }) => {
@@ -131,5 +134,19 @@ it('refuses a new account if a tool call opens while GitHub waits for approval',
   pending = true;
   await until('refused account change', () => connectors.view('github').login?.state === 'failed');
   expect(connectors.view('github').login?.error).toContain('open call');
-  await expect(connectors.githubToken(new AbortController().signal)).rejects.toThrow('not connected');
+  expect(() => connectors.githubSession()).toThrow('not connected');
+});
+
+it('keeps each trigger poll on its original GitHub connection and never falls back to a custom token', async ({ expect }) => {
+  const { connectors } = setup();
+  vi.stubGlobal('fetch', async () => new Response(null, { status: 403 }));
+  connectors.remove('github');
+  connectors.add({ name: 'custom', server: { type: 'http', url: GITHUB_URL, auth: { type: 'token', header: 'Authorization', token: 'old-custom-token' } } });
+  connectors.add({ preset: 'github', values: { token } });
+  const session = connectors.githubSession();
+  expect(session.current()).toBe(true);
+  connectors.remove('github');
+  expect(session.current()).toBe(false);
+  await expect(session.send('https://api.github.com/user')).rejects.toThrow('changed');
+  expect(() => connectors.githubSession()).toThrow('not connected');
 });

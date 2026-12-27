@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { FlyConfig } from '../config.ts';
-import { newBoxEnv, upstreamName, type BoxImage, type BoxProvider } from '../provider.ts';
+import { homeAccountOf, newBoxEnv, upstreamName, type BoxImage, type BoxProvider } from '../provider.ts';
 import { eventually, orIfStatus, upstream } from './upstream.ts';
 
 const Machine = z.object({ id: z.string(), state: z.string() });
@@ -44,14 +44,14 @@ export function flyProvider(config: FlyConfig, box: BoxImage, pauseMs = 1_000): 
     return Volume.parse(created).id;
   }
 
-  async function createMachine(id: string): Promise<z.infer<typeof Machine>> {
+  async function createMachine(id: string, homeAccountId?: string): Promise<z.infer<typeof Machine>> {
     const volume = await findOrCreateVolume(id);
     const created = await call('POST', `${appPath(id)}/machines`, {
       name: upstreamName(id),
       region: config.FLY_REGION,
       config: {
         image: box.image,
-        env: newBoxEnv(id, box),
+        env: newBoxEnv(id, box, homeAccountId),
         processes: [{ user: 'root', exec: ['/bin/bash', '-c', BOOT] }],
         guest: { cpu_kind: 'shared', cpus: 2, memory_mb: config.FLY_MEMORY_MB },
         mounts: [{ volume, path: '/data' }],
@@ -75,13 +75,15 @@ export function flyProvider(config: FlyConfig, box: BoxImage, pauseMs = 1_000): 
   }
 
   return {
-    async createBox(id) {
+    async createBox(id, homeAccountId) {
+      // Refuse before the app, the address and the volume cost anything.
+      if (homeAccountId !== undefined) homeAccountOf(homeAccountId);
       const app = upstreamName(id);
       const isNew = (await appOf(id)) === null;
       if (isNew) await call('POST', '/v1/apps', { name: app, org_slug: config.FLY_ORG, network: app });
       const { ips } = Addresses.parse(await call('GET', `${appPath(id)}/ip_assignments`));
       if (!ips?.length) await call('POST', `${appPath(id)}/ip_assignments`, { type: 'shared_v4' });
-      await start(id, (await machineOf(id)) ?? (await createMachine(id)));
+      await start(id, (await machineOf(id)) ?? (await createMachine(id, homeAccountId)));
       return { url: `https://${app}.fly.dev` };
     },
     async startBox(id) {

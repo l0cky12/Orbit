@@ -140,3 +140,22 @@ test("an answer from before an action does not undo it", async () => {
   await poll;
   assert.match(renderToStaticMarkup(createElement(CloudPage)), /2 \/ 3 boxes/);
 });
+
+test("the box that Orbit Home runs on cannot be opened or deleted from the plan page", async () => {
+  const reserved = { ...box(2), isHome: true };
+  const html = await pageOf(signedIn({ boxes: [box(1), reserved] }));
+  assert.match(html, /data-open-box="b1"/);
+  assert.doesNotMatch(html, /data-open-box="b2"/);
+  assert.match(html, /Orbit Home runs on this box/);
+  assert.match(whyNoBox(account({ quota: 1, boxes: [reserved], plan: "starter" })), /Orbit Home uses one box\. Pro has room for 3 boxes/);
+
+  const sent = [];
+  client.act = async (action) => { sent.push(action); return signedIn({ boxes: [box(1), reserved] }); };
+  for (const kind of ["open_box", "delete_box"]) await act({ kind, id: "b2" });
+  assert.deepEqual(sent, []);
+  await act({ kind: "restart_box", id: "b2" });
+  assert.deepEqual(sent.map(({ kind }) => kind), ["restart_box"]);
+  await refresh();
+  await act({ kind: "delete_box", id: "b1" });
+  assert.deepEqual(sent.map(({ kind }) => kind), ["restart_box", "delete_box"]);
+});

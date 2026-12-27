@@ -29,7 +29,7 @@ export class SlackRefusal extends Error {
   readonly isFinal: boolean;
   /** The same request can work a little later. */
   readonly isForNow: boolean;
-  constructor(code: string, needed?: string) {
+  constructor(readonly code: string, needed?: string) {
     super(`${REFUSALS[code] ?? `Slack refused the request (${code}).`}${needed ? ` It needs ${needed}.` : ''}`);
     this.isFinal = FINAL.has(code);
     this.isForNow = FOR_NOW.has(code);
@@ -50,11 +50,11 @@ export class SlackApi {
     this.#closing = closing;
   }
 
-  as(token: string, signal: AbortSignal = this.#closing): AskSlack {
-    return (method, params, schema) => this.#ask(token, AbortSignal.any([signal, this.#closing]), method, params, schema);
+  as(token: string, signal: AbortSignal = this.#closing, { retryRateLimit = true } = {}): AskSlack {
+    return (method, params, schema) => this.#ask(token, AbortSignal.any([signal, this.#closing]), method, params, schema, retryRateLimit);
   }
 
-  async #ask<T>(token: string, signal: AbortSignal, method: string, params: Params, schema: z.ZodType<T>): Promise<T> {
+  async #ask<T>(token: string, signal: AbortSignal, method: string, params: Params, schema: z.ZodType<T>, retryRateLimit: boolean): Promise<T> {
     const given = Object.entries(params).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)] as [string, string]]));
     const init = { method: 'POST', signal, headers: { authorization: `Bearer ${token}` }, body: new URLSearchParams(given) };
     const send = (url: string | URL, request?: RequestInit) => {
@@ -64,6 +64,10 @@ export class SlackApi {
     for (let attempt = 1; ; attempt++) {
       const response = guarded(await sendWithoutRedirect(send, `${this.#base}/${method}`, withTimeLimit(init, REQUEST_TIMEOUT_MS)));
       const waitMs = Number(response.headers.get('retry-after') ?? 1) * 1_000;
+      if (response.status === 429 && !retryRateLimit) {
+        await response.body?.cancel();
+        throw new SlackRefusal('ratelimited');
+      }
       if (response.status === 429 && attempt < MAX_ATTEMPTS && waitMs <= MAX_RETRY_AFTER_MS) {
         await response.body?.cancel();
         await sleep(waitMs, undefined, { signal });

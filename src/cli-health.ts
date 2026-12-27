@@ -24,7 +24,7 @@ type Reached = { state: 'stopped' } | { state: 'unreachable'; error: string } | 
 async function reachDaemon(home: string, report: DiagnosticsReport, redact: Redact): Promise<Reached> {
   if (report.daemon.state === 'stopped') return { state: 'stopped' };
   try {
-    const api = ApiClient.fromHome(home);
+    const api = ApiClient.local(home);
     await api.call('GET', '/v1/health');
     return { state: 'running', api };
   } catch (error) {

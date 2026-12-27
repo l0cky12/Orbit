@@ -1,0 +1,140 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { pipeline } from 'node:stream/promises';
+import { ApiClient } from '../client.js';
+import { listen } from '../http.js';
+import type { loadAccount } from './account.js';
+
+const READ_ONLY = new Set(['health', 'stream', 'agents', 'providers', 'speech-providers', 'tools', 'search', 'link-preview', 'routine-runs', 'decisions']);
+const WORKSPACE = new Set([
+  'sessions', 'approvals', 'rooms', 'subagents', 'memories', 'cron', 'routines', 'skills', 'pulled-skills',
+  'library', 'attachments', 'pages', 'draft-cards', 'notifications', 'dictionary', 'transcriptions', 'voice',
+]);
+const HOME = new Set(['GET /v1/home/revision', 'GET /v1/home/profile', 'PUT /v1/home/profile', 'GET /v1/home/import-capabilities', 'POST /v1/home/import', 'POST /v1/home/cancel']);
+
+function allowed(method: string, target: string): boolean {
+  if (!target.startsWith('/v1/') || /[#\\\s]/.test(target)) return false;
+  const [path = ''] = target.split('?', 1);
+  const parts = path.slice(4).split('/');
+  try {
+    for (const part of parts) {
+      const value = decodeURIComponent(part);
+      if (!value || value === '.' || value === '..' || /[\p{Cc}/\\%?#]/u.test(value) || encodeURIComponent(value) !== part) return false;
+    }
+  } catch {
+    return false;
+  }
+  const [group = ''] = parts;
+  if (group === 'home') return HOME.has(`${method} ${target}`);
+  if (group === 'point-and-chat') return method === 'POST' && parts.length === 1;
+  if (group === 'triggers') return method === 'POST' && path === '/v1/triggers/test';
+  if (READ_ONLY.has(group)) return method === 'GET' && parts.length === 1;
+  return WORKSPACE.has(group) && ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+}
+
+function answer(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { 'content-type': 'application/json' });
+  response.end(JSON.stringify(body));
+}
+
+async function credentials(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+    bytes += chunk.length;
+    if (bytes > 8192) return null;
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+export async function forwardHome(api: ApiClient, request: IncomingMessage, response: ServerResponse, managed = false) {
+  const { method = '', url: target = '' } = request;
+  const key = managed && (method === 'PUT' || method === 'DELETE') && /^\/v1\/providers\/[a-z0-9-]+\/key$/.test(target);
+  if (!key && !allowed(method, target)) return answer(response, 404, { error: 'No such Home endpoint.' });
+  const closed = new AbortController();
+  response.once('close', () => closed.abort());
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const cursor = request.headers['last-event-id'];
+  if (typeof cursor === 'string' && /^\d+$/.test(cursor)) headers['last-event-id'] = cursor;
+  const upstream = await api.request(target, { method, headers, signal: closed.signal, ...(method !== 'GET' && { body: request }) });
+  const status = upstream.statusCode ?? 502;
+  if (status >= 300 && status < 400) {
+    upstream.destroy();
+    return answer(response, 502, { error: 'Unexpected redirect from the daemon.' });
+  }
+  const type = upstream.headers['content-type']?.split(';')[0];
+  const contentType = type === 'text/event-stream' || type === 'application/octet-stream' ? type : 'application/json';
+  response.writeHead(status, { 'content-type': contentType, 'x-accel-buffering': 'no' });
+  response.flushHeaders();
+  await pipeline(upstream, response);
+}
+
+export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, daemon: { url: string; token: string }): Promise<null | { url: string; accountId: string; close(): void }> {
+  if (!owner) return null;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(daemon.url)) throw new Error('Orbit Home requires a loopback daemon.');
+  const api = new ApiClient(daemon.url, daemon.token);
+  const stopped = new AbortController();
+  const active = new Map<ServerResponse, string>();
+  const attempts: number[] = [];
+  let signingIn = false;
+
+  const handle = async (request: IncomingMessage, response: ServerResponse) => {
+    const { method = '', url = '' } = request;
+    if (method === 'POST' && url === '/v1/home/login') {
+      const input = await credentials(request);
+      const now = Date.now();
+      while (attempts[0] !== undefined && attempts[0] <= now - 60_000) attempts.shift();
+      if (signingIn || attempts.length >= 6) return answer(response, 429, { error: 'Try signing in again later.' });
+      attempts.push(now);
+      signingIn = true;
+      try {
+        const login = await owner.login(input, stopped.signal);
+        if (!login) return answer(response, 401, { error: 'Incorrect email or password.' });
+        attempts.length = 0;
+        return answer(response, 200, login);
+      } finally {
+        signingIn = false;
+      }
+    }
+    const device = owner.authenticate(request.headers.authorization);
+    if (!device) return answer(response, 401, { error: 'Sign in to Orbit Home.' });
+    if (method === 'GET' && url === '/v1/home/account') return answer(response, 200, { account: owner.account });
+    if (method === 'DELETE' && url === '/v1/home/session') {
+      owner.revoke(device.id);
+      for (const [open, id] of active) if (id === device.id) open.destroy();
+      await api.call('POST', '/v1/sessions/follow-ups/pause').catch(() => {});
+      return answer(response, 200, { ok: true });
+    }
+    active.set(response, device.id);
+    const expiry = setTimeout(() => response.destroy(), device.expires - Date.now());
+    response.once('close', () => {
+      clearTimeout(expiry);
+      active.delete(response);
+    });
+    await forwardHome(api, request, response);
+  };
+
+  const server = createServer((request, response) => {
+    response.setHeader('cache-control', 'no-store');
+    response.setHeader('x-content-type-options', 'nosniff');
+    response.setHeader('connection', 'close');
+    handle(request, response).catch(() => {
+      if (response.headersSent || response.destroyed) response.destroy();
+      else answer(response, 502, { error: 'Orbit Home is unavailable.' });
+    });
+  });
+  const url = await listen(server, owner.port);
+  return {
+    url,
+    accountId: owner.account.id,
+    close() {
+      stopped.abort();
+      server.close();
+      server.closeAllConnections();
+    },
+  };
+}

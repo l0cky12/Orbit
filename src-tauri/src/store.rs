@@ -73,11 +73,13 @@ struct Held {
     bot_by_routine: BTreeMap<String, String>,
     #[serde(default)]
     forgotten_routines: BTreeSet<String>,
+    #[serde(skip)]
+    home_revision: Option<u64>,
 }
 
 /// What agentd keeps for each Bot, because agentd does not know Bots.
 pub struct Sessions {
-    path: PathBuf,
+    path: Option<PathBuf>,
     held: Mutex<Held>,
     changed: tokio::sync::watch::Sender<()>,
 }
@@ -93,7 +95,32 @@ impl Sessions {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Held::default(),
             Err(error) => return Err(error),
         };
-        Ok(Self { path, held: Mutex::new(held), changed: tokio::sync::watch::Sender::new(()) })
+        Ok(Self { path: Some(path), held: Mutex::new(held), changed: tokio::sync::watch::Sender::new(()) })
+    }
+
+    /// A Home session is usable only after this process has read the account's profile.
+    pub(crate) fn home() -> Self {
+        Self { path: None, held: Mutex::default(), changed: tokio::sync::watch::Sender::new(()) }
+    }
+
+    pub(crate) fn is_home(&self) -> bool {
+        self.path.is_none()
+    }
+
+    pub(crate) fn move_snapshot(&self) -> serde_json::Value {
+        serde_json::json!(*self.held.lock().unwrap())
+    }
+
+    pub(crate) fn revision(&self) -> Option<u64> {
+        self.held.lock().unwrap().home_revision
+    }
+
+    pub(crate) fn install(&self, revision: u64, by_bot: BTreeMap<String, String>, bot_by_routine: BTreeMap<String, String>) {
+        let mut held = self.held.lock().unwrap();
+        held.by_bot = by_bot;
+        held.bot_by_routine = bot_by_routine;
+        held.home_revision = Some(revision);
+        self.changed.send_replace(());
     }
 
     pub fn get(&self, bot: &str) -> Option<String> {
@@ -112,7 +139,9 @@ impl Sessions {
         let mut held = self.held.lock().unwrap();
         let mut next = held.clone();
         change(&mut next);
-        replace_file(&self.path, &serde_json::to_string_pretty(&next)?)?;
+        if let Some(path) = &self.path {
+            replace_file(path, &serde_json::to_string_pretty(&next)?)?;
+        }
         *held = next;
         self.changed.send_replace(());
         Ok(())

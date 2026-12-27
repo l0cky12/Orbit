@@ -39,7 +39,7 @@ export function summaryOf({ workspaces }: SlackOverview): string {
 
 const SCOPES = [
   "app_mentions:read", "channels:history", "channels:read", "chat:write", "groups:history", "groups:read",
-  "im:history", "im:read", "mpim:history", "mpim:read", "reactions:read", "users:read",
+  "im:history", "im:read", "im:write", "mpim:history", "mpim:read", "reactions:read", "users:read",
 ];
 const MANIFEST = {
   display_information: { name: "Orbit" },

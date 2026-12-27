@@ -274,3 +274,24 @@ p.voice-trouble { padding: 10px 14px 12px; border-top: 1px solid var(--hairline)
   .permissions .setting-row:has(.rule-choice), .setting-row:has(.skill-actions) { flex-wrap: wrap; }
   .setting-row:has(.skill-actions) > span { flex-basis: 100%; }
 }
+
+.home-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-wrap: anywhere; }
+.home-settings p { color: var(--text-soft); margin-inline: 14px; }
+.home-settings form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.home-settings form .pill { justify-self: end; }
+.home-settings .setting-row { flex-wrap: wrap; }
+.home-settings .setting-row > span:first-child { flex-basis: min(200px, 100%); }
+.home-settings [role="alert"] { color: var(--danger); }
+.home-move { display: flex; align-items: center; gap: 9px; padding: 12px 14px 6px; }
+.home-move input { appearance: auto; margin: 0; width: 16px; height: 16px; flex: none; accent-color: var(--accent); }
+.home-settings .setting-card p { margin-bottom: 12px; font-size: var(--label-size); }
+.home-progress { padding: 24px; text-align: center; }
+.home-progress[open] { display: grid; justify-items: center; gap: 12px; }
+.home-window { display: flex; flex-direction: column; height: 100%; }
+.home-window > .app { min-height: 0; }
+.home-empty { height: 100%; padding: 16px; text-align: center; overflow-wrap: anywhere; }
+.home-notice { background: var(--surface); border-bottom: 1px solid var(--panel-border); text-align: center; }
+.home-notice { display: flex; flex-wrap: wrap; justify-content: center; font-size: var(--label-size); }
+.home-notice button { padding: 8px 16px; font-size: var(--label-size); text-decoration: underline; }
+.home-link { margin-top: 16px; }
+.row-draft { color: var(--accent); font-weight: 600; }

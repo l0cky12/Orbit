@@ -4,7 +4,7 @@ The service behind **Settings > Orbit Cloud**. It keeps accounts, sells plans th
 
 Nothing deploys it yet. The tests use stand-ins for Stripe, Fly.io and Hetzner, so make one real purchase in Stripe test mode, and one real box, before you sell anything.
 
-**The box image does not accept connection tokens yet.** Its address answers `/connect` with 404 until the image runs the check in [What a box must do](#what-a-box-must-do).
+[Orbit Home](../../docs/orbit-home.md) uses a dedicated, headless box per account. Its bridge verifies signed requests from this service. Ordinary interactive boxes still need the browser `/connect` exchange described [below](#what-a-box-must-do).
 
 ## Run it
 
@@ -69,7 +69,7 @@ The database holds the state of each box. A step that failed is repeated every m
 
 ## Routes
 
-Errors are `{error, message}`. Every route from `/v1/account` down, except the webhook, needs `Authorization: Bearer <session token>`.
+Account and billing errors are `{error, message}`. Use a control plane session for account, box and billing routes. The Stripe webhook verifies its own signature.
 
 | Route | Body | Answer |
 |---|---|---|
@@ -84,6 +84,18 @@ Errors are `{error, message}`. Every route from `/v1/account` down, except the w
 | `POST /v1/stripe/webhook` | A signed Stripe event | |
 | `GET /.well-known/jwks.json` | | The public key for connection tokens |
 | `GET /healthz` | | `{status}` |
+
+### Managed Orbit Home
+
+Deploy the matching box image before you enable Home. Set `BOX_IMAGE` to that image. Make sure the box can reach `PUBLIC_ORIGIN/.well-known/jwks.json` over HTTPS. Allow streaming responses and up to 128 MiB for a move through the reverse proxy. Allow at least 150 seconds for the upstream call. Keep the control plane database and signing key across restarts.
+
+1. `POST /v1/home/login` accepts `{email, password}`. The first request reserves one box on the current plan. A starting box returns 503 with `home_starting`. Retry after startup. A successful response contains `{account, token}`.
+2. Use that device token for `GET /v1/home/account` and workspace requests. It cannot manage billing or ordinary boxes. Its idle limit is 14 days. Activity extends it at most once an hour, up to 90 days after sign-in.
+3. `DELETE /v1/home/session` revokes this device and closes its streams. Other devices stay connected.
+
+The control plane selects the account's Home and signs a separate, single-use grant for the box, account, HTTP method and request path. The box checks these fields and accepts only supported workspace routes. Its private daemon token stays inside the box. A Home has `ORBIT_HOME_ACCOUNT_ID` set and starts without a VNC desktop. Do not add that variable to ordinary boxes.
+
+Home occupies a plan slot. The ordinary delete and browser connection routes refuse it. When the plan stops covering the box, the service suspends it and keeps the data. Restarting a suspended box later can resume schedules. See [rollback](../../docs/orbit-home.md#rollback) before restoring a local copy.
 
 ## What a box must do
 
@@ -117,7 +129,7 @@ A new host needs the four methods of `BoxProvider` in `src/provider.ts`. Each on
 - Nobody can reset a password, and email addresses are not verified.
 - The database is SQLite, so run one instance.
 - Boxes of an ended plan are never deleted. Decide how long you keep them.
-- The iPhone app has no Orbit Cloud page. The routes above are enough to build one.
+- The iPhone app can join Orbit Home. Manage plans and billing on the desktop.
 
 ## Check it
 

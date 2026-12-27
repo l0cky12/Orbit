@@ -50,8 +50,8 @@ WantedBy=multi-user.target
 `;
 
 /** Caddy gets the certificate, so the box needs a name in a DNS zone that Hetzner hosts for the operator. JSON is valid YAML. */
-export function cloudInit(id: string, host: string, box: BoxImage): string {
-  const env = Object.entries(newBoxEnv(id, box)).map(([name, value]) => `${name}=${value}\n`).join('');
+export function cloudInit(id: string, host: string, box: BoxImage, homeAccountId?: string): string {
+  const env = Object.entries(newBoxEnv(id, box, homeAccountId)).map(([name, value]) => `${name}=${value}\n`).join('');
   return `#cloud-config\n${JSON.stringify({
     ssh_pwauth: false,
     package_update: true,
@@ -99,21 +99,21 @@ export function hetznerProvider(config: HetznerConfig, box: BoxImage, pauseMs = 
     if (!(await eventually(() => isReady(urlOf(id)), SETUP_TRIES, pauseMs))) throw new Error(`box ${id} does not answer at ${urlOf(id)} yet`);
   };
 
-  const createServer = async (id: string): Promise<Server> => {
+  const createServer = async (id: string, homeAccountId?: string): Promise<Server> => {
     const created = await call('POST', '/v1/servers', {
       name: upstreamName(id),
       server_type: config.HETZNER_SERVER_TYPE,
       location: config.HETZNER_LOCATION,
       image: 'debian-13',
-      user_data: cloudInit(id, hostOf(id), box),
+      user_data: cloudInit(id, hostOf(id), box, homeAccountId),
       labels: { 'orbit-box': id },
     });
     return Created.parse(created).server;
   };
 
   return {
-    async createBox(id) {
-      const server = (await serverOf(id)) ?? (await createServer(id));
+    async createBox(id, homeAccountId) {
+      const server = (await serverOf(id)) ?? (await createServer(id, homeAccountId));
       const address = server.public_net.ipv4?.ip;
       if (!address) throw new Error(`the Hetzner server of box ${id} has no IPv4 address`);
       const record = { name: upstreamName(id), type: 'A', ttl: DNS_TTL_SECONDS, records: [{ value: address }] };

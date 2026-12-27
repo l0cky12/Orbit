@@ -35,12 +35,12 @@ export default function NotificationsScreen() {
 }
 
 function Settings({ client, token }: { client: DaemonClient; token: string }) {
-  const { url } = client;
+  const { url, account } = client;
   const load = useCallback(async () => {
     const { bots } = notificationsApi(client);
-    const [device, all] = await Promise.all([alerts.refresh({ url, token }), bots()]);
+    const [device, all] = await Promise.all([alerts.refresh({ url, token, account }), bots()]);
     return { device, bots: all };
-  }, [client, url, token]);
+  }, [client, url, token, account]);
   const { data, error, replace, reload } = useResource(load);
   const [isBusy, setBusy] = useState(false);
 
@@ -58,7 +58,7 @@ function Settings({ client, token }: { client: DaemonClient; token: string }) {
   const show = (device: Device | null) => data && replace({ ...data, device });
   const turnOn = () =>
     run(async () => {
-      const device = await alerts.turnOn({ url, token });
+      const device = await alerts.turnOn({ url, token, account });
       if (device) show(device);
       else
         Alert.alert('iOS blocks notifications from Orbit', 'Allow them in the iPhone settings, then turn them on here.', [

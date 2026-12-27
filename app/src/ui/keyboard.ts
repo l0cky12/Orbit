@@ -9,7 +9,7 @@ import {
 } from "./actions";
 import { moveInList, stepRegion } from "./focus";
 import { closeMenus, menuOpen, topDialog } from "./overlay-state";
-import { core, currentBot, view } from "./session";
+import { core, currentBot, home, view } from "./session";
 import { shortcuts, type CommandId } from "./shortcuts";
 
 const listedBots = () => [...document.querySelectorAll<HTMLElement>("#sidebar [data-bot]")].flatMap((row) => row.dataset.bot ?? []);
@@ -76,6 +76,7 @@ export function onKeyDown(event: KeyboardEvent) {
   if (!command && !listed) return;
   event.preventDefault();
   closeMenus();
+  if (home && !home.loaded() && command !== "settings") return;
   if (command) commands[command]();
   else if (listed) selectBot(listed);
 }

@@ -132,6 +132,55 @@ check("every Bot keeps its own unsent message", async (t) => {
   await t.select_bot("pip");
   equal(await composer(t), "For Pip", "message to Pip");
 });
+check("canceling a reply skips an unchanged draft and retries a failed save", async (t) => {
+  await t.evaluate(`{
+    window.orbitWrites = 0;
+    window.refuseOrbitWrite = false;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "orbit") {
+        window.orbitWrites++;
+        if (window.refuseOrbitWrite) throw new DOMException("full", "QuotaExceededError");
+      }
+      setItem.call(this, key, value);
+    };
+  }`);
+  const reply = async () => {
+    await t.click('.msg[data-kind="text"]', "right");
+    await t.pick("Reply");
+  };
+  await reply();
+  await t.act("reply-cancel");
+  equal(await t.evaluate("orbitWrites"), 0, "writes with an unchanged draft");
+
+  await reply();
+  const before = await stored(t, "orbit");
+  await t.evaluate("refuseOrbitWrite = true");
+  await t.click("#composer-input");
+  await t.type("Keep this draft");
+  await seesToast(t, UNSAVED);
+  equal(await t.evaluate("orbitWrites"), 1, "failed writes");
+  equal(await stored(t, "orbit"), before, "saved data after the failed write");
+
+  await t.evaluate("refuseOrbitWrite = false");
+  await t.act("reply-cancel");
+  equal(await t.evaluate("orbitWrites"), 2, "writes after the retry");
+  await reload(t);
+  equal(await composer(t), "Keep this draft", "draft after reload");
+});
+check("typing saves changes to a Bot that the inspector already handed out", async (t) => {
+  await t.click('.msg[data-kind="text"]', "right");
+  await t.click(".menu-reactions [data-emoji]");
+  await t.click("#composer-input");
+  await t.type("Draft");
+  await t.evaluate(`window.botForInspection = Orbit.current();`);
+  await t.type("!");
+  await t.evaluate(`botForInspection.name = "Inspecting Bot";`);
+  await t.type("!");
+  await reload(t);
+  await t.see(".hero-name", "Inspecting Bot");
+  equal(await composer(t), "Draft!!", "draft after reload");
+});
 check("a reaction survives a reload, and so does taking it back", async (t) => {
   await t.select_bot("juno");
   await t.click('.msg[data-kind="text"]', "right");
@@ -143,33 +192,6 @@ check("a reaction survives a reload, and so does taking it back", async (t) => {
   await t.until(`!document.querySelector(".reaction")`);
   await reload(t);
   equal(await has(t, ".reaction"), false, "reaction");
-});
-const forkFrom = async (t, selector) => {
-  await t.click(selector, "right");
-  await t.pick("Fork from here");
-};
-check("a fork ends at the chosen message, goes on alone and survives a reload", async (t) => {
-  await t.select_bot("juno");
-  const original = await transcript(t);
-  const end = await t.evaluate(`[...document.querySelectorAll(".msg")].findIndex((el) => el.dataset.kind === "text") + 1`);
-  await forkFrom(t, '.msg[data-kind="text"]');
-  await t.see('#sidebar [aria-current="true"]', "Juno (fork)");
-  equal(await transcript(t), original.slice(0, end), "fork");
-  await t.send("Hello there");
-  await t.until(`Orbit.messages().at(-1).from === "bot" && !Orbit.statusOf(Orbit.state.selected)`, 6000);
-  const fork = await transcript(t);
-  await reload(t);
-  equal(await transcript(t), fork, "fork after a reload");
-  await t.select_bot("juno");
-  equal(await transcript(t), original, "original");
-});
-check("a fork waits for the turn to end", async (t) => {
-  const bots = await t.evaluate("Orbit.data.bots.length");
-  await t.send("Hello there");
-  await t.see(".status", "Thinking");
-  await forkFrom(t, '.msg[data-kind="text"]');
-  await seesToast(t, "Wait for this turn to end, then fork");
-  equal(await t.evaluate("Orbit.data.bots.length"), bots, "number of Bots");
 });
 check("pinned, archived and unread Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Pin");
@@ -410,13 +432,17 @@ check("a blank section or routine name changes nothing", async (t) => {
   await t.select_bot("quill");
   const routines = `[...document.querySelectorAll(".routine")].map((el) => el.innerText.trim())`;
   const before = await t.evaluate(routines);
+  const tryBlank = async () => {
+    await fill(t, "title", "   ");
+    await t.click(`${OPEN_DIALOG} [type="submit"]`);
+    await t.see(`${OPEN_DIALOG} [role=alert]`, "Enter a routine title.");
+    await cancel(t);
+  };
   await t.act("add-routine");
-  await fill(t, "title", "   ");
-  await submit(t);
+  await tryBlank();
   equal(await t.evaluate(routines), before, "routines after a blank new one");
   await t.click(".routine-text");
-  await fill(t, "title", "   ");
-  await submit(t);
+  await tryBlank();
   equal(await t.evaluate(routines), before, "routines after a blank edit");
 });
 check("an item removed from the Library stays removed", async (t) => {
@@ -1947,6 +1973,7 @@ function standInShell() {
   const callbacks = new Map();
   const model = (id, name) => ({ id, name, efforts: ["low", "medium", "high"], defaultEffort: null });
   const answers = {
+    home_status: () => ({ kind: "local" }),
     load_documents: () => ({}),
     provider_overview: () => ({
       configured: { provider: "fake", model: null, effort: null },
@@ -3058,6 +3085,7 @@ function freshInstall() {
     });
   };
   const answers = {
+    home_status: () => ({ kind: "local" }),
     load_documents: () => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("shell:")).map(([key, text]) => [key.slice(6), text])),
     save_document: ({ key, text }) => {
       if (globalThis.refusesDocuments || globalThis.refusesDocument === key) throw { kind: "refused", message: "The disk is full" };
@@ -5597,6 +5625,8 @@ function draftCards() {
   const at = "2026-11-01T09:00:00.000Z";
   const mail = { service: "gmail", account: "", to: "kim@example.com", cc: "", bcc: "", subject: "Friday", body: "See you at nine.", threadId: "" };
   const drafts = [mail, { service: "slack", target: "#team", threadTs: "1.2", body: "Standup moved to ten." }];
+  const workspace = { id: "T123", name: "Example Team", host: "example.slack.com" };
+  const connected = sessionStorage.getItem("slackConnected") === "true";
   const saved = JSON.parse(sessionStorage.getItem("cards"));
   const cards = new Map(saved ?? drafts.map((draft, n) => [`00000000-0000-4000-8000-00000000000${n}`, { draft, state: "pending", revision: 0, error: null, unconfirmed: false, sentAt: null }]));
   const ids = [...cards.keys()];
@@ -5606,6 +5636,7 @@ function draftCards() {
     return { id, ...cards.get(id) };
   };
   const isOpen = (id) => ["pending", "failed"].includes(cards.get(id).state);
+  const read = (id) => ({ id, ...cards.get(id), ...(cards.get(id).draft.service === "slack" && { slackWorkspaces: connected ? [workspace] : [] }) });
   globalThis.connectorCalls = [];
   const events = ids.flatMap((id, n) => [
     { seq: 2 + 2 * n, at, kind: "tool_call", callId: `call-${n}`, tool: "draft_external_message", input: {}, access: "safe" },
@@ -5618,17 +5649,30 @@ function draftCards() {
       send({ index: 0, message: { kind: "opening", lastSeq: isPip ? 5 : 0 } });
       if (isPip) send({ index: 1, message: { kind: "events", events: [{ seq: 1, at, kind: "turn_started", turnId: "chat-1", text: "Tell Kim and the team" }, ...events] } });
     },
-    draft_card: ({ id }) => ({ id, ...cards.get(id) }),
-    save_draft_card: ({ id, changes }) => change(id, isOpen(id) ? { draft: { ...cards.get(id).draft, ...changes } } : {}),
-    discard_draft_card: ({ id }) => change(id, isOpen(id) ? { state: "discarded", error: null } : {}),
+    draft_card: ({ id }) => read(id),
+    save_draft_card({ id, changes }) {
+      if (isOpen(id)) change(id, { draft: { ...cards.get(id).draft, ...changes }, slackDelivery: undefined });
+      return read(id);
+    },
+    review_draft_card({ id, draft, revision }) {
+      if (!connected || draft.workspace !== workspace.id || cards.get(id).revision !== revision) throw Error("Cannot review this draft.");
+      change(id, { draft, slackDelivery: { workspace, channel: { id: "C123", name: draft.target.slice(1) }, messageTs: null, url: "https://example.slack.com/archives/C123" } });
+      return read(id);
+    },
+    discard_draft_card({ id }) {
+      if (isOpen(id)) change(id, { state: "discarded", error: null });
+      return read(id);
+    },
     async send_draft_card({ id, draft, revision }) {
-      if (!isOpen(id)) return { id, ...cards.get(id) };
+      if (!isOpen(id)) return read(id);
       if (cards.get(id).revision !== revision) throw { kind: "busy", message: "This draft changed on another device. Check it, then send again." };
+      const reviewed = cards.get(id).slackDelivery;
+      if (draft.service === "slack" && !reviewed) throw Error("Review the Slack draft before sending.");
       change(id, { draft, state: "sending", error: null });
       connectorCalls.push(draft);
       await new Promise((resolve) => setTimeout(resolve, 150));
-      const sent = draft.service === "gmail";
-      return change(id, sent ? { state: "sent", sentAt: at } : { state: "failed", error: "Slack is not connected, so Orbit cannot send this message yet." });
+      change(id, { state: "sent", sentAt: at, ...(reviewed && { slackDelivery: { ...reviewed, messageTs: "1760000000.000100", url: reviewed.url + "/p1760000000000100" } }) });
+      return read(id);
     },
   };
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) ?? null : invoke(command, args));
@@ -5675,15 +5719,39 @@ check("a draft card sends the edited email once, and stays sent after a reload",
 check("a draft card that cannot be sent says why, keeps the edits, and can be discarded", async (t) => {
   await openDraftCards(t);
   await editDraft(t, "Slack", "To", "#launch");
-  await t.click(draftButton("Slack", "send"));
-  await t.see('.draft-send[data-state="failed"] [role="alert"]', "Slack is not connected");
-  equal(await draftText(t, "Slack", "To"), "#launch", "the channel after a failed send");
-  await t.see(draftButton("Slack", "send"), "Send again");
+  await t.see('.draft-send[aria-label="Slack draft"]', "Slack posting is unavailable");
+  equal(await draftText(t, "Slack", "To"), "#launch", "the edited channel");
+  equal(await has(t, draftButton("Slack", "review") + ":enabled"), false, "review without a connection");
+  equal(await has(t, draftButton("Slack", "send") + ":enabled"), false, "send without a connection");
   await t.click(draftButton("Slack", "discard"));
   await t.see('.draft-send[data-state="discarded"]', "Discarded · #launch");
   await reloadCards(t);
   await t.see('.draft-send[data-state="discarded"]', "Discarded · #launch");
   equal(await t.evaluate("connectorCalls.length"), 0, "messages sent after the reload");
+}, SAVED_THEME);
+
+check("a Slack draft card sends only the reviewed edit and keeps its receipt", async (t) => {
+  await t.evaluate('sessionStorage.setItem("slackConnected", "true")');
+  await openDraftCards(t);
+  const card = '.draft-send[aria-label="Slack draft"]';
+  await t.evaluate(`{ const select = document.querySelector(${js(card + " select")}); select.value = "T123"; select.dispatchEvent(new Event("change", { bubbles: true })); }`);
+  await editDraft(t, "Slack", "To", "#launch");
+  await editDraft(t, "Slack", "Message", "See you at eleven.");
+  equal(await has(t, draftButton("Slack", "send") + ":enabled"), false, "send before review");
+  await t.click(draftButton("Slack", "review"));
+  await t.see(card + " .draft-send-destination", "Example Team (example.slack.com)");
+  await t.see(card + " .draft-send-destination", "#launch");
+  equal(await t.evaluate("connectorCalls.length"), 0, "messages sent by reviewing");
+  await editDraft(t, "Slack", "Message", "See you at noon.");
+  equal(await has(t, draftButton("Slack", "send") + ":enabled"), false, "send after a new edit");
+  await t.click(draftButton("Slack", "review"));
+  await t.until(`document.querySelector(${js(draftButton("Slack", "send") + ":enabled")})`);
+  await t.evaluate(`{ const send = document.querySelector(${js(draftButton("Slack", "send"))}); send.click(); send.click(); }`);
+  await t.see(card, "Sent · Example Team · #launch");
+  equal(await t.evaluate("connectorCalls.map(({ workspace, target, threadTs, body }) => [workspace, target, threadTs, body])"), [["T123", "#launch", "", "See you at noon."]], "the message sent");
+  await reloadCards(t);
+  await t.see(card, "View message in Slack");
+  equal(await t.evaluate(`document.querySelector(${js(card + " a")}).href`), "https://example.slack.com/archives/C123/p1760000000000100", "the receipt link");
 }, SAVED_THEME);
 
 await run(process.argv.slice(2));

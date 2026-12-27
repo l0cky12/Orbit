@@ -1,0 +1,182 @@
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { it, vi } from 'vitest';
+import { initHome, loadAccount } from '../src/home/account.js';
+import { startHomeGateway } from '../src/home/gateway.js';
+import { listen } from '../src/http.js';
+import { call as toolCall, expectPrivateFile, makeHome, onFileFinished, Session, startInProcess, until, type Home } from './helpers.js';
+
+const email = 'owner@example.net';
+const password = 'a test password for home';
+const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+const call = (url: string, token: string, path: string, method = 'GET') => fetch(url + path, { headers: auth(token), method, signal: AbortSignal.timeout(5000) });
+const login = (url: string, credentials: unknown = { email, password }) =>
+  fetch(url + '/v1/home/login', { method: 'POST', body: JSON.stringify(credentials) });
+
+async function signIn(url: string) {
+  const response = await login(url);
+  if (!response.ok) throw new Error(`login failed: ${response.status}`);
+  return (await response.json()) as { account: { id: string; email: string }; token: string };
+}
+
+async function start(home: Home, daemon: { url: string; token: string }) {
+  const gateway = await startHomeGateway(loadAccount(home.path), daemon);
+  if (!gateway) throw new Error('gateway disabled');
+  onFileFinished(async () => gateway.close());
+  return gateway;
+}
+
+it('keeps accounts separate and persists only expiring device hashes across restarts', async ({ expect }) => {
+  const a = makeHome();
+  const b = makeHome();
+  const { daemon } = await startInProcess(a);
+  const other = await startInProcess(b);
+  expect(await startHomeGateway(loadAccount(a.path), daemon)).toBeNull();
+  await initHome(a.path, email, password, 0);
+  await initHome(b.path, email, password, 0);
+  const first = await start(a, daemon);
+  const second = await start(b, other.daemon);
+  const { token, account } = await signIn(first.url);
+  expect(account).toEqual({ email, id: first.accountId });
+  expect(token).not.toEqual(daemon.token);
+  expect((await signIn(second.url)).account.id).not.toBe(account.id);
+  expect((await call(second.url, token, '/v1/home/account')).status).toBe(401);
+  expect((await call(first.url, daemon.token, '/v1/health')).status).toBe(401);
+  expect((await call(daemon.url, token, '/v1/health')).status).toBe(401);
+  const path = join(a.path, 'home-account.json');
+  expectPrivateFile(path);
+  for (const secret of [token, password, daemon.token]) expect(readFileSync(path, 'utf8')).not.toContain(secret);
+
+  first.close();
+  const { url } = await start(a, daemon);
+  const identity = await call(url, token, '/v1/home/account');
+  expect(identity.headers.get('cache-control')).toBe('no-store');
+  expect(await identity.json()).toEqual({ account });
+  const original = Date.now();
+  const now = vi.spyOn(Date, 'now').mockReturnValue(original + 15 * 24 * 60 * 60 * 1000);
+  try {
+    expect((await call(url, token, '/v1/home/account')).status).toBe(401);
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('ends only the revoked stream, keeps the other device live and closes all on shutdown', async ({ expect }) => {
+  const home = makeHome();
+  const { daemon, api } = await startInProcess(home);
+  await initHome(home.path, email, password, 0);
+  const gateway = await start(home, daemon);
+  const { url } = gateway;
+  const first = await signIn(url);
+  const second = await signIn(url);
+  expect(first.token).not.toBe(second.token);
+  const watch = async (token: string) => {
+    const response = await call(url, token, '/v1/stream');
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    return response.body!.getReader();
+  };
+  const one = await watch(first.token);
+  const two = await watch(second.token);
+  expect(await (await call(url, first.token, '/v1/home/session', 'DELETE')).json()).toEqual({ ok: true });
+  await expect(one.read()).rejects.toThrow();
+  expect((await call(url, first.token, '/v1/health')).status).toBe(401);
+  const created = await api.call<{ id: string }>('POST', '/v1/sessions', { title: 'remote work' });
+  expect(new TextDecoder().decode((await two.read()).value)).toContain(created.id);
+  gateway.close();
+  await expect(two.read()).rejects.toThrow();
+  const next = await start(home, daemon);
+  expect((await call(next.url, first.token, '/v1/health')).status).toBe(401);
+  expect((await call(next.url, second.token, '/v1/health')).status).toBe(200);
+});
+
+it('holds queued text on sign-out until a device of the same account resumes it', async ({ expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  const { daemon, api } = await startInProcess(home);
+  const url = daemon.homeUrl!;
+  const first = await signIn(url);
+  const second = await signIn(url);
+  const session = await Session.create(api);
+  await session.send(toolCall('write_file', { path: 'before.txt', content: 'synthetic' }));
+  const path = `/v1/sessions/${session.id}/follow-ups`;
+  const message = { id: 'after-switch', text: 'After signing out' };
+  const post = (route: string, token: string, body: unknown) => fetch(url + route, {
+    method: 'POST', headers: { ...auth(token), 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  expect((await post(path, first.token, message)).status).toBe(202);
+  expect((await call(url, first.token, '/v1/home/session', 'DELETE')).status).toBe(200);
+  expect((await post(path + '/state', first.token, { paused: false })).status).toBe(401);
+  await session.decideNext('approve');
+  expect(await (await call(url, second.token, path)).json()).toMatchObject({ paused: true, messages: [message] });
+  expect((await session.events()).filter(({ kind }) => kind === 'turn_started')).toHaveLength(1);
+  expect((await post(path + '/state', second.token, { paused: false })).status).toBe(200);
+  await until('the same account to resume a follow-up', async () => (await session.events()).some((event) =>
+    event.kind === 'turn_started' && event.turnId === message.id));
+});
+
+it('limits sign-ins for the whole Home and hides whether the email exists', async ({ expect }) => {
+  const home = makeHome();
+  await initHome(home.path, email, password, 0);
+  const { url } = await start(home, { url: 'http://127.0.0.1:1', token: 'unused' });
+  const wrongEmail = await login(url, { email: 'someone@example.net', password });
+  const wrongPassword = await login(url, { email, password: 'wrong' });
+  expect(wrongEmail.status).toBe(401);
+  expect(wrongPassword.status).toBe(401);
+  expect(await wrongEmail.json()).toEqual(await wrongPassword.json());
+  for (let i = 0; i < 4; i++) expect((await login(url, {})).status).toBe(401);
+  expect((await login(url)).status).toBe(429);
+});
+
+function rawStatus(url: string, token: string, method: string, path: string) {
+  return new Promise<number | undefined>((resolve, reject) => {
+    request(url, { path, method, headers: auth(token) }, (response) => {
+      response.resume();
+      resolve(response.statusCode);
+    }).on('error', reject).end();
+  });
+}
+
+it('checks raw paths and methods before forwarding, streams imports and refuses redirects and unrelated headers', async ({ expect }) => {
+  const home = makeHome();
+  const secret = 'local daemon token';
+  const seen: string[] = [];
+  const daemon = createServer(async (req, res) => {
+    const path = req.url ?? '';
+    if (path.startsWith('/identity?nonce=')) {
+      const nonce = path.split('=')[1];
+      return res.end(createHmac('sha256', secret).update(`${nonce}:${req.socket.localPort}`).digest('hex'));
+    }
+    seen.push(path);
+    if (path === '/v1/sessions') return res.writeHead(307, { location: '/v1/cloud' }).end();
+    res.setHeader('set-cookie', 'should-not-pass=yes');
+    res.end(JSON.stringify({ authorized: req.headers.authorization === 'Bearer ' + secret, cookie: req.headers.cookie, forwarded: req.headers['x-forwarded-for'], cursor: req.headers['last-event-id'], length: (await text(req)).length }));
+  });
+  const upstream = await listen(daemon, 0);
+  onFileFinished(async () => daemon.close());
+  await initHome(home.path, email, password, 0);
+  const { url } = await start(home, { url: upstream, token: secret });
+  const { token } = await signIn(url);
+  for (const [method, path] of [
+    ['PUT', '/v1/agents'], ['PUT', '/v1/agents?overwrite=true'], ['GET', '/v1/cloud'], ['POST', '/v1/home/move'],
+    ['POST', '/v1/home/profile'], ['GET', '/v1/home/import'], ['GET', '/v1/home/other'], ['POST', '/v1/home/cancel/'],
+    ['GET', '/identity'], ['POST', '/v1/providers/codex/install'], ['GET', '/v1/boxes'], ['GET', '/v1/vault'],
+    ['GET', '/v1/sessions/%2e%2e/cloud'], ['GET', '/v1/sessions/../cloud'], ['GET', '/v1/sessions//x'],
+    ['GET', '/v1/sessions/%2Ffoo'], ['GET', '/v1/sessions/%252f'], ['GET', '/v1/sessions/%zz'], ['GET', '/v1/sessions/..\\cloud'],
+    ['GET', '//example.net/v1/sessions'], ['GET', 'http://example.net/v1/sessions'],
+  ] as const) expect(await rawStatus(url, token, method, path), path).toBe(404);
+  expect(seen).toEqual([]);
+  const redirected = await call(url, token, '/v1/sessions');
+  expect(redirected.status).toBe(502);
+  expect(redirected.headers.has('location')).toBe(false);
+  expect(seen).toEqual(['/v1/sessions']);
+  const body = JSON.stringify({ data: 'x'.repeat(2 ** 21) });
+  const imported = await fetch(url + '/v1/home/import', { method: 'POST', body, headers: { ...auth(token), cookie: 'private', 'x-forwarded-for': 'private', 'last-event-id': '17' } });
+  expect(await imported.json()).toEqual({ authorized: true, cursor: '17', length: body.length });
+  expect(imported.headers.has('set-cookie')).toBe(false);
+  for (const [method, path] of [['GET', '/v1/home/revision'], ['GET', '/v1/home/profile'], ['PUT', '/v1/home/profile'], ['POST', '/v1/home/cancel'], ['GET', '/v1/agents']] as const) {
+    expect((await call(url, token, path, method)).status).toBe(200);
+  }
+});

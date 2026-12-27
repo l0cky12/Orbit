@@ -90,11 +90,11 @@ const confirmDelete = ({ id, name }: CloudBox) =>
   });
 
 function BoxRow({ box, busy }: { box: CloudBox; busy: Busy }) {
-  const { id, name, status } = box;
+  const { id, name, status, isHome } = box;
   return (
     <Row label={name} note={noteOfBox(box)}>
       <span className="cloud-status" data-status={status}>{statusOf(box)}</span>
-      {status === "running" && (
+      {status === "running" && !isHome && (
         <button className="pill is-quiet" data-open-box={id} aria-label={`Open ${name}`} disabled={busy !== null} onClick={() => void act({ kind: "open_box", id })}>
           Open
         </button>
@@ -104,7 +104,7 @@ function BoxRow({ box, busy }: { box: CloudBox; busy: Busy }) {
         onClick={(event) =>
           openMenu(event.currentTarget, [
             { label: "Restart", icon: "refresh", disabled: status !== "running" && status !== "failed", run: () => void act({ kind: "restart_box", id }) },
-            { label: "Delete", icon: "trash", danger: true, run: () => confirmDelete(box) },
+            ...(isHome ? [] : [{ label: "Delete", icon: "trash", danger: true, run: () => confirmDelete(box) } as const]),
           ], { side: "end", width: 170 })}
       >
         <Icon name="more" size={16} />

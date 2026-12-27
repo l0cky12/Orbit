@@ -3,6 +3,7 @@ import { brandOf, EFFORT_NAMES, modelsOf, type Model } from "../../core/provider
 import { isWaiting } from "../../core/providers/store";
 import type { ApiProvider, Overview } from "../../core/providers/types";
 import { providers, useProviders } from "../../ui/models";
+import { mode } from "../../ui/session";
 import { CliRow } from "./provider-cli";
 import { keyBrands, ModelKeyForm, SetupSteps, type KeyBrand } from "./provider-keys";
 import { ProviderRow } from "./provider-row";
@@ -72,8 +73,13 @@ export function useLiveProviders() {
   return state;
 }
 
+/** In Orbit Home the providers belong to the Orbit Cloud box, which has no CLI to sign in to or install. */
+const HOME_KEYS = "In Orbit Home, API keys you enter here are stored on your Orbit Cloud box. Keys on a local Orbit stay on that computer and never transfer when you move.";
+const HOME_CLI = "An Orbit Cloud box does not support CLI sign-in or install. Use an API key.";
+
 export function Providers() {
   const { overview, checking, trouble } = useLiveProviders();
+  const inHome = mode.kind === "home";
   const models = overview ? modelsOf(overview) : [];
   const servers = overview?.api?.filter(({ provider }) => !brandOf(provider)) ?? [];
   return (
@@ -86,18 +92,19 @@ export function Providers() {
             {checking ? "Checking" : "Check again"}
           </button>
         </header>
-        {overview && (
+        {overview && !inHome && (
           <ul className="setting-card">
             {overview.cli.map((cli) => <CliRow cli={cli} models={models.filter(({ provider }) => provider === cli.provider)} key={cli.provider} />)}
           </ul>
         )}
-        <p>Sign in through a CLI to use a plan you already pay for.</p>
+        <p>{inHome ? HOME_CLI : "Sign in through a CLI to use a plan you already pay for."}</p>
       </section>
       {overview && (
         <section>
           <h3>API key providers</h3>
+          {inHome && <p className="providers-home" role="note">{HOME_KEYS}</p>}
           <ul className="setting-card">
-            {keyBrands.map((brand) => <KeyRow brand={brand} overview={overview} key={brand.id} />)}
+            {keyBrands.filter((brand) => !inHome || brand.id !== "ollama").map((brand) => <KeyRow brand={brand} overview={overview} key={brand.id} />)}
             {servers.map((api) => <ServerRow api={api} models={models.filter(({ provider }) => provider === api.provider)} key={api.provider} />)}
           </ul>
           <p>{overview.api?.length ? "agentd keeps the keys you save here and never shows them again." : "agentd doesn't report which keys are set."}</p>

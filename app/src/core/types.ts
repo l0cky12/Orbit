@@ -19,11 +19,15 @@ export type Scene = "coast" | "berth" | "dawn" | "chart" | "plan";
 
 export interface Routine {
   readonly id: string;
+  readonly updatedAt?: string;
   readonly title: string;
   /** Readable text. For a routine that events start it describes the event, and `event` holds the schedule. */
   readonly when: string;
   readonly on: boolean;
   readonly event?: EventSchedule;
+  readonly changeAlerts?: boolean;
+  readonly comparisonValue?: string;
+  readonly nextRunAt?: string;
 }
 
 export const OUTCOMES = ["running", "waiting_approval", "completed", "stopped", "failed"] as const;
@@ -320,8 +324,8 @@ export interface Core {
   updateBot(change: { botId: string; patch: BotPatch }): void;
   moveBot(move: { botId: string; section: string }): void;
   deleteBot(botId: string): void;
-  saveRoutine(change: { botId: string; routine: Omit<Routine, "id"> & { id?: string } }): string;
-  deleteRoutine(routine: { botId: string; routineId: string }): void;
+  saveRoutine(change: { botId: string; routine: Omit<Routine, "id"> & { id?: string } }): string | Promise<string>;
+  deleteRoutine(routine: { botId: string; routineId: string; baseUpdatedAt?: string | undefined }): void;
   /** Starts a run now. Does nothing while the routine's last run is still active. */
   runRoutine(routine: { botId: string; routineId: string }): void;
   removeLibraryItem(change: { botId: string; name: string }): void;

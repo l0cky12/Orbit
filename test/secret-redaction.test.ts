@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { describe, it, onTestFinished, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
@@ -249,6 +249,67 @@ it('redacts each line of a secret that has several lines', ({ expect }) => {
   const secrets = new Secrets({ KEY: 'first-line-of-key\n  second-line-of-key\nend' });
   expect(secrets.redact('server says second-line-of-key')).toBe('server says [redacted:KEY]');
   expect(secrets.redact('the end')).toBe('the end');
+});
+
+it.each([0, 64])('preserves exact redaction with %i other secrets', (count) => {
+  const literal = 'abcdéXY🦔';
+  const values = Object.fromEntries(Array.from({ length: count }, (_, index) => [`S${index}`, `x${(index + 50).toString(36)}-fixture-secret/`]));
+  const secrets = new Secrets({ KEY: literal, ...values });
+  const encoded = Buffer.from(literal).toString('hex');
+  const wrapped = encoded.replace(/.{4}(?=.)/g, '$&\\r\\n\n');
+  const prefix = 'ordinary text before the value: ';
+  expect(secrets.redactDeep({
+    first: literal + prefix,
+    last: prefix + literal,
+    escaped: prefix + encodeURIComponent(literal),
+    wrapped: prefix + wrapped,
+    truncated: prefix + literal.slice(1),
+  })).toEqual({
+    first: '[redacted:KEY]' + prefix,
+    last: prefix + '[redacted:KEY]',
+    escaped: prefix + '[redacted:KEY]',
+    wrapped: prefix + '[redacted:KEY]',
+    truncated: prefix + literal.slice(1),
+  });
+});
+
+it.each([
+  [11, undefined],
+  [16, 'fixture-only-value'],
+  [17, 'look-only-value'],
+] as const)('redacts the daemon token and provider key with %i clues', (_count, extra) => {
+  const token = '0123bcdef4567890'.repeat(4);
+  const key = 'sk-ant-fixture-only-0123456789abcdef'.repeat(2);
+  const extras = extra ? { EXTRA: extra } : {};
+  const secrets = new Secrets({ ANTHROPIC_API_KEY: key, ...extras }, { DAEMON_TOKEN: token });
+  const wrapped = Buffer.from(key).toString('hex').replace(/.{11}(?=.)/g, '$&\r\n');
+
+  expect(secrets.redact(`${key} 🦔 ${token}\n${wrapped}`))
+    .toBe('[redacted:ANTHROPIC_API_KEY] 🦔 [redacted:DAEMON_TOKEN]\n[redacted:ANTHROPIC_API_KEY]');
+  if (extra) expect(secrets.redact(`additional fixture value: ${extra}`)).toBe('additional fixture value: [redacted:EXTRA]');
+});
+
+it.each([
+  [17, 'GOCSPX-fixture-only-0123456789'],
+  [18, 'GOCSPX-äfixture-only-0123456789'],
+] as const)('redacts a packaged desktop client with %i clues', (_count, client) => {
+  const token = '0123bcdef4567890'.repeat(4);
+  const key = 'sk-ant-fixture-only-0123456789abcdef'.repeat(2);
+  const secrets = new Secrets({ ANTHROPIC_API_KEY: key }, { DAEMON_TOKEN: token, GOOGLE_OAUTH_CLIENT_SECRET: client });
+  const wrapped = Buffer.from(client).toString('hex').replace(/.{11}(?=.)/g, '$&\r\n');
+  const redacted = '[redacted:GOOGLE_OAUTH_CLIENT_SECRET]';
+
+  expect(secrets.redactDeep({
+    raw: `${client} 🦔 ${token} ${key}`,
+    encoded: `client: ${encodeURIComponent(client)}`,
+    wrapped: `client: ${wrapped}`,
+    partial: `client: ${client.slice(1)}`,
+  })).toEqual({
+    raw: `${redacted} 🦔 [redacted:DAEMON_TOKEN] [redacted:ANTHROPIC_API_KEY]`,
+    encoded: `client: ${redacted}`,
+    wrapped: `client: ${redacted}`,
+    partial: `client: ${client.slice(1)}`,
+  });
 });
 
 it('redacts every one of many secrets, including one that contains another', ({ expect }) => {

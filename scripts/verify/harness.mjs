@@ -52,12 +52,13 @@ export class Agent {
   #env;
   #folder;
 
-  constructor({ entry, folder, config }) {
+  constructor({ entry, folder, config, managedAccountId }) {
     this.home = realpathSync(mkdtempSync(join(tmpdir(), 'verify-live-')));
     temporaryHomes.add(this.home);
     writeFileSync(join(this.home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' }, ...config }));
     this.programs = join(this.home, 'bin');
     this.#env = { PATH: `${this.programs}${delimiter}${process.env.PATH}`, HOME: this.home, AGENTD_HOME: this.home };
+    if (managedAccountId) this.#env.ORBIT_HOME_ACCOUNT_ID = managedAccountId;
     this.#entry = entry;
     this.#folder = folder;
   }

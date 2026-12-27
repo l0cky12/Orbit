@@ -4,7 +4,7 @@ import type { World } from "../../core/types";
 import type { IconName } from "../../lib/icon-paths";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
-import { useView, useWorld, view } from "../../ui/session";
+import { mode, useView, useWorld, view } from "../../ui/session";
 import { pulledSkills } from "../../ui/skills";
 import { ACCENTS, LANGUAGES, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
@@ -17,6 +17,7 @@ import { openBackup } from "./backup";
 import { confirmReset } from "./bot-dialogs";
 import { Caps } from "./Caps";
 import { DesktopSections } from "./desktop-settings";
+import { HomeCloud, HomeSettings, SharedWorkspaceLink } from "./home-settings";
 import { Memory } from "./memory";
 import { Permissions } from "./permissions";
 import { Providers } from "./providers";
@@ -27,7 +28,7 @@ import { Skills } from "./skills";
 import { Updates } from "./updates";
 import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "voice" | "account" | "cloud" | "usage" | "bots" | "memory" | "skills" | "boxes" | "byo-cloud" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "home" | "account" | "cloud" | "usage" | "bots" | "memory" | "skills" | "boxes" | "byo-cloud" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -178,12 +179,27 @@ interface Shown {
   readonly page: SettingsPage;
   readonly skillSlug?: string | undefined;
 }
-export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<Pick<Shown, "skillSlug">> }[] = [
+/** `go` lets a page point at another page of the same Settings window. */
+interface PageProps extends Pick<Shown, "skillSlug"> {
+  readonly go: (page: SettingsPage) => void;
+}
+
+/** Orbit Home keeps its own plan and billing out of reach, because only a local Orbit can change them. */
+const OrbitCloud = ({ go }: PageProps) =>
+  mode.kind === "home" ? <HomeCloud go={go} /> : (
+    <>
+      <CloudPage />
+      {build.desktopSettings && <SharedWorkspaceLink go={go} />}
+    </>
+  );
+
+export const settingsPages: readonly { id: SettingsPage; label: string; title?: string; icon: IconName; Content: ComponentType<PageProps> }[] = [
   { id: "general", label: "General", icon: "gear", Content: General },
   { id: "providers", label: "Providers", title: "Providers & Subscriptions", icon: "globe", Content: Providers },
   { id: "voice", label: "Voice", title: "Voice-to-Text", icon: "mic", Content: Voice },
-  { id: "account", label: "Account", icon: "person", Content: Account },
-  { id: "cloud", label: "Orbit Cloud", icon: "window", Content: CloudPage },
+  ...(mode.kind === "local" ? [{ id: "account", label: "Account", icon: "person", Content: Account } as const] : []),
+  { id: "cloud", label: "Orbit Cloud", icon: "window", Content: OrbitCloud },
+  ...(build.desktopSettings ? [{ id: "home", label: "Orbit Home", title: "Orbit Home, shared workspace", icon: "globe", Content: HomeSettings } as const] : []),
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },
@@ -198,6 +214,10 @@ function Settings({ first }: { first: Shown }) {
   const [shown, setShown] = useState(first);
   const nav = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
+  const go = (id: SettingsPage) => {
+    setShown({ page: id });
+    if (page.current) page.current.scrollTop = 0;
+  };
   useEffect(() => nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ focusVisible: false }), []);
   useEffect(() => void pulledSkills.load(), []);
   return (
@@ -208,10 +228,7 @@ function Settings({ first }: { first: Shown }) {
             key={id}
             data-page={id}
             aria-current={id === shown.page ? "page" : "false"}
-            onClick={() => {
-              setShown({ page: id });
-              if (page.current) page.current.scrollTop = 0;
-            }}
+            onClick={() => go(id)}
           >
             <Icon name={icon} size={17} />
             {label}
@@ -229,7 +246,7 @@ function Settings({ first }: { first: Shown }) {
             id === shown.page && (
               <Fragment key={id}>
                 <h2>{title}</h2>
-                <Content skillSlug={shown.skillSlug} />
+                <Content skillSlug={shown.skillSlug} go={go} />
               </Fragment>
             ),
         )}

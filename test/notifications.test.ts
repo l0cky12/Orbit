@@ -11,10 +11,13 @@ import { describe, it, vi } from 'vitest';
 import type { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
 import { EventLog, type EventBody } from '../src/events.js';
+import { FakeProvider } from '../src/fake.js';
 import { Apns } from '../src/notifications/apns.js';
 import { Notifications, type BotView, type DeviceView } from '../src/notifications/notifications.js';
 import { isQuiet, Registration } from '../src/notifications/registration.js';
 import { Secrets } from '../src/secrets.js';
+import type { Routine, RoutineRun } from '../src/routines/routines.js';
+import type { ModelReply, ModelRequest } from '../src/provider.js';
 import { call, closeLater, expectPrivateFile, makeHome, onFileFinished, Session, spawnDaemon, startInProcess, until } from './helpers.js';
 
 type Published = { topic: string; title: string; message: string; click: string; priority: number };
@@ -93,6 +96,27 @@ const put = (api: ApiClient, id: string, body: object) => api.call<{ device: Dev
 const clock = (offsetMinutes: number) => new Date(Date.now() + offsetMinutes * 60_000).toISOString().slice(11, 16);
 const quietNow = () => ({ start: clock(-60), end: clock(60), timezone: 'UTC' });
 const quietLater = () => ({ start: clock(120), end: clock(240), timezone: 'UTC' });
+
+const makeCheck = (api: ApiClient, changeAlerts = true, prompt = 'Check status') => api.call<Routine>('POST', '/v1/routines', {
+  title: 'Check status', prompt, schedule: { kind: 'interval', everySeconds: 3_600 }, changeAlerts,
+});
+const check = async (api: ApiClient, { id }: Routine) => {
+  const run = await api.call<RoutineRun>('POST', `/v1/routines/${id}/run`);
+  await new Session(api, run.sessionId).settled();
+  return run;
+};
+const collectFrom = async (api: ApiClient, id: string, shown: string[] = []) => (await api.call<Collected>('POST', `/v1/notifications/devices/${id}/collect`, { shown })).waiting;
+
+class CheckReplies extends FakeProvider {
+  value = 'OK';
+  override async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+    if (this.value === 'failed') throw new Error('Status unavailable');
+    if (this.value === 'slow') await sleep(60_000, undefined, { signal });
+    const reply = await super.complete(request, signal);
+    if (reply.stopReason === 'tool_use') return reply;
+    return { ...reply, content: [{ type: 'text', text: this.value }] };
+  }
+}
 
 describe.concurrent('device registration', () => {
   it('survives a restart, and never gives the APNs token back', async ({ expect }) => {
@@ -344,6 +368,107 @@ describe.concurrent('dispatch', () => {
     });
     expect(more).toEqual([]);
     expect(await collect(reply?.entry ?? '')).toEqual([]);
+  });
+
+  it('keeps one result and the pending decision from six identical routine successes', async ({ expect }) => {
+    const { api } = await startInProcess(makeHome());
+    const id = randomUUID();
+    await put(api, id, { showPreview: true });
+    const routine = await makeCheck(api);
+    for (let index = 0; index < 6; index++) await check(api, routine);
+    const decision = await makeCheck(api, true, call('write_file', { path: 'report.md', content: 'test' }));
+    await check(api, decision);
+    const waiting = await collectFrom(api, id);
+    expect(waiting.map(({ message }) => message.kind)).toEqual(['reply', 'approval']);
+    const { runs } = await api.call<{ runs: RoutineRun[] }>('GET', `/v1/routines/${routine.id}/runs`);
+    expect(runs.map(({ outcome, reply }) => [outcome, reply])).toEqual(Array.from({ length: 6 }, () => ['completed', 'ok']));
+    expect(await api.call<Routine>('GET', `/v1/routines/${routine.id}`)).toMatchObject({ changeAlerts: true, comparisonValue: 'ok' });
+    expect(await api.call<Routine>('PATCH', `/v1/routines/${decision.id}`, { paused: true })).toMatchObject({ paused: true, nextRunAt: null });
+    expect(await collectFrom(api, id, [waiting[0]?.entry ?? ''])).toMatchObject([{ message: { kind: 'approval' } }]);
+  });
+
+  it('announces changes, failures, recovery, returns and the first result from another routine', async ({ expect }) => {
+    const provider = new CheckReplies();
+    const { api } = await startInProcess(makeHome(), provider);
+    const id = randomUUID();
+    await put(api, id, { showPreview: true });
+    const routine = await makeCheck(api);
+    const sessions: string[] = [];
+    for (const value of ['OK', 'OK', 'late', 'late', 'failed', 'late', 'OK']) {
+      provider.value = value;
+      sessions.push((await check(api, routine)).sessionId);
+    }
+    const waiting = await collectFrom(api, id);
+    expect(waiting.map(({ message }) => message.link)).toEqual([0, 2, 4, 5, 6].map((index) => `orbit://chat/${sessions[index]}`));
+    expect(waiting.map(({ message }) => message.body)).toEqual(['OK', 'late', 'Could not finish: model call failed: Status unavailable', 'late', 'OK']);
+    const second = await makeCheck(api);
+    const { sessionId } = await check(api, second);
+    expect(await collectFrom(api, id, waiting.map(({ entry }) => entry))).toMatchObject([{ message: { body: 'OK', link: `orbit://chat/${sessionId}` } }]);
+  });
+
+  it('persists the comparison across restart and keeps destinations and quiet hours independent', async ({ expect }) => {
+    const home = makeHome();
+    const provider = new CheckReplies();
+    const first = await startInProcess(home, provider);
+    const [id, other] = [randomUUID(), randomUUID()];
+    await put(first.api, id, {});
+    await put(first.api, other, { quietHours: quietNow() });
+    const routine = await makeCheck(first.api);
+    await check(first.api, routine);
+    const waiting = await collectFrom(first.api, id);
+    expect(waiting).toMatchObject([{ message: { body: 'A Bot replied' } }]);
+    expect(await collectFrom(first.api, other)).toEqual([]);
+    expect(await collectFrom(first.api, id, waiting.map(({ entry }) => entry))).toEqual([]);
+    await first.daemon.stop();
+
+    const { api } = await startInProcess(home, provider);
+    expect(await api.call<Routine>('GET', `/v1/routines/${routine.id}`)).toMatchObject({ changeAlerts: true, comparisonValue: 'OK' });
+    await put(api, other, { showPreview: true });
+    await check(api, routine);
+    expect(await collectFrom(api, id)).toEqual([]);
+    expect(await collectFrom(api, other)).toMatchObject([{ message: { body: 'OK' } }]);
+    await api.call('PATCH', `/v1/routines/${routine.id}`, { changeAlerts: false });
+    await check(api, routine);
+    await check(api, routine);
+    expect((await collectFrom(api, id)).map(({ message }) => message.kind)).toEqual(['reply', 'reply']);
+    expect(await api.call<Routine>('PATCH', `/v1/routines/${routine.id}`, { changeAlerts: true })).toMatchObject({ comparisonValue: null });
+  });
+
+  it('detects changes beyond the private or shortened notification preview', async ({ expect }) => {
+    const provider = new CheckReplies();
+    const { api } = await startInProcess(makeHome(), provider);
+    const ids = [randomUUID(), randomUUID()];
+    for (const [index, id] of ids.entries()) await put(api, id, { showPreview: index === 0 });
+    const routine = await makeCheck(api);
+    const paragraph = 'Same text. '.repeat(25);
+    provider.value = `${paragraph}old`;
+    const first = await check(api, routine);
+    provider.value = `${paragraph}new`;
+    const second = await check(api, routine);
+    await check(api, routine);
+    for (const id of ids) {
+      const messages = (await collectFrom(api, id)).map(({ message }) => message);
+      expect(messages.map(({ link }) => link)).toEqual([first, second].map(({ sessionId }) => `orbit://chat/${sessionId}`));
+      expect(messages[0]?.body).toBe(messages[1]?.body);
+    }
+  });
+
+  it('continues comparing to the last success when a run is stopped', async ({ expect }) => {
+    const provider = new CheckReplies();
+    const { api } = await startInProcess(makeHome(), provider);
+    const id = randomUUID();
+    await put(api, id, { showPreview: true });
+    const routine = await makeCheck(api);
+    const first = await check(api, routine);
+    provider.value = 'slow';
+    const stopped = await api.call<RoutineRun>('POST', `/v1/routines/${routine.id}/run`);
+    await api.call('POST', `/v1/sessions/${stopped.sessionId}/stop`, { turnId: stopped.id });
+    await new Session(api, stopped.sessionId).settled();
+    provider.value = 'OK';
+    await check(api, routine);
+    expect(await collectFrom(api, id)).toMatchObject([{ message: { body: 'OK', link: `orbit://chat/${first.sessionId}` } }]);
+    const { runs } = await api.call<{ runs: RoutineRun[] }>('GET', `/v1/routines/${routine.id}/runs`);
+    expect(runs.map(({ outcome }) => outcome)).toEqual(['completed', 'stopped', 'completed']);
   });
 
   it('holds waiting messages back during quiet hours, and applies a later mute and preview setting to them', async ({ expect }) => {

@@ -21,7 +21,10 @@ export function placeListing({ bots, conversations }: MockWorld, { routines, run
       ...bot,
       routines: routines
         .filter((routine) => ownerOf(routine) === bot.id)
-        .map(({ id, title, schedule, paused }) => ({ id, title, when: whenText(schedule), on: !paused, ...(schedule.kind === "event" && { event: schedule }) })),
+        .map(({ id, title, schedule, paused, updatedAt, changeAlerts, comparisonValue, nextRunAt }) => ({
+          id, title, when: whenText(schedule), on: !paused, ...(updatedAt && { updatedAt }), ...(schedule.kind === "event" && { event: schedule }),
+          ...(changeAlerts && { changeAlerts }), ...(comparisonValue && { comparisonValue }), ...(nextRunAt && { nextRunAt }),
+        })),
     })),
     runs: runs.toReversed().map(({ sessionId, routineId, startedAt, outcome, trigger, reason, reply }) => ({
       id: sessionId, routineId, startedAt: Date.parse(startedAt), outcome, trigger, reason, reply,
@@ -51,7 +54,7 @@ function scheduleOf(when: string): TimedSchedule {
   return schedule;
 }
 
-export const newRoutine = ({ title, when, event }: Wanted): RoutineChange => ({ title, prompt: title, schedule: event ?? scheduleOf(when) });
+export const newRoutine = ({ title, when, event, changeAlerts }: Wanted): RoutineChange => ({ title, prompt: title, schedule: event ?? scheduleOf(when), ...(changeAlerts && { changeAlerts }) });
 
 /** An event schedule is never rebuilt from its text. It is sent only when the form changed it, and a title or pause leaves it as agentd has it. */
 function scheduleChange(known: AgentRoutine, { when, event }: Wanted): Pick<RoutineChange, "schedule"> {
@@ -61,10 +64,12 @@ function scheduleChange(known: AgentRoutine, { when, event }: Wanted): Pick<Rout
 
 /** The form has one text for the title and the prompt. A prompt that was written elsewhere stays as it is. */
 export function changeOf(known: AgentRoutine, wanted: Wanted): RoutineChange {
-  const { title, on } = wanted;
+  const { title, on, changeAlerts = false } = wanted;
   return {
+    ...(wanted.updatedAt && { baseUpdatedAt: wanted.updatedAt }),
     ...(title !== known.title && { title, ...(known.prompt === known.title && { prompt: title }) }),
     ...scheduleChange(known, wanted),
     ...(on === known.paused && { paused: !on }),
+    ...(changeAlerts !== (known.changeAlerts ?? false) && { changeAlerts }),
   };
 }

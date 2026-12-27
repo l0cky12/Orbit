@@ -1,13 +1,20 @@
+import { SlackRefusal } from '../../connectors/slack/api.js';
+import type { DraftWorkspace, SlackApps, SlackDestination } from '../../connectors/slack/apps.js';
 import { GoogleRequestFailed, GoogleSignInFailed, type GoogleApps } from '../../google/apps.js';
 import { composeMail, newestInThread, postMail } from '../../google/tools.js';
 import { errorMessage } from '../../logger.js';
+import { ConnectorProblem } from '../../mcp/connectors.js';
 import type { Mail, SlackMessage } from './draft.js';
 
 /** The message certainly did not leave. After any other error of a connector, nobody knows. */
 export class NotSent extends Error {}
 
 export type Deliver<Message> = (message: Message, signal: AbortSignal) => Promise<void>;
-export type DraftConnectors = { gmail: Deliver<Mail>; slack: Deliver<SlackMessage> };
+export type PreparedSlackDraft = { destination: SlackDestination; post(): Promise<string> };
+export type DraftConnectors = {
+  gmail: Deliver<Mail>;
+  slack: { workspaces(): DraftWorkspace[]; prepare(message: SlackMessage, signal: AbortSignal): Promise<PreparedSlackDraft> };
+};
 
 const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH']);
 const neverConnected = (error: unknown) => {
@@ -48,6 +55,20 @@ export const sendWithGmail = (google: GoogleApps): Deliver<Mail> => async ({ acc
   });
 };
 
-export const slackNotConnected: Deliver<SlackMessage> = async () => {
-  throw new NotSent('Slack is not connected to draft cards yet, so Orbit cannot send this message from here. If you connected a Slack workspace, ask the Bot to post it with its Slack tool.');
-};
+const SLACK_NOT_SENT = new Set(['channel_not_found', 'not_in_channel', 'is_archived', 'thread_not_found', 'restricted_action', 'msg_too_long', 'no_text', 'ratelimited']);
+
+export const sendWithSlack = (slack: SlackApps): DraftConnectors['slack'] => ({
+  workspaces: slack.draftWorkspaces,
+  async prepare(message, signal) {
+    const { destination, post } = await slack.prepareDraft(message, signal);
+    return {
+      destination,
+      post: () => post().catch((error: unknown) => {
+        if (error instanceof ConnectorProblem || neverConnected(error) || (error instanceof SlackRefusal && (error.isFinal || SLACK_NOT_SENT.has(error.code)))) {
+          throw new NotSent(errorMessage(error), { cause: error });
+        }
+        throw error;
+      }),
+    };
+  },
+});

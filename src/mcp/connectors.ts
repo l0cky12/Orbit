@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { OAUTH_ERRORS } from '@modelcontextprotocol/sdk/server/auth/errors.js';
@@ -13,6 +14,7 @@ import { ownerEnv } from '../process.js';
 import { MIN_SECRET_LENGTH, OLD_HIDDEN_MS, type Secrets } from '../secrets.js';
 import { SIGN_IN_COMMANDS, type CliAccounts, type CliProgram } from './cli-accounts.js';
 import { guarded, sendWithoutRedirect, withHeader, withTimeLimit } from './fetch.js';
+import { beginGitHub, githubApp, installations, installUrl, refreshGitHub } from './github-app.js';
 import { githubLogin } from './github-login.js';
 import { beginLogin, refreshGrant, SignInNeeded, type PendingLogin } from './oauth.js';
 import { GITHUB_URL, presetView, valuesSchema, type Preset } from './presets.js';
@@ -67,7 +69,12 @@ type Live = {
   checking: Promise<void> | null;
 };
 type ToolError = { at: string; tool: string; message: string };
-type Login = { device?: { controller: AbortController; attempt: string | undefined; userCode?: string }; expiresAt: number; error: string | null; pending: PendingLogin | null };
+type Login = {
+  github?: { controller: AbortController; attempt: string | undefined; userCode?: string; install?: string };
+  expiresAt: number;
+  error: string | null;
+  pending: PendingLogin | null;
+};
 
 function readOnlyNames(tools: ListedTool[]): Set<string> {
   const writes = new Set(tools.filter((tool) => !tool.readOnly).map((tool) => tool.name));
@@ -117,7 +124,14 @@ function serverView(server: Exclude<ConnectorServer, TailnetServer>) {
   const { type, url, auth } = server;
   if (auth.type === 'none' || auth.type === 'cli') return { type, url, auth };
   if (auth.type === 'token') return { type, url, auth: { type: auth.type, header: auth.header, hasToken: true } };
-  return { type, url, auth: { type: auth.type, hasClient: auth.ownClient, signedIn: auth.tokens !== undefined, ...(auth.account && { account: auth.account }) } };
+  return {
+    type, url,
+    auth: {
+      type: auth.type, hasClient: auth.ownClient, signedIn: auth.tokens !== undefined,
+      ...(auth.account && { account: auth.account }),
+      ...(auth.github && { installations: auth.github.installations }),
+    },
+  };
 }
 
 export class Connectors {
@@ -189,18 +203,22 @@ export class Connectors {
     return this.#secrets.redactDeep(await this.#cliAccounts.inspect(program, this.#closing.signal));
   }
 
-  /** The token of the GitHub connector, for reading the REST API. */
-  async githubToken(signal: AbortSignal): Promise<string> {
-    for (const [name, { enabled, server }] of this.#store.entries()) {
-      if (!enabled || server.type !== 'http' || server.url !== GITHUB_URL) continue;
-      if (server.auth.type === 'token') return server.auth.token.replace(/^(?:Bearer|token) /i, '');
-      if (server.auth.type === 'oauth' && server.auth.tokens) return server.auth.tokens.access_token;
-      if (server.auth.type !== 'cli') continue;
-      const token = await this.#cliAccounts.githubToken(signal);
-      this.#hide(ghOf(name), [token]);
-      return token;
-    }
-    throw new Error('GitHub is not connected; connect it in Settings > Connectors');
+  githubSession() {
+    const name = 'github';
+    const connector = this.#store.get(name);
+    const live = this.#live.get(name);
+    const offline = () => new Error('GitHub is not connected; connect it in Settings > Connectors');
+    if (!live || !connector?.enabled || connector.preset !== name || connector.server.type !== 'http' || connector.server.url !== GITHUB_URL) throw offline();
+    const { auth } = connector.server;
+    if (auth.type === 'none' || (auth.type === 'oauth' && !auth.tokens)) throw offline();
+    const current = () => this.#isCurrent(name, live);
+    const send: FetchLike = async (url, init) => {
+      if (!current()) throw new Error(CHANGED);
+      if (auth.type === 'cli') return this.#sendAsGh(name, url, init);
+      if (auth.type === 'token') return request(url, withHeader(init, 'Authorization', 'Bearer ' + auth.token.replace(/^(?:Bearer|token) /i, '')));
+      return this.#sendSignedIn(name, live, url, init);
+    };
+    return { current, send };
   }
 
   view(name: string) {
@@ -321,10 +339,15 @@ export class Connectors {
 
   async #startGitHub(name: string, login: Login, attempt?: string): Promise<void> {
     const controller = new AbortController();
-    login.device = { controller, attempt };
+    login.github = { controller, attempt };
+    const app = githubApp();
+    if (app) {
+      login.pending = await beginGitHub(app, this.#redirectUrl, controller.signal);
+      return;
+    }
     const device = await githubLogin(controller.signal);
     if (this.#logins.get(name) !== login) return;
-    login.device.userCode = device.userCode;
+    login.github.userCode = device.userCode;
     const lifetime = Math.min(LOGIN_TIMEOUT_MS, device.expiresIn * 1000);
     login.expiresAt = Date.now() + lifetime;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(lifetime)]);
@@ -342,9 +365,9 @@ export class Connectors {
   }
 
   #cancelLogin(name: string, attempt?: string): boolean {
-    const device = this.#logins.get(name)?.device;
-    if (device && attempt !== undefined && attempt !== device.attempt) return false;
-    device?.controller.abort();
+    const github = this.#logins.get(name)?.github;
+    if (github && attempt !== undefined && attempt !== github.attempt) return false;
+    github?.controller.abort();
     return this.#logins.delete(name);
   }
 
@@ -362,12 +385,22 @@ export class Connectors {
     login.pending = null;
     try {
       if (Date.now() > login.expiresAt) throw new Error(LOGIN_EXPIRED);
-      const code = answer.get('code');
+      const code = login.github ? answer.get('tokens') : answer.get('code');
+      if (login.github && (answer.get('provider') !== 'github' || answer.has('error') || !code)) {
+        throw new Error('GitHub sign-in was denied or expired. Sign in again.');
+      }
       const refusal = answer.get('error') ?? '';
       if (!code) throw new Error(`the server refused the sign-in: ${Object.hasOwn(OAUTH_ERRORS, refusal) ? refusal : 'it sent no code'}`);
-      if (code.length >= MIN_SECRET_LENGTH) this.#hide(signInOf(name), [code]);
+      if (!login.github && code.length >= MIN_SECRET_LENGTH) this.#hide(signInOf(name), [code]);
       const grant = await pending.finish(code);
       if (this.#logins.get(name) !== login) throw new Error(LOGIN_REPLACED);
+      if (Date.now() >= login.expiresAt) throw new Error(LOGIN_EXPIRED);
+      if (login.github && grant.github && grant.tokens && !grant.github.installations.length) {
+        login.github.install = installUrl(grant.github.slug);
+        void this.#waitForInstallation(name, login, grant, login.github.controller.signal);
+        return name;
+      }
+      if (login.github) this.#refuseOpenCall(name);
       this.#completeLogin(name, grant);
     } catch (error) {
       login.error = this.#text(error);
@@ -375,6 +408,32 @@ export class Connectors {
     }
     if (this.#find(name).enabled) this.#connect(name, true);
     return name;
+  }
+
+  async finishBrowserLogin(answer: URLSearchParams) {
+    const name = await this.finishLogin(answer);
+    return this.#logins.get(name)?.github?.install ?? null;
+  }
+
+  async #waitForInstallation(name: string, login: Login, grant: Grant, signal: AbortSignal) {
+    if (!grant.github || !grant.tokens) return;
+    try {
+      while (Date.now() < login.expiresAt) {
+        await sleep(3000, undefined, { signal, ref: false });
+        const active = await installations(grant.github.slug, grant.tokens.access_token, signal);
+        if (this.#logins.get(name) !== login) return;
+        if (!active.length) continue;
+        if (Date.now() >= login.expiresAt) break;
+        this.#refuseOpenCall(name);
+        grant.github.installations = active;
+        this.#completeLogin(name, grant);
+        this.#connect(name, true);
+        return;
+      }
+      login.error = LOGIN_EXPIRED;
+    } catch (error) {
+      login.error = this.#text(error);
+    }
   }
 
   #completeLogin(name: string, grant: Grant): void {
@@ -416,7 +475,9 @@ export class Connectors {
     const login = this.#logins.get(name);
     if (!login) return null;
     const error = login.error ?? (Date.now() > login.expiresAt ? LOGIN_EXPIRED : null);
-    if (!error && login.device?.userCode) return { state: 'pending', url: 'https://github.com/login/device', userCode: login.device.userCode, error };
+    if (!error && login.github?.install) return { state: 'pending', phase: 'install', url: login.github.install, error };
+    if (!error && login.github && login.pending) return { state: 'pending', phase: 'authorize', url: login.pending.url, error };
+    if (!error && login.github?.userCode) return { state: 'pending', url: 'https://github.com/login/device', userCode: login.github.userCode, error };
     return { state: error === null ? 'pending' : 'failed', url: error === null ? (login.pending?.url ?? null) : null, error };
   }
 
@@ -467,10 +528,43 @@ export class Connectors {
 
   async #check(name: string, live: Live): Promise<void> {
     const started = performance.now();
+    const { server } = this.#find(name);
+    if (server.type === 'http' && server.auth.type === 'oauth' && server.auth.github) {
+      try {
+        await this.#checkGitHub(name, server.auth.github.slug, live);
+      } catch (error) {
+        if (!this.#isCurrent(name, live)) return;
+        this.#fail(live, error);
+        live.checkedAt = Date.now();
+        live.latencyMs = null;
+        return;
+      }
+    }
+    if (!this.#isCurrent(name, live)) return;
     await this.#mcp.list(name);
     if (!this.#isCurrent(name, live)) return;
     live.checkedAt = Date.now();
     live.latencyMs = live.status === 'connected' ? Math.round(performance.now() - started) : null;
+  }
+
+  async #checkGitHub(name: string, slug: string, live: Live) {
+    const active = await installations(slug, this.githubSession().send, this.#closing.signal);
+    if (!this.#isCurrent(name, live)) return;
+    const { auth } = this.#oauthServer(name);
+    if (!auth.github) return;
+    if (!active.length) {
+      this.#dropGitHub(name);
+      return;
+    }
+    if (!isDeepStrictEqual(active, auth.github.installations)) {
+      this.#saveGrant(name, { ...auth, github: { ...auth.github, installations: active } });
+    }
+  }
+
+  #dropGitHub(name: string) {
+    this.#renewals.delete(name);
+    this.#saveGrant(name, {});
+    if (this.#find(name).enabled && !this.#closing.signal.aborted) this.#connect(name);
   }
 
   #recordToolError(name: string, tool: string, message: string): void {
@@ -568,7 +662,10 @@ export class Connectors {
   async #sendSignedIn(name: string, live: Live, input: string | URL, init?: RequestInit): Promise<Response> {
     if (this.#isCurrent(name, live)) {
       const { auth } = this.#oauthServer(name);
-      if (shouldRenew(auth) && this.#mayRenew(name)) await this.#renew(name, auth);
+      if (shouldRenew(auth) && this.#mayRenew(name)) {
+        await this.#renew(name, auth);
+        if (auth.github && !this.#isCurrent(name, live)) throw new Error(CHANGED);
+      }
     }
     const token = this.#accessToken(name, live);
     const response = await request(input, withHeader(init, 'Authorization', `Bearer ${token}`));
@@ -578,8 +675,13 @@ export class Connectors {
     const { auth } = this.#oauthServer(name);
     if (auth.tokens?.access_token === token) await this.#renew(name, auth);
     if (!this.#isCurrent(name, live)) throw new Error(CHANGED);
-    const retried = await request(input, withHeader(init, 'Authorization', `Bearer ${this.#accessToken(name, live)}`));
-    if (retried.status === 401) throw new SignInNeeded('the server no longer accepts this sign-in; sign in again');
+    const replacement = this.#accessToken(name, live);
+    const retried = await request(input, withHeader(init, 'Authorization', `Bearer ${replacement}`));
+    if (retried.status === 401) {
+      await retried.body?.cancel();
+      if (auth.github && this.#isCurrent(name, live) && this.#oauthServer(name).auth.tokens?.access_token === replacement) this.#dropGitHub(name);
+      throw new SignInNeeded('the server no longer accepts this sign-in; sign in again');
+    }
     return retried;
   }
 
@@ -606,13 +708,17 @@ export class Connectors {
       const connector = this.#store.get(name);
       return connector ? secretsOf(connector) : [];
     };
-    const done = refreshGrant(this.#oauthServer(name).url, auth, (secrets) => this.#hide(name, [...secrets, ...savedSecrets()]))
+    const refreshed = auth.github ? refreshGitHub(auth) : refreshGrant(this.#oauthServer(name).url, auth, (secrets) => this.#hide(name, [...secrets, ...savedSecrets()]));
+    const done = refreshed
       .then(
         (grant) => {
           if (isWanted()) this.#saveGrant(name, grant);
         },
         (error: unknown) => {
-          if (error instanceof SignInNeeded && isWanted()) this.#saveGrant(name, { client: auth.client });
+          if (error instanceof SignInNeeded && isWanted()) {
+            if (auth.github) this.#dropGitHub(name);
+            else this.#saveGrant(name, { client: auth.client });
+          }
           throw error;
         },
       )
@@ -627,7 +733,7 @@ export class Connectors {
   #saveGrant(name: string, grant: Grant): void {
     const connector = this.#find(name);
     const server = this.#oauthServer(name);
-    const { account: _account, client: _client, tokens: _tokens, expiresAt: _expiresAt, discovery: _discovery, ...settings } = server.auth;
+    const { github: _github, account: _account, client: _client, tokens: _tokens, expiresAt: _expiresAt, discovery: _discovery, ...settings } = server.auth;
     const next = { ...connector, server: { ...server, auth: { ...settings, ...grant } } };
     this.#hide(name, secretsOf(next));
     this.#store.put(name, next);

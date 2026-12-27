@@ -57,7 +57,7 @@ pub fn home() -> PathBuf {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Endpoint {
     pub url: String,
-    port: u16,
+    local_port: Option<u16>,
     token: String,
 }
 
@@ -74,14 +74,19 @@ impl Endpoint {
             .and_then(|url| url.port_or_known_default())
             .ok_or_else(|| io::Error::other("endpoint.json does not name an address on this computer"))?;
         let token = fs::read_to_string(home.join("token"))?.trim().to_owned();
-        Ok(Self { url: published.url, port, token })
+        Ok(Self { url: published.url, local_port: Some(port), token })
     }
 
-    /// The only place that uses the token. A stopped agentd leaves its port to any user of this computer,
-    /// so each request first checks that no other user has it.
-    fn request(&self, http: &reqwest::Client, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, String> {
-        if !serves_port(self.port).map_err(|error| format!("cannot check who runs agentd: {error}"))? {
-            return Err(format!("no agentd of this user listens on port {}", self.port));
+    pub(crate) fn for_home(url: String, token: String) -> Self {
+        Self { url, local_port: None, token }
+    }
+
+    /// A stopped local agentd leaves its port to any user, so check the owner before sending its token.
+    pub(crate) fn request(&self, http: &reqwest::Client, method: reqwest::Method, path: &str) -> Result<reqwest::RequestBuilder, String> {
+        if let Some(port) = self.local_port
+            && !serves_port(port).map_err(|error| format!("cannot check who runs agentd: {error}"))?
+        {
+            return Err(format!("no agentd of this user listens on port {port}"));
         }
         Ok(http.request(method, format!("{}{path}", self.url)).bearer_auth(&self.token))
     }
@@ -413,22 +418,18 @@ async fn probe(http: &reqwest::Client, home: &Path) -> Result<Endpoint, String> 
 }
 
 /// The client never uses a proxy, because each request carries the daemon token.
-fn http_client() -> reqwest::Client {
-    reqwest::Client::builder().no_proxy().build().expect("the HTTP client has a fixed, valid setup")
+pub(crate) fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("the HTTP client has a fixed, valid setup")
 }
 
 #[derive(Clone, Copy)]
 pub enum Decision {
     Approve,
     Deny,
-}
-
-/// A text message has an event number. A tool call has its id, and is shown again when it starts after an approval.
-#[derive(Deserialize, Serialize)]
-#[serde(untagged, rename_all_fields = "camelCase")]
-pub enum ForkPoint {
-    Text { seq: u64 },
-    Call { call_id: String, started: bool },
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -473,6 +474,15 @@ impl Client {
         self.link.clone()
     }
 
+    pub(crate) async fn wait_for_start(&self) -> Result<(), String> {
+        let mut link = self.link();
+        timeout(STARTED_BY, link.wait_for(|state| !matches!(state, Link::Connecting)))
+            .await
+            .map_err(|_| "Orbit took too long to connect.")?
+            .map_err(|_| "Orbit disconnected.")?;
+        Ok(())
+    }
+
     fn endpoint(&self) -> Result<Endpoint, ApiError> {
         match &*self.link.borrow() {
             Link::Connected(endpoint) => Ok(endpoint.clone()),
@@ -514,12 +524,12 @@ impl Client {
     }
 
     pub async fn last_seq(&self, session: &str) -> Result<u64, ApiError> {
-        let view = self.call(reqwest::Method::GET, &format!("/v1/sessions/{session}"), None).await?;
+        let view = self.call(reqwest::Method::GET, &path_of(&["sessions", session]), None).await?;
         Ok(view["lastSeq"].as_u64().unwrap_or(0))
     }
 
     pub async fn stream(&self, session: &str, after: u64) -> Result<reqwest::Response, ApiError> {
-        self.open(&format!("/v1/sessions/{session}/stream?after={after}")).await
+        self.open(&format!("{}?after={after}", path_of(&["sessions", session, "stream"]))).await
     }
 
     pub(crate) async fn open(&self, path: &str) -> Result<reqwest::Response, ApiError> {
@@ -527,21 +537,13 @@ impl Client {
     }
 
     pub(crate) async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
-        self.start_session(bot, "/v1/sessions", json!({ "title": short_title(title) })).await
-    }
-
-    async fn start_session(&self, bot: &str, path: &str, body: Value) -> Result<String, ApiError> {
-        let made = self.call(reqwest::Method::POST, path, Some(body)).await?;
+        if self.sessions.is_home() {
+            return Err(ApiError::Missing("Save this bot to Orbit Home before opening a conversation.".into()));
+        }
+        let made = self.call(reqwest::Method::POST, "/v1/sessions", Some(json!({ "title": short_title(title) }))).await?;
         let session = made["id"].as_str().ok_or_else(|| ApiError::Refused("agentd returned a session without an id".to_owned()))?;
         self.sessions.set(bot, session)?;
         Ok(session.to_owned())
-    }
-
-    /// Gives the Bot `fork` a copy of the conversation of `bot` that ends at one message.
-    pub async fn fork(&self, bot: &str, fork: &str, title: &str, at: &ForkPoint) -> Result<(), ApiError> {
-        let _one_at_a_time = self.opening.lock().await;
-        let path = path_of(&["sessions", &self.session_of(bot)?, "fork"]);
-        self.start_session(fork, &path, json!({ "title": short_title(title), "at": at })).await.map(drop)
     }
 
     pub async fn open_session(&self, bot: &str, bot_name: &str) -> Result<(), ApiError> {
@@ -569,7 +571,7 @@ impl Client {
             body["voiceCall"] = json!(mode);
         }
         let post = async |session: &str| {
-            let path = format!("/v1/sessions/{session}/messages");
+            let path = path_of(&["sessions", session, "messages"]);
             match self.call(reqwest::Method::POST, &path, Some(body.clone())).await {
                 Err(ApiError::Unreachable(_)) if voice.is_none() => self.call(reqwest::Method::POST, &path, Some(body.clone())).await,
                 answer => answer,
@@ -577,7 +579,7 @@ impl Client {
         };
         if let Some(session) = self.sessions.get(bot) {
             match post(&session).await {
-                Err(ApiError::Missing(_)) => {}
+                Err(ApiError::Missing(_)) if !self.sessions.is_home() => {}
                 answer => return answer.map(drop),
             }
         }
@@ -629,6 +631,9 @@ impl Client {
     }
 
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
+        if self.sessions.is_home() {
+            return Err(ApiError::Refused("Remove the bot in your Orbit Home profile instead.".into()));
+        }
         let _one_at_a_time = self.opening.lock().await;
         self.sessions.forget(bot)?;
         self.routines_changed.notify_one();
@@ -636,6 +641,9 @@ impl Client {
     }
 
     pub async fn forget_all(&self) -> Result<(), ApiError> {
+        if self.sessions.is_home() {
+            return Err(ApiError::Refused("Start over is unavailable while connected to Orbit Home.".into()));
+        }
         let _one_at_a_time = self.opening.lock().await;
         self.sessions.forget_all()?;
         self.routines_changed.notify_one();
@@ -663,7 +671,7 @@ impl Client {
                 }
             }
             for routine in routines {
-                if let Err(error) = self.delete_routine(&routine).await {
+                if let Err(error) = self.delete_routine(&routine, None).await {
                     eprintln!("orbit: cannot delete routine {routine} of a deleted Bot: {error:?}");
                     sleep(CHECK).await;
                 }
@@ -706,6 +714,10 @@ impl Client {
 
 fn short_title(title: &str) -> String {
     title.chars().take(200).collect()
+}
+
+pub(crate) fn valid_session(session: &str) -> bool {
+    !matches!(session, "" | "." | "..") && session.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.~".contains(&b))
 }
 
 /// Escapes each part, so that an id cannot name another route.
@@ -813,7 +825,7 @@ mod tests {
     async fn routine_batches_follow_current_capabilities_and_recover_after_a_disconnect() {
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = server.local_addr().unwrap();
-        let endpoint = Endpoint { url: format!("http://{addr}"), port: addr.port(), token: "test".into() };
+        let endpoint = Endpoint { url: format!("http://{addr}"), local_port: Some(addr.port()), token: "test".into() };
         let (_link, linked) = watch::channel(Link::Connected(endpoint));
         let home = tempfile::tempdir().unwrap();
         let sessions = Sessions::open(home.path().join("sessions.json")).unwrap();

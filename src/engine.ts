@@ -99,11 +99,12 @@ export class Engine {
   readonly #limits: Limits;
   readonly #logger: Logger;
   readonly #ready: () => Promise<void>;
+  readonly #holdFollowUps: (sessionId: string) => void;
   readonly #running = new Map<string, Run>();
   #shuttingDown = false;
   #hooks: TurnHooks | null = null;
 
-  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void> }) {
+  constructor(deps: { log: EventLog; tools: ToolRegistry; memory: MemoryStore; skills: SkillSource; secrets: Secrets; providers: ProviderChoice; attachments: Attachments; limits: Limits; logger: Logger; ready?: () => Promise<void>; holdFollowUps?: (sessionId: string) => void }) {
     this.#log = deps.log;
     this.#tools = deps.tools;
     this.#memory = deps.memory;
@@ -114,6 +115,7 @@ export class Engine {
     this.#limits = deps.limits;
     this.#logger = deps.logger;
     this.#ready = deps.ready ?? (async () => {});
+    this.#holdFollowUps = deps.holdFollowUps ?? (() => {});
   }
 
   use(hooks: TurnHooks): void {
@@ -121,17 +123,24 @@ export class Engine {
   }
 
   resume(): void {
-    this.closeDeniedApprovals();
-    for (const sessionId of this.#log.sessionsWithOpenTurn()) this.#kick(sessionId);
+    const sessions = this.#log.sessionsWithOpenTurn();
+    // Closing approvals adds tool results. Turns advance after resume returns.
+    this.#closeDeniedApprovals(this.#pendingApprovals(sessions));
+    for (const sessionId of sessions) this.#kick(sessionId);
   }
 
   /** Ends each call that waits for a card when a rule now denies its tool, so the card closes and the turn goes on. */
   closeDeniedApprovals(): void {
-    for (const { sessionId, callId, tool } of this.pendingApprovals()) {
+    this.#closeDeniedApprovals(this.pendingApprovals());
+  }
+
+  #closeDeniedApprovals(approvals: PendingApproval[]): void {
+    for (const { sessionId, callId, tool } of approvals) {
       if (this.#tools.ruleFor(tool) !== 'deny') continue;
       const closed = this.#log.transaction(() => {
         const { turn } = fold(this.#log.read(sessionId));
         if (!turn || !awaitingApproval(turn).some((call) => call.callId === callId)) return false;
+        this.#holdFollowUps(sessionId);
         this.#log.append(sessionId, [{ kind: 'tool_result', turnId: turn.turnId, callId, status: 'denied', output: deniedByRule(tool) }]);
         return true;
       });
@@ -148,8 +157,12 @@ export class Engine {
 
   async stopTurn(sessionId: string, turnId?: string): Promise<StopResult> {
     const result = this.#log.transaction((): StopResult => {
-      const { turn } = fold(this.#log.read(sessionId));
-      if (!turn || (turnId !== undefined && turnId !== turn.turnId)) return 'not_running';
+      const { turn, lastTurn } = fold(this.#log.read(sessionId));
+      if (!turn || (turnId !== undefined && turnId !== turn.turnId)) {
+        if (turnId !== undefined && lastTurn?.turnId === turnId) this.#holdFollowUps(sessionId);
+        return 'not_running';
+      }
+      this.#holdFollowUps(sessionId);
       this.#log.append(sessionId, [
         ...turn.calls
           .filter((call) => !call.finished)
@@ -176,7 +189,10 @@ export class Engine {
     return sessionId;
   }
 
-  post(sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, given?: Persona, card?: SettledCard, voiceCall?: VoiceCall): PostResult {
+  post(
+    sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, given?: Persona,
+    card?: { settlement: SettledCard; askedInTurn: string }, voiceCall?: VoiceCall,
+  ): PostResult {
     const result = this.#log.transaction((): PostResult => {
       const events = this.#log.read(sessionId);
       if (events.length === 0) return 'unknown_session';
@@ -191,8 +207,10 @@ export class Engine {
       const changed = state.segmentTools !== null && memory !== state.memory;
       const newPersona = persona !== undefined && !isDeepStrictEqual(persona, state.persona);
       const { context = [], from } = (offline ? undefined : this.#hooks?.open(sessionId, turnId)) ?? {};
+      const asked = card && events.find((event) => event.kind === 'turn_started' && event.turnId === card.askedInTurn);
+      const inherited = asked?.kind === 'turn_started' ? asked.selection : undefined;
       this.#log.append(sessionId, [
-        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...context].join('\n\n'), selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card }), ...(voiceCall && { voiceCall }) },
+        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...context].join('\n\n'), selection: card ? inherited : selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card: card.settlement }), ...(voiceCall && { voiceCall }) },
       ]);
       return 'started';
     });
@@ -208,6 +226,7 @@ export class Engine {
       if (events.some((event) => event.kind === 'tool_result' && event.callId === callId && event.status === 'cancelled')) return 'turn_stopped';
       const { turn } = fold(events);
       if (!turn || !awaitingApproval(turn).some((call) => call.callId === callId)) return 'unknown_call';
+      if (decision === 'deny') this.#holdFollowUps(sessionId);
       this.#log.append(sessionId, [{ kind: 'approval_decided', turnId: turn.turnId, callId, decision, note }]);
       return 'decided';
     });
@@ -234,11 +253,16 @@ export class Engine {
   }
 
   pendingApprovals(): PendingApproval[] {
-    return this.#log.sessionsWithOpenTurn().flatMap((sessionId) => this.view(sessionId)?.approvals ?? []);
+    return this.#pendingApprovals(this.#log.sessionsWithOpenTurn());
+  }
+
+  #pendingApprovals(sessions: string[]): PendingApproval[] {
+    return sessions.flatMap((sessionId) => this.view(sessionId)?.approvals ?? []);
   }
 
   #nextStep(sessionId: string, state: SessionState): Step {
-    return nextStep(state, this.#limits, (name) => this.#tools.find(name) !== null, this.#hooks?.toolsFor(sessionId));
+    const expectedTools = state.turn ? this.#hooks?.toolsFor(sessionId) : undefined;
+    return nextStep(state, this.#limits, (name) => this.#tools.find(name) !== null, expectedTools);
   }
 
   #kick(sessionId: string): void {

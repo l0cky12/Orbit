@@ -6,6 +6,8 @@
 !tsconfig.build.json
 !src
 !scripts/package-gmail.mjs
+!scripts/package-github.mjs
 !apps/mobile/relay
+!packages/cloud-control-plane/src/connect-token.ts
 !docker/orbit-box-debian13
 **/node_modules

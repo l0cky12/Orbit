@@ -25,7 +25,7 @@ import { QuickChat } from "./native/QuickChat";
 import { onQuickKeyDown, quickLayout, runQuickChat } from "./native/quick-chat";
 import { onKeyDown } from "./ui/keyboard";
 import { params } from "./ui/params";
-import { start } from "./ui/session";
+import { mode, start } from "./ui/session";
 
 const page = document.documentElement;
 page.toggleAttribute("data-frozen", params.frozen);
@@ -37,7 +37,7 @@ const isPointAndChat = params.point !== null;
 
 if (!isNative) attachInspector();
 if (isPointAndChat) void openPointAndChat();
-else {
+else if (mode.kind !== "error") {
   document.addEventListener("keydown", isQuickChat ? onQuickKeyDown : onKeyDown);
   document.addEventListener("pointermove", followPointer);
   const started = start();
