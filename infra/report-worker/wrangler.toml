@@ -1,0 +1,41 @@
+name = "orbit-report-worker"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+send_metrics = false
+
+# Nothing is reachable until you add a route. See README.md.
+workers_dev = false
+preview_urls = false
+
+[vars]
+# Reports that the Worker files as GitHub issues, over all clients, in one hour.
+GLOBAL_LIMIT_PER_HOUR = "100"
+
+# One record per report id keeps retries from filing a second issue. One budget counts all reports.
+[[durable_objects.bindings]]
+name = "REPORT_RECORDS"
+class_name = "ReportRecord"
+
+[[durable_objects.bindings]]
+name = "REPORT_BUDGET"
+class_name = "ReportBudget"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ReportRecord", "ReportBudget"]
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "7303"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60
+
+# Invocation logs record details of each request, so they must stay off.
+[observability]
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
