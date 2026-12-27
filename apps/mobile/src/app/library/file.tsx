@@ -1,16 +1,15 @@
-import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Image, StyleSheet, View } from 'react-native';
-import { problemText } from '../../api/client';
 import type { LibraryPreview } from '../../api/schema';
 import { relativeTime } from '../../lib/when';
 import { nameIn, sizeText } from '../../library/rows';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
-import { BackButton, useLeave } from '../../ui/BackButton';
+import { BackButton } from '../../ui/BackButton';
+import { useRemove } from '../../ui/editing';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Glass';
-import { haptics } from '../../ui/haptics';
 import { Label } from '../../ui/Label';
 import { LongMarkdown, LongText } from '../../ui/LongText';
 import { Notice, Screen, Trouble } from '../../ui/Screen';
@@ -56,31 +55,18 @@ function Preview({ file, preview }: LibraryPreview) {
 
 export default function LibraryFileScreen() {
   const { path } = useLocalSearchParams<{ path: string }>();
-  const navigation = useNavigation();
   const client = useClient();
   const resource = useResource(useCallback(() => client.previewFile(path), [client, path]));
   const { data, error, reload } = resource;
   const { isSharing, share } = useShare();
   const [isDeleting, setDeleting] = useState(false);
   const name = nameIn(path);
-  const leave = useLeave('/library');
+  const { remove } = useRemove('/library');
 
-  const remove = async () => {
-    setDeleting(true);
-    try {
-      await client.removeFile(path);
-      haptics.good();
-      if (navigation.isFocused()) leave();
-    } catch (failure) {
-      haptics.bad();
-      Alert.alert('Could not delete it', problemText(failure));
-      setDeleting(false);
-    }
-  };
   const confirmRemove = () =>
     Alert.alert('Delete this file?', `${path} will be deleted from the workspace on your computer. You cannot undo this.`, [
       { text: 'Keep', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void remove() },
+      { text: 'Delete', style: 'destructive', onPress: () => void remove(() => client.removeFile(path), setDeleting) },
     ]);
 
   return (

@@ -159,6 +159,11 @@ export type Route = [method: string, path: string, handle: (request: Request) =>
 export const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const filePath = (request: Request) => FilePath.parse(Object.fromEntries(request.url.searchParams)).path;
 export const param = (request: Request, name: string) => request.params[name] ?? '';
+const knownParam = <T extends z.ZodType>(request: Request, name: string, schema: T, refusal: string): z.infer<T> => {
+  const parsed = schema.safeParse(param(request, name));
+  if (!parsed.success) throw new HttpError(404, refusal);
+  return parsed.data;
+};
 
 const BrowserAction = z.strictObject({ page: z.string().max(200).nullable(), action: PersonAction });
 
@@ -167,6 +172,20 @@ const orRefuse = <Result>(work: Promise<Result>): Promise<Result> =>
   work.catch((error: unknown) => {
     throw new HttpError(409, errorMessage(error));
   });
+
+/** A provider or service that fails is a bad gateway. The thunk lets a refusal while choosing the provider count too. */
+async function orBadGateway<Result>(work: () => Result | Promise<Result>): Promise<Result> {
+  try {
+    return await work();
+  } catch (error) {
+    throw new HttpError(502, errorMessage(error));
+  }
+}
+
+const removedAfter = async (work: Promise<unknown>) => {
+  await work;
+  return ok({ removed: true });
+};
 
 async function readBytes(incoming: IncomingMessage, maxBytes: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -258,21 +277,9 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     if (!tool) throw new HttpError(404, 'there is no such CLI provider');
     return tool;
   };
-  const cloudOf = (request: Request) => {
-    const cloud = CloudId.safeParse(param(request, 'cloud'));
-    if (!cloud.success) throw new HttpError(404, 'Orbit does not know this cloud');
-    return cloud.data;
-  };
-  const connectorProgram = (request: Request) => {
-    const program = CliProgram.safeParse(param(request, 'program'));
-    if (!program.success) throw new HttpError(404, 'connectors do not use this program');
-    return program.data;
-  };
-  const googleService = (request: Request) => {
-    const service = ServiceId.safeParse(param(request, 'service'));
-    if (!service.success) throw new HttpError(404, 'there is no such Google service');
-    return service.data;
-  };
+  const cloudOf = (request: Request) => knownParam(request, 'cloud', CloudId, 'Orbit does not know this cloud');
+  const connectorProgram = (request: Request) => knownParam(request, 'program', CliProgram, 'connectors do not use this program');
+  const googleService = (request: Request) => knownParam(request, 'service', ServiceId, 'there is no such Google service');
   const changingSecrets = async <T>(change: () => T | Promise<T>): Promise<T> => {
     try {
       return await change();
@@ -543,14 +550,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/start', async (request) => ok({ box: await boxProvider(request).startBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/stop', async (request) => ok({ box: await boxProvider(request).stopBox(boxName(request)) })],
     ['POST', '/v1/boxes/hosts/:host/boxes/:box/connect', async (request) => ok({ connection: await boxProvider(request).connectUrl(boxName(request)) })],
-    [
-      'DELETE',
-      '/v1/boxes/hosts/:host/boxes/:box',
-      async (request) => {
-        await boxProvider(request).destroyBox(boxName(request));
-        return ok({ removed: true });
-      },
-    ],
+    ['DELETE', '/v1/boxes/hosts/:host/boxes/:box', (request) => removedAfter(boxProvider(request).destroyBox(boxName(request)))],
     ['GET', '/v1/cron', () => ok({ jobs: cron.list() })],
     [
       'POST',
@@ -654,11 +654,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       '/v1/point-and-chat',
       async (request) => {
         const { selection: chosen, ...asked } = await request.body(AskAboutScreen, MAX_QUESTION_BYTES);
-        try {
-          return ok(await askAboutScreen(providers.resolve(chosen ?? null), asked, request.signal));
-        } catch (error) {
-          throw new HttpError(502, errorMessage(error));
-        }
+        return ok(await orBadGateway(() => askAboutScreen(providers.resolve(chosen ?? null), asked, request.signal)));
       },
     ],
     ['GET', '/v1/speech-providers', () => ok({ providers: speech.overview() })],
@@ -669,11 +665,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       '/v1/transcriptions',
       async (request) => {
         const asked = await request.body(Transcription, MAX_TRANSCRIPTION_BYTES);
-        try {
-          return ok(await speech.transcribe(asked, request.signal));
-        } catch (error) {
-          throw new HttpError(502, errorMessage(error));
-        }
+        return ok(await orBadGateway(() => speech.transcribe(asked, request.signal)));
       },
     ],
     ['GET', '/v1/link-preview', async (request) => ok(await linkPreviews.preview(request.url.searchParams.get('url') ?? ''))],
@@ -684,14 +676,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     ['POST', '/v1/byo-boxes/:cloud/boxes/:box/start', async (request) => ok({ box: await (await byoBoxes.provider(cloudOf(request))).startBox(param(request, 'box')) })],
     ['POST', '/v1/byo-boxes/:cloud/boxes/:box/stop', async (request) => ok({ box: await (await byoBoxes.provider(cloudOf(request))).stopBox(param(request, 'box')) })],
     ['POST', '/v1/byo-boxes/:cloud/boxes/:box/connect', async (request) => ok({ connection: await (await byoBoxes.provider(cloudOf(request))).connectUrl(param(request, 'box')) })],
-    [
-      'DELETE',
-      '/v1/byo-boxes/:cloud/boxes/:box',
-      async (request) => {
-        await byoBoxes.destroy(cloudOf(request), param(request, 'box'));
-        return ok({ removed: true });
-      },
-    ],
+    ['DELETE', '/v1/byo-boxes/:cloud/boxes/:box', (request) => removedAfter(byoBoxes.destroy(cloudOf(request), param(request, 'box')))],
     [
       'GET',
       '/v1/search',
@@ -751,12 +736,8 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       '/v1/voice/speech',
       async (request) => {
         const { provider, text } = await request.body(SpeechRequest);
-        try {
-          const samples = await speech.speak(providers, { provider, text: secrets.redact(text) }, request.signal);
-          return { content: { size: samples.length, stream: Readable.from([samples]) } };
-        } catch (error) {
-          throw new HttpError(502, errorMessage(error));
-        }
+        const samples = await orBadGateway(() => speech.speak(providers, { provider, text: secrets.redact(text) }, request.signal));
+        return { content: { size: samples.length, stream: Readable.from([samples]) } };
       },
     ],
     ['GET', '/v1/memories', (request) => ok({ memories: memory.search(FindMemories.parse(Object.fromEntries(request.url.searchParams)), ALL_SCOPES) })],
@@ -769,6 +750,11 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       },
     ],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
+    ['PUT', '/v1/skill-bundles/obsidian', async (request) => {
+      const { installed } = await request.body(z.strictObject({ installed: z.boolean() }));
+      await skills.setObsidian(installed);
+      return ok({ installed });
+    }],
     ['GET', '/v1/skills', async () => ok(await availableSkills.list())],
     [
       'POST',
@@ -811,14 +797,7 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
     ['GET', '/v1/library', async () => ok(await library.list())],
     ['GET', '/v1/library/preview', async (request) => ok(await library.preview(filePath(request)))],
     ['GET', '/v1/library/content', async (request) => ({ content: await library.content(filePath(request)) })],
-    [
-      'DELETE',
-      '/v1/library',
-      async (request) => {
-        await library.remove(filePath(request));
-        return ok({ removed: true });
-      },
-    ],
+    ['DELETE', '/v1/library', (request) => removedAfter(library.remove(filePath(request)))],
   ];
 }
 

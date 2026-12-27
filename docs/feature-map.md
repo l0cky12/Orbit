@@ -245,6 +245,7 @@ npm ci && npm run build && npm --prefix app ci && npm --prefix app run build
 
 | Feature | Reached through | Check |
 |---|---|---|
+| Install or remove all seven Obsidian skills from Connect apps and Settings | `PUT /v1/skill-bundles/obsidian` | `npx vitest run test/obsidian.test.ts` |
 | Save a skill from a file | `agentctl skill save`, `PUT /v1/skills/:slug` | `npm run verify:live -- skills` |
 | List skills | `agentctl skill list`, `GET /v1/skills`, `skill_list` | `npm run verify:live -- skills` |
 | Read a skill | `agentctl skill show`, `GET /v1/skills/:slug` | `npm run verify:live -- skills` |
