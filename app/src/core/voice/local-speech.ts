@@ -22,7 +22,7 @@ export const packs = {
   legacy: { name: "Kokoro Legacy", size: [157, 160], installed: [248, 255], description: "Maple · US English. You cannot download this version again." },
   piper: { name: "Piper", size: [77, 80], installed: [114, 121], description: "Kristin · US English. Fastest on older computers." },
   kitten: { name: "KittenTTS", size: [41, 44], installed: [78, 85], description: "Six English voices. Smallest download." },
-  kokoro: { name: "Kokoro", size: [360, 363], installed: [434, 441], description: "Five US and UK English voices. For four or more cores." },
+  kokoro: { name: "Kokoro", size: [360, 363], installed: [434, 441], description: "Five US and UK voices. For four or more cores." },
 } as const;
 
 export function storageOf(pack: VoicePack, installed: boolean, arch?: string) {
