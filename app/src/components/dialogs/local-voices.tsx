@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { localSpeech, PACKS, packs, recommendedPack, SPEAKERS, speakers, type VoicePack } from "../../core/voice/local-speech";
+import { KITTEN_SPEAKERS, localSpeech, PACKS, packs, recommendedPack, SPEAKERS, speakers, storageOf, type VoicePack } from "../../core/voice/local-speech";
 import { createStore, useStore } from "../../lib/store";
 import { shell, troubleOf, type DownloadProgress } from "../../native/bridge";
 import { openDialog, toast } from "../../ui/overlay-state";
@@ -18,6 +18,7 @@ type Operation =
 // Downloads continue when the dialog closes.
 const library = createStore<{ operation: Operation | null }>({ operation: null });
 const choices = SPEAKERS.map((value) => ({ value, label: speakers[value] }));
+const kittenChoices = KITTEN_SPEAKERS.map((value) => ({ value, label: value }));
 
 function select(pack: VoicePack) {
   stopReading();
@@ -58,7 +59,7 @@ async function installations() {
   return new Set(PACKS.filter((_, index) => states[index]));
 }
 
-function PackRow({ pack, recommended, installed }: { pack: VoicePack; recommended: boolean; installed: boolean | undefined }) {
+function PackRow({ pack, recommended, installed, arch }: { pack: VoicePack; recommended: boolean; installed: boolean | undefined; arch: string | undefined }) {
   const model = packs[pack];
   const operation = useStore(library, (state) => state.operation);
   const pending = operation && operation.kind !== "failed";
@@ -72,7 +73,7 @@ function PackRow({ pack, recommended, installed }: { pack: VoicePack; recommende
   if (pack === "legacy" && !installed) return null;
   return (
     <Row label={<>{model.name}{recommended && <Chip tone="good">Recommended</Chip>}</>}
-      note={<>{model.description} {installed ? model.installed + " on disk." : model.size + " download."}
+      note={<>{model.description} {storageOf(pack, !!installed, arch)}
         {error && !cancelled && <span className="voice-trouble" role="alert"><br />{error}</span>}</>}>
       {progress ? <>
         <span className="fact" role="progressbar" aria-label={model.name} aria-valuenow={percent}>{percent === 100 ? "Installing…" : percent + "%"}</span>
@@ -102,13 +103,15 @@ export function LocalVoices() {
     return <Row label="Offline voices are unavailable" note="Downloads support Linux on x86-64 and ARM64. Choose a system voice in Voice settings." />;
   }
   const selected = (prefs.speech ?? "kokoro") === "kokoro" && installed?.has(pack);
+  const note = calling ? "Changes apply to the next reply." : "Switch speakers without downloading again.";
   return <>
     {trouble && <Row label="Could not check installed voices" note={trouble}>
       <button className="pill is-quiet" onClick={askAgain}>Retry</button>
     </Row>}
-    {PACKS.map((id) => <PackRow key={id} pack={id} recommended={id === recommended} installed={installed?.has(id)} />)}
-    {selected && voice !== "kristin" && voice !== "af_maple" && <PickRow label={packs[pack].name + " voice"} name="speaker" value={voice} choices={choices}
-      note={calling ? "Changes apply to the next reply." : "Switch speakers without downloading again."}
+    {PACKS.map((id) => <PackRow key={id} pack={id} recommended={id === recommended} installed={installed?.has(id)} arch={value?.arch} />)}
+    {selected && pack === "kitten" && <PickRow label="KittenTTS voice" name="kittenSpeaker" value={voice} choices={kittenChoices} note={note}
+      onPick={(speaker) => { stopReading(); setPref("kittenSpeaker", speaker); }} />}
+    {selected && (pack === "kokoro" || pack === "studio") && <PickRow label={packs[pack].name + " voice"} name="speaker" value={voice} choices={choices} note={note}
       onPick={(speaker) => { stopReading(); setPref("speaker", speaker); }} />}
     {selected && !calling && pending !== "remove" && <VoicePreview key={pack + voice} speech="kokoro" />}
   </>;

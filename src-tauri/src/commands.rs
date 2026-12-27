@@ -917,14 +917,19 @@ async fn speak_kokoro(
     speed: Option<f32>,
     request: String,
 ) -> Answer<Response> {
-    let installation = shell.kokoro.pack(pack.unwrap_or_default());
+    let pack = pack.unwrap_or_default();
+    let installation = shell.kokoro.pack(pack);
     let work = installation.speak(&text, voice.as_deref(), speed);
-    shell
+    let pcm = shell
         .kokoro
         .until_stopped(&request, work)
         .await
-        .map(Response::new)
-        .map_err(|message| if installation.installed() { ApiError::Refused(message) } else { ApiError::Missing(message) })
+        .map_err(|message| if installation.installed() { ApiError::Refused(message) } else { ApiError::Missing(message) })?;
+    // Keep raw IPC binary. The native sample rate (u32 LE) precedes mono signed 16-bit PCM.
+    let mut audio = Vec::with_capacity(4 + pcm.len());
+    audio.extend_from_slice(&pack.sample_rate().to_le_bytes());
+    audio.extend_from_slice(&pcm);
+    Ok(Response::new(audio))
 }
 
 #[tauri::command]

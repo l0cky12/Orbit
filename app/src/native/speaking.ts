@@ -109,14 +109,15 @@ function speakHere(passages: readonly string[], speed: number, { onPassage, onEn
   };
 }
 
-// The worker returns the model's native PCM. Web Audio resamples for the output device.
-const SAMPLE_RATE = 24_000;
-const PIPER_RATE = 22_050;
-
-function bufferOf(context: AudioContext, pcm: ArrayBuffer, rate: number): AudioBuffer {
-  const view = new DataView(pcm);
-  const samples = Float32Array.from({ length: Math.floor(pcm.byteLength / 2) }, (_, at) => view.getInt16(at * 2, true) / 32_768);
-  const buffer = context.createBuffer(1, Math.max(samples.length, 1), rate);
+// speak_kokoro prefixes its mono PCM with the native sample rate. Hosted PCM is raw 24 kHz.
+function bufferOf(context: AudioContext, pcm: ArrayBuffer, local: boolean): AudioBuffer {
+  const offset = local ? 4 : 0;
+  if (pcm.byteLength <= offset || pcm.byteLength % 2) throw new Error("Orbit received an incomplete audio clip.");
+  const rate = local ? new DataView(pcm).getUint32(0, true) : 24_000;
+  if (rate < 8_000 || rate > 96_000) throw new Error("Orbit received an invalid audio sample rate.");
+  const view = new DataView(pcm, offset);
+  const samples = Float32Array.from({ length: view.byteLength / 2 }, (_, at) => view.getInt16(at * 2, true) / 32_768);
+  const buffer = context.createBuffer(1, samples.length, rate);
   buffer.copyToChannel(samples, 0);
   return buffer;
 }
@@ -133,7 +134,6 @@ const START_MS = 3_000;
 
 function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[], speed: number, { onPassage, onReady, onEnd, onTrouble }: SpeakingEvents, local: LocalSpeech): Speaking {
   const context = new AudioContext();
-  const rate = provider === "kokoro" && local.pack === "piper" ? PIPER_RATE : SAMPLE_RATE;
   let isOver = false;
   const hold = createHold();
   const started = Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, START_MS))]);
@@ -160,10 +160,11 @@ function speakPcm(provider: HostedSpeech | "kokoro", passages: readonly string[]
       await hold.released;
       if (isOver) return;
       if ("error" in answer) throw answer.error;
-      if (index === 0) onReady?.((performance.now() - start) / 1000, answer.pcm.byteLength / (rate * 2));
+      const buffer = bufferOf(context, answer.pcm, provider === "kokoro");
+      if (index === 0) onReady?.((performance.now() - start) / 1000, buffer.length / buffer.sampleRate);
       next = ask(index + 1);
       onPassage(index);
-      await play(context, bufferOf(context, answer.pcm, rate), provider === "kokoro" ? 1 : speed);
+      await play(context, buffer, provider === "kokoro" ? 1 : speed);
     }
   }
 

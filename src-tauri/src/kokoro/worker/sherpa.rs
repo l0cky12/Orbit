@@ -14,9 +14,6 @@ use crate::kokoro::{Answer, BF_EMMA, BM_GEORGE, Pack, assets::Runtime};
 
 use super::MAX_PCM_BYTES;
 
-const SAMPLE_RATE: i32 = 24_000;
-const PIPER_SAMPLE_RATE: i32 = 22_050;
-
 type Create = unsafe extern "C" fn(*const Config) -> *mut c_void;
 type Destroy = unsafe extern "C" fn(*const c_void);
 type SampleRate = unsafe extern "C" fn(*const c_void) -> i32;
@@ -46,10 +43,18 @@ impl Engine {
         let mut config = Config::default();
         config.model.num_threads = 2;
         config.model.provider = c"cpu".as_ptr();
-        let expected_rate = if pack == Pack::Piper {
+        let expected_rate = pack.sample_rate() as i32;
+        if pack == Pack::Piper {
             config.model.vits =
                 VitsConfig { model: weights.as_ptr(), tokens: tokens.as_ptr(), data_dir: phonemizer.as_ptr(), ..VitsConfig::default() };
-            PIPER_SAMPLE_RATE
+        } else if pack == Pack::Kitten {
+            config.model.kitten = KittenConfig {
+                model: weights.as_ptr(),
+                voices: voices.as_ptr(),
+                tokens: tokens.as_ptr(),
+                data_dir: phonemizer.as_ptr(),
+                ..KittenConfig::default()
+            };
         } else {
             config.model.kokoro = KokoroConfig {
                 model: weights.as_ptr(),
@@ -59,8 +64,7 @@ impl Engine {
                 lang: c"en-us".as_ptr(),
                 ..KokoroConfig::default()
             };
-            SAMPLE_RATE
-        };
+        }
 
         let load_error = |error| format!("Could not load the offline voice runtime: {error}");
         // SAFETY: checked_library verifies the pinned C API and its ONNX dependency. These

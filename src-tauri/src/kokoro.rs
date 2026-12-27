@@ -22,6 +22,7 @@ pub enum Pack {
     #[default]
     Kokoro,
     Piper,
+    Kitten,
     Studio,
     Legacy,
 }
@@ -31,6 +32,7 @@ impl Pack {
         match self {
             Self::Kokoro => "kokoro",
             Self::Piper => "piper",
+            Self::Kitten => "kitten",
             Self::Studio => "studio",
             Self::Legacy => "legacy",
         }
@@ -40,30 +42,40 @@ impl Pack {
         match self {
             Self::Kokoro => "Kokoro",
             Self::Piper => "Piper",
+            Self::Kitten => "KittenTTS",
             Self::Studio => "Kokoro Studio",
             Self::Legacy => "Kokoro Legacy",
         }
     }
 
     fn speaker(self, voice: Option<&str>) -> Answer<i32> {
-        // The two pinned Kokoro v1.0 releases share their speaker ordering.
-        match (self, voice) {
-            (Self::Legacy, None | Some("af_maple")) => Ok(0),
-            (Self::Legacy, _) | (_, Some("af_maple")) => Err("This voice belongs to a different pack.".into()),
-            (Self::Piper, None | Some("kristin")) => Ok(0),
-            (Self::Piper, _) | (_, Some("kristin")) => Err("This voice belongs to a different pack.".into()),
-            (_, None | Some("af_heart")) => Ok(3),
-            (_, Some("af_bella")) => Ok(2),
-            (_, Some("am_michael")) => Ok(16),
-            (_, Some("bf_emma")) => Ok(BF_EMMA),
-            (_, Some("bm_george")) => Ok(BM_GEORGE),
-            _ => Err("Unknown offline voice.".into()),
+        // Each list starts with the default. IDs follow the verified voices.bin rows,
+        // which differ from the order of names on the upstream model cards.
+        let voices: &[(&str, i32)] = match self {
+            Self::Legacy => &[("af_maple", 0)],
+            Self::Piper => &[("kristin", 0)],
+            Self::Kitten => &[("Jasper", 0), ("Bella", 1), ("Bruno", 2), ("Luna", 3), ("Hugo", 4), ("Rosie", 5), ("Leo", 6), ("Kiki", 7)],
+            Self::Kokoro | Self::Studio => {
+                &[("af_heart", 3), ("af_bella", 2), ("am_michael", 16), ("bf_emma", BF_EMMA), ("bm_george", BM_GEORGE)]
+            }
+        };
+        let name = voice.unwrap_or(voices[0].0);
+        voices
+            .iter()
+            .find_map(|&(id, index)| (name == id).then_some(index))
+            .ok_or_else(|| "Unknown voice or voice from a different pack.".into())
+    }
+
+    pub fn sample_rate(self) -> u32 {
+        match self {
+            Self::Piper => 22_050,
+            _ => 24_000,
         }
     }
 }
 
 pub struct Kokoro {
-    packs: [Installation; 4],
+    packs: [Installation; 5],
     interruptions: broadcast::Sender<String>,
 }
 
@@ -73,12 +85,14 @@ impl Kokoro {
         let worker = Arc::new(Mutex::new(None));
         let folder = legacy.with_file_name("kokoro");
         let piper = folder.with_file_name("piper");
+        let kitten = folder.with_file_name("kitten-nano");
         let studio = folder.with_file_name("kokoro-studio");
         Self {
             interruptions: broadcast::channel(16).0,
             packs: [
                 Installation::new(Pack::Kokoro, folder, executable.clone(), worker.clone()),
                 Installation::new(Pack::Piper, piper, executable.clone(), worker.clone()),
+                Installation::new(Pack::Kitten, kitten, executable.clone(), worker.clone()),
                 Installation::new(Pack::Studio, studio, executable.clone(), worker.clone()),
                 Installation::new(Pack::Legacy, legacy, executable, worker),
             ],
@@ -104,12 +118,7 @@ impl Kokoro {
     }
 
     pub fn pack(&self, pack: Pack) -> &Installation {
-        match pack {
-            Pack::Kokoro => &self.packs[0],
-            Pack::Piper => &self.packs[1],
-            Pack::Studio => &self.packs[2],
-            Pack::Legacy => &self.packs[3],
-        }
+        self.packs.iter().find(|item| item.pack == pack).expect("one installation per pack")
     }
 }
 

@@ -4276,7 +4276,12 @@ function localVoice() {
     }),
     cancel_kokoro: () => globalThis.packDownload.cancel(),
     remove_kokoro: ({ pack }) => localStorage.removeItem("pack:" + pack),
-    speak_kokoro: ({ text, pack, voice: speaker, speed }) => { voice.spokenLocally = { text, pack, voice: speaker, speed }; return new ArrayBuffer(4_800); },
+    speak_kokoro: ({ text, pack, voice: speaker, speed }) => {
+      voice.spokenLocally = { text, pack, voice: speaker, speed };
+      const data = new ArrayBuffer(4 + 4_800);
+      new DataView(data).setUint32(0, pack === "piper" ? 22_050 : 24_000, true);
+      return data;
+    },
     detect_hardware: () => voice.hardware ?? refuse("The processor could not be read"),
     download_model: ({ id, progress }) => new Promise((resolve, reject) => {
       if (voice.installed.includes(id)) return void resolve();
@@ -4840,9 +4845,21 @@ check("offline voices install, cancel, retry and keep the chosen speaker after a
   equal(await t.evaluate("voice.spokenLocally.pack"), "kokoro", "preview uses local voice");
   await t.see('[data-action="preview-voice"]', "Preview");
   await t.until('document.body.innerText.includes("Ready in")');
+  await press(t, "[data-download-pack=kitten]");
+  await t.evaluate("packDownload.finish()");
+  await pressed(t, "[data-use-pack=kitten]");
+  await pickVoice(t, "kittenSpeaker", "Luna");
+  await press(t, '[data-action="preview-voice"]');
+  await t.until('voice.spokenLocally?.voice === "Luna"');
+  equal(await t.evaluate("voice.spokenLocally.pack"), "kitten", "preview uses KittenTTS");
   await closeSettings(t);
   await t.open(installed);
   await openVoice(t);
+  await pressed(t, "[data-use-pack=kitten]");
+  await t.see('[data-pick="kittenSpeaker"]', "Luna");
+  await press(t, '[aria-label="Remove KittenTTS"]');
+  await pressed(t, "[data-use-pack=piper]");
+  await press(t, "[data-use-pack=kokoro]");
   await pressed(t, "[data-use-pack=kokoro]");
   await t.see('[data-pick="speaker"]', "Emma");
   await press(t, "[data-use-pack=piper]");

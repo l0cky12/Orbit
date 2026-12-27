@@ -136,6 +136,23 @@ async fn downloads_and_speaks_with_the_real_piper() {
 }
 
 #[tokio::test]
+#[ignore = "downloads approximately 41 MB of pinned release assets"]
+async fn downloads_and_speaks_with_the_real_kitten() {
+    let data = tempfile::tempdir().unwrap();
+    let manager = Kokoro::new(data.path().join("kokoro-heart"), executable());
+    let kitten = manager.pack(Pack::Kitten);
+    let mut downloaded = 0;
+    kitten.install(|step| downloaded = step.done).await.unwrap();
+    assert!(kitten.installed());
+    assert!(!manager.pack(Pack::Kokoro).installed());
+    assert!(kitten.speak("Wrong pack.", Some("af_bella"), None).await.unwrap_err().contains("different pack"));
+    exercise_voices(kitten, &["Jasper", "Bella", "Bruno", "Luna", "Hugo", "Rosie", "Leo", "Kiki"]).await;
+    kitten.remove().await.unwrap();
+    assert!(!kitten.installed());
+    println!("KittenTTS downloaded {downloaded} bytes.");
+}
+
+#[tokio::test]
 #[ignore = "downloads approximately 360 MB of pinned release assets"]
 async fn downloads_and_speaks_with_the_real_studio() {
     let data = tempfile::tempdir().unwrap();

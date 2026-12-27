@@ -52,6 +52,13 @@ const PIPER: Source<'static> = Source {
     sha256: "c2206f572df2956c50b1ae3367eebce3853c663e890cba8048cd62b1e4dbe6c7",
 };
 
+const KITTEN: Source<'static> = Source {
+    folder: "kitten-nano-en-v0_8-int8",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kitten-nano-en-v0_8-int8.tar.bz2",
+    bytes: 31_220_690,
+    sha256: "6fa5be852612ce761094ba74ee6123b4fc4acfefa79bf64dc63acae4a83af2fd",
+};
+
 const STUDIO: Source<'static> = Source {
     folder: "kokoro-multi-lang-v1_0",
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2",
@@ -64,6 +71,7 @@ impl Pack {
         match self {
             Self::Kokoro => &KOKORO,
             Self::Piper => &PIPER,
+            Self::Kitten => &KITTEN,
             Self::Studio => &STUDIO,
             Self::Legacy => &LEGACY,
         }
@@ -78,6 +86,7 @@ impl Pack {
             Self::Kokoro => ("model.int8.onnx", 114_260_535),
             Self::Legacy => ("model.int8.onnx", 114_261_456),
             Self::Piper => ("en_US-kristin-medium.onnx", 63_531_507),
+            Self::Kitten => ("model.int8.onnx", 24_370_878),
             Self::Studio => ("model.onnx", 325_560_556),
         }
     }
@@ -85,6 +94,7 @@ impl Pack {
     fn files(self) -> &'static [(&'static str, u64)] {
         match self {
             Self::Piper => &[("tokens.txt", 940)],
+            Self::Kitten => &[("tokens.txt", 1_064), ("voices.bin", 3_276_800)],
             Self::Legacy => &[("tokens.txt", 1_111), ("voices.bin", 53_790_720)],
             _ => &[("tokens.txt", 687), ("voices.bin", 28_200_960), ("espeak-ng-data/lang/gmw/en", 140)],
         }
@@ -94,6 +104,7 @@ impl Pack {
         match self {
             Self::Kokoro | Self::Legacy => 200_000_000,
             Self::Piper => 100_000_000,
+            Self::Kitten => 55_000_000,
             Self::Studio => 415_000_000,
         }
     }
