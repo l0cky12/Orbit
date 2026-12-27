@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { hasUpdate, initialSelection, packChange, toggleId, type Pack, type PackChange, type PackEntry } from "../../core/skills/packs";
+import { useRef, useState } from "react";
+import { hasUpdate, initialSelection, packChange, toggleId, type PackChange, type PackEntry } from "../../core/skills/packs";
 import { troubleOf } from "../../native/bridge";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { useWorld } from "../../ui/session";
@@ -20,17 +20,9 @@ export function PackMark({ id }: { id: string }) {
   );
 }
 
-function Preview({ repository, pack, skillId }: { repository: string; pack: Pack; skillId: string }) {
-  const [text, setText] = useState<string>();
-  const [problem, setProblem] = useState<string>();
-  useEffect(() => {
-    let active = true;
-    void market.preview({ repository, packId: pack.id, version: pack.version, skillId }).then(
-      ({ source }) => { if (active) setText(source); },
-      (error: unknown) => { if (active) setProblem(troubleOf(error)); },
-    );
-    return () => { active = false; };
-  }, [repository, pack, skillId]);
+type SkillPreview = { skillId: string; text?: string; problem?: string };
+
+function Preview({ text, problem }: SkillPreview) {
   if (problem) return <p className="pack-error" role="alert">{problem}</p>;
   if (!text) return <p role="status">Loading preview…</p>;
   return <pre className="scrolls" role="region" tabIndex={0} aria-label="Skill instructions">{text}</pre>;
@@ -55,7 +47,7 @@ function PackDetail({ entry }: { entry: PackEntry }) {
   const saved = useSkills().list?.skills ?? [];
   const [selection, setSelection] = useState(() => initialSelection(entry));
   const [updating, setUpdating] = useState(hasUpdate(entry));
-  const [preview, setPreview] = useState<string>();
+  const [preview, setPreview] = useState<SkillPreview>();
   const [trouble, setTrouble] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [showBots, setShowBots] = useState(false);
@@ -75,6 +67,17 @@ function PackDetail({ entry }: { entry: PackEntry }) {
   const botCount = allowed === null ? "all bots" : `${allowed.length} ${allowed.length === 1 ? "bot" : "bots"}`;
   const summary = `${count} ${count === 1 ? "skill" : "skills"} for ${botCount}`;
   const label = updating ? "Approve update" : decision?.kind === "download" || !download ? "Approve & download" : "Save changes";
+
+  const showPreview = async (skillId: string) => {
+    const request = { skillId };
+    setPreview(request);
+    // A reply can arrive after the reader closed or reopened the same skill.
+    const result = await market.preview({ repository, packId: pack.id, version: pack.version, skillId }).then(
+      ({ source }) => ({ skillId, text: source }),
+      (error: unknown) => ({ skillId, problem: troubleOf(error) }),
+    );
+    setPreview((current) => current === request ? result : current);
+  };
 
   const apply = async (change: PackChange) => {
     if (busy) return;
@@ -137,7 +140,7 @@ function PackDetail({ entry }: { entry: PackEntry }) {
             {available.map(({ id, name, description, sha256 }) => {
               const previous = download?.pack.skills.find((skill) => skill.id === id);
               const status = updating && (!previous ? "New" : previous.sha256 !== sha256 ? "Changed" : "");
-              const shown = preview === id;
+              const shown = preview?.skillId === id;
               const slug = `${pack.id}-${id}`;
               const shadowed = saved.some((skill) => skill.slug === slug && !skill.provider);
               return (
@@ -153,11 +156,11 @@ function PackDetail({ entry }: { entry: PackEntry }) {
                       </span>
                     </label>
                     <button type="button" aria-expanded={shown} aria-label={`${shown ? "Hide" : "Preview"} ${name}`}
-                      onClick={() => setPreview(shown ? undefined : id)}>
+                      onClick={() => shown ? setPreview(undefined) : void showPreview(id)}>
                       {shown ? "Hide" : "Preview"}
                     </button>
                   </div>
-                  {shown && <Preview repository={repository} pack={pack} skillId={id} />}
+                  {shown && <Preview {...preview} />}
                 </div>
               );
             })}
