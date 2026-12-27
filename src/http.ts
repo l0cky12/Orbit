@@ -985,7 +985,7 @@ type SignInAnswer = { status: number; text: string; location?: string };
 
 async function finishSignIn(finished: Promise<string | null>, response: ServerResponse): Promise<void> {
   const { status, text, location } = await finished.then(
-    (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Orbit.' } : { status: 302, text: 'Google needs one more answer.', location: next }),
+    (next): SignInAnswer => (next === null ? { status: 200, text: 'You are signed in. You can close this page and go back to Orbit.' } : { status: 302, text: 'Continue in your browser.', location: next }),
     (): SignInAnswer => ({ status: 400, text: 'The sign-in did not work. Go back to Orbit to see why, then try again.' }),
   );
   response.writeHead(status, {
@@ -1033,7 +1033,7 @@ export function createApi(deps: ApiDeps): Server {
       const reply = await receiveHook(hook.id ?? '', incoming);
       return send(response, reply);
     }
-    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishLogin(url.searchParams).then(() => null), response);
+    if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === '/oauth/callback') return finishSignIn(deps.connectors.finishBrowserLogin(url.searchParams), response);
     if (isLocal(incoming) && incoming.method === 'GET' && url.pathname === CALLBACK_PATH) return finishSignIn(deps.google.finishLogin(url.searchParams), response);
     const hooked = await slackHook(deps, incoming, response, url.pathname);
     if (hooked) return send(response, hooked);
