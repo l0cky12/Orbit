@@ -1,6 +1,6 @@
 import type { GoogleLoginTarget, GoogleOverview, GoogleServiceId } from "../../../core/google/types";
-import { isNative, shell } from "../../../native/bridge";
-import { isSimulated } from "../client";
+import { agentdCall } from "../../../native/agentd-call";
+import { selectClient, shell } from "../../../native/bridge";
 import { sampleGoogle } from "./sample";
 
 export interface GoogleClient {
@@ -22,17 +22,8 @@ const desktopGoogle: GoogleClient = {
 
 const openPage = (url: string) => void window.open(url, "_blank", "noopener");
 
-/** Calls the page's own origin. The proxy that serves the page adds the Bearer token, so the page never holds it. */
-export function agentdGoogle(send: typeof fetch = (...request) => fetch(...request), open = openPage): GoogleClient {
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const response = await send(`/v1/google${path}`, {
-      method,
-      ...(body !== undefined && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-    });
-    const answer = await response.json().catch(() => null);
-    if (!response.ok || answer === null) throw new Error(answer?.error ?? `agentd gave no usable answer (HTTP ${response.status}). Check that it is running.`);
-    return answer;
-  }
+export function agentdGoogle(send?: typeof fetch, open = openPage): GoogleClient {
+  const call = agentdCall("/v1/google", send);
   return {
     overview: () => call("GET", ""),
     async startLogin(service, attempt, account) {
@@ -46,9 +37,4 @@ export function agentdGoogle(send: typeof fetch = (...request) => fetch(...reque
   };
 }
 
-function chooseGoogle(): GoogleClient {
-  if (isNative) return desktopGoogle;
-  return isSimulated ? sampleGoogle() : agentdGoogle();
-}
-
-export const google = chooseGoogle();
+export const google = selectClient<GoogleClient>(desktopGoogle, sampleGoogle, agentdGoogle);

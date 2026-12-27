@@ -1,6 +1,6 @@
 import type { EventLog, EventRoutine, EventSchedule, TestResult } from "../../../core/triggers/types";
-import { isNative, shell } from "../../../native/bridge";
-import { isSimulated } from "../../connectors/client";
+import { agentdCall } from "../../../native/agentd-call";
+import { selectClient, shell } from "../../../native/bridge";
 import { sampleTriggers } from "./sample";
 
 export interface TriggersClient {
@@ -18,17 +18,8 @@ const desktopTriggers: TriggersClient = {
   test: shell.testTrigger,
 };
 
-/** Calls the page's own origin. The proxy that serves the page adds the Bearer token, so the page never holds it. */
-export function agentdTriggers(send: typeof fetch = (...request) => fetch(...request)): TriggersClient {
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const response = await send(path, {
-      method,
-      ...(body !== undefined && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-    });
-    const answer = await response.json().catch(() => null);
-    if (!response.ok || answer === null) throw new Error(answer?.error ?? `agentd gave no usable answer (HTTP ${response.status}). Check that it is running.`);
-    return answer;
-  }
+export function agentdTriggers(send?: typeof fetch): TriggersClient {
+  const call = agentdCall("", send);
   const routinePath = (id: string, part: string) => `/v1/routines/${encodeURIComponent(id)}/${part}`;
   return {
     log: ({ id }) => call("GET", routinePath(id, "events")),
@@ -38,9 +29,4 @@ export function agentdTriggers(send: typeof fetch = (...request) => fetch(...req
   };
 }
 
-function chooseTriggers(): TriggersClient {
-  if (isNative) return desktopTriggers;
-  return isSimulated ? sampleTriggers() : agentdTriggers();
-}
-
-export const triggers = chooseTriggers();
+export const triggers = selectClient<TriggersClient>(desktopTriggers, sampleTriggers, agentdTriggers);

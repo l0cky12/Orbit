@@ -1,7 +1,6 @@
 import type { NewSlackWorkspace, SlackOverview, SlackTriggerChange, SlackTriggerDraft } from "../../../core/slack/types";
-import { isNative, shell } from "../../../native/bridge";
+import { selectClient, shell } from "../../../native/bridge";
 import { agentdCall } from "../../../native/agentd-call";
-import { isSimulated } from "../client";
 import { sampleSlack } from "./sample";
 
 export interface SlackClient {
@@ -38,9 +37,4 @@ export function agentdSlack(send?: typeof fetch): SlackClient {
   };
 }
 
-function chooseSlack(): SlackClient {
-  if (isNative) return desktopSlack;
-  return isSimulated ? sampleSlack() : agentdSlack();
-}
-
-export const slack = chooseSlack();
+export const slack = selectClient<SlackClient>(desktopSlack, sampleSlack, agentdSlack);

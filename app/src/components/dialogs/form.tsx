@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { troubleOf } from "../../native/bridge";
 import { closeDialog, openDialog } from "../../ui/overlay-state";
 
 interface FieldProps extends ComponentProps<"input"> {
@@ -35,6 +36,42 @@ export const FormButtons = ({ confirm, danger, disabled }: FormButtonsProps) => 
     </button>
   </footer>
 );
+
+interface SubmitFormProps {
+  confirm: string;
+  busyLabel: string;
+  troubleClass: string;
+  submit: (form: FormData) => Promise<void>;
+  children: ReactNode;
+}
+/** Stays open with the reason when agentd refuses, so nothing has to be typed again. */
+export function SubmitForm({ confirm, busyLabel, submit, troubleClass, children }: SubmitFormProps) {
+  const [busy, setBusy] = useState(false);
+  const [trouble, setTrouble] = useState("");
+  const send = async (form: FormData) => {
+    setBusy(true);
+    setTrouble("");
+    try {
+      await submit(form);
+      closeDialog();
+    } catch (error) {
+      setTrouble(troubleOf(error));
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send(new FormData(event.currentTarget));
+      }}
+    >
+      {children}
+      {trouble && <p className={troubleClass} role="alert">{trouble}</p>}
+      <FormButtons confirm={busy ? busyLabel : confirm} disabled={busy} />
+    </form>
+  );
+}
 
 export const textIn = (form: FormData, name: string) => {
   const value = form.get(name);
