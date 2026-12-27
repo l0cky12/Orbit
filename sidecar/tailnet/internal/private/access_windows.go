@@ -51,8 +51,9 @@ func check(path string, secure, fileOnly bool) error {
 	if err != nil {
 		return err
 	}
+	// Windows makes the group the owner of what an elevated administrator creates. It can open every file anyway.
 	owner, _, err := sd.Owner()
-	if err != nil || !sid.Equals(owner) {
+	if err != nil || !sid.Equals(owner) && !owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
 		return ErrAccess
 	}
 	if secure {
