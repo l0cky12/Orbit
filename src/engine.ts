@@ -176,7 +176,10 @@ export class Engine {
     return sessionId;
   }
 
-  post(sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, given?: Persona, card?: SettledCard, voiceCall?: VoiceCall): PostResult {
+  post(
+    sessionId: string, text: string, turnId: string = randomUUID(), selection?: Selection, given?: Persona,
+    card?: { settlement: SettledCard; askedInTurn: string }, voiceCall?: VoiceCall,
+  ): PostResult {
     const result = this.#log.transaction((): PostResult => {
       const events = this.#log.read(sessionId);
       if (events.length === 0) return 'unknown_session';
@@ -191,8 +194,10 @@ export class Engine {
       const changed = state.segmentTools !== null && memory !== state.memory;
       const newPersona = persona !== undefined && !isDeepStrictEqual(persona, state.persona);
       const { context = [], from } = (offline ? undefined : this.#hooks?.open(sessionId, turnId)) ?? {};
+      const asked = card && events.find((event) => event.kind === 'turn_started' && event.turnId === card.askedInTurn);
+      const inherited = asked?.kind === 'turn_started' ? asked.selection : undefined;
       this.#log.append(sessionId, [
-        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...context].join('\n\n'), selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card }), ...(voiceCall && { voiceCall }) },
+        { kind: 'turn_started', turnId, text, context: [`Current time: ${new Date().toString()}`, ...context].join('\n\n'), selection: card ? inherited : selection, ...(from && { from }), ...(changed ? { memory } : {}), ...(newPersona ? { persona } : {}), ...(card && { card: card.settlement }), ...(voiceCall && { voiceCall }) },
       ]);
       return 'started';
     });
