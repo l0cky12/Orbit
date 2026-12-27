@@ -4274,6 +4274,7 @@ function localVoice() {
         cancel: () => reject({ kind: "refused", message: "Download cancelled" }),
       };
     }),
+    prepare_kokoro: () => globalThis.voiceLoading,
     cancel_kokoro: () => globalThis.packDownload.cancel(),
     remove_kokoro: ({ pack }) => localStorage.removeItem("pack:" + pack),
     speak_kokoro: ({ text, pack, voice: speaker, speed }) => {
@@ -4840,6 +4841,13 @@ check("offline voices install, cancel, retry and keep the chosen speaker after a
   await pickVoice(t, "speaker", "Emma · UK");
   await t.see('[data-pick="speaker"]', "Emma");
   await shoot(t, "installed");
+  await t.evaluate("voiceLoading = new Promise((resolve) => { globalThis.voiceLoaded = resolve; }); 0");
+  await press(t, '[data-action="preview-voice"]');
+  await t.see(OPEN_DIALOG, "Preparing the voice");
+  await press(t, '[data-action="preview-voice"]');
+  await t.see('[data-action="preview-voice"]', "Preview");
+  await t.evaluate("voiceLoaded(), voiceLoading = undefined");
+  equal(await t.evaluate("voice.spokenLocally ?? null"), null, "speech after Stop while the model loads");
   await press(t, '[data-action="preview-voice"]');
   await t.until('voice.spokenLocally?.voice === "bf_emma"');
   equal(await t.evaluate("voice.spokenLocally.pack"), "kokoro", "preview uses local voice");

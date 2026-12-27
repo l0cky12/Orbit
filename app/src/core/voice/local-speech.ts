@@ -20,10 +20,10 @@ export const speakers: Record<Speaker, string> = {
 export const packs = {
   // Approximate MB including the pinned Linux runtime, in x86-64 and ARM64 order.
   legacy: { name: "Kokoro Legacy", size: [157, 160], installed: [248, 255], description: "Maple · US English. You cannot download this version again." },
-  piper: { name: "Piper", size: [77, 80], installed: [114, 121], description: "Kristin · US English. Fast replies on older computers." },
+  piper: { name: "Piper", size: [77, 80], installed: [114, 121], description: "Kristin · US English. Fastest on older computers." },
   kitten: { name: "KittenTTS", size: [41, 44], installed: [78, 85], description: "Eight English voices. Smallest download." },
-  kokoro: { name: "Kokoro", size: [142, 145], installed: [222, 230], description: "Five US and UK English voices. Uses less memory than Studio." },
-  studio: { name: "Kokoro Studio", size: [360, 363], installed: [434, 441], description: "The same five voices at full precision. Best on fast CPUs with 32 GB RAM or more." },
+  kokoro: { name: "Kokoro", size: [142, 145], installed: [222, 230], description: "Five US and UK English voices. For modern CPUs." },
+  studio: { name: "Kokoro Studio", size: [360, 363], installed: [434, 441], description: "Kokoro at full precision. For fast CPUs and 32 GB of RAM." },
 } as const;
 
 export function storageOf(pack: VoicePack, installed: boolean, arch?: string) {
