@@ -141,6 +141,7 @@ const COMMANDS: &[&str] = &[
     "send_draft_card",
     "send_message",
     "set_google_default",
+    "set_obsidian_skills",
     "set_open_at_login",
     "set_slack_delivery",
     "set_tool_rule",

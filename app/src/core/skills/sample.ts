@@ -62,6 +62,9 @@ const sampleInstalledLater: SamplePulled = {
 
 /** The browser preview has no agentd, so its skills last until the page is closed. */
 export function createSampleSkills(): SkillService & PulledSkillService {
+  let obsidian = false;
+  const bundle = ["obsidian-markdown", "obsidian-bases", "json-canvas", "obsidian-cli", "obsidian-headless", "defuddle", "knap"]
+    .map((slug) => ({ slug, name: slug, description: "Obsidian skill", provider: "Obsidian" }));
   const pulled = new Map(samplePulled.map((skill) => [skill.id, skill]));
   const skills = new Map(samples.map((skill) => [skill.slug, skill]));
   const found = (slug: string) => {
@@ -86,8 +89,12 @@ export function createSampleSkills(): SkillService & PulledSkillService {
     return skill;
   };
   return {
+    async setObsidianSkills(installed) {
+      obsidian = installed;
+    },
     listSkills: async () => ({
-      skills: [...skills.values(), ...approved()]
+      ...(obsidian && { obsidian }),
+      skills: [...skills.values(), ...approved(), ...(obsidian ? bundle : [])]
         .map(({ slug, name, description, provider }) => ({ slug, name, description, ...(provider && { provider }) }))
         .sort((a, b) => a.slug.localeCompare(b.slug)),
       broken: [],

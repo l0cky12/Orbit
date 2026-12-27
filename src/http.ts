@@ -769,6 +769,11 @@ function routes({ home, cloud, engine, providers, log, cron, routines, hasBot, m
       },
     ],
     ['DELETE', '/v1/memories/:id', (request) => removed(memory.remove(MemoryId.parse(param(request, 'id'))), 'memory')],
+    ['PUT', '/v1/skill-bundles/obsidian', async (request) => {
+      const { installed } = await request.body(z.strictObject({ installed: z.boolean() }));
+      await skills.setObsidian(installed);
+      return ok({ installed });
+    }],
     ['GET', '/v1/skills', async () => ok(await availableSkills.list())],
     [
       'POST',

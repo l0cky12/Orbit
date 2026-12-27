@@ -131,3 +131,25 @@ test("a decision that fails says why and keeps the list, and the next one still 
   assert.match(pulled.get().trouble, /no longer installed/);
   assert.equal(pulled.get().list.skills.length, 2);
 });
+
+test("Obsidian ignores duplicate clicks, reports installation errors and allows retry", async () => {
+  const service = createSampleSkills();
+  const change = service.setObsidianSkills;
+  let attempts = 0;
+  service.setObsidianSkills = async (installed) => {
+    if (++attempts === 1) throw new Error("Cannot save the selection");
+    await change(installed);
+  };
+  const skills = createSkills(service, troubleOf);
+  await skills.load();
+  await Promise.all([skills.setObsidian(true), skills.setObsidian(true)]);
+  assert.equal(attempts, 1);
+  assert.equal(skills.get().trouble, "Cannot save the selection");
+  assert.equal(skills.get().changingObsidian, false);
+  await skills.setObsidian(true);
+  assert.equal(skills.get().trouble, null);
+  assert.equal(skills.get().list.obsidian, true);
+  assert.equal(slugsIn(skills).includes("knap"), true);
+  await skills.setObsidian(false);
+  assert.deepEqual(slugsIn(skills), ["meeting-notes", "weekly-report"]);
+});

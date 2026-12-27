@@ -4,6 +4,7 @@ import { skills, useSkills } from "../../ui/skills";
 import { openSettings } from "../dialogs/settings";
 import { openCreateBot } from "../dialogs/bot-dialogs";
 import { Avatar } from "../Avatar";
+import obsidianLogo from "../../assets/obsidian.svg";
 import slackLogo from "../../assets/slack/slack.svg?raw";
 import type { Connector, Preset } from "../../core/connectors/types";
 import { Icon } from "../Icon";
@@ -146,10 +147,13 @@ export function ConnectorsPage() {
     hit(label, description) && (id !== TAILNET || !connectors.some(({ preset }) => preset === id)),
   );
   const showsOwnServer = (all || category === "Custom servers") && hit(OWN_SERVER.label, OWN_SERVER.note);
-  const shownSkills = (library.list?.skills ?? []).filter(({ name, description }) =>
+  const showObsidian = (all || category === "Skills" || category === "Productivity") &&
+    hit("Obsidian", "Markdown", "Bases", "JSON Canvas", "Defuddle", "Knap", "Headless", "CLI");
+  const shownSkills = (library.list?.skills ?? []).filter(({ name, description, provider }) =>
+    provider !== "Obsidian" &&
     (all || category === "Skills") && hit(name, description),
   );
-  const hasResults = showGoogle || showsSlack || showsOwnServer || [shownConnectors, shownPresets, shownSkills].some((rows) => rows.length > 0);
+  const hasResults = showObsidian || showGoogle || showsSlack || showsOwnServer || [shownConnectors, shownPresets, shownSkills].some((rows) => rows.length > 0);
   const hasLoaded = overview && google.overview && slack.overview && !library.loading;
   const more = extra.find((item) => item === category);
   const select = (value: Category) => {
@@ -216,8 +220,21 @@ export function ConnectorsPage() {
             ))}
           </Group>
         )}
-        {shownSkills.length > 0 && (
+        {(showObsidian || shownSkills.length > 0) && (
           <Group title="Skills" viewAll={viewAll("Skills")}>
+            {showObsidian && (
+              <Row label="Obsidian" note={library.list?.obsidian ? "7 skills installed" : "7 skills for notes, Bases and Canvas"}
+                lead={<i className="app-tile"><img src={obsidianLogo} alt="" width="68%" /></i>}>
+                {library.list?.obsidian ? (
+                  <button className="pill is-quiet" aria-label="Manage Obsidian" onClick={() => openSettings("skills", "obsidian-bundle")}>Manage</button>
+                ) : (
+                  <button className="pill is-quiet" aria-label="Install Obsidian" disabled={!library.list || library.changingObsidian}
+                    onClick={() => void skills.setObsidian(true)}>
+                    {library.changingObsidian ? "Installing…" : "Install"}
+                  </button>
+                )}
+              </Row>
+            )}
             {shownSkills.map(({ slug, name, description }) => (
               <Row key={slug} label={name} note={description} lead={<i className="app-tile"><Icon name="page" /></i>}>
                 <button className="pill is-quiet" aria-label={`Open ${name}`} onClick={() => openSettings("skills", slug)}>Open</button>
