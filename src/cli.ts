@@ -101,8 +101,8 @@ const sessionPath = (sessionId: string) => `/v1/sessions/${encodeURIComponent(se
 const getSession = (api: ApiClient, sessionId: string) => api.call<SessionView>('GET', sessionPath(sessionId));
 
 async function follow(api: ApiClient, sessionId: string, after: number): Promise<void> {
-  const before = await getSession(api, sessionId);
-  if (before.status !== 'running' && before.lastSeq <= after) return;
+  let session = await getSession(api, sessionId);
+  if (session.status !== 'running' && session.lastSeq <= after) return;
   const stop = new AbortController();
   for await (const event of api.events(sessionId, after, stop.signal)) {
     const line = describe(event);
@@ -111,7 +111,8 @@ async function follow(api: ApiClient, sessionId: string, after: number): Promise
       if (event.status === 'failed') process.exitCode = 1;
       break;
     }
-    const session = await getSession(api, sessionId);
+    if (event.seq < session.lastSeq) continue;
+    session = await getSession(api, sessionId);
     if (session.status === 'waiting_approval' && session.lastSeq === event.seq) break;
   }
   stop.abort();
