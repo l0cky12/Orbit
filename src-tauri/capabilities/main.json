@@ -29,6 +29,7 @@
     "allow-cancel-install",
     "allow-cancel-kokoro",
     "allow-cancel-login",
+    "allow-chat-follow-ups",
     "allow-check-connector",
     "allow-check-for-update",
     "allow-clean-transcript",

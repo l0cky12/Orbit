@@ -35,6 +35,14 @@ import type { TeamAction } from "./roster";
 export const isDemo = isTauri() && params.demo;
 export const isNative = isTauri() && !isDemo;
 
+export type ChatFollowUps = { sessionId: string; paused: boolean; messages: { id: string; text: string }[] };
+export type FollowUpAction =
+  | { kind: "read" }
+  | { kind: "enqueue"; id: string; text: string; selection?: Selection }
+  | { kind: "edit"; id: string; text: string }
+  | { kind: "cancel"; id: string }
+  | { kind: "setPaused"; paused: boolean };
+
 export const QUICK_LAYOUTS = ["palette", "panel", "card", "strip"] as const;
 export type QuickLayout = (typeof QUICK_LAYOUTS)[number];
 
@@ -285,6 +293,8 @@ export const shell = {
   openSession: (botId: string, botName: string) => invoke<void>("open_session", { botId, botName }),
   sendMessage: (message: { botId: string; botName: string; turnId: string; text: string; instructions: string; selection?: Selection; voiceCall?: CallMode }) =>
     invoke<void>("send_message", message),
+  chatFollowUps: (botId: string, action: FollowUpAction, sessionId?: string) =>
+    invoke<ChatFollowUps | null>("chat_follow_ups", { botId, action, sessionId }),
   stopTurn: (turn: { botId: string; turnId: string }) => invoke<void>("stop_turn", turn),
   decide: (decision: { botId: string; callId: string; allow: boolean }) => invoke<void>("decide", decision),
   followBrowser: (botId: string | null, onView: (view: BrowserView) => void) =>

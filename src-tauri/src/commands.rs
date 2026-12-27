@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager, State, WebviewWindow, Wry, async_runtime,
@@ -195,6 +195,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         search_messages,
         send_draft_card,
         send_message,
+        chat_follow_ups,
         set_google_default,
         set_open_at_login,
         set_slack_delivery,
@@ -586,6 +587,55 @@ async fn send_message(
         Some(mode) => shell.client.send_with_voice(&bot_id, &bot_name, &message, Some(mode)).await,
         None => shell.client.send(&bot_id, &bot_name, &message).await,
     }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum FollowUpAction {
+    Read,
+    Enqueue { id: String, text: String, selection: Option<Selection> },
+    Edit { id: String, text: String },
+    Cancel { id: String },
+    SetPaused { paused: bool },
+}
+
+#[tauri::command]
+async fn chat_follow_ups(
+    shell: State<'_, Shell>,
+    bot_id: String,
+    session_id: Option<String>,
+    action: FollowUpAction,
+) -> Answer<Option<Value>> {
+    use reqwest::Method;
+    let Some(session) = shell.client.sessions.get(&bot_id) else {
+        return if matches!(action, FollowUpAction::Read) {
+            Ok(None)
+        } else {
+            Err(ApiError::Missing("This Bot has no conversation yet.".into()))
+        };
+    };
+    if !matches!(action, FollowUpAction::Read) && session_id.as_deref() != Some(session.as_str()) {
+        return Err(ApiError::Refused("This conversation changed. Open it again to see its queue.".into()));
+    }
+    let path = |tail: Option<&str>| {
+        let mut parts = vec!["sessions", session.as_str(), "follow-ups"];
+        parts.extend(tail);
+        agentd::path_of(&parts)
+    };
+    let (method, target, body) = match action {
+        FollowUpAction::Read => (Method::GET, path(None), None),
+        FollowUpAction::Enqueue { id, text, selection } => {
+            let mut body = json!({ "id": id, "text": text });
+            if let Some(selection) = selection {
+                body["selection"] = json!(selection);
+            }
+            (Method::POST, path(None), Some(body))
+        }
+        FollowUpAction::Edit { id, text } => (Method::PATCH, path(Some(&id)), Some(json!({ "text": text }))),
+        FollowUpAction::Cancel { id } => (Method::DELETE, path(Some(&id)), None),
+        FollowUpAction::SetPaused { paused } => (Method::POST, path(Some("state")), Some(json!({ "paused": paused }))),
+    };
+    shell.client.call(method, &target, body).await.map(Some)
 }
 
 #[tauri::command]

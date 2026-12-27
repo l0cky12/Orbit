@@ -89,7 +89,7 @@ function BotChat({ bot }: { bot: Bot }) {
             </>
           )}
         </div>
-        <Composer bot={bot} mode={mode} />
+        <Composer key={bot.id} bot={bot} mode={mode} />
       </div>
     </main>
   );

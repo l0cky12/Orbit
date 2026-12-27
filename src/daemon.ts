@@ -15,6 +15,8 @@ import { vaultFormRoutes } from './cards/vault-form/routes.js';
 import { vaultFormTool } from './cards/vault-form/tool.js';
 import { isUnfinished, VaultForms } from './cards/vault-form/vault-forms.js';
 import { Vault } from './cards/vault-form/vault.js';
+import { addChatFollowUpRoutes } from './chat-follow-up-routes.js';
+import { ChatFollowUps } from './chat-follow-ups.js';
 import { OrbitCloud } from './cloud/cloud.js';
 import { chromiumProfile, loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
 import { CronScheduler } from './cron.js';
@@ -136,6 +138,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
   const owner = bindAccount(config.home, db, override.managedAccountId);
+  const accountId = override.managedAccountId ?? owner?.account.id;
   const log = new EventLog(db, secrets);
   const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
@@ -198,7 +201,8 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const siteLogins = new SiteLogins(openVault, secrets);
   if (browser) tools.add(browserTools({ browser, logins: siteLogins, attachments, config, secrets }));
   tools.add([vaultFormTool(vault), vaultListTool(vaultStore, config.outputLimitBytes, secrets)]);
-  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready });
+  const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
+  const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
   const team = new Orchestrator({ db, log, engine, tools, secrets, logger, outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
@@ -232,10 +236,12 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const profile = new HomeProfile({ db, team, engine, secrets, selection: providers.selection });
   const storage = { db, profile, log, secrets };
   const moves = new Moves(db);
-  const accountId = override.managedAccountId ?? owner?.account.id;
   const decisions = () => decisionInbox({ log, drafts: draftCards, botOf: (id) => team.decisionBot(id) });
   const server = createApi({ home: !!accountId, writing: moves.writing.bind(moves), cloud, engine, providers, log, cron, routines, hasBot: (id) => !!team.roster.get(id), memory, dictionary, search: new MessageSearch(db, secrets), skills, availableSkills, pulledSkills, library: new Library(workspace), attachments, browser, siteLogins, connectors, google, slack, tools, policy, secrets, linkPreviews: new LinkPreviews(), boxHosts, speech: new SpeechProviders(keys, override.speechFetch), byoBoxes, triggers, hooks, pollers, publicUrl, token, logger, cardRoutes: [...vaultFormRoutes(vaultForms), ...draftCardRoutes(draftCards)], approvalRefusal: vaultForms.approvalRefusal, decisions, ready });
   releases.push(() => void server.close());
+  const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
+  releases.push(dispatch.close);
+  addChatFollowUpRoutes(server, { engine, queue: followUps, selection: providers.selection, kick: dispatch.kick });
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addNotificationRoutes(server, notifications);
@@ -263,7 +269,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     if (moves.frozen) throw new Error('This copy is paused after a move. It cannot host another Orbit Home.');
     addImportRoutes(server, storage, accountId, () => notifications.skipImportedHistory());
   } else {
-    moves.addRoutes(server, storage, { settle: () => pollers.settled(), pause: () => team.stop(), resume });
+    moves.addRoutes(server, storage, { settle: () => pollers.settled(), pause: () => { followUps.pauseAll(); team.stop(); }, resume });
   }
   addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared());
   writeEndpoint(config.home, url);
@@ -290,6 +296,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
     config,
     async stop() {
       clearInterval(timer);
+      dispatch.close();
       await moves.close();
       team.stop();
       calls.close();
