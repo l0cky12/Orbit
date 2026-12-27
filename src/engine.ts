@@ -253,7 +253,8 @@ export class Engine {
   }
 
   #nextStep(sessionId: string, state: SessionState): Step {
-    return nextStep(state, this.#limits, (name) => this.#tools.find(name) !== null, this.#hooks?.toolsFor(sessionId));
+    const expectedTools = state.turn ? this.#hooks?.toolsFor(sessionId) : undefined;
+    return nextStep(state, this.#limits, (name) => this.#tools.find(name) !== null, expectedTools);
   }
 
   #kick(sessionId: string): void {
