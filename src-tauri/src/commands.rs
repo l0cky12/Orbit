@@ -13,7 +13,7 @@ use tauri::{
 
 use crate::{
     Followed, Shell,
-    agentd::{ApiError, Decision, ForkPoint, Link, Message},
+    agentd::{self, ApiError, Decision, ForkPoint, Link, Message},
     boxes::{BoxConnection, BoxHost},
     browser::{BrowserAction, BrowserView, SiteLogins},
     byo_boxes::{Cloud, CloudBoxConnection},
