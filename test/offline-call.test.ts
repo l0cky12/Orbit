@@ -65,11 +65,15 @@ describe('offline voice calls', () => {
     for (const call of [firstCall, secondCall]) {
       expect(call).not.toHaveProperty('tools');
       expect(wire(call)[0]?.content).toContain('one or two short sentences');
+      expect(wire(call)[0]?.content).toContain('Tools are unavailable');
+      expect(wire(call)[0]?.content).toContain('Never ask for secrets');
+      expect(wire(call)[0]?.content).not.toMatch(/skill_load|vault_list/);
       expect(wire(call)[0]?.content).toContain(persona.instructions);
     }
     expect(wire(secondCall).map(({ content }) => content).join('\n')).toContain('First call message');
     expect(regular.tools).toEqual(expect.arrayContaining([expect.objectContaining({ function: expect.objectContaining({ name: 'mcp__notes__read_note' }) })]));
     expect(wire(regular)[0]?.content).toContain(persona.instructions);
+    expect(wire(regular)[0]?.content).toContain('skill_load');
     expect(JSON.stringify(regular)).not.toContain('one or two short sentences');
     expect((await session.events()).filter(({ kind }) => kind === 'turn_started')).toMatchObject([
       { text: 'First call message', voiceCall: 'offline', persona },
