@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { troubleOf } from "../../../native/bridge";
 import type { ShownOffer } from "../../../native/routine-suggestions";
 import { whenText } from "../../../native/schedule";
+import { focusComposer } from "../../../ui/actions";
 import { openDialog, toast } from "../../../ui/overlay-state";
 import { routineSuggestions } from "../../../ui/session";
 import { Icon } from "../../Icon";
@@ -41,7 +42,7 @@ export function useChatRoutineOffer(botId: string) {
 export function RoutineSuggestion({ shown }: { shown: ShownOffer }) {
   const { offer } = shown;
   const working = useSyncExternalStore(subscribe, readWorking, () => false);
-  const dismiss = () => routineSuggestions?.dismiss(shown).catch((error: unknown) => toast(troubleOf(error)));
+  const dismiss = () => routineSuggestions?.dismiss(shown).then(focusComposer).catch((error: unknown) => toast(troubleOf(error)));
   const review = () => {
     if (!routineSuggestions?.isCurrent(shown)) return toast("This routine suggestion is no longer available.");
     openDialog({
@@ -75,7 +76,11 @@ function Review({ shown }: { shown: ShownOffer }) {
     <RoutineForm
       botId={shown.botId}
       routine={undefined}
-      onSaved={() => toast("Routine created.")}
+      onSaved={() => {
+        toast("Routine created.");
+        // The form closes next, and the button that opened it goes away with the suggestion.
+        queueMicrotask(focusComposer);
+      }}
       review={{
         current: current === shown,
         offer: shown.offer,

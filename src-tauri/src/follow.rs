@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use serde::Serialize;
 use serde_json::Value;
 use tokio::{
@@ -123,27 +125,33 @@ async fn read_events(
         Some(last_seq)
     };
     let answer = client.stream(session, *after).await?;
-    let live = if !bot {
-        None
-    } else {
-        // A newly linked conversation can already contain the message this window just sent.
-        // On reconnect, everything already recorded when the stream opens is catch-up.
-        let boundary = if fresh {
-            Some(0)
-        } else if let Some(last_seq) = opening {
-            Some(last_seq)
-        } else {
-            client.last_seq(session).await.ok()
-        };
-        boundary.map(|after| LiveEvents { session_id: session.to_owned(), after })
-    };
-    read_stream(answer, |received| {
+    // A newly linked conversation can already contain the message this window just sent.
+    // On reconnect, everything already recorded when the stream opens is catch-up.
+    let boundary = OnceLock::new();
+    if let Some(after) = if fresh { Some(0) } else { opening } {
+        let _ = boundary.set(after);
+    }
+    let reading = read_stream(answer, |received| {
         let events: Vec<Value> = received.iter().filter_map(|data| serde_json::from_str(data).ok()).collect();
         let Some(last) = events.last().and_then(|event| event["seq"].as_u64()) else { return };
         *after = last;
-        emit(Update::Events { events, live: live.clone() });
-    })
-    .await;
+        let live = boundary.get().filter(|_| bot).map(|after| LiveEvents { session_id: session.to_owned(), after: *after });
+        emit(Update::Events { events, live });
+    });
+    // Chat events must not wait for this request. Until it answers, they count as catch-up.
+    let find_boundary = async {
+        if bot
+            && boundary.get().is_none()
+            && let Ok(after) = client.last_seq(session).await
+        {
+            let _ = boundary.set(after);
+        }
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        _ = reading => {}
+        () = find_boundary => {}
+    }
     if bot {
         emit(Update::Disconnected);
     }

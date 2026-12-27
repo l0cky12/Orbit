@@ -61,7 +61,7 @@ export class Orchestrator {
   }
 
   // A standalone chat has no Bot. A removed Bot, room seat or routine has no inbox entry.
-  decisionOwner(sessionId: string): { bot: Agent | null; routineId?: string; ownerId?: string } | undefined {
+  decisionOwner(sessionId: string): { bot: Agent | null; routineId?: string } | undefined {
     const { db, secrets } = this.#deps;
     const created = db.prepare<[string], { origin: string | null }>(`
       SELECT json_extract(body, '$.origin') AS origin FROM events WHERE kind = 'session_created'
@@ -74,12 +74,11 @@ export class Orchestrator {
     if (origin?.kind === 'subagent') return this.decisionOwner(origin.parentSessionId);
     if (origin?.kind === 'room' || this.#turns.personaOf(sessionId) !== null) return undefined;
     if (origin?.kind === 'cron' || origin?.kind === 'trigger') {
-      const run = db.prepare<[string, string], { ownerId: string | null }>(`
-        SELECT owner.bot_id AS ownerId FROM routine_runs AS run
-        JOIN routines ON routines.id = run.routine_id LEFT JOIN routine_owners AS owner ON owner.routine_id = run.routine_id
+      const run = db.prepare(`
+        SELECT 1 FROM routine_runs AS run JOIN routines ON routines.id = run.routine_id
         WHERE run.session_id = ? AND run.routine_id = ?
       `).get(sessionId, origin.jobId);
-      if (run) return { bot: null, routineId: origin.jobId, ...(run.ownerId && { ownerId: run.ownerId }) };
+      if (run) return { bot: null, routineId: origin.jobId };
       if (origin.kind !== 'cron' || !db.prepare('SELECT 1 FROM cron_runs WHERE job_id = ? AND scheduled_for = ? AND session_id = ?').get(origin.jobId, origin.scheduledFor, sessionId)) return undefined;
     }
     return { bot: null };

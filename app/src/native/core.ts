@@ -211,6 +211,7 @@ export function createNative({ shell, saved, hasSession, routineSuggestions, rem
         link.chat = emptyChat;
         finishHistory(link);
         link.deciding.clear();
+        reminders?.refresh();
         break;
       case "events": {
         for (const event of update.events) if (event.kind === "turn_started") arrived(event.turnId);

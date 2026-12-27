@@ -549,3 +549,47 @@ it('uses calendar arithmetic for daily, weekday and weekly patterns across clock
   expect(isToday({ from, until }, sun.day, tz)).toBe(true);
   expect(isToday({ from: from + 1, until }, sun.day, tz)).toBe(false);
 });
+
+it.for(['new', 'waiting'])('keeps a %s run to its reviewed read when a saved secret spells the restriction', async (when, { expect }) => {
+  const { api, connect, optIn, read, offer, save, run, rule, reader, home } = await rig();
+  await connect('tasks');
+  await optIn();
+  const routine = await save((await offer(await read()))!, { prompt: 'Write a file.', schedule: SCHEDULE });
+  await rule('write_file', 'allow');
+  const vault = () => api.call('POST', '/v1/vault/entries', { category: 'login', title: 'Demo', url: 'https://demo.example', username: 'demo', password: 'restricted' });
+  if (when === 'new') await vault();
+  reader.calls = () => [toolCall('write_file', { path: 'unreviewed.txt', content: 'x' })];
+  const chat = await run(routine);
+  expect((await chat.settled()).approvals).toMatchObject([{ tool: TASKS }]);
+  if (when === 'waiting') await vault();
+  expect((await chat.approveAll()).lastTurn).toMatchObject({ status: 'completed' });
+  expect(home.read('unreviewed.txt')).toBeNull();
+  expect(reader.restricted).toHaveLength(1);
+  await expect(chat.post('Another message')).rejects.toThrow('Start a Bot chat');
+  await expect(api.call('PATCH', `/v1/routines/${routine.id}`, { schedule: { kind: 'event', topics: ['file:*'] } })).rejects.toThrow();
+});
+
+it('treats the primary calendar and its email address as one source', async ({ expect }) => {
+  clock('2030-01-02T13:00:00Z');
+  const { google, reader, connect, optIn, read, offer, save } = await rig();
+  google.answers['GET /calendar/calendars/primary/events'] = { items: [] };
+  google.answers[`GET /calendar/calendars/${encodeURIComponent(ANA.email)}/events`] = { items: [] };
+  await connect('calendar');
+  await optIn();
+  const readOn = async (day: number, calendarId: string) => {
+    clock(`2030-01-0${day}T13:00:00Z`);
+    reader.calls = () => [toolCall(CALENDAR, { account: ANA.email, calendarId, from: `2030-01-0${day}T00:00:00Z`, until: `2030-01-0${day + 1}T00:00:00Z` })];
+    return offer(await read(randomUUID(), ASK_CALENDAR));
+  };
+  await save((await readOn(2, 'primary'))!);
+  for (const day of [3, 4, 5]) expect(await readOn(day, ANA.email)).toBeNull();
+});
+
+it('still revokes a removed Google grant when its history cannot be cleared', async ({ expect }) => {
+  const { api, google, home, connect } = await rig();
+  await connect('tasks');
+  const db = closeLater(openDatabase(join(home.path, 'agentd.sqlite')));
+  db.exec('DROP TABLE routine_suggestion_reads');
+  await api.call('DELETE', `/v1/google/tasks/accounts/${ANA.sub}`);
+  expect(google.revoked).toHaveLength(1);
+});

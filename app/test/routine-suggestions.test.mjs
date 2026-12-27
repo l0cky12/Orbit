@@ -216,6 +216,16 @@ test("a covered chat resumes just the recent reply and drops it after expiry or 
   }
 });
 
+test("nothing is tracked or requested while suggestions are off", async () => {
+  const { suggestions, calls } = setup({ enabled: false });
+  await suggestions.refresh();
+  suggestions.sent("bot", "turn");
+  emit(suggestions, events("turn"));
+  await flush();
+  assert.deepEqual(calls, []);
+  assert.equal(suggestions.store.get().offer, null);
+});
+
 test("consent must be enabled before the manual send and is rechecked on refresh", async () => {
   const { suggestions, calls, enabled } = setup({ enabled: false });
   await suggestions.refresh();

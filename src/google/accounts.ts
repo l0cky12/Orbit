@@ -260,7 +260,14 @@ export class GoogleAccounts {
     this.#defaults = defaults;
     const previous = this.#accounts;
     this.#accounts = new Map(accounts.map((account) => [account.id, account]));
-    for (const before of previous.values()) this.#changed?.(before, this.get(before.id));
+    for (const before of previous.values()) {
+      try {
+        this.#changed?.(before, this.get(before.id));
+      } catch (error) {
+        // The account is already saved. Its caller must still revoke or renew the grant at Google.
+        this.#log.error('Google account history was not cleared', { error: errorMessage(error) });
+      }
+    }
   }
 }
 

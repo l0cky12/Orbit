@@ -8,7 +8,7 @@ export type DecisionTarget =
   | { kind: 'approval' | 'question'; source: Source }
   | { kind: 'draft'; source: Source & { draftId: string } };
 type Reference = { openedAt: string; revision: number; reason: string } & DecisionTarget;
-type Owner = { bot: { id: string; name: string } | null; routineId?: string; ownerId?: string };
+type Owner = { bot: { id: string; name: string } | null; routineId?: string };
 type InboxDeps = { db: Db; secrets: Secrets; drafts: DraftCards; ownerOf(sessionId: string): Owner | undefined };
 
 const APPROVAL_REASONS = new Map([
@@ -20,9 +20,6 @@ const APPROVAL_REASONS = new Map([
 
 export function decisionInbox({ db, secrets, drafts, ownerOf }: InboxDeps) {
   const index = decisionIndex(db, secrets);
-  const hiddenBots = db.prepare<[], string>(`
-    SELECT profile.key FROM home_profile, json_each(preferences) AS profile WHERE json_extract(profile.value, '$.hidden') = 1
-  `).pluck();
 
   function list() {
     const references: Reference[] = [];
@@ -50,14 +47,12 @@ export function decisionInbox({ db, secrets, drafts, ownerOf }: InboxDeps) {
     const sessions = new Map<string, number>();
     for (const { sessionId, count } of [...index.counts(), ...drafts.openCounts()]) sessions.set(sessionId, (sessions.get(sessionId) ?? 0) + count);
     if (!sessions.size) return [];
-    const hidden = new Set(hiddenBots.all());
     const bots = new Map<string, number>();
     const routines = new Map<string, number>();
     for (const [sessionId, count] of sessions) {
       const owner = ownerOf(sessionId);
-      if (!owner || hidden.has(owner.ownerId ?? owner.bot?.id ?? '')) continue;
-      const id = owner.routineId ?? owner.bot?.id;
-      if (!id) continue;
+      const id = owner?.routineId ?? owner?.bot?.id;
+      if (!owner || !id) continue;
       const group = owner.routineId ? routines : bots;
       group.set(id, (group.get(id) ?? 0) + count);
     }

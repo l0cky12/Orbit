@@ -319,7 +319,9 @@ export class RoutineSuggestions {
   }
 }
 
-const matchKey = ({ service, source }: ReadSource, { id }: Connection) => digest(id, service, source);
+// Google names an account's main calendar both `primary` and by its email address.
+const matchKey = ({ service, source, email }: ReadSource, { id }: Connection) =>
+  digest(id, service, service === 'calendar' && source.toLowerCase() === email.toLowerCase() ? 'primary' : source);
 function showRead({ service, email, source, limit }: ReadSource, route: Route, approval: Approval, timezone: string) {
   return { service, account: email, source, limit, timezone, tool: readToolName(service), provider: route.provider, model: route.model, approval };
 }

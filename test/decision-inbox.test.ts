@@ -6,7 +6,9 @@ import type { QuestionCard } from '../src/cards/question/card.js';
 import { openDatabase } from '../src/db.js';
 import { decisionIndex } from '../src/decision-index.js';
 import { EventLog, type EventBody } from '../src/events.js';
+import { FakeProvider } from '../src/fake.js';
 import { initHome } from '../src/home/account.js';
+import type { ModelReply, ModelRequest } from '../src/provider.js';
 import { Secrets } from '../src/secrets.js';
 import { Cast, enlist, quietRoom } from './cast.js';
 import { call, closeLater, makeHome, Session, startInProcess } from './helpers.js';
@@ -159,7 +161,7 @@ const ask = call('ask_question', questionInput);
 const write = call('write_file', { path: 'test.txt', content: 'Private contents' });
 const bot = { id: 'writer', name: 'Writer', instructions: '', selection: null, profile: null };
 
-it('groups completed runs by routine, filters hidden owners, and removes stopped and deleted work', async ({ expect }) => {
+it('groups completed runs by routine, leaves archived Bots to the client, and removes stopped and deleted work', async ({ expect }) => {
   const { api } = await startInProcess(makeHome());
   const profile = '/v1/home/profile';
   const { byBot } = await api.call<{ byBot: { writer: string } }>('PUT', profile, { revision: 0, bots: [bot] });
@@ -181,7 +183,7 @@ it('groups completed runs by routine, filters hidden owners, and removes stopped
   ]);
   const hidden = { shape: 'bean', color: 'purple', about: '', language: 'English', voice: { name: 'Alice', speed: 1 }, tasks: [], suggestions: [], hidden: true };
   await api.call('PUT', profile, { revision: 1, bots: [{ ...bot, profile: hidden }] });
-  expect(await counts(api)).toEqual({ counts: [] });
+  expect(await counts(api)).toEqual({ counts: [{ botId: bot.id, count: 1 }, { routineId: routine.id, count: 2 }] });
   expect(await inbox(api)).toHaveLength(3);
   await api.call('PUT', profile, { revision: 2, bots: [bot] });
   await api.call('DELETE', `/v1/routines/${routine.id}`);
@@ -299,6 +301,13 @@ it('replays the same decisions at every restart point, including calls still wai
     { kind: 'approval_decided', turnId: 'next', callId: 'open', decision: 'approve', note: '' },
     { kind: 'tool_result', turnId: 'next', callId: 'open', status: 'ok', output: 'Question' },
     { kind: 'turn_ended', turnId: 'next', status: 'cancelled', reason: 'Stopped' },
+    { kind: 'turn_started', turnId: 'failed', text: '', context: '' },
+    { kind: 'tool_call', turnId: 'failed', callId: 'broken', tool: 'ask_question', input: questionInput, access: 'safe' },
+    { kind: 'tool_result', turnId: 'failed', callId: 'broken', status: 'error', output: 'Failed' },
+    { kind: 'turn_ended', turnId: 'failed', status: 'completed', reason: '' },
+    { kind: 'turn_started', turnId: 'offline', text: '', context: '', voiceCall: 'offline' },
+    { kind: 'tool_call', turnId: 'offline', callId: 'blocked', tool: 'write_file', input: {}, access: 'needs_approval' },
+    { kind: 'waiting_approval', turnId: 'offline', callId: 'blocked', reason: 'Write a file' },
   ];
   const replay = (cut: number) => {
     const db = openDatabase(':memory:');
@@ -319,7 +328,7 @@ it('replays the same decisions at every restart point, including calls still wai
     }
   };
   const live = replay(0);
-  expect(live.map(({ items }) => items.length)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0]);
+  expect(live.map(({ items }) => items.length)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
   for (let cut = 1; cut <= history.length; cut++) expect(replay(cut)).toEqual(live.slice(cut));
 });
 
@@ -334,4 +343,26 @@ it('keeps a room question only while its seat belongs to the Bot', async ({ expe
   await api.call('DELETE', `/v1/rooms/${room.id}`);
   expect(await inbox(api)).toEqual([]);
   expect(await counts(api)).toEqual({ counts: [] });
+});
+
+it('keeps a question that can still be answered after its turn is stopped', async ({ expect }) => {
+  class AskAndWrite extends FakeProvider {
+    override async complete(request: ModelRequest, signal: AbortSignal): Promise<ModelReply> {
+      const reply = await super.complete(request, signal);
+      if (this.requests.length > 1) return reply;
+      return { ...reply, stopReason: 'tool_use', content: [
+        { type: 'tool_use', id: 'ask', name: 'ask_question', input: questionInput },
+        { type: 'tool_use', id: 'write', name: 'write_file', input: { path: 'test.txt', content: 'Private contents' } },
+      ] };
+    }
+  }
+  const { api } = await startInProcess(makeHome(), new AskAndWrite());
+  const chat = await Session.create(api);
+  expect((await chat.send('hello')).status).toBe('waiting_approval');
+  expect((await inbox(api)).map(({ kind }) => kind).sort()).toEqual(['approval', 'question']);
+  await api.stopTurn(chat.id);
+  expect(await inbox(api)).toMatchObject([{ kind: 'question', source: { sessionId: chat.id, callId: 'ask' } }]);
+  await api.call('POST', `/v1/sessions/${chat.id}/question-cards/ask`, { state: 'dismissed' });
+  await chat.settled();
+  expect(await inbox(api)).toEqual([]);
 });

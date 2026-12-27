@@ -62,11 +62,15 @@ export class EventLog {
   readonly #db: Db;
   readonly #secrets: Secrets;
   readonly #viewRows;
+  readonly #restrictedRun;
   readonly #listeners = new Set<(sessionId: string) => void>();
 
   constructor(db: Db, secrets: Secrets) {
     this.#db = db;
     this.#secrets = secrets;
+    this.#restrictedRun = db.prepare<[string], { jobId: string; scheduledFor: string }>(`
+      SELECT run.routine_id AS jobId, COALESCE(run.scheduled_for, run.started_at) AS scheduledFor
+      FROM routine_runs AS run JOIN routine_read_bindings USING (routine_id) WHERE run.session_id = ?`);
     this.#viewRows = db.prepare<{ id: string }, Row & { kind: string }>(`
       SELECT seq, session_id, kind, body, created_at FROM events
       WHERE seq = (SELECT MIN(seq) FROM events WHERE session_id = @id AND seq > 0)
@@ -178,7 +182,17 @@ export class EventLog {
   #load(rows: Row[]): AgentEvent[] {
     const stored = rows.map(toEvent);
     const clean = this.#secrets.redactDeep(stored);
-    return isDeepStrictEqual(clean, stored) ? stored : clean.map(withoutThinking);
+    const events = isDeepStrictEqual(clean, stored) ? stored : clean.map(withoutThinking);
+    return events.map((event) => this.#withRestriction(event));
+  }
+
+  // Redaction also rewrites keys, so a saved secret can spell the marker of a restricted run. Its limits come from the reviewed binding instead.
+  #withRestriction(event: AgentEvent): AgentEvent {
+    if (event.kind !== 'session_created' || event.origin?.kind === 'chat') return event;
+    const run = this.#restrictedRun.get(event.sessionId);
+    if (!run) return event;
+    const botId = event.origin?.kind === 'cron' ? event.origin.botId : undefined;
+    return { ...event, origin: { kind: 'cron', ...run, ...(botId && { botId }), restrictedRead: true } };
   }
 
   recentSessionIds(limit: number): string[] {

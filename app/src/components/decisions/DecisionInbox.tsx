@@ -4,6 +4,7 @@ import { useStore } from "../../lib/store";
 import { isNative, shell, troubleOf } from "../../native/bridge";
 import { decisionReminders } from "../../native/decision-reminders";
 import { addEvents, emptyChat, type Chat } from "../../native/events";
+import { focusComposer } from "../../ui/actions";
 import { openDialog, toast } from "../../ui/overlay-state";
 import { createPolled } from "../../ui/polled";
 import { useWorld } from "../../ui/session";
@@ -174,6 +175,7 @@ export function DecisionReminder() {
       </button>
       <button aria-label="Snooze decisions for one hour" title="Snooze decisions for one hour" onClick={() => {
         decisionReminders.snooze();
+        focusComposer();
         toast("Decision reminders snoozed for one hour.");
       }}>
         <Icon name="clock" size={16} />

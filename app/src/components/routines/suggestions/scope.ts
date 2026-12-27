@@ -14,8 +14,10 @@ export function runRoutineSuggestions(desktop: Pick<Store<{ status: DesktopStatu
     const { voiceChat, voiceMuted, recording, drawer } = view.get();
     // A closed dialog stays in the store until its exit animation finishes.
     const covered = overlays.get().dialogs.length > 0 && !!topDialog();
-    const visible = !drawer && !pageIsOpen() && team.get().open === null && !covered;
-    const eligible = bot && !bot.hidden && !bot.shared && !voiceChat && !voiceMuted && !recording;
+    // Speaking covers the chat for a moment. It must not discard an offer that Orbit makes only once.
+    const speaking = voiceChat || voiceMuted || recording;
+    const visible = !speaking && !drawer && !pageIsOpen() && team.get().open === null && !covered;
+    const eligible = bot && !bot.hidden && !bot.shared;
     suggestions.setBot(connected() && eligible ? bot.id : null, visible);
   };
   const refresh = () => {

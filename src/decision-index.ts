@@ -30,7 +30,7 @@ const transitions = [
       AND call_id = json_extract(NEW.body, '$.card.callId');`],
   ['end', "NEW.kind = 'turn_ended'", `
     DELETE FROM decision_calls WHERE session_id = NEW.session_id AND turn_id = json_extract(NEW.body, '$.turnId')
-      AND (kind = 'approval' OR opened IS NULL OR json_extract(NEW.body, '$.status') = 'cancelled');`],
+      AND (kind = 'approval' OR opened IS NULL);`],
 ];
 
 // A secret may have been added after a question was asked. The client settles
