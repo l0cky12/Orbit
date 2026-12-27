@@ -27,6 +27,8 @@ struct Preset {
     description: String,
     setup: String,
     setup_url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    github_app: Option<bool>,
     fields: Vec<Field>,
     cli: Option<PresetCli>,
 }
@@ -126,6 +128,8 @@ enum Auth {
         signed_in: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         account: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        installations: Option<Vec<GitHubInstallation>>,
     },
     Cli {
         program: String,
@@ -152,8 +156,39 @@ struct Tool {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+struct GitHubInstallation {
+    owner: String,
+    organization: bool,
+    id: u64,
+    selection: String,
+}
+
+impl Connector {
+    pub fn github_sign_in_url(&self) -> Option<&str> {
+        let login = self.login.as_ref()?;
+        if self.preset.as_deref() == Some("github")
+            && matches!(login.state, SignInState::Pending)
+            && matches!(login.phase, Some(GitHubPhase::Authorize))
+        {
+            login.url.as_deref()
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum GitHubPhase {
+    Authorize,
+    Install,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 struct SignIn {
     state: SignInState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    phase: Option<GitHubPhase>,
     #[serde(deserialize_with = "sign_in_page")]
     url: Option<String>,
     error: Option<String>,

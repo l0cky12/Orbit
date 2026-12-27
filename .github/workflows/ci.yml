@@ -13,6 +13,46 @@ permissions:
   contents: read
 
 jobs:
+  desktop-reports:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.1
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm --prefix app ci && npm --prefix app run build
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libgtk-3-dev librsvg2-dev libwebkit2gtk-4.1-dev
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --test reports
+
+  report-worker:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/report-worker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: infra/report-worker/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
   test:
     strategy:
       fail-fast: false
@@ -70,7 +110,7 @@ jobs:
         env:
           ORBIT_VISUAL_SHARD: ${{ matrix.shard || '1/1' }}
       - if: matrix.suite == 'unit'
-        run: npm run test:vault-form && npm run test:home
+        run: npm run test:vault-form && npm run test:home && npm run test:decisions
       - name: Check GitHub and Google sign-in and account controls
         if: matrix.suite == 'unit'
         working-directory: e2e

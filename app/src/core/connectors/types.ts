@@ -8,6 +8,7 @@ export interface Preset {
   readonly id: string;
   readonly label: string;
   readonly description: string;
+  readonly githubApp?: boolean;
   readonly setup: string;
   readonly setupUrl: string;
   readonly fields: readonly PresetField[];
@@ -39,7 +40,7 @@ export type ServerView =
       readonly auth:
         | { readonly type: "none" }
         | { readonly type: "token"; readonly header: string; readonly hasToken: boolean }
-        | { readonly type: "oauth"; readonly hasClient: boolean; readonly signedIn: boolean; readonly account?: string }
+        | { readonly type: "oauth"; readonly hasClient: boolean; readonly signedIn: boolean; readonly account?: string; readonly installations?: readonly GitHubInstallation[] }
         | { readonly type: "cli"; readonly program: CliProgram };
     }
   | {
@@ -47,6 +48,13 @@ export type ServerView =
       readonly url: string;
       readonly auth: { readonly type: "token"; readonly hasToken: boolean } | { readonly type: "cli"; readonly program: CliProgram };
     };
+
+export interface GitHubInstallation {
+  readonly owner: string;
+  readonly organization: boolean;
+  readonly id: number;
+  readonly selection: "all" | "selected";
+}
 
 export interface ConnectorTool {
   readonly name: string;
@@ -64,7 +72,7 @@ export interface Connector {
   readonly error: string | null;
   readonly toolCount: number | null;
   readonly tools: readonly ConnectorTool[];
-  readonly login: { readonly state: "pending" | "failed"; readonly url: string | null; readonly error: string | null; readonly attempt?: string; readonly userCode?: string } | null;
+  readonly login: { readonly state: "pending" | "failed"; readonly url: string | null; readonly error: string | null; readonly attempt?: string; readonly phase?: "authorize" | "install"; readonly userCode?: string } | null;
   readonly health: ConnectorHealth;
 }
 

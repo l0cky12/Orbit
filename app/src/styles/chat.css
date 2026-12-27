@@ -372,6 +372,15 @@ body:has(.pending-files) .toast { bottom: 154px; }
 .pending-files .attached-image { width: 72px; height: 52px; }
 .pending-files button { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--bg-center); box-shadow: 0 0 0 1px var(--composer-border); color: var(--text); }
 .pending-files button:hover { background: var(--option-hover); }
+.chat-follow-ups { max-height: 28vh; overflow: auto; padding: 8px 12px; border-radius: 12px; background: var(--card-chat, var(--bubble)); }
+.chat-follow-ups summary { cursor: pointer; color: var(--text-soft); }
+.chat-follow-ups ol { margin: 0; padding-inline-start: 22px; }
+.chat-follow-ups li { padding-block: 6px; }
+.chat-follow-ups p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-follow-ups textarea { display: block; width: 100%; color: var(--text); }
+.chat-follow-up-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.chat-follow-up-problem { color: var(--danger); }
+.composer .send-next { flex: none; white-space: nowrap; }
 .pending-files button:disabled { opacity: 0.5; }
 .chat[data-dropping]::after { content: "Drop files to attach them"; position: absolute; z-index: 5; inset: 12px; display: grid; place-items: center; border: 2px dashed var(--composer-border); border-radius: 18px; background: color-mix(in srgb, var(--bg-center) 88%, transparent); color: var(--text); pointer-events: none; }
 

@@ -5,7 +5,6 @@ import type { IconName } from "../../lib/icon-paths";
 import { openDialog } from "../../ui/overlay-state";
 import { build } from "../../ui/build";
 import { mode, useView, useWorld, view } from "../../ui/session";
-import { pulledSkills } from "../../ui/skills";
 import { ACCENTS, LANGUAGES, type Accent, type Density, type Theme } from "../../ui/state";
 import { Avatar } from "../Avatar";
 import { BoxesPage } from "../boxes/BoxesPage";
@@ -21,14 +20,12 @@ import { HomeCloud, HomeSettings, SharedWorkspaceLink } from "./home-settings";
 import { Memory } from "./memory";
 import { Permissions } from "./permissions";
 import { Providers } from "./providers";
-import { PendingCount } from "./pulled-skills";
 import { Fact, PickRow, Row, Section, setPref, SwatchRow, ToggleRow, type Choice, type Swatch } from "./setting-rows";
 import { openShare } from "./share";
-import { Skills } from "./skills";
 import { Updates } from "./updates";
 import { Voice } from "./voice-settings";
 
-export type SettingsPage = "general" | "providers" | "voice" | "home" | "account" | "cloud" | "usage" | "bots" | "memory" | "skills" | "boxes" | "byo-cloud" | "permissions" | "vault";
+export type SettingsPage = "general" | "providers" | "voice" | "home" | "account" | "cloud" | "usage" | "bots" | "memory" | "boxes" | "byo-cloud" | "permissions" | "vault";
 
 const LATER = "Takes effect in the desktop build";
 
@@ -175,12 +172,8 @@ function Roster() {
   );
 }
 
-interface Shown {
-  readonly page: SettingsPage;
-  readonly skillSlug?: string | undefined;
-}
 /** `go` lets a page point at another page of the same Settings window. */
-interface PageProps extends Pick<Shown, "skillSlug"> {
+interface PageProps {
   readonly go: (page: SettingsPage) => void;
 }
 
@@ -203,23 +196,21 @@ export const settingsPages: readonly { id: SettingsPage; label: string; title?: 
   { id: "usage", label: "Usage", icon: "bars", Content: Usage },
   { id: "bots", label: "Bot", icon: "bot", Content: Roster },
   { id: "memory", label: "Memory", icon: "star", Content: Memory },
-  { id: "skills", label: "Skills", icon: "page", Content: Skills },
   { id: "boxes", label: "Boxes", title: "Cloud & Self-Hosted Boxes", icon: "window", Content: BoxesPage },
   { id: "byo-cloud", label: "BYO Cloud", icon: "globe", Content: ByoCloudPage },
   { id: "permissions", label: "Permissions", icon: "shield", Content: Permissions },
   { id: "vault", label: "Vault", icon: "vault", Content: VaultPage },
 ];
 
-function Settings({ first }: { first: Shown }) {
+function Settings({ first }: { first: SettingsPage }) {
   const [shown, setShown] = useState(first);
   const nav = useRef<HTMLElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const go = (id: SettingsPage) => {
-    setShown({ page: id });
+    setShown(id);
     if (page.current) page.current.scrollTop = 0;
   };
   useEffect(() => nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.focus({ focusVisible: false }), []);
-  useEffect(() => void pulledSkills.load(), []);
   return (
     <>
       <nav className="settings-nav" aria-label="Settings" ref={nav}>
@@ -227,12 +218,11 @@ function Settings({ first }: { first: Shown }) {
           <button
             key={id}
             data-page={id}
-            aria-current={id === shown.page ? "page" : "false"}
+            aria-current={id === shown ? "page" : "false"}
             onClick={() => go(id)}
           >
             <Icon name={icon} size={17} />
             {label}
-            {id === "skills" && <PendingCount />}
           </button>
         ))}
         <button className="pill is-quiet settings-invite" data-action="share" onClick={openShare}>
@@ -243,10 +233,10 @@ function Settings({ first }: { first: Shown }) {
       <div className="settings-page scrolls" tabIndex={-1} ref={page}>
         {settingsPages.map(
           ({ id, label, title = label, Content }) =>
-            id === shown.page && (
+            id === shown && (
               <Fragment key={id}>
                 <h2>{title}</h2>
-                <Content skillSlug={shown.skillSlug} go={go} />
+                <Content go={go} />
               </Fragment>
             ),
         )}
@@ -255,5 +245,5 @@ function Settings({ first }: { first: Shown }) {
   );
 }
 
-export const openSettings = (page: SettingsPage = "general", skillSlug?: string) =>
-  openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={{ page, skillSlug }} /> });
+export const openSettings = (page: SettingsPage = "general") =>
+  openDialog({ className: "dialog-wide dialog-settings", label: "Settings", body: <Settings first={page} /> });

@@ -25,6 +25,8 @@
 .connector-page section + section, .connector-sign-in + section { margin-top: 20px; }
 .connector-page .setting-row small { overflow-wrap: anywhere; }
 .connector-sign-in { display: grid; justify-items: start; gap: 12px; margin-top: 16px; padding: 0 6px; }
+.connector-sign-in section { width: 100%; }
+.connector-sign-in a.pill { text-decoration: none; }
 .connector-sign-in p { color: var(--text-soft); }
 .connector-sign-in form { display: flex; align-items: flex-end; gap: 8px; width: 100%; }
 .connector-sign-in form .field { flex: 1; }

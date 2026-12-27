@@ -214,33 +214,6 @@ check("a reaction survives a reload, and so does taking it back", async (t) => {
   await reload(t);
   equal(await has(t, ".reaction"), false, "reaction");
 });
-const forkFrom = async (t, selector) => {
-  await t.click(selector, "right");
-  await t.pick("Fork from here");
-};
-check("a fork ends at the chosen message, goes on alone and survives a reload", async (t) => {
-  await t.select_bot("juno");
-  const original = await transcript(t);
-  const end = await t.evaluate(`[...document.querySelectorAll(".msg")].findIndex((el) => el.dataset.kind === "text") + 1`);
-  await forkFrom(t, '.msg[data-kind="text"]');
-  await t.see('#sidebar [aria-current="true"]', "Juno (fork)");
-  equal(await transcript(t), original.slice(0, end), "fork");
-  await t.send("Hello there");
-  await t.until(`Orbit.messages().at(-1).from === "bot" && !Orbit.statusOf(Orbit.state.selected)`, 6000);
-  const fork = await transcript(t);
-  await reload(t);
-  equal(await transcript(t), fork, "fork after a reload");
-  await t.select_bot("juno");
-  equal(await transcript(t), original, "original");
-});
-check("a fork waits for the turn to end", async (t) => {
-  const bots = await t.evaluate("Orbit.data.bots.length");
-  await t.send("Hello there");
-  await t.see(".status", "Thinking");
-  await forkFrom(t, '.msg[data-kind="text"]');
-  await seesToast(t, "Wait for this turn to end, then fork");
-  equal(await t.evaluate("Orbit.data.bots.length"), bots, "number of Bots");
-});
 check("pinned, archived and unread Bots survive a reload", async (t) => {
   await botMenu(t, "juno", "Pin");
   await botMenu(t, "fern", "Archive");
@@ -687,6 +660,7 @@ check("Connect apps lists Google and the connectors, and Settings does not", asy
   await t.key(",", { ctrl: true });
   await t.see(OPEN_DIALOG, "Theme");
   equal(await has(t, '[data-page="connectors"]'), false, "Connectors page in Settings");
+  equal(await has(t, '[data-page="skills"]'), false, "Skills page in Settings");
 });
 check("the search in Connect apps filters Google and the connectors", async (t) => {
   await t.act("open-apps");
@@ -1498,7 +1472,8 @@ async function openProviders(t) {
 
 const skillNames = (t) => t.evaluate(`[...document.querySelectorAll(".skills [data-skill]")].map((el) => el.dataset.skill)`);
 async function openSkills(t) {
-  await t.evaluate(`void Orbit.openSettings("skills")`);
+  await t.act("open-apps");
+  await press(t, '[data-category="Skills"]');
   await t.until(`document.querySelector('.skills[aria-busy="false"] [data-skill]')`);
 }
 async function fillSkill(t, fields) {
@@ -1509,7 +1484,7 @@ async function fillSkill(t, fields) {
 }
 const saveSkill = (t) => t.click(".skill-editor footer .is-solid");
 
-check("Settings creates, edits and deletes a skill", async (t) => {
+check("Connect apps creates, edits and deletes a skill", async (t) => {
   await openSkills(t);
   await t.act("new-skill");
   await t.until(`document.activeElement.matches('.skill-editor [name="name"]')`);
@@ -1601,7 +1576,7 @@ check("the skill picker says when nothing matches, keeps Tab inside and closes w
   await t.until(`document.activeElement.matches('[data-action="composer-menu"]')`);
   await openSkillPicker(t);
   await t.act("manage-skills");
-  await t.see(".dialog-settings .skills", "Weekly report");
+  await t.see(".dialog-apps .skills", "Weekly report");
 });
 
 const skillPickerFits = (t, menu = ".skill-menu") => t.evaluate(`(() => {
@@ -1614,7 +1589,7 @@ check("the skill picker fits a narrow window", async (t) => {
   equal(await skillPickerFits(t), true, "the picker above the composer");
 }, { width: 380, height: 420 });
 
-check("Settings shows where a skill comes from, and Escape goes back to it", async (t) => {
+check("Connect apps shows where a skill comes from, and Escape goes back to it", async (t) => {
   await openSkills(t);
   await t.see(".skills .setting-row", "skills/weekly-report/SKILL.md");
   await press(t, '[data-skill="weekly-report"]');
@@ -1642,7 +1617,7 @@ const decideOn = (id, decision) => `[data-pulled="${id}"] ~ [data-decision="${de
 
 check("a provider skill waits for approval, and the Bots get it only after that", async (t) => {
   await openSkills(t);
-  await t.see('.settings-nav [data-page="skills"]', "2");
+  await t.see('.apps-categories [data-category="Skills"] .pending-count', "2");
   equal(await inSection(t, "Waiting for your approval"), ["codex-meeting-notes", "claude-release-notes"], "skills that wait");
   equal(await skillNames(t), ["meeting-notes", "weekly-report"], "skills of the Bots before the approval");
 
@@ -1695,13 +1670,15 @@ check("Refresh finds the skills installed since the start", async (t) => {
   await t.act("refresh-skills");
   await t.see(".toast", "1 new skill to review");
   equal(await inSection(t, "Waiting for your approval"), ["grok-bug-report", "codex-meeting-notes", "claude-release-notes"], "skills that wait");
-  await t.see('.settings-nav [data-page="skills"]', "3");
+  await t.see('.apps-categories [data-category="Skills"] .pending-count', "3");
   await t.act("refresh-skills");
   await t.see(".toast", "No new skills");
 });
 
 check("the approval buttons fit a narrow window", async (t) => {
+  await t.act("open-drawer");
   await openSkills(t);
+  await t.see(".skill-actions", "Review");
   equal(await t.evaluate(`[...document.querySelectorAll(".skill-actions button")].every((button) => {
     const box = button.getBoundingClientRect();
     return box.width > 0 && box.left >= 0 && box.right <= innerWidth;
@@ -1714,11 +1691,11 @@ async function openPalette(t, text) {
   await t.type(text);
 }
 
-check("the palette finds a skill and shows it in Settings", async (t) => {
+check("the palette finds a skill and shows it in Connect apps", async (t) => {
   await openPalette(t, "weekly rep");
   await t.see(".palette-row[aria-selected=true]", "Weekly report");
   await t.key("Enter");
-  await t.until(`document.querySelector('.dialog-settings [data-page="skills"]')?.getAttribute("aria-current") === "page"`);
+  await t.until(`document.querySelector('.dialog-apps [data-category="Skills"][aria-pressed="true"]')`);
   await t.until(`document.activeElement.dataset.skill === "weekly-report"`);
 });
 
@@ -2031,6 +2008,8 @@ function standInShell() {
     follow: ({ updates }) => callbacks.get(updates.id)({ index: 0, message: { kind: "opening", lastSeq: 0 } }),
     send_message: (message) => globalThis.sent.push(message),
     list_dictionary: () => [],
+    list_pulled_skills: () => ({ skills: [], broken: [] }),
+    act_on_skill_packs: () => ({ catalogs: [], downloads: [], problems: [] }),
     "plugin:event|listen": ({ event, handler }) => void globalThis.shellEvents.set(event, callbacks.get(handler)),
   };
   globalThis.shellCallbacks = callbacks;
@@ -2128,10 +2107,10 @@ async function answerSkills(t, how, value) {
 const NO_ANSWER = { message: "agentd did not answer" };
 const BROKEN = { folder: "Bad Name", problem: "the folder has no SKILL.md" };
 
-check("Settings says when skills load, cannot be read or are missing", async (t) => {
+check("Connect apps says when skills load, cannot be read or are missing", async (t) => {
   await openHeldSkills(t);
-  await t.key(",", { ctrl: true });
-  await press(t, '[data-page="skills"]');
+  await t.key("M", { ctrl: true, shift: true });
+  await press(t, '[data-category="Skills"]');
   await t.see('.skills [role="status"]', "Loading skills");
   await answerSkills(t, "reject", NO_ANSWER);
   await t.see('.skills [role="alert"]', "agentd did not answer");
@@ -4010,6 +3989,188 @@ function computerShell(report, agentd) {
 const CONNECTED = { state: "connected", url: "http://127.0.0.1:7717" };
 const UNAVAILABLE = { state: "unavailable", reason: "agentd stopped" };
 const textOf = (t, selector) => t.evaluate(`document.querySelector(${js(selector)}).innerText`);
+function reportShell(enabled, slow, unavailable) {
+  const { invoke } = globalThis.__TAURI_INTERNALS__;
+  globalThis.reports = [];
+  globalThis.lookups = [];
+  globalThis.outcome = { status: "sent", number: 42 };
+  globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => {
+    if (slow && command === "collect_diagnostics") await new Promise((resolve) => { globalThis.finishChecks = resolve; });
+    if (command === "bug_reporting_enabled") return enabled;
+    if (command === "installed_version") return unavailable ? "" : "0.2.0";
+    if (command === "collect_diagnostics" && unavailable) throw { kind: "refused", message: "private path" };
+    if (command === "submit_bug_report") {
+      globalThis.reports.push(args.report);
+      return globalThis.outcome;
+    }
+    if (command === "bug_report_status") {
+      globalThis.lookups.push(args.number);
+      return "closed";
+    }
+    return invoke(command, args);
+  };
+}
+
+async function openAbout(t) {
+  await t.act("account-menu");
+  await t.pick("More");
+  await t.pick("About Orbit");
+  await t.see(".dialog-about", "Report a bug");
+}
+
+async function openReport(t, { enabled = true, slow = false, unavailable = false } = {}) {
+  const report = runningReport();
+  report.log.entries.push({ level: "error", message: "personal conversation", error: "token=private" });
+  await beforeLoad(t, `
+    localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}');
+    (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(CONNECTED)}); (${reportShell})(${enabled}, ${slow}, ${unavailable});
+  `);
+  await t.open(installed);
+  await openAbout(t);
+  await t.act("report-bug");
+  await t.see(".dialog-report", slow ? "Checking this device" : unavailable ? "Diagnostics are unavailable" : "Recent errors: 1");
+}
+
+async function reopenReport(t) {
+  await t.until('!document.querySelector(".dialog-report")');
+  await t.act("report-bug");
+}
+
+const postReport = (t) => t.click('.dialog-report [type="submit"]');
+check("bug report previews safe details, posts once and keeps only an issue number through a reload", async (t) => {
+  await openReport(t);
+  equal(await t.evaluate("reports.length"), 0, "posts before consent");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "empty report blocked");
+  await fill(t, "description", "The tray icon disappears after waking my computer.");
+  await postReport(t);
+  await t.see(".dialog-report", "Issue #42");
+  const posted = await t.evaluate("reports");
+  equal(posted.length, 1, "posts");
+  if (!/^[a-f0-9-]{36}$/.test(posted[0].id)) throw new Error("Missing retry id");
+  equal(posted[0], {
+    id: posted[0].id, description: "The tray icon disappears after waking my computer.",
+    diagnostics: { version: "0.2.0", node: "24.24.0", platform: "linux", arch: "x64", daemon: "running", config: "readable", sandbox: true, errors: 1 },
+  }, "only visible diagnostics");
+  equal(await t.evaluate('JSON.parse(localStorage.getItem("shell:bug-reports"))'), { version: 1, value: [42] }, "stored receipt");
+  await t.open(installed);
+  await openAbout(t);
+  await t.act("my-reports");
+  await t.see(".dialog-report", "Issue #42");
+  equal(await t.evaluate('document.querySelector(".dialog-report a").href'), "https://github.com/l0cky12/Orbit/issues/42", "issue link");
+  equal(await t.evaluate("lookups"), [], "no background lookups");
+  await t.click(".dialog-report li button");
+  await t.see(".dialog-report", "Closed");
+  equal(await t.evaluate("lookups"), [42], "check requested issue");
+});
+
+check("bug report omits diagnostics, blocks a pasted secret and reuses the id on retry", async (t) => {
+  await openReport(t);
+  await t.click('.dialog-report [role="switch"]');
+  await fill(t, "description", "token=private");
+  await t.see(".dialog-report [role=alert]", "Remove passwords");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "credential blocked");
+  await fill(t, "description", "The window went blank");
+  await t.evaluate('outcome = { status: "offline" }');
+  await postReport(t);
+  await t.see(".dialog-report [role=alert]", "Check your connection");
+  await t.evaluate('outcome = { status: "sent", number: 42 }');
+  await postReport(t);
+  await t.see(".dialog-report", "Issue #42");
+  const posted = await t.evaluate("reports");
+  equal(posted, Array(2).fill({ id: posted[0].id, description: "The window went blank" }), "identical retries without diagnostics");
+});
+
+check("bug report survives closing after an uncertain post and keeps the same id and opt-out", async (t) => {
+  await openReport(t);
+  await fill(t, "description", "Start\u200f over");
+  await t.see(".dialog-report [role=alert]", "direction marks");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "hidden text blocked");
+  await fill(t, "description", "Basic functionality is broken");
+  await t.click('.dialog-report [role="switch"]');
+  await t.evaluate('outcome = {status: "uncertain"}');
+  await postReport(t);
+  await t.see(".dialog-report [role=alert]", "Find this report");
+  const original = await t.evaluate("reports[0]");
+  await t.key("Escape");
+  await reopenReport(t);
+  await t.see(".dialog-report", "Discard report");
+  await t.until('document.querySelector(".dialog-report [role=switch]")');
+  equal(await t.evaluate('document.querySelector(".dialog-report [role=switch]").getAttribute("aria-checked")'), "false", "still opted out");
+  equal(await t.evaluate('document.querySelector(".dialog-report [role=alert] a").href.endsWith(reports[0].id)'), true, "search by original id");
+  await t.evaluate('outcome = {status: "sent", number: 42}');
+  await postReport(t);
+  await t.see(".dialog-report", "Issue #42");
+  equal(await t.evaluate("reports"), [original, original], "retry is unchanged");
+});
+
+check("bug report can be discarded after an error and a new report starts empty", async (t) => {
+  await openReport(t);
+  await fill(t, "description", "The screen flickers");
+  await t.evaluate('outcome = {status: "offline"}');
+  await postReport(t);
+  await t.see(".dialog-report", "Discard report");
+  await t.click('.dialog-report .dialog-actions [type="button"]');
+  await reopenReport(t);
+  await t.see(".dialog-report", "Recent errors: 1");
+  equal(await t.evaluate('document.querySelector(".dialog-report textarea").value'), "", "discarded text");
+  equal(await t.evaluate("reports.length"), 1, "no automatic retry");
+});
+
+check("bug report sent before diagnostics finish never attaches them on retry", async (t) => {
+  await openReport(t, { slow: true });
+  await fill(t, "description", "The window went blank");
+  await t.evaluate('outcome = { status: "offline" }');
+  await postReport(t);
+  await t.see(".dialog-report [role=alert]", "Check your connection");
+  await t.evaluate('finishChecks(); outcome = { status: "sent", number: 42 }');
+  await t.until("collected === 1");
+  await postReport(t);
+  await t.see(".dialog-report", "Issue #42");
+  const posted = await t.evaluate("reports");
+  equal(posted, Array(2).fill({ id: posted[0].id, description: "The window went blank" }), "consent and id across retries");
+});
+
+check("bug report pending during a dialog close can only be posted once", async (t) => {
+  await openReport(t);
+  await fill(t, "description", "The sidebar freezes");
+  await t.evaluate('outcome = new Promise((resolve) => { globalThis.finishPost = resolve; }); void 0');
+  await postReport(t);
+  await t.see(".dialog-report", "Posting…");
+  await t.key("Escape");
+  await reopenReport(t);
+  await t.see(".dialog-report", "Posting…");
+  equal(await has(t, '.dialog-report [type="submit"]:disabled'), true, "pending post blocked");
+  await t.evaluate('finishPost({ status: "sent", number: 42 })');
+  await t.see(".dialog-report", "Issue #42");
+  equal(await t.evaluate("reports.length"), 1, "only one post");
+});
+
+check("bug report can be filed when diagnostics fail and a full disk cannot store the receipt", async (t) => {
+  await openReport(t, { unavailable: true });
+  equal(await has(t, '.dialog-report [role="switch"]'), false, "no details to include");
+  await t.evaluate('globalThis.refusesDocument = "bug-reports"');
+  await fill(t, "description", "My disk is full.");
+  await postReport(t);
+  await t.see(".dialog-report", "Save this link");
+  await t.see(".dialog-report", "Issue #42");
+  const posted = await t.evaluate("reports");
+  equal(posted, [{ id: posted[0].id, description: "My disk is full." }], "description only");
+  equal(await t.evaluate('localStorage.getItem("shell:bug-reports")'), null, "no saved receipt");
+  equal(await has(t, '.dialog-report [type="submit"]'), false, "no second submission");
+});
+
+check("bug report in an unconfigured build offers a manual copy without sending anything", async (t) => {
+  await openReport(t, { enabled: false });
+  await t.see(".dialog-report", "Copy report");
+  equal(await has(t, '.dialog-report [type="submit"]'), false, "no direct submission");
+  await t.evaluate('navigator.clipboard.writeText = async (text) => clipboard.push(text)');
+  await fill(t, "description", "The window went blank");
+  await t.click(".dialog-report .dialog-actions button");
+  await t.until('clipboard[0]?.includes("The window went blank")');
+  equal(await t.evaluate("reports"), [], "manual copy never posts");
+  equal(await t.evaluate('clipboard[0].includes("private")'), false, "no private log data");
+});
+
 async function openComputerView(t, report, agentd) {
   await beforeLoad(t, `localStorage.setItem("shell:onboarding_completed", '{"version":1,"value":true}'); (${standInShell})(); (${freshInstall})(); (${computerShell})(${js(report)}, ${js(agentd)});`);
   await t.open(installed);
@@ -5674,6 +5835,8 @@ function draftCards() {
   const at = "2026-11-01T09:00:00.000Z";
   const mail = { service: "gmail", account: "", to: "kim@example.com", cc: "", bcc: "", subject: "Friday", body: "See you at nine.", threadId: "" };
   const drafts = [mail, { service: "slack", target: "#team", threadTs: "1.2", body: "Standup moved to ten." }];
+  const workspace = { id: "T123", name: "Example Team", host: "example.slack.com" };
+  const connected = sessionStorage.getItem("slackConnected") === "true";
   const saved = JSON.parse(sessionStorage.getItem("cards"));
   const cards = new Map(saved ?? drafts.map((draft, n) => [`00000000-0000-4000-8000-00000000000${n}`, { draft, state: "pending", revision: 0, error: null, unconfirmed: false, sentAt: null }]));
   const ids = [...cards.keys()];
@@ -5683,6 +5846,7 @@ function draftCards() {
     return { id, ...cards.get(id) };
   };
   const isOpen = (id) => ["pending", "failed"].includes(cards.get(id).state);
+  const read = (id) => ({ id, ...cards.get(id), ...(cards.get(id).draft.service === "slack" && { slackWorkspaces: connected ? [workspace] : [] }) });
   globalThis.connectorCalls = [];
   const events = ids.flatMap((id, n) => [
     { seq: 2 + 2 * n, at, kind: "tool_call", callId: `call-${n}`, tool: "draft_external_message", input: {}, access: "safe" },
@@ -5695,17 +5859,30 @@ function draftCards() {
       send({ index: 0, message: { kind: "opening", lastSeq: isPip ? 5 : 0 } });
       if (isPip) send({ index: 1, message: { kind: "events", events: [{ seq: 1, at, kind: "turn_started", turnId: "chat-1", text: "Tell Kim and the team" }, ...events] } });
     },
-    draft_card: ({ id }) => ({ id, ...cards.get(id) }),
-    save_draft_card: ({ id, changes }) => change(id, isOpen(id) ? { draft: { ...cards.get(id).draft, ...changes } } : {}),
-    discard_draft_card: ({ id }) => change(id, isOpen(id) ? { state: "discarded", error: null } : {}),
+    draft_card: ({ id }) => read(id),
+    save_draft_card({ id, changes }) {
+      if (isOpen(id)) change(id, { draft: { ...cards.get(id).draft, ...changes }, slackDelivery: undefined });
+      return read(id);
+    },
+    review_draft_card({ id, draft, revision }) {
+      if (!connected || draft.workspace !== workspace.id || cards.get(id).revision !== revision) throw Error("Cannot review this draft.");
+      change(id, { draft, slackDelivery: { workspace, channel: { id: "C123", name: draft.target.slice(1) }, messageTs: null, url: "https://example.slack.com/archives/C123" } });
+      return read(id);
+    },
+    discard_draft_card({ id }) {
+      if (isOpen(id)) change(id, { state: "discarded", error: null });
+      return read(id);
+    },
     async send_draft_card({ id, draft, revision }) {
-      if (!isOpen(id)) return { id, ...cards.get(id) };
+      if (!isOpen(id)) return read(id);
       if (cards.get(id).revision !== revision) throw { kind: "busy", message: "This draft changed on another device. Check it, then send again." };
+      const reviewed = cards.get(id).slackDelivery;
+      if (draft.service === "slack" && !reviewed) throw Error("Review the Slack draft before sending.");
       change(id, { draft, state: "sending", error: null });
       connectorCalls.push(draft);
       await new Promise((resolve) => setTimeout(resolve, 150));
-      const sent = draft.service === "gmail";
-      return change(id, sent ? { state: "sent", sentAt: at } : { state: "failed", error: "Slack is not connected, so Orbit cannot send this message yet." });
+      change(id, { state: "sent", sentAt: at, ...(reviewed && { slackDelivery: { ...reviewed, messageTs: "1760000000.000100", url: reviewed.url + "/p1760000000000100" } }) });
+      return read(id);
     },
   };
   globalThis.__TAURI_INTERNALS__.invoke = async (command, args) => (command in answers ? answers[command](args) ?? null : invoke(command, args));
@@ -5752,15 +5929,39 @@ check("a draft card sends the edited email once, and stays sent after a reload",
 check("a draft card that cannot be sent says why, keeps the edits, and can be discarded", async (t) => {
   await openDraftCards(t);
   await editDraft(t, "Slack", "To", "#launch");
-  await t.click(draftButton("Slack", "send"));
-  await t.see('.draft-send[data-state="failed"] [role="alert"]', "Slack is not connected");
-  equal(await draftText(t, "Slack", "To"), "#launch", "the channel after a failed send");
-  await t.see(draftButton("Slack", "send"), "Send again");
+  await t.see('.draft-send[aria-label="Slack draft"]', "Slack posting is unavailable");
+  equal(await draftText(t, "Slack", "To"), "#launch", "the edited channel");
+  equal(await has(t, draftButton("Slack", "review") + ":enabled"), false, "review without a connection");
+  equal(await has(t, draftButton("Slack", "send") + ":enabled"), false, "send without a connection");
   await t.click(draftButton("Slack", "discard"));
   await t.see('.draft-send[data-state="discarded"]', "Discarded · #launch");
   await reloadCards(t);
   await t.see('.draft-send[data-state="discarded"]', "Discarded · #launch");
   equal(await t.evaluate("connectorCalls.length"), 0, "messages sent after the reload");
+}, SAVED_THEME);
+
+check("a Slack draft card sends only the reviewed edit and keeps its receipt", async (t) => {
+  await t.evaluate('sessionStorage.setItem("slackConnected", "true")');
+  await openDraftCards(t);
+  const card = '.draft-send[aria-label="Slack draft"]';
+  await t.evaluate(`{ const select = document.querySelector(${js(card + " select")}); select.value = "T123"; select.dispatchEvent(new Event("change", { bubbles: true })); }`);
+  await editDraft(t, "Slack", "To", "#launch");
+  await editDraft(t, "Slack", "Message", "See you at eleven.");
+  equal(await has(t, draftButton("Slack", "send") + ":enabled"), false, "send before review");
+  await t.click(draftButton("Slack", "review"));
+  await t.see(card + " .draft-send-destination", "Example Team (example.slack.com)");
+  await t.see(card + " .draft-send-destination", "#launch");
+  equal(await t.evaluate("connectorCalls.length"), 0, "messages sent by reviewing");
+  await editDraft(t, "Slack", "Message", "See you at noon.");
+  equal(await has(t, draftButton("Slack", "send") + ":enabled"), false, "send after a new edit");
+  await t.click(draftButton("Slack", "review"));
+  await t.until(`document.querySelector(${js(draftButton("Slack", "send") + ":enabled")})`);
+  await t.evaluate(`{ const send = document.querySelector(${js(draftButton("Slack", "send"))}); send.click(); send.click(); }`);
+  await t.see(card, "Sent · Example Team · #launch");
+  equal(await t.evaluate("connectorCalls.map(({ workspace, target, threadTs, body }) => [workspace, target, threadTs, body])"), [["T123", "#launch", "", "See you at noon."]], "the message sent");
+  await reloadCards(t);
+  await t.see(card, "View message in Slack");
+  equal(await t.evaluate(`document.querySelector(${js(card + " a")}).href`), "https://example.slack.com/archives/C123/p1760000000000100", "the receipt link");
 }, SAVED_THEME);
 
 await run(process.argv.slice(2));

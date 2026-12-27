@@ -3,7 +3,6 @@ import { it } from 'vitest';
 import { openDatabase } from '../src/db.js';
 import type { SessionView } from '../src/engine.js';
 import { EventLog, type EventBody } from '../src/events.js';
-import { forkSession } from '../src/fork.js';
 import { Secrets } from '../src/secrets.js';
 import { closeLater, makeHome, startInProcess } from './helpers.js';
 
@@ -81,18 +80,18 @@ it('keeps the full read for ambiguous boundaries and malformed open turns', ({ e
   expect(log.readForView('broken')).toEqual(log.read('broken'));
 });
 
-it('preserves fork metadata, cancellation and live redaction through tool approval and completion', async ({ expect }) => {
+it('preserves chat metadata, cancellation and live redaction through tool approval and completion', async ({ expect }) => {
   const home = makeHome({}, { KEY: 'secret-value' });
   const { api } = await startInProcess(home);
   const db = closeLater(openDatabase(join(home.path, 'agentd.sqlite')));
   const log = new EventLog(db, new Secrets({}));
-  log.append('source', [created, started, ended]);
-  const fork = forkSession(log, 'source', { seq: 2 }, 'Fork secret-value');
-  if (typeof fork === 'string') throw new Error(fork);
-  const { sessionId } = fork;
+  const sessionId = 'chat';
   const turnId = 'open';
   const callId = 'tool';
   log.append(sessionId, [
+    { ...created, title: 'Chat secret-value', origin: { kind: 'chat' } },
+    started,
+    ended,
     { ...started, turnId: 'cancel' },
     { ...ended, turnId: 'cancel', status: 'cancelled', reason: 'secret-value' },
     { ...started, turnId },
@@ -102,19 +101,19 @@ it('preserves fork metadata, cancellation and live redaction through tool approv
   ]);
   const view = () => api.call<SessionView>('GET', '/v1/sessions/' + sessionId);
   const metadata = {
-    id: sessionId, title: 'Fork [redacted:KEY]', origin: { kind: 'chat' }, selection,
+    id: sessionId, title: 'Chat [redacted:KEY]', origin: { kind: 'chat' }, selection,
     lastTurn: { turnId: 'cancel', status: 'cancelled', reason: '[redacted:KEY]' },
   };
   expect(log.readForView(sessionId)).toHaveLength(6);
   expect(await view()).toEqual({
-    ...metadata, lastSeq: 12, status: 'waiting_approval',
+    ...metadata, lastSeq: 9, status: 'waiting_approval',
     approvals: [{ sessionId, callId, tool: 'run_command', input: { arg: '[redacted:KEY]' }, reason: 'confirm [redacted:KEY]' }],
   });
   log.append(sessionId, [{ kind: 'approval_decided', turnId, callId, decision: 'approve', note: '' }]);
-  expect(await view()).toEqual({ ...metadata, lastSeq: 13, status: 'running', approvals: [] });
+  expect(await view()).toEqual({ ...metadata, lastSeq: 10, status: 'running', approvals: [] });
   log.append(sessionId, [
     { kind: 'tool_started', turnId, callId },
     { kind: 'tool_result', turnId, callId, status: 'ok', output: 'done' },
   ]);
-  expect(await view()).toEqual({ ...metadata, lastSeq: 15, status: 'running', approvals: [] });
+  expect(await view()).toEqual({ ...metadata, lastSeq: 12, status: 'running', approvals: [] });
 });

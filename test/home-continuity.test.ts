@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
 import { createPrivate, initHome, sessionPath } from '../src/home/account.js';
@@ -48,7 +49,7 @@ it('hands off a pending approval, history and a scheduled run without overlappin
   const pending = new Session(desk.api, saved.byBot.kip);
   const action = call('write_file', { path: 'note.txt', content: 'approved on laptop' });
   expect((await pending.send(action)).status).toBe('waiting_approval');
-  const plan = await desk.api.call<Routine>('POST', '/v1/routines', { ...routine, botId: bot.id });
+  const plan = await desk.api.call<Routine>('POST', '/v1/routines', { ...routine, botId: bot.id, changeAlerts: true });
   await desk.api.call('POST', '/v1/memories', { text: 'The desk remembers Monday.' });
   await desk.api.call('DELETE', '/v1/home/session');
   await expect(pending.view()).rejects.toThrow('401');
@@ -73,6 +74,7 @@ it('hands off a pending approval, history and a scheduled run without overlappin
   expect((await new Session(back.api, saved.byBot.kip).events()).filter((event) => event.kind === 'tool_started')).toHaveLength(1);
   expect(await back.api.call('GET', '/v1/search?query=Followup')).toMatchObject({ total: 1 });
   expect(await back.api.call('GET', runs)).toMatchObject({ runs: [{ trigger: 'schedule', outcome: 'completed' }] });
+  expect(await back.api.call('GET', '/v1/routines/' + plan.id)).toMatchObject({ changeAlerts: true, comparisonValue: 'ok' });
 
   const other = await host();
   const separate = await device(other.server);
@@ -83,6 +85,7 @@ it('hands off a pending approval, history and a scheduled run without overlappin
   await expect(new Session(separate.api, saved.byBot.kip).view()).rejects.toThrow('404');
   expect(await separate.api.call('GET', '/v1/memories')).toEqual({ memories: [] });
   expect(await separate.api.call('GET', '/v1/routines')).toEqual({ routines: [] });
+  await expect(separate.api.call('GET', '/v1/routines/' + plan.id)).rejects.toThrow(/404/);
 });
 
 it('refuses edits, pauses and deletes based on an older copy of a routine', async ({ expect }) => {
@@ -107,18 +110,153 @@ it('refuses edits, pauses and deletes based on an older copy of a routine', asyn
 const move = '/v1/home/move';
 const empty = { bots: [], byBot: {}, botByRoutine: {} };
 
+it('refuses moving until queued follow-ups have been sent or cancelled', async ({ expect }) => {
+  const source = await startInProcess(makeHome());
+  const shared = await host();
+  const { credentials, api } = await device(shared.server);
+  const chat = await Session.create(source.api);
+  const followUps = `/v1/sessions/${chat.id}/follow-ups`;
+  const request = { ...credentials, ...empty, bots: [bot], byBot: { [bot.id]: chat.id } };
+  const sent = { id: 'sent', text: 'Send before moving' };
+  const cancelled = { id: 'cancelled', text: 'Cancel before moving' };
+  await chat.send(call('write_file', { path: 'denied.txt', content: 'synthetic' }));
+  await source.api.call('POST', followUps, sent);
+  await chat.decideNext('deny');
+
+  const tryMove = () => source.api.call('POST', move, request);
+  await expect(tryMove()).rejects.toThrow(/409.*resume.*cancel.*queued/i);
+  expect(await source.api.call('GET', followUps)).toMatchObject({ paused: true, messages: [sent] });
+  expect(await api.call('GET', path)).toMatchObject({ revision: 0, bots: [] });
+  await source.api.call('POST', followUps + '/state', { paused: false });
+  await until('the queued turn to finish locally', async () => (await chat.view()).lastTurn?.turnId === sent.id);
+
+  await chat.send(call('write_file', { path: 'also-denied.txt', content: 'synthetic' }));
+  await source.api.call('POST', followUps, cancelled);
+  await chat.decideNext('deny');
+  await expect(tryMove()).rejects.toThrow(/409.*resume.*cancel.*queued/i);
+  await source.api.call('DELETE', followUps + '/cancelled');
+  expect(await tryMove()).toEqual({ ok: true });
+
+  expect(await api.call('GET', followUps)).toMatchObject({ paused: false, messages: [] });
+  expect(await source.api.call('GET', followUps)).toMatchObject({ paused: false, messages: [] });
+  const starts = (await new Session(api, chat.id).events()).flatMap((event) => event.kind === 'turn_started' ? [event.turnId] : []);
+  expect(starts.filter((id) => id === sent.id)).toEqual([sent.id]);
+  expect(starts).not.toContain(cancelled.id);
+});
+
+const recovery = move + '/follow-ups';
+type ReviewedMessage = { sessionId: string; id: string; text: string; position: string; revision: string };
+
+// An older install can have a queue without a Bot mapping or even a chat history.
+function seedQueue(local: Home, owner: string, sessionId: string, text: string) {
+  const db = openDatabase(join(local.path, 'agentd.sqlite'));
+  try {
+    db.prepare('INSERT INTO chat_follow_up_queues VALUES (?, ?, 0)').run(owner, sessionId);
+    return String(db.prepare(
+      'INSERT INTO chat_follow_ups (owner, session_id, id, text) VALUES (?, ?, ?, ?)',
+    ).run(owner, sessionId, 'same', text).lastInsertRowid);
+  } finally {
+    db.close();
+  }
+}
+
+it('keeps foreign messages private and refuses a cancellation reviewed before restart', async () => {
+  const local = makeHome();
+  const hidden = randomUUID();
+  seedQueue(local, 'local', hidden, 'Mine');
+  const foreign = seedQueue(local, 'foreign', randomUUID(), 'Foreign message');
+  const first = await startInProcess(local);
+  const review = (api: ApiClient) => api.call<{ messages: ReviewedMessage[] }>('GET', recovery);
+  const previous = await review(first.api);
+  expect(previous.messages).toMatchObject([{ sessionId: hidden, text: 'Mine' }]);
+  await first.daemon.stop();
+  const { api } = await startInProcess(local);
+  const cancel = ({ position, revision }: ReviewedMessage) => api.call('POST', recovery + '/cancel', { position, revision });
+  await expect(cancel(previous.messages[0]!)).rejects.toThrow(/409/);
+  const { messages } = await review(api);
+  expect(messages).toMatchObject([{ sessionId: hidden, text: 'Mine' }]);
+  await expect(cancel({ ...messages[0]!, position: foreign })).rejects.toThrow(/409/);
+  await cancel(messages[0]!);
+  expect(await review(api)).toEqual({ messages: [] });
+  const { credentials } = await device((await host()).server);
+  await expect(api.call('POST', move, { ...empty, ...credentials })).rejects.toThrow(/409.*queued messages outside the current profile/);
+  const check = openDatabase(join(local.path, 'agentd.sqlite'));
+  try {
+    expect(check.prepare('SELECT owner, text FROM chat_follow_ups WHERE text IS NOT NULL').all()).toEqual([
+      { owner: 'foreign', text: 'Foreign message' },
+    ]);
+  } finally {
+    check.close();
+  }
+});
+
+it.each([false, true])('recovers a hidden queue after restart (reachable queue: %s)', async (reachable) => {
+  const privateValue = 'synthetic-secret-from-a-legacy-queue';
+  const local = makeHome({}, { TEST_KEY: privateValue });
+  const first = await startInProcess(local);
+  const old = randomUUID();
+  const current = await Session.create(first.api);
+  const queue = (id: string) => `/v1/sessions/${id}/follow-ups`;
+  const approval = call('write_file', { path: 'pending.txt', content: 'synthetic' });
+  await first.api.call('PUT', '/v1/agents', { agents: [{ id: bot.id, name: bot.name, instructions: bot.instructions, sessionId: current.id }] });
+  const pending = (await current.send(approval)).approvals;
+  await first.daemon.stop();
+  seedQueue(local, 'local', old, 'Hidden message ' + privateValue);
+  if (reachable) seedQueue(local, 'local', current.id, 'Reachable message');
+
+  const source = await startInProcess(local);
+  const shared = await host();
+  const { credentials, api } = await device(shared.server);
+  const retry = () => source.api.call('POST', move, { ...empty, ...credentials, bots: [bot], byBot: { kip: current.id } });
+  await expect(retry()).rejects.toThrow(/409.*queued/i);
+  expect(await api.call('GET', path)).toMatchObject({ revision: 0, bots: [] });
+  await expect(api.call('GET', recovery)).rejects.toThrow(/404/);
+  const review = () => source.api.call<{ messages: ReviewedMessage[] }>('GET', recovery);
+  const { messages } = await review();
+  expect(messages).toMatchObject([
+    { sessionId: old, id: 'same', text: 'Hidden message [redacted:TEST_KEY]' },
+    ...(reachable ? [{ sessionId: current.id, id: 'same', text: 'Reachable message' }] : []),
+  ]);
+  const cancel = ({ position, revision }: ReviewedMessage) => source.api.call('POST', recovery + '/cancel', { position, revision });
+  const hidden = messages[0]!;
+  await expect(api.call('POST', recovery + '/cancel', { position: hidden.position, revision: hidden.revision })).rejects.toThrow(/404/);
+  await expect(source.api.call('GET', queue(old))).rejects.toThrow(/404/);
+  if (reachable) {
+    expect(await source.api.call('GET', queue(current.id))).toMatchObject({ paused: true });
+    await source.api.call('PATCH', queue(current.id) + '/same', { text: 'Edited message' });
+    await expect(cancel(messages[1]!)).rejects.toThrow(/409/);
+  }
+  await cancel(hidden);
+  await expect(cancel(hidden)).rejects.toThrow(/409/);
+  expect((await review()).messages).toMatchObject(reachable ? [{ sessionId: current.id, id: 'same', text: 'Edited message' }] : []);
+  if (reachable) {
+    await expect(retry()).rejects.toThrow(/409.*queued/);
+    await cancel((await review()).messages[0]!);
+  }
+  expect((await new Session(source.api, current.id).view()).approvals).toEqual(pending);
+  const chat = new Session(source.api, current.id);
+  await expect(retry()).rejects.toThrow(/409.*pending approvals/);
+  expect((await chat.view()).approvals).toEqual(pending);
+  await chat.decideNext('deny');
+  expect((await chat.events()).some((event) => event.kind === 'turn_started' && event.turnId === 'same')).toBe(false);
+  expect(await retry()).toEqual({ ok: true });
+  expect((await new Session(api, current.id).view()).approvals).toEqual([]);
+  expect(await review()).toEqual({ messages: [] });
+  expect((await new Session(api, current.id).events()).some((event) => event.kind === 'turn_started' && event.turnId === 'same')).toBe(false);
+});
+
 it('keeps event routines and their history paused in Home until the owner chooses a schedule', async ({ expect }) => {
   const source = await startInProcess(makeHome());
   const shared = await host();
   const { credentials, api } = await device(shared.server);
-  const event = { ...routine, schedule: { kind: 'event', source: { kind: 'webhook' } } };
+  const event = { ...routine, changeAlerts: true, schedule: { kind: 'event', source: { kind: 'webhook' } } };
   const job = await source.api.call<Routine>('POST', '/v1/routines', event);
   const url = '/v1/routines/' + job.id;
   const run = await source.api.call<{ sessionId: string }>('POST', url + '/run');
   await new Session(source.api, run.sessionId).settled();
   await source.api.call('POST', move, { ...empty, ...credentials });
   expect(await source.api.call('GET', url)).toMatchObject({ paused: false });
-  expect(await api.call('GET', url)).toMatchObject({ schedule: event.schedule, paused: true, nextRunAt: null });
+  expect(await api.call('GET', url)).toMatchObject({ schedule: event.schedule, paused: true, nextRunAt: null, changeAlerts: true, comparisonValue: null });
   expect(await api.call('GET', url + '/runs')).toMatchObject({ runs: [{ sessionId: run.sessionId }] });
   await expect(api.call('POST', '/v1/routines', event)).rejects.toThrow(/409.*event/i);
   await expect(api.call('POST', url + '/hook-secret')).rejects.toThrow(/409.*event/i);
@@ -128,6 +266,26 @@ it('keeps event routines and their history paused in Home until the owner choose
   const timed = await api.call<Routine>('PATCH', url, { schedule: routine.schedule, paused: false });
   expect(timed.nextRunAt).toBeTruthy();
   await expect(api.call('PATCH', url, { schedule: event.schedule })).rejects.toThrow(/409.*event/i);
+});
+
+it('moves a routine to an older Home that cannot store the change-alert setting', async ({ expect }) => {
+  const source = await startInProcess(makeHome());
+  const shared = await host();
+  const { credentials, api } = await device(shared.server);
+  const plan = await source.api.call<Routine>('POST', '/v1/routines', { ...routine, changeAlerts: true });
+  const fetchOriginal = globalThis.fetch;
+  const importUrl = shared.server + '/v1/home/import';
+  const oldHome = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+    if (String(url) === importUrl + '-capabilities') return new Response(null, { status: 404 });
+    if (String(url) === importUrl && 'changeAlerts' in JSON.parse(String(options?.body))) return new Response(null, { status: 400 });
+    return fetchOriginal(url, options);
+  });
+  try {
+    expect(await source.api.call('POST', move, { ...empty, ...credentials })).toEqual({ ok: true });
+  } finally {
+    oldHome.mockRestore();
+  }
+  expect(await api.call('GET', `/v1/routines/${plan.id}`)).toMatchObject({ changeAlerts: false, title: routine.title });
 });
 
 it('recovers the original move after losing the acknowledgement and restarting both daemons', async ({ expect }) => {

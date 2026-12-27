@@ -18,7 +18,7 @@ Nobody has made these decisions yet. Do not fill them in on the owner's behalf.
 | Cloudflare Worker deploys | The repository deploys none of the three Workers. The owner chooses which ones to deploy, and the account, the host names, and the secrets. | Only the features that use them |
 | AUR package | The README plans one for v1.0. It does not exist, and nobody has named the account that publishes it. | v1.0, or a change to the README |
 
-The README of each Worker has its deploy steps: [update](../infra/update-worker/README.md), [OAuth broker](../infra/oauth-broker/README.md), and [telemetry](../infra/telemetry-worker/README.md). Orbit on `main` uses none of them, so v1.0 can ship without them.
+The README of each Worker has its deploy steps: [update](../infra/update-worker/README.md), [OAuth broker](../infra/oauth-broker/README.md), and [telemetry](../infra/telemetry-worker/README.md). The [GitHub App connector](connectors.md#configure-github-for-a-distribution) requires the OAuth broker. Builds without it can use device sign-in, GitHub CLI, or a token.
 
 ## Build Orbit with Google sign-in
 

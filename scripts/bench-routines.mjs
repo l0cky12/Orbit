@@ -19,7 +19,7 @@ function seed(home) {
   const db = openDatabase(join(home, 'agentd.sqlite'));
   const date = '2026-12-20T12:00:00.000Z';
   const routine = db.prepare('INSERT INTO routines VALUES (?, ?, ?, ?, 1, NULL, ?, ?)');
-  const run = db.prepare("INSERT INTO routine_runs VALUES (?, ?, 'manual', NULL, ?, ?)");
+  const run = db.prepare("INSERT INTO routine_runs (id, routine_id, trigger, scheduled_for, started_at, session_id) VALUES (?, ?, 'manual', NULL, ?, ?)");
   const event = db.prepare('INSERT INTO events(session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');
   db.transaction(() => {
     for (let i = 0; i < Number(count); i++) {

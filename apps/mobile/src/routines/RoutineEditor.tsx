@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, StyleSheet } from 'react-native';
-import { problemText } from '../api/client';
+import { StyleSheet, Switch, View } from 'react-native';
 import type { Routine } from '../api/schema';
 import { scheduleText } from '../lib/when';
 import { useClient } from '../state/app';
@@ -8,7 +7,7 @@ import { useResource } from '../state/use-resource';
 import { Choices } from '../ui/Choices';
 import { Button } from '../ui/Button';
 import { Field } from '../ui/Field';
-import { haptics } from '../ui/haptics';
+import { confirmDiscard, useSave } from '../ui/editing';
 import { Label } from '../ui/Label';
 import { Sheet } from '../ui/Sheet';
 import { draftOf, isChanged, isComplete, isScheduleChanged, saveDraft, type Draft } from './edit';
@@ -49,8 +48,7 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
   /* The screen behind keeps loading the routine. Changes are measured from the one that the form opened with. */
   const [routine] = useState(latest);
   const [draft, setDraft] = useState(() => draftOf(routine));
-  const [isSaving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { isSaving, problem, save } = useSave();
   const now = useNow();
   const change = (part: Partial<Draft>) => setDraft((before) => ({ ...before, ...part }));
   const hasChanges = isChanged(draft, routine);
@@ -60,26 +58,10 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
   const needsBot = client.account && !routine;
   const canSave = (!needsBot || !!draft.botId) && hasChanges && isComplete(draft) && (isKept || !('problem' in preview));
 
-  const save = async () => {
-    setSaving(true);
-    setProblem(null);
-    try {
-      const saved = await saveDraft(client, draft, routine);
-      haptics.good();
-      onSaved(saved);
-    } catch (error) {
-      haptics.bad();
-      setProblem(problemText(error));
-      setSaving(false);
-    }
-  };
   const close = () => {
     if (isSaving) return;
     if (!hasChanges) return onClose();
-    Alert.alert('Discard your changes?', 'What you typed is not saved.', [
-      { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: onClose },
-    ]);
+    confirmDiscard(onClose);
   };
 
   return (
@@ -108,17 +90,23 @@ export function RoutineEditor({ routine: latest, onClose, onSaved }: Props) {
           <SchedulePreview preview={preview} isKept={isKept} isPaused={latest?.paused ?? false} />
         </>
       )}
+      <View style={styles.alerts}>
+        <Label style={styles.alertLabel}>Alert only when the result changes</Label>
+        <Switch accessibilityLabel="Alert only when the result changes" value={draft.changeAlerts} disabled={isSaving} onValueChange={(changeAlerts) => change({ changeAlerts })} />
+      </View>
       {problem && (
         <Label variant="small" color="danger" accessibilityRole="alert">
           {problem}
         </Label>
       )}
-      <Button label="Save routine" disabled={!canSave} isBusy={isSaving} onPress={() => void save()} />
+      <Button label="Save routine" disabled={!canSave} isBusy={isSaving} onPress={() => void save(() => saveDraft(client, draft, routine), onSaved)} />
     </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
+  alerts: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  alertLabel: { flex: 1 },
   /* A fixed height keeps the cursor above the keyboard in a long text. */
   prompt: { height: 120, textAlignVertical: 'top' },
 });

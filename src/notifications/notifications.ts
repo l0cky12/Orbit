@@ -2,9 +2,9 @@ import type { Db } from '../db.js';
 import type { AgentEvent, EventLog } from '../events.js';
 import { errorMessage, type Logger } from '../logger.js';
 import type { Secrets } from '../secrets.js';
-import { alertFor, messageOf, TEST_ALERT, withoutPrefix, type Alert, type Message } from './alerts.js';
+import { alertFor, lastReply, messageOf, TEST_ALERT, withoutPrefix, type Alert, type Message } from './alerts.js';
 import { DeadToken, type Apns } from './apns.js';
-import { Devices, type Device } from './devices.js';
+import { Devices, type Device, type RoutineResult } from './devices.js';
 import { isQuiet, minutesUntilQuiet, type Registration } from './registration.js';
 import { sendToWebhook } from './webhook.js';
 
@@ -33,6 +33,7 @@ const BOTS = `
     FROM events AS created WHERE created.kind = 'session_created' AND COALESCE(json_extract(created.body, '$.origin.kind'), 'chat') NOT IN ('room', 'subagent')
   )`;
 type BotRow = { id: string; title: string; sessionId: string };
+type Comparison = { routineId: string; value: string | null; generation: string | null };
 
 const isSilent = ({ mutedBots, quietHours }: Device, { kind, bot }: Alert, at = new Date()) =>
   kind !== 'test' && (mutedBots.includes(bot.id) || (quietHours !== null && isQuiet(quietHours, at)));
@@ -112,7 +113,7 @@ export class Notifications {
 
   #readNew(): void {
     try {
-      if (this.#devices.all().length === 0) this.#cursor = this.#lastSeq();
+      if (this.#devices.all().length === 0 && !this.#db.prepare('SELECT 1 FROM routine_alerts LIMIT 1').get()) this.#cursor = this.#lastSeq();
       for (let page = this.#log.readAll(this.#cursor, PAGE); page.length > 0; page = this.#log.readAll(this.#cursor, PAGE)) {
         for (const event of page) {
           this.#cursor = event.seq;
@@ -125,18 +126,44 @@ export class Notifications {
   }
 
   #announce(event: AgentEvent): void {
-    const alert = alertFor(event, () =>
-      event.kind === 'turn_ended' ? this.#log.readForReply(event) : this.#log.read(event.sessionId).filter(({ seq }) => seq <= event.seq),
-    );
+    if (event.kind === 'session_created' && 'jobId' in event.origin && this.#db.prepare('SELECT 1 FROM routine_alerts WHERE routine_id = ?').get(event.origin.jobId)) return;
+    let events: AgentEvent[] | undefined;
+    const read = () => events ??= event.kind === 'turn_ended'
+      ? this.#log.readForReply(event)
+      : this.#log.read(event.sessionId).filter(({ seq }) => seq <= event.seq);
+    const comparison = event.kind === 'turn_ended' ? this.#recordResult(event, read) : undefined;
+    const devices = this.#devices.all();
+    if (!devices.length) return;
+    const alert = alertFor(event, read);
     if (!alert) return;
-    for (const device of this.#devices.all()) {
-      if (!isSilent(device, alert, new Date(event.at))) this.#deliver(device, alert).catch((error: unknown) => this.#logger.error('a notification could not be saved', { error: errorMessage(error) }));
+    for (const device of devices) {
+      if (comparison && device.routineGenerations?.[comparison.routineId] === comparison.generation) continue;
+      if (!isSilent(device, alert, new Date(event.at))) this.#deliver(device, alert, comparison).catch((error: unknown) => this.#logger.error('a notification could not be saved', { error: errorMessage(error) }));
     }
   }
 
+  #recordResult(event: Extract<AgentEvent, { kind: 'turn_ended' }>, read: () => AgentEvent[]): RoutineResult | undefined {
+    const { turnId, sessionId, status } = event;
+    if (status === 'cancelled') return;
+    const before = this.#db.prepare<[string, string], Comparison>(`
+      SELECT alerts.routine_id AS routineId, alerts.value, alerts.generation
+      FROM routine_runs AS run JOIN routine_alerts AS alerts ON alerts.routine_id = run.routine_id
+      WHERE run.id = ? AND run.session_id = ?
+    `).get(turnId, sessionId);
+    if (!before) return;
+    const text = status === 'completed' ? lastReply(read(), turnId) : '';
+    const value = text.trim() ? text : null;
+    const generation = value === null ? null : value === before.value ? before.generation ?? turnId : turnId;
+    this.#db.transaction(() => {
+      if (generation !== before.generation) this.#db.prepare('UPDATE routine_alerts SET value = ?, generation = ? WHERE routine_id = ?').run(value, generation, before.routineId);
+      if (generation !== null) this.#db.prepare('UPDATE routine_runs SET alert_generation = ? WHERE id = ?').run(generation, turnId);
+    })();
+    return generation === null ? undefined : { routineId: before.routineId, generation };
+  }
+
   /** Saves the alert before it is sent, so that a stop or a crash in between leaves it for the phone to collect. */
-  async #deliver({ id }: Device, alert: Alert): Promise<Channel> {
-    const entry = this.#devices.queue(id, alert);
+  async #deliver({ id }: Device, alert: Alert, result?: RoutineResult): Promise<Channel> {
+    const entry = this.#devices.queue(id, alert, result);
     this.#sending.add(entry);
     const sent = Promise.resolve(this.#lastSend.get(id)).then(() => this.#push(id, entry));
     this.#lastSend.set(id, sent.catch(() => {}));

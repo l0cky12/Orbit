@@ -21,7 +21,8 @@ describe('GET /oauth/:provider/start', () => {
       code_challenge_method: 'S256',
       ...extra,
     });
-    expect(authorize.searchParams.get('scope')).not.toBe('');
+    if (provider === 'github') expect(authorize.searchParams.has('scope')).toBe(false);
+    else expect(authorize.searchParams.get('scope')).toBeTruthy();
   });
 
   it('matches the S256 example in RFC 7636, appendix B', async () => {

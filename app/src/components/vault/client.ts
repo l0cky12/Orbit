@@ -1,5 +1,6 @@
 import type { ImportPreview, KeyTest, LoginCode, Saved, VaultClient, VaultOverview } from "../../core/vault";
-import { isNative, shell } from "../../native/bridge";
+import { agentdCall } from "../../native/agentd-call";
+import { selectClient, shell } from "../../native/bridge";
 import { sampleVault } from "./sample";
 
 const desktopVault: VaultClient = {
@@ -15,20 +16,11 @@ const desktopVault: VaultClient = {
   restore: shell.restoreVault,
 };
 
-/** Calls the page's own origin. The proxy that serves the page adds the Bearer token, so the page never holds it. */
-export function agentdVault(send: typeof fetch = (...request) => fetch(...request)): VaultClient {
-  async function call<T>(method: string, path = "", body?: unknown): Promise<T> {
-    const response = await send(`/v1/vault${path}`, {
-      method,
-      ...(body !== undefined && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-    });
-    const answer = await response.json().catch(() => null);
-    if (!response.ok || answer === null) throw new Error(answer?.error ?? `agentd gave no usable answer (HTTP ${response.status}). Check that it is running.`);
-    return answer;
-  }
+export function agentdVault(send?: typeof fetch): VaultClient {
+  const call = agentdCall("/v1/vault", send);
   const at = (id: string) => `/entries/${encodeURIComponent(id)}`;
   return {
-    overview: () => call<VaultOverview>("GET"),
+    overview: () => call<VaultOverview>("GET", ""),
     add: async (category, fields) => void (await call("POST", "/entries", { category, ...fields })),
     update: async (id, change) => void (await call("PATCH", at(id), change)),
     remove: async (id) => void (await call("DELETE", at(id))),
@@ -41,11 +33,4 @@ export function agentdVault(send: typeof fetch = (...request) => fetch(...reques
   };
 }
 
-export const isSimulated = !isNative && !new URLSearchParams(location.search).has("agentd");
-
-function chooseVault(): VaultClient {
-  if (isNative) return desktopVault;
-  return isSimulated ? sampleVault() : agentdVault();
-}
-
-export const vault = chooseVault();
+export const vault = selectClient<VaultClient>(desktopVault, sampleVault, agentdVault);

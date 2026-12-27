@@ -22,6 +22,7 @@ it('separates Cloud management credentials, workspace sessions and ordinary box 
   expect(provider.calls).toEqual([]);
   let ready = false;
   const box = await serve((method, url) => {
+    if (method === 'POST' && url.pathname === '/v1/sessions/follow-ups/pause') return { body: { paused: true } };
     expect([method, url.pathname]).toEqual(['GET', '/v1/health']);
     return ready ? { body: { status: 'ok' } } : { status: 401 };
   });
@@ -51,6 +52,7 @@ it('uses an account-bound, single-request grant and closes only that device’s 
   const checks = new Map<string, ReturnType<typeof connectVerifier>>();
   const keys = createRemoteJWKSet(new URL('/.well-known/jwks.json', service.url));
   const requests: string[] = [];
+  const pausedAccounts: string[] = [];
   provider.createBox = async (id) => {
     vi.useFakeTimers({ now: Date.now() - 60_000, toFake: ['Date'] });
     const verify = connectVerifier({ issuer: baseEnv.PUBLIC_ORIGIN, boxId: id, keys });
@@ -66,6 +68,10 @@ it('uses an account-bound, single-request grant and closes only that device’s 
       expect(request.headers['x-forwarded-host']).toBeUndefined();
       expect(token.startsWith('oh_')).toBe(false);
       await expect(verify(token, route)).rejects.toThrow('already used');
+      if (route === 'POST /v1/sessions/follow-ups/pause') {
+        pausedAccounts.push(accountId);
+        return response.end('{"paused":true}');
+      }
       if (request.url === '/v1/stream') {
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         response.write('data: ' + request.headers['last-event-id'] + '\n\n');
@@ -108,5 +114,6 @@ it('uses an account-bound, single-request grant and closes only that device’s 
   await expect(reader.read()).rejects.toThrow();
   expect((await ask('GET', '/v1/agents', a.token)).status).toBe(401);
   expect((await ask('GET', '/v1/agents', laptop.token)).body).toMatchObject({ accountId: a.account.id });
-  expect(requests).toEqual(['POST /v1/sessions', 'POST /v1/sessions', 'POST /v1/sessions', 'GET /v1/stream', 'GET /v1/agents']);
+  expect(requests).toEqual(['POST /v1/sessions', 'POST /v1/sessions', 'POST /v1/sessions', 'GET /v1/stream', 'POST /v1/sessions/follow-ups/pause', 'GET /v1/agents']);
+  expect(pausedAccounts).toEqual([a.account.id]);
 });
