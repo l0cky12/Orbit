@@ -142,3 +142,16 @@ test("a long text without spaces is not cut inside a character", () => {
   assert.ok(parts.some((part) => part.includes("👩🏽‍🚀")));
   assert.ok(parts.every((part) => part.isWellFormed()));
 });
+
+test("spoken links keep Read Aloud highlights aligned with the original reply", async () => {
+  const { readingPassages } = await load("/src/core/voice/read-aloud.ts");
+  const link = "https://example.org/" + "a".repeat(420);
+  const text = `First, see ${link}. ${"Next, ".repeat(38)}see <${link}>. The end.`;
+  const parts = readingPassages(text);
+  assert.ok(parts.length > 1);
+  assert.equal(parts.map(({ start, end }) => text.slice(start, end)).join(""), text);
+  assert.equal(parts[0].text, "First, see link.");
+  assert.equal(text.slice(parts[0].start, parts[0].end), `First, see ${link}. `);
+  assert.ok(!parts.some((part) => part.text.includes("https")));
+  assert.equal(parts.at(-1).end, text.length);
+});

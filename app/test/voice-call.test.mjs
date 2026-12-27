@@ -137,3 +137,37 @@ test("an unrelated tool result cannot release outstanding approvals", (t) => {
   assert.deepEqual(stops, []);
   assert.equal(sent.length, 1);
 });
+
+test("new installs default to Heart and existing Maple installs retain their speaker", async () => {
+  const { localSpeech, recommendedPack } = await load("/src/core/voice/local-speech.ts");
+  assert.deepEqual(localSpeech({ voicePack: "legacy" }), { pack: "legacy", voice: "af_maple" });
+  assert.deepEqual(localSpeech({}), { pack: "kokoro", voice: "af_heart" });
+  assert.deepEqual(localSpeech({ voicePack: "piper", speaker: "bm_george" }), { pack: "piper", voice: "kristin" });
+  assert.deepEqual(localSpeech({ voicePack: "studio", speaker: "af_bella" }), { pack: "studio", voice: "af_bella" });
+  assert.equal(recommendedPack({ cores: 2, memory: 16_000 }), "piper");
+  assert.equal(recommendedPack({ cores: 8, memory: 8_000 }), "kokoro");
+  assert.equal(recommendedPack({ cores: 8, memory: 16_000 }), "kokoro");
+  assert.equal(recommendedPack({ cores: 24, memory: 65_000 }), "studio");
+  assert.equal(recommendedPack({ cores: 24, memory: 4_000 }), "piper");
+  assert.equal(recommendedPack({ cores: 8, physicalCores: 4, memory: 8_000 }), "piper");
+  assert.equal(recommendedPack({ cores: 12, physicalCores: 6, memory: 32_000 }), "kokoro");
+  assert.equal(recommendedPack({ cores: 16, physicalCores: 8, memory: 32_768 }), "studio");
+  assert.equal(recommendedPack({ cores: 0, memory: 0 }), "kokoro");
+});
+
+test("read the label or say link without spelling out tracking parameters", () => {
+  assert.deepEqual(spokenSentences("## Look here!\n- See https://example.org/a?x=1&b=2. Then try [Orbit](https://example.org)."), ["Look here!", "See link.", "Then try Orbit."]);
+  assert.deepEqual(spokenSentences("Try <https://example.org/test>. Is 5 > 2?"), ["Try link.", "Is 5 > 2?"]);
+});
+
+test("Kokoro keeps a brief opening with its reply without buffering a long answer", async () => {
+  const { callPhrases } = await load("/src/core/voice/local-speech.ts");
+  assert.deepEqual(callPhrases(["Pebble!", "That's your cat's name.", "What's next?"]), ["Pebble! That's your cat's name.", "What's next?"]);
+  const longer = ["Sure.", "The train arrives at the station in time for your connecting bus."];
+  assert.equal(callPhrases(longer), longer);
+  assert.deepEqual(callPhrases(["Yes."]), ["Yes."]);
+});
+
+test("common titles do not add a pause before a name", () => {
+  assert.deepEqual(spokenSentences("Dr. Green lives in St. Louis. Is it 3.5 miles away?"), ["Dr. Green lives in St. Louis.", "Is it 3.5 miles away?"]);
+});

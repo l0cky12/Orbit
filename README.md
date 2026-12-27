@@ -65,7 +65,7 @@ before each step. [Setup, privacy and test recording](docs/computer-use/README.m
 
 ## Call a Bot
 
-In Settings > Voice, choose how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. Under Read aloud, download Kokoro Heart and press Preview. The same voice reads messages and speaks during calls.
+In Settings > Voice, choose how to transcribe your speech. Try Moonshine Tiny for English on an older CPU or Parakeet v3 for more accurate recognition. Under Read aloud, choose Offline voices. Download Piper for a lighter voice or either Kokoro pack for five US and UK voices. Press Preview to try the voice and adjust the speed. The same voice reads replies and speaks during calls. During a call, use the voice settings button beside Mute to change the next reply.
 
 Open a Bot's chat and choose Start voice chat beside the microphone. Wait for Listening. Speak again to interrupt. Use the chat cards to approve or deny tools. A spoken “yes” cannot approve a tool. Use headphones if Orbit reports that echo cancellation is unavailable.
 

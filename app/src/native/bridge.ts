@@ -1,3 +1,4 @@
+import type { LocalSpeech, VoicePack } from "../core/voice/local-speech";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -389,12 +390,13 @@ export const shell = {
   addDictionaryWords: (words: readonly string[]) => invoke<string[]>("add_dictionary_words", { words }),
   removeDictionaryWord: (word: string) => invoke<void>("remove_dictionary_word", { word }),
   cleanTranscript: (spoken: SpokenText) => invoke<string>("clean_transcript", { spoken }),
-  prepareKokoro: () => invoke<void>("prepare_kokoro"),
-  kokoroInstalled: () => invoke<boolean>("kokoro_installed"),
-  installKokoro: (progress: (update: DownloadProgress) => void) => invoke<void>("install_kokoro", { progress: channelTo(progress) }),
-  cancelKokoro: () => invoke<void>("cancel_kokoro"),
-  removeKokoro: () => invoke<void>("remove_kokoro"),
-  speakKokoro: (text: string) => invoke<ArrayBuffer | number[]>("speak_kokoro", { text }).then(bytesOf),
+  prepareKokoro: (pack: VoicePack) => invoke<void>("prepare_kokoro", { pack }),
+  kokoroInstalled: (pack: VoicePack) => invoke<boolean>("kokoro_installed", { pack }),
+  installKokoro: (pack: VoicePack, progress: (update: DownloadProgress) => void) => invoke<void>("install_kokoro", { pack, progress: channelTo(progress) }),
+  cancelKokoro: (pack: VoicePack) => invoke<void>("cancel_kokoro", { pack }),
+  removeKokoro: (pack: VoicePack) => invoke<void>("remove_kokoro", { pack }),
+  cancelKokoroSpeech: (request: string) => invoke<void>("cancel_kokoro_speech", { request }),
+  speakKokoro: (text: string, local: LocalSpeech, speed: number, request: string) => invoke<ArrayBuffer | number[]>("speak_kokoro", { text, ...local, speed, request }).then(bytesOf),
   voicePreflight: (voiceCall: CallMode, selection?: Selection) => invoke<void>("voice_preflight", { voiceCall, selection }),
   startVoiceCall: (id: number, engine: SpeechEngine, microphones: readonly string[], input: (event: CallInput) => void) =>
     invoke<boolean>("start_voice_call", { id, engine, microphones, events: channelTo(input) }),

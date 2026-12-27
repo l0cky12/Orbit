@@ -48,10 +48,11 @@ beforeEach(() => {
     resume = async () => {};
     suspend = async () => {};
     close = async () => (state.context = "closed");
-    createBuffer = (_, length) => ({ length, copyToChannel(samples) { this.samples = [...samples]; } });
+    createBuffer = (_, length, sampleRate) => ({ length, sampleRate, copyToChannel(samples) { this.samples = [...samples]; } });
   };
   globalThis.AudioBufferSourceNode = class {
-    constructor(_, { buffer }) {
+    constructor(_, { buffer, playbackRate }) {
+      this.playbackRate = playbackRate;
       this.buffer = buffer;
     }
     connect() {}
@@ -195,4 +196,78 @@ test("a sound output that does not start is reported", async (t) => {
   t.mock.timers.tick(3_000);
   await new Promise((resolve) => setImmediate(resolve));
   assert.match(heard[0].trouble, /could not start the sound/);
+});
+
+test("local voices generate at the chosen speed without shifting playback pitch", async () => {
+  const calls = [];
+  globalThis.__TAURI_INTERNALS__.invoke = async (name, args) => {
+    calls.push([name, args]);
+    return new Int16Array([100, 200]).buffer;
+  };
+  speak("kokoro", ["Hello."], 1.4, events, { pack: "studio", voice: "bf_emma" });
+  await settled();
+  assert.deepEqual(calls, [["speak_kokoro", { text: "Hello.", request: calls[0][1].request, speed: 1.4, pack: "studio", voice: "bf_emma" }]]);
+  assert.equal(sources[0].playbackRate, 1);
+  sources[0].onended();
+  await settled();
+  assert.deepEqual(heard, [0, "end"]);
+});
+
+test("the selected local model never falls back to a hosted voice", async () => {
+  const calls = [];
+  globalThis.__TAURI_INTERNALS__.invoke = async (name, args) => {
+    calls.push([name, args]);
+    throw new Error("Install Piper");
+  };
+  speak("kokoro", ["Hello."], 1, events, { pack: "piper", voice: "kristin" });
+  await settled();
+  assert.deepEqual(calls, [["speak_kokoro", { text: "Hello.", request: calls[0][1].request, speed: 1, pack: "piper", voice: "kristin" }]]);
+  assert.deepEqual(heard, [{ trouble: "Install Piper" }]);
+});
+
+test("Piper uses its native sample rate and never shifts pitch by changing the playback rate", async () => {
+  speak("kokoro", ["Test."], 1.2, events, { pack: "piper", voice: "kristin" });
+  asked[0].resolve(new ArrayBuffer(2400));
+  await settled();
+  assert.equal(sources[0].buffer.sampleRate, 22_050);
+  assert.equal(sources[0].playbackRate, 1);
+  sources[0].onended();
+  await settled();
+});
+
+test("an interruption cancels only the pending local passage and clamps older bot speeds", async () => {
+  const calls = [];
+  globalThis.__TAURI_INTERNALS__.invoke = async (name, args) => {
+    calls.push([name, args]);
+    if (args.text === "Two.") return new Promise(() => {});
+    return new ArrayBuffer(4);
+  };
+  const playback = speak("kokoro", ["One.", "Two."], 2, events);
+  await settled();
+  playback.stop();
+  assert.equal(calls[0][1].speed, 1.5);
+  assert.notEqual(calls[0][1].request, calls[1][1].request);
+  assert.deepEqual(calls[2], ["cancel_kokoro_speech", { request: calls[1][1].request }]);
+  state.context = "running";
+  speak("kokoro", ["Again."], 0.5, events);
+  await settled();
+  assert.equal(calls[3][1].speed, 0.7);
+  assert.deepEqual(heard, [0, 0]);
+});
+
+test("a missing pack opens recovery independently of the wording of its error", async () => {
+  let failure;
+  speak("kokoro", ["Hello."], 1, { ...events, onTrouble: (...args) => { failure = args; } });
+  asked[0].reject({ kind: "missing", message: "Voice files were moved." });
+  await settled();
+  assert.deepEqual(failure, ["Voice files were moved.", true]);
+});
+
+test("preview reports preparation time and duration at the native sample rate", async () => {
+  let timing;
+  speak("kokoro", ["Sample."], 1, { ...events, onReady: (...args) => { timing = args; } }, { pack: "piper", voice: "kristin" });
+  asked[0].resolve(new ArrayBuffer(44_100));
+  await settled();
+  assert.ok(timing[0] >= 0);
+  assert.equal(timing[1], 1);
 });

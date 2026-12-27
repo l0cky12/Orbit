@@ -184,6 +184,9 @@ export const startView: SavedView = showsSample ? firstView : {
   ...firstView, selected: CHIEF_OF_STAFF.id, prefs: { ...firstView.prefs, picksModel: true },
 };
 const savedView = saved?.view ?? startView;
+// Existing v1.1 downloads contain Maple instead of the v1.0 English speaker bank.
+const keepMaple = isNative && isMainWindow && !savedView.prefs.voicePack &&
+  await shell.kokoroInstalled("legacy").catch(() => false) && !await shell.kokoroInstalled("kokoro").catch(() => false);
 export const view = createStore<View>({
   ...savedView,
   ...freshChat,
@@ -207,6 +210,7 @@ function save() {
   });
 }
 view.subscribe(save);
+if (keepMaple) view.set({ prefs: { ...view.get().prefs, voicePack: "legacy" } });
 
 /** Writes the Bots list even when it did not change, because the disk can have refused the same list before. */
 export async function saveNow() {
