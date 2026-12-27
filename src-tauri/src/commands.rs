@@ -218,6 +218,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         speech_providers,
         start_box,
         start_cloud_box,
+        start_computer_use,
         start_connector_login,
         start_dictation,
         start_google_login,
@@ -711,6 +712,11 @@ async fn captured_region(shell: State<'_, Shell>) -> Answer<Option<Region>> {
 #[tauri::command]
 async fn captured_picture(shell: State<'_, Shell>) -> Answer<Response> {
     shell.point_and_chat.take_picture().map(Response::new)
+}
+
+#[tauri::command]
+async fn start_computer_use(shell: State<'_, Shell>, draft: String, selection: Selection) -> Answer<String> {
+    crate::computer_use::start(&shell.client, draft, selection).await
 }
 
 #[tauri::command]
