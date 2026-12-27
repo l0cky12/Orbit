@@ -10,7 +10,7 @@ import { closeLater, makeHome, onFileFinished, root } from './helpers.js';
 const makePath = () => join(makeHome().path, 'agentd.sqlite');
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 const versionOf = (db: Db) => db.pragma('user_version', { simple: true });
-const CURRENT = 8;
+const CURRENT = 9;
 const filesOf = (path: string) => readdirSync(dirname(path)).filter((name) => name.startsWith('agentd.sqlite')).sort();
 const backupsOf = (path: string) => filesOf(path).filter((name) => name.includes('.bak')).map((name) => join(dirname(path), name));
 
@@ -92,6 +92,7 @@ describe('an upgrade', () => {
     { version: 6, alerts: false, followUps: false },
     { version: 7, alerts: true, followUps: false },
     { version: 7, alerts: false, followUps: true },
+    { version: 8, alerts: true, followUps: true },
   ])('keeps saved data upgrading version $version with alerts $alerts and queues $followUps', ({ version, alerts, followUps }, { expect }) => {
     const path = makePath();
     const old = openDatabase(path);
@@ -118,11 +119,13 @@ describe('an upgrade', () => {
     } else {
       old.exec('DROP TABLE chat_follow_ups; DROP TABLE chat_follow_up_queues;');
     }
+    old.exec('DROP TABLE retired_chat_queues');
     old.pragma(`user_version = ${version}`);
     old.close();
 
     const db = closeLater(openDatabase(path));
     expect(versionOf(db)).toBe(CURRENT);
+    expect(db.prepare('SELECT * FROM retired_chat_queues').all()).toEqual([]);
     expect(db.prepare('SELECT alert_generation FROM routine_runs WHERE id = ?').pluck().get('run')).toBe(alerts ? 'generation' : null);
     expect(db.prepare('SELECT routine_id, value, generation FROM routine_alerts').all()).toEqual(
       alerts ? [{ routine_id: 'routine', value: '17', generation: 'generation' }] : [],

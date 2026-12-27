@@ -165,6 +165,13 @@ export const native = isNative
 
 export const core: Mock = native ?? createMock({ saved: savedCopy, delay: params.slow, ...(!showsSample && { resetWorld: freshWorld }) });
 
+export type ChatChange = "reset" | { botId: string };
+export const chatChange = createStore<{ pending: ChatChange | null }>({ pending: null });
+export function changingChat(id: string) {
+  const { pending } = chatChange.get();
+  return pending === "reset" || pending?.botId === id;
+}
+
 export const startView: SavedView = showsSample ? firstView : {
   ...firstView, selected: CHIEF_OF_STAFF.id, prefs: { ...firstView.prefs, picksModel: true },
 };
@@ -298,7 +305,8 @@ function announceReplies() {
     const now = core.snapshot();
     const bot = currentBot();
     const known = bot && before.conversations[bot.id];
-    if (bot && known?.phase === "ready" && known !== now.conversations[bot.id]) {
+    const restoringSample = !native && showsSample && chatChange.get().pending === "reset";
+    if (!restoringSample && bot && known?.phase === "ready" && known !== now.conversations[bot.id]) {
       for (const text of newAnnouncements(known.items, itemsIn(now, bot.id))) announce(`${bot.name}: ${text}`);
     }
     before = now;

@@ -304,7 +304,7 @@ export interface Core {
 
   load(): Promise<void>;
   open(botId: string): void;
-  reset(): void;
+  reset(): void | Promise<void>;
 
   send(message: Send): void;
   /** Takes a Bot's id, or a routine run's to end that run. */
@@ -325,7 +325,7 @@ export interface Core {
   createBot(look: BotDraft): string;
   updateBot(change: { botId: string; patch: BotPatch }): void;
   moveBot(move: { botId: string; section: string }): void;
-  deleteBot(botId: string): void;
+  deleteBot(botId: string): void | Promise<void>;
   saveRoutine(change: { botId: string; routine: Omit<Routine, "id"> & { id?: string } }): string | Promise<string>;
   deleteRoutine(routine: { botId: string; routineId: string; baseUpdatedAt?: string | undefined }): void;
   /** Starts a run now. Does nothing while the routine's last run is still active. */

@@ -15,7 +15,7 @@ import { vaultFormRoutes } from './cards/vault-form/routes.js';
 import { vaultFormTool } from './cards/vault-form/tool.js';
 import { isUnfinished, VaultForms } from './cards/vault-form/vault-forms.js';
 import { Vault } from './cards/vault-form/vault.js';
-import { addChatFollowUpRoutes } from './chat-follow-up-routes.js';
+import { addChatFollowUpRoutes, addLocalQueueRoutes } from './chat-follow-up-routes.js';
 import { ChatFollowUps } from './chat-follow-ups.js';
 import { OrbitCloud } from './cloud/cloud.js';
 import { chromiumProfile, loadConfig, loadOrCreateToken, loadSecrets, providerConfigs, writeEndpoint, type Config } from './config.js';
@@ -214,7 +214,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   tools.add([vaultFormTool(vault), vaultListTool(vaultStore, config.outputLimitBytes, secrets)]);
   const followUps = new ChatFollowUps(db, accountId ?? 'local', secrets);
   const engine = new Engine({ log, tools, memory, skills: availableSkills, secrets, providers, attachments, limits: config, logger, ready, holdFollowUps: (id) => followUps.setPaused(id, true) });
-  const team = new Orchestrator({ db, log, engine, tools, secrets, logger, outputLimitBytes: config.outputLimitBytes });
+  const team = new Orchestrator({ db, log, engine, tools, secrets, logger, followUps, outputLimitBytes: config.outputLimitBytes });
   const cron = new CronScheduler({
     db,
     secrets,
@@ -248,6 +248,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
   const dispatch = followUps.connect({ engine, log, ready, logger, active: () => !moves.frozen });
   releases.push(dispatch.close);
   addChatFollowUpRoutes(server, { engine, queue: followUps, selection: providers.selection, kick: dispatch.kick });
+  if (!accountId) addLocalQueueRoutes(server, followUps);
   const notifications = new Notifications({ home: config.home, db, log, secrets, logger, apns: loadApns(config.home, secrets, logger) });
   releases.push(() => notifications.close());
   addNotificationRoutes(server, notifications);

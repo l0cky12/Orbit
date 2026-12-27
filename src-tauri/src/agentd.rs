@@ -116,6 +116,8 @@ pub enum Link {
 pub enum ApiError {
     Unreachable(String),
     Busy(String),
+    /// The desktop uses the Bot ID to take the owner to the affected chat.
+    Queued(String),
     Missing(String),
     Refused(String),
     Storage(String),
@@ -124,6 +126,7 @@ pub enum ApiError {
 impl ApiError {
     pub(crate) fn into_message(self) -> String {
         match self {
+            Self::Queued(_) => "Resume or cancel the queued messages in this chat first.".to_owned(),
             Self::Unreachable(message) | Self::Busy(message) | Self::Missing(message) | Self::Refused(message) | Self::Storage(message) => {
                 message
             }
@@ -402,6 +405,16 @@ impl Message<'_> {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FollowUpAction {
+    Read,
+    Enqueue { id: String, text: String, selection: Option<Selection> },
+    Edit { id: String, text: String },
+    Cancel { id: String },
+    SetPaused { paused: bool },
+}
+
 pub struct Client {
     http: reqwest::Client,
     link: watch::Receiver<Link>,
@@ -482,6 +495,9 @@ impl Client {
     }
 
     pub(crate) async fn create_session(&self, bot: &str, title: &str) -> Result<String, ApiError> {
+        if self.sessions.was_removed(bot) {
+            return Err(ApiError::Missing("This Bot was removed. Choose another Bot in Orbit.".into()));
+        }
         if self.sessions.is_home() {
             return Err(ApiError::Missing("Save this bot to Orbit Home before opening a conversation.".into()));
         }
@@ -532,6 +548,46 @@ impl Client {
         post(&session).await.map(drop)
     }
 
+    pub async fn chat_follow_ups(&self, bot_id: &str, session_id: Option<&str>, action: FollowUpAction) -> Result<Option<Value>, ApiError> {
+        use reqwest::Method;
+        let _guard = match action {
+            FollowUpAction::Read => None,
+            _ => Some(self.opening.lock().await),
+        };
+        if matches!(action, FollowUpAction::Enqueue { .. }) {
+            self.restore_queues().await?;
+        }
+        let Some(session) = self.sessions.get(bot_id) else {
+            return if matches!(action, FollowUpAction::Read) {
+                Ok(None)
+            } else {
+                Err(ApiError::Missing("This Bot has no conversation yet.".into()))
+            };
+        };
+        if !matches!(action, FollowUpAction::Read) && session_id != Some(session.as_str()) {
+            return Err(ApiError::Refused("This conversation changed. Open it again to see its queue.".into()));
+        }
+        let path = |tail: Option<&str>| {
+            let mut parts = vec!["sessions", session.as_str(), "follow-ups"];
+            parts.extend(tail);
+            path_of(&parts)
+        };
+        let (method, target, body) = match action {
+            FollowUpAction::Read => (Method::GET, path(None), None),
+            FollowUpAction::Enqueue { id, text, selection } => {
+                let mut body = json!({ "id": id, "text": text });
+                if let Some(selection) = selection {
+                    body["selection"] = json!(selection);
+                }
+                (Method::POST, path(None), Some(body))
+            }
+            FollowUpAction::Edit { id, text } => (Method::PATCH, path(Some(&id)), Some(json!({ "text": text }))),
+            FollowUpAction::Cancel { id } => (Method::DELETE, path(Some(&id)), None),
+            FollowUpAction::SetPaused { paused } => (Method::POST, path(Some("state")), Some(json!({ "paused": paused }))),
+        };
+        self.call(method, &target, body).await.map(Some)
+    }
+
     pub async fn providers(&self) -> Result<Overview, ApiError> {
         understood(self.call_within(OVERVIEW_WITHIN, reqwest::Method::GET, "/v1/providers", None).await?)
     }
@@ -575,22 +631,83 @@ impl Client {
         understood(self.call(reqwest::Method::POST, &path, Some(json!({}))).await?)
     }
 
+    /// With `opening` held, a saved operation ID means the matching removal never
+    /// committed locally. Retrying this after a lost reply or a crash is safe.
+    async fn restore_queues(&self) -> Result<(), ApiError> {
+        let Some(id) = self.sessions.pending_retirement() else { return Ok(()) };
+        let body = json!({ "operationId": id });
+        let answer = self.call(reqwest::Method::POST, "/v1/desktop/restore-queues", Some(body)).await?;
+        if answer["restored"] != true {
+            return Err(ApiError::Refused("Orbit could not reopen the queue. Restart Orbit and try again.".into()));
+        }
+        self.sessions.set_pending_retirement(None)?;
+        Ok(())
+    }
+
+    /// Called with `opening` held. The host closes the queues in one transaction so another
+    /// client cannot enqueue after this check and before the local mappings disappear.
+    async fn retire_queues(&self, only: Option<&str>) -> Result<(), ApiError> {
+        #[derive(Deserialize)]
+        #[serde(tag = "status", rename_all = "camelCase", deny_unknown_fields)]
+        enum Retirement {
+            Retired,
+            Blocked {
+                #[serde(rename = "sessionId")]
+                session_id: String,
+            },
+        }
+
+        self.restore_queues().await?;
+        let mut bots = self.sessions.by_bot();
+        if let Some(target) = only {
+            bots.retain(|bot, _| bot == target);
+        }
+        if bots.is_empty() {
+            return Ok(());
+        }
+        // Save the rollback ID first. Only a successful forget removes it together
+        // with the mappings. On a crash, clean_up will reopen the same chats.
+        let operation = uuid::Uuid::new_v4().to_string();
+        let body = json!({ "sessionIds": bots.values().collect::<Vec<_>>(), "operationId": operation });
+        self.sessions.set_pending_retirement(Some(operation))?;
+        let response = self.call(reqwest::Method::POST, "/v1/desktop/retire-queues", Some(body)).await;
+        let answer = match response {
+            Err(ApiError::Missing(_)) => {
+                self.sessions.set_pending_retirement(None)?;
+                return Err(ApiError::Refused("Update and restart Orbit to check queued messages first.".into()));
+            }
+            other => other?,
+        };
+        match understood(answer)? {
+            Retirement::Retired => Ok(()),
+            Retirement::Blocked { session_id } => {
+                self.sessions.set_pending_retirement(None)?;
+                match bots.into_iter().find(|(_, id)| *id == session_id) {
+                    Some((bot, _)) => Err(ApiError::Queued(bot)),
+                    None => Err(ApiError::Refused("Orbit could not verify which chat has queued messages.".into())),
+                }
+            }
+        }
+    }
+
     pub async fn forget(&self, bot: &str) -> Result<(), ApiError> {
         if self.sessions.is_home() {
             return Err(ApiError::Refused("Remove the bot in your Orbit Home profile instead.".into()));
         }
         let _one_at_a_time = self.opening.lock().await;
+        self.retire_queues(Some(bot)).await?;
         self.sessions.forget(bot)?;
         self.routines_changed.notify_one();
         Ok(())
     }
 
-    pub async fn forget_all(&self) -> Result<(), ApiError> {
+    pub async fn forget_all(&self, bot_ids: Vec<String>) -> Result<(), ApiError> {
         if self.sessions.is_home() {
             return Err(ApiError::Refused("Start over is unavailable while connected to Orbit Home.".into()));
         }
         let _one_at_a_time = self.opening.lock().await;
-        self.sessions.forget_all()?;
+        self.retire_queues(None).await?;
+        self.sessions.forget_all(bot_ids)?;
         self.routines_changed.notify_one();
         Ok(())
     }
@@ -600,7 +717,8 @@ impl Client {
         let mut changes = self.sessions.watch();
         loop {
             let (sessions, routines) = (self.sessions.forgotten(), self.sessions.forgotten_routines());
-            if sessions.is_empty() && routines.is_empty() {
+            let interrupted = self.sessions.pending_retirement().is_some();
+            if sessions.is_empty() && routines.is_empty() && !interrupted {
                 if changes.changed().await.is_err() {
                     return;
                 }
@@ -608,6 +726,16 @@ impl Client {
             }
             if link.wait_for(|link| matches!(link, Link::Connected(_))).await.is_err() {
                 return;
+            }
+            if interrupted {
+                let result = {
+                    let _guard = self.opening.lock().await;
+                    self.restore_queues().await
+                };
+                if let Err(error) = result {
+                    eprintln!("orbit: cannot reopen queues after an interrupted removal: {error:?}");
+                    sleep(CHECK).await;
+                }
             }
             for session in sessions {
                 if let Err(error) = self.stop_work(&session).await {
