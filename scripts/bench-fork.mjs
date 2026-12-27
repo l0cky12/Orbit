@@ -1,14 +1,14 @@
-// Node 24: taskset -c 4 node scripts/bench-fork.mjs /path/to/baseline/dist ./dist [rounds] [--trace]
+// Node 24: taskset -c 4 node scripts/bench-fork.mjs /path/to/baseline/dist ./dist [rounds] [--trace] [--thinking]
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [baseline, candidate, count = '5', mode] = process.argv.slice(2);
-const rounds = Number(count);
-assert(baseline && candidate && Number.isSafeInteger(rounds) && rounds > 0 && (mode === undefined || mode === '--trace'),
-  'Usage: node scripts/bench-fork.mjs BASELINE_DIST CANDIDATE_DIST [ROUNDS] [--trace]');
+const [baseline, candidate, ...options] = process.argv.slice(2);
+const rounds = options[0]?.startsWith('--') ? 5 : Number(options.shift() ?? 5);
+assert(baseline && candidate && Number.isSafeInteger(rounds) && rounds > 0 && options.every((option) => option === '--trace' || option === '--thinking'),
+  'Usage: node scripts/bench-fork.mjs BASELINE_DIST CANDIDATE_DIST [ROUNDS] [--trace] [--thinking]');
 
 async function load(build, side) {
   assert(!existsSync(resolve(build, 'google/desktop-client.json')), 'Build without packaged OAuth credentials');
@@ -18,7 +18,7 @@ async function load(build, side) {
   const { skillProviders } = await read('providers.js');
   skillProviders.length = 0;
   const reads = [];
-  if (mode === '--trace') {
+  if (options.includes('--trace')) {
     const { EventLog } = await read('events.js');
     for (const method of ['read', 'readForkPrefix']) {
       const original = EventLog.prototype[method];
@@ -34,7 +34,8 @@ async function load(build, side) {
   return { side, startDaemon, openDatabase, reads };
 }
 
-function seed(db, turns, target) {
+function seed(db, turns, point) {
+  const target = point === 'late' ? turns : 3;
   const insert = db.prepare('INSERT INTO events(session_id, kind, body, created_at) VALUES (?, ?, ?, ?)');
   const add = (body) => Number(insert.run('source', body.kind, JSON.stringify(body), '2026-12-21T12:00:00Z').lastInsertRowid);
   return db.transaction(() => {
@@ -48,9 +49,11 @@ function seed(db, turns, target) {
     for (let i = 1; i <= turns; i++) {
       const turnId = `t${i}`;
       const started = { kind: 'turn_started', turnId, text: `review ${i}`, context: '' };
+      const content = [{ type: 'text', text: `reply ${i} ${'Check the status of the task. '.repeat(32)}` }];
+      if (point === 'thinking' && i === target) content.unshift({ type: 'thinking', thinking: 'Check the status.', signature: 'synthetic-signature' });
       const reply = {
         kind: 'assistant_message', turnId, model: 'fake', stopReason: 'end_turn',
-        content: [{ type: 'text', text: `reply ${i} ${'Check the status of the task. '.repeat(32)}` }],
+        content,
         usage: { contextTokens: i * 32, outputTokens: 120 },
       };
       const ended = { kind: 'turn_ended', turnId, status: 'completed', reason: '' };
@@ -69,7 +72,7 @@ async function run({ side, startDaemon, openDatabase, reads }, turns, point, rou
   try {
     writeFileSync(join(home, 'config.json'), JSON.stringify({ port: 0, provider: { kind: 'fake' } }));
     const db = openDatabase(join(home, 'agentd.sqlite'));
-    const { targetSeq, expected, selection } = seed(db, turns, point === 'early' ? 3 : turns);
+    const { targetSeq, expected, selection } = seed(db, turns, point);
     db.close();
     const { url, token, stop } = await startDaemon(home, { keychain: 'encrypted-file', presets: [] });
     try {
@@ -120,8 +123,10 @@ async function run({ side, startDaemon, openDatabase, reads }, turns, point, rou
 }
 
 const builds = [await load(baseline, 'baseline'), await load(candidate, 'candidate')];
+const cases = options.includes('--thinking') ? [[3_000, 'thinking']] : [[20, 'early'], [3_000, 'early'], [3_000, 'late']];
 for (let round = 0; round < rounds; round++) {
-  for (const [turns, point] of [[20, 'early'], [3_000, 'early'], [3_000, 'late']]) {
-    for (const build of builds) await run(build, turns, point, round);
+  const order = round % 2 ? builds.toReversed() : builds;
+  for (const [turns, point] of cases) {
+    for (const build of order) await run(build, turns, point, round);
   }
 }
