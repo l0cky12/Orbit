@@ -286,7 +286,7 @@ check("discarding a bot edit after starting offline leaves message drafts on the
   assert.equal(await t.evaluate("sessionStorage.getItem('revision')"), "9");
 }, { query: "theme=dark" });
 
-check("bot changes and drafts survive an offline restart and a refused device save", async (t) => {
+check("bot changes and drafts stay visible while pending, offline and after a restart", async (t) => {
   await launch(t, true, { saves: true });
   await t.click("#composer-input");
   await t.type("words only this device has");
