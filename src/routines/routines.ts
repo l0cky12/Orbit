@@ -21,6 +21,8 @@ export type RoutineRun = RunStart & { outcome: RunOutcome; reason: string; reply
 
 type RoutineRow = Omit<Routine, 'schedule' | 'paused' | 'botId'> & { schedule: string; paused: number; botId: string | null };
 type RunRow = RunStart & { status: TurnStatus | null; reason: string | null; reply: string | null };
+type DatabaseVersion = { local: bigint; external: bigint };
+type HistoryCache = DatabaseVersion & { histories: Map<string, string> };
 
 const ROUTINE_COLUMNS = `id, title, prompt, schedule, paused, next_run_at AS nextRunAt, created_at AS createdAt, updated_at AS updatedAt,
   (SELECT bot_id FROM routine_owners WHERE routine_id = routines.id) AS botId`;
@@ -37,6 +39,8 @@ const LAST_REPLY = `(SELECT json_extract(block.value, '$.text') FROM events AS s
 const RUN_ROWS = runRows('NULL');
 const RUN_ROWS_WITH_REPLY = runRows(LAST_REPLY);
 const REPLY_LENGTH = 200;
+const CACHED_HISTORIES = 16;
+const CACHED_HISTORY_LENGTH = 64 * 1024;
 const ENDED = { completed: 'completed', failed: 'failed', cancelled: 'stopped' } satisfies Record<TurnStatus, RunOutcome>;
 
 const toRoutine = ({ botId, ...row }: RoutineRow): Routine => ({ ...row, ...(botId && { botId }), schedule: JSON.parse(row.schedule) as Schedule, paused: row.paused === 1 });
@@ -54,6 +58,8 @@ export class Routines {
   readonly #secrets: Secrets;
   readonly #logger: Logger;
   readonly #removing = new Set<string>();
+  // Once Secrets replaces its version, the previous cache can be collected.
+  readonly #historyCaches = new WeakMap<object, HistoryCache>();
 
   constructor(deps: { db: Db; engine: Engine; secrets: Secrets; logger: Logger }) {
     this.#db = deps.db;
@@ -133,6 +139,31 @@ export class Routines {
   }
 
   runs(id: string): RoutineRun[] {
+    // A transaction can expose changes that later roll back. Never reuse or store those reads.
+    if (this.#db.inTransaction) return this.#readRuns(id);
+    const redaction = this.#secrets.redactionVersion;
+    const { local, external } = this.#db
+      .prepare<[], DatabaseVersion>('SELECT total_changes() AS local, data_version AS external FROM pragma_data_version')
+      .safeIntegers()
+      .get()!;
+    let cache = this.#historyCaches.get(redaction);
+    if (cache?.local !== local || cache.external !== external) {
+      cache = { local, external, histories: new Map() };
+      this.#historyCaches.set(redaction, cache);
+    }
+    const cached = cache.histories.get(id);
+    if (cached !== undefined) return JSON.parse(cached) as RoutineRun[];
+    const runs = this.#readRuns(id);
+    // Unfinished outcomes depend on the live engine as well as the database.
+    if (cache.histories.size < CACHED_HISTORIES && id.length <= CACHED_HISTORY_LENGTH && runs.length > 0 &&
+      runs.every(({ outcome }) => outcome === 'completed' || outcome === 'stopped' || outcome === 'failed')) {
+      const serialized = JSON.stringify(runs);
+      if (serialized.length <= CACHED_HISTORY_LENGTH) cache.histories.set(id, serialized);
+    }
+    return runs;
+  }
+
+  #readRuns(id: string): RoutineRun[] {
     const rows = this.#db.prepare<[string], RunRow>(`${RUN_ROWS_WITH_REPLY} ORDER BY run.rowid DESC LIMIT 100`).all(id);
     return rows.map((row) => this.#toRun(row));
   }

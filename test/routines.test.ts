@@ -6,7 +6,7 @@ import type { PendingApproval, SessionView } from '../src/engine.js';
 import { FakeProvider } from '../src/fake.js';
 import type { ModelReply, ModelRequest } from '../src/provider.js';
 import type { Routine, RoutineRun } from '../src/routines/routines.js';
-import { Secrets } from '../src/secrets.js';
+import { OLD_HIDDEN_MS, Secrets } from '../src/secrets.js';
 import { makeClockRig } from './clock-rig.js';
 import { call, makeHome, processesNaming, Session, shell, spawnDaemon, startInProcess, uniqueNap, until } from './helpers.js';
 
@@ -45,6 +45,53 @@ it.for([
 const brief = { title: 'Morning brief', prompt: 'say hello', schedule: everyFiveMinutes };
 
 describe('the routine clock', () => {
+  it('refreshes cached histories after local writes, external writes and redaction changes', async ({ expect }) => {
+    const { routines, db, secrets, latest } = makeClockRig();
+    const routine = routines.create(brief);
+    routines.runNow(routine.id);
+    const finished = await latest(routine, 'completed');
+    const text = 'Synthetic first line\nSynthetic second line';
+    const reply = { kind: 'assistant_message', turnId: finished.id, content: [{ type: 'text', text }] };
+    const external = openDatabase(db.name);
+    try {
+      external.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)').run(finished.sessionId, reply.kind, JSON.stringify(reply), finished.startedAt);
+    } finally {
+      external.close();
+    }
+    const redact = vi.spyOn(secrets, 'redact');
+    const [first] = routines.runs(routine.id);
+    expect(first?.reply).toBe('Synthetic first line');
+    redact.mockClear();
+    expect(routines.runs(routine.id)).toEqual([first]);
+    expect(redact).not.toHaveBeenCalled();
+
+    const otherValues = Array.from({ length: 10 }, (_, index) => 'synthetic-token-' + index);
+    secrets.hideRotating('DEMO_ROTATION', [...otherValues, text]);
+    expect(routines.runs(routine.id)).toMatchObject([{ reply: '[redacted:DEMO_ROTATION]' }]);
+    secrets.hideRotating('DEMO_ROTATION', []);
+    expect(routines.runs(routine.id)).toMatchObject([{ reply: '[redacted:DEMO_ROTATION]' }]);
+    const expired = performance.now() + OLD_HIDDEN_MS + 1;
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(expired);
+    try {
+      secrets.hideRotating('DEMO_ROTATION', ['synthetic-replacement']);
+      expect(routines.runs(routine.id)).toMatchObject([{ reply: 'Synthetic first line' }]);
+    } finally {
+      clock.mockRestore();
+    }
+
+    const rename = db.prepare('UPDATE routine_runs SET trigger = ? WHERE id = ?');
+    expect(() => db.transaction(() => {
+      rename.run('event', finished.id);
+      expect(routines.runs(routine.id)).toMatchObject([{ trigger: 'event' }]);
+      throw new Error('rollback');
+    })()).toThrow('rollback');
+    expect(routines.runs(routine.id)).toMatchObject([{ trigger: 'manual' }]);
+    rename.run('event', finished.id);
+    expect(routines.runs(routine.id)).toMatchObject([{ trigger: 'event' }]);
+    expect(await routines.remove(routine.id)).toBe(true);
+    expect(routines.runs(routine.id)).toEqual([]);
+  });
+
   it('distinguishes edits within the same millisecond and across a clock correction', ({ expect }) => {
     const { routines } = makeClockRig();
     const first = routines.create(brief, at('10:00:00'));
