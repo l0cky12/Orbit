@@ -58,7 +58,8 @@ impl Computer {
 
     async fn call(&self) -> (File, mpsc::UnboundedReceiver<CallEvent>) {
         let (send, receive) = mpsc::unbounded_channel();
-        self.voice.start_call(17, self.engine(), &[], move |event| send.send(event).is_ok()).await.unwrap();
+        let filtered = self.voice.start_call(17, self.engine(), &[], move |event| send.send(event).is_ok()).await.unwrap();
+        assert!(!filtered);
         let pcm = timeout(LIMIT, File::options().write(true).open(self.path("parec.pcm"))).await.unwrap().unwrap();
         (pcm, receive)
     }

@@ -501,7 +501,13 @@ impl Client {
         self.send_with_voice(bot, bot_name, message, None).await
     }
 
-    pub async fn send_with_voice(&self, bot: &str, bot_name: &str, message: &Message<'_>, voice: Option<VoiceCall>) -> Result<(), ApiError> {
+    pub async fn send_with_voice(
+        &self,
+        bot: &str,
+        bot_name: &str,
+        message: &Message<'_>,
+        voice: Option<VoiceCall>,
+    ) -> Result<(), ApiError> {
         let _one_at_a_time = self.opening.lock().await;
         let mut body = message.body(bot);
         if let Some(mode) = voice {

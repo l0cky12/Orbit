@@ -81,7 +81,7 @@ impl Voice {
         engine: Engine,
         microphones: &[String],
         mut send: impl FnMut(CallEvent) -> bool + Send + 'static,
-    ) -> Answer {
+    ) -> Answer<bool> {
         let (control, mut capture) = watch::channel(Capture { mode: Mode::Listening, revision: 0 });
         let recognizer;
         {
@@ -109,7 +109,7 @@ impl Voice {
             };
             match input {
                 Ok(mut input) => {
-                    if ready.send(Ok(())).is_ok() {
+                    if ready.send(Ok(input.echo_cancelled())).is_ok() {
                         let result = listen(&mut input, &recognizer, &mut capture, &mut send).await;
                         drop(input);
                         if let Err(message) = result {

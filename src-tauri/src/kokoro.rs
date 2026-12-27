@@ -61,8 +61,7 @@ impl Kokoro {
         self.delete()
     }
 
-    pub async fn speak(&self, text: &str) -> Answer<Vec<u8>> {
-        let text = worker::speech_text(text)?;
+    async fn ready(&self) -> Answer<MutexGuard<'_, Option<Worker>>> {
         let runtime = Runtime::current()?;
         let mut active = self.worker.lock().await;
         if !runtime.installed(&self.folder) {
@@ -70,11 +69,22 @@ impl Kokoro {
             return Err("Install Kokoro Heart in Voice settings to use it.".into());
         }
 
-        // A failed or dropped request takes the worker with it. Its pipe cannot be reused mid-response.
-        let mut worker = match active.take().and_then(Worker::reuse) {
-            Some(worker) => worker,
-            None => Worker::start(&self.executable, &self.folder).await?,
+        *active = match active.take().and_then(Worker::reuse) {
+            Some(worker) => Some(worker),
+            None => Some(Worker::start(&self.executable, &self.folder).await?),
         };
+        Ok(active)
+    }
+
+    pub async fn prepare(&self) -> Answer {
+        self.ready().await.map(drop)
+    }
+
+    pub async fn speak(&self, text: &str) -> Answer<Vec<u8>> {
+        let text = worker::speech_text(text)?;
+        let mut active = self.ready().await?;
+        // A failed or dropped request takes the worker with it. Its pipe cannot be reused mid-response.
+        let mut worker = active.take().expect("ready worker");
         let samples = worker.speak(text).await?;
         *active = Some(worker);
         samples.ok_or_else(|| "Kokoro Heart could not turn this text into speech.".into())

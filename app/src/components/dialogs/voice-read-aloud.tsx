@@ -7,6 +7,7 @@ import { providers, useProviders } from "../../ui/models";
 import { toast } from "../../ui/overlay-state";
 import { core, useCurrentBot, useView } from "../../ui/session";
 import { stopReading } from "../chat/reading";
+import { cssVars } from "../Avatar";
 import { Switch } from "../Switch";
 import { KeyForm } from "./provider-keys";
 import { PickRow, Row, Section, setPref } from "./setting-rows";
@@ -121,7 +122,7 @@ function Playback({ speech }: { speech: Exclude<SpeechProvider, "off"> }) {
   return <>
     {speech === "kokoro" ? <Kokoro busy={playing || calling} /> : speech !== "system" && <PlaybackKey provider={speech} />}
     <Row label="Voice preview" note={bot && "Speed applies to calls and playback for " + bot.name + "."}>
-      {bot && <label className="voice-speed"><input type="range" aria-label="Speech speed" min="0.7" max="1.5" step="0.1" value={bot.voice.speed}
+      {bot && <label className="voice-speed"><input type="range" aria-label="Speech speed" min="0.7" max="1.5" step="0.1" value={bot.voice.speed} style={cssVars({ "--at": ((bot.voice.speed - 0.7) / 0.8 * 100) + "%" })}
         onChange={(event) => core.updateBot({ botId: bot.id, patch: { voice: { ...bot.voice, speed: event.target.valueAsNumber } } })} /></label>}
       <span className="fact">{(bot?.voice.speed ?? 1).toFixed(1)}x</span>
       <button className="pill is-quiet" disabled={calling} onClick={preview}>{playing ? "Stop" : "Preview"}</button>
@@ -138,10 +139,12 @@ export function ReadAloudSettings() {
         onPick={(value) => { stopReading(); setPref("speech", value); }} />
       {isNative && speech !== "off" && <Playback key={speech} speech={speech} />}
       {isNative && <Row label="Offline calls only"
-        note="Requires downloaded recognition, Kokoro and a local bot model. Blocks network tools during calls. Dictation and manual playback use their own settings.">
+        note="Uses downloaded recognition, Kokoro and an installed Ollama model on this computer. All tools are off during offline calls. Dictation and manual playback use their own settings.">
         <Switch large label="Offline calls only" on={offline} onToggle={() => setPref("offlineCalls", !offline)} />
       </Row>}
-      {isNative && <Row label="Call privacy" note="Calls use the engine above and save transcripts in the current chat. Your bot can use its usual tools. Review approvals in chat. Use headphones to avoid echo.">{null}</Row>}
+      {isNative && <Row label="Call privacy" note={offline
+        ? "Transcripts stay in this chat. If you switch to a hosted bot later, it can receive this history. Use headphones to avoid echo."
+        : "Calls use the engine above and save transcripts in this chat. Review tool approvals here. Use headphones to avoid echo."}>{null}</Row>}
     </Section>
   );
 }

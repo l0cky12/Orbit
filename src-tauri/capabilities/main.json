@@ -99,6 +99,7 @@
     "allow-open-main",
     "allow-open-page",
     "allow-open-session",
+    "allow-prepare-kokoro",
     "allow-preview-library-file",
     "allow-preview-link",
     "allow-preview-vault-import",

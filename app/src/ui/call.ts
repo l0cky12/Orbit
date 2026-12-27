@@ -42,7 +42,10 @@ export function offerCall(bot: Bot) {
   if (speech === "off") return;
   const start = () => {
     const now = currentBot();
-    if (active || !native || !now || JSON.stringify(route(now)) !== JSON.stringify(fixed) || core.snapshot().status[bot.id]) return;
+    if (active || !native) return;
+    if (!now || JSON.stringify(route(now)) !== JSON.stringify(fixed) || core.snapshot().status[bot.id] || native.isWaiting(bot.id)) {
+      return toast("The conversation or voice settings changed. Check them and start the call again.");
+    }
     const id = newRecordingId();
     let closed = false;
     let opening = false;
@@ -95,7 +98,7 @@ export function offerCall(bot: Bot) {
     }
 
     async function connect() {
-      if (speech === "kokoro" && !await shell.kokoroInstalled()) throw new Error("Download Kokoro in Settings › Voice › Read aloud first.");
+      if (engine.runtime === "model" && !engine.id) throw new Error("Choose a recognition model in Settings › Voice first.");
       if (speech === "deepgram" || speech === "elevenlabs") {
         if (!(await shell.speechProviders()).find(({ id }) => id === speech)?.key?.configured) throw new Error("Add a voice key in Settings › Voice.");
       } else if (speech === "gemini" || speech === "xai") {
@@ -106,13 +109,14 @@ export function offerCall(bot: Bot) {
       const { engine: recognition } = await shell.voiceStatus(engine);
       if (recognition.state !== "ready") throw new Error(recognition.detail);
       if (closed) return;
-      await shell.voicePreflight(mode, selection);
+      await Promise.all([shell.voicePreflight(mode, selection), speech === "kokoro" && shell.prepareKokoro()]);
       if (closed) return;
       opening = true;
-      await shell.startVoiceCall(id, engine, voice.microphones.map(({ id }) => id), call.input);
+      const echoCancelled = await shell.startVoiceCall(id, engine, voice.microphones.map(({ id }) => id), call.input);
       if (closed) return stop();
       ready = true;
       status("Listening");
+      if (!echoCancelled) toast("Echo cancellation is unavailable. Use headphones for this call.");
     }
 
     stopReading();
@@ -131,7 +135,7 @@ export function offerCall(bot: Bot) {
   ask({
     title: "Call " + bot.name + "?",
     text: "Audio goes to " + recognition + ". Your conversation goes to " + (model ? model.provider + " (" + model.model + ")" : "the configured bot provider")
-      + ". " + speechNames[speech] + " reads the replies. Providers may charge for use. Use headphones to avoid echo.",
+      + ". History includes prior offline calls. " + speechNames[speech] + " reads the replies. Providers may charge for use. Use headphones to avoid echo.",
     confirm: "Start call", onSubmit: start,
   });
 }

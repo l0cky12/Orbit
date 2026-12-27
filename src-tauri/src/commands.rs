@@ -133,6 +133,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         install_update,
         installed_version,
         kokoro_installed,
+        prepare_kokoro,
         list_dictionary,
         list_library_files,
         list_memories,
@@ -1096,6 +1097,11 @@ fn kokoro_installed(shell: State<'_, Shell>) -> bool {
 }
 
 #[tauri::command]
+async fn prepare_kokoro(shell: State<'_, Shell>) -> Answer {
+    shell.kokoro.prepare().await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
 async fn install_kokoro(shell: State<'_, Shell>, progress: Channel<downloads::Progress>) -> Answer {
     shell.kokoro.install(|step| drop(progress.send(step))).await.map_err(ApiError::Refused)
 }
@@ -1178,7 +1184,7 @@ async fn start_voice_call(
     engine: Engine,
     microphones: Vec<String>,
     events: Channel<CallEvent>,
-) -> Answer {
+) -> Answer<bool> {
     shell.voice.start_call(id, engine, &microphones, move |event| events.send(event).is_ok()).await.map_err(ApiError::Refused)
 }
 

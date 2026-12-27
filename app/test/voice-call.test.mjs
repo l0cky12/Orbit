@@ -16,7 +16,7 @@ function fixture(t) {
     },
     async stop(id) { stops.push(id); },
     play(sentences, ended) {
-      const clip = { sentences, ended, stopped: false, stop() { this.stopped = true; } };
+      const clip = { sentences, ended, paused: false, pause() { this.paused = true; }, resume() { this.paused = false; }, stopped: false, stop() { this.stopped = true; } };
       heard.push(clip);
       return clip;
     },
@@ -54,7 +54,7 @@ test("four hands-free turns, replay, barge-in, stale audio and hangup", (t) => {
   start(); answer("I remember."); end();
   assert.deepEqual(heard.map((a) => a.sentences), [["I remember."]]);
   call.input({ kind: "speech" });
-  assert.ok(heard[0].stopped);
+  assert.ok(heard[0].paused);
   say("What was her name?"); start(); answer("Pepper."); answer("Nice name."); end();
   heard[0].ended();
   assert.equal(heard.length, 2);
@@ -62,8 +62,9 @@ test("four hands-free turns, replay, barge-in, stale audio and hangup", (t) => {
   assert.deepEqual(heard[2].sentences, ["Nice name."]);
   say("What if it rains?"); start(); answer("Pack a towel.");
   call.input({ kind: "speech" });
-  assert.ok(heard[3].stopped);
+  assert.ok(heard[3].paused);
   say("What about her paws?");
+  assert.ok(heard[3].stopped);
   assert.equal(sent.length, 3);
   answer("Late"); end("cancelled");
   assert.equal(sent.length, 4);
@@ -108,5 +109,31 @@ test("a refused turn is never retried", async (t) => {
   say("write once");
   sent[0].reject(new Error("network lost")); await tick();
   assert.deepEqual(failed, ["network lost"]);
+  assert.equal(sent.length, 1);
+});
+
+test("false starts preserve thinking, queued replies and current sound", (t) => {
+  const { call, say, start, answer, end, heard, stops } = fixture(t);
+  say("wait"); start();
+  call.input({ kind: "speech" });
+  answer("Still here."); end();
+  assert.equal(heard.length, 0);
+  call.input({ kind: "silence" });
+  assert.equal(heard.length, 1);
+  call.input({ kind: "speech" });
+  assert.ok(heard[0].paused);
+  call.input({ kind: "silence" });
+  assert.ok(!heard[0].paused && !heard[0].stopped);
+  assert.deepEqual(stops, []);
+});
+
+test("an unrelated tool result cannot release outstanding approvals", (t) => {
+  const { call, say, start, event, sent, stops } = fixture(t);
+  say("Do two things"); start();
+  for (const callId of ["a", "b"]) event("waiting_approval", { callId });
+  event("approval_decided", { callId: "a", decision: "deny" });
+  event("tool_result", { callId: "other" });
+  say("yes"); call.close();
+  assert.deepEqual(stops, []);
   assert.equal(sent.length, 1);
 });

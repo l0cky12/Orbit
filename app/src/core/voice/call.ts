@@ -25,7 +25,7 @@ export function spokenSentences(markdown: string) {
 interface CallIO {
   send(turnId: string, text: string): Promise<void>;
   stop(turnId: string): Promise<void>;
-  play(sentences: readonly string[], ended: () => void): { stop(): void };
+  play(sentences: readonly string[], ended: () => void): { stop(): void; pause(): void; resume(): void };
   status(label: string): void;
   fail(error: unknown): void;
 }
@@ -36,7 +36,7 @@ interface Turn {
   accepted: boolean;
   interrupted: boolean;
   stopping: boolean;
-  waiting: boolean;
+  waiting: Set<string>;
 }
 
 /** Only a turn started by this call can speak or be stopped by the microphone. */
@@ -46,8 +46,9 @@ export function conversation(io: CallIO) {
   let closed = false;
   let muted = false;
   let lastSeq = -1;
-  let audio: { stop(): void } | null = null;
+  let audio: { stop(): void; pause(): void; resume(): void } | null = null;
   let generation = 0;
+  let hearing = 0;
   const queue: string[][] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   const fail = (error: unknown) => {
@@ -55,12 +56,13 @@ export function conversation(io: CallIO) {
   };
   function watchdog() {
     clearTimeout(timer);
-    if (turn && !turn.waiting) {
+    if (turn && !turn.waiting.size && !turn.started) {
       timer = setTimeout(() => fail(new Error("The bot stopped responding. Check the conversation before trying again.")), 90_000);
     }
   }
 
   function playNext() {
+    if (hearing) return;
     const sentences = queue.shift();
     if (!sentences) {
       if (!turn) io.status("Listening");
@@ -93,14 +95,14 @@ export function conversation(io: CallIO) {
 
   function interrupt() {
     silence();
-    if (!turn || turn.waiting) return;
+    if (!turn || turn.waiting.size) return;
     turn.interrupted = true;
     stopWhenAccepted(turn);
   }
 
   function dispatch() {
     if (closed || muted || turn || !pending) return;
-    const active: Turn = { id: crypto.randomUUID(), started: false, accepted: false, interrupted: false, stopping: false, waiting: false };
+    const active: Turn = { id: crypto.randomUUID(), started: false, accepted: false, interrupted: false, stopping: false, waiting: new Set() };
     turn = active;
     const text = pending;
     pending = "";
@@ -126,12 +128,12 @@ export function conversation(io: CallIO) {
     }
     if (!turn.started) return;
     if (value.kind === "waiting_approval" || (value.kind === "tool_call" && value.access === "needs_approval")) {
-      turn.waiting = true;
+      turn.waiting.add(value.callId);
       pending = "";
       io.status("Review in chat");
     } else if (value.kind === "approval_decided" || value.kind === "tool_result") {
-      turn.waiting = false;
-      io.status("Thinking");
+      turn.waiting.delete(value.callId);
+      if (!turn.waiting.size && !audio) io.status("Thinking");
     } else if (!turn.interrupted && value.kind === "assistant_message") {
       const sentences = value.content.flatMap((part) => part.type === "text" && part.text ? spokenSentences(part.text) : []);
       if (sentences.length) queue.push(sentences);
@@ -142,10 +144,19 @@ export function conversation(io: CallIO) {
       clearTimeout(timer);
       if (value.status !== "completed") silence();
       if (value.status === "failed" && !interrupted) return fail(new Error("The bot could not reply. Check the conversation."));
-      if (!audio) io.status("Listening");
+      if (!audio && !hearing) io.status("Listening");
       dispatch();
     }
     watchdog();
+  }
+
+  function resume() {
+    if (hearing || closed) return;
+    if (audio) {
+      audio.resume();
+      io.status("Speaking");
+    } else if (queue.length) playNext();
+    else io.status(turn?.waiting.size ? "Review in chat" : turn ? "Thinking" : "Listening");
   }
 
   return {
@@ -153,19 +164,28 @@ export function conversation(io: CallIO) {
     input(input: CallInput) {
       if (closed) return;
       if (input.kind === "error") return fail(new Error(input.message));
-      if (muted || turn?.waiting) return;
+      if (muted) return;
+      // A brief noise can trigger detection. Only words can cancel a bot turn.
       if (input.kind === "speech") {
-        interrupt();
-        io.status("Hearing you");
-      } else if (input.kind === "transcript" && input.text.trim()) {
-        interrupt();
-        pending = [pending, input.text.trim()].filter(Boolean).join(" ");
-        dispatch();
-      } else if (!turn && !audio) io.status("Listening");
+        if (++hearing === 1) audio?.pause();
+        if (!turn?.waiting.size) io.status("Hearing you");
+        return;
+      }
+      hearing = Math.max(0, hearing - 1);
+      if (turn?.waiting.size || input.kind !== "transcript" || !input.text.trim()) return resume();
+      interrupt();
+      pending = [pending, input.text.trim()].filter(Boolean).join(" ");
+      dispatch();
     },
     mute(value: boolean) {
       muted = value;
-      if (muted) pending = "";
+      if (muted) {
+        pending = "";
+        if (hearing) {
+          hearing = 0;
+          resume();
+        }
+      }
     },
     close() {
       closed = true;

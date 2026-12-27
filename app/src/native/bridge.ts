@@ -331,6 +331,7 @@ export const shell = {
   addDictionaryWords: (words: readonly string[]) => invoke<string[]>("add_dictionary_words", { words }),
   removeDictionaryWord: (word: string) => invoke<void>("remove_dictionary_word", { word }),
   cleanTranscript: (spoken: SpokenText) => invoke<string>("clean_transcript", { spoken }),
+  prepareKokoro: () => invoke<void>("prepare_kokoro"),
   kokoroInstalled: () => invoke<boolean>("kokoro_installed"),
   installKokoro: (progress: (update: DownloadProgress) => void) => invoke<void>("install_kokoro", { progress: channelTo(progress) }),
   cancelKokoro: () => invoke<void>("cancel_kokoro"),
@@ -338,7 +339,7 @@ export const shell = {
   speakKokoro: (text: string) => invoke<ArrayBuffer | number[]>("speak_kokoro", { text }).then(bytesOf),
   voicePreflight: (voiceCall: CallMode, selection?: Selection) => invoke<void>("voice_preflight", { voiceCall, selection }),
   startVoiceCall: (id: number, engine: SpeechEngine, microphones: readonly string[], input: (event: CallInput) => void) =>
-    invoke<void>("start_voice_call", { id, engine, microphones, events: channelTo(input) }),
+    invoke<boolean>("start_voice_call", { id, engine, microphones, events: channelTo(input) }),
   stopVoiceCall: (id: number) => invoke<void>("stop_voice_call", { id }),
   muteVoiceCall: (id: number, muted: boolean) => invoke<void>("mute_voice_call", { id, muted }),
   synthesizeSpeech: (provider: HostedSpeech, text: string) => invoke<ArrayBuffer | number[]>("synthesize_speech", { provider, text }).then(bytesOf),

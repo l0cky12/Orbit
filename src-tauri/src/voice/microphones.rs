@@ -218,6 +218,10 @@ impl Input {
         Ok(Self { group, recorder, first: Cursor::new(sound), stdout, echo: None })
     }
 
+    pub(super) fn echo_cancelled(&self) -> bool {
+        self.echo.is_some()
+    }
+
     pub(super) async fn read(&mut self, bytes: &mut [u8]) -> Answer<usize> {
         let read = timeout(FIRST_SOUND_WITHIN, (&mut self.first).chain(&mut self.stdout).read(bytes)).await;
         match read {
@@ -241,7 +245,9 @@ struct Echo {
 impl Echo {
     async fn open(search: &[PathBuf], recorder: Recorder, microphone: &str) -> Option<Self> {
         let program = on_path(search, "pw-cli")?;
-        let source = format!("orbit-call-{}", std::process::id());
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let source = format!("orbit-call-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
         let microphone = serde_json::to_string(microphone).ok()?;
         // The monitor is the playback reference. The module lives inside pw-cli and disappears with it.
         let module = format!(
