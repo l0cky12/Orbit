@@ -105,17 +105,12 @@ export class EventLog {
     const events = this.#load(rows);
     // A kept call can need later outcomes, and an orphaned outcome needs full
     // replay. Redaction anywhere can remove signed thinking from the prefix.
-    if (events.some((event) => event.kind === 'tool_call' || 'callId' in event
+    if (events.some((event, index) => event.kind === 'tool_call' || 'callId' in event
+      || (event.kind === 'session_created' && index !== 0)
       || (event.kind === 'assistant_message' && (!Array.isArray(event.content) || event.content.some((block) => block?.type !== 'text'))))) return null;
 
     const view = this.#readView(sessionId);
-    const end = view?.[1];
-    if (!view || !end) return null;
-    // Full replay uses the last creation record for the origin and selection.
-    const extraCreation = this.#db.prepare<[string, number]>(`
-      SELECT 1 FROM events WHERE session_id = ? AND seq > 0 AND seq < ? AND kind = 'session_created' LIMIT 1 OFFSET 1
-    `).get(sessionId, end.seq);
-    return extraCreation ? null : { events, view };
+    return view && { events, view };
   }
 
   #readView(sessionId: string): AgentEvent[] | null {

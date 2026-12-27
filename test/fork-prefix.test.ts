@@ -103,20 +103,21 @@ it('replays a later approval and model override without changing an earlier text
   expect(redacted).toEqual(expect.arrayContaining([{ ...start('early'), text: '[redacted:KEY]' }]));
 });
 
-it('preserves a later creation record when replay determines metadata and trigger eligibility', ({ expect }) => {
+it('falls back for an extra creation record inside the copied prefix', ({ expect }) => {
   const { log, full } = fixture();
   log.append('source', [created, segment, start('early'), reply('early'), end('early')]);
-  const point = { seq: log.read('source')[3]?.seq ?? 0 };
   const later = { provider: 'fake', model: 'legacy-default' };
   log.append('source', [{ ...created, selection: later }, start('legacy'), end('legacy')]);
+  const point = { seq: log.read('source').findLast((event) => event.kind === 'turn_started')?.seq ?? 0 };
   expect(copy(full, point)).toEqual(expect.arrayContaining([{ ...created, title: 'Fork', selection: later }]));
   expect(copy(log, point)).toEqual(copy(full, point));
   log.append('source', [
     { ...created, origin: { kind: 'trigger', jobId: 'job', source: 'test', receivedAt: '2026-01-01T00:00:00Z' } },
     start('trigger'), end('trigger'),
   ]);
-  expect(copy(full, point)).toBe('started_by_event');
-  expect(copy(log, point)).toBe(copy(full, point));
+  const triggerPoint = { seq: log.read('source').findLast((event) => event.kind === 'turn_started')?.seq ?? 0 };
+  expect(copy(full, triggerPoint)).toBe('started_by_event');
+  expect(copy(log, triggerPoint)).toBe(copy(full, triggerPoint));
 });
 
 it('preserves busy precedence when a stored assistant message has malformed content', ({ expect }) => {
