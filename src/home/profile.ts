@@ -60,6 +60,13 @@ export class HomeProfile {
     return !!this.#deps.db.prepare('SELECT 1 FROM home_profile').get();
   }
 
+  // A visible desktop checks this even when nothing changes. Skip loading bot instructions and task lists.
+  revision(): number {
+    const { db } = this.#deps;
+    const row = db.prepare<[], { revision: number }>('SELECT revision FROM home_profile').get();
+    return row?.revision ?? Number(!!db.prepare('SELECT 1 FROM agents LIMIT 1').get());
+  }
+
   read() {
     const { db, team, secrets } = this.#deps;
     const row = db.prepare<[], Row>('SELECT revision, preferences FROM home_profile').get();
@@ -112,6 +119,7 @@ export class HomeProfile {
 export function addProfileRoutes(server: Server, profile: HomeProfile) {
   const Update = z.strictObject({ revision: z.int().nonnegative(), bots: profile.bots });
   addRoutes(server, [
+    ['GET', '/v1/home/revision', () => ok({ revision: profile.revision() })],
     ['GET', '/v1/home/profile', () => ok(profile.read())],
     ['PUT', '/v1/home/profile', async (request) => {
       const { revision, bots } = await request.body(Update, MAX_PROFILE_BYTES);

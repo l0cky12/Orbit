@@ -234,10 +234,10 @@ async fn only_an_explicit_read_or_a_successful_save_switches_conversations() {
     let reads = AtomicUsize::new(0);
     let writes = AtomicUsize::new(0);
     let gateway = Daemon::answering(move |line| match line {
+        "GET /v1/home/revision" => (200, json!({"revision": 2})),
         "GET /v1/home/profile" => match reads.fetch_add(1, Ordering::SeqCst) {
             0 => (200, profile(1, &[("pip", "s1")])),
-            1 => (200, profile(2, &[("pip", "s2")])),
-            2 => (200, profile(2, &[("pip", "s2"), ("other", "s2")])),
+            1 => (200, profile(2, &[("pip", "s2"), ("other", "s2")])),
             _ => (200, profile(2, &[("pip", "s2")])),
         },
         "PUT /v1/home/profile" => match writes.fetch_add(1, Ordering::SeqCst) {

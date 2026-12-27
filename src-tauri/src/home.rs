@@ -331,17 +331,20 @@ impl Connection {
 }
 
 impl Client {
-    pub(crate) async fn read_profile(&self) -> Result<Profile, String> {
+    async fn read_home(&self, path: &str) -> Result<Value, String> {
         if !self.sessions.is_home() {
             return Err("Sign in to Orbit Home first.".into());
         }
         self.wait_for_start().await?;
-        let answer = self.call(Method::GET, "/v1/home/profile", None).await.map_err(ApiError::into_message)?;
-        Profile::parse(answer)
+        self.call(Method::GET, path, None).await.map_err(ApiError::into_message)
+    }
+
+    pub(crate) async fn read_profile(&self) -> Result<Profile, String> {
+        Profile::parse(self.read_home("/v1/home/profile").await?)
     }
 
     pub async fn home_revision(&self) -> Result<u64, String> {
-        Ok(self.read_profile().await?.revision)
+        self.read_home("/v1/home/revision").await?["revision"].as_u64().ok_or_else(|| "Orbit Home returned an invalid revision.".into())
     }
 
     pub async fn home_profile(&self) -> Result<Profile, String> {

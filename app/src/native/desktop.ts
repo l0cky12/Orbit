@@ -140,6 +140,9 @@ export async function runMainWindow() {
     };
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
+    setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 15_000);
     let connected: boolean | undefined;
     desktop.subscribe(() => {
       const agentd = desktop.get().status?.agentd;

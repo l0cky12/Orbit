@@ -18,8 +18,10 @@ it('loads names, tasks and the same chat on another device without device permis
   const home = makeHome();
   const { api, daemon } = await startInProcess(home);
   expect(await api.call('GET', path)).toEqual({ revision: 0, bots: [], byBot: {}, botByRoutine: {} });
+  expect(await api.call('GET', '/v1/home/revision')).toEqual({ revision: 0 });
   const payload = { revision: 0, bots: [bot] };
   const saved = await api.call<Saved>('PUT', path, payload);
+  expect(await api.call('GET', '/v1/home/revision')).toEqual({ revision: saved.revision });
   expect(saved.bots[0]).toMatchObject({ ...bot, sessionId: saved.byBot.bee, profile: { tasks: bot.profile.tasks, computer: { state: 'asleep' }, preview: '', routines: [] } });
   expect(JSON.stringify(saved)).not.toMatch(/private|apps|unread/);
   expect(await api.call('PUT', path, payload)).toEqual(saved);
@@ -57,6 +59,7 @@ it('keeps a pre-existing roster and protects open tasks and owned routines', asy
   await api.call('PUT', '/v1/agents', { agents: [{ id, name, instructions, selection, sessionId: chat.id }] });
   const before = await api.call<Saved>('GET', path);
   expect(before).toMatchObject({ revision: 1, byBot: { bee: chat.id }, bots: [{ profile: null }] });
+  expect(await api.call('GET', '/v1/home/revision')).toEqual({ revision: 1 });
   await expect(api.call('PUT', path, { revision: 0, bots: [] })).rejects.toThrow(/409/);
   const saved = await api.call<Saved>('PUT', path, { revision: 1, bots: [bot] });
   const remove = () => api.call('PUT', path, { revision: saved.revision, bots: [] });
@@ -71,6 +74,7 @@ it('keeps a pre-existing roster and protects open tasks and owned routines', asy
   await expect(remove()).rejects.toThrow(/409.*routine/);
   await api.call('DELETE', '/v1/routines/' + routine.id);
   expect(await remove()).toEqual({ revision: saved.revision + 1, bots: [], byBot: {}, botByRoutine: {} });
+  expect(await api.call('GET', '/v1/home/revision')).toEqual({ revision: saved.revision + 1 });
 });
 
 it('advances past an already recorded scheduled slot when the clock is reset', async ({ expect }) => {

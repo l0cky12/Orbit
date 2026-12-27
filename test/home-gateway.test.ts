@@ -151,7 +151,7 @@ it('checks raw paths and methods before forwarding, streams imports and refuses 
   const imported = await fetch(url + '/v1/home/import', { method: 'POST', body, headers: { ...auth(token), cookie: 'private', 'x-forwarded-for': 'private', 'last-event-id': '17' } });
   expect(await imported.json()).toEqual({ authorized: true, cursor: '17', length: body.length });
   expect(imported.headers.has('set-cookie')).toBe(false);
-  for (const [method, path] of [['GET', '/v1/home/profile'], ['PUT', '/v1/home/profile'], ['POST', '/v1/home/cancel'], ['GET', '/v1/agents']] as const) {
+  for (const [method, path] of [['GET', '/v1/home/revision'], ['GET', '/v1/home/profile'], ['PUT', '/v1/home/profile'], ['POST', '/v1/home/cancel'], ['GET', '/v1/agents']] as const) {
     expect((await call(url, token, path, method)).status).toBe(200);
   }
 });

@@ -44,7 +44,8 @@ const { core, home, start, view } = await load("/src/ui/session.ts");
 const { runMainWindow } = await load("/src/native/desktop.ts");
 const { deleteBot, writeMessage } = await load("/src/ui/actions.ts");
 
-test("a fresh installation opens the existing home, including bots without desktop metadata", async () => {
+test("a fresh installation opens the existing home, including bots without desktop metadata", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   await start();
   await runMainWindow();
   await settled();
@@ -94,6 +95,7 @@ test("a fresh installation opens the existing home, including bots without deskt
   await settled();
   assert.equal(home.status.get().state, "conflict");
   const count = writes.length;
+  t.mock.timers.tick(15_000);
   await focus(true);
   assert.equal(writes.length, count);
   assert.equal(remote.bots[0].name, "Ada on laptop");
@@ -115,6 +117,21 @@ test("a fresh installation opens the existing home, including bots without deskt
   remote = profile(12, [{ ...legacy, name: "Updated" }]);
   await focus(true);
   assert.equal(core.snapshot().bots[0].name, "Updated");
+  remote = profile(13, [{ ...legacy, name: "Updated without refocusing" }]);
+  document.hidden = true;
+  t.mock.timers.tick(15_000);
+  await settled();
+  assert.equal(core.snapshot().bots[0].name, "Updated");
+  document.hidden = false;
+  document.querySelectorAll = () => [{}];
+  t.mock.timers.tick(15_000);
+  await settled();
+  assert.equal(core.snapshot().bots[0].name, "Updated");
+  document.querySelectorAll = () => [];
+  t.mock.timers.tick(15_000);
+  await settled();
+  assert.equal(core.snapshot().bots[0].name, "Updated without refocusing");
+  assert.equal(view.get().drafts.ada, "private draft");
   assert.equal(writes.length, count);
 });
 
