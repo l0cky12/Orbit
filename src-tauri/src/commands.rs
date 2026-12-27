@@ -74,6 +74,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         cancel_download,
         cancel_google_login,
         cancel_install,
+        cancel_kokoro,
         cancel_login,
         capture_again,
         captured_picture,
@@ -127,9 +128,11 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         google_overview,
         hide_quick_chat,
         import_to_vault,
+        install_kokoro,
         install_status,
         install_update,
         installed_version,
+        kokoro_installed,
         list_dictionary,
         list_library_files,
         list_memories,
@@ -161,6 +164,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_dictionary_word,
         remove_document,
         remove_google_account,
+        remove_kokoro,
         remove_slack_trigger,
         remove_slack_workspace,
         reset_conversations,
@@ -187,6 +191,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         show_point_and_chat,
         show_quick_chat,
         slack_overview,
+        speak_kokoro,
         speech_providers,
         start_box,
         start_cloud_box,
@@ -1083,6 +1088,31 @@ async fn download_model(shell: State<'_, Shell>, id: String, progress: Channel<d
 #[tauri::command]
 fn cancel_download(shell: State<'_, Shell>) {
     shell.voice.downloads.cancel();
+}
+
+#[tauri::command]
+fn kokoro_installed(shell: State<'_, Shell>) -> bool {
+    shell.kokoro.installed()
+}
+
+#[tauri::command]
+async fn install_kokoro(shell: State<'_, Shell>, progress: Channel<downloads::Progress>) -> Answer {
+    shell.kokoro.install(|step| drop(progress.send(step))).await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+fn cancel_kokoro(shell: State<'_, Shell>) {
+    shell.kokoro.cancel();
+}
+
+#[tauri::command]
+async fn remove_kokoro(shell: State<'_, Shell>) -> Answer {
+    shell.kokoro.remove().await.map_err(ApiError::Refused)
+}
+
+#[tauri::command]
+async fn speak_kokoro(shell: State<'_, Shell>, text: String) -> Answer<Response> {
+    shell.kokoro.speak(&text).await.map(Response::new).map_err(ApiError::Refused)
 }
 
 #[tauri::command]
