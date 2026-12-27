@@ -9,6 +9,7 @@ import { firstLine, withQuote } from "../core/text";
 import { INSTRUCTIONS_LIMIT, type Bot, type Conversation, type Item, type Routine, type World } from "../core/types";
 import type { AgentdState, AgentRun, FollowUpdate, Listing, Shell } from "./bridge";
 import { addEvents, emptyChat, type AgentEvent, type Chat } from "./events";
+import type { RoutineSuggestions } from "./routine-suggestions";
 import { changedRuns, changeOf, newRoutine, placeListing, placeOfRun, withRoutines } from "./routines";
 
 export interface News {
@@ -39,6 +40,7 @@ export interface NativeOptions {
   >;
   readonly saved: SavedCopy;
   readonly hasSession?: (id: string) => boolean;
+  readonly routineSuggestions?: RoutineSuggestions;
   onRefused(message: Outgoing, error: unknown): void;
   onArrived(message: Outgoing): void;
   onTrouble(error: unknown): void;
@@ -124,7 +126,7 @@ function newsIn(events: readonly AgentEvent[], chat: Chat): Pick<News, "kind" | 
 export const withoutMessage = (draft: string, text: string): string =>
   draft.trim() === text ? "" : `\n${draft}\n`.replace(`\n${text}\n`, "\n").slice(1, -1);
 
-export function createNative({ shell, saved, hasSession, onRefused, onArrived, onTrouble, onNews, onTurnEnded }: NativeOptions): NativeCore {
+export function createNative({ shell, saved, hasSession, routineSuggestions, onRefused, onArrived, onTrouble, onNews, onTurnEnded }: NativeOptions): NativeCore {
   const links = new Map<string, Link>();
   const streams = new Map<string, (event: AgentEvent) => void>();
   const undelivered = new Set<string>();
@@ -199,7 +201,11 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
         link.history = update.lastSeq > 0 ? { lastSeq: update.lastSeq } : null;
         if (link.history) publish();
         break;
+      case "disconnected":
+        routineSuggestions?.update(botId, update);
+        return;
       case "cleared":
+        routineSuggestions?.update(botId, update);
         link.chat = emptyChat;
         finishHistory(link);
         link.deciding.clear();
@@ -218,11 +224,16 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
           }
         }
         if (history) {
-          if (history.lastSeq !== null && (update.events.at(-1)?.seq ?? 0) >= history.lastSeq) finishHistory(link);
-          break;
+          if (history.lastSeq !== null && (update.events.at(-1)?.seq ?? 0) >= history.lastSeq) {
+            finishHistory(link);
+            show(botId, link, false);
+          }
+          routineSuggestions?.update(botId, update);
+          return;
         }
         const news = newsIn(update.events, link.chat);
         show(botId, link, news !== null && viewing !== botId);
+        routineSuggestions?.update(botId, update);
         const bot = botOf(botId);
         if (news && bot) onNews({ ...news, bot });
         return;
@@ -300,6 +311,7 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
     reset() {
       if (hasSession) return;
       return shell.resetConversations(view.bots.map(({ id }) => id)).then(() => {
+        routineSuggestions?.invalidate();
         undelivered.clear();
         refused.clear();
         links.clear();
@@ -325,10 +337,12 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
       refused.delete(turnId);
       undelivered.add(turnId);
       const model = selection ?? bot.selection;
+      routineSuggestions?.sent(botId, turnId);
       shell.sendMessage({ botId, botName: bot.name, text: full, turnId, instructions: instructionsOf(bot), ...(model && { selection: model }) }).then(
         () => void undelivered.delete(turnId),
         (error: unknown) => {
           if (!undelivered.delete(turnId)) return;
+          routineSuggestions?.refused(turnId);
           const message = { botId, text: md, ...(replyTo && { replyTo }) };
           refused.set(turnId, { message, full });
           onRefused(message, error);
@@ -382,6 +396,7 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
     },
     deleteBot(botId) {
       const remove = () => {
+        if (viewing === botId) routineSuggestions?.invalidate();
         links.delete(botId);
         deleted.add(botId);
         mock.deleteBot(botId);
@@ -400,6 +415,7 @@ export function createNative({ shell, saved, hasSession, onRefused, onArrived, o
       publish();
     },
     adopt({ bots, apps }, replaced = []) {
+      if (replaced.includes(viewing)) routineSuggestions?.invalidate();
       for (const id of replaced) links.delete(id);
       for (const { id } of bots) deleted.delete(id);
       const { conversations, bots: known } = mock.inspect();

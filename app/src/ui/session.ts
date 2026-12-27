@@ -11,7 +11,8 @@ import { isNative, shell, troubleOf } from "../native/bridge";
 import { createNative, type News, withoutMessage } from "../native/core";
 import { isMainWindow, openShellStorage } from "../native/documents";
 import { createHomeSync, type HomeStatus } from "../native/home";
-import { announce, toast } from "./overlay-state";
+import { createRoutineSuggestions } from "../native/routine-suggestions";
+import { announce, overlays, toast } from "./overlay-state";
 import { params, showsSample } from "./params";
 import { firstView, freshChat, parseView, savedPart, SELECTORS, THEMES, type SavedView, type View } from "./state";
 
@@ -134,10 +135,15 @@ export function withTextBack(botId: string, text: string): Pick<View, "drafts"> 
   return { drafts: { ...drafts, [botId]: draft ? `${text}\n${draft}` : text } };
 }
 
+export const routineSuggestions = isNative && isMainWindow && params.point === null && mode.kind !== "error"
+  ? createRoutineSuggestions(shell, () => !document.hidden && document.hasFocus() && overlays.get().dialogs.length === 0)
+  : null;
+
 export const native = isNative
   ? createNative({
       shell,
       saved: savedCopy,
+      ...(routineSuggestions && { routineSuggestions }),
       ...(shared && { hasSession: (id: string) => home?.knows(id) ?? true }),
       onRefused({ botId, text, replyTo }, error) {
         const { replyTo: newer } = view.get();

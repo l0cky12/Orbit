@@ -228,6 +228,10 @@ impl Client {
             other => other?,
         };
         let made: Routine = understood(created)?;
+        self.bind_created_routine(bot, made).await
+    }
+
+    pub(crate) async fn bind_created_routine(&self, bot: &str, made: Routine) -> Result<String, ApiError> {
         if let Err(error) = self.sessions.set_routine(&made.id, bot) {
             self.call(Method::DELETE, &path_of(&["routines", &made.id]), None).await?;
             return Err(error.into());

@@ -1,0 +1,250 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { answers, openWindow } from "./shell.mjs";
+import { load } from "./vite.mjs";
+
+process.env.TZ = "America/Chicago";
+const { createNative } = await load("/src/native/core.ts");
+const { createRoutineSuggestions } = await load("/src/native/routine-suggestions.ts");
+const { previewSchedule } = await load("/src/components/routines/schedule-preview.ts");
+const { changeOf, placeListing } = await load("/src/native/routines.ts");
+
+const tasks = "mcp__orbit-tasks__list_tasks";
+const calendar = "mcp__orbit-calendar__list_events";
+const at = "2026-12-15T15:00:00.000Z";
+const account = "orbit-fixture@example.test";
+const schedule = { kind: "cron", expression: "0 9 * * 1-5", timezone: "America/Chicago" };
+const offer = {
+  id: "offer-1", kind: "starter", service: "tasks", title: "Friday task review",
+  prompt: "Summarize open Google Tasks and call out overdue tasks.", schedule, account, tool: tasks,
+  provider: "fixture-provider", model: "fixture-model", approval: "ask", expiresAt: new Date(Date.now() + 600_000).toISOString(),
+};
+const events = (turnId, tool = tasks, input = { account, includeCompleted: false }) =>
+  [
+    { kind: "turn_started", text: "Show my open Google Tasks" },
+    { kind: "tool_call", callId: "call", tool, input, access: "safe" },
+    { kind: "tool_result", callId: "call", status: "ok", output: "[]" },
+    { kind: "assistant_message", content: [{ type: "text", text: "No open tasks." }] },
+    { kind: "turn_ended", status: "completed", reason: "done" },
+  ].map((event, index) => ({ ...event, turnId, seq: 11 + index, at }));
+
+function setup(answers = {}) {
+  const calls = [];
+  let enabled = answers.enabled ?? true;
+  let visible = true;
+  let dismissed = false;
+  const suggestions = createRoutineSuggestions({
+    routineSuggestionSettings: async () => ({ enabled }),
+    setRoutineSuggestionSettings: async (next, reset) => {
+      enabled = next;
+      if (reset) dismissed = false;
+      return { enabled };
+    },
+    suggestRoutine: async (turn) => {
+      calls.push(["suggest", turn]);
+      if (answers.suggest) return answers.suggest();
+      return dismissed ? null : { ...offer };
+    },
+    dismissRoutineSuggestion: async (ref) => {
+      calls.push(["dismiss", ref]);
+      dismissed = true;
+    },
+    createSuggestedRoutine: async (ref, draft) => {
+      calls.push(["create", ref, draft]);
+      return answers.create ? answers.create() : "routine-1";
+    },
+  }, () => visible);
+  suggestions.setBot("bot");
+  return { suggestions, calls, show: (next) => { visible = next; }, enabled: (next) => { enabled = next; } };
+}
+
+const live = { sessionId: "session", after: 10 };
+const emit = (suggestions, values, evidence = live) =>
+  suggestions.update("bot", { kind: "events", events: values, live: evidence });
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+const ref = { botId: "bot", sessionId: "session", offerId: offer.id };
+
+test("a visible desktop send reaches the offer route only after a live reply and successful turn end", async () => {
+  const { suggestions, calls } = setup();
+  const follows = new Map();
+  let sent;
+  const core = createNative({
+    routineSuggestions: suggestions,
+    shell: {
+      follow: async (id, update) => void follows.set(id, update),
+      sendMessage: async (message) => { sent = message; },
+    },
+    saved: { read: () => undefined, write() {} },
+    onRefused() {},
+    onArrived() {},
+    onTrouble: assert.fail,
+    onNews() {},
+    onTurnEnded() {},
+  });
+  await core.load();
+  await suggestions.refresh();
+  const botId = core.snapshot().bots[0].id;
+  suggestions.setBot(botId);
+  const update = follows.get(botId);
+  update({ kind: "opening", lastSeq: 10 });
+  core.send({ botId, text: "Show my open Google Tasks" });
+  const read = events(sent.turnId);
+  update({ kind: "events", events: read.slice(0, -1), live });
+  assert.deepEqual(calls, []);
+  update({ kind: "events", events: read.slice(-1), live });
+  await flush();
+  assert.deepEqual(calls, [["suggest", { botId, sessionId: live.sessionId, turnId: sent.turnId, timezone: "America/Chicago" }]]);
+  assert.deepEqual(suggestions.store.get().offer, { botId, sessionId: live.sessionId, replyId: "t14", offer });
+});
+
+test("history, reconnect, other sends, voice and mixed or failed turns make no offer request", async () => {
+  const { suggestions, calls, show } = setup();
+  await suggestions.refresh();
+  const read = events("turn");
+  emit(suggestions, read);
+  for (const [changed, evidence] of [
+    [read, { ...live, after: 15 }],
+    [[{ ...read[0], voiceCall: "offline" }, ...read.slice(1)], live],
+    [[{ ...read[0], from: { kind: "teammate" } }, ...read.slice(1)], live],
+    [[{ ...read[0], assisted: true }, ...read.slice(1)], live],
+    [[...read.slice(0, 2), { ...read[1], seq: 13, callId: "second", tool: "mcp__orbit-tasks__create_task" }, ...read.slice(2)], live],
+    [[...read.slice(0, 2), { ...read[2], status: "error" }, ...read.slice(3)], live],
+    [[...read.slice(0, -1), { ...read.at(-1), status: "failed" }], live],
+    [events("turn", tasks, { account, includeCompleted: true }), live],
+    [events("turn", calendar, { account, from: "2026-12-14T06:00:00Z", until: "2026-12-15T06:00:00Z" }), live],
+    [events("turn", calendar, { account, from: "2026-12-15T15:00:00Z", until: "2026-12-15T16:00:00Z" }), live],
+  ]) {
+    suggestions.sent("bot", "turn");
+    emit(suggestions, changed, evidence);
+  }
+  suggestions.sent("bot", "turn");
+  emit(suggestions, read.slice(0, 3));
+  suggestions.update("bot", { kind: "disconnected" });
+  emit(suggestions, read.slice(3), { ...live, after: 12 });
+  suggestions.sent("bot", "turn");
+  show(false);
+  emit(suggestions, read);
+  await flush();
+  assert.deepEqual(calls, []);
+});
+
+test("today's Calendar read can show a repeat offer", async () => {
+  const repeat = { ...offer, service: "calendar", kind: "repeat", tool: calendar };
+  const { suggestions } = setup({ suggest: () => repeat });
+  await suggestions.refresh();
+  suggestions.sent("bot", "turn");
+  emit(suggestions, events("turn", calendar, { account, from: "2026-12-15T06:00:00Z", until: "2026-12-16T06:00:00Z" }));
+  await flush();
+  assert.deepEqual(suggestions.store.get().offer?.offer, repeat);
+});
+
+test("consent must be enabled before the manual send and is rechecked on refresh", async () => {
+  const { suggestions, calls, enabled } = setup({ enabled: false });
+  await suggestions.refresh();
+  const read = events("turn");
+  suggestions.sent("bot", "turn");
+  await suggestions.changeSettings(true);
+  emit(suggestions, read);
+  assert.deepEqual(calls, []);
+  suggestions.sent("bot", "turn");
+  enabled(false);
+  await suggestions.refresh();
+  emit(suggestions, read);
+  assert.deepEqual(calls, []);
+});
+
+test("switching Bots or replacing a conversation drops a late offer and stale controls", async () => {
+  const delayed = Promise.withResolvers();
+  const { suggestions, calls } = setup({ suggest: () => delayed.promise });
+  await suggestions.refresh();
+  suggestions.sent("bot", "turn");
+  emit(suggestions, events("turn"));
+  suggestions.setBot("another");
+  suggestions.setBot("bot");
+  delayed.resolve(offer);
+  await flush();
+  assert.equal(suggestions.store.get().offer, null);
+  suggestions.sent("bot", "new");
+  emit(suggestions, events("new"));
+  await flush();
+  const shown = suggestions.store.get().offer;
+  assert.ok(shown);
+  suggestions.update("bot", { kind: "cleared" });
+  await assert.rejects(suggestions.dismiss(shown), /no longer available/);
+  await assert.rejects(suggestions.create(shown, { title: offer.title, prompt: offer.prompt, schedule }), /no longer available/);
+  assert.deepEqual(calls.map(([name]) => name), ["suggest", "suggest"]);
+});
+
+test("dismissal is sent to the owning session and reset allows another offer", async () => {
+  const { suggestions, calls } = setup();
+  await suggestions.refresh();
+  const finish = async (turnId) => {
+    suggestions.sent("bot", turnId);
+    emit(suggestions, events(turnId));
+    await flush();
+  };
+  await finish("turn");
+  await suggestions.dismiss(suggestions.store.get().offer);
+  assert.deepEqual(calls[1], ["dismiss", ref]);
+  await finish("next");
+  assert.equal(suggestions.store.get().offer, null);
+  await suggestions.changeSettings(true, true);
+  await finish("again");
+  assert.equal(suggestions.store.get().offer.offer.id, offer.id);
+});
+
+test("save forwards the edited title, full prompt and timed schedule once", async () => {
+  const delayed = Promise.withResolvers();
+  const { suggestions, calls } = setup({ create: () => delayed.promise });
+  await suggestions.refresh();
+  suggestions.sent("bot", "turn");
+  emit(suggestions, events("turn"));
+  await flush();
+  const shown = suggestions.store.get().offer;
+  const draft = { title: "Monday planning", prompt: "Give a task summary.\n".repeat(12), schedule: { ...schedule, expression: "25 8 * * 1" } };
+  const preview = previewSchedule(draft.schedule, new Date(at));
+  assert.equal(preview.runs.length, 5);
+  assert.notEqual(preview.runs[0].getDay(), 2);
+  const saving = suggestions.create(shown, draft);
+  await assert.rejects(suggestions.create(shown, draft), /already saving/);
+  assert.deepEqual(calls[1], ["create", ref, draft]);
+  delayed.resolve("routine-1");
+  assert.equal(await saving, "routine-1");
+  assert.equal(suggestions.store.get().offer, null);
+});
+
+test("the routines listing keeps a full prompt and a title-only edit preserves an external schedule", () => {
+  const expectedPrompt = "Keep these instructions.\n".repeat(30);
+  const external = { kind: "cron", expression: "0 8 1 * MON#2", timezone: "Europe/Paris" };
+  const stored = { id: "routine-1", botId: "bot", title: "Edited title", prompt: expectedPrompt, paused: false, schedule: external };
+  const [routine] = placeListing(
+    { bots: [{ id: "bot" }], conversations: {} },
+    { routines: [stored], runs: [] },
+  ).bots[0].routines;
+  assert.equal(routine.prompt, expectedPrompt);
+  assert.deepEqual(changeOf(stored, { ...routine, title: "A new title" }), { title: "A new title" });
+  assert.deepEqual(changeOf(stored, { ...routine, prompt: expectedPrompt + "One more line." }), { prompt: expectedPrompt + "One more line." });
+});
+
+test("the Tauri bridge serializes settings, lookup, dismissal and guarded creation", async () => {
+  openWindow("");
+  const { shell } = await load("/src/native/bridge.ts");
+  const requests = [];
+  for (const command of [
+    "routine_suggestion_settings", "set_routine_suggestion_settings", "suggest_routine", "dismiss_routine_suggestion", "create_suggested_routine",
+  ]) answers[command] = (data) => { requests.push([command, data]); return command === "suggest_routine" ? offer : null; };
+  await shell.routineSuggestionSettings();
+  await shell.setRoutineSuggestionSettings(false, true);
+  const turn = { botId: "bot", sessionId: "session", turnId: "turn", timezone: "America/Chicago" };
+  assert.deepEqual(await shell.suggestRoutine(turn), offer);
+  await shell.dismissRoutineSuggestion(ref);
+  const draft = { title: offer.title, prompt: offer.prompt, schedule };
+  await shell.createSuggestedRoutine(ref, draft);
+  assert.deepEqual(requests, [
+    ["routine_suggestion_settings", {}],
+    ["set_routine_suggestion_settings", { enabled: false, resetDismissals: true }],
+    ["suggest_routine", turn],
+    ["dismiss_routine_suggestion", ref],
+    ["create_suggested_routine", { ...ref, draft }],
+  ]);
+});

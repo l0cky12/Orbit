@@ -22,7 +22,7 @@ export type ReadEvidence = ReadRequest & { connection: Connection; consent: stri
 type Live = ReadEvidence & { botId: string; callSeq: number; expires: number };
 type Offer = { id: string; kind: Kind; service: ReadService; title: string; prompt: string; schedule: Cron; account: string; tool: string; provider: string; model: string; approval: Approval; expiresAt: string };
 type OfferRow = { id: string; session: string; bot: string; account: string; connection: string; call_seq: number; service: ReadService; kind: Kind; timezone: string; approval: Approval; route: string; dismissal: string; expires: number; state: 'open' | 'dismissed' | 'accepted' };
-type Draft = { botId: string; title: string; prompt: string; schedule: TimedSchedule };
+type Draft = { botId: string; changeAlerts?: boolean | undefined; title: string; prompt: string; schedule: TimedSchedule };
 
 const DAY = 86_400_000;
 const HISTORY = 21 * DAY;

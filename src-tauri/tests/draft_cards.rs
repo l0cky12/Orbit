@@ -15,7 +15,7 @@ const CALL: &str = r##"call draft_external_message {"slack":{"target":"#team","b
 async fn made_card(client: &Client, bot: &str) -> String {
     let made = Mutex::new(None);
     let look = follow(client, bot, |update| {
-        let Update::Events { events } = update else { return };
+        let Update::Events { events, .. } = update else { return };
         let output = events.iter().find(|event| event["kind"] == "tool_result").and_then(|event| event["output"].as_str());
         if let Some(output) = output {
             let answer: Value = serde_json::from_str(output).unwrap();

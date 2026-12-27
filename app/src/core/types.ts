@@ -21,6 +21,8 @@ export interface Routine {
   readonly id: string;
   readonly updatedAt?: string;
   readonly title: string;
+  /** Only present when the instructions differ from the title. */
+  readonly prompt?: string;
   /** Readable text. For a routine that events start it describes the event, and `event` holds the schedule. */
   readonly when: string;
   readonly on: boolean;

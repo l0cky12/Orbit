@@ -32,6 +32,7 @@ import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
 import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
+import type { OfferRef, RoutineOffer, SuggestionDraft, SuggestionSettings, SuggestionTurn } from "./routine-offer";
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
 export const isDemo = isTauri() && params.demo;
@@ -82,8 +83,14 @@ export type FoundMessages = {
 
 export type FollowUpdate =
   | { readonly kind: "opening"; readonly lastSeq: number }
-  | { readonly kind: "events"; readonly events: readonly AgentEvent[] }
+  | { readonly kind: "events"; readonly events: readonly AgentEvent[]; readonly live?: LiveEvents }
+  | { readonly kind: "disconnected" }
   | { readonly kind: "cleared" };
+
+export interface LiveEvents {
+  readonly sessionId: string;
+  readonly after: number;
+}
 
 export type TimedSchedule =
   | { readonly kind: "cron"; readonly expression: string; readonly timezone?: string }
@@ -327,6 +334,13 @@ export const shell = {
   followRun: (sessionId: string, onUpdate: (update: FollowUpdate) => void) =>
     invoke<void>("follow_run", { sessionId, updates: channelTo(onUpdate) }),
   createRoutine: (botId: string, routine: RoutineChange) => invoke<string>("create_routine", { botId, routine }),
+  routineSuggestionSettings: () => invoke<SuggestionSettings | null>("routine_suggestion_settings"),
+  setRoutineSuggestionSettings: (enabled: boolean, resetDismissals?: boolean) =>
+    invoke<SuggestionSettings>("set_routine_suggestion_settings", { enabled, resetDismissals }),
+  suggestRoutine: (turn: SuggestionTurn) => invoke<RoutineOffer | null>("suggest_routine", { ...turn }),
+  dismissRoutineSuggestion: (offer: OfferRef) => invoke<void>("dismiss_routine_suggestion", { ...offer }),
+  createSuggestedRoutine: (offer: OfferRef, draft: SuggestionDraft) =>
+    invoke<string>("create_suggested_routine", { ...offer, draft }),
   updateRoutine: (routineId: string, change: RoutineChange) => invoke<void>("update_routine", { routineId, change }),
   deleteRoutine: (routineId: string, baseUpdatedAt?: string) => invoke<void>("delete_routine", { routineId, baseUpdatedAt }),
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),

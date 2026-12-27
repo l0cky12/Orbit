@@ -114,7 +114,7 @@ struct Conversation {
 impl Conversation {
     async fn next(&mut self) -> Update {
         let update = timeout(SOON, self.updates.recv()).await.unwrap().unwrap();
-        if let Update::Events { events } = &update {
+        if let Update::Events { events, .. } = &update {
             self.events.extend(events.iter().cloned());
         }
         update

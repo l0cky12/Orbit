@@ -2,6 +2,7 @@ import type { Settlement } from "./question-card";
 
 interface EventBase {
   readonly seq: number;
+  readonly turnId?: string;
   readonly at: string;
 }
 interface CallEvent extends EventBase {
@@ -14,7 +15,7 @@ type TurnSource =
   | { readonly kind: "subagent"; readonly id: string; readonly title: string; readonly status: "completed" | "failed" | "stopped" };
 
 type ShownEvent =
-  | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string; readonly from?: TurnSource; readonly card?: Settlement & { readonly callId: string } })
+  | (EventBase & { readonly kind: "turn_started"; readonly turnId: string; readonly text: string; readonly from?: TurnSource; readonly voiceCall?: "standard" | "offline"; readonly assisted?: boolean; readonly card?: Settlement & { readonly callId: string } })
   | (EventBase & { readonly kind: "assistant_message"; readonly content: readonly { readonly type: string; readonly text?: string }[] })
   | (CallEvent & {
       readonly kind: "tool_call";
@@ -32,6 +33,6 @@ type ShownEvent =
     })
   | (EventBase & { readonly kind: "turn_ended"; readonly status: "completed" | "failed" | "cancelled"; readonly reason: string });
 
-type HiddenEvent = EventBase & { readonly kind: "session_created" | "segment_started" | "request_rejected" };
+type HiddenEvent = EventBase & { readonly kind: "session_created" | "segment_started" | "request_rejected" | "turn_steered" };
 
 export type AgentEvent = ShownEvent | HiddenEvent;

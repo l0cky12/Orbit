@@ -14,14 +14,29 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Update {
-    Opening { last_seq: u64 },
-    Events { events: Vec<Value> },
+    Opening {
+        last_seq: u64,
+    },
+    Events {
+        events: Vec<Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        live: Option<LiveEvents>,
+    },
+    Disconnected,
     Cleared,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveEvents {
+    session_id: String,
+    after: u64,
 }
 
 pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
     let mut changes = client.sessions.watch();
     let mut opened = false;
+    let mut new_session = false;
     loop {
         let Some(session) = client.sessions.get(bot) else {
             if !opened {
@@ -29,10 +44,12 @@ pub async fn follow(client: &Client, bot: &str, mut emit: impl FnMut(Update)) {
                 opened = true;
             }
             moved(client, bot, None, &mut changes).await;
+            new_session = true;
             continue;
         };
+        let fresh = std::mem::take(&mut new_session);
         tokio::select! {
-            () = follow_session(client, &session, &mut opened, &mut emit) => return,
+            () = follow_session(client, &session, &mut opened, Some(fresh), &mut emit) => return,
             () = moved(client, bot, Some(&session), &mut changes) => {
                 emit(Update::Cleared);
                 opened = false;
@@ -47,7 +64,7 @@ pub async fn follow_run(client: &Client, session: &str, mut emit: impl FnMut(Upd
     let mut cards = PendingCards::default();
     let mut watch_for_the_end = |update: Update| {
         let mut last = false;
-        if let Update::Events { events } = &update {
+        if let Update::Events { events, .. } = &update {
             for event in events {
                 cards.note(event);
                 last = event["kind"] == "turn_ended" && cards.is_empty();
@@ -59,7 +76,7 @@ pub async fn follow_run(client: &Client, session: &str, mut emit: impl FnMut(Upd
         }
     };
     tokio::select! {
-        () = follow_session(client, session, &mut opened, &mut watch_for_the_end) => {}
+        () = follow_session(client, session, &mut opened, None, &mut watch_for_the_end) => {}
         () = ended.notified() => {}
     }
 }
@@ -72,16 +89,18 @@ async fn moved(client: &Client, bot: &str, from: Option<&str>, changes: &mut wat
     }
 }
 
-async fn follow_session(client: &Client, session: &str, opened: &mut bool, emit: &mut impl FnMut(Update)) {
+async fn follow_session(client: &Client, session: &str, opened: &mut bool, fresh_bot: Option<bool>, emit: &mut impl FnMut(Update)) {
     let mut link = client.link();
     let mut after = 0;
+    let mut fresh = fresh_bot == Some(true);
     while link.wait_for(|link| matches!(link, Link::Connected(_))).await.is_ok() {
-        if let Err(ApiError::Missing(_)) = read_events(client, session, opened, &mut after, emit).await
+        if let Err(ApiError::Missing(_)) = read_events(client, session, opened, &mut after, fresh_bot.is_some(), fresh, emit).await
             && !*opened
         {
             emit(Update::Opening { last_seq: 0 });
             *opened = true;
         }
+        fresh = false;
         sleep(RETRY).await;
     }
 }
@@ -91,20 +110,42 @@ async fn read_events(
     session: &str,
     opened: &mut bool,
     after: &mut u64,
+    bot: bool,
+    fresh: bool,
     emit: &mut impl FnMut(Update),
 ) -> Result<(), ApiError> {
-    if !*opened {
+    let opening = if *opened {
+        None
+    } else {
         let last_seq = client.last_seq(session).await?;
         emit(Update::Opening { last_seq });
         *opened = true;
-    }
+        Some(last_seq)
+    };
     let answer = client.stream(session, *after).await?;
+    let live = if !bot {
+        None
+    } else {
+        // A newly linked conversation can already contain the message this window just sent.
+        // On reconnect, everything already recorded when the stream opens is catch-up.
+        let boundary = if fresh {
+            Some(0)
+        } else if let Some(last_seq) = opening {
+            Some(last_seq)
+        } else {
+            client.last_seq(session).await.ok()
+        };
+        boundary.map(|after| LiveEvents { session_id: session.to_owned(), after })
+    };
     read_stream(answer, |received| {
         let events: Vec<Value> = received.iter().filter_map(|data| serde_json::from_str(data).ok()).collect();
         let Some(last) = events.last().and_then(|event| event["seq"].as_u64()) else { return };
         *after = last;
-        emit(Update::Events { events });
+        emit(Update::Events { events, live: live.clone() });
     })
     .await;
+    if bot {
+        emit(Update::Disconnected);
+    }
     Ok(())
 }

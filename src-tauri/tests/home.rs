@@ -439,9 +439,14 @@ async fn a_second_install_reads_the_first_conversation_and_follows_its_events() 
         .await
     });
     let updates = timeout(Duration::from_secs(5), async { [read.recv().await, read.recv().await] }).await.unwrap();
+    assert_eq!(updates[0], Some(Update::Opening { last_seq: 1 }));
     assert_eq!(
-        updates,
-        [Some(Update::Opening { last_seq: 1 }), Some(Update::Events { events: vec![json!({"seq":1,"text":"first message"})] })]
+        json!(updates[1]),
+        json!({
+            "kind": "events",
+            "events": [{"seq": 1, "text": "first message"}],
+            "live": {"sessionId": "shared", "after": 1},
+        })
     );
     stream.abort();
     let requests = gateway.requests.lock().unwrap();

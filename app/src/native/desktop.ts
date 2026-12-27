@@ -1,10 +1,11 @@
 import { openSettings } from "../components/dialogs/settings";
+import { runRoutineSuggestions } from "../components/routines/suggestions/scope";
 import { openRoutines } from "../components/routines/Routines";
 import { createStore, useStore } from "../lib/store";
 import { cancelDictation, selectBot } from "../ui/actions";
 import { hangUp } from "../ui/call";
 import { closeDialog, toast, topDialog } from "../ui/overlay-state";
-import { core, currentBot, home, mode, native, onNews, view } from "../ui/session";
+import { core, currentBot, home, mode, native, onNews, routineSuggestions, view } from "../ui/session";
 import { isNative, shell, troubleOf, type Desktop, type DesktopStatus } from "./bridge";
 import type { News } from "./core";
 import { watchRoster } from "./roster";
@@ -158,6 +159,7 @@ export async function runMainWindow() {
     });
   }
   trackUnread();
+  runRoutineSuggestions(desktop);
   native?.followRoutines();
   let failed = false;
   onNews((news) => {
@@ -190,6 +192,7 @@ export async function runMainWindow() {
   await shell.onBotOpened(openThread);
   await shell.onProviderSettingsOpened(showProviderSettings);
   await shell.onMainHidden(() => {
+    routineSuggestions?.setBot(null);
     cancelDictation();
     view.set({ reading: null });
   });
