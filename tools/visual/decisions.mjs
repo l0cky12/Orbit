@@ -37,6 +37,9 @@ function shellFixture() {
   const cursors = [];
   const fixture = {
     offline: false, counts: 0, lists: 0, actions, cursors, closeQuestion: () => open.delete("question"),
+    moveApproval(id) {
+      decisions[0].bot = { id, name: "Archive test" };
+    },
     uncertainMail() {
       draft = {
         ...draft, state: "failed", unconfirmed: true, revision: draft.revision + 1,
@@ -52,7 +55,8 @@ function shellFixture() {
       if (fixture.offline) throw { kind: "offline", message: "Fixture disconnected" };
       if (countsOnly) {
         fixture.counts++;
-        return { counts: [{ botId: summary.bot.id, count: open.size }, { botId: "another-workspace", count: 7 }] };
+        const counts = decisions.filter(({ kind }) => open.has(kind)).map(({ bot }) => ({ botId: bot.id, count: 1 }));
+        return { counts: [...counts, { botId: "another-workspace", count: 7 }] };
       }
       fixture.lists++;
       return { decisions: decisions.filter(({ kind }) => open.has(kind)) };
@@ -93,6 +97,7 @@ function shellFixture() {
   Object.assign(globalThis, {
     fixture,
     isTauri: true,
+    __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
     __TAURI_INTERNALS__: {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
       transformCallback: () => ++serial,
@@ -163,6 +168,31 @@ check("a question settled elsewhere is rechecked before opening its source", asy
   await countIs(t, 2);
   assert.deepEqual(await t.evaluate("[fixture.cursors, fixture.actions]"), [[], []]);
 }, { query: "theme=dark" });
+
+check("an archived Bot stays quiet but its approval still opens in the manual inbox", async (t) => {
+  await openDesktop(t);
+  await t.act("create-bot");
+  await t.click('dialog[open] input[name="name"]');
+  await t.type("Archive test");
+  await t.click('dialog[open] [type="submit"]');
+  await t.gone("dialog[open]");
+  const current = '#sidebar [data-bot][aria-current="true"]';
+  await t.see(current, "Archive test");
+  await t.evaluate(`fixture.moveApproval(document.querySelector('${current}').dataset.bot)`);
+  await t.click(current, "right");
+  await t.pick("Archive");
+  await t.see("#archived summary", "Archived (1)");
+  await t.evaluate('window.dispatchEvent(new Event("focus"))');
+  await t.see(".decision-reminder", "2 pending decisions");
+  await t.act("review-decisions");
+  await countIs(t, 2);
+  await t.key("Escape");
+  await t.act("decision-inbox");
+  await countIs(t, 3);
+  await openCard(t, "Write a file");
+  await t.see(".decision-inbox .approval", "Write original.txt");
+  assert.deepEqual(await t.evaluate("fixture.actions"), []);
+}, { query: "theme=light" });
 
 check("the inbox opens the original cards and removes each resolved reference", async (t) => {
   await openInbox(t);

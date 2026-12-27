@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { decisionOwners, type Decision, type DecisionTarget } from "../../core/decisions";
+import { decisionOwners, type Decision, type DecisionTarget, type DecisionView } from "../../core/decisions";
 import { useStore } from "../../lib/store";
 import { isNative, shell, troubleOf } from "../../native/bridge";
 import { decisionReminders } from "../../native/decision-reminders";
@@ -19,14 +19,14 @@ const ago = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 const identity = (item: Decision) => JSON.stringify([item.kind, item.source.sessionId, item.source.callId, item.kind === "draft" && item.source.draftId]);
 const countLabel = (count: number) => count === 1 ? "1 pending decision" : `${count} pending decisions`;
 
-function useOwners() {
+function useOwners(view: DecisionView) {
   const bots = useWorld((world) => world.bots);
-  return useMemo(() => decisionOwners(bots), [bots]);
+  return useMemo(() => decisionOwners(bots, view), [bots, view]);
 }
 
 function useCount() {
   const groups = useStore(decisionReminders.store, (state) => state.counts);
-  return useOwners().count(groups);
+  return useOwners("reminder").count(groups);
 }
 
 function ageOf(at: string) {
@@ -100,8 +100,8 @@ export function OriginalDecisionCard({ decision, refresh }: { decision: Decision
     : <EventCard decision={decision} refresh={refresh} />;
 }
 
-function Inbox() {
-  const owners = useOwners();
+function Inbox({ view }: { view: DecisionView }) {
+  const owners = useOwners(view);
   const inbox = useMemo(() => createPolled(shell.decisionInbox, () => REFRESH_MS), []);
   const decisions = inbox.useValue((value) => value)?.filter(owners.includes);
   const trouble = inbox.useTrouble();
@@ -159,8 +159,8 @@ function Inbox() {
   );
 }
 
-function openInbox() {
-  openDialog({ title: "Decision inbox", className: "dialog-decisions", body: <Inbox /> });
+function openInbox(view: DecisionView) {
+  openDialog({ title: "Decision inbox", className: "dialog-decisions", body: <Inbox view={view} /> });
 }
 
 export function DecisionReminder() {
@@ -168,7 +168,7 @@ export function DecisionReminder() {
   if (!count) return null;
   return (
     <div className="decision-reminder">
-      <button onClick={openInbox} data-action="review-decisions">
+      <button onClick={() => openInbox("reminder")} data-action="review-decisions">
         <Icon name="shield" size={16} />
         <span>{countLabel(count)}</span>
       </button>
@@ -185,7 +185,7 @@ export function DecisionReminder() {
 export function DecisionInboxButton({ compact = false }: { compact?: boolean }) {
   const count = useCount();
   return isNative && (
-    <button className={compact ? "rail-button" : "round"} data-action="decision-inbox" aria-label={compact && count ? `Decision inbox, ${countLabel(count)}` : "Decision inbox"} title="Decision inbox" onClick={openInbox}>
+    <button className={compact ? "rail-button" : "round"} data-action="decision-inbox" aria-label={compact && count ? `Decision inbox, ${countLabel(count)}` : "Decision inbox"} title="Decision inbox" onClick={() => openInbox("inbox")}>
       <Icon name="shield" size={18} />
       {compact && count > 0 && <span className="unread-count">{count > 99 ? "99+" : count}</span>}
     </button>

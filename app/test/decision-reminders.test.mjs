@@ -11,19 +11,25 @@ const { shell } = await load("/src/native/bridge.ts");
 
 const counts = [{ botId: "editor", count: 1 }, { routineId: "weekly", count: 2 }];
 
-test("the count and the list respect archived Bots and their routines", () => {
-  const owners = decisionOwners([
+test("the reminder excludes archived Bots and their routines but the manual inbox can still open them", () => {
+  const bots = [
     { id: "editor", routines: [{ id: "weekly" }] },
     { id: "archived", hidden: true, routines: [{ id: "later" }] },
-  ]);
+  ];
+  const owners = decisionOwners(bots, "reminder");
   assert.equal(owners.count([...counts, { botId: "archived", count: 8 }, { routineId: "later", count: 1 }, { botId: "gone", count: 3 }]), 3);
   assert.equal(owners.includes({ bot: { id: "editor" } }), true);
   assert.equal(owners.includes({ bot: { id: "archived" } }), false);
   assert.equal(owners.includes({ bot: { id: null }, routineId: "weekly" }), true);
   assert.equal(owners.includes({ bot: { id: null }, routineId: "later" }), false);
   assert.equal(owners.includes({ bot: { id: "editor" }, routineId: "removed" }), false);
-  // Standalone chats remain accessible in the existing manual inbox.
-  assert.equal(owners.includes({ bot: { id: null } }), true);
+  assert.equal(owners.includes({ bot: { id: null } }), false);
+  const inbox = decisionOwners(bots, "inbox");
+  assert.equal(inbox.includes({ bot: { id: "archived" } }), true);
+  assert.equal(inbox.includes({ bot: { id: null }, routineId: "later" }), true);
+  assert.equal(inbox.includes({ bot: { id: null } }), true);
+  assert.equal(inbox.includes({ bot: { id: "another-workspace" } }), false);
+  assert.equal(inbox.includes({ bot: { id: null }, routineId: "removed" }), false);
 });
 
 test("the reminder requests counts only and still allows an older inbox to open manually", async () => {
