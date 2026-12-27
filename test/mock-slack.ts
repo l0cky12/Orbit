@@ -35,6 +35,9 @@ export class MockSlack {
   readonly acks: string[] = [];
   readonly sockets: WebSocket[] = [];
   readonly refusals = new Map<string, string>();
+  readonly channelLists = new Map<string, typeof CHANNELS>();
+  readonly channelHistory = new Map<string, { ts: string; thread_ts?: string; text: string }[]>();
+  readonly dropReplies = new Set<string>();
   readonly #held = new Map<string, Promise<void>>();
   rateLimited = 0;
   isSilent = false;
@@ -98,6 +101,7 @@ export class MockSlack {
       this.rateLimited--;
       return void response.writeHead(429, { 'retry-after': '0' }).end();
     }
+    if (this.dropReplies.has(method)) return void response.destroy();
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(this.#answer(method, token, form)));
   }
 
@@ -107,20 +111,25 @@ export class MockSlack {
     if (method === 'apps.connections.open') return APPS[token] ? { ok: true, url: `ws://${this.#address}/link?app=${APPS[token]}` } : { ok: false, error: 'invalid_auth' };
     const identity = { [ACME_BOT]: ACME, [BETA_BOT]: BETA }[token];
     if (!identity) return { ok: false, error: 'invalid_auth' };
-    const channel = form.channel?.startsWith('D') ? { id: form.channel, is_im: true } : CHANNELS.find(({ id }) => id === form.channel);
+    const channels = this.channelLists.get(token) ?? CHANNELS;
+    const channel = form.channel?.startsWith('D') ? { id: form.channel, is_im: true } : channels.find(({ id }) => id === form.channel);
     switch (method) {
       case 'auth.test':
         return { ok: true, ...identity };
       case 'conversations.list':
-        return form.cursor ? { ok: true, channels: CHANNELS.slice(2) } : { ok: true, channels: CHANNELS.slice(0, 2), response_metadata: { next_cursor: 'more' } };
+        return form.cursor ? { ok: true, channels: channels.slice(2) } : { ok: true, channels: channels.slice(0, 2), response_metadata: { next_cursor: 'more' } };
       case 'conversations.info':
         return channel ? { ok: true, channel } : { ok: false, error: 'channel_not_found' };
       case 'conversations.history':
-        return { ok: true, messages: HISTORY, has_more: false };
+        return { ok: true, messages: this.channelHistory.get(form.channel ?? '') ?? HISTORY, has_more: false };
       case 'users.info':
-        return USERS[form.user ?? ''] ? { ok: true, user: USERS[form.user ?? ''] } : { ok: false, error: 'user_not_found' };
+        return USERS[form.user ?? ''] ? { ok: true, user: { id: form.user, ...USERS[form.user ?? ''] } } : { ok: false, error: 'user_not_found' };
+      case 'users.list':
+        return { ok: true, members: Object.entries(USERS).map(([id, user]) => ({ id, ...user })) };
+      case 'conversations.open':
+        return { ok: true, channel: { id: `D${form.users?.slice(1)}` } };
       case 'chat.postMessage':
-        return { ok: true, channel: form.channel, ts: '1700000009.000100' };
+        return { ok: true, channel: form.channel, ts: '1700000009.000100', message: { thread_ts: form.thread_ts } };
       default:
         return { ok: false, error: 'unknown_method' };
     }

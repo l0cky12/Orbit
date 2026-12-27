@@ -362,6 +362,7 @@ export const shell = {
 
   draftCard: (id: string) => invoke<DraftCard>("draft_card", { id }),
   saveDraftCard: (id: string, changes: Changes) => invoke<DraftCard>("save_draft_card", { id, changes }),
+  reviewDraftCard: (id: string, draft: Draft, revision: number) => invoke<DraftCard>("review_draft_card", { id, draft, revision }),
   sendDraftCard: (id: string, draft: Draft, revision: number) => invoke<DraftCard>("send_draft_card", { id, draft, revision }),
   discardDraftCard: (id: string) => invoke<DraftCard>("discard_draft_card", { id }),
 

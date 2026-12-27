@@ -17,12 +17,12 @@ const GmailDraft = z.strictObject({
   body: z.string().max(MAX_MAIL_CHARS),
   threadId: Line,
 });
-const SlackDraft = z.strictObject({ service: z.literal('slack'), target: Line, threadTs: Line, body: z.string().max(MAX_SLACK_CHARS) });
+const SlackDraft = z.strictObject({ service: z.literal('slack'), workspace: Line.optional(), target: Line, threadTs: Line, body: z.string().max(MAX_SLACK_CHARS) });
 export const Draft = z.discriminatedUnion('service', [GmailDraft, SlackDraft]);
 export type Draft = z.infer<typeof Draft>;
 
 export type Mail = { service: 'gmail'; account: string; to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; threadId: string };
-export type SlackMessage = { service: 'slack'; target: string; threadTs: string; body: string };
+export type SlackMessage = { service: 'slack'; workspace: string; target: string; threadTs: string; body: string };
 
 export class DraftCardProblem extends Error {
   readonly kind: 'missing' | 'invalid' | 'outdated';
@@ -61,10 +61,12 @@ function readySlack(draft: z.infer<typeof SlackDraft>): SlackMessage {
   const threadTs = draft.threadTs.trim();
   if (target === '') refuse('To: add a Slack channel or person.');
   if (!/^[#@]?[\p{L}\p{N}._-]{1,80}$/u.test(target)) refuse(`To: “${target}” is not a Slack channel or person.`);
-  if (!/^(\d+\.\d+)?$/.test(threadTs)) refuse('The Slack thread to reply to is not valid.');
-  return { ...draft, target, threadTs };
+  if (!/^(\d{1,12}\.\d{1,9})?$/.test(threadTs)) refuse('The Slack thread to reply to is not valid.');
+  return { ...draft, workspace: draft.workspace?.trim() ?? '', target, threadTs };
 }
 
+export function readyToSend(draft: z.infer<typeof SlackDraft>): SlackMessage;
+export function readyToSend(draft: Draft): Mail | SlackMessage;
 export function readyToSend(draft: Draft): Mail | SlackMessage {
   if (draft.body.trim() === '') refuse('Write a message first.');
   return draft.service === 'gmail' ? readyMail(draft) : readySlack(draft);
