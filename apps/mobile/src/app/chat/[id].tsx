@@ -6,14 +6,16 @@ import type { Overview, Settlement } from '../../api/schema';
 import { ActivitySheet } from '../../chat/ActivitySheet';
 import { Composer } from '../../chat/Composer';
 import { EntryRow, OutgoingRow } from '../../chat/EntryRow';
+import { draftStatus } from '../../chat/draft-status';
 import { canSend } from '../../chat/message-actions';
 import { ModelSheet } from '../../chat/ModelSheet';
 import { useChat } from '../../chat/use-chat';
 import { useMessageMenu } from '../../chat/use-message-menu';
 import { providerGroups, selectionText } from '../../lib/models';
 import { PageSplit } from '../../pages/PageSplit';
-import { connection, rememberChoice, useClient } from '../../state/app';
+import { connection, useClient } from '../../state/app';
 import { selectionOf } from '../../state/chat';
+import { NEW_CHAT } from '../../state/connection';
 import { callsOf, chatEntries, statusOf } from '../../state/transcript';
 import { useStore } from '../../state/use-store';
 import { Button, IconButton } from '../../ui/Button';
@@ -53,7 +55,15 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const { chat, state } = useChat(sessionId);
   const { overview, error: overviewError, load: loadOverview } = useOverview();
   const [sheet, setSheet] = useState<'activity' | 'model' | null>(null);
-  const [text, setText] = useState(draft);
+  const key = state.sessionId ?? NEW_CHAT;
+  /** What you typed is read from the phone's own copy, so that the text on screen is the text that is kept. */
+  const { byChat: typed, saving: draftSaving } = useStore(connection.drafts.store);
+  const { saving: unsentSaving } = useStore(connection.unsent.store);
+  const text = typed[key]?.text ?? '';
+  useEffect(() => {
+    // Words that another screen hands over join what was already typed here. The two are never sent without a tap on Send.
+    if (draft && !chat.draft().includes(draft)) chat.type([chat.draft(), draft].filter(Boolean).join('\n'));
+  }, [chat, draft]);
   const list = useRef<FlatList>(null);
   /** `FlatList.scrollToEnd` guesses from the rows it has measured. A chat that arrives at once has none, so the list would stay at the top. */
   const scrollToEnd = (animated: boolean) => list.current?.getNativeScrollRef()?.scrollToEnd({ animated });
@@ -74,10 +84,8 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
   const stop = useCallback(() => void chat.stop(), [chat]);
   const decide = useCallback((callId: string, decision: 'approve' | 'deny') => void chat.decide(callId, decision), [chat]);
   const settle = useCallback((callId: string, settlement: Settlement) => void chat.settleQuestionCard(callId, settlement), [chat]);
-  const discard = () => {
-    const unsent = chat.discard();
-    setText((typed) => [unsent, typed].filter(Boolean).join('\n'));
-  };
+  const edit = () => void chat.edit();
+  const discard = () => void chat.discard();
   const openActivity = useCallback(() => setSheet('activity'), []);
   const followEnd = useCallback(() => {
     isNearEnd.current = true;
@@ -121,7 +129,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
           }
           ListFooterComponent={
             outgoing ? (
-              <OutgoingRow outgoing={outgoing} onRetry={() => void chat.retry()} onDiscard={discard} />
+              <OutgoingRow outgoing={outgoing} saving={unsentSaving} onRetry={() => void chat.retry()} onEdit={edit} onDiscard={discard} />
             ) : undefined
           }
         />
@@ -147,14 +155,15 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
         <SessionSubagents sessionId={state.sessionId} />
         <Composer
           text={text}
-          onChangeText={setText}
+          onChangeText={chat.type}
+          saved={draftStatus(draftSaving, text !== '')}
+          isSaveFailing={draftSaving === 'failed'}
           model={selectionText(selection, overview && providerGroups(overview))}
           status={status}
           isStopping={stopping}
           canSend={canSend(state)}
           onSend={(message) => {
             isNearEnd.current = true;
-            setText('');
             void chat.send(message);
           }}
           onStop={stop}
@@ -197,7 +206,7 @@ function ChatView({ sessionId, draft }: { sessionId: string | null; draft: strin
         onRetry={loadOverview}
         onPick={(picked) => {
           chat.choose(picked);
-          rememberChoice(picked);
+          connection.rememberChoice(picked);
         }}
       />
       </PageSplit>

@@ -5,6 +5,7 @@ import { load } from "./vite.mjs";
 let entry;
 let trouble;
 const answers = {
+  home_status: () => ({ kind: "local" }),
   load_documents: () => ({}),
   desktop_status: () => ({ agentd: { state: "connecting" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null, openAtLogin: entry }),
   set_open_at_login: ({ on }) => {

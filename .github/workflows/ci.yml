@@ -70,7 +70,7 @@ jobs:
         env:
           ORBIT_VISUAL_SHARD: ${{ matrix.shard || '1/1' }}
       - if: matrix.suite == 'unit'
-        run: npm run test:vault-form
+        run: npm run test:vault-form && npm run test:home
       - name: Check GitHub and Google sign-in and account controls
         if: matrix.suite == 'unit'
         working-directory: e2e
@@ -96,13 +96,18 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             app/package-lock.json
+            apps/mobile/package-lock.json
       - run: shellcheck scripts/proxmox-box-host.sh docker/orbit-box-debian13/entrypoint.sh
       - run: npm ci
+      - run: npm --prefix apps/mobile ci
       - run: docker build --tag orbit-box:debian13 --file docker/orbit-box-debian13/Dockerfile .
       # Debian, which a box host runs, has no such limit.
       - run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
       - run: npx vitest run test/boxes-live.test.ts
-      - run: npm run verify:live -- boxes
+      - run: npm run verify:live -- boxes home
+        env:
+          ORBIT_HOME_TEST_IMAGE: orbit-box:debian13
+          ORBIT_HOME_TEST_MOBILE: '1'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

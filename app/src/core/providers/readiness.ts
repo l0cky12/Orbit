@@ -15,7 +15,8 @@ function cliReadiness(cli: CliStatus): Readiness {
 }
 
 /** Whether a message that goes to this provider can be answered, as far as agentd can tell without sending one. */
-export function readinessOf(provider: string, { api, cli }: Overview): Readiness {
+export function readinessOf(provider: string, { api, cli, configured }: Overview): Readiness {
+  if (provider === "fake" && configured.provider === provider) return READY;
   const tool = cli.find((each) => each.provider === provider);
   if (tool) return cliReadiness(tool);
   const entry = api?.find((each) => each.provider === provider);

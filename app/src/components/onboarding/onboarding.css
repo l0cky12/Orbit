@@ -3,6 +3,7 @@
 .onboarding > header { padding: 30px 60px 18px 30px; }
 .onboarding h2 { outline: none; font-size: 26px; font-weight: var(--weight-medium); line-height: 32px; letter-spacing: -0.7px; }
 .onboarding > header p { margin-top: 4px; color: var(--text-soft); font-size: 14px; }
+.onboarding > header .link-button { color: var(--accent); font-size: inherit; text-decoration: underline; }
 .onboarding-body { flex: 1; min-height: 0; padding: 0 30px 6px; }
 .onboarding > footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 18px 30px 24px; }
 .onboarding > footer .pill:first-child { margin-right: auto; }

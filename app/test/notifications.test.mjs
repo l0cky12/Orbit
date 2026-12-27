@@ -39,6 +39,7 @@ function standInDesktop() {
     return (message) => callbacks.get(id)({ index: index++, message });
   };
   const answers = {
+    home_status: () => ({ kind: "local" }),
     load_documents: () => documents,
     desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" }, shortcut: { state: "off" }, trayShown: false, notifications: null, hyprland: null }),
     "plugin:event|listen": ({ event, handler }) => void events.set(event, (payload) => callbacks.get(handler)({ event, id: 1, payload })),

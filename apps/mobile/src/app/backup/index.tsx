@@ -4,7 +4,7 @@ import { Alert, StyleSheet } from 'react-native';
 import { problemText } from '../../api/client';
 import { readConversations } from '../../backup/conversations';
 import { CopyError } from '../../backup/copies';
-import { chooseImport, copies, type ChosenFile } from '../../backup/device';
+import { chooseImport, useCopies, type ChosenFile } from '../../backup/device';
 import { backupFile } from '../../backup/export';
 import type { ImportedConversation, ImportedCopy } from '../../backup/import';
 import { countMessages, previewImport, type ImportState } from '../../backup/preview';
@@ -72,6 +72,7 @@ function BackupCard() {
 type ImportCardProps = { saved: readonly ImportedCopy[]; onImported: () => Promise<void> };
 
 function ImportCard({ saved, onImported }: ImportCardProps) {
+  const copies = useCopies();
   const [chosen, setChosen] = useState<ChosenFile | null>(null);
   const [isBusy, setBusy] = useState(false);
   const found = chosen?.result.ok ? chosen.result.conversations : undefined;
@@ -141,6 +142,7 @@ function ImportCard({ saved, onImported }: ImportCardProps) {
 }
 
 export default function BackupScreen() {
+  const copies = useCopies();
   const router = useRouter();
   const { data, error, reload } = useResource(copies.list);
   const saved = data?.copies ?? [];

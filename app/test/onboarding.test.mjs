@@ -20,6 +20,14 @@ const withApi = (entry) => overviewOf({ api: [apiOf("openai", entry)] });
 const listed = [{ id: "some-model", name: "Some model", efforts: [], defaultEffort: null }];
 const noKey = { key: { ...key, configured: false }, problem: "openai has no API key" };
 
+test("the built-in fake provider can answer without a key or model list only when configured", () => {
+  const configured = { provider: "fake", model: null, effort: null };
+  const overview = overviewOf({ configured, cli: [], api: [] });
+  assert.equal(lacksProvider(overview), false);
+  assert.equal(startingModel(overview)?.provider, "fake");
+  assert.equal(lacksProvider(overviewOf({ cli: [], api: [] }), configured), true);
+});
+
 test("the wizard shows on the first launch and not after it was completed", () => {
   const storage = memory();
   const first = launch(storage);

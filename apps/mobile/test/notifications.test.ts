@@ -161,3 +161,14 @@ test('makes a long random topic, and refuses a server that is not https', () => 
   for (const server of ['', 'ntfy.sh', 'http://ntfy.sh', 'https://', 'https://me:pw@ntfy.sh', 'https://ntfy.sh/?a']) expect(newWebhook(server, zeros)).toBeNull();
   expect(['00:00', '23:59', '7:00', '24:00', ''].map(isTime)).toEqual([true, true, false, false, false]);
 });
+
+test('a second Home account on the same server cannot inherit the notification credential or settings', async () => {
+  const { alerts, vault, registered } = setup();
+  const url = 'https://home.example.com';
+  await alerts.turnOn({ url, token: 'token-one', account: { id: 'one', email: 'one@example.com' } });
+  await alerts.change({ showPreview: true });
+  expect(await alerts.refresh({ url, token: 'token-two', account: { id: 'two', email: 'two@example.com' } })).toBeNull();
+  expect(registered).toHaveLength(2);
+  expect(vault.saved).toEqual({});
+  expect(await alerts.collect()).toBe(0);
+});

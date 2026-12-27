@@ -27,6 +27,7 @@ import type { HostedSpeech } from "../core/voice/read-aloud";
 import type { Hardware } from "../core/voice/recommend";
 import { params } from "../ui/params";
 import type { AgentEvent } from "./events";
+import type { HomeStatus, LoginDetails, Profile, ProfileBot } from "./home";
 import type { TeamAction } from "./roster";
 
 /** The offline demo is the browser preview inside the desktop window, so it never reaches agentd or the saved conversations. */
@@ -75,6 +76,7 @@ export type TimedSchedule =
 export type Schedule = TimedSchedule | EventSchedule;
 
 export interface RoutineChange {
+  readonly baseUpdatedAt?: string;
   readonly title?: string;
   readonly prompt?: string;
   readonly schedule?: Schedule;
@@ -83,6 +85,7 @@ export interface RoutineChange {
 
 export interface AgentRoutine {
   readonly id: string;
+  readonly updatedAt?: string;
   /** Null for a routine that was made outside Orbit. */
   readonly botId: string | null;
   readonly title: string;
@@ -262,6 +265,14 @@ export function listenForFiles(over: (at: Point | null) => void, drop: (drop: Fi
 }
 
 export const shell = {
+  homeStatus: () => invoke<HomeStatus>("home_status", {}),
+  homeLogin: (details: LoginDetails) => invoke<void>("home_login", { ...details }),
+  homeLogout: () => invoke<void>("home_logout", {}),
+  homeRestart: () => invoke<void>("home_restart", {}),
+  homeProfile: () => invoke<Profile>("home_profile", {}),
+  homeRevision: () => invoke<number>("home_revision", {}),
+  saveHomeProfile: (revision: number, bots: readonly ProfileBot[]) => invoke<Profile>("save_home_profile", { revision, bots }),
+
   loadDocuments: () => invoke<Record<string, string>>("load_documents"),
   saveDocument: (key: string, text: string) => invoke<void>("save_document", { key, text }),
   removeDocument: (key: string) => invoke<void>("remove_document", { key }),
@@ -293,7 +304,7 @@ export const shell = {
     invoke<void>("follow_run", { sessionId, updates: channelTo(onUpdate) }),
   createRoutine: (botId: string, routine: RoutineChange) => invoke<string>("create_routine", { botId, routine }),
   updateRoutine: (routineId: string, change: RoutineChange) => invoke<void>("update_routine", { routineId, change }),
-  deleteRoutine: (routineId: string) => invoke<void>("delete_routine", { routineId }),
+  deleteRoutine: (routineId: string, baseUpdatedAt?: string) => invoke<void>("delete_routine", { routineId, baseUpdatedAt }),
   runRoutine: (routineId: string) => invoke<AgentRun>("run_routine", { routineId }),
   stopRun: (run: { sessionId: string; turnId: string }) => invoke<void>("stop_run", run),
   decideRun: (decision: { sessionId: string; callId: string; allow: boolean }) => invoke<void>("decide_run", decision),

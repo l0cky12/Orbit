@@ -410,13 +410,17 @@ check("a blank section or routine name changes nothing", async (t) => {
   await t.select_bot("quill");
   const routines = `[...document.querySelectorAll(".routine")].map((el) => el.innerText.trim())`;
   const before = await t.evaluate(routines);
+  const tryBlank = async () => {
+    await fill(t, "title", "   ");
+    await t.click(`${OPEN_DIALOG} [type="submit"]`);
+    await t.see(`${OPEN_DIALOG} [role=alert]`, "Enter a routine title.");
+    await cancel(t);
+  };
   await t.act("add-routine");
-  await fill(t, "title", "   ");
-  await submit(t);
+  await tryBlank();
   equal(await t.evaluate(routines), before, "routines after a blank new one");
   await t.click(".routine-text");
-  await fill(t, "title", "   ");
-  await submit(t);
+  await tryBlank();
   equal(await t.evaluate(routines), before, "routines after a blank edit");
 });
 check("an item removed from the Library stays removed", async (t) => {
@@ -1947,6 +1951,7 @@ function standInShell() {
   const callbacks = new Map();
   const model = (id, name) => ({ id, name, efforts: ["low", "medium", "high"], defaultEffort: null });
   const answers = {
+    home_status: () => ({ kind: "local" }),
     load_documents: () => ({}),
     provider_overview: () => ({
       configured: { provider: "fake", model: null, effort: null },
@@ -3058,6 +3063,7 @@ function freshInstall() {
     });
   };
   const answers = {
+    home_status: () => ({ kind: "local" }),
     load_documents: () => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith("shell:")).map(([key, text]) => [key.slice(6), text])),
     save_document: ({ key, text }) => {
       if (globalThis.refusesDocuments || globalThis.refusesDocument === key) throw { kind: "refused", message: "The disk is full" };

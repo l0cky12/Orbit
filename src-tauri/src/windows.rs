@@ -6,6 +6,8 @@ pub const MAIN: &str = "main";
 pub const QUICK_CHAT: &str = "quick-chat";
 pub const POINT_AND_CHAT: &str = "point-and-chat";
 
+pub struct WebviewData(pub std::path::PathBuf);
+
 const LONGEST_LINK: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,12 +63,14 @@ pub fn builder<'a, R: Runtime>(
             address.append_pair(name, value);
         }
     }
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()))
-        .on_navigation(|url| route(Request::Navigation, url) == Route::Page)
-        .on_new_window(|url, _| {
-            open_web_page(&url);
-            NewWindowResponse::Deny
-        })
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(address.finish().into()));
+    if let Some(data) = app.try_state::<WebviewData>() {
+        builder = builder.data_directory(data.0.clone());
+    }
+    builder.on_navigation(|url| route(Request::Navigation, url) == Route::Page).on_new_window(|url, _| {
+        open_web_page(&url);
+        NewWindowResponse::Deny
+    })
 }
 
 pub fn create_main<R: Runtime>(app: &AppHandle<R>, decorated: bool, visible: bool) -> tauri::Result<()> {

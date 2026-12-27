@@ -5,6 +5,7 @@ import type { Billing } from './billing.ts';
 import type { Boxes } from './boxes.ts';
 import type { ConnectTokens } from './connect-token.ts';
 import { ApiError, log, nameOf } from './errors.ts';
+import { Homes } from './home.ts';
 import { PLAN_IDS, type Plans } from './plans.ts';
 import { RateLimit } from './rate-limit.ts';
 import type { Account } from './store.ts';
@@ -68,6 +69,7 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
   const byAddress = new RateLimit(20, WINDOW_MS);
   const billingPages = new RateLimit(20, WINDOW_MS);
   const newBoxes = new RateLimit(30, DAY_MS);
+  const homes = new Homes(accounts, boxes, tokens);
 
   const clientOf = ({ headers, socket }: IncomingMessage) => {
     const named = clientIpHeader && headers[clientIpHeader];
@@ -150,12 +152,25 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
     'POST /v1/boxes/:id/connect': signedIn(async (account, { id }) => ({ status: 201, body: await boxes.connect(account.id, id) })),
   };
 
-  async function handle(request: IncomingMessage): Promise<Answer> {
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<Answer | null> {
+    const token = bearerOf(request);
+    const operation = request.method + ' ' + request.url;
+    if (operation === 'POST /v1/home/login') {
+      byAddress.take(clientOf(request));
+      const { email, password } = await readJson(request, Credentials);
+      return { body: await homes.login(email, password) };
+    }
+    if (operation === 'GET /v1/home/account') return { body: { account: homes.account(token) } };
+    if (operation === 'DELETE /v1/home/session') return { body: homes.logout(token) };
+    if (token.startsWith('oh_') || request.url?.startsWith('/v1/home/')) {
+      await homes.forward(request, response, token);
+      return null;
+    }
     const { pathname } = new URL(request.url ?? '/', 'http://localhost');
     const [, id = ''] = /^\/v1\/boxes\/([a-z0-9]+)(?:\/|$)/.exec(pathname) ?? [];
     const route = routes[`${request.method} ${id ? pathname.replace(id, ':id') : pathname}`];
     if (!route) throw new ApiError(404, 'not_found', 'There is nothing here.');
-    return route({ request, id, token: bearerOf(request) });
+    return route({ request, id, token });
   }
 
   function send(response: ServerResponse, answer: Answer): void {
@@ -171,8 +186,8 @@ export function createApi({ accounts, billing, boxes, tokens, plans, clientIpHea
 
   const atWork = new Set<Promise<void>>();
   const server = createServer((request, response) => {
-    const work = handle(request).then(
-      (answer) => send(response, answer),
+    const work = handle(request, response).then(
+      (answer) => { if (answer) send(response, answer); },
       (error: unknown) => {
         const known = error instanceof ApiError ? error : null;
         if (!known) log('request_failed', { method: request.method, error: nameOf(error) });

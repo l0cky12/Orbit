@@ -62,6 +62,10 @@ export class Notifications {
     this.#unsubscribe = deps.log.subscribe(() => this.#readNew());
   }
 
+  skipImportedHistory(): void {
+    this.#cursor = this.#lastSeq();
+  }
+
   close(): void {
     this.#unsubscribe();
     this.#closing.abort();

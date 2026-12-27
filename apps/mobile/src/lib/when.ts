@@ -56,3 +56,10 @@ export function nextRunText({ schedule, paused, nextRunAt }: Pick<Routine, 'sche
   if (schedule.kind === 'event') return 'Waiting for the next event';
   return nextRunAt ? `Next run ${relativeTime(Date.parse(nextRunAt))}` : 'No next run';
 }
+
+export function routineControls(routine: Routine, inHome: boolean) {
+  if (inHome && routine.schedule.kind === 'event') {
+    return { canToggle: false, status: 'Paused. Event triggers stay on the original computer. You can still use Run now.' };
+  }
+  return { canToggle: true, status: nextRunText(routine) };
+}

@@ -1,0 +1,123 @@
+import { existsSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { Writable } from 'node:stream';
+import { z } from 'zod';
+import { nextAfter, type CronPattern } from './cron.js';
+import { lockHome, openDatabase } from './db.js';
+import { Account, createPrivate, DeviceToken, homeOrigin, initHome, readSession, sessionPath } from './home/account.js';
+
+async function password(): Promise<string> {
+  const terminal = Boolean(process.stdin.isTTY);
+  const output = new Writable({ write: (_, __, done) => done() });
+  const lines = createInterface({ input: process.stdin, output, terminal });
+  lines.once('SIGINT', () => lines.close());
+  if (terminal) process.stderr.write('Password: ');
+  try {
+    const line = await lines[Symbol.asyncIterator]().next();
+    if (line.done || !line.value) throw new Error('Enter a password at the prompt or on standard input.');
+    return line.value;
+  } finally {
+    lines.close();
+    if (terminal) process.stderr.write('\n');
+  }
+}
+
+const Login = z.object({ account: Account, token: DeviceToken });
+const Identity = z.object({ account: Account });
+const SignedOut = z.object({ ok: z.literal(true) });
+const Failure = z.object({ error: z.string() });
+
+async function loginProblem(response: Response) {
+  const failure = Failure.safeParse(await response.json().catch(() => null));
+  switch (failure.data?.error) {
+    case 'no_plan': return 'Choose a plan in Orbit Cloud before you sign in to Home.';
+    case 'quota_reached': return 'Orbit Home needs one free box. Check your plan in Orbit Cloud.';
+    case 'payment_due': return 'Update your payment details in Orbit Cloud before you set up Home.';
+    case 'box_suspended': return 'Your plan no longer covers this workspace. Orbit Cloud has kept your files.';
+    case 'home_starting': return 'Orbit Cloud is starting your workspace. Try signing in again in a minute.';
+    case 'home_failed':
+    case 'home_unavailable': return 'Your Orbit Cloud workspace is unavailable. Try signing in again in a minute.';
+    default: return `Orbit Home returned HTTP ${response.status}.`;
+  }
+}
+
+async function contact(server: string, path: string, options: RequestInit): Promise<unknown> {
+  const response = await fetch(`${server}/v1/home/${path}`, { ...options, redirect: 'error', signal: AbortSignal.timeout(15_000) });
+  if (response.status === 401 && path === 'session') return { ok: true };
+  if (response.status === 401) throw new Error(path === 'login' ? 'Incorrect email or password.' : 'Run agentctl home logout, then sign in again.');
+  if (response.status === 429) throw new Error('Too many sign-in attempts. Try again later.');
+  if (!response.ok && path === 'login') throw new Error(await loginProblem(response));
+  if (!response.ok) throw new Error(`Orbit Home returned HTTP ${response.status}.`);
+  return response.json().catch(() => {
+    throw new Error('Orbit Home did not return valid JSON.');
+  });
+}
+
+function restoreLocal(home: string) {
+  const file = join(home, 'agentd.sqlite');
+  const missing = new Error('This directory has no paused Orbit Home move.');
+  if (!existsSync(file)) throw missing;
+  const lock = lockHome(home);
+  try {
+    const db = openDatabase(file);
+    try {
+      db.transaction(() => {
+        if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'home_departure'").get()
+          || !db.prepare('DELETE FROM home_departure').run().changes) throw missing;
+        // The retired server may already have run everything due since the move.
+        const now = new Date();
+        db.prepare('UPDATE routines SET paused = 1, next_run_at = NULL, updated_at = ?').run(now.toISOString());
+        const upcoming = db.prepare('UPDATE cron_jobs SET next_run_at = ? WHERE id = ?');
+        const jobs = db.prepare<[], CronPattern & { id: string }>('SELECT id, expression, timezone FROM cron_jobs WHERE next_run_at IS NOT NULL').all();
+        for (const job of jobs) upcoming.run(nextAfter(job, now), job.id);
+      }).immediate();
+    } finally {
+      db.close();
+    }
+  } finally {
+    lock.close();
+  }
+  return 'Restored the local copy as it was at the move. Routines are paused. Cron jobs start at their next future occurrence.';
+}
+
+export async function homeCommand(home: string, args: string[], serverRetired = false): Promise<string> {
+  const [command, first, second] = args;
+  if (command === 'restore') {
+    if (args.length !== 1 || !serverRetired) throw new Error('Retire the server permanently before running agentctl home restore --server-retired.');
+    return restoreLocal(home);
+  }
+  if (command === 'init') {
+    if (!first || args.length > 3 || (second !== undefined && !/^\d{1,5}$/.test(second))) throw new Error('Usage: agentctl home init <email> [port]');
+    const { account, port } = await initHome(home, first, await password(), second === undefined ? undefined : Number(second));
+    return `Created Orbit Home for ${account.email}. Restart agentd to listen on 127.0.0.1:${port}.`;
+  }
+  const session = readSession(home);
+  if (command === 'login') {
+    if (!first || !second || args.length !== 3) throw new Error('Usage: agentctl home login <server> <email>');
+    if (session) throw new Error('Run agentctl home logout before signing in again.');
+    const server = homeOrigin(first);
+    const reply = await contact(server, 'login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: second, password: await password() }),
+    });
+    const login = Login.safeParse(reply);
+    if (!login.success || login.data.account.email !== second.trim().toLowerCase()) throw new Error('Unexpected Orbit Home sign-in response.');
+    createPrivate(home, sessionPath(home), { server, token: login.data.token });
+    return `Signed in to ${server} as ${login.data.account.email}.`;
+  }
+  if ((command !== 'status' && command !== 'logout') || args.length !== 1) throw new Error('Usage: agentctl home <init|login|status|logout|restore>');
+  if (!session) return 'Not signed in to Orbit Home.';
+  const headers = { authorization: `Bearer ${session.token}` };
+  if (command === 'status') {
+    const reply = await contact(session.server, 'account', { method: 'GET', headers });
+    const identity = Identity.safeParse(reply);
+    if (!identity.success) throw new Error('Unexpected Orbit Home account response.');
+    return `Signed in to ${session.server} as ${identity.data.account.email}.`;
+  }
+  unlinkSync(sessionPath(home));
+  const reply = await contact(session.server, 'session', { method: 'DELETE', headers }).catch(() => null);
+  if (!SignedOut.safeParse(reply).success) throw new Error('Signed out locally. Orbit Home did not confirm that it revoked this device.');
+  return 'Signed out of Orbit Home.';
+}

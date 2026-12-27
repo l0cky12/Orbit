@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Alert, StyleSheet, Switch, View } from 'react-native';
 import { problemText } from '../../api/client';
 import type { Routine, Run } from '../../api/schema';
-import { nextRunText, relativeTime, scheduleText } from '../../lib/when';
+import { relativeTime, routineControls, scheduleText } from '../../lib/when';
 import { RoutineEditor } from '../../routines/RoutineEditor';
 import { useClient } from '../../state/app';
 import { useResource } from '../../state/use-resource';
@@ -37,6 +37,7 @@ export default function RoutineScreen() {
   }, [client, id]);
   const resource = useResource(load, REFRESH_MS);
   const { data, error, reload, replace } = resource;
+  const controls = data && routineControls(data.routine, !!client.account);
   const [busy, setBusy] = useState<'run' | 'pause' | 'delete' | null>(null);
   const [isEditing, setEditing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -57,10 +58,10 @@ export default function RoutineScreen() {
   const openRun = (sessionId: string) => router.push({ pathname: '/chat/[id]', params: { id: sessionId } });
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/routines'));
 
-  const remove = async () => {
+  const remove = async (updatedAt?: string) => {
     setBusy('delete');
     try {
-      await client.removeRoutine(id);
+      await client.removeRoutine(id, updatedAt);
       haptics.good();
       if (navigation.isFocused()) leave();
     } catch (failure) {
@@ -69,10 +70,10 @@ export default function RoutineScreen() {
       setBusy(null);
     }
   };
-  const confirmRemove = ({ title }: Routine) =>
+  const confirmRemove = ({ title, updatedAt }: Routine) =>
     Alert.alert(`Delete ${title}?`, 'This stops the run that is working now and deletes the list of runs. You cannot undo this.', [
       { text: 'Keep', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => void remove() },
+      { text: 'Delete', style: 'destructive', onPress: () => void remove(updatedAt) },
     ]);
 
   return (
@@ -90,16 +91,16 @@ export default function RoutineScreen() {
               <View style={styles.grow}>
                 <Label variant="strong">{scheduleText(data.routine.schedule)}</Label>
                 <Label variant="small" color="textSoft">
-                  {nextRunText(data.routine)}
+                  {controls?.status}
                 </Label>
               </View>
-              <Switch
+              {controls?.canToggle && <Switch
                 accessibilityLabel="Run on schedule"
                 value={!data.routine.paused}
                 disabled={busy !== null}
                 trackColor={{ true: theme.accentFill }}
-                onValueChange={(isOn) => void act('pause', () => client.pauseRoutine(id, !isOn))}
-              />
+                onValueChange={(isOn) => void act('pause', () => client.pauseRoutine(id, !isOn, data.routine.updatedAt))}
+              />}
             </View>
             <Label color="textSoft" selectable>
               {data.routine.prompt}

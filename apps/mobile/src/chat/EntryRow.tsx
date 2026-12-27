@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { QuestionCardView, type Settle } from '../question-card/QuestionCardView';
 import { TeammateMessage } from '../rooms/TeammateMessage';
 import type { Outgoing } from '../state/chat';
+import type { Saving } from '../state/connection';
+import { unsentStatus } from './draft-status';
 import type { Entry } from '../state/transcript';
 import { writtenPage } from '../pages/calls';
 import { PageCard } from '../pages/PageCard';
@@ -61,7 +63,7 @@ export const EntryRow = memo(function EntryRow({ sessionId, entry, deciding, isR
   }
 });
 
-export function OutgoingRow({ outgoing: { text, problem }, onRetry, onDiscard }: { outgoing: Outgoing; onRetry: () => void; onDiscard: () => void }) {
+export function OutgoingRow({ outgoing: { text, problem }, saving = 'saved', onRetry, onEdit, onDiscard }: { outgoing: Outgoing; saving?: Saving; onRetry: () => void; onEdit: () => void; onDiscard: () => void }) {
   return (
     <View style={styles.outgoing}>
       <UserBubble text={text} isPending />
@@ -70,8 +72,12 @@ export function OutgoingRow({ outgoing: { text, problem }, onRetry, onDiscard }:
           <Label variant="small" color="danger" style={styles.problem}>
             {`Not sent. ${problem}`}
           </Label>
+          <Label variant="small" color={saving === 'failed' ? 'danger' : 'textSoft'} style={styles.problem} testID="unsent-status">
+            {unsentStatus(saving)}
+          </Label>
           <View style={styles.actions}>
             <Button label="Delete" kind="soft" feel="tap" onPress={onDiscard} style={styles.action} />
+            <Button label="Edit" kind="soft" feel="tap" onPress={onEdit} style={styles.action} />
             <Button label="Send again" onPress={onRetry} style={styles.action} />
           </View>
         </>

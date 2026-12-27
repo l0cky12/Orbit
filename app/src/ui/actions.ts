@@ -1,7 +1,7 @@
 import { flushSync } from "react-dom";
 import { dropPending } from "../core/attachments/pending";
 import type { ExportFile } from "../core/export";
-import type { Look } from "../core/types";
+import type { Look, Routine } from "../core/types";
 import { selectionOf } from "../core/providers/catalog";
 import { isWaiting } from "../core/routines";
 import { speechEngine } from "../core/voice/config";
@@ -14,7 +14,7 @@ import { toast } from "./overlay-state";
 import { interview, isInterviewing } from "./interview";
 import { currentChoice, hasNoProvider, needsProviders, NO_PROVIDER, providers } from "./models";
 import { params } from "./params";
-import { core, currentBot, detailsOpen, isNarrow, isRail, itemsOf, startView, view } from "./session";
+import { core, currentBot, detailsOpen, home, isNarrow, isRail, itemsOf, startView, view } from "./session";
 import { dropSpoken, prepareSpoken, tidySpoken } from "./spoken";
 import { freshChat, type View } from "./state";
 import { voiceOf } from "./voice";
@@ -33,15 +33,27 @@ export function createBot(look: Look) {
   selectBot(core.createBot(look));
 }
 
+export async function toggleRoutine(botId: string, routine: Routine) {
+  try {
+    await core.saveRoutine({ botId, routine: { ...routine, on: !routine.on } });
+  } catch (error) {
+    toast(troubleOf(error));
+  }
+}
+
 export function deleteBot(botId: string) {
+  if (home && core.snapshot().bots.find((bot) => bot.id === botId)?.routines.length) {
+    return toast("Remove this bot's routines before deleting it.");
+  }
   const { [botId]: _draft, ...drafts } = view.get().drafts;
   const next = core.snapshot().bots.find((bot) => bot.id !== botId);
   if (next && currentBot()?.id === botId) selectBot(next.id);
   core.deleteBot(botId);
-  view.set({ drafts, hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
+  view.set({ ...(!home && { drafts }), hiddenSuggestions: view.get().hiddenSuggestions.filter((id) => id !== botId) });
 }
 
 export function startOver() {
+  if (home) return;
   cancelDictation();
   view.set({ ...startView, ...freshChat });
   dropPending();

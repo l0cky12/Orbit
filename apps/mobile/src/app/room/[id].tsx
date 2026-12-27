@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { problemText } from '../../api/client';
 import { ApprovalCard } from '../../chat/CallCard';
 import { MessageRow } from '../../rooms/MessageRow';
+import { draftStatus } from '../../chat/draft-status';
 import { RoomComposer } from '../../rooms/RoomComposer';
 import { callOf, workingText } from '../../rooms/room';
 import { createRoomSend } from '../../rooms/send';
@@ -38,8 +39,9 @@ function RoomView({ id }: { id: string }) {
   const load = useCallback(() => client.room(id), [client, id]);
   const { data: room, error, reload } = useResource(load, REFRESH_MS);
   const { busy, problem, act, decide } = useActions(reload);
-  const draft = useMemo(() => createRoomSend({ client, roomId: id }), [client, id]);
+  const draft = useMemo(() => createRoomSend({ client, roomId: id, drafts: connection.drafts }), [client, id]);
   const { text, isSending, problem: sendProblem } = useStore(draft.store);
+  const { saving } = useStore(connection.drafts.store);
   const { reach } = useStore(connection.store);
   const list = useRef<FlatList>(null);
   const isNearEnd = useRef(true);
@@ -150,7 +152,7 @@ function RoomView({ id }: { id: string }) {
           </View>
         )}
         {room && <SubagentPills workers={room.subagents} onChanged={reload} />}
-        <RoomComposer text={text} onChangeText={draft.type} onMention={draft.mention} onSend={() => void send()} isSending={isSending} members={room?.members ?? []} />
+        <RoomComposer text={text} onChangeText={draft.type} onMention={draft.mention} onSend={() => void send()} isSending={isSending} members={room?.members ?? []} saved={draftStatus(saving, text !== '')} isSaveFailing={saving === 'failed'} />
         <View style={{ height: Math.max(insets.bottom, space.m) }} />
       </KeyboardAvoidingView>
 

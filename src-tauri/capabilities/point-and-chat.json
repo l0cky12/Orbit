@@ -12,6 +12,9 @@
     "allow-captured-picture",
     "allow-captured-region",
     "allow-dismiss-point-and-chat",
+    "allow-home-profile",
+    "allow-home-revision",
+    "allow-home-status",
     "allow-load-documents",
     "allow-show-point-and-chat"
   ]

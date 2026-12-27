@@ -2,12 +2,17 @@ import { load } from "./vite.mjs";
 
 export const page = { focused: false };
 export const answers = {
+  home_status: () => ({ kind: "local" }),
   load_documents: () => ({}),
   desktop_status: () => ({ agentd: { state: "connected", url: "http://127.0.0.1" } }),
 };
 export const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 const callbacks = [];
+export function channel({ id }) {
+  let index = 0;
+  return (message) => callbacks[id]({ index: index++, message });
+}
 const events = new Map();
 answers["plugin:event|listen"] = ({ event, handler }) => void events.set(event, callbacks[handler]);
 export async function emit(event, payload) {
@@ -29,7 +34,7 @@ function store(key, newValue) {
   windowEvents.dispatchEvent(Object.assign(new Event("storage"), { key, newValue }));
 }
 
-function openWindow(search) {
+export function openWindow(search) {
   Object.assign(globalThis, {
     isTauri: true,
     localStorage: { setItem: store, removeItem: (key) => store(key, null) },

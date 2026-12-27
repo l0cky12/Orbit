@@ -12,6 +12,7 @@ pub mod draft_cards;
 pub mod follow;
 pub mod google;
 pub mod hardware;
+pub mod home;
 mod hyprland;
 pub mod kokoro;
 pub mod library;
@@ -71,7 +72,6 @@ use crate::{
     notify::Notifier,
     point_and_chat::PointAndChat,
     shortcut::Shortcut,
-    store::{Documents, Sessions},
     voice::{Voice, downloads::Catalog},
     windows::{MAIN, POINT_AND_CHAT, QUICK_CHAT},
 };
@@ -92,9 +92,7 @@ type Follows = HashMap<(String, Followed), async_runtime::JoinHandle<()>>;
 struct Shell {
     client: Arc<Client>,
     autostart: Autostart,
-    documents: Documents,
     launch: Option<Launch>,
-    log: PathBuf,
     desktop: watch::Sender<Desktop>,
     actions: mpsc::UnboundedSender<Action>,
     tray: watch::Receiver<bool>,
@@ -160,8 +158,10 @@ fn asked_for(arguments: impl IntoIterator<Item = String>) -> Option<Action> {
 
 fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let data = app.path().app_data_dir()?;
-    let documents = Documents::open(data.join("documents"))?;
-    let sessions = Sessions::open(data.join("sessions.json"))?;
+    let connection = Arc::new(home::Connection::open(data.clone(), agentd::home())?);
+    if connection.data != data {
+        app.manage(windows::WebviewData(connection.data.join("webview")));
+    }
     let app_id = app.config().identifier.clone();
     let env = app.env();
     let executable = tauri::utils::platform::current_exe()?;
@@ -174,15 +174,16 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let first = asked_for(env::args());
     let main_first = first.is_none();
 
-    let (link, linked) = watch::channel(Link::Connecting);
+    let client = connection.client.clone();
+    let linked = client.link();
     let (quit, quitting) = watch::channel(false);
     let (desktop, _) = watch::channel(Desktop::default());
     let (actions, asked) = mpsc::unbounded_channel();
     let (tray_shown, tray) = watch::channel(false);
     let (shortcut_state, shortcut) = watch::channel(Shortcut::Off);
 
-    let (launch, log) = (Launch::find(), data.join("agentd.log"));
-    let supervisor = async_runtime::spawn(agentd::supervise(agentd::home(), launch.clone(), log.clone(), link, quitting));
+    let launch = connection.local_daemon.as_ref().and_then(|_| Launch::find());
+    let supervisor = async_runtime::spawn(connection.clone().supervise(launch.clone(), quitting));
     async_runtime::spawn(tray::run(desktop.subscribe(), linked.clone(), actions.clone(), tray_shown));
     async_runtime::spawn(shortcut::run(app_id.clone(), desktop.subscribe(), actions.clone(), shortcut_state));
     async_runtime::spawn(act(app.handle().clone(), asked, desktop.subscribe()));
@@ -192,18 +193,18 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     if let Some(action) = first {
         actions.send(action)?;
     }
-    let client = Arc::new(Client::new(linked, sessions));
-    let cleaning = client.clone();
-    async_runtime::spawn(async move { cleaning.clean_up().await });
+    if connection.local_daemon.is_some() {
+        let cleaning = client.clone();
+        async_runtime::spawn(async move { cleaning.clean_up().await });
+    }
     let decorated = hyprland.is_none();
     app.manage(Supervisor { quit, task: Mutex::new(Some(supervisor)) });
-    let voice = Voice::new(data.join("voice-models"), Catalog::of_the_page(), search_path(), client.clone());
+    let voice = Voice::new(connection.data.join("voice-models"), Catalog::of_the_page(), search_path(), client.clone());
+    app.manage(connection);
     app.manage(Shell {
         client,
         autostart,
-        documents,
         launch,
-        log,
         desktop,
         notifier: Notifier::new(app_id, actions.clone()),
         actions,

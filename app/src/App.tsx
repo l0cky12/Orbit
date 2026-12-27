@@ -3,15 +3,19 @@ import { ArtifactPanel } from "./components/chat/ArtifactPanel";
 import { AvatarSheen } from "./components/Avatar";
 import { Chat } from "./components/chat/Chat";
 import { Details } from "./components/details/Details";
+import { openCreateBot } from "./components/dialogs/bot-dialogs";
+import { HomeNotice } from "./components/dialogs/home-settings";
+import { openSettings } from "./components/dialogs/settings";
 import { Loading } from "./components/Loading";
 import { Onboarding } from "./components/onboarding/Onboarding";
 import { Overlays } from "./components/overlays/Overlays";
 import { PagePanel } from "./components/pages/PagePanel";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import type { Bot } from "./core/types";
+import { useStore } from "./lib/store";
 import { cx } from "./lib/cx";
 import { closePanes } from "./ui/actions";
-import { useCurrentBot, useLayout, useTheme, useView, useWorld } from "./ui/session";
+import { home, mode, useCurrentBot, useLayout, useTheme, useView, useWorld } from "./ui/session";
 
 export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }> }) {
   const theme = useTheme();
@@ -22,12 +26,55 @@ export function App({ Content = Panes }: { Content?: ComponentType<{ bot: Bot }>
     Object.assign(document.documentElement.dataset, { theme, density });
   }, [theme, density]);
 
+  const panes = phase === "ready" && bot ? <Content bot={bot} /> : <Empty />;
   return (
     <>
       <AvatarSheen />
-      {phase === "ready" && bot ? <Content bot={bot} /> : <div className="app" id="app"><Loading label="Opening Orbit" /></div>}
+      {home ? (
+        <div className="home-window">
+          <HomeNotice sync={home} open={() => openSettings("home")} />
+          {panes}
+        </div>
+      ) : panes}
       <Overlays />
     </>
+  );
+}
+
+function Empty() {
+  if (mode.kind === "error") return (
+    <div className="loading home-empty" role="alert">
+      <p>Orbit could not check your account. {mode.message}</p>
+      <button className="pill" onClick={() => location.reload()}>Try again</button>
+    </div>
+  );
+  if (home) return <EmptyHome sync={home} />;
+  return <div className="app" id="app"><Loading label="Opening Orbit" /></div>;
+}
+
+function EmptyHome({ sync }: { sync: NonNullable<typeof home> }) {
+  const { state, unsaved } = useStore(sync.status, (s) => s);
+  const writing = useView((v) => Object.values(v.drafts).some((text) => text.trim() !== ""));
+  return (
+    <div className="loading home-empty">
+      {state === "loading" ? <Loading label="Opening Orbit Home" /> : (
+        <>
+          <p>{sync.loaded() ? "No bots in this home" : "Orbit could not load your bots."}</p>
+          {sync.empty() && (
+            <p>To bring existing work here, leave this Home empty. On the original computer, sign in and choose “Move this installation”.</p>
+          )}
+          {!sync.loaded() && (unsaved || writing) && (
+            <p role="status">
+              {unsaved && "Bot changes from your last session are kept on this device and will show when Orbit Home opens. "}
+              {writing && "Message drafts are kept on this device too."}
+            </p>
+          )}
+          {state === "saved" && <button className="pill is-solid" onClick={() => openCreateBot()}>Create a bot</button>}
+          {state === "offline" && <button className="pill is-solid" onClick={() => void sync.retry()}>Try again</button>}
+          <button className="pill" onClick={() => openSettings("home")}>Orbit Home settings</button>
+        </>
+      )}
+    </div>
   );
 }
 
