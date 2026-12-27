@@ -144,34 +144,65 @@ it('refuses moving until queued follow-ups have been sent or cancelled', async (
   expect(starts).not.toContain(cancelled.id);
 });
 
+const recovery = move + '/follow-ups';
+type ReviewedMessage = { sessionId: string; id: string; text: string; position: string; revision: string };
+
+// An older install can have a queue without a Bot mapping or even a chat history.
+function seedQueue(local: Home, owner: string, sessionId: string, text: string) {
+  const db = openDatabase(join(local.path, 'agentd.sqlite'));
+  try {
+    db.prepare('INSERT INTO chat_follow_up_queues VALUES (?, ?, 0)').run(owner, sessionId);
+    return String(db.prepare(
+      'INSERT INTO chat_follow_ups (owner, session_id, id, text) VALUES (?, ?, ?, ?)',
+    ).run(owner, sessionId, 'same', text).lastInsertRowid);
+  } finally {
+    db.close();
+  }
+}
+
+it('keeps foreign messages private and refuses a cancellation reviewed before restart', async () => {
+  const local = makeHome();
+  const hidden = randomUUID();
+  seedQueue(local, 'local', hidden, 'Mine');
+  const foreign = seedQueue(local, 'foreign', randomUUID(), 'Foreign message');
+  const first = await startInProcess(local);
+  const review = (api: ApiClient) => api.call<{ messages: ReviewedMessage[] }>('GET', recovery);
+  const previous = await review(first.api);
+  expect(previous.messages).toMatchObject([{ sessionId: hidden, text: 'Mine' }]);
+  await first.daemon.stop();
+  const { api } = await startInProcess(local);
+  const cancel = ({ position, revision }: ReviewedMessage) => api.call('POST', recovery + '/cancel', { position, revision });
+  await expect(cancel(previous.messages[0]!)).rejects.toThrow(/409/);
+  const { messages } = await review(api);
+  expect(messages).toMatchObject([{ sessionId: hidden, text: 'Mine' }]);
+  await expect(cancel({ ...messages[0]!, position: foreign })).rejects.toThrow(/409/);
+  await cancel(messages[0]!);
+  expect(await review(api)).toEqual({ messages: [] });
+  const { credentials } = await device((await host()).server);
+  await expect(api.call('POST', move, { ...empty, ...credentials })).rejects.toThrow(/409.*queued messages outside the current profile/);
+  const check = openDatabase(join(local.path, 'agentd.sqlite'));
+  try {
+    expect(check.prepare('SELECT owner, text FROM chat_follow_ups WHERE text IS NOT NULL').all()).toEqual([
+      { owner: 'foreign', text: 'Foreign message' },
+    ]);
+  } finally {
+    check.close();
+  }
+});
+
 it.each([false, true])('recovers a hidden queue after restart (reachable queue: %s)', async (reachable) => {
   const privateValue = 'synthetic-secret-from-a-legacy-queue';
   const local = makeHome({}, { TEST_KEY: privateValue });
   const first = await startInProcess(local);
   const old = randomUUID();
-  const foreign = randomUUID();
   const current = await Session.create(first.api);
   const queue = (id: string) => `/v1/sessions/${id}/follow-ups`;
-  const recovery = move + '/follow-ups';
   const approval = call('write_file', { path: 'pending.txt', content: 'synthetic' });
   await first.api.call('PUT', '/v1/agents', { agents: [{ id: bot.id, name: bot.name, instructions: bot.instructions, sessionId: current.id }] });
   const pending = (await current.send(approval)).approvals;
-  // A legacy queue can outlive both the Bot mapping and its chat history.
   await first.daemon.stop();
-  const database = join(local.path, 'agentd.sqlite');
-  const seed = (owner: string, sessionId: string, text: string) => {
-    const db = openDatabase(database);
-    try {
-      db.prepare('INSERT INTO chat_follow_up_queues VALUES (?, ?, 0)').run(owner, sessionId);
-      return String(db.prepare(
-        'INSERT INTO chat_follow_ups (owner, session_id, id, text) VALUES (?, ?, ?, ?)',
-      ).run(owner, sessionId, 'same', text).lastInsertRowid);
-    } finally {
-      db.close();
-    }
-  };
-  seed('local', old, 'Hidden message ' + privateValue);
-  if (reachable) seed('local', current.id, 'Reachable message');
+  seedQueue(local, 'local', old, 'Hidden message ' + privateValue);
+  if (reachable) seedQueue(local, 'local', current.id, 'Reachable message');
 
   const source = await startInProcess(local);
   const shared = await host();
@@ -180,18 +211,15 @@ it.each([false, true])('recovers a hidden queue after restart (reachable queue: 
   await expect(retry()).rejects.toThrow(/409.*queued/i);
   expect(await api.call('GET', path)).toMatchObject({ revision: 0, bots: [] });
   await expect(api.call('GET', recovery)).rejects.toThrow(/404/);
-  const foreignPosition = seed('foreign', foreign, 'Foreign message');
-  type Item = { sessionId: string; id: string; text: string; position: string; revision: string };
-  const review = () => source.api.call<{ messages: Item[] }>('GET', recovery);
+  const review = () => source.api.call<{ messages: ReviewedMessage[] }>('GET', recovery);
   const { messages } = await review();
   expect(messages).toMatchObject([
     { sessionId: old, id: 'same', text: 'Hidden message [redacted:TEST_KEY]' },
     ...(reachable ? [{ sessionId: current.id, id: 'same', text: 'Reachable message' }] : []),
   ]);
-  const cancel = ({ position, revision }: Item) => source.api.call('POST', recovery + '/cancel', { position, revision });
+  const cancel = ({ position, revision }: ReviewedMessage) => source.api.call('POST', recovery + '/cancel', { position, revision });
   const hidden = messages[0]!;
   await expect(api.call('POST', recovery + '/cancel', { position: hidden.position, revision: hidden.revision })).rejects.toThrow(/404/);
-  await expect(cancel({ ...hidden, position: foreignPosition })).rejects.toThrow(/409/);
   await expect(source.api.call('GET', queue(old))).rejects.toThrow(/404/);
   if (reachable) {
     expect(await source.api.call('GET', queue(current.id))).toMatchObject({ paused: true });
@@ -206,18 +234,6 @@ it.each([false, true])('recovers a hidden queue after restart (reachable queue: 
     await cancel((await review()).messages[0]!);
   }
   expect((await new Session(source.api, current.id).view()).approvals).toEqual(pending);
-  await expect(retry()).rejects.toThrow(/409.*queued/);
-  const check = openDatabase(database);
-  try {
-    expect(check.prepare('SELECT owner, text FROM chat_follow_ups ORDER BY position').all()).toEqual([
-      { owner: 'local', text: null },
-      ...(reachable ? [{ owner: 'local', text: null }] : []),
-      { owner: 'foreign', text: 'Foreign message' },
-    ]);
-    check.prepare('DELETE FROM chat_follow_ups WHERE owner = ?').run('foreign');
-  } finally {
-    check.close();
-  }
   const chat = new Session(source.api, current.id);
   await expect(retry()).rejects.toThrow(/409.*pending approvals/);
   expect((await chat.view()).approvals).toEqual(pending);

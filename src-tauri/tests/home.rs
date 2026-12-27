@@ -444,6 +444,50 @@ async fn a_second_install_reads_the_first_conversation_and_follows_its_events() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn local_move_review_reaches_the_real_daemon_and_cancels_only_the_selected_message() {
+    use orbit_desktop::agentd::Launch;
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("agentd");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("config.json"), r#"{"port":0,"provider":{"kind":"fake"}}"#).unwrap();
+    let local = open(root.path());
+    let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/main.js");
+    let (quit, quitting) = watch::channel(false);
+    let host = tokio::spawn(local.clone().supervise(Some(Launch::at(main)), quitting));
+    let mut link = local.client.link();
+    timeout(Duration::from_secs(20), link.wait_for(|link| matches!(link, Link::Connected(_)))).await.unwrap().unwrap();
+    let url = match &*link.borrow() {
+        Link::Connected(endpoint) => endpoint.url.clone(),
+        _ => panic!("the daemon is offline"),
+    };
+    let token = fs::read_to_string(folder.join("token")).unwrap();
+    let api = reqwest::Client::new();
+    let post = |path: &str| api.post(format!("{url}{path}")).bearer_auth(token.trim());
+    // This chat has no desktop mapping, as on an older installation after a reset.
+    let chat: Value = post("/v1/sessions").json(&json!({})).send().await.unwrap().json().await.unwrap();
+    let id = chat["id"].as_str().unwrap();
+    let message = json!({"text":r#"call write_file {"path":"never","content":"test"}"#,"turnId":"blocked"});
+    post(&format!("/v1/sessions/{id}/messages")).json(&message).send().await.unwrap().error_for_status().unwrap();
+    for text in ["first", "second"] {
+        let follow_up = json!({"id": text, "text": text});
+        post(&format!("/v1/sessions/{id}/follow-ups")).json(&follow_up).send().await.unwrap().error_for_status().unwrap();
+    }
+    let list = local.move_follow_ups(None).await.unwrap();
+    let first = &list["messages"][0];
+    assert_eq!(first["sessionId"], id);
+    assert_eq!(first["text"], "first");
+    let target = json!({"position": first["position"], "revision": first["revision"]});
+    let remaining = local.move_follow_ups(Some(serde_json::from_value(target.clone()).unwrap())).await.unwrap();
+    assert_eq!(remaining["messages"], json!([list["messages"][1]]));
+    assert_eq!(remaining["messages"][0]["text"], "second");
+    assert!(local.move_follow_ups(Some(serde_json::from_value(target).unwrap())).await.unwrap_err().contains("changed"));
+    assert_eq!(local.move_follow_ups(None).await.unwrap(), remaining);
+    assert!(!folder.join("workspace/never").exists());
+    quit.send_replace(true);
+    timeout(Duration::from_secs(10), host).await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping() {
     use orbit_desktop::{
         agentd::Launch,

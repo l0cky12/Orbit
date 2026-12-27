@@ -46,6 +46,16 @@ export class ChatFollowUps {
       .digest('hex');
   }
 
+  // Never move a database with pending text. Only this owner's messages can be
+  // shown or cancelled by the local desktop.
+  moveBlocker(): 'review' | 'unavailable' | null {
+    const waiting = this.db.prepare<[string], { mine: number | null }>(`
+      SELECT MAX(owner = ?) AS mine FROM chat_follow_ups WHERE text IS NOT NULL
+    `).get(this.owner);
+    if (waiting?.mine === 1) return 'review';
+    return waiting?.mine === 0 ? 'unavailable' : null;
+  }
+
   reviewForMove() {
     const rows = this.db.prepare<[string], ReviewRow>(`
       SELECT session_id AS sessionId, id, text, selection, CAST(position AS TEXT) AS position

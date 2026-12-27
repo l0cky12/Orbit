@@ -30,9 +30,8 @@ function desktop(options) {
       sessionStorage.setItem("revision", String(base + 1));
       return { ...profile(bots.map(({ profile: _, ...bot }) => ({ ...bot, profile: null }))), revision: base + 1 };
     },
-    home_login: ({ move }) => {
+    home_login: () => {
       if (options.loginError) throw options.loginError;
-      if (move && sessionStorage.getItem("queue")) throw "Resume or cancel queued messages before moving.";
     },
     home_move_follow_ups: ({ cancel }) => {
       let messages = JSON.parse(stored("queue", "[]"));
@@ -210,7 +209,7 @@ check("move reviews, refreshes and cancels queued messages without automatically
   await enter("password", "test-password");
   await t.click('.home-settings [type="submit"]');
   await t.see(".home-move-review", "Hidden message");
-  await t.see(".home-settings > [role=alert]", "Resume or cancel queued messages");
+  assert.equal(await t.evaluate("calls.some(c => c.command === 'home_login')"), false);
   assert.equal(await t.evaluate("document.querySelector('[name=password]').value"), "");
   assert.ok(await t.evaluate(notScrolling));
   await button("Cancel queued message");
@@ -233,11 +232,12 @@ check("move reviews, refreshes and cancels queued messages without automatically
     { position: "1", revision: "edited" },
     { position: "2", revision: "new" },
   ]);
-  assert.equal(await t.evaluate("calls.filter(c => c.command === 'home_login').length"), 1);
+  assert.equal(await t.evaluate("calls.filter(c => c.command === 'home_login').length"), 0);
   assert.equal(await t.evaluate("calls.some(c => c.command === 'home_restart')"), false);
   await enter("password", "test-password");
   await t.click('.home-settings [type="submit"]');
   await t.until("calls.some(c => c.command === 'home_restart')");
+  assert.equal(await t.evaluate("calls.filter(c => c.command === 'home_login').length"), 1);
 }, { query: "theme=dark", width: 420, height: 820 });
 
 check("a rejected edit offers the saved home and supports signing out", async (t) => {

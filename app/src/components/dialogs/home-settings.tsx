@@ -137,28 +137,29 @@ export function SharedWorkspaceLink({ go }: { go: (page: SettingsPage) => void }
   );
 }
 
-function MoveQueueReview({ close }: { close: () => void }) {
-  const [messages, setMessages] = useState<MoveFollowUp[]>([]);
+function MoveQueueReview({ initial, close }: { initial: MoveFollowUp[]; close: () => void }) {
+  const [messages, setMessages] = useState(initial);
   const [selected, setSelected] = useState<string>();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const working = useRef(false);
   const [error, setError] = useState("");
 
-  async function load(message?: MoveFollowUp) {
+  async function update(request: () => Promise<{ messages: MoveFollowUp[] }>) {
+    if (working.current) return;
+    working.current = true;
     setLoading(true);
     setSelected(undefined);
     setError("");
     try {
-      const target = message && { position: message.position, revision: message.revision };
-      setMessages((await shell.homeMoveFollowUps(target)).messages);
+      setMessages((await request()).messages);
     } catch (reason) {
       setMessages([]);
       setError(troubleOf(reason));
     } finally {
+      working.current = false;
       setLoading(false);
     }
   }
-
-  useEffect(() => { void load(); }, []);
 
   return (
     <Section title="Queued messages on this device">
@@ -176,7 +177,8 @@ function MoveQueueReview({ close }: { close: () => void }) {
                 <>
                   <p>Cancel this queued message? It will be removed from the queue.</p>
                   <button className="pill" type="button" onClick={() => setSelected(undefined)}>Keep message</button>
-                  <button className="pill" type="button" onClick={() => void load(message)}>Confirm cancellation</button>
+                  <button className="pill" type="button" disabled={loading}
+                    onClick={() => void update(() => shell.cancelMoveFollowUp(message))}>Confirm cancellation</button>
                 </>
               ) : (
                 <button className="pill" type="button" disabled={loading || selected !== undefined}
@@ -185,7 +187,7 @@ function MoveQueueReview({ close }: { close: () => void }) {
             </li>
           ))}
         </ul>
-        <button className="pill" type="button" disabled={loading} onClick={() => void load()}>Refresh list</button>
+        <button className="pill" type="button" disabled={loading} onClick={() => void update(shell.homeMoveFollowUps)}>Refresh list</button>
         <button className="pill" type="button" disabled={loading} onClick={close}>Back to move</button>
       </div>
     </Section>
@@ -195,11 +197,23 @@ function MoveQueueReview({ close }: { close: () => void }) {
 export function HomeSettings() {
   const password = useRef<HTMLInputElement>(null);
   const [move, setMove] = useState(false);
-  const [review, setReview] = useState(false);
+  const [review, setReview] = useState<MoveFollowUp[] | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [restartError, setRestartError] = useState("");
   const cloud = managedCloud(mode);
+
+  async function reviewQueues() {
+    setBusy("Checking queued messages…");
+    setError("");
+    try {
+      setReview((await shell.homeMoveFollowUps()).messages);
+    } catch (reason) {
+      setError(troubleOf(reason));
+    } finally {
+      setBusy("");
+    }
+  }
 
   async function restart() {
     setRestartError("");
@@ -216,6 +230,14 @@ export function HomeSettings() {
     setBusy(form ? move ? "Moving to Orbit Home. This can take a few minutes." : "Signing in…" : "Signing out…");
     setError("");
     try {
+      if (form && move) {
+        const { messages } = await shell.homeMoveFollowUps();
+        if (messages.length) {
+          setReview(messages);
+          setBusy("");
+          return;
+        }
+      }
       if ((!home || home.loaded()) && !(await saveNow())) throw new Error("Orbit could not save changes on this device. Try again.");
       if (form) {
         await shell.homeLogin({
@@ -225,9 +247,7 @@ export function HomeSettings() {
       } else await shell.homeLogout();
       await restart();
     } catch (reason) {
-      const message = troubleOf(reason);
-      setError(message);
-      if (form && move && /queued messages/i.test(message)) setReview(true);
+      setError(troubleOf(reason));
       setBusy("");
     }
   }
@@ -255,16 +275,17 @@ export function HomeSettings() {
             <Field ref={password} required label="Password" name="password" type="password" autoComplete="off" />
             <Section>
               <label className="home-move">
-                <input type="checkbox" name="move" checked={move} onChange={(event) => { setMove(event.target.checked); setReview(false); }} />
+                <input type="checkbox" name="move" checked={move} onChange={(event) => { setMove(event.target.checked); setReview(null); }} />
                 Move this installation to an empty Orbit Home
               </label>
               <p>{move
                 ? "Finish active chats first. Orbit sends bots, chats, memories, rooms, routines, run history and tasks to Orbit Home. Event routines arrive paused because their connections stay on this computer. The local copy stays offline as a backup. Files, drafts, permissions and provider secrets stay here."
                 : "Leave this off to join an existing home. Your local bots and chats stay separate."}</p>
-              {move && !review && <button className="pill home-review-button" type="button" onClick={() => setReview(true)}>Review queued messages</button>}
+              {move && !review && <button className="pill home-review-button" type="button" disabled={!!busy}
+                onClick={() => void reviewQueues()}>Review queued messages</button>}
             </Section>
-            {move && review && <MoveQueueReview close={() => { setReview(false); setError(""); }} />}
-            <button className="pill is-solid" type="submit" disabled={!!busy || review}>{move ? "Sign in, move and restart" : "Sign in and restart"}</button>
+            {move && review && <MoveQueueReview initial={review} close={() => setReview(null)} />}
+            <button className="pill is-solid" type="submit" disabled={!!busy || !!review}>{move ? "Sign in, move and restart" : "Sign in and restart"}</button>
           </form>
         </>
       )}

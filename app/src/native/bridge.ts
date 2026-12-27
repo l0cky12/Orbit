@@ -278,8 +278,9 @@ export function listenForFiles(over: (at: Point | null) => void, drop: (drop: Fi
 
 export const shell = {
   homeStatus: () => invoke<HomeStatus>("home_status", {}),
-  homeMoveFollowUps: (cancel?: Pick<MoveFollowUp, "position" | "revision">) =>
-    invoke<{ messages: MoveFollowUp[] }>("home_move_follow_ups", { cancel }),
+  homeMoveFollowUps: () => invoke<{ messages: MoveFollowUp[] }>("home_move_follow_ups", {}),
+  cancelMoveFollowUp: ({ position, revision }: Pick<MoveFollowUp, "position" | "revision">) =>
+    invoke<{ messages: MoveFollowUp[] }>("home_move_follow_ups", { cancel: { position, revision } }),
   homeLogin: (details: LoginDetails) => invoke<void>("home_login", { ...details }),
   homeLogout: () => invoke<void>("home_logout", {}),
   homeRestart: () => invoke<void>("home_restart", {}),

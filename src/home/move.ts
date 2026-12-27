@@ -22,13 +22,15 @@ type Background = { settle(): Promise<void>; pause(): void; resume(): void };
 
 export class Moves {
   readonly #db: Db;
+  readonly #followUps: ChatFollowUps;
   readonly #closing = new AbortController();
   #frozen: boolean;
   #writers = 0;
   #moving: Promise<void> | null = null;
 
-  constructor(db: Db) {
+  constructor(db: Db, followUps: ChatFollowUps) {
     this.#db = db;
+    this.#followUps = followUps;
     db.exec(`
       CREATE TABLE IF NOT EXISTS home_departure (
         singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -61,7 +63,8 @@ export class Moves {
     await this.#moving?.catch(() => {});
   }
 
-  addRoutes(server: Server, storage: Storage, background: Background, followUps: ChatFollowUps) {
+  addRoutes(server: Server, storage: Storage, background: Background) {
+    const followUps = this.#followUps;
     const Move = localLinks(storage.profile).extend(credentials);
     addRoutes(server, [
       ['GET', FOLLOW_UPS, async (request) => {
@@ -120,7 +123,9 @@ export class Moves {
     let payload = previous?.payload;
     if (!payload) {
       if (this.#writers) throw new HttpError(409, 'Let the current changes finish saving and try again.');
-      if (db.prepare('SELECT 1 FROM chat_follow_ups WHERE text IS NOT NULL LIMIT 1').get()) {
+      const blocker = this.#followUps.moveBlocker();
+      if (blocker === 'unavailable') throw new HttpError(409, 'This copy has queued messages outside the current profile. Keep this copy and check the original profile before moving.');
+      if (blocker === 'review') {
         throw new HttpError(409, 'Resume or cancel queued messages before moving. You can review them in Orbit Home settings.');
       }
       this.#frozen = true;
