@@ -92,7 +92,6 @@ impl Client {
     }
 
     pub async fn suggest_routine(&self, bot: &str, session: &str, turn: &str, timezone: &str) -> Result<Option<Offer>, ApiError> {
-        let _same_session = self.opening.lock().await;
         self.check_suggestion_session(bot, session)?;
         let path = path_of(&["sessions", session, "routine-suggestions"]);
         let body = json!({ "botId": bot, "turnId": turn, "timezone": timezone });
@@ -104,7 +103,6 @@ impl Client {
     }
 
     pub async fn dismiss_routine_suggestion(&self, bot: &str, session: &str, id: &str) -> Result<(), ApiError> {
-        let _same_session = self.opening.lock().await;
         self.check_suggestion_session(bot, session)?;
         let path = path_of(&["sessions", session, "routine-suggestions", id, "dismiss"]);
         self.call(Method::POST, &path, Some(json!({}))).await.map(drop)

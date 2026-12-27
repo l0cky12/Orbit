@@ -155,6 +155,28 @@ test("consent must be enabled before the manual send and is rechecked on refresh
   assert.deepEqual(calls, []);
 });
 
+test("leaving the window or covering the chat keeps the current review without tracking background sends", async () => {
+  const delayed = Promise.withResolvers();
+  const { suggestions, calls, show } = setup({ suggest: () => delayed.promise });
+  await suggestions.refresh();
+  suggestions.sent("bot", "turn");
+  emit(suggestions, events("turn"));
+  show(false);
+  delayed.resolve(offer);
+  await flush();
+  const shown = suggestions.store.get().offer;
+  assert.ok(shown);
+  show(true);
+  suggestions.setBot("bot", false);
+  suggestions.sent("bot", "covered");
+  emit(suggestions, events("covered"));
+  suggestions.setBot("bot", true);
+  await flush();
+  assert.deepEqual(calls.map(([name]) => name), ["suggest"]);
+  assert.equal(suggestions.isCurrent(shown), true);
+  await suggestions.dismiss(shown);
+});
+
 test("switching Bots or replacing a conversation drops a late offer and stale controls", async () => {
   const delayed = Promise.withResolvers();
   const { suggestions, calls } = setup({ suggest: () => delayed.promise });

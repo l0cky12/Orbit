@@ -29,6 +29,7 @@ export const hasTime = ({ expiresAt }: RoutineOffer) => Date.parse(expiresAt) > 
 export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: () => boolean) {
   const store = createStore<State>({ settings: undefined, settingsError: null, changing: false, offer: null, working: false });
   let bot: string | null = null;
+  let inChat = false;
   let latest = 0;
   let reading: Promise<void> | undefined;
 
@@ -44,10 +45,10 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
   }
 
   async function consider({ botId, sessionId, turnId, timezone, replyId }: RoutineRead) {
-    if (!enabledHere(botId) || !chatIsVisible()) return;
+    if (!inChat || !enabledHere(botId) || !chatIsVisible()) return;
     const mine = ++latest;
     const offer = await shell.suggestRoutine({ botId, sessionId, turnId, timezone }).catch(() => null);
-    if (mine !== latest || !offer || !hasTime(offer) || !enabledHere(botId) || !chatIsVisible()) return;
+    if (mine !== latest || !offer || !hasTime(offer) || !enabledHere(botId)) return;
     if (store.get().offer?.offer.id !== offer.id) store.set({ offer: { botId, sessionId, replyId, offer } });
   }
 
@@ -114,13 +115,14 @@ export function createRoutineSuggestions(shell: SuggestionShell, chatIsVisible: 
     refresh,
     changeSettings,
     isCurrent,
-    setBot(next: string | null) {
+    setBot(next: string | null, visible = true) {
+      inChat = visible;
       if (bot === next) return;
       bot = next;
       invalidate();
     },
     sent(botId: string, turnId: string) {
-      if (enabledHere(botId) && chatIsVisible()) tracking.sent(botId, turnId);
+      if (inChat && enabledHere(botId) && chatIsVisible()) tracking.sent(botId, turnId);
     },
     refused: tracking.refused,
     update(botId: string, update: FollowUpdate) {

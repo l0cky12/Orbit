@@ -11,9 +11,9 @@ export function runRoutineSuggestions(desktop: Pick<Store<{ status: DesktopStatu
   const sync = () => {
     const bot = currentBot();
     const { voiceChat, voiceMuted, recording, drawer } = view.get();
-    const visible = !document.hidden && document.hasFocus() && !drawer && !pageIsOpen() && team.get().open === null;
+    const visible = !drawer && !pageIsOpen() && team.get().open === null;
     const eligible = bot && !bot.hidden && !bot.shared && !voiceChat && !voiceMuted && !recording;
-    suggestions.setBot(connected() && visible && eligible ? bot.id : null);
+    suggestions.setBot(connected() && eligible ? bot.id : null, visible);
   };
   const refresh = () => {
     if (connected()) void suggestions.refresh();
@@ -32,12 +32,10 @@ export function runRoutineSuggestions(desktop: Pick<Store<{ status: DesktopStatu
   team.subscribe(sync);
   onPageViewerChanged(sync);
   window.addEventListener("focus", refresh);
-  window.addEventListener("blur", () => suggestions.setBot(null));
   window.addEventListener("online", refreshOnConnect);
   window.addEventListener("offline", refreshOnConnect);
   window.addEventListener("visibilitychange", () => {
-    if (document.hidden) sync();
-    else refresh();
+    if (!document.hidden) refresh();
   });
   refreshOnConnect();
 }
