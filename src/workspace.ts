@@ -135,7 +135,8 @@ export class Workspace {
         });
       } catch (error) {
         const cause = error instanceof Error ? error.cause : null;
-        if (folder === '' || !isUnreadable(cause)) throw error;
+        const locked = process.platform === 'win32' && (hasCode(error, 'EBUSY') || hasCode(error, 'EPERM'));
+        if (folder === '' || (!isUnreadable(error) && !isUnreadable(cause) && !locked)) throw error;
       }
       if (seen > limits.entries) return { files, truncated: true };
     }
@@ -198,7 +199,7 @@ export class Workspace {
           });
         }
         if (!(await lstat(path)).isDirectory() || !isInside(this.root, realpathSync(path))) {
-          throw new Error(`${path} is not a workspace directory`);
+          throw Object.assign(new Error(`${path} is not a workspace directory`), { code: 'ENOTDIR' });
         }
       }
       return work((name) => join(path, name), null);

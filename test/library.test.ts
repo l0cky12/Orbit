@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import type { LibraryFile, Preview } from '../src/library.js';
@@ -209,6 +209,19 @@ describe('the workspace file walk', () => {
     expect(await walk(2, 2, () => true)).toEqual({ truncated: true, files: [] });
   });
 
+  it('keeps listing when a subfolder disappears before the walk reaches it', async ({ expect }) => {
+    const home = makeHome();
+    mkdirSync(home.file('gone'), { recursive: true });
+    writeFileSync(home.file('keep.txt'), 'keep');
+    const workspace = new Workspace(home.workspace);
+    const result = await workspace.files({ entries: 10, depth: 2 }, (name) => {
+      if (name === 'gone') rmdirSync(home.file(name));
+      return false;
+    });
+    expect(existsSync(home.file('gone'))).toBe(false);
+    expect(result).toMatchObject({ truncated: false, files: [{ path: 'keep.txt' }] });
+  });
+
   it('keeps directory order through a partial batch and skips vanished files and replacement links', async ({ expect }) => {
     const home = makeHome();
     mkdirSync(home.workspace);
@@ -235,7 +248,7 @@ describe('the workspace file walk', () => {
     const swap = `
       const { renameSync, symlinkSync, unlinkSync } = require('node:fs');
       const [dir, outside] = process.argv.slice(1);
-      for (;;) { renameSync(dir, dir + '-kept'); symlinkSync(outside, dir); unlinkSync(dir); renameSync(dir + '-kept', dir); }
+      for (;;) { renameSync(dir, dir + '-kept'); symlinkSync(outside, dir, 'junction'); unlinkSync(dir); renameSync(dir + '-kept', dir); }
     `;
     const swapper = spawn(process.execPath, ['-e', swap, home.file('dir'), outside]);
     onFileFinished(async () => void swapper.kill('SIGKILL'));
