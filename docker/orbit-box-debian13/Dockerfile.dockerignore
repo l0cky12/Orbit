@@ -6,5 +6,6 @@
 !src
 !scripts/package-gmail.mjs
 !apps/mobile/relay
+!packages/cloud-control-plane/src/connect-token.ts
 !docker/orbit-box-debian13
 **/node_modules

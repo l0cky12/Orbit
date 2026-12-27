@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import { execFile, fork, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import Database from 'better-sqlite3';
+import { installCloud } from './cloud-flow.mjs';
+import { Agent, root, until } from './harness.mjs';
+
+const profile = '/v1/home/profile';
+const bot = { id: 'pip', name: 'Pip', instructions: 'Take notes.', selection: null, profile: null };
+const password = 'temporary orbit cloud account';
+
+async function container(home, url, env, image) {
+  const { ApiClient } = await import('../../dist/client.js');
+  const name = 'verify-home-' + env.ORBIT_BOX_ID;
+  const docker = (...args) => promisify(execFile)('docker', args, { env: { ...process.env, ...env }, timeout: 30_000 });
+  // The control plane and the container use loopback for the signing keys and API.
+  await docker('create', '--name', name, '--network', 'host', '--user', process.getuid() + ':' + process.getgid(),
+    '--volume', home + ':/home/orbit/.agentd', ...Object.keys(env).flatMap((key) => ['--env', key]), image);
+  const agent = {
+    home,
+    async boot() {
+      await docker('start', name);
+      await until('the packaged box', () => fetch(url + '/healthz').then((response) => response.ok, () => false));
+      this.client = ApiClient.local(home);
+    },
+    shutDown: () => docker('stop', name),
+  };
+  const stop = () => docker('rm', '--force', '--volumes', name);
+  try {
+    await agent.boot();
+    return { agent, url, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+async function startBox(context, env) {
+  const agent = new Agent({ ...context, managedAccountId: env.ORBIT_HOME_ACCOUNT_ID });
+  const url = 'http://127.0.0.1:' + env.ORBIT_BOX_PORT;
+  if (process.env.ORBIT_HOME_TEST_IMAGE) return container(agent.home, url, env, process.env.ORBIT_HOME_TEST_IMAGE);
+  await agent.boot();
+  const bridge = spawn(process.execPath, [join(root, 'docker/orbit-box-debian13/bridge.mjs')], {
+    env: { ...env, HOME: agent.home, AGENTD_HOME: agent.home, ORBIT_RUN: agent.home },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  const closed = once(bridge, 'close');
+  const stop = async () => {
+    bridge.kill();
+    await closed;
+    await agent.shutDown();
+  };
+  try {
+    await until('the box bridge', () => {
+      if (bridge.exitCode !== null) throw new Error('the bridge exited');
+      return fetch(url + '/healthz').then((response) => response.ok, () => false);
+    });
+    return { agent, url, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+async function testCloud(context) {
+  await installCloud();
+  const child = fork(join(root, 'packages/cloud-control-plane/test/home-stand-in.ts'));
+  const closed = once(child, 'exit');
+  const [service] = await Promise.race([once(child, 'message'), closed.then(() => { throw new Error('the test Cloud service stopped'); })]);
+  const boxes = new Map();
+  const starting = [];
+  let failure;
+  child.on('message', ({ env }) => {
+    starting.push(startBox(context, env).then((box) => boxes.set(env.ORBIT_HOME_ACCOUNT_ID, box), (error) => { failure = error; }));
+  });
+  const post = (path, body, token) => fetch(service.url + '/v1/' + path, {
+    method: 'POST', body: JSON.stringify(body), headers: token ? { authorization: 'Bearer ' + token } : {},
+  });
+  const signIn = (email) => post('home/login', { email, password });
+  return {
+    boxes, server: service.url,
+    async enroll(email) {
+      const account = await post('accounts', { email, password });
+      assert.equal(account.status, 201);
+      const { token } = await account.json();
+      const checkout = await post('billing/checkout', { plan: 'starter' }, token);
+      assert.equal(checkout.status, 201);
+      const { url } = await checkout.json();
+      assert.equal(new URL(url).origin, service.stripe);
+      assert.equal((await fetch(url)).status, 200);
+      assert.equal((await signIn(email)).status, 503);
+    },
+    async login(email) {
+      return until('a verified box connection', async () => {
+        if (failure) throw failure;
+        const response = await signIn(email);
+        const data = await response.json();
+        if (response.status === 503 && data.error === 'home_starting') {
+          await delay(1000);
+          return false;
+        }
+        assert.equal(response.status, 200, data.error);
+        return data;
+      });
+    },
+    async stop() {
+      if (child.connected) child.disconnect();
+      await closed;
+      await Promise.all(starting);
+      await Promise.all([...boxes.values()].map((box) => box.stop()));
+    },
+  };
+}
+
+async function privateBox(box) {
+  const { signTicket } = await import('../../dist/boxes/ticket.js');
+  const token = readFileSync(join(box.agent.home, 'token'), 'utf8').trim();
+  const headers = { authorization: 'Bearer ' + token };
+  for (const path of ['/desktop/vnc.html', '/v1/sessions']) {
+    const response = await fetch(box.url + path, { headers });
+    assert.equal(response.status, 401);
+  }
+  const socket = request(box.url + '/desktop/socket?ticket=' + signTicket(token), {
+    headers: { Connection: 'Upgrade', Upgrade: 'websocket' }, signal: AbortSignal.timeout(3000),
+  });
+  const answer = once(socket, 'response');
+  socket.end();
+  const [response] = await answer;
+  assert.equal(response.resume().statusCode, 401);
+}
+
+async function roundTrip(context, cloud) {
+  const { ApiClient } = await import('../../dist/client.js');
+  const { createPrivate, sessionPath } = await import('../../dist/home/account.js');
+  const { step } = context;
+  const email = 'desktop@example.com';
+  const other = 'elsewhere@example.com';
+  const desktop = new Agent(context);
+  const laptop = new Agent(context);
+  async function device(install, email) {
+    const { account, token } = await cloud.login(email);
+    createPrivate(install.home, sessionPath(install.home), { server: cloud.server, token });
+    return { account, token, api: ApiClient.fromHome(install.home) };
+  }
+  const send = async (api, id, text) => {
+    const path = '/v1/sessions/' + id;
+    await api.call('POST', path + '/messages', { text });
+    await until('the fake provider to finish', async () => (await api.call('GET', path)).status === 'idle');
+  };
+  await step('two test subscriptions each get a private workspace', () => Promise.all([cloud.enroll(email), cloud.enroll(other)]));
+  const { account, token, api: first } = await step('a device connects through Cloud, the box bridge and agentd', () => device(desktop, email));
+  assert.equal(cloud.boxes.size, 2);
+  const box = cloud.boxes.get(account.id);
+  await step('the dedicated box refuses ordinary relay and desktop access', () => privateBox(box));
+  let chat, plan;
+  await step('desktop moves its chat, memory and routine, then shuts down', async () => {
+    await desktop.boot();
+    const local = ApiClient.local(desktop.home);
+    chat = (await local.call('POST', '/v1/sessions', {})).id;
+    await send(local, chat, 'Desknotes');
+    await local.call('POST', '/v1/memories', { text: 'Friday workshop' });
+    plan = await local.call('POST', '/v1/routines', { title: 'Daily notes', prompt: 'Summarize', schedule: { kind: 'interval', everySeconds: 86400 } });
+    await local.call('PUT', '/v1/agents', { agents: [{ id: bot.id, name: bot.name, instructions: bot.instructions, sessionId: chat }] });
+    const move = { server: cloud.server, token, accountId: account.id, bots: [bot], byBot: { pip: chat }, botByRoutine: { [plan.id]: 'pip' } };
+    assert.deepEqual(await local.call('POST', '/v1/home/move', move), { ok: true });
+    await assert.rejects(local.call('POST', '/v1/memories', { text: 'stale' }), /409/);
+    assert.equal((await first.call('GET', profile)).byBot.pip, chat);
+    await desktop.shutDown();
+  });
+  const history = '/v1/routines/' + plan.id + '/runs';
+  await step('the scheduled slot runs once with both clients off', async () => {
+    const db = new Database(join(box.agent.home, 'agentd.sqlite'));
+    try {
+      db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), plan.id);
+    } finally {
+      db.close();
+    }
+    await until('scheduled run', async () => (await box.agent.client.call('GET', history)).runs[0]?.outcome === 'completed');
+  });
+  const second = await step('a fresh laptop reads the same work and saves an edit', async () => {
+    const { api } = await device(laptop, email);
+    const saved = await api.call('GET', profile);
+    assert.equal(saved.byBot.pip, chat);
+    assert.equal(saved.botByRoutine[plan.id], 'pip');
+    assert.equal((await api.call('GET', '/v1/search?query=Desknotes')).total, 1);
+    assert.equal((await api.call('GET', '/v1/memories')).memories[0].text, 'Friday workshop');
+    await send(api, chat, 'Laptopnotes');
+    await api.call('PUT', profile, { revision: saved.revision, bots: [{ ...bot, name: 'Pip on the laptop' }] });
+    return api;
+  });
+  await step('a restart keeps the changes and refuses a stale edit', async () => {
+    await box.agent.shutDown();
+    await assert.rejects(first.call('GET', profile), /503/);
+    await box.agent.boot();
+    const back = ApiClient.fromHome(desktop.home);
+    const current = await until('the restarted bridge to accept new grants', () => back.call('GET', profile).catch(async (error) => {
+      if (!error.message.includes('503')) throw error;
+      await delay(500);
+      return false;
+    }));
+    assert.equal(current.bots[0].name, 'Pip on the laptop');
+    assert.equal(current.byBot.pip, chat);
+    assert.equal((await back.call('GET', '/v1/search?query=Laptopnotes')).total, 1);
+    assert.equal((await back.call('GET', history)).runs.length, 1);
+    await back.call('PUT', profile, { revision: current.revision, bots: [bot] });
+    await assert.rejects(second.call('PUT', profile, { revision: current.revision, bots: [{ ...bot, name: 'Out of date' }] }), /409/);
+    await second.call('DELETE', '/v1/home/session');
+    await assert.rejects(second.call('GET', profile), /401/);
+    assert.equal((await back.call('GET', profile)).bots[0].name, bot.name);
+  });
+  await step('another account sees no chat, bots, memory or routines', async () => {
+    const { api } = await device(new Agent(context), other);
+    assert.deepEqual((await api.call('GET', profile)).bots, []);
+    assert.deepEqual((await api.call('GET', '/v1/memories')).memories, []);
+    assert.deepEqual((await api.call('GET', '/v1/routines')).routines, []);
+    await assert.rejects(api.call('GET', '/v1/sessions/' + chat), /404/);
+  });
+}
+
+export const homeFlow = {
+  name: 'home',
+  async run(context) {
+    const cloud = await testCloud(context);
+    try {
+      await roundTrip(context, cloud);
+    } finally {
+      await cloud.stop();
+    }
+  },
+};

@@ -87,6 +87,7 @@ const CRON_TICK_MS = 1_000;
 export type Daemon = { url: string; homeUrl: string | null; token: string; config: Config; stop(): Promise<void> };
 
 export type Override = {
+  managedAccountId?: string;
   provider?: Provider;
   presets?: Preset[];
   cliFolders?: string[];
@@ -133,7 +134,7 @@ async function start(config: Config, override: Override, releases: (() => void)[
 
   const db = openDatabase(join(config.home, 'agentd.sqlite'));
   releases.push(() => void db.close());
-  const owner = bindAccount(config.home, db);
+  const owner = bindAccount(config.home, db, override.managedAccountId);
   const log = new EventLog(db, secrets);
   const openVault = override.openVault ?? sharedKeychain({ home: config.home, ...(override.keychain && { backend: override.keychain }) });
   const memory = new MemoryStore(db, secrets, config.memoryTokenBudget);
@@ -250,14 +251,15 @@ async function start(config: Config, override: Override, releases: (() => void)[
     }
     team.start();
   };
-  if (gateway) {
-    releases.push(() => gateway.close());
+  if (gateway) releases.push(() => gateway.close());
+  const accountId = override.managedAccountId ?? gateway?.accountId;
+  if (accountId) {
     if (moves.frozen) throw new Error('This copy is paused after a move. It cannot host another Orbit Home.');
-    addImportRoutes(server, storage, gateway.accountId, () => notifications.skipImportedHistory());
+    addImportRoutes(server, storage, accountId, () => notifications.skipImportedHistory());
   } else {
     moves.addRoutes(server, storage, { settle: () => pollers.settled(), pause: () => team.stop(), resume });
   }
-  addMultiAgentRoutes(server, team, providers.selection, () => !!gateway || profile.shared());
+  addMultiAgentRoutes(server, team, providers.selection, () => !!accountId || profile.shared());
   writeEndpoint(config.home, url);
   if (!moves.frozen) resume();
   const tick = () => {

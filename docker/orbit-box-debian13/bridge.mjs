@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream';
 import { createWebSocketStream, WebSocketServer } from 'ws';
 import { createRelay } from '../../apps/mobile/relay/orbit-relay.mjs';
 import { isValidTicket } from '../../dist/boxes/ticket.js';
+import { managedHome } from './home.mjs';
 
 const home = process.env.AGENTD_HOME;
 const port = Number(process.env.ORBIT_BOX_PORT);
@@ -25,7 +26,13 @@ const TYPES = {
   '.oga': 'audio/ogg',
 };
 
-const relay = createRelay({ home });
+const managed = process.env.ORBIT_HOME_ACCOUNT_ID === undefined ? null : managedHome({
+  home,
+  accountId: process.env.ORBIT_HOME_ACCOUNT_ID,
+  boxId: process.env.ORBIT_BOX_ID,
+  issuer: process.env.ORBIT_CLOUD_ISSUER,
+});
+const relay = managed ? null : createRelay({ home });
 const sockets = new WebSocketServer({ noServer: true });
 
 const screenAnswers = () =>
@@ -48,6 +55,11 @@ function agentdAnswers() {
 }
 
 async function sendHealth(response) {
+  if (managed) {
+    const agentd = await agentdAnswers();
+    response.writeHead(agentd ? 200 : 503, { 'content-type': 'application/json' }).end(JSON.stringify({ agentd }));
+    return;
+  }
   const [agentd, desktop] = await Promise.all([agentdAnswers(), screenAnswers()]);
   response.writeHead(agentd && desktop ? 200 : 503, { 'content-type': 'application/json' }).end(JSON.stringify({ agentd, desktop }));
 }
@@ -69,6 +81,7 @@ const urlOf = (request) => (URL.canParse(request.url, 'http://box') ? new URL(re
 const server = createServer((request, response) => {
   const path = urlOf(request)?.pathname ?? '';
   if (request.method === 'GET' && path === '/healthz') return void sendHealth(response);
+  if (managed) return void managed(request, response);
   if (request.method === 'GET' && path.startsWith('/desktop/')) return sendViewerFile(path.slice('/desktop'.length), response);
   relay.emit('request', request, response);
 });
@@ -76,7 +89,7 @@ const server = createServer((request, response) => {
 server.on('upgrade', (request, socket, head) => {
   socket.on('error', () => socket.destroy());
   const url = urlOf(request);
-  if (url?.pathname !== '/desktop/socket' || !isValidTicket(readFileSync(join(home, 'token'), 'utf8').trim(), url.searchParams.get('ticket') ?? '')) {
+  if (managed || url?.pathname !== '/desktop/socket' || !isValidTicket(readFileSync(join(home, 'token'), 'utf8').trim(), url.searchParams.get('ticket') ?? '')) {
     return socket.end('HTTP/1.1 401 Unauthorized\r\nconnection: close\r\n\r\n');
   }
   sockets.handleUpgrade(request, socket, head, (client) => {
@@ -85,4 +98,5 @@ server.on('upgrade', (request, socket, head) => {
   });
 });
 
-server.listen(port, '0.0.0.0', () => console.log(`The bridge of this box listens on port ${port}.`));
+const loopback = managed && new URL(process.env.ORBIT_CLOUD_ISSUER).hostname === '127.0.0.1';
+server.listen(port, loopback ? '127.0.0.1' : '0.0.0.0', () => console.log(`The bridge of this box listens on port ${port}.`));

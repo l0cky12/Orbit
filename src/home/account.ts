@@ -51,15 +51,19 @@ function requireEmpty(db: Db) {
 }
 
 // The database can outlive its settings file or be restored from a backup.
-export function bindAccount(home: string, db: Db) {
+export function bindAccount(home: string, db: Db, managedId?: string) {
   const owner = loadAccount(home);
+  if (managedId !== undefined && (owner || !Account.shape.id.safeParse(managedId).success)) {
+    throw new Error('Orbit Cloud needs a dedicated workspace and a valid account ID.');
+  }
+  const accountId = managedId ?? owner?.account.id;
   if (hasRows(db, 'home_owner')) {
-    const match = db.prepare('SELECT 1 FROM home_owner WHERE account_id = ?').get(owner?.account.id ?? '');
-    if (!match) throw new Error('Restore the original Orbit Home account file for this database.');
-  } else if (owner) {
+    const match = db.prepare('SELECT 1 FROM home_owner WHERE account_id = ?').get(accountId ?? '');
+    if (!match) throw new Error('Restore the original Orbit Home account for this database.');
+  } else if (accountId) {
     requireEmpty(db);
     db.exec('CREATE TABLE IF NOT EXISTS home_owner (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), account_id TEXT NOT NULL) STRICT');
-    db.prepare('INSERT INTO home_owner VALUES (1, ?)').run(owner.account.id);
+    db.prepare('INSERT INTO home_owner VALUES (1, ?)').run(accountId);
   }
   return owner;
 }

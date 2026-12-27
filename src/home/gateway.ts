@@ -51,7 +51,10 @@ async function credentials(request: IncomingMessage): Promise<unknown> {
   }
 }
 
-async function forward(api: ApiClient, request: IncomingMessage, response: ServerResponse, method: string, target: string) {
+export async function forwardHome(api: ApiClient, request: IncomingMessage, response: ServerResponse, managed = false) {
+  const { method = '', url: target = '' } = request;
+  const key = managed && (method === 'PUT' || method === 'DELETE') && /^\/v1\/providers\/[a-z0-9-]+\/key$/.test(target);
+  if (!key && !allowed(method, target)) return answer(response, 404, { error: 'No such Home endpoint.' });
   const closed = new AbortController();
   response.once('close', () => closed.abort());
   const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -105,14 +108,13 @@ export async function startHomeGateway(owner: ReturnType<typeof loadAccount>, da
       for (const [open, id] of active) if (id === device.id) open.destroy();
       return answer(response, 200, { ok: true });
     }
-    if (!allowed(method, url)) return answer(response, 404, { error: 'No such Home endpoint.' });
     active.set(response, device.id);
     const expiry = setTimeout(() => response.destroy(), device.expires - Date.now());
     response.once('close', () => {
       clearTimeout(expiry);
       active.delete(response);
     });
-    await forward(api, request, response, method, url);
+    await forwardHome(api, request, response);
   };
 
   const server = createServer((request, response) => {

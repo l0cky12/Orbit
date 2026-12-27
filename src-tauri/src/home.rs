@@ -24,7 +24,7 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 const MOVE_WITHIN: Duration = Duration::from_secs(180);
 const CHANGED: &str = "Your bots changed on another device. Reload the saved version before trying again.";
 const RETRY_MOVE: &str = "Orbit could not confirm the move. Sign in again and choose to move your data again.";
-const BAD_SERVER: &str = "Enter the HTTPS address of your Orbit Home server without a path.";
+const BAD_SERVER: &str = "Enter the HTTPS address of Orbit Cloud without a path.";
 
 #[derive(Deserialize, Serialize)]
 pub struct Account {
@@ -53,8 +53,14 @@ struct Saved {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Status<'a> {
-    Local,
-    Home { server: &'a str, account: &'a Account },
+    Local {
+        #[serde(rename = "cloudUrl", skip_serializing_if = "Option::is_none")]
+        cloud_url: Option<&'a str>,
+    },
+    Home {
+        server: &'a str,
+        account: &'a Account,
+    },
 }
 
 #[derive(Deserialize, Serialize)]
@@ -82,11 +88,33 @@ pub struct Profile {
 pub struct Connection {
     file: PathBuf,
     saved: Saved,
+    cloud_url: Option<String>,
     link: watch::Sender<Link>,
     pub client: Arc<Client>,
     pub documents: Documents,
     pub data: PathBuf,
     pub local_daemon: Option<PathBuf>,
+}
+
+fn cloud_url(daemon: &Path) -> Option<String> {
+    let config: Value = serde_json::from_slice(&fs::read(daemon.join("config.json")).ok()?).ok()?;
+    origin(config["cloudUrl"].as_str()?).ok()
+}
+
+async fn login_error(response: reqwest::Response) -> &'static str {
+    let status = response.status().as_u16();
+    let body = response.json::<Value>().await.unwrap_or_default();
+    match body["error"].as_str() {
+        Some("no_plan") => "Choose a plan in Orbit Cloud before you sign in to Home.",
+        Some("quota_reached") => "Your plan has no free boxes. Orbit Home needs one box. Check your plan in Orbit Cloud.",
+        Some("payment_due") => "Update your payment details in Orbit Cloud before you set up Home.",
+        Some("box_suspended") => "Your plan no longer covers this workspace. Orbit Cloud has kept your files.",
+        Some("home_starting") => "Orbit Cloud is starting your workspace. Try signing in again in a minute.",
+        Some("home_failed" | "home_unavailable") => "Orbit Cloud could not start your workspace. Try again in a minute.",
+        _ if status == 401 => "Check your Orbit Cloud email and password.",
+        _ if status == 429 => "Too many sign-in attempts. Wait a few minutes and try again.",
+        _ => "Orbit Cloud could not sign you in. Check the address and try again.",
+    }
 }
 
 fn origin(address: &str) -> Result<String, &'static str> {
@@ -149,6 +177,7 @@ impl Connection {
     pub fn open(root: PathBuf, local: PathBuf) -> io::Result<Self> {
         let file = root.join("home.json");
         let saved = read_selection(&file)?;
+        let configured = cloud_url(&local);
         let (data, local_daemon) = match &saved.target {
             Target::Local if saved.generation == 0 => (root, Some(local)),
             Target::Local => {
@@ -158,7 +187,11 @@ impl Connection {
                 fs::DirBuilder::new().recursive(true).mode(0o700).create(&daemon)?;
                 let config = daemon.join("config.json");
                 if !config.try_exists()? {
-                    replace_file(&config, r#"{"port":0}"#)?;
+                    let mut settings = json!({"port":0});
+                    if let Some(url) = &configured {
+                        settings["cloudUrl"] = json!(url);
+                    }
+                    replace_file(&config, &settings.to_string())?;
                 }
                 (data, Some(daemon))
             }
@@ -174,12 +207,13 @@ impl Connection {
         let sessions = if local_daemon.is_some() { Sessions::open(data.join("sessions.json"))? } else { Sessions::home() };
         let (link, linked) = watch::channel(Link::Connecting);
         let client = Arc::new(Client::new(linked, sessions));
-        Ok(Self { file, saved, link, client, documents, data, local_daemon })
+        let cloud_url = local_daemon.as_deref().and_then(cloud_url).or(configured);
+        Ok(Self { file, saved, cloud_url, link, client, documents, data, local_daemon })
     }
 
     pub fn status(&self) -> Status<'_> {
         match &self.saved.target {
-            Target::Local => Status::Local,
+            Target::Local => Status::Local { cloud_url: self.cloud_url.as_deref() },
             Target::Home { server, device } => Status::Home { server, account: &device.account },
         }
     }
@@ -240,6 +274,9 @@ impl Connection {
             return Err("Sign out of Orbit Home before signing in again.".into());
         }
         let server = origin(server)?;
+        if self.cloud_url.as_ref().is_some_and(|configured| *configured != server) {
+            return Err("Sign in at the Orbit Cloud address configured on this device.".into());
+        }
         if move_data {
             self.client.wait_for_start().await?;
         }
@@ -249,9 +286,9 @@ impl Connection {
             .json(&json!({ "email": email.trim(), "password": password }))
             .send()
             .await
-            .map_err(|_| "Orbit could not reach your Home server.")?;
+            .map_err(|_| "Orbit could not reach Orbit Cloud. Check your connection and try again.")?;
         if !response.status().is_success() {
-            return Err("Orbit Home could not sign you in. Check your server, email and password.".into());
+            return Err(login_error(response).await.into());
         }
         let device =
             response.json::<Device>().await.ok().filter(Device::valid).ok_or("Orbit Home returned an invalid sign-in response.")?;
@@ -267,7 +304,10 @@ impl Connection {
             let result = self.client.call_within(MOVE_WITHIN, Method::POST, "/v1/home/move", Some(body)).await;
             if !matches!(result, Ok(ref answer) if answer["ok"] == true) {
                 device.revoke(&server).await;
-                return Err(RETRY_MOVE.into());
+                return Err(match result {
+                    Err(ApiError::Busy(message) | ApiError::Refused(message)) => message,
+                    _ => RETRY_MOVE.into(),
+                });
             }
         }
         let generation = self.saved.generation + u64::from(move_data);

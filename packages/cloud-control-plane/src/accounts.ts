@@ -37,10 +37,22 @@ export class Accounts {
   }
 
   async signIn(email: string, password: string): Promise<string> {
+    return this.#open(await this.verify(email, password));
+  }
+
+  async verify(email: string, password: string): Promise<Account> {
     const account = this.#store.accountByEmail(email);
     const matches = await isPassword(password, account?.passwordHash ?? (await this.#nobody));
     if (!account || !matches) throw new ApiError(400, 'wrong_credentials', 'The email address or the password is wrong.');
-    return this.#open(account);
+    return account;
+  }
+
+  openHome(account: Account): string {
+    return this.#open(account, 'oh_', 14 * 24 * 60 * 60 * 1000);
+  }
+
+  homeOf(token: string): Account | null {
+    return token.startsWith('oh_') ? this.#store.accountBySession(hashToken(token)) : null;
   }
 
   signOut(token: string): void {
@@ -48,12 +60,12 @@ export class Accounts {
   }
 
   of(token: string): Account | null {
-    return this.#store.accountBySession(hashToken(token));
+    return token.startsWith('ocs_') ? this.#store.accountBySession(hashToken(token)) : null;
   }
 
-  #open(account: Account): string {
-    const token = `ocs_${randomBytes(32).toString('base64url')}`;
-    this.#store.addSession(hashToken(token), account.id, Date.now() + SESSION_MS);
+  #open(account: Account, prefix = 'ocs_', lifetime = SESSION_MS): string {
+    const token = prefix + randomBytes(32).toString('base64url');
+    this.#store.addSession(hashToken(token), account.id, Date.now() + lifetime);
     return token;
   }
 }

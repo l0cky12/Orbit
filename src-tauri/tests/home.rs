@@ -557,3 +557,40 @@ async fn two_desktop_installs_move_and_resume_a_real_daemon_without_overlapping(
     assert!(fresh.documents.load().unwrap().is_empty());
     shut_down(host_quit).await;
 }
+
+#[tokio::test]
+async fn configured_cloud_offers_only_its_origin_and_explains_provisioning_and_quota() {
+    let root = tempfile::tempdir().unwrap();
+    let agentd = root.path().join("agentd");
+    fs::create_dir(&agentd).unwrap();
+    let gateway = Daemon::answering(|_| (503, json!({"error":"home_starting", "message":"untrusted"}))).await;
+    let server = address(&gateway);
+    fs::write(agentd.join("config.json"), json!({"cloudUrl":format!("{server}/"), "other":"private"}).to_string()).unwrap();
+    let local = open(root.path());
+    assert_eq!(json!(local.status()), json!({"kind":"local","cloudUrl":server}));
+    let other = Daemon::answering(|_| (409, json!({"error":"quota_reached"}))).await;
+    assert!(local.login(&address(&other), EMAIL, PASSWORD, false, vec![]).await.is_err());
+    assert!(other.asked().is_empty());
+    let error = local.login(&server, EMAIL, PASSWORD, false, vec![]).await.unwrap_err();
+    assert!(error.contains("starting") && !error.contains("untrusted"), "{error}");
+    fs::write(agentd.join("config.json"), r#"{"cloudUrl":"https://name:password@example.org/cloud"}"#).unwrap();
+    let unconfigured = open(root.path());
+    assert_eq!(json!(unconfigured.status()), json!({"kind":"local"}));
+    let error = unconfigured.login(&address(&other), EMAIL, PASSWORD, false, vec![]).await.unwrap_err();
+    assert!(error.contains("box"), "{error}");
+}
+
+#[tokio::test]
+async fn a_refused_move_explains_which_local_work_to_finish() {
+    let root = tempfile::tempdir().unwrap();
+    let local = Daemon::answering(|_| (409, json!({"error":"Finish pending approvals before moving."}))).await;
+    local_endpoint(root.path(), &local);
+    let gateway = Daemon::answering(|line| auth(line, "a1")).await;
+    let connection = open(root.path());
+    let _quit = run(&connection);
+    connected(&connection).await;
+    let error = connection.login(&address(&gateway), EMAIL, PASSWORD, true, vec![]).await.unwrap_err();
+    assert!(error.contains("approvals"), "{error}");
+    assert!(gateway.asked().iter().any(|(line, _)| line == "DELETE /v1/home/session"));
+    assert_eq!(json!(open(root.path()).status()), json!({"kind":"local"}));
+}

@@ -44,6 +44,8 @@ struct CloudBox {
     name: String,
     status: String,
     created_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    is_home: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]

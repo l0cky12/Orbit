@@ -13,6 +13,9 @@ const password = 'verify-live cloud password';
 
 const service = join(root, 'packages/cloud-control-plane');
 
+let installing;
+export const installCloud = () => installing ??= install();
+
 async function install() {
   if (existsSync(join(service, 'node_modules'))) return;
   const [code] = await once(spawn('npm', ['ci', '--silent'], { cwd: service, stdio: 'inherit' }), 'close');
@@ -20,7 +23,7 @@ async function install() {
 }
 
 async function startCloud(folder) {
-  await install();
+  await installCloud();
   const child = spawn(process.execPath, [join(service, 'test/stand-in.ts')], { stdio: ['pipe', 'pipe', 'pipe'] });
   child.stderr.pipe(createWriteStream(join(folder, 'control-plane.log')));
   const closed = once(child, 'close');
