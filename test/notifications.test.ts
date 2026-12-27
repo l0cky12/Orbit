@@ -12,6 +12,7 @@ import type { ApiClient } from '../src/client.js';
 import { openDatabase } from '../src/db.js';
 import { EventLog, type EventBody } from '../src/events.js';
 import { FakeProvider } from '../src/fake.js';
+import { alertFor, messageOf } from '../src/notifications/alerts.js';
 import { Apns } from '../src/notifications/apns.js';
 import { Notifications, type BotView, type DeviceView } from '../src/notifications/notifications.js';
 import { isQuiet, Registration } from '../src/notifications/registration.js';
@@ -89,7 +90,7 @@ function openNotifications(apns: Apns | null) {
     return id;
   };
   const register = (more: Partial<Registration>, id: string = randomUUID()) => notifications.register(id, Registration.parse(more));
-  return { home, log, secrets, notifications, say, create, register };
+  return { home, db, log, secrets, notifications, say, create, register };
 }
 
 const put = (api: ApiClient, id: string, body: object) => api.call<{ device: DeviceView }>('PUT', `/v1/notifications/devices/${id}`, body);
@@ -604,6 +605,64 @@ describe.concurrent('dispatch', () => {
     const waiting = await until('both cards', () => (notifications.collect(id)?.length === 2 ? notifications.collect(id) : null));
     const cards = (waiting ?? []).map(({ message }) => notifications.card(decodeURIComponent(message.link.replace('orbit://card/', ''))));
     expect(cards).toEqual(chats.map((sessionId) => ({ sessionId })));
+  });
+
+  it('uses the earliest live-redacted tool call and the persona as of the approval', async ({ expect }) => {
+    const { log, notifications, secrets, create, register } = openNotifications(null);
+    const chat = create('Notes about private-title');
+    const other = create('Other chat');
+    const { id } = register({ showPreview: true, mutedBots: [chat, 'later'] });
+    log.append(chat, [
+      { kind: 'turn_started', turnId: 'first', text: '', context: '', persona: { id: 'first', instructions: '' } },
+      { kind: 'tool_call', turnId: 'first', callId: 'private-first', tool: 'first-tool', input: {}, access: 'needs_approval' },
+      { kind: 'turn_ended', turnId: 'first', status: 'cancelled', reason: '' },
+    ]);
+    log.append(other, [{ kind: 'tool_call', turnId: 'other', callId: 'private-second', tool: 'other-tool', input: {}, access: 'needs_approval' }]);
+    log.append(chat, [
+      { kind: 'turn_started', turnId: 'second', text: '', context: '' },
+      { kind: 'tool_call', turnId: 'second', callId: 'private-second', tool: 'second-tool', input: {}, access: 'needs_approval' },
+      { kind: 'waiting_approval', turnId: 'second', callId: 'private-second', reason: 'writes private-title' },
+      { kind: 'turn_started', turnId: 'later', text: '', context: '', persona: { id: 'later', instructions: '' } },
+    ]);
+    secrets.hideAll([['call', 'private-first'], ['call', 'private-second'], ['title', 'private-title']]);
+    const events = log.read(chat);
+    const approval = events.find((event) => event.kind === 'waiting_approval');
+    const alert = approval && alertFor(approval, () => events.filter(({ seq }) => seq <= approval.seq));
+    if (!alert) throw new Error('missing reference alert');
+    const [waiting] = await until('the approval', () => {
+      const messages = notifications.collect(id);
+      return messages?.length ? messages : null;
+    });
+    expect(waiting?.message).toEqual(messageOf(alert, true));
+    expect(waiting?.message).toMatchObject({
+      title: 'Notes about [redacted:title]',
+      body: 'Needs your approval: first-tool writes [redacted:title]',
+    });
+    log.append(chat, [{ kind: 'approval_decided', turnId: 'second', callId: 'private-second', decision: 'deny', note: '' }]);
+    expect(notifications.collect(id)).toEqual([]);
+  });
+
+  it('reads the stored event body for recovered calls and ignores a call that arrived after its approval', async ({ expect }) => {
+    const { db, log, notifications, create, register } = openNotifications(null);
+    const chat = create('Recovered chat');
+    const { id } = register({ showPreview: true });
+    // The body is authoritative on replay, even for a row with a legacy kind column.
+    db.prepare('INSERT INTO events (session_id, kind, body, created_at) VALUES (?, ?, ?, ?)').run(chat, 'legacy', JSON.stringify({
+      kind: 'tool_call', turnId: 't', callId: 'recovered', tool: 'recovered-tool', input: {}, access: 'needs_approval',
+    }), new Date().toISOString());
+    log.append(chat, [
+      { kind: 'waiting_approval', turnId: 't', callId: 'recovered', reason: 'writes' },
+      { kind: 'waiting_approval', turnId: 't', callId: 'late', reason: 'writes' },
+      { kind: 'tool_call', turnId: 't', callId: 'late', tool: 'late-tool', input: {}, access: 'needs_approval' },
+    ]);
+    const waiting = await until('both approvals', () => {
+      const messages = notifications.collect(id);
+      return messages?.length === 2 ? messages : null;
+    });
+    expect(waiting.map(({ message }) => message.body)).toEqual([
+      'Needs your approval: recovered-tool writes',
+      'Needs your approval: A tool writes',
+    ]);
   });
 
   it('still finds a Bot after many newer routine runs', ({ expect }) => {
