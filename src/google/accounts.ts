@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -18,17 +19,21 @@ const Account = z.strictObject({
   ended: EndedReason.nullable(),
 });
 export type GoogleAccount = z.infer<typeof Account>;
-const AccountsFile = z.strictObject({ accounts: z.array(Account) });
+const AccountsFile = z.strictObject({ accounts: z.array(Account), gmailDefault: AccountId.optional() });
+
+function gmailDefaultOf(accounts: GoogleAccount[], preferred?: string): string | undefined {
+  const gmail = accounts.filter(({ services }) => services.includes('gmail'));
+  return gmail.find(({ id }) => id === preferred)?.id ?? gmail[0]?.id;
+}
 
 type Held = { token: string; expiresAt: number };
 /** What a sign-in still lacks before Orbit can keep it. */
 export type Missing = { scopes: string[]; consent: boolean };
 
-const vaultName = (id: string) => `google-refresh-token:${id}`;
-
 /** Holds one refresh token for each Google account, whatever the number of services. The file on disk names the accounts, and only the keychain has the tokens. */
 export class GoogleAccounts {
   readonly #path: string;
+  readonly #namespace: string;
   readonly #oauth: GoogleOAuth;
   readonly #openVault: () => Promise<Keychain>;
   readonly #secrets: Secrets;
@@ -36,14 +41,23 @@ export class GoogleAccounts {
   readonly #held = new Map<string, Held>();
   readonly #queues = new Map<string, Promise<unknown>>();
   #accounts: ReadonlyMap<string, GoogleAccount>;
+  #gmailDefault: string | undefined;
 
   constructor(deps: { home: string; oauth: GoogleOAuth; openVault: () => Promise<Keychain>; secrets: Secrets; log: Logger }) {
-    this.#path = join(deps.home, 'google-accounts.json');
+    const client = deps.oauth.packagedId;
+    this.#namespace = client ? `-${createHash('sha256').update(client).digest('hex').slice(0, 24)}` : '';
+    this.#path = join(deps.home, `google-accounts${this.#namespace}.json`);
     this.#oauth = deps.oauth;
     this.#openVault = deps.openVault;
     this.#secrets = deps.secrets;
     this.#log = deps.log;
-    this.#accounts = new Map((existsSync(this.#path) ? this.#read() : []).map((account) => [account.id, account]));
+    const { accounts, gmailDefault } = existsSync(this.#path) ? this.#read() : { accounts: [], gmailDefault: undefined };
+    this.#accounts = new Map(accounts.map((account) => [account.id, account]));
+    this.#gmailDefault = gmailDefaultOf(accounts, gmailDefault);
+  }
+
+  #vaultName(id: string): string {
+    return `google-refresh-token${this.#namespace}:${id}`;
   }
 
   get isEmpty(): boolean {
@@ -51,7 +65,19 @@ export class GoogleAccounts {
   }
 
   get = (id: string): GoogleAccount | undefined => this.#accounts.get(id);
-  using = (service: ServiceId): GoogleAccount[] => [...this.#accounts.values()].filter(({ services }) => services.includes(service));
+
+  using(service: ServiceId): GoogleAccount[] {
+    const accounts = [...this.#accounts.values()].filter(({ services }) => services.includes(service));
+    if (service !== 'gmail') return accounts;
+    const preferred = this.#gmailDefault;
+    return accounts.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred));
+  }
+
+  setGmailDefault(id: string): boolean {
+    if (!this.get(id)?.services.includes('gmail')) return false;
+    this.#save([...this.#accounts.values()], id);
+    return true;
+  }
 
   /** A token that lives for at least five more minutes. Calls for one account wait for each other, so they share one renewal. */
   async accessToken(id: string, rejected?: string): Promise<string> {
@@ -73,14 +99,14 @@ export class GoogleAccounts {
         throw new Error(`${email} now belongs to another Google account. Remove the old one from its Google services in Orbit, then sign in again.`);
       }
       const vault = await this.#openVault();
-      const refreshToken = signIn.refreshToken ?? (await vault.get(vaultName(id)));
+      const refreshToken = signIn.refreshToken ?? (await vault.get(this.#vaultName(id)));
       if (refreshToken === null) return { scopes, consent: true };
       const tokens = signIn.refreshToken === undefined ? await this.#refreshOrNull(refreshToken) : signIn;
       if (tokens === null) return { scopes, consent: true };
-      if (signIn.refreshToken === undefined && tokens.refreshToken !== undefined) await vault.set(vaultName(id), tokens.refreshToken);
+      if (signIn.refreshToken === undefined && tokens.refreshToken !== undefined) await vault.set(this.#vaultName(id), tokens.refreshToken);
       if (!scopes.every((scope) => tokens.scopes.includes(scope))) return { scopes, consent: false };
       const newest = tokens.refreshToken ?? refreshToken;
-      await vault.set(vaultName(id), newest);
+      await vault.set(this.#vaultName(id), newest);
       this.#hold(id, tokens, newest);
       this.#put({ id, email, services, refreshedAt: Date.now(), ended: null });
       return null;
@@ -98,8 +124,8 @@ export class GoogleAccounts {
         return true;
       }
       const vault = await this.#openVault();
-      const refreshToken = await vault.get(vaultName(id));
-      await vault.delete(vaultName(id));
+      const refreshToken = await vault.get(this.#vaultName(id));
+      await vault.delete(this.#vaultName(id));
       this.#held.delete(id);
       this.#save([...this.#accounts.values()].filter((other) => other.id !== id));
       if (refreshToken !== null) {
@@ -138,12 +164,12 @@ export class GoogleAccounts {
     if (!account) throw new Error('this Google account is no longer connected');
     if (account.ended !== null && account.ended !== 'missing') throw new GrantEnded(account.ended);
     const vault = await this.#openVault();
-    const saved = await vault.get(vaultName(id));
+    const saved = await vault.get(this.#vaultName(id));
     try {
       if (saved === null) throw new GrantEnded('missing');
       const tokens = await this.#oauth.refresh(saved);
       this.#hold(id, tokens, tokens.refreshToken ?? saved);
-      if (tokens.refreshToken !== undefined) await vault.set(vaultName(id), tokens.refreshToken);
+      if (tokens.refreshToken !== undefined) await vault.set(this.#vaultName(id), tokens.refreshToken);
       this.#put({ ...account, refreshedAt: Date.now(), ended: null });
       return tokens.accessToken;
     } catch (error) {
@@ -154,7 +180,7 @@ export class GoogleAccounts {
       }
       this.#held.delete(id);
       this.#put({ ...account, ended: error.reason });
-      if (error.reason !== 'missing') await vault.delete(vaultName(id));
+      if (error.reason !== 'missing') await vault.delete(this.#vaultName(id));
       throw error;
     }
   }
@@ -182,9 +208,9 @@ export class GoogleAccounts {
     return done;
   }
 
-  #read(): GoogleAccount[] {
+  #read(): z.infer<typeof AccountsFile> {
     try {
-      return AccountsFile.parse(JSON.parse(readFileSync(this.#path, 'utf8'))).accounts;
+      return AccountsFile.parse(JSON.parse(readFileSync(this.#path, 'utf8')));
     } catch (error) {
       throw new Error(`${this.#path} is not valid. Fix or delete it, then start agentd again:\n${errorMessage(error)}`);
     }
@@ -194,11 +220,13 @@ export class GoogleAccounts {
     this.#save([...new Map(this.#accounts).set(account.id, account).values()]);
   }
 
-  #save(accounts: GoogleAccount[]): void {
+  #save(accounts: GoogleAccount[], preferred = this.#gmailDefault): void {
+    const gmailDefault = gmailDefaultOf(accounts, preferred);
     const draft = `${this.#path}.new`;
     rmSync(draft, { force: true });
-    writeFileSync(draft, `${JSON.stringify({ accounts }, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
+    writeFileSync(draft, `${JSON.stringify({ accounts, gmailDefault }, null, 2)}\n`, { mode: 0o600, flag: 'wx', flush: true });
     renameSync(draft, this.#path);
+    this.#gmailDefault = gmailDefault;
     this.#accounts = new Map(accounts.map((account) => [account.id, account]));
   }
 }

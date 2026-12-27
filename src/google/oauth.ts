@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { guarded, withTimeLimit } from '../mcp/fetch.js';
 
@@ -16,13 +17,19 @@ export type GoogleUrls = typeof GOOGLE_URLS;
 
 export const CLIENT_ID_NAME = 'GOOGLE_OAUTH_CLIENT_ID';
 export const CLIENT_SECRET_NAME = 'GOOGLE_OAUTH_CLIENT_SECRET';
-export type OAuthClient = { id: string; secret: string };
+export type OAuthClient = { id: string; secret: string; packaged?: true };
 
-export function findClient(stored: Record<string, string>): OAuthClient | null {
+const packagedClient = new URL('./desktop-client.json', import.meta.url);
+const DesktopClient = z.strictObject({ id: z.string().min(1), secret: z.string().min(8) });
+
+export function findClient(stored: Record<string, string>, file = packagedClient): OAuthClient | null {
   const find = (name: string) => (process.env[name] ?? stored[name])?.trim();
   const id = find(CLIENT_ID_NAME);
   const secret = find(CLIENT_SECRET_NAME);
-  return id && secret ? { id, secret } : null;
+  if (id && secret) return { id, secret };
+  if (!existsSync(file)) return null;
+  const client = DesktopClient.parse(JSON.parse(readFileSync(file, 'utf8')));
+  return { ...client, packaged: true };
 }
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -61,7 +68,7 @@ export const AccountId = z.string().regex(/^\w{1,255}$/);
 const Identity = z.object({ sub: AccountId, email: z.email(), aud: z.string() });
 export type SignIn = Tokens & { id: string; email: string };
 
-const Refusal = z.object({ error: z.string().regex(/^[a-z_]{1,60}$/) });
+const Refusal = z.object({ error: z.string().regex(/^[a-z_]{1,60}$/), error_description: z.string().optional() });
 
 export type AuthorizeRequest = { redirectUrl: string; scopes: string[]; state: string; verifier: string; consent: boolean; loginHint: string | null };
 
@@ -84,6 +91,10 @@ export class GoogleOAuth {
     this.#client = client;
     this.#urls = urls;
     this.#closing = closing;
+  }
+
+  get packagedId(): string | null {
+    return this.#client.packaged ? this.#client.id : null;
   }
 
   authorizeUrl({ redirectUrl, scopes, state, verifier, consent, loginHint }: AuthorizeRequest): string {
@@ -136,9 +147,12 @@ export class GoogleOAuth {
       if (!reply.success) throw new Error('Google answered in a form that Orbit does not know');
       return reply.data;
     }
-    const code = Refusal.safeParse(answer).data?.error;
+    const refusal = Refusal.safeParse(answer).data;
+    const code = refusal?.error;
     const ended = GoogleRefusal.safeParse(code);
     if (ended.success) throw new GrantEnded(ended.data);
+    const rejectedClient = code === 'invalid_client' || (code === 'invalid_request' && refusal?.error_description?.includes('client_secret'));
+    if (this.packagedId && rejectedClient) throw new Error('Google rejected Gmail sign-in for this build of Orbit. Check for an update.');
     if (code === 'invalid_client') throw new Error(`Google does not accept the OAuth client; check ${CLIENT_ID_NAME} and ${CLIENT_SECRET_NAME}`);
     throw new Error(`Google answered ${response.status}${code ? ` ${code}` : ''}`);
   }

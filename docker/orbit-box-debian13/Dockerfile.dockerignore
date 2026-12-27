@@ -4,6 +4,7 @@
 !tsconfig.json
 !tsconfig.build.json
 !src
+!scripts/package-gmail.mjs
 !apps/mobile/relay
 !docker/orbit-box-debian13
 **/node_modules

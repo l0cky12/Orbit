@@ -23,8 +23,9 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS } = {}): GoogleClient {
   };
   return {
     overview: async () => state,
-    async startLogin(service, account) {
-      const login = { service, account: account ?? null, state: "pending", url: null, error: null } as const;
+    async startLogin(service, attempt, account) {
+      if (state.login?.state === "pending") throw new Error("Finish or cancel the current Google sign-in first.");
+      const login = { service, attempt, account: account ?? null, state: "pending", url: null, error: null } as const;
       state = { ...state, login };
       setTimeout(() => {
         if (state.login !== login) return;
@@ -36,8 +37,12 @@ export function sampleGoogle({ signInMs = SIGN_IN_MS } = {}): GoogleClient {
       }, signInMs);
       return state;
     },
-    async cancelLogin() {
-      state = { ...state, login: null };
+    async cancelLogin(attempt) {
+      if (state.login?.attempt === attempt) state = { ...state, login: null };
+      return state;
+    },
+    async setGmailDefault(account) {
+      setAccounts("gmail", (accounts) => accounts.toSorted((a, b) => Number(b.id === account) - Number(a.id === account)));
       return state;
     },
     async remove(service, account) {

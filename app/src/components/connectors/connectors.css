@@ -42,12 +42,14 @@
 .connector-badge[data-health="error"]::before { background: var(--danger); }
 .connector-page > section + .connector-accounts { margin-top: 20px; }
 .connector-accounts + section { margin-top: 20px; }
-.connector-accounts .setting-row { flex-wrap: wrap; }
-.connector-accounts .setting-row > span:first-child { flex-basis: 100%; }
-.connector-accounts .setting-row > .connector-badge { margin-right: auto; }
 .connector-accounts [data-account] + [data-account] { border-top: 1px solid var(--hairline); }
-.connector-accounts .setting-row .pill { flex: none; height: 30px; padding: 0 13px; font-size: var(--label-size); text-decoration: none; }
-.connector-accounts .connector-trouble { margin-bottom: 12px; padding: 0 15px; }
+.connector-accounts, [data-google-service="gmail"] {
+  .setting-row { flex-wrap: wrap; }
+  .setting-row > span:first-child { flex-basis: 100%; }
+  .setting-row > .connector-badge { margin-right: auto; }
+  .setting-row .pill { flex: none; height: 30px; padding: 0 13px; font-size: var(--label-size); text-decoration: none; }
+  .connector-trouble { margin-bottom: 12px; padding: 0 15px; }
+}
 .connector-badge:is([data-account-state="off"], [data-account-state="needs_sign_in"], [data-account-state="needs_approval"])::before { background: var(--bot-amber); }
 .connector-badge[data-account-state="connected"]::before { background: var(--bot-green); }
 .connector-badge[data-account-state="error"] { color: var(--danger); }

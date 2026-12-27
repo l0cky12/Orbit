@@ -6,8 +6,9 @@ import { sampleGoogle } from "./sample";
 export interface GoogleClient {
   overview(): Promise<GoogleOverview>;
   /** Also opens the sign-in page in the browser of the user. */
-  startLogin(service: GoogleServiceId, account?: string): Promise<GoogleOverview>;
-  cancelLogin(): Promise<GoogleOverview>;
+  startLogin(service: GoogleServiceId, attempt: string, account?: string): Promise<GoogleOverview>;
+  cancelLogin(attempt?: string): Promise<GoogleOverview>;
+  setGmailDefault(account: string): Promise<GoogleOverview>;
   remove(service: GoogleServiceId, account: string): Promise<void>;
 }
 
@@ -15,6 +16,7 @@ const desktopGoogle: GoogleClient = {
   overview: shell.googleOverview,
   startLogin: shell.startGoogleLogin,
   cancelLogin: shell.cancelGoogleLogin,
+  setGmailDefault: shell.setGmailDefault,
   remove: shell.removeGoogleAccount,
 };
 
@@ -33,12 +35,13 @@ export function agentdGoogle(send: typeof fetch = (...request) => fetch(...reque
   }
   return {
     overview: () => call("GET", ""),
-    async startLogin(service, account) {
-      const started = await call<GoogleOverview>("POST", "/login", { service, account });
+    async startLogin(service, attempt, account) {
+      const started = await call<GoogleOverview>("POST", "/login", { service, attempt, account });
       if (started.login?.url) open(started.login.url);
       return started;
     },
-    cancelLogin: () => call("POST", "/login/cancel", {}),
+    cancelLogin: (attempt) => call("POST", "/login/cancel", { attempt }),
+    setGmailDefault: (account) => call("PUT", "/gmail/default", { account }),
     remove: async (service, account) => void (await call("DELETE", `/${service}/accounts/${encodeURIComponent(account)}`)),
   };
 }

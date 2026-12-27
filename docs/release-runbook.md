@@ -20,6 +20,33 @@ Nobody has made these decisions yet. Do not fill them in on the owner's behalf.
 
 The README of each Worker has its deploy steps: [update](../infra/update-worker/README.md), [OAuth broker](../infra/oauth-broker/README.md), and [telemetry](../infra/telemetry-worker/README.md). Orbit on `main` uses none of them, so v1.0 can ship without them.
 
+## Build Orbit with Gmail sign-in
+
+1. In a dedicated [Google Cloud project](https://console.cloud.google.com/), enable the Gmail API.
+2. In Google Auth Platform, set the app name to Orbit and enter the support and developer contact addresses.
+3. Select **External** and **Testing**. Add a disposable Gmail account under **Audience**.
+4. Under **Data Access**, add `openid`, `email`, `https://www.googleapis.com/auth/gmail.readonly` and `https://www.googleapis.com/auth/gmail.compose`.
+5. Create a [Desktop app client](https://console.cloud.google.com/auth/clients). Orbit uses PKCE and a local callback. Google checks both the client ID and the value it calls a client secret during sign-in and renewal.
+6. Anyone with the package can read both values. Use a dedicated Desktop app client. Never use a Web application client or commit credentials.
+7. Set the GitHub Actions variable `ORBIT_GOOGLE_DESKTOP_CLIENT_ID` and the Actions secret `ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET`. For local builds, export both before you run `npm run build` or `makepkg`.
+8. Check that the package includes `dist/google/desktop-client.json` without printing its contents. Builds with neither value omit the file. A manually configured Google client takes precedence.
+
+### Check the package before release
+
+Start the installed app with an empty test profile and no Google environment variables.
+Cancel a Gmail sign-in and check that Orbit saved no account. Connect the test account and approve all requested scopes.
+If Google shows `403 access_denied` and says only approved testers can sign in, check **Audience > Test users** in the project that owns the Desktop client. Add the address shown on the error page, save, and retry with that account.
+Restart Orbit and its daemon. Search for a unique test message to check that Google accepts the refresh request.
+Read the message, create a draft, and approve a test send to the same test account. Confirm delivery in Gmail.
+Revoke access in the Google account and restart the daemon. Try another search and check that Orbit offers **Reconnect**.
+Reconnect and remove the account. Check that Orbit no longer offers that mailbox.
+
+Google [expires test grants after seven days](https://support.google.com/cloud/answer/15549945).
+For public distribution, complete [restricted scope verification](https://developers.google.com/workspace/gmail/api/auth/scopes).
+Review [Google's data use rules](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) for every model provider that receives mail.
+Disclose those transfers and obtain consent. Do not use mail to train shared models.
+Google requires a security assessment when restricted data passes through or resides on servers.
+
 ## What the build makes today
 
 A tag that starts with `v` starts the `Package` workflow in `.github/workflows/release.yml`. You can also start it by hand. The workflow never makes a GitHub release.

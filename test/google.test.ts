@@ -20,9 +20,10 @@ const DAY = 24 * 60 * MINUTE;
 const CREDENTIALS = { [CLIENT_ID_NAME]: CLIENT.id, [CLIENT_SECRET_NAME]: CLIENT.secret };
 
 async function boot(home: Home, google: MockGoogle, vault: Keychain = new EncryptedFileKeychain(home.path)) {
-  const daemon = await startDaemon(home.path, { provider: new FakeProvider(), google: { urls: google.urls }, openVault: async () => vault });
+  const provider = new FakeProvider();
+  const daemon = await startDaemon(home.path, { provider, google: { urls: google.urls }, openVault: async () => vault });
   onFileFinished(() => daemon.stop().catch(() => {}));
-  return { daemon, api: new ApiClient(daemon.url, daemon.token) };
+  return { daemon, provider, api: new ApiClient(daemon.url, daemon.token) };
 }
 
 async function start(config: Record<string, unknown> = {}) {
@@ -107,6 +108,21 @@ describe('signing in to Google', () => {
     const state = new URL(await startLogin(api, 'docs')).searchParams.get('state');
     await fetch(`${daemon.url}/callback?error=admin_policy_enforced&state=${state}`);
     expect((await overview(api)).login).toMatchObject({ state: 'failed', error: 'The administrator of this Google account blocks this access.' });
+  });
+
+  it('keeps a pending sign-in when another starts or an earlier cancel arrives late', async ({ expect }) => {
+    const { api } = await start();
+    const begin = (attempt: string) => api.call<Overview>('POST', '/v1/google/login', { service: 'gmail', attempt });
+    const cancel = (attempt: string) => api.call('POST', '/v1/google/login/cancel', { attempt });
+    const first = await begin('first');
+    await expect(startLogin(api, 'docs')).rejects.toThrow(/Finish or cancel/);
+    await cancel('first');
+    const second = await begin('second');
+    await expect(cancel('first')).rejects.toThrow(/no Google sign-in/);
+    expect((await overview(api)).login?.attempt).toBe('second');
+    expect((await fetch(first.login?.url ?? '')).status).toBe(400);
+    expect((await fetch(second.login?.url ?? '')).status).toBe(200);
+    expect(emailsOf(await overview(api), 'gmail')).toEqual([ANA.email]);
   });
 
   it('is off without an OAuth client, and never shows that a client is missing as an account problem', async ({ expect }) => {
@@ -216,6 +232,49 @@ describe('one refresh token for each account', () => {
 });
 
 describe('several accounts', () => {
+  it('keeps the Gmail default across restarts and falls back when only Gmail is removed', async ({ expect }) => {
+    const { api, google, daemon, home } = await start();
+    const route = '/v1/google/gmail/default';
+    await connect(api, 'calendar');
+    google.user = BO;
+    await connect(api, 'calendar');
+    await connect(api, 'gmail');
+    await expect(api.call('PUT', route, { account: ANA.sub })).rejects.toThrow(/no such Gmail account/);
+    google.user = ANA;
+    expect(emailsOf(await connect(api, 'gmail'), 'gmail')).toEqual([BO.email, ANA.email]);
+    expect(emailsOf(await api.call<Overview>('PUT', route, { account: ANA.sub }), 'gmail')).toEqual([ANA.email, BO.email]);
+    await api.call('PUT', route, { account: BO.sub });
+    await daemon.stop();
+
+    const again = await boot(home, google);
+    const view = await overview(again.api);
+    expect(emailsOf(view, 'gmail')).toEqual([BO.email, ANA.email]);
+    expect(emailsOf(view, 'calendar')).toEqual([ANA.email, BO.email]);
+    await again.api.call('DELETE', `/v1/google/gmail/accounts/${BO.sub}`);
+    expect(emailsOf(await overview(again.api), 'gmail')).toEqual([ANA.email]);
+    google.user = BO;
+    expect(emailsOf(await connect(again.api, 'gmail'), 'gmail')).toEqual([ANA.email, BO.email]);
+  });
+
+  it('tells the model the default but refuses to run a Gmail call without an explicit email', async ({ expect }) => {
+    const { api, google, provider } = await start();
+    await connect(api, 'gmail');
+    google.user = BO;
+    await connect(api, 'gmail');
+    await api.call('PUT', '/v1/google/gmail/default', { account: BO.sub });
+    const session = await Session.create(api);
+    const tool = 'mcp__orbit-gmail__search_messages';
+    await session.send(call(tool, { query: 'lunch' }));
+    const schema = provider.requests[0]?.tools.find(({ name }) => name === tool)?.inputSchema;
+    expect(schema).toMatchObject({
+      required: expect.arrayContaining(['account']),
+      properties: { account: { description: expect.stringContaining(BO.email) } },
+    });
+    await session.approveAll();
+    expect((await session.results())[0]?.status).toBe('error');
+    expect(google.requests).toEqual([]);
+  });
+
   it('lists the accounts of each service on their own, and removes them one by one', async ({ expect }) => {
     const { api, google, vault } = await start();
     await connect(api, 'gmail');
@@ -249,8 +308,10 @@ describe('several accounts', () => {
       'GET /gmail/users/me/messages/m1': { id: 'm1', threadId: 't1', snippet: 'See you', payload: { headers: [{ name: 'Subject', value: 'Lunch' }, { name: 'X-Other', value: 'left-out' }] } },
     };
     const session = await Session.create(api);
+    await api.call('PUT', '/v1/google/gmail/default', { account: BO.sub });
     const waiting = await session.send(call('mcp__orbit-gmail__search_messages', { account: BO.email, query: 'lunch' }));
-    expect(waiting.approvals).toHaveLength(1);
+    expect(waiting.approvals).toMatchObject([{ input: { account: BO.email } }]);
+    await api.call('PUT', '/v1/google/gmail/default', { account: ANA.sub });
     expect(google.requests).toEqual([]);
     await session.approveAll();
     const [result] = await session.results();
@@ -449,6 +510,15 @@ describe('renewing tokens', () => {
     hidden.mockRestore();
     await expect(accounts.accessToken(ANA.sub)).resolves.toEqual(expect.any(String));
     expect(accounts.get(ANA.sub)?.ended).toBeNull();
+  });
+
+  it('loads the first Gmail account when the file has no default or a stale one', async ({ expect }) => {
+    const { home, make } = await setUp();
+    const accounts = [ANA, BO].map(({ sub: id, email }) => ({ id, email, services: ['gmail'], refreshedAt: 0, ended: null }));
+    for (const gmailDefault of [undefined, 'removed']) {
+      writeFileSync(join(home.path, 'google-accounts.json'), JSON.stringify({ accounts, gmailDefault }));
+      expect(make().using('gmail')[0]?.email).toBe(ANA.email);
+    }
   });
 
   it('names the file when the saved accounts cannot be read', async ({ expect }) => {
