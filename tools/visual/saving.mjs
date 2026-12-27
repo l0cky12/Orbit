@@ -606,7 +606,7 @@ check("Connect apps lists Google and the connectors, and Settings does not", asy
   await t.key("M", { ctrl: true, shift: true });
   await t.see(OPEN_DIALOG, "Google Sites");
   await t.see(OPEN_DIALOG, "Tailscale");
-  equal(await servicesShown(t), ["gmail", "calendar", "sheets", "docs", "sites"], "Google services");
+  equal(await servicesShown(t), ["gmail", "calendar", "sheets", "docs", "sites", "drive", "tasks", "slides", "contacts"], "Google services");
   equal(await presetsShown(t), PRESETS, "presets");
   await t.key("Escape");
   await t.gone("dialog[open]");

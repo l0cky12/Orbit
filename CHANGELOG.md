@@ -129,6 +129,8 @@ This is a draft. There is no v1.0.0 tag and no release yet. The sections from **
 
 These changes are not on `main`. Some of them may move to a later version.
 
+- Connect one Google app or all nine with a single browser sign-in. You can choose a different default account for each app. Orbit now supports Drive file details, Tasks, Slides and Contacts.
+- Before downgrading, back up the Google account files in your Orbit data directory. Older builds cannot read the new account defaults. Restore a backup made by the older build or move the newer files aside and sign in again.
 - **Packages.** An AUR package, a signed `SHA256SUMS` file, and a button in the app that installs updates.
 - **Sandbox.** No network for commands by default, limits on memory and processes, and no secrets in the process list ([#33])
 - **Restart of agentd.** Tests and limits for how Orbit restarts a daemon that crashed ([#34])

@@ -20,12 +20,26 @@ Nobody has made these decisions yet. Do not fill them in on the owner's behalf.
 
 The README of each Worker has its deploy steps: [update](../infra/update-worker/README.md), [OAuth broker](../infra/oauth-broker/README.md), and [telemetry](../infra/telemetry-worker/README.md). Orbit on `main` uses none of them, so v1.0 can ship without them.
 
-## Build Orbit with Gmail sign-in
+## Build Orbit with Google sign-in
 
-1. In a dedicated [Google Cloud project](https://console.cloud.google.com/), enable the Gmail API.
+Use one Desktop client for all nine apps. Existing Gmail builds can keep the same client.
+Enable these APIs in [Google Cloud](https://console.cloud.google.com/apis/library). Under **Google Auth Platform > Data Access**, add `openid`, `email`, and the scopes below. Prefix each scope with `https://www.googleapis.com/auth/`.
+
+| App | API | Scopes |
+|---|---|---|
+| Gmail | `gmail.googleapis.com` | `gmail.readonly`, `gmail.compose` |
+| Calendar | `calendar-json.googleapis.com` | `calendar.calendarlist.readonly`, `calendar.events` |
+| Drive and Sites | `drive.googleapis.com` | `drive.metadata.readonly` |
+| Sheets | `sheets.googleapis.com` and Drive | `spreadsheets`, `drive.metadata.readonly` |
+| Docs | `docs.googleapis.com` and Drive | `documents`, `drive.metadata.readonly` |
+| Slides | `slides.googleapis.com` and Drive | `presentations`, `drive.metadata.readonly` |
+| Tasks | `tasks.googleapis.com` | `tasks` |
+| Contacts | `people.googleapis.com` | `contacts.readonly` |
+
+1. Use a dedicated project for Orbit. Removing the last app can revoke access for other clients in that project.
 2. In Google Auth Platform, set the app name to Orbit and enter the support and developer contact addresses.
 3. Select **External** and **Testing**. Add a disposable Gmail account under **Audience**.
-4. Under **Data Access**, add `openid`, `email`, `https://www.googleapis.com/auth/gmail.readonly` and `https://www.googleapis.com/auth/gmail.compose`.
+4. Check that the consent screen describes the apps and permissions in the table.
 5. Create a [Desktop app client](https://console.cloud.google.com/auth/clients). Orbit uses PKCE and a local callback. Google checks both the client ID and the value it calls a client secret during sign-in and renewal.
 6. Anyone with the package can read both values. Use a dedicated Desktop app client. Never use a Web application client or commit credentials.
 7. Set the GitHub Actions variable `ORBIT_GOOGLE_DESKTOP_CLIENT_ID` and the Actions secret `ORBIT_GOOGLE_DESKTOP_CLIENT_SECRET`. For local builds, export both before you run `npm run build` or `makepkg`.
@@ -38,13 +52,19 @@ Cancel a Gmail sign-in and check that Orbit saved no account. Connect the test a
 If Google shows `403 access_denied` and says only approved testers can sign in, check **Audience > Test users** in the project that owns the Desktop client. Add the address shown on the error page, save, and retry with that account.
 Restart Orbit and its daemon. Search for a unique test message to check that Google accepts the refresh request.
 Read the message, create a draft, and approve a test send to the same test account. Confirm delivery in Gmail.
+Connect all Google apps with the test account. Restart Orbit and check each app with test data.
+Create a calendar event without guests. Create a spreadsheet, document, and presentation. Write a unique value to each and read it back.
+Find the files in Drive. List Sites, look up a contact, and create and complete a task.
+Change the default Calendar account and confirm Gmail still uses the original account.
+Remove one app and verify the others still work.
+
 Revoke access in the Google account and restart the daemon. Try another search and check that Orbit offers **Reconnect**.
 Reconnect and remove the account. Check that Orbit no longer offers that mailbox.
 
 Google [expires test grants after seven days](https://support.google.com/cloud/answer/15549945).
 For public distribution, complete [restricted scope verification](https://developers.google.com/workspace/gmail/api/auth/scopes).
-Review [Google's data use rules](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) for every model provider that receives mail.
-Disclose those transfers and obtain consent. Do not use mail to train shared models.
+Review [Google's data use rules](https://developers.google.com/workspace/workspace-api-user-data-developer-policy) for every model provider that receives Google data.
+Disclose those transfers and obtain consent. Do not use Google data to train shared models.
 Google requires a security assessment when restricted data passes through or resides on servers.
 
 ## What the build makes today
