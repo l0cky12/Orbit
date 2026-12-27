@@ -1,6 +1,7 @@
 // Node 24. Pass baseline and candidate dist paths, turns, reply pattern, rounds, and mode.
 // taskset -c 10 node scripts/bench-goal-timeline.mjs /path/to/baseline/dist dist 1000 distinct 5
 // Use trace or reconnect instead of timing for separate diagnostic runs.
+// Use memory-base or memory-candidate with one round to isolate a build's process memory.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,18 +14,30 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const [base, candidate, count = '1000', pattern = 'distinct', samples = '5', mode = 'timing'] = process.argv.slice(2);
 const turns = Number(count);
 const rounds = Number(samples);
+const memorySide = { 'memory-base': 'base', 'memory-candidate': 'candidate' }[mode];
 assert(base && candidate && Number.isSafeInteger(turns) && turns > 0 && Number.isSafeInteger(rounds) && rounds > 0);
-assert(['distinct', 'same', 'sparse', 'none'].includes(pattern));
-assert(['timing', 'trace', 'reconnect'].includes(mode));
+assert(['distinct', 'same', 'sparse', 'mixed', 'none', 'tail-gap'].includes(pattern));
+assert(memorySide ? rounds === 1 : ['timing', 'trace', 'reconnect'].includes(mode));
 
 const sessionId = 'roster-chat';
 const route = '/v1/goals/roster-goal';
 const time = (i) => new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString();
-const hasReply = (i) => pattern !== 'none' && (pattern !== 'sparse' || i <= turns / 5 || i % 20 === 0);
+function replyPlacement(i) {
+  if (pattern === 'mixed') {
+    if (i % 29 === 0) return 'after-end';
+    if (i % 23 === 0) return 'blank';
+    if (i % 17 === 0) return 'before-start';
+    return i % 5 === 1 ? 'within-turn' : null;
+  }
+  if (pattern === 'none' || (pattern === 'tail-gap' && i === turns)) return null;
+  if (pattern === 'sparse' && i > turns / 5 && i % 20 !== 0) return null;
+  return 'within-turn';
+}
+const hasReport = (i) => ['before-start', 'within-turn'].includes(replyPlacement(i));
 const answer = (i) => pattern === 'distinct' ? 'Roster ' + i : 'Roster confirmed';
 const check = (i) => ({
   id: 'check:' + sessionId + ':check-' + i, kind: 'check', at: time(i),
-  title: hasReply(i) ? answer(i) : 'Check completed',
+  title: hasReport(i) ? answer(i) : 'Check completed',
   reference: { kind: 'session', sessionId, turnId: 'check-' + i },
 });
 const expected = {
@@ -33,7 +46,7 @@ const expected = {
     outcome: 'Roster', nextStep: 'Check', trigger: 'Weekly', closedAt: null,
   },
   sourceTitle: 'Roster', unavailableSources: 0, schedule: null,
-  lastChange: pattern === 'none' ? null : check(pattern === 'distinct' ? turns : 1),
+  lastChange: hasReport(1) ? check(pattern === 'distinct' ? turns : 1) : null,
   timeline: Array.from({ length: Math.min(turns, 20) }, (_, i) => check(turns - i)),
   pending: [], suggestion: null, evidence: null,
 };
@@ -58,12 +71,16 @@ function seed({ openDatabase, Goals }, file) {
       add(0, 'session_created', { title: 'Roster', origin: { kind: 'chat' } });
       for (let i = 1; i <= turns; i++) {
         const turnId = 'check-' + i;
-        add(i, 'turn_started', { turnId, text: 'Check the roster', context: '' });
-        if (hasReply(i)) add(i, 'assistant_message', {
-          turnId, content: [{ type: 'text', text: answer(i) }],
+        const placement = replyPlacement(i);
+        const say = (text) => add(i, 'assistant_message', {
+          turnId, content: [{ type: 'text', text }],
           stopReason: 'end_turn', usage: { contextTokens: 20, outputTokens: 3 }, model: 'fake',
         });
+        if (placement === 'before-start') say(answer(i));
+        add(i, 'turn_started', { turnId, text: 'Check the roster', context: '' });
+        if (placement === 'within-turn' || placement === 'blank') say(placement === 'blank' ? '   ' : answer(i));
         add(i, 'turn_ended', { turnId, status: 'completed', reason: '' });
+        if (placement === 'after-end') say('Reply after end');
       }
       db.prepare("INSERT INTO goals VALUES ('roster-goal', 'local', 'chat', ?, 'Roster', 'Check', 'Weekly', NULL)").run(sessionId);
     })();
@@ -110,7 +127,7 @@ function traceChecks(Database, stages) {
 function request(origin, endpoint, token) {
   return fetch(origin + endpoint, {
     headers: { authorization: 'Bearer ' + token, connection: 'close' },
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(120_000),
   });
 }
 
@@ -152,6 +169,7 @@ async function runBuild(build, round, root, dataset) {
   let daemon;
   async function measure(phase, origin = daemon.url) {
     stages.length = 0;
+    const before = memorySide && { rssKiB: process.memoryUsage.rss() / 1024, peakKiB: process.resourceUsage().maxRSS };
     const startCpu = process.cpuUsage();
     const start = performance.now();
     const response = request(origin, route, daemon.token);
@@ -170,6 +188,7 @@ async function runBuild(build, round, root, dataset) {
       mode, side: build.side, round, phase, turns, pattern, ms, cpuMs: (cpu.user + cpu.system) / 1000,
       load: loadavg()[0], ...dataset, status: reply.status, checks: body.timeline.length,
       ...(mode === 'trace' && { stages }),
+      ...(memorySide && { memory: { before, after: { rssKiB: process.memoryUsage.rss() / 1024, peakKiB: process.resourceUsage().maxRSS } } }),
     }));
   }
   try {
@@ -191,7 +210,8 @@ async function runBuild(build, round, root, dataset) {
 
 const root = mkdtempSync(join(tmpdir(), 'bench-goal-timeline-'));
 try {
-  const builds = [await loadBuild(base, 'base'), await loadBuild(candidate, 'candidate')];
+  const builds = memorySide ? [await loadBuild(memorySide === 'base' ? base : candidate, memorySide)]
+    : [await loadBuild(base, 'base'), await loadBuild(candidate, 'candidate')];
   const dataset = seed(builds[0], join(root, 'seed.sqlite'));
   for (let round = 1; round <= rounds; round++) {
     for (const build of round % 2 ? builds : [...builds].reverse()) await runBuild(build, round, root, dataset);
